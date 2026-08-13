@@ -4,7 +4,7 @@
 
 **Goal:** Membangun dashboard local (Next.js) untuk mengelola koleksi foto affiliate, memantau agent Hermes menyebarkan komentar di Threads, dan memonitor hasil hunting postingan viral.
 
-**Architecture:** Next.js App Router monolith — satu app berisi dashboard UI dan REST API untuk agent. Data di SQLite lokal (Drizzle ORM), foto di folder lokal `photos/` yang disajikan via route publik. Semua business logic di `src/lib` menerima parameter `db` agar bisa di-unit-test dengan in-memory SQLite.
+**Architecture:** Next.js App Router monolith — satu app berisi dashboard UI dan REST API untuk agent. Data di SQLite lokal (Drizzle ORM), foto di folder lokal `photos/` yang disajikan via route publik. Semua business logic di `lib` menerima parameter `db` agar bisa di-unit-test dengan in-memory SQLite.
 
 **Tech Stack:** Next.js 15 (App Router, TypeScript strict), Tailwind CSS + shadcn/ui (komponen native, bukan custom), Drizzle ORM + better-sqlite3, Vitest, nanoid, pnpm.
 
@@ -49,7 +49,7 @@ Expected: scaffold selesai tanpa error. Folder `docs/` yang sudah ada tidak terg
 pnpm dlx shadcn@latest init --yes --base-color neutral
 ```
 
-Expected: `components.json` dibuat, `src/lib/utils.ts` (atau `lib/utils.ts`) berisi `cn()`, `globals.css` di-update.
+Expected: `components.json` dibuat, `lib/utils.ts` berisi `cn()`, `globals.css` di-update.
 
 - [ ] **Step 3: Tambah komponen shadcn yang dibutuhkan**
 
@@ -150,7 +150,7 @@ git commit -m "chore: scaffold Next.js + shadcn/ui + Drizzle + Vitest"
 ### Task 2: Database Schema & DB Client
 
 **Files:**
-- Create: `src/db/schema.ts`, `src/db/index.ts`, `drizzle.config.ts`, `tests/helpers/test-db.ts`, `tests/schema.test.ts`
+- Create: `db/schema.ts`, `db/index.ts`, `drizzle.config.ts`, `tests/helpers/test-db.ts`, `tests/schema.test.ts`
 - Produces: migration SQL di `drizzle/`
 
 **Interfaces:**
@@ -162,7 +162,7 @@ git commit -m "chore: scaffold Next.js + shadcn/ui + Drizzle + Vitest"
 
 - [ ] **Step 1: Tulis schema Drizzle**
 
-Create `src/db/schema.ts`:
+Create `db/schema.ts`:
 
 ```ts
 import { sqliteTable, text, integer } from 'drizzle-orm/sqlite-core'
@@ -271,7 +271,7 @@ Create `drizzle.config.ts` di root:
 import { defineConfig } from 'drizzle-kit'
 
 export default defineConfig({
-  schema: './src/db/schema.ts',
+  schema: './db/schema.ts',
   out: './drizzle',
   dialect: 'sqlite',
   dbCredentials: { url: './data/app.db' },
@@ -288,7 +288,7 @@ Expected: folder `drizzle/` berisi file `0000_*.sql` dan `meta/`.
 
 - [ ] **Step 4: Tulis DB client**
 
-Create `src/db/index.ts`:
+Create `db/index.ts`:
 
 ```ts
 import Database from 'better-sqlite3'
@@ -384,7 +384,7 @@ git commit -m "feat: add Drizzle schema, db client, migrations, and test helper"
 ### Task 3: Pure Logic — Task Assignment Helpers
 
 **Files:**
-- Create: `src/lib/task-assignment.ts`, `tests/task-assignment.test.ts`
+- Create: `lib/task-assignment.ts`, `tests/task-assignment.test.ts`
 
 **Interfaces:**
 - Produces:
@@ -462,7 +462,7 @@ Expected: FAIL — module `@/lib/task-assignment` tidak ditemukan.
 
 - [ ] **Step 3: Implementasi**
 
-Create `src/lib/task-assignment.ts`:
+Create `lib/task-assignment.ts`:
 
 ```ts
 export const STALE_ASSIGNED_MS = 60 * 60 * 1000 // 1 hour
@@ -509,7 +509,7 @@ Expected: semua PASS.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/lib/task-assignment.ts tests/task-assignment.test.ts
+git add lib/task-assignment.ts tests/task-assignment.test.ts
 git commit -m "feat: add task assignment helpers (daily cap + stale detection)"
 ```
 
@@ -518,7 +518,7 @@ git commit -m "feat: add task assignment helpers (daily cap + stale detection)"
 ### Task 4: Task Generation (Round-Robin Collections)
 
 **Files:**
-- Create: `src/lib/task-generation.ts`, `tests/task-generation.test.ts`
+- Create: `lib/task-generation.ts`, `tests/task-generation.test.ts`
 
 **Interfaces:**
 - Consumes: `createTestDb()` dari Task 2; schema dari Task 2.
@@ -629,7 +629,7 @@ Expected: FAIL — module `@/lib/task-generation` tidak ditemukan.
 
 - [ ] **Step 3: Implementasi**
 
-Create `src/lib/task-generation.ts`:
+Create `lib/task-generation.ts`:
 
 ```ts
 import { and, asc, eq, isNull, sql } from 'drizzle-orm'
@@ -688,14 +688,14 @@ Expected: semua PASS.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/lib/task-generation.ts tests/task-generation.test.ts
+git add lib/task-generation.ts tests/task-generation.test.ts
 git commit -m "feat: add round-robin task generation for new hunts"
 ```
 
 ### Task 5: Auth API Agent + Activity Logging
 
 **Files:**
-- Create: `src/lib/api-auth.ts`, `src/lib/activity-log.ts`, `tests/api-auth.test.ts`, `tests/activity-log.test.ts`
+- Create: `lib/api-auth.ts`, `lib/activity-log.ts`, `tests/api-auth.test.ts`, `tests/activity-log.test.ts`
 
 **Interfaces:**
 - Produces:
@@ -770,7 +770,7 @@ Expected: FAIL — module tidak ditemukan.
 
 - [ ] **Step 3: Implementasi**
 
-Create `src/lib/api-auth.ts`:
+Create `lib/api-auth.ts`:
 
 ```ts
 import { timingSafeEqual } from 'node:crypto'
@@ -792,7 +792,7 @@ export function verifyAgentAuth(request: Request): boolean {
 }
 ```
 
-Create `src/lib/activity-log.ts`:
+Create `lib/activity-log.ts`:
 
 ```ts
 import { nanoid } from 'nanoid'
@@ -817,7 +817,7 @@ Expected: semua PASS.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/lib/api-auth.ts src/lib/activity-log.ts tests/api-auth.test.ts tests/activity-log.test.ts
+git add lib/api-auth.ts lib/activity-log.ts tests/api-auth.test.ts tests/activity-log.test.ts
 git commit -m "feat: add agent API key auth and activity logging"
 ```
 
@@ -826,7 +826,7 @@ git commit -m "feat: add agent API key auth and activity logging"
 ### Task 6: Endpoint `GET /api/agent/tasks` (Stale Recovery + Assignment + Daily Cap)
 
 **Files:**
-- Create: `src/lib/api-tasks.ts`, `tests/api-tasks.test.ts`, `src/app/api/agent/tasks/route.ts`
+- Create: `lib/api-tasks.ts`, `tests/api-tasks.test.ts`, `app/api/agent/tasks/route.ts`
 
 **Interfaces:**
 - Consumes: `pickAccount`, `isStaleAssigned`, `AccountUsage` (Task 3); `logActivity` (Task 5); schema (Task 2).
@@ -960,7 +960,7 @@ Expected: FAIL — module `@/lib/api-tasks` tidak ditemukan.
 
 - [ ] **Step 3: Implementasi**
 
-Create `src/lib/api-tasks.ts`:
+Create `lib/api-tasks.ts`:
 
 ```ts
 import { asc, eq, gte, sql } from 'drizzle-orm'
@@ -1108,7 +1108,7 @@ Expected: semua PASS. Jika test daily-limit gagal karena unique constraint, tera
 
 - [ ] **Step 5: Tulis route handler**
 
-Create `src/app/api/agent/tasks/route.ts`:
+Create `app/api/agent/tasks/route.ts`:
 
 ```ts
 import { NextResponse } from 'next/server'
@@ -1151,7 +1151,7 @@ Stop dev server (Ctrl+C).
 - [ ] **Step 7: Commit**
 
 ```bash
-git add src/lib/api-tasks.ts tests/api-tasks.test.ts src/app/api/agent/tasks/route.ts
+git add lib/api-tasks.ts tests/api-tasks.test.ts app/api/agent/tasks/route.ts
 git commit -m "feat: add GET /api/agent/tasks with daily cap and stale recovery"
 ```
 
@@ -1160,7 +1160,7 @@ git commit -m "feat: add GET /api/agent/tasks with daily cap and stale recovery"
 ### Task 7: Endpoint `claim` dan `failed`
 
 **Files:**
-- Create: `src/app/api/agent/tasks/[id]/claim/route.ts`, `src/app/api/agent/tasks/[id]/failed/route.ts`, `tests/api-task-status.test.ts`
+- Create: `app/api/agent/tasks/[id]/claim/route.ts`, `app/api/agent/tasks/[id]/failed/route.ts`, `tests/api-task-status.test.ts`
 
 **Interfaces:**
 - Consumes: `claimTask`, `failTask` (Task 6), `verifyAgentAuth` (Task 5).
@@ -1236,7 +1236,7 @@ Expected: semua PASS (lib `claimTask`/`failTask` sudah ada dari Task 6).
 
 - [ ] **Step 3: Tulis route handlers**
 
-Create `src/app/api/agent/tasks/[id]/claim/route.ts`:
+Create `app/api/agent/tasks/[id]/claim/route.ts`:
 
 ```ts
 import { NextResponse } from 'next/server'
@@ -1257,7 +1257,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 }
 ```
 
-Create `src/app/api/agent/tasks/[id]/failed/route.ts`:
+Create `app/api/agent/tasks/[id]/failed/route.ts`:
 
 ```ts
 import { NextResponse } from 'next/server'
@@ -1283,7 +1283,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 - [ ] **Step 4: Commit**
 
 ```bash
-git add src/app/api/agent/tasks/\[id\]/claim/route.ts src/app/api/agent/tasks/\[id\]/failed/route.ts tests/api-task-status.test.ts
+git add app/api/agent/tasks/\[id\]/claim/route.ts app/api/agent/tasks/\[id\]/failed/route.ts tests/api-task-status.test.ts
 git commit -m "feat: add claim and failed endpoints for agent tasks"
 ```
 
@@ -1292,7 +1292,7 @@ git commit -m "feat: add claim and failed endpoints for agent tasks"
 ### Task 8: Endpoint `POST /api/agent/postings`
 
 **Files:**
-- Create: `src/lib/api-postings.ts`, `tests/api-postings.test.ts`, `src/app/api/agent/postings/route.ts`
+- Create: `lib/api-postings.ts`, `tests/api-postings.test.ts`, `app/api/agent/postings/route.ts`
 
 **Interfaces:**
 - Consumes: `logActivity` (Task 5), schema (Task 2).
@@ -1396,7 +1396,7 @@ Expected: FAIL — module `@/lib/api-postings` tidak ditemukan.
 
 - [ ] **Step 3: Implementasi**
 
-Create `src/lib/api-postings.ts`:
+Create `lib/api-postings.ts`:
 
 ```ts
 import { eq } from 'drizzle-orm'
@@ -1451,7 +1451,7 @@ Expected: semua PASS.
 
 - [ ] **Step 5: Tulis route handler**
 
-Create `src/app/api/agent/postings/route.ts`:
+Create `app/api/agent/postings/route.ts`:
 
 ```ts
 import { NextResponse } from 'next/server'
@@ -1490,14 +1490,14 @@ export async function POST(request: Request) {
 - [ ] **Step 6: Commit**
 
 ```bash
-git add src/lib/api-postings.ts tests/api-postings.test.ts src/app/api/agent/postings/route.ts
+git add lib/api-postings.ts tests/api-postings.test.ts app/api/agent/postings/route.ts
 git commit -m "feat: add POST /api/agent/postings to record successful comments"
 ```
 
 ### Task 9: Endpoint `POST /api/agent/hunts`
 
 **Files:**
-- Create: `src/lib/api-hunts.ts`, `tests/api-hunts.test.ts`, `src/app/api/agent/hunts/route.ts`
+- Create: `lib/api-hunts.ts`, `tests/api-hunts.test.ts`, `app/api/agent/hunts/route.ts`
 
 **Interfaces:**
 - Consumes: `logActivity` (Task 5), `generateTasks` (Task 4), schema (Task 2).
@@ -1590,7 +1590,7 @@ Expected: FAIL — module `@/lib/api-hunts` tidak ditemukan.
 
 - [ ] **Step 3: Implementasi**
 
-Create `src/lib/api-hunts.ts`:
+Create `lib/api-hunts.ts`:
 
 ```ts
 import { eq } from 'drizzle-orm'
@@ -1660,7 +1660,7 @@ Expected: semua PASS.
 
 - [ ] **Step 5: Tulis route handler**
 
-Create `src/app/api/agent/hunts/route.ts`:
+Create `app/api/agent/hunts/route.ts`:
 
 ```ts
 import { NextResponse } from 'next/server'
@@ -1700,7 +1700,7 @@ export async function POST(request: Request) {
 - [ ] **Step 6: Commit**
 
 ```bash
-git add src/lib/api-hunts.ts tests/api-hunts.test.ts src/app/api/agent/hunts/route.ts
+git add lib/api-hunts.ts tests/api-hunts.test.ts app/api/agent/hunts/route.ts
 git commit -m "feat: add POST /api/agent/hunts with dedup and auto task generation"
 ```
 
@@ -1709,7 +1709,7 @@ git commit -m "feat: add POST /api/agent/hunts with dedup and auto task generati
 ### Task 10: Endpoint `POST /api/agent/heartbeat` + Agent Online Status
 
 **Files:**
-- Create: `src/lib/heartbeat.ts`, `tests/heartbeat.test.ts`, `src/app/api/agent/heartbeat/route.ts`
+- Create: `lib/heartbeat.ts`, `tests/heartbeat.test.ts`, `app/api/agent/heartbeat/route.ts`
 
 **Interfaces:**
 - Consumes: `logActivity` (Task 5).
@@ -1770,7 +1770,7 @@ Expected: FAIL — module `@/lib/heartbeat` tidak ditemukan.
 
 - [ ] **Step 3: Implementasi**
 
-Create `src/lib/heartbeat.ts`:
+Create `lib/heartbeat.ts`:
 
 ```ts
 import { desc, eq } from 'drizzle-orm'
@@ -1802,7 +1802,7 @@ Expected: semua PASS.
 
 - [ ] **Step 5: Tulis route handler**
 
-Create `src/app/api/agent/heartbeat/route.ts`:
+Create `app/api/agent/heartbeat/route.ts`:
 
 ```ts
 import { NextResponse } from 'next/server'
@@ -1824,7 +1824,7 @@ export async function POST(request: Request) {
 - [ ] **Step 6: Commit**
 
 ```bash
-git add src/lib/heartbeat.ts tests/heartbeat.test.ts src/app/api/agent/heartbeat/route.ts
+git add lib/heartbeat.ts tests/heartbeat.test.ts app/api/agent/heartbeat/route.ts
 git commit -m "feat: add agent heartbeat endpoint and online status helper"
 ```
 
@@ -1833,7 +1833,7 @@ git commit -m "feat: add agent heartbeat endpoint and online status helper"
 ### Task 11: Photo Storage (Validasi, Simpan, Saji)
 
 **Files:**
-- Create: `src/lib/photos.ts`, `tests/photos.test.ts`, `src/app/photos/[filename]/route.ts`
+- Create: `lib/photos.ts`, `tests/photos.test.ts`, `app/photos/[filename]/route.ts`
 
 **Interfaces:**
 - Produces:
@@ -1921,7 +1921,7 @@ Expected: FAIL — module `@/lib/photos` tidak ditemukan.
 
 - [ ] **Step 3: Implementasi**
 
-Create `src/lib/photos.ts`:
+Create `lib/photos.ts`:
 
 ```ts
 import fs from 'node:fs'
@@ -1983,7 +1983,7 @@ Expected: semua PASS.
 
 - [ ] **Step 5: Tulis route publik untuk menyajikan foto**
 
-Create `src/app/photos/[filename]/route.ts`:
+Create `app/photos/[filename]/route.ts`:
 
 ```ts
 import fs from 'node:fs'
@@ -2018,7 +2018,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ fil
 - [ ] **Step 6: Commit**
 
 ```bash
-git add src/lib/photos.ts tests/photos.test.ts src/app/photos/\[filename\]/route.ts
+git add lib/photos.ts tests/photos.test.ts app/photos/\[filename\]/route.ts
 git commit -m "feat: add photo storage helpers and public photo route"
 ```
 
@@ -2027,8 +2027,8 @@ git commit -m "feat: add photo storage helpers and public photo route"
 ### Task 12: App Shell (Layout, Sidebar, Format Helpers)
 
 **Files:**
-- Create: `src/lib/format.ts`, `tests/format.test.ts`, `src/components/app-sidebar.tsx`
-- Modify: `src/app/layout.tsx`
+- Create: `lib/format.ts`, `tests/format.test.ts`, `components/app-sidebar.tsx`
+- Modify: `app/layout.tsx`
 
 **Interfaces:**
 - Produces:
@@ -2081,7 +2081,7 @@ Expected: FAIL — module `@/lib/format` tidak ditemukan.
 
 - [ ] **Step 3: Implementasi format helpers**
 
-Create `src/lib/format.ts`:
+Create `lib/format.ts`:
 
 ```ts
 export function formatCount(n: number): string {
@@ -2111,7 +2111,7 @@ Expected: semua PASS.
 
 - [ ] **Step 5: Tulis sidebar**
 
-Create `src/components/app-sidebar.tsx`:
+Create `components/app-sidebar.tsx`:
 
 ```tsx
 'use client'
@@ -2161,7 +2161,7 @@ export function AppSidebar() {
 
 - [ ] **Step 6: Pasang sidebar di layout**
 
-Replace isi `src/app/layout.tsx` dengan:
+Replace isi `app/layout.tsx` dengan:
 
 ```tsx
 import type { Metadata } from 'next'
@@ -2204,7 +2204,7 @@ Expected: `http://localhost:3000` menampilkan sidebar kiri dengan 5 link navigas
 - [ ] **Step 8: Commit**
 
 ```bash
-git add src/lib/format.ts tests/format.test.ts src/components/app-sidebar.tsx src/app/layout.tsx
+git add lib/format.ts tests/format.test.ts components/app-sidebar.tsx app/layout.tsx
 git commit -m "feat: add app shell with sidebar and id-ID format helpers"
 ```
 
@@ -2213,7 +2213,7 @@ git commit -m "feat: add app shell with sidebar and id-ID format helpers"
 Catatan: endpoint di bawah `/api/*` selain `/api/agent/*` adalah **internal** (tanpa auth, single user lokal).
 
 **Files:**
-- Create: `src/app/api/collections/route.ts`, `src/app/api/collections/[id]/route.ts`, `src/app/api/collections/[id]/photos/route.ts`, `src/app/api/photos/[id]/route.ts`
+- Create: `app/api/collections/route.ts`, `app/api/collections/[id]/route.ts`, `app/api/collections/[id]/photos/route.ts`, `app/api/photos/[id]/route.ts`
 
 **Interfaces:**
 - Consumes: `validatePhoto`, `savePhoto`, `deletePhotoFile` (Task 11), `generateTasks` (Task 4), schema (Task 2).
@@ -2229,7 +2229,7 @@ Catatan: endpoint di bawah `/api/*` selain `/api/agent/*` adalah **internal** (t
 
 - [ ] **Step 1: Route collections (list + create)**
 
-Create `src/app/api/collections/route.ts`:
+Create `app/api/collections/route.ts`:
 
 ```ts
 import { NextResponse } from 'next/server'
@@ -2289,7 +2289,7 @@ export async function POST(request: Request) {
 
 - [ ] **Step 2: Route collection detail (get/patch/delete)**
 
-Create `src/app/api/collections/[id]/route.ts`:
+Create `app/api/collections/[id]/route.ts`:
 
 ```ts
 import { NextResponse } from 'next/server'
@@ -2352,7 +2352,7 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
 
 - [ ] **Step 3: Route upload & reorder foto**
 
-Create `src/app/api/collections/[id]/photos/route.ts`:
+Create `app/api/collections/[id]/photos/route.ts`:
 
 ```ts
 import { NextResponse } from 'next/server'
@@ -2407,7 +2407,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
 - [ ] **Step 4: Route hapus satu foto**
 
-Create `src/app/api/photos/[id]/route.ts`:
+Create `app/api/photos/[id]/route.ts`:
 
 ```ts
 import { NextResponse } from 'next/server'
@@ -2446,7 +2446,7 @@ Stop server (Ctrl+C).
 - [ ] **Step 6: Commit**
 
 ```bash
-git add src/app/api/collections src/app/api/photos
+git add app/api/collections app/api/photos
 git commit -m "feat: add internal collections and photos APIs (CRUD, upload, reorder)"
 ```
 
@@ -2455,7 +2455,7 @@ git commit -m "feat: add internal collections and photos APIs (CRUD, upload, reo
 ### Task 14: Halaman Collections (List + Buat Koleksi)
 
 **Files:**
-- Create: `src/app/collections/page.tsx`, `src/components/new-collection-dialog.tsx`
+- Create: `app/collections/page.tsx`, `components/new-collection-dialog.tsx`
 - Consume (komponen shadcn): card, button, dialog, input, textarea, label, badge
 
 **Interfaces:**
@@ -2463,7 +2463,7 @@ git commit -m "feat: add internal collections and photos APIs (CRUD, upload, reo
 
 - [ ] **Step 1: Tulis dialog buat koleksi (client)**
 
-Create `src/components/new-collection-dialog.tsx`:
+Create `components/new-collection-dialog.tsx`:
 
 ```tsx
 'use client'
@@ -2562,7 +2562,7 @@ export function NewCollectionDialog() {
 
 - [ ] **Step 2: Tulis halaman list koleksi (server component)**
 
-Create `src/app/collections/page.tsx`:
+Create `app/collections/page.tsx`:
 
 ```tsx
 import Link from 'next/link'
@@ -2649,7 +2649,7 @@ Buka `http://localhost:3000/collections`: buat 1 koleksi via dialog (isi semua f
 - [ ] **Step 4: Commit**
 
 ```bash
-git add src/app/collections/page.tsx src/components/new-collection-dialog.tsx
+git add app/collections/page.tsx components/new-collection-dialog.tsx
 git commit -m "feat: add collections list page with create dialog"
 ```
 
@@ -2658,7 +2658,7 @@ git commit -m "feat: add collections list page with create dialog"
 ### Task 15: Halaman Detail Koleksi (Upload, Arrange, Edit, Pause)
 
 **Files:**
-- Create: `src/app/collections/[id]/page.tsx`, `src/components/photo-uploader.tsx`, `src/components/photo-grid.tsx`, `src/components/collection-settings.tsx`
+- Create: `app/collections/[id]/page.tsx`, `components/photo-uploader.tsx`, `components/photo-grid.tsx`, `components/collection-settings.tsx`
 - Consume (shadcn): button, card, input, textarea, label, badge, dialog, separator
 
 **Interfaces:**
@@ -2666,7 +2666,7 @@ git commit -m "feat: add collections list page with create dialog"
 
 - [ ] **Step 1: Komponen upload foto**
 
-Create `src/components/photo-uploader.tsx`:
+Create `components/photo-uploader.tsx`:
 
 ```tsx
 'use client'
@@ -2722,7 +2722,7 @@ export function PhotoUploader({ collectionId }: { collectionId: string }) {
 
 - [ ] **Step 2: Komponen grid foto dengan drag-reorder & hapus**
 
-Create `src/components/photo-grid.tsx`:
+Create `components/photo-grid.tsx`:
 
 ```tsx
 'use client'
@@ -2818,7 +2818,7 @@ export function PhotoGrid({ collectionId, initialPhotos }: { collectionId: strin
 
 - [ ] **Step 3: Komponen pengaturan koleksi (edit + pause/activate + hapus)**
 
-Create `src/components/collection-settings.tsx`:
+Create `components/collection-settings.tsx`:
 
 ```tsx
 'use client'
@@ -2919,7 +2919,7 @@ export function CollectionSettings({ collection }: { collection: CollectionValue
 
 - [ ] **Step 4: Halaman detail (server component komposisi)**
 
-Create `src/app/collections/[id]/page.tsx`:
+Create `app/collections/[id]/page.tsx`:
 
 ```tsx
 import Link from 'next/link'
@@ -2987,14 +2987,14 @@ Stop server.
 - [ ] **Step 6: Commit**
 
 ```bash
-git add src/app/collections/\[id\]/page.tsx src/components/photo-uploader.tsx src/components/photo-grid.tsx src/components/collection-settings.tsx
+git add app/collections/\[id\]/page.tsx components/photo-uploader.tsx components/photo-grid.tsx components/collection-settings.tsx
 git commit -m "feat: add collection detail page with upload, drag reorder, and settings"
 ```
 
 ### Task 16: Halaman Accounts (Kelola Akun Threads Hermes)
 
 **Files:**
-- Create: `src/app/api/accounts/route.ts`, `src/app/api/accounts/[id]/route.ts`, `src/app/accounts/page.tsx`, `src/components/new-account-dialog.tsx`
+- Create: `app/api/accounts/route.ts`, `app/api/accounts/[id]/route.ts`, `app/accounts/page.tsx`, `components/new-account-dialog.tsx`
 - Consume (shadcn): table, button, dialog, input, label, badge, progress
 
 **Interfaces:**
@@ -3002,7 +3002,7 @@ git commit -m "feat: add collection detail page with upload, drag reorder, and s
 
 - [ ] **Step 1: Route accounts (list + create + patch)**
 
-Create `src/app/api/accounts/route.ts`:
+Create `app/api/accounts/route.ts`:
 
 ```ts
 import { NextResponse } from 'next/server'
@@ -3059,7 +3059,7 @@ export async function POST(request: Request) {
 }
 ```
 
-Create `src/app/api/accounts/[id]/route.ts`:
+Create `app/api/accounts/[id]/route.ts`:
 
 ```ts
 import { NextResponse } from 'next/server'
@@ -3085,7 +3085,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
 - [ ] **Step 2: Dialog tambah akun**
 
-Create `src/components/new-account-dialog.tsx`:
+Create `components/new-account-dialog.tsx`:
 
 ```tsx
 'use client'
@@ -3167,7 +3167,7 @@ export function NewAccountDialog() {
 
 - [ ] **Step 3: Halaman accounts (server component dengan progress bar)**
 
-Create `src/app/accounts/page.tsx`:
+Create `app/accounts/page.tsx`:
 
 ```tsx
 import { desc, gte, sql } from 'drizzle-orm'
@@ -3256,7 +3256,7 @@ Buka `http://localhost:3000/accounts`: tambah 2 akun (username bebas, limit 50).
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/app/api/accounts src/app/accounts/page.tsx src/components/new-account-dialog.tsx
+git add app/api/accounts app/accounts/page.tsx components/new-account-dialog.tsx
 git commit -m "feat: add accounts page with daily usage progress"
 ```
 
@@ -3265,7 +3265,7 @@ git commit -m "feat: add accounts page with daily usage progress"
 ### Task 17: Halaman Posting Tracker
 
 **Files:**
-- Create: `src/app/tracker/page.tsx`
+- Create: `app/tracker/page.tsx`
 - Consume (shadcn): table, card, badge, button, separator
 
 **Interfaces:**
@@ -3273,7 +3273,7 @@ git commit -m "feat: add accounts page with daily usage progress"
 
 - [ ] **Step 1: Tulis halaman tracker**
 
-Create `src/app/tracker/page.tsx`:
+Create `app/tracker/page.tsx`:
 
 ```tsx
 import Link from 'next/link'
@@ -3439,7 +3439,7 @@ export default async function TrackerPage({
 - [ ] **Step 2: Commit**
 
 ```bash
-git add src/app/tracker/page.tsx
+git add app/tracker/page.tsx
 git commit -m "feat: add posting tracker page with filters and failure list"
 ```
 
@@ -3448,7 +3448,7 @@ git commit -m "feat: add posting tracker page with filters and failure list"
 ### Task 18: Halaman Viral Hunting (List + Skip)
 
 **Files:**
-- Create: `src/app/hunting/page.tsx`, `src/app/api/hunts/[id]/skip/route.ts`
+- Create: `app/hunting/page.tsx`, `app/api/hunts/[id]/skip/route.ts`
 - Consume (shadcn): card, table, badge, button
 
 **Interfaces:**
@@ -3456,7 +3456,7 @@ git commit -m "feat: add posting tracker page with filters and failure list"
 
 - [ ] **Step 1: Route skip hunt**
 
-Create `src/app/api/hunts/[id]/skip/route.ts`:
+Create `app/api/hunts/[id]/skip/route.ts`:
 
 ```ts
 import { NextResponse } from 'next/server'
@@ -3475,7 +3475,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
 
 - [ ] **Step 2: Tombol skip (client)**
 
-Create `src/components/skip-hunt-button.tsx`:
+Create `components/skip-hunt-button.tsx`:
 
 ```tsx
 'use client'
@@ -3507,7 +3507,7 @@ export function SkipHuntButton({ huntId }: { huntId: string }) {
 
 - [ ] **Step 3: Halaman hunting**
 
-Create `src/app/hunting/page.tsx`:
+Create `app/hunting/page.tsx`:
 
 ```tsx
 import { desc } from 'drizzle-orm'
@@ -3621,19 +3621,19 @@ Catatan implementer: `latestMetrics` mengambil snapshot metrics terbaru per hunt
 - [ ] **Step 4: Commit**
 
 ```bash
-git add src/app/hunting/page.tsx src/app/api/hunts/\[id\]/skip/route.ts src/components/skip-hunt-button.tsx
+git add app/hunting/page.tsx app/api/hunts/\[id\]/skip/route.ts components/skip-hunt-button.tsx
 git commit -m "feat: add viral hunting page sorted by engagement with skip action"
 ```
 
 ### Task 19: Halaman Overview
 
 **Files:**
-- Create: `src/app/page.tsx`
+- Create: `app/page.tsx`
 - Consume (shadcn): card, badge, button; helper: `isAgentOnline`, `lastHeartbeatAt` (Task 10), `formatCount`, `timeAgo` (Task 12)
 
 - [ ] **Step 1: Tulis halaman overview**
 
-Replace isi `src/app/page.tsx` dengan:
+Replace isi `app/page.tsx` dengan:
 
 ```tsx
 import Link from 'next/link'
@@ -3776,7 +3776,7 @@ Buka `http://localhost:3000`: 4 kartu ringkasan tampil dengan angka, status "Age
 - [ ] **Step 3: Commit**
 
 ```bash
-git add src/app/page.tsx
+git add app/page.tsx
 git commit -m "feat: add overview page with summary cards and agent status"
 ```
 
@@ -4036,5 +4036,5 @@ git commit -m "docs: add Hermes agent brief and project README"
 1. **Spec coverage check** — semua bagian spec terpetakan: arsitektur (Task 1), data model (Task 2), pure logic (Task 3-4), auth (Task 5), semua 6 endpoint agent (Task 6-10), foto (Task 11), shell (Task 12), internal API + 5 halaman (Task 13-19), mock + smoke test (Task 20), Hermes kit (Task 21).
 2. **Konsistensi nama** — `fetchAndAssignTasks`, `claimTask`, `failTask`, `reportPosting`, `reportHunt`, `logActivity`, `verifyAgentAuth`, `generateTasks`, `pickAccount`, `isStaleAssigned`, `createTestDb`, `PhotoItem`, `CollectionValues` dipakai konsisten antar task.
 3. **Dua hal yang perlu diwaspadai pelaksana:**
-   - Jika `create-next-app` scaffold memakai folder `lib/` (bukan `src/lib/`) karena flag `--no-src-dir`, samakan path alias sesuai struktur yang dihasilkan — yang penting konsisten dengan `@/`.
+   - Scaffold memakai layout root-level (`app/`, `lib/`, `db/`, `components/` tanpa `src/`) dan alias `@/*` → `./*`. Semua path di plan ini sudah disesuaikan ke layout root-level.
    - shadcn `Badge` tidak selalu menerima prop `asChild`; bila TS error pada `<Badge asChild>` (Task 17), ganti dengan `<Link className={...}>` memakai class badge manual via `cn()`.
