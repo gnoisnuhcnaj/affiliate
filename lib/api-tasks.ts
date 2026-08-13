@@ -1,0 +1,136 @@
+import { asc, eq, gte, sql } from 'drizzle-orm'
+import type { Db } from '@/db'
+import { accounts, collections, hunts, photos, postings, tasks } from '@/db/schema'
+import { isStaleAssigned, pickAccount, type AccountUsage } from './task-assignment'
+import { logActivity } from './activity-log'
+
+export interface AgentTaskPayload {
+  taskId: string
+  postUrl: string
+  authorUsername: string
+  photoUrls: string[]
+  captionTemplate: string
+  affiliateLink: string
+  accountUsername: string
+}
+
+function startOfTodayIso(now: Date): string {
+  const start = new Date(now)
+  start.setHours(0, 0, 0, 0)
+  return start.toISOString()
+}
+
+/**
+ * Fetch pending tasks, recover stale assignments, assign each task to an
+ * active account that still has daily capacity, and return agent payloads.
+ */
+export async function fetchAndAssignTasks(db: Db, limit: number, baseUrl: string): Promise<AgentTaskPayload[]> {
+  const now = new Date()
+
+  // 1. Recover stale assigned tasks (agent crashed after fetching)
+  const assignedRows = await db.select().from(tasks).where(eq(tasks.status, 'assigned'))
+  for (const task of assignedRows) {
+    if (isStaleAssigned(task.assignedAt, now)) {
+      await db
+        .update(tasks)
+        .set({ status: 'pending', accountId: null, assignedAt: null })
+        .where(eq(tasks.id, task.id))
+    }
+  }
+
+  // 2. Active accounts only
+  const activeAccounts = await db.select().from(accounts).where(eq(accounts.status, 'active'))
+  if (activeAccounts.length === 0) return []
+
+  // 3. Usage today per account (counted from successful postings)
+  const usageRows = await db
+    .select({ accountId: postings.accountId, count: sql<number>`count(*)` })
+    .from(postings)
+    .where(gte(postings.postedAt, startOfTodayIso(now)))
+    .groupBy(postings.accountId)
+  const usedToday = new Map<string, number>(usageRows.map((r) => [r.accountId, Number(r.count)]))
+  const usage: AccountUsage[] = activeAccounts.map((a) => ({
+    id: a.id,
+    dailyLimit: a.dailyLimit,
+    usedToday: usedToday.get(a.id) ?? 0,
+  }))
+
+  // 4. Assign pending tasks oldest-first
+  const pending = await db
+    .select()
+    .from(tasks)
+    .where(eq(tasks.status, 'pending'))
+    .orderBy(asc(tasks.createdAt))
+    .limit(limit)
+
+  const payloads: AgentTaskPayload[] = []
+  for (const task of pending) {
+    const accountId = pickAccount(usage)
+    if (!accountId) break
+    const entry = usage.find((u) => u.id === accountId)
+    if (entry) entry.usedToday += 1
+
+    await db
+      .update(tasks)
+      .set({ status: 'assigned', accountId, assignedAt: now.toISOString() })
+      .where(eq(tasks.id, task.id))
+
+    payloads.push(await buildPayload(db, task.id, task.huntId, task.collectionId, accountId, baseUrl))
+  }
+
+  if (payloads.length > 0) {
+    await logActivity(db, 'tasks_fetched', { count: payloads.length })
+  }
+  return payloads
+}
+
+async function buildPayload(
+  db: Db,
+  taskId: string,
+  huntId: string,
+  collectionId: string,
+  accountId: string,
+  baseUrl: string,
+): Promise<AgentTaskPayload> {
+  const hunt = await db.select().from(hunts).where(eq(hunts.id, huntId)).get()
+  const collection = await db.select().from(collections).where(eq(collections.id, collectionId)).get()
+  const account = await db.select().from(accounts).where(eq(accounts.id, accountId)).get()
+  if (!hunt || !collection || !account) {
+    throw new Error(`task ${taskId} references missing hunt/collection/account`)
+  }
+  const photoRows = await db
+    .select()
+    .from(photos)
+    .where(eq(photos.collectionId, collectionId))
+    .orderBy(asc(photos.position))
+
+  return {
+    taskId,
+    postUrl: hunt.postUrl,
+    authorUsername: hunt.authorUsername,
+    photoUrls: photoRows.map((p) => `${baseUrl}/photos/${p.filename}`),
+    captionTemplate: collection.captionTemplate,
+    affiliateLink: collection.affiliateLink,
+    accountUsername: account.username,
+  }
+}
+
+/** Agent confirms it started working on the task. Only valid when assigned. */
+export async function claimTask(db: Db, taskId: string): Promise<boolean> {
+  const task = await db.select().from(tasks).where(eq(tasks.id, taskId)).get()
+  if (!task || task.status !== 'assigned') return false
+  await logActivity(db, 'task_claimed', { taskId })
+  return true
+}
+
+/** Agent reports a failure; the task will not be retried automatically. */
+export async function failTask(db: Db, taskId: string, reason: string): Promise<boolean> {
+  const task = await db.select().from(tasks).where(eq(tasks.id, taskId)).get()
+  if (!task || task.status !== 'assigned') return false
+  await db
+    .update(tasks)
+    .set({ status: 'failed', failureReason: reason, completedAt: new Date().toISOString() })
+    .where(eq(tasks.id, taskId))
+  await logActivity(db, 'post_failed', { taskId, reason })
+  return true
+}
