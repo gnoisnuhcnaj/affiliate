@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { nanoid } from 'nanoid'
+import { eq } from 'drizzle-orm'
 import { createTestDb } from './helpers/test-db'
 import { collections, hunts, tasks } from '@/db/schema'
 import { generateTasks } from '@/lib/task-generation'
@@ -87,5 +88,24 @@ describe('generateTasks', () => {
     await seedHunt(db, 'https://threads.net/@a/post/1', 'used')
     await seedHunt(db, 'https://threads.net/@b/post/2', 'skipped')
     expect(await generateTasks(db)).toBe(0)
+  })
+
+  it('continues round-robin rotation across calls (cursor seeded from existing task count)', async () => {
+    const db = createTestDb()
+    const colA = await seedCollection(db, 'Outfit A')
+    const colB = await seedCollection(db, 'Outfit B')
+
+    // Pre-existing task: hunt already targeted, assigned to colA (simulates a previous generateTasks run)
+    const oldHuntId = nanoid()
+    await db.insert(hunts).values({ id: oldHuntId, postUrl: 'https://threads.net/@old/post/0', authorUsername: 'old', status: 'used' })
+    await db.insert(tasks).values({ id: nanoid(), collectionId: colA, huntId: oldHuntId, status: 'done' })
+
+    // New hunt arrives → must be assigned to colB (cursor continues from 1)
+    await seedHunt(db, 'https://threads.net/@new/post/1')
+    const created = await generateTasks(db)
+
+    expect(created).toBe(1)
+    const newTask = (await db.select().from(tasks).where(eq(tasks.status, 'pending'))).at(0)
+    expect(newTask?.collectionId).toBe(colB)
   })
 })
