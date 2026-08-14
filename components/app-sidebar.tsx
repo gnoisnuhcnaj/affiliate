@@ -7,6 +7,7 @@ import { Separator } from '@/components/ui/separator'
 
 const NAV_ITEMS = [
   { href: '/', label: 'Overview' },
+  { href: '/gallery', label: 'Gallery' },
   { href: '/collections', label: 'Koleksi' },
   { href: '/tracker', label: 'Posting Tracker' },
   { href: '/hunting', label: 'Viral Hunting' },
