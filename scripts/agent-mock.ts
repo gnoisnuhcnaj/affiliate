@@ -11,7 +11,7 @@ const envVars: Record<string, string> = {}
 if (fs.existsSync(envPath)) {
   for (const line of fs.readFileSync(envPath, 'utf8').split('\n')) {
     const match = line.match(/^([A-Z_]+)=(.*)$/)
-    if (match) envVars[match[1]] = match[2]
+    if (match) envVars[match[1]] = match[2].trim()
   }
 }
 
