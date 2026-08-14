@@ -12,7 +12,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
   const updates: Record<string, unknown> = {}
   if (body.status !== undefined) updates.status = body.status
-  if (body.dailyLimit !== undefined && body.dailyLimit > 0) updates.dailyLimit = Math.min(body.dailyLimit, 250)
+  if (body.dailyLimit !== undefined && body.dailyLimit > 0) updates.dailyLimit = Math.round(Math.min(Math.max(1, body.dailyLimit), 250))
+
+  if (Object.keys(updates).length === 0) {
+    return NextResponse.json({ ok: true })
+  }
 
   await db.update(accounts).set(updates).where(eq(accounts.id, id))
   return NextResponse.json({ ok: true })

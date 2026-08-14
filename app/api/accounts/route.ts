@@ -41,7 +41,7 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as { username?: string; dailyLimit?: number } | null
   const username = body?.username?.trim()
   if (!username) return NextResponse.json({ error: 'Username wajib diisi' }, { status: 400 })
-  const dailyLimit = body?.dailyLimit && body.dailyLimit > 0 ? Math.min(body.dailyLimit, 250) : 50
+  const dailyLimit = body?.dailyLimit && body.dailyLimit > 0 ? Math.round(Math.min(Math.max(1, body.dailyLimit), 250)) : 50
 
   const existing = await db.select().from(accounts).where(eq(accounts.username, username)).get()
   if (existing) return NextResponse.json({ error: 'Username sudah terdaftar' }, { status: 409 })
