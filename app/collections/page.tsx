@@ -25,7 +25,7 @@ export default async function CollectionsPage() {
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-2xl font-semibold tracking-tight">Koleksi</h2>
-          <p className="text-sm text-muted-foreground">Kumpulan foto produk + link affiliate yang disebarkan agent.</p>
+          <p className="text-sm text-muted-foreground">Album foto yang diambil dari Gallery untuk disebarkan agent.</p>
         </div>
         <NewCollectionDialog />
       </div>

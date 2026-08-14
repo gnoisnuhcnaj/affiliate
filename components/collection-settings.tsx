@@ -48,7 +48,7 @@ export function CollectionSettings({ collection }: { collection: CollectionValue
   }
 
   const handleDelete = async () => {
-    if (!confirm('Hapus koleksi ini beserta semua fotonya?')) return
+    if (!confirm('Hapus album ini? Foto-fotonya tetap aman di Gallery.')) return
     await fetch(`/api/collections/${collection.id}`, { method: 'DELETE' })
     router.push('/collections')
     router.refresh()
