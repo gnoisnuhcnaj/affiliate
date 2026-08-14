@@ -1,8 +1,8 @@
-import { sqliteTable, text, integer, primaryKey } from 'drizzle-orm/sqlite-core'
+import { pgTable, text, integer, primaryKey } from 'drizzle-orm/pg-core'
 
 const nowIso = () => new Date().toISOString()
 
-export const collections = sqliteTable('collections', {
+export const collections = pgTable('collections', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),
   captionTemplate: text('caption_template').notNull(),
@@ -12,14 +12,14 @@ export const collections = sqliteTable('collections', {
   updatedAt: text('updated_at').notNull().$defaultFn(nowIso),
 })
 
-export const photos = sqliteTable('photos', {
+export const photos = pgTable('photos', {
   id: text('id').primaryKey(),
   filename: text('filename').notNull(),
   affiliateLink: text('affiliate_link').notNull(),
   uploadedAt: text('uploaded_at').notNull().$defaultFn(nowIso),
 })
 
-export const collectionPhotos = sqliteTable(
+export const collectionPhotos = pgTable(
   'collection_photos',
   {
     collectionId: text('collection_id')
@@ -33,7 +33,7 @@ export const collectionPhotos = sqliteTable(
   (table) => [primaryKey({ columns: [table.collectionId, table.photoId] })],
 )
 
-export const accounts = sqliteTable('accounts', {
+export const accounts = pgTable('accounts', {
   id: text('id').primaryKey(),
   username: text('username').notNull().unique(),
   dailyLimit: integer('daily_limit').notNull().default(50),
@@ -41,7 +41,7 @@ export const accounts = sqliteTable('accounts', {
   createdAt: text('created_at').notNull().$defaultFn(nowIso),
 })
 
-export const hunts = sqliteTable('hunts', {
+export const hunts = pgTable('hunts', {
   id: text('id').primaryKey(),
   postUrl: text('post_url').notNull().unique(),
   authorUsername: text('author_username').notNull(),
@@ -51,7 +51,7 @@ export const hunts = sqliteTable('hunts', {
   status: text('status').notNull().default('new'), // 'new' | 'used' | 'skipped'
 })
 
-export const huntMetrics = sqliteTable('hunt_metrics', {
+export const huntMetrics = pgTable('hunt_metrics', {
   id: text('id').primaryKey(),
   huntId: text('hunt_id')
     .notNull()
@@ -63,7 +63,7 @@ export const huntMetrics = sqliteTable('hunt_metrics', {
   measuredAt: text('measured_at').notNull().$defaultFn(nowIso),
 })
 
-export const tasks = sqliteTable('tasks', {
+export const tasks = pgTable('tasks', {
   id: text('id').primaryKey(),
   type: text('type').notNull().default('post_comment'),
   collectionId: text('collection_id')
@@ -81,7 +81,7 @@ export const tasks = sqliteTable('tasks', {
   completedAt: text('completed_at'),
 })
 
-export const postings = sqliteTable('postings', {
+export const postings = pgTable('postings', {
   id: text('id').primaryKey(),
   taskId: text('task_id')
     .notNull()
@@ -99,7 +99,7 @@ export const postings = sqliteTable('postings', {
   postedAt: text('posted_at').notNull(),
 })
 
-export const activityLog = sqliteTable('activity_log', {
+export const activityLog = pgTable('activity_log', {
   id: text('id').primaryKey(),
   event: text('event').notNull(),
   detail: text('detail'), // JSON string

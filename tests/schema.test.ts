@@ -6,7 +6,7 @@ import { collectionPhotos, collections, photos } from '@/db/schema'
 
 describe('database schema', () => {
   it('insert & select collection with photos', async () => {
-    const db = createTestDb()
+    const db = await createTestDb()
     const colId = nanoid()
     await db.insert(collections).values({
       id: colId,
@@ -26,7 +26,7 @@ describe('database schema', () => {
   })
 
   it('supports the gallery model: affiliateLink, uploadedAt, multi-album join', async () => {
-    const db = createTestDb()
+    const db = await createTestDb()
     const photoId = nanoid()
     await db.insert(photos).values({ id: photoId, filename: 'g.jpg', affiliateLink: 'https://shopee.ee/x' })
     const colA = nanoid()
@@ -46,7 +46,7 @@ describe('database schema', () => {
   })
 
   it('cascades album entries when a collection is deleted, keeping gallery photos', async () => {
-    const db = createTestDb()
+    const db = await createTestDb()
     const colId = nanoid()
     const photoId = nanoid()
     await db.insert(collections).values({ id: colId, name: 'Album', captionTemplate: 't' })

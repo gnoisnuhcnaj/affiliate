@@ -1,12 +1,13 @@
 import { desc } from 'drizzle-orm'
 import { GalleryGrid } from '@/components/gallery-grid'
 import { GalleryUploader } from '@/components/gallery-uploader'
-import { db } from '@/db'
+import { getDb } from '@/db'
 import { photos } from '@/db/schema'
 
 export const dynamic = 'force-dynamic'
 
 export default async function GalleryPage() {
+  const db = await getDb()
   const allPhotos = await db.select().from(photos).orderBy(desc(photos.uploadedAt))
 
   return (

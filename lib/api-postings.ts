@@ -17,10 +17,10 @@ export interface PostingReport {
  * Effects: insert postings row, task -> done, hunt -> used.
  */
 export async function reportPosting(db: Db, report: PostingReport): Promise<boolean> {
-  const task = await db.select().from(tasks).where(eq(tasks.id, report.taskId)).get()
+  const task = (await db.select().from(tasks).where(eq(tasks.id, report.taskId)))[0]
   if (!task || task.status !== 'assigned' || !task.accountId) return false
 
-  const hunt = await db.select().from(hunts).where(eq(hunts.id, task.huntId)).get()
+  const hunt = (await db.select().from(hunts).where(eq(hunts.id, task.huntId)))[0]
   if (!hunt) return false
 
   await db.insert(postings).values({

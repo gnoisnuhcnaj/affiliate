@@ -3,7 +3,7 @@ import { eq, gte, sql } from 'drizzle-orm'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { db } from '@/db'
+import { getDb } from '@/db'
 import { accounts, collections, postings, tasks } from '@/db/schema'
 import { isAgentOnline, lastHeartbeatAt } from '@/lib/heartbeat'
 import { formatCount, timeAgo } from '@/lib/format'
@@ -17,6 +17,7 @@ function startOfTodayIso(): string {
 }
 
 export default async function OverviewPage() {
+  const db = await getDb()
   const [todayPostings, totalPostings, activeCollections, activeAccounts, pendingTasks] = await Promise.all([
     db.select().from(postings).where(gte(postings.postedAt, startOfTodayIso())),
     db.select().from(postings),

@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { eq } from 'drizzle-orm'
-import { db } from '@/db'
+import { getDb } from '@/db'
 import { accounts } from '@/db/schema'
 
 export const dynamic = 'force-dynamic'
@@ -21,6 +21,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     return NextResponse.json({ ok: true })
   }
 
+  const db = await getDb()
   await db.update(accounts).set(updates).where(eq(accounts.id, id))
   return NextResponse.json({ ok: true })
 }

@@ -5,12 +5,12 @@ import { AGENT_ONLINE_WINDOW_MS, isAgentOnline, lastHeartbeatAt } from '@/lib/he
 
 describe('lastHeartbeatAt', () => {
   it('returns null when no heartbeat was logged', async () => {
-    const db = createTestDb()
+    const db = await createTestDb()
     expect(await lastHeartbeatAt(db)).toBeNull()
   })
 
   it('returns the newest heartbeat timestamp', async () => {
-    const db = createTestDb()
+    const db = await createTestDb()
     await logActivity(db, 'heartbeat')
     await logActivity(db, 'tasks_fetched') // non-heartbeat must be ignored
     const value = await lastHeartbeatAt(db)

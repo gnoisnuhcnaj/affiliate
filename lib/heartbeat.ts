@@ -5,12 +5,12 @@ import { activityLog } from '@/db/schema'
 export const AGENT_ONLINE_WINDOW_MS = 60 * 60 * 1000 // 1 hour
 
 export async function lastHeartbeatAt(db: Db): Promise<string | null> {
-  const row = await db
+  const rows = await db
     .select({ createdAt: activityLog.createdAt })
     .from(activityLog)
     .where(eq(activityLog.event, 'heartbeat'))
     .orderBy(desc(activityLog.createdAt))
-    .get()
+  const row = rows[0]
   return row?.createdAt ?? null
 }
 

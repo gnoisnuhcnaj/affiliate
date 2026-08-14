@@ -16,11 +16,13 @@ Dashboard local untuk mengoperasikan kampanye affiliate Threads bersama Hermes a
 ```bash
 pnpm install
 cp .env.example .env   # lalu isi AGENT_API_KEY dengan string acak
-pnpm db:migrate        # pertama kali saja
 pnpm dev               # buka http://localhost:3000
 ```
 
-> **Catatan migrasi:** migration `0002` membuat ulang tabel `photos`; jika DB sudah berisi data, replay migration akan menghapus baris `collection_photos` (cascade). Backup tabel `collection_photos` dulu sebelum replay, lalu restore setelahnya.
+## Database
+
+- **Lokal (default):** Postgres embedded (PGlite) di `data/pg` — tanpa setup apa pun.
+- **Produksi/VPS:** set `DATABASE_URL` ke Postgres (misal service Postgres openship). Migration otomatis saat app start. Panduan lengkap: `docs/deploy-openship.md`.
 
 ## Menghubungkan Hermes agent
 

@@ -1,13 +1,14 @@
 import { NextResponse } from 'next/server'
 import { desc } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
-import { db } from '@/db'
+import { getDb } from '@/db'
 import { photos } from '@/db/schema'
 import { savePhoto, validatePhoto } from '@/lib/photos'
 
 export const dynamic = 'force-dynamic'
 
 export async function GET() {
+  const db = await getDb()
   const all = await db.select().from(photos).orderBy(desc(photos.uploadedAt))
   return NextResponse.json({ photos: all })
 }
@@ -22,6 +23,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Setiap foto wajib punya affiliate link' }, { status: 400 })
   }
 
+  const db = await getDb()
   const added: Array<{ id: string; filename: string; url: string; affiliateLink: string }> = []
   const errors: string[] = []
   for (let i = 0; i < files.length; i++) {

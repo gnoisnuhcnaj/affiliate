@@ -1,12 +1,13 @@
 import { NextResponse } from 'next/server'
 import { asc, desc, sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
-import { db } from '@/db'
+import { getDb } from '@/db'
 import { collectionPhotos, collections, postings } from '@/db/schema'
 
 export const dynamic = 'force-dynamic'
 
 export async function GET() {
+  const db = await getDb()
   const all = await db.select().from(collections).orderBy(desc(collections.createdAt))
   const joinRows = await db.select().from(collectionPhotos).orderBy(asc(collectionPhotos.position))
   const countRows = await db
@@ -39,6 +40,7 @@ export async function POST(request: Request) {
   if (!body?.name?.trim() || !body.captionTemplate?.trim()) {
     return NextResponse.json({ error: 'Nama dan caption template wajib diisi' }, { status: 400 })
   }
+  const db = await getDb()
   const id = nanoid()
   await db.insert(collections).values({
     id,

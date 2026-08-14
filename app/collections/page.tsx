@@ -3,13 +3,14 @@ import { asc, desc, sql } from 'drizzle-orm'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { NewCollectionDialog } from '@/components/new-collection-dialog'
-import { db } from '@/db'
+import { getDb } from '@/db'
 import { collectionPhotos, collections, photos, postings } from '@/db/schema'
 import { formatCount } from '@/lib/format'
 
 export const dynamic = 'force-dynamic'
 
 export default async function CollectionsPage() {
+  const db = await getDb()
   const all = await db.select().from(collections).orderBy(desc(collections.createdAt))
   const joinRows = await db.select().from(collectionPhotos).orderBy(asc(collectionPhotos.position))
   const allPhotos = await db.select().from(photos)

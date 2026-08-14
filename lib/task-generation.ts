@@ -25,10 +25,10 @@ export async function generateTasks(db: Db): Promise<number> {
     .orderBy(asc(hunts.huntedAt))
   if (untargeted.length === 0) return 0
 
-  const totalRow = await db
+  const totalRows = await db
     .select({ count: sql<number>`count(*)` })
     .from(tasks)
-    .get()
+  const totalRow = totalRows[0]
   let cursor = Number(totalRow?.count ?? 0)
 
   let created = 0

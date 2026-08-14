@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { and, eq } from 'drizzle-orm'
-import { db } from '@/db'
+import { getDb } from '@/db'
 import { collectionPhotos } from '@/db/schema'
 
 export const dynamic = 'force-dynamic'
@@ -11,6 +11,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!body?.photoIds || body.photoIds.length === 0) {
     return NextResponse.json({ error: 'Pilih minimal satu foto' }, { status: 400 })
   }
+  const db = await getDb()
   const existing = await db.select().from(collectionPhotos).where(eq(collectionPhotos.collectionId, id))
   const existingPhotoIds = new Set(existing.map((e) => e.photoId))
   let nextPosition = existing.length === 0 ? 0 : Math.max(...existing.map((e) => e.position)) + 1
@@ -33,6 +34,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   const { id } = await params
   const body = (await request.json().catch(() => null)) as { photos?: Array<{ photoId: string; position: number }> } | null
   if (!body?.photos) return NextResponse.json({ error: 'Body tidak valid' }, { status: 400 })
+  const db = await getDb()
   for (const item of body.photos) {
     await db
       .update(collectionPhotos)

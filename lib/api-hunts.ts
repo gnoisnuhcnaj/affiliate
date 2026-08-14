@@ -23,7 +23,7 @@ export interface HuntReportResult {
  * New hunts immediately become pending tasks (round-robin over active collections).
  */
 export async function reportHunt(db: Db, report: HuntReport): Promise<HuntReportResult> {
-  const existing = await db.select().from(hunts).where(eq(hunts.postUrl, report.postUrl)).get()
+  const existing = (await db.select().from(hunts).where(eq(hunts.postUrl, report.postUrl)))[0]
 
   let hunt = existing
   let created = false
@@ -36,7 +36,7 @@ export async function reportHunt(db: Db, report: HuntReport): Promise<HuntReport
       postText: report.postText ?? null,
       postedAt: report.postedAt ?? null,
     })
-    hunt = await db.select().from(hunts).where(eq(hunts.id, id)).get()
+    hunt = (await db.select().from(hunts).where(eq(hunts.id, id)))[0]
     created = true
   }
   if (!hunt) throw new Error('hunt insert failed')

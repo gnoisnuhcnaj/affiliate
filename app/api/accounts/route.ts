@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { desc, eq, gte, sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
-import { db } from '@/db'
+import { getDb } from '@/db'
 import { accounts, postings } from '@/db/schema'
 
 export const dynamic = 'force-dynamic'
@@ -13,6 +13,7 @@ function startOfTodayIso(): string {
 }
 
 export async function GET() {
+  const db = await getDb()
   const all = await db.select().from(accounts).orderBy(desc(accounts.createdAt))
   const todayRows = await db
     .select({ accountId: postings.accountId, count: sql<number>`count(*)` })
@@ -43,7 +44,8 @@ export async function POST(request: Request) {
   if (!username) return NextResponse.json({ error: 'Username wajib diisi' }, { status: 400 })
   const dailyLimit = body?.dailyLimit && body.dailyLimit > 0 ? Math.round(Math.min(Math.max(1, body.dailyLimit), 250)) : 50
 
-  const existing = await db.select().from(accounts).where(eq(accounts.username, username)).get()
+  const db = await getDb()
+  const existing = (await db.select().from(accounts).where(eq(accounts.username, username)))[0]
   if (existing) return NextResponse.json({ error: 'Username sudah terdaftar' }, { status: 409 })
 
   const id = nanoid()

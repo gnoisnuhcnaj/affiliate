@@ -10,7 +10,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { SkipHuntButton } from '@/components/skip-hunt-button'
-import { db } from '@/db'
+import { getDb } from '@/db'
 import { huntMetrics, hunts } from '@/db/schema'
 import { formatCount, timeAgo } from '@/lib/format'
 
@@ -23,6 +23,7 @@ const STATUS_LABEL: Record<string, string> = {
 }
 
 export default async function HuntingPage() {
+  const db = await getDb()
   const allHunts = await db.select().from(hunts).orderBy(desc(hunts.huntedAt))
   const allMetrics = await db.select().from(huntMetrics)
 

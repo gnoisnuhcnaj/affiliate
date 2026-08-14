@@ -5,7 +5,7 @@ import { createTestDb } from './helpers/test-db'
 import { accounts, collectionPhotos, collections, hunts, photos, postings, tasks } from '@/db/schema'
 import { fetchAndAssignTasks } from '@/lib/api-tasks'
 
-type TestDb = ReturnType<typeof createTestDb>
+type TestDb = Awaited<ReturnType<typeof createTestDb>>
 
 async function seedBase(db: TestDb) {
   const collectionId = nanoid()
@@ -35,7 +35,7 @@ async function seedBase(db: TestDb) {
 
 describe('fetchAndAssignTasks', () => {
   it('assigns a pending task and returns full payload with photos in position order', async () => {
-    const db = createTestDb()
+    const db = await createTestDb()
     const { accountId, taskId } = await seedBase(db)
 
     const result = await fetchAndAssignTasks(db, 5, 'http://localhost:3000')
@@ -49,13 +49,13 @@ describe('fetchAndAssignTasks', () => {
     expect(result[0].affiliateLink).toBe('https://shopee.ee/a') // link foto pertama untuk caption
     expect(result[0].accountUsername).toBe('agent.one')
 
-    const task = await db.select().from(tasks).where(eq(tasks.id, taskId)).get()
+    const task = (await db.select().from(tasks).where(eq(tasks.id, taskId)))[0]
     expect(task?.status).toBe('assigned')
     expect(task?.accountId).toBe(accountId)
   })
 
   it('does not exceed the daily limit of an account', async () => {
-    const db = createTestDb()
+    const db = await createTestDb()
     const { collectionId, accountId } = await seedBase(db)
 
     // 2 postings today already fill the limit (dailyLimit = 2).
@@ -81,31 +81,31 @@ describe('fetchAndAssignTasks', () => {
   })
 
   it('does not assign tasks whose collection is paused', async () => {
-    const db = createTestDb()
+    const db = await createTestDb()
     const { collectionId, taskId } = await seedBase(db)
     await db.update(collections).set({ status: 'paused' }).where(eq(collections.id, collectionId))
 
     const result = await fetchAndAssignTasks(db, 5, 'http://localhost:3000')
     expect(result).toHaveLength(0)
 
-    const task = await db.select().from(tasks).where(eq(tasks.id, taskId)).get()
+    const task = (await db.select().from(tasks).where(eq(tasks.id, taskId)))[0]
     expect(task?.status).toBe('pending')
   })
 
   it('does not assign tasks whose hunt is skipped', async () => {
-    const db = createTestDb()
+    const db = await createTestDb()
     const { huntId, taskId } = await seedBase(db)
     await db.update(hunts).set({ status: 'skipped' }).where(eq(hunts.id, huntId))
 
     const result = await fetchAndAssignTasks(db, 5, 'http://localhost:3000')
     expect(result).toHaveLength(0)
 
-    const task = await db.select().from(tasks).where(eq(tasks.id, taskId)).get()
+    const task = (await db.select().from(tasks).where(eq(tasks.id, taskId)))[0]
     expect(task?.status).toBe('pending')
   })
 
   it('skips paused accounts', async () => {
-    const db = createTestDb()
+    const db = await createTestDb()
     await seedBase(db)
     await db.update(accounts).set({ status: 'paused' })
 
@@ -114,7 +114,7 @@ describe('fetchAndAssignTasks', () => {
   })
 
   it('recovers stale assigned tasks (>1h) back to the pool', async () => {
-    const db = createTestDb()
+    const db = await createTestDb()
     const { taskId } = await seedBase(db)
     const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString()
     await db.update(tasks).set({ status: 'assigned', assignedAt: twoHoursAgo, accountId: null })
@@ -125,7 +125,7 @@ describe('fetchAndAssignTasks', () => {
   })
 
   it('respects the limit parameter', async () => {
-    const db = createTestDb()
+    const db = await createTestDb()
     const { collectionId } = await seedBase(db)
     await db.update(accounts).set({ dailyLimit: 100 })
     for (let i = 0; i < 4; i++) {
