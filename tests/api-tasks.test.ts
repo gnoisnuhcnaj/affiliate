@@ -74,6 +74,30 @@ describe('fetchAndAssignTasks', () => {
     expect(result).toHaveLength(0)
   })
 
+  it('does not assign tasks whose collection is paused', async () => {
+    const db = createTestDb()
+    const { collectionId, taskId } = await seedBase(db)
+    await db.update(collections).set({ status: 'paused' }).where(eq(collections.id, collectionId))
+
+    const result = await fetchAndAssignTasks(db, 5, 'http://localhost:3000')
+    expect(result).toHaveLength(0)
+
+    const task = await db.select().from(tasks).where(eq(tasks.id, taskId)).get()
+    expect(task?.status).toBe('pending')
+  })
+
+  it('does not assign tasks whose hunt is skipped', async () => {
+    const db = createTestDb()
+    const { huntId, taskId } = await seedBase(db)
+    await db.update(hunts).set({ status: 'skipped' }).where(eq(hunts.id, huntId))
+
+    const result = await fetchAndAssignTasks(db, 5, 'http://localhost:3000')
+    expect(result).toHaveLength(0)
+
+    const task = await db.select().from(tasks).where(eq(tasks.id, taskId)).get()
+    expect(task?.status).toBe('pending')
+  })
+
   it('skips paused accounts', async () => {
     const db = createTestDb()
     await seedBase(db)

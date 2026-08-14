@@ -1,4 +1,4 @@
-import { asc, eq, gte, sql } from 'drizzle-orm'
+import { and, asc, eq, gte, sql } from 'drizzle-orm'
 import type { Db } from '@/db'
 import { accounts, collections, hunts, photos, postings, tasks } from '@/db/schema'
 import { isStaleAssigned, pickAccount, type AccountUsage } from './task-assignment'
@@ -55,16 +55,25 @@ export async function fetchAndAssignTasks(db: Db, limit: number, baseUrl: string
     usedToday: usedToday.get(a.id) ?? 0,
   }))
 
-  // 4. Assign pending tasks oldest-first
+  // 4. Assign pending tasks oldest-first. Skip tasks whose collection is
+  // paused or whose hunt is not 'new' (they stay pending; spec §6).
   const pending = await db
-    .select()
+    .select({ task: tasks })
     .from(tasks)
-    .where(eq(tasks.status, 'pending'))
+    .innerJoin(collections, eq(tasks.collectionId, collections.id))
+    .innerJoin(hunts, eq(tasks.huntId, hunts.id))
+    .where(
+      and(
+        eq(tasks.status, 'pending'),
+        eq(collections.status, 'active'),
+        eq(hunts.status, 'new'),
+      ),
+    )
     .orderBy(asc(tasks.createdAt))
     .limit(limit)
 
   const payloads: AgentTaskPayload[] = []
-  for (const task of pending) {
+  for (const row of pending) {
     const accountId = pickAccount(usage)
     if (!accountId) break
     const entry = usage.find((u) => u.id === accountId)
@@ -73,9 +82,9 @@ export async function fetchAndAssignTasks(db: Db, limit: number, baseUrl: string
     await db
       .update(tasks)
       .set({ status: 'assigned', accountId, assignedAt: now.toISOString() })
-      .where(eq(tasks.id, task.id))
+      .where(eq(tasks.id, row.task.id))
 
-    payloads.push(await buildPayload(db, task.id, task.huntId, task.collectionId, accountId, baseUrl))
+    payloads.push(await buildPayload(db, row.task.id, row.task.huntId, row.task.collectionId, accountId, baseUrl))
   }
 
   if (payloads.length > 0) {
