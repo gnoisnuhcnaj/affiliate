@@ -11,7 +11,6 @@ async function seedTask(db: ReturnType<typeof createTestDb>, status: string) {
     id: collectionId,
     name: 'C',
     captionTemplate: 't',
-    affiliateLink: 'https://example.com',
   })
   const huntId = nanoid()
   await db.insert(hunts).values({ id: huntId, postUrl: `https://threads.net/@x/${nanoid()}`, authorUsername: 'x' })

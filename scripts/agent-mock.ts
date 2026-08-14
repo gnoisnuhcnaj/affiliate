@@ -51,7 +51,13 @@ async function main() {
 
   // 2. Fetch assigned tasks
   const data = (await call('GET', '/api/agent/tasks?limit=5')) as {
-    tasks: Array<{ taskId: string; postUrl: string; accountUsername: string; photoUrls: string[] }>
+    tasks: Array<{
+      taskId: string
+      postUrl: string
+      accountUsername: string
+      photos: Array<{ url: string; affiliateLink: string }>
+      affiliateLink: string
+    }>
   }
   if (data.tasks.length === 0) {
     console.log('Tidak ada task — buat koleksi aktif dulu di dashboard agar hunt dibuatkan task.')
@@ -68,7 +74,7 @@ async function main() {
       await call('POST', '/api/agent/postings', {
         taskId: task.taskId,
         commentPermalink: `${BASE_URL}/mock-comment/${task.taskId}`,
-        captionUsed: 'Lucu banget! Cek di sini: https://example.com/aff',
+        captionUsed: `Lucu banget! Cek di sini: ${task.affiliateLink}`,
         postedAt: new Date().toISOString(),
       })
     } else {

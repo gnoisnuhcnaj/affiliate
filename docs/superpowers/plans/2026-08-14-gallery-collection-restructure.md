@@ -4,7 +4,7 @@
 
 **Goal:** Foto menjadi entitas bebas di Gallery (masing-masing dengan Shopee affiliate link), collection menjadi album yang mengambil foto dari gallery, dan agent menerima link per foto — dengan tampilan foto rasio 4:5.
 
-**Architecture:** Refactor inkremental 4 task agar setiap commit tetap build-hijau: (1) transisi schema — tambah kolom baru, kolom lama dibuat nullable; (2) fitur Gallery (API + UI); (3) switch semua konsumen (API collections, payload agent, UI koleksi) ke model album + hapus kolom lama; (4) update mock agent + dokumentasi + verifikasi akhir. DB lokal kosong sehingga recreate tabel aman.
+**Architecture:** Refactor inkremental 4 task agar setiap commit tetap build-hijau: (1) transisi schema — tambah kolom baru, kolom lama dibuat nullable, PLUS migrasi data untuk mempertahankan koleksi+foto user yang sudah ada; (2) fitur Gallery (API + UI); (3) switch semua konsumen (API collections, payload agent, UI koleksi) ke model album + hapus kolom lama; (4) update mock agent + dokumentasi + verifikasi akhir. DB berisi data user (1 koleksi, 1 foto) sehingga migrasi memakai strategi extract→clear→migrate→restore agar data tidak hilang.
 
 **Tech Stack:** Next.js 15 (root-level layout), Drizzle ORM + better-sqlite3, shadcn/ui native, Vitest, pnpm. Branch: `main` (bekerja langsung di main — repo lokal single-user; buat branch fitur baru `feat/gallery-restructure`).
 
@@ -21,6 +21,7 @@
 - Hapus koleksi TIDAK menghapus foto fisik (foto milik gallery); hapus foto mengeluarkannya dari semua album (cascade join table)
 - Internal routes tanpa auth; `/api/agent/*` tetap Bearer AGENT_API_KEY
 - Commit messages conventional; setiap task berakhir dengan tsc clean + lint 0 errors + semua test passing
+- **Data user harus dipertahankan**: DB berisi 1 koleksi user "Yellow Lucu" (id `0wc3cK-WhH8iNiIVGCnac`) + 1 foto (id `4wSPiLpzapU5mNXmkNQty`, file `V78Wuy36QxuUHNoWrQne-.jpg`). Migrasi memakai strategi extract→wipe→migrate→restore (Task 1). Cleanup data test di task mana pun TIDAK BOLEH menyentuh data user ini.
 
 ---
 
@@ -134,14 +135,77 @@ Update baris import menjadi:
 import { sqliteTable, text, integer, primaryKey } from 'drizzle-orm/sqlite-core'
 ```
 
-- [ ] **Step 4: Generate & apply migration**
+- [ ] **Step 4: Backup data user + wipe baris lama**
+
+DB berisi data user (1 koleksi "Yellow Lucu" + 1 foto). Menambah kolom `uploadedAt` NOT NULL tanpa default SQL akan membuat recreate tabel gagal menyalin baris lama. Maka extract dulu ke JSON, wipe baris, migrate di tabel kosong, lalu restore.
+
+```bash
+node -e "
+const Database = require('better-sqlite3');
+const db = new Database('./data/app.db');
+const cols = db.prepare('SELECT * FROM collections').all();
+const phs = db.prepare('SELECT * FROM photos').all();
+require('fs').writeFileSync('/tmp/gallery-backup.json', JSON.stringify({ collections: cols, photos: phs }, null, 2));
+db.prepare('DELETE FROM photos').run();
+db.prepare('DELETE FROM collections').run();
+console.log('extracted', cols.length, 'collections,', phs.length, 'photos; rows wiped; backup /tmp/gallery-backup.json');
+"
+```
+
+Expected: output `extracted 1 collections, 1 photos; rows wiped; backup ...`. File foto fisik (`photos/V78Wuy36QxuUHNoWrQne-.jpg`) TIDAK disentuh.
+
+- [ ] **Step 5: Generate & apply migration (tabel kosong)**
 
 ```bash
 pnpm db:generate
 pnpm db:migrate
 ```
 
-Expected: migration baru muncul di `drizzle/` (recreate `photos` dengan kolom baru + create `collection_photos`); migrate sukses.
+Expected: migration baru muncul di `drizzle/` (recreate `photos` dengan kolom baru + create `collection_photos`); migrate sukses (tabel kosong, tidak ada pelanggaran NOT NULL).
+
+- [ ] **Step 6: Restore data user ke skema baru**
+
+```bash
+node -e "
+const Database = require('better-sqlite3');
+const db = new Database('./data/app.db');
+const backup = JSON.parse(require('fs').readFileSync('/tmp/gallery-backup.json', 'utf8'));
+for (const c of backup.collections) {
+  db.prepare('INSERT INTO collections (id, name, caption_template, affiliate_link, status, notes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(c.id, c.name, c.caption_template, c.affiliate_link, c.status, c.notes, c.created_at, c.updated_at);
+}
+for (const p of backup.photos) {
+  const coll = backup.collections.find(c => c.id === p.collection_id);
+  const link = coll ? coll.affiliate_link : '';
+  db.prepare('INSERT INTO photos (id, filename, affiliate_link, uploaded_at, collection_id, position) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(p.id, p.filename, link, new Date().toISOString(), p.collection_id, p.position);
+  if (coll) {
+    db.prepare('INSERT INTO collection_photos (collection_id, photo_id, position) VALUES (?, ?, ?)')
+      .run(coll.id, p.id, p.position);
+  }
+}
+console.log('restored', backup.collections.length, 'collections,', backup.photos.length, 'photos + join entries');
+"
+```
+
+Expected: `restored 1 collections, 1 photos + join entries`. Koleksi user "Yellow Lucu" kembali ada, fotonya kini punya `affiliateLink = 'abcded'` (link lama koleksinya) dan masuk albumnya via `collection_photos`.
+
+- [ ] **Step 7: Jalankan test — pastikan lulus**
+
+Run: `pnpm test`
+Expected: semua PASS (schema tests baru + semua test lama — kode lama tetap jalan karena kolom lama masih ada dan nullable).
+
+- [ ] **Step 8: Verifikasi tsc & lint**
+
+Run: `pnpm exec tsc --noEmit && pnpm lint`
+Expected: keduanya bersih (0 errors; warning lama yang sudah ada boleh tetap).
+
+- [ ] **Step 9: Commit**
+
+```bash
+git add db/schema.ts drizzle/ tests/schema.test.ts
+git commit -m "feat(schema): add gallery fields and collection_photos join table (transitional, data preserved)"
+```
 
 - [ ] **Step 5: Jalankan test — pastikan lulus**
 

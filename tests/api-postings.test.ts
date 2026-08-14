@@ -11,7 +11,6 @@ async function seedAssignedTask(db: ReturnType<typeof createTestDb>) {
     id: collectionId,
     name: 'Outfit A',
     captionTemplate: 'Nice! {link}',
-    affiliateLink: 'https://example.com/aff',
   })
   const accountId = nanoid()
   await db.insert(accounts).values({ id: accountId, username: 'agent.one' })

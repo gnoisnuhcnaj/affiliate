@@ -1,16 +1,14 @@
 import { NextResponse } from 'next/server'
 import { asc, eq } from 'drizzle-orm'
 import { db } from '@/db'
-import { collections, photos, postings, tasks } from '@/db/schema'
+import { collectionPhotos, collections, photos, postings, tasks } from '@/db/schema'
 import { generateTasks } from '@/lib/task-generation'
-import { deletePhotoFile } from '@/lib/photos'
 
 export const dynamic = 'force-dynamic'
 
 type PatchBody = {
   name?: string
   captionTemplate?: string
-  affiliateLink?: string
   status?: 'active' | 'paused'
   notes?: string
 }
@@ -19,8 +17,18 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const { id } = await params
   const collection = await db.select().from(collections).where(eq(collections.id, id)).get()
   if (!collection) return NextResponse.json({ error: 'Koleksi tidak ditemukan' }, { status: 404 })
-  const photoRows = await db.select().from(photos).where(eq(photos.collectionId, id)).orderBy(asc(photos.position))
-  return NextResponse.json({ collection, photos: photoRows })
+  const albumRows = await db
+    .select({
+      photoId: collectionPhotos.photoId,
+      position: collectionPhotos.position,
+      filename: photos.filename,
+      affiliateLink: photos.affiliateLink,
+    })
+    .from(collectionPhotos)
+    .innerJoin(photos, eq(collectionPhotos.photoId, photos.id))
+    .where(eq(collectionPhotos.collectionId, id))
+    .orderBy(asc(collectionPhotos.position))
+  return NextResponse.json({ collection, photos: albumRows })
 }
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -34,7 +42,6 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   const updates: Partial<typeof collections.$inferInsert> = { updatedAt: new Date().toISOString() }
   if (body.name !== undefined) updates.name = body.name
   if (body.captionTemplate !== undefined) updates.captionTemplate = body.captionTemplate
-  if (body.affiliateLink !== undefined) updates.affiliateLink = body.affiliateLink
   if (body.status !== undefined) updates.status = body.status
   if (body.notes !== undefined) updates.notes = body.notes
 
@@ -49,9 +56,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
 export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  const photoRows = await db.select().from(photos).where(eq(photos.collectionId, id))
-  for (const photo of photoRows) deletePhotoFile(photo.filename)
-  // Remove dependent history before the collection row (FK enforcement is ON).
+  // Gallery photos stay (join rows cascade); remove dependent history first (FK enforcement is ON).
   await db.delete(postings).where(eq(postings.collectionId, id))
   await db.delete(tasks).where(eq(tasks.collectionId, id))
   await db.delete(collections).where(eq(collections.id, id))

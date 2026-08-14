@@ -1,6 +1,6 @@
 import { and, asc, eq, gte, sql } from 'drizzle-orm'
 import type { Db } from '@/db'
-import { accounts, collections, hunts, photos, postings, tasks } from '@/db/schema'
+import { accounts, collectionPhotos, collections, hunts, photos, postings, tasks } from '@/db/schema'
 import { isStaleAssigned, pickAccount, type AccountUsage } from './task-assignment'
 import { logActivity } from './activity-log'
 
@@ -8,7 +8,7 @@ export interface AgentTaskPayload {
   taskId: string
   postUrl: string
   authorUsername: string
-  photoUrls: string[]
+  photos: Array<{ url: string; affiliateLink: string }>
   captionTemplate: string
   affiliateLink: string
   accountUsername: string
@@ -107,19 +107,24 @@ async function buildPayload(
   if (!hunt || !collection || !account) {
     throw new Error(`task ${taskId} references missing hunt/collection/account`)
   }
-  const photoRows = await db
-    .select()
-    .from(photos)
-    .where(eq(photos.collectionId, collectionId))
-    .orderBy(asc(photos.position))
+  const albumRows = await db
+    .select({
+      filename: photos.filename,
+      affiliateLink: photos.affiliateLink,
+      position: collectionPhotos.position,
+    })
+    .from(collectionPhotos)
+    .innerJoin(photos, eq(collectionPhotos.photoId, photos.id))
+    .where(eq(collectionPhotos.collectionId, collectionId))
+    .orderBy(asc(collectionPhotos.position))
 
   return {
     taskId,
     postUrl: hunt.postUrl,
     authorUsername: hunt.authorUsername,
-    photoUrls: photoRows.map((p) => `${baseUrl}/photos/${p.filename}`),
+    photos: albumRows.map((p) => ({ url: `${baseUrl}/photos/${p.filename}`, affiliateLink: p.affiliateLink })),
     captionTemplate: collection.captionTemplate,
-    affiliateLink: collection.affiliateLink,
+    affiliateLink: albumRows[0]?.affiliateLink ?? '',
     accountUsername: account.username,
   }
 }
