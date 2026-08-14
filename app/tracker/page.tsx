@@ -32,7 +32,11 @@ export default async function TrackerPage({
   const allPostings = await db.select().from(postings).orderBy(desc(postings.postedAt))
   const collectionRows = await db.select().from(collections)
   const accountRows = await db.select().from(accounts)
-  const failedTasks = await db.select().from(tasks).where(eq(tasks.status, 'failed'))
+  const failedTasks = await db
+    .select()
+    .from(tasks)
+    .where(eq(tasks.status, 'failed'))
+    .orderBy(desc(tasks.completedAt))
   const todayCount = (
     await db.select().from(postings).where(gte(postings.postedAt, startOfTodayIso()))
   ).length
