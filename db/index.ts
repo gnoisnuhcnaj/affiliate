@@ -28,7 +28,10 @@ async function createDb() {
   return db
 }
 
-const dbPromise = createDb()
+const dbPromise = createDb().catch((err) => {
+  console.error('[db] startup failure (migrate/connect):', err)
+  throw err
+})
 
 /** Await this in every consumer instead of importing `db` directly. */
 export async function getDb() {
