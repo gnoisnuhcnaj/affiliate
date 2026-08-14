@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { asc, eq } from 'drizzle-orm'
 import { db } from '@/db'
-import { collections, photos } from '@/db/schema'
+import { collections, photos, postings, tasks } from '@/db/schema'
 import { generateTasks } from '@/lib/task-generation'
 import { deletePhotoFile } from '@/lib/photos'
 
@@ -51,6 +51,9 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
   const { id } = await params
   const photoRows = await db.select().from(photos).where(eq(photos.collectionId, id))
   for (const photo of photoRows) deletePhotoFile(photo.filename)
+  // Remove dependent history before the collection row (FK enforcement is ON).
+  await db.delete(postings).where(eq(postings.collectionId, id))
+  await db.delete(tasks).where(eq(tasks.collectionId, id))
   await db.delete(collections).where(eq(collections.id, id))
   return NextResponse.json({ ok: true })
 }

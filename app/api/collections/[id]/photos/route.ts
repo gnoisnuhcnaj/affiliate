@@ -15,7 +15,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (files.length === 0) return NextResponse.json({ error: 'Tidak ada file foto' }, { status: 400 })
 
   const existing = await db.select().from(photos).where(eq(photos.collectionId, id))
-  let nextPosition = existing.length
+  let nextPosition = existing.length === 0 ? 0 : Math.max(...existing.map((p) => p.position)) + 1
   const errors: string[] = []
   let added = 0
 
