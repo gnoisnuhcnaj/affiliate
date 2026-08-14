@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import { eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { createTestDb } from './helpers/test-db'
-import { collections, photos } from '@/db/schema'
+import { collectionPhotos, collections, photos } from '@/db/schema'
 
 describe('database schema', () => {
   it('insert & select collection with photos', async () => {
@@ -21,5 +22,39 @@ describe('database schema', () => {
 
     const photoRows = await db.select().from(photos)
     expect(photoRows).toHaveLength(1)
+  })
+
+  it('supports the gallery model: affiliateLink, uploadedAt, multi-album join', async () => {
+    const db = createTestDb()
+    const photoId = nanoid()
+    await db.insert(photos).values({ id: photoId, filename: 'g.jpg', affiliateLink: 'https://shopee.ee/x' })
+    const colA = nanoid()
+    const colB = nanoid()
+    await db.insert(collections).values([
+      { id: colA, name: 'Album A', captionTemplate: 't', affiliateLink: 'https://x' },
+      { id: colB, name: 'Album B', captionTemplate: 't', affiliateLink: 'https://x' },
+    ])
+    await db.insert(collectionPhotos).values([
+      { collectionId: colA, photoId, position: 0 },
+      { collectionId: colB, photoId, position: 0 },
+    ])
+    expect(await db.select().from(collectionPhotos)).toHaveLength(2)
+    const photoRows = await db.select().from(photos)
+    expect(photoRows[0].affiliateLink).toBe('https://shopee.ee/x')
+    expect(photoRows[0].uploadedAt).toBeTruthy()
+  })
+
+  it('cascades album entries when a collection is deleted, keeping gallery photos', async () => {
+    const db = createTestDb()
+    const colId = nanoid()
+    const photoId = nanoid()
+    await db.insert(collections).values({ id: colId, name: 'Album', captionTemplate: 't', affiliateLink: 'https://x' })
+    await db.insert(photos).values({ id: photoId, filename: 'g.jpg', affiliateLink: 'https://shopee.ee/x' })
+    await db.insert(collectionPhotos).values({ collectionId: colId, photoId, position: 0 })
+
+    await db.delete(collections).where(eq(collections.id, colId))
+
+    expect(await db.select().from(collectionPhotos)).toHaveLength(0)
+    expect(await db.select().from(photos)).toHaveLength(1) // gallery photo survives
   })
 })

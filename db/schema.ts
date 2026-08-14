@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer } from 'drizzle-orm/sqlite-core'
+import { sqliteTable, text, integer, primaryKey } from 'drizzle-orm/sqlite-core'
 
 const nowIso = () => new Date().toISOString()
 
@@ -15,12 +15,27 @@ export const collections = sqliteTable('collections', {
 
 export const photos = sqliteTable('photos', {
   id: text('id').primaryKey(),
-  collectionId: text('collection_id')
-    .notNull()
-    .references(() => collections.id, { onDelete: 'cascade' }),
+  // Transitional: legacy columns, nullable during gallery migration (dropped in a later migration)
+  collectionId: text('collection_id').references(() => collections.id, { onDelete: 'cascade' }),
+  position: integer('position'),
   filename: text('filename').notNull(),
-  position: integer('position').notNull(),
+  affiliateLink: text('affiliate_link').notNull().default(''),
+  uploadedAt: text('uploaded_at').notNull().$defaultFn(nowIso),
 })
+
+export const collectionPhotos = sqliteTable(
+  'collection_photos',
+  {
+    collectionId: text('collection_id')
+      .notNull()
+      .references(() => collections.id, { onDelete: 'cascade' }),
+    photoId: text('photo_id')
+      .notNull()
+      .references(() => photos.id, { onDelete: 'cascade' }),
+    position: integer('position').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.collectionId, table.photoId] })],
+)
 
 export const accounts = sqliteTable('accounts', {
   id: text('id').primaryKey(),

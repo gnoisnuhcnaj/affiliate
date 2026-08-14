@@ -33,7 +33,11 @@ export default async function CollectionDetailPage({ params }: { params: Promise
         <PhotoUploader collectionId={collection.id} />
       </div>
 
-      <PhotoGrid key={photoRows.map((p) => p.id).join(',')} collectionId={collection.id} initialPhotos={photoRows} />
+      <PhotoGrid
+        key={photoRows.map((p) => p.id).join(',')}
+        collectionId={collection.id}
+        initialPhotos={photoRows.map((p) => ({ id: p.id, filename: p.filename, position: p.position ?? 0 }))}
+      />
 
       <Separator />
 
