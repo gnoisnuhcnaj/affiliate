@@ -6,7 +6,6 @@ export const collections = sqliteTable('collections', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),
   captionTemplate: text('caption_template').notNull(),
-  affiliateLink: text('affiliate_link').notNull(),
   status: text('status').notNull().default('active'), // 'active' | 'paused'
   notes: text('notes'),
   createdAt: text('created_at').notNull().$defaultFn(nowIso),
@@ -15,11 +14,8 @@ export const collections = sqliteTable('collections', {
 
 export const photos = sqliteTable('photos', {
   id: text('id').primaryKey(),
-  // Transitional: legacy columns, nullable during gallery migration (dropped in a later migration)
-  collectionId: text('collection_id').references(() => collections.id, { onDelete: 'cascade' }),
-  position: integer('position'),
   filename: text('filename').notNull(),
-  affiliateLink: text('affiliate_link').notNull().default(''),
+  affiliateLink: text('affiliate_link').notNull(),
   uploadedAt: text('uploaded_at').notNull().$defaultFn(nowIso),
 })
 

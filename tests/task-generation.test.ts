@@ -11,7 +11,6 @@ async function seedCollection(db: ReturnType<typeof createTestDb>, name: string,
     id,
     name,
     captionTemplate: 'Buy here: {link}',
-    affiliateLink: 'https://example.com/aff',
     status,
   })
   return id

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { createTestDb } from './helpers/test-db'
-import { accounts, collections, hunts, photos, postings, tasks } from '@/db/schema'
+import { accounts, collectionPhotos, collections, hunts, photos, postings, tasks } from '@/db/schema'
 import { fetchAndAssignTasks } from '@/lib/api-tasks'
 
 type TestDb = ReturnType<typeof createTestDb>
@@ -13,11 +13,16 @@ async function seedBase(db: TestDb) {
     id: collectionId,
     name: 'Outfit A',
     captionTemplate: 'Nice! {link}',
-    affiliateLink: 'https://example.com/aff',
   })
+  const photoA = nanoid()
+  const photoB = nanoid()
   await db.insert(photos).values([
-    { id: nanoid(), collectionId, filename: 'b.jpg', position: 1 },
-    { id: nanoid(), collectionId, filename: 'a.jpg', position: 0 },
+    { id: photoB, filename: 'b.jpg', affiliateLink: 'https://shopee.ee/b' },
+    { id: photoA, filename: 'a.jpg', affiliateLink: 'https://shopee.ee/a' },
+  ])
+  await db.insert(collectionPhotos).values([
+    { collectionId, photoId: photoA, position: 0 },
+    { collectionId, photoId: photoB, position: 1 },
   ])
   const accountId = nanoid()
   await db.insert(accounts).values({ id: accountId, username: 'agent.one', dailyLimit: 2 })
@@ -37,10 +42,11 @@ describe('fetchAndAssignTasks', () => {
     expect(result).toHaveLength(1)
     expect(result[0].taskId).toBe(taskId)
     expect(result[0].postUrl).toBe('https://threads.net/@x/post/1')
-    expect(result[0].photoUrls).toEqual([
-      'http://localhost:3000/photos/a.jpg',
-      'http://localhost:3000/photos/b.jpg',
+    expect(result[0].photos).toEqual([
+      { url: 'http://localhost:3000/photos/a.jpg', affiliateLink: 'https://shopee.ee/a' },
+      { url: 'http://localhost:3000/photos/b.jpg', affiliateLink: 'https://shopee.ee/b' },
     ])
+    expect(result[0].affiliateLink).toBe('https://shopee.ee/a') // link foto pertama untuk caption
     expect(result[0].accountUsername).toBe('agent.one')
 
     const task = await db.select().from(tasks).where(eq(tasks.id, taskId)).get()

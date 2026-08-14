@@ -1,14 +1,14 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
-import { asc, eq } from 'drizzle-orm'
+import { asc, desc, eq } from 'drizzle-orm'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { CollectionSettings } from '@/components/collection-settings'
+import { GalleryPicker } from '@/components/gallery-picker'
 import { PhotoGrid } from '@/components/photo-grid'
-import { PhotoUploader } from '@/components/photo-uploader'
 import { db } from '@/db'
-import { collections, photos } from '@/db/schema'
+import { collectionPhotos, collections, photos } from '@/db/schema'
 
 export const dynamic = 'force-dynamic'
 
@@ -16,7 +16,20 @@ export default async function CollectionDetailPage({ params }: { params: Promise
   const { id } = await params
   const collection = await db.select().from(collections).where(eq(collections.id, id)).get()
   if (!collection) notFound()
-  const photoRows = await db.select().from(photos).where(eq(photos.collectionId, id)).orderBy(asc(photos.position))
+
+  const albumRows = await db
+    .select({
+      photoId: collectionPhotos.photoId,
+      position: collectionPhotos.position,
+      filename: photos.filename,
+      affiliateLink: photos.affiliateLink,
+    })
+    .from(collectionPhotos)
+    .innerJoin(photos, eq(collectionPhotos.photoId, photos.id))
+    .where(eq(collectionPhotos.collectionId, id))
+    .orderBy(asc(collectionPhotos.position))
+
+  const galleryPhotos = await db.select().from(photos).orderBy(desc(photos.uploadedAt))
 
   return (
     <div className="flex flex-col gap-6">
@@ -30,14 +43,14 @@ export default async function CollectionDetailPage({ params }: { params: Promise
             {collection.status === 'active' ? 'Aktif' : 'Paused'}
           </Badge>
         </div>
-        <PhotoUploader collectionId={collection.id} />
+        <GalleryPicker
+          collectionId={collection.id}
+          allPhotos={galleryPhotos}
+          alreadyInAlbum={albumRows.map((r) => r.photoId)}
+        />
       </div>
 
-      <PhotoGrid
-        key={photoRows.map((p) => p.id).join(',')}
-        collectionId={collection.id}
-        initialPhotos={photoRows.map((p) => ({ id: p.id, filename: p.filename, position: p.position ?? 0 }))}
-      />
+      <PhotoGrid key={albumRows.map((p) => p.photoId).join(',')} collectionId={collection.id} initialPhotos={albumRows} />
 
       <Separator />
 

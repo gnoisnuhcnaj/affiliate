@@ -12,9 +12,10 @@ describe('database schema', () => {
       id: colId,
       name: 'Yellow Butter Outfit',
       captionTemplate: 'Cute yellow outfit! Get it here: {link}',
-      affiliateLink: 'https://shopee.ee/abc',
     })
-    await db.insert(photos).values({ id: nanoid(), collectionId: colId, filename: 'a.jpg', position: 0 })
+    const photoId = nanoid()
+    await db.insert(photos).values({ id: photoId, filename: 'a.jpg', affiliateLink: 'https://shopee.ee/abc' })
+    await db.insert(collectionPhotos).values({ collectionId: colId, photoId, position: 0 })
 
     const rows = await db.select().from(collections)
     expect(rows).toHaveLength(1)
@@ -31,8 +32,8 @@ describe('database schema', () => {
     const colA = nanoid()
     const colB = nanoid()
     await db.insert(collections).values([
-      { id: colA, name: 'Album A', captionTemplate: 't', affiliateLink: 'https://x' },
-      { id: colB, name: 'Album B', captionTemplate: 't', affiliateLink: 'https://x' },
+      { id: colA, name: 'Album A', captionTemplate: 't' },
+      { id: colB, name: 'Album B', captionTemplate: 't' },
     ])
     await db.insert(collectionPhotos).values([
       { collectionId: colA, photoId, position: 0 },
@@ -48,7 +49,7 @@ describe('database schema', () => {
     const db = createTestDb()
     const colId = nanoid()
     const photoId = nanoid()
-    await db.insert(collections).values({ id: colId, name: 'Album', captionTemplate: 't', affiliateLink: 'https://x' })
+    await db.insert(collections).values({ id: colId, name: 'Album', captionTemplate: 't' })
     await db.insert(photos).values({ id: photoId, filename: 'g.jpg', affiliateLink: 'https://shopee.ee/x' })
     await db.insert(collectionPhotos).values({ collectionId: colId, photoId, position: 0 })
 

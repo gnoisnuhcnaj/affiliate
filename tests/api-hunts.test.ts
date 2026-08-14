@@ -52,7 +52,6 @@ describe('reportHunt', () => {
       id: collectionId,
       name: 'Outfit A',
       captionTemplate: 't {link}',
-      affiliateLink: 'https://example.com',
     })
 
     await reportHunt(db, baseReport())

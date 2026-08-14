@@ -12,7 +12,6 @@ export interface CollectionValues {
   id: string
   name: string
   captionTemplate: string
-  affiliateLink: string
   notes: string | null
   status: string
 }
@@ -21,7 +20,6 @@ export function CollectionSettings({ collection }: { collection: CollectionValue
   const router = useRouter()
   const [name, setName] = useState(collection.name)
   const [captionTemplate, setCaptionTemplate] = useState(collection.captionTemplate)
-  const [affiliateLink, setAffiliateLink] = useState(collection.affiliateLink)
   const [notes, setNotes] = useState(collection.notes ?? '')
   const [saving, setSaving] = useState(false)
 
@@ -68,17 +66,13 @@ export function CollectionSettings({ collection }: { collection: CollectionValue
         <p className="text-xs text-muted-foreground">Gunakan {'{link}'} sebagai posisi link affiliate.</p>
       </div>
       <div className="flex flex-col gap-2">
-        <Label htmlFor="link">Affiliate link</Label>
-        <Input id="link" value={affiliateLink} onChange={(e) => setAffiliateLink(e.target.value)} />
-      </div>
-      <div className="flex flex-col gap-2">
         <Label htmlFor="notes">Catatan</Label>
         <Textarea id="notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
       </div>
       <div className="flex flex-wrap gap-2">
         <Button
-          disabled={saving || !name.trim() || !captionTemplate.trim() || !affiliateLink.trim()}
-          onClick={() => patch({ name, captionTemplate, affiliateLink, notes }, 'Perubahan disimpan')}
+          disabled={saving || !name.trim() || !captionTemplate.trim()}
+          onClick={() => patch({ name, captionTemplate, notes }, 'Perubahan disimpan')}
         >
           Simpan Perubahan
         </Button>

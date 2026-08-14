@@ -15,6 +15,13 @@
       "when": 1786702038711,
       "tag": "0001_sloppy_loa",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1786703940199,
+      "tag": "0002_calm_maria_hill",
+      "breakpoints": true
     }
   ]
 }

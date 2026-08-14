@@ -4,19 +4,21 @@ import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { NewCollectionDialog } from '@/components/new-collection-dialog'
 import { db } from '@/db'
-import { collections, photos, postings } from '@/db/schema'
+import { collectionPhotos, collections, photos, postings } from '@/db/schema'
 import { formatCount } from '@/lib/format'
 
 export const dynamic = 'force-dynamic'
 
 export default async function CollectionsPage() {
   const all = await db.select().from(collections).orderBy(desc(collections.createdAt))
-  const allPhotos = await db.select().from(photos).orderBy(asc(photos.position))
+  const joinRows = await db.select().from(collectionPhotos).orderBy(asc(collectionPhotos.position))
+  const allPhotos = await db.select().from(photos)
   const countRows = await db
     .select({ collectionId: postings.collectionId, count: sql<number>`count(*)` })
     .from(postings)
     .groupBy(postings.collectionId)
   const countByCollection = new Map(countRows.map((r) => [r.collectionId, Number(r.count)]))
+  const photoById = new Map(allPhotos.map((p) => [p.id, p]))
 
   return (
     <div className="flex flex-col gap-6">
@@ -33,8 +35,8 @@ export default async function CollectionsPage() {
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {all.map((c) => {
-            const colPhotos = allPhotos.filter((p) => p.collectionId === c.id)
-            const thumbnail = colPhotos[0]?.filename
+            const album = joinRows.filter((j) => j.collectionId === c.id)
+            const thumbnail = album.length > 0 ? photoById.get(album[0].photoId) : undefined
             const postingsCount = countByCollection.get(c.id) ?? 0
             return (
               <Link key={c.id} href={`/collections/${c.id}`}>
@@ -50,14 +52,14 @@ export default async function CollectionsPage() {
                   <CardContent>
                     {thumbnail ? (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img src={`/photos/${thumbnail}`} alt={c.name} className="mb-3 h-32 w-full rounded-md object-cover" />
+                      <img src={`/photos/${thumbnail.filename}`} alt={c.name} className="mb-3 aspect-[4/5] w-full rounded-md object-cover" />
                     ) : (
-                      <div className="mb-3 flex h-32 w-full items-center justify-center rounded-md bg-muted text-xs text-muted-foreground">
+                      <div className="mb-3 flex aspect-[4/5] w-full items-center justify-center rounded-md bg-muted text-xs text-muted-foreground">
                         Belum ada foto
                       </div>
                     )}
                     <p className="text-sm text-muted-foreground">
-                      {formatCount(colPhotos.length)} foto · {formatCount(postingsCount)} komentar tersebar
+                      {formatCount(album.length)} foto · {formatCount(postingsCount)} komentar tersebar
                     </p>
                   </CardContent>
                 </Card>

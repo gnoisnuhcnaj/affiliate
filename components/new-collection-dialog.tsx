@@ -23,7 +23,6 @@ export function NewCollectionDialog() {
   const [saving, setSaving] = useState(false)
   const [name, setName] = useState('')
   const [captionTemplate, setCaptionTemplate] = useState('')
-  const [affiliateLink, setAffiliateLink] = useState('')
   const [notes, setNotes] = useState('')
 
   const handleSubmit = async () => {
@@ -32,7 +31,7 @@ export function NewCollectionDialog() {
       const res = await fetch('/api/collections', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ name, captionTemplate, affiliateLink, notes }),
+        body: JSON.stringify({ name, captionTemplate, notes }),
       })
       const data = await res.json()
       if (!res.ok) {
@@ -73,16 +72,12 @@ export function NewCollectionDialog() {
             <p className="text-xs text-muted-foreground">Gunakan {'{link}'} sebagai posisi link affiliate.</p>
           </div>
           <div className="flex flex-col gap-2">
-            <Label htmlFor="link">Affiliate link</Label>
-            <Input id="link" value={affiliateLink} onChange={(e) => setAffiliateLink(e.target.value)} placeholder="https://shopee.ee/..." />
-          </div>
-          <div className="flex flex-col gap-2">
             <Label htmlFor="notes">Catatan (opsional)</Label>
             <Textarea id="notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
           </div>
         </div>
         <DialogFooter>
-          <Button onClick={handleSubmit} disabled={saving || !name.trim() || !captionTemplate.trim() || !affiliateLink.trim()}>
+          <Button onClick={handleSubmit} disabled={saving || !name.trim() || !captionTemplate.trim()}>
             {saving ? 'Menyimpan...' : 'Simpan'}
           </Button>
         </DialogFooter>
