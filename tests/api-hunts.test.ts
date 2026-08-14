@@ -14,7 +14,7 @@ const baseReport = () => ({
 
 describe('reportHunt', () => {
   it('creates a hunt with metrics', async () => {
-    const db = createTestDb()
+    const db = await createTestDb()
     const result = await reportHunt(db, baseReport())
     expect(result).toEqual({ created: true, alreadyUsed: false })
 
@@ -26,7 +26,7 @@ describe('reportHunt', () => {
   })
 
   it('dedupes by postUrl and adds new metrics on re-report', async () => {
-    const db = createTestDb()
+    const db = await createTestDb()
     await reportHunt(db, baseReport())
     const second = await reportHunt(db, { ...baseReport(), metrics: { likes: 2000, replies: 500, reposts: 100, quotes: 20 } })
     expect(second.created).toBe(false)
@@ -36,9 +36,9 @@ describe('reportHunt', () => {
   })
 
   it('reports alreadyUsed when the hunt was already targeted', async () => {
-    const db = createTestDb()
+    const db = await createTestDb()
     await reportHunt(db, baseReport())
-    const hunt = await db.select().from(hunts).get()
+    const hunt = (await db.select().from(hunts))[0]
     await db.update(hunts).set({ status: 'used' }).where(eq(hunts.id, hunt!.id))
 
     const result = await reportHunt(db, baseReport())
@@ -46,7 +46,7 @@ describe('reportHunt', () => {
   })
 
   it('auto-generates a pending task when an active collection exists', async () => {
-    const db = createTestDb()
+    const db = await createTestDb()
     const collectionId = nanoid()
     await db.insert(collections).values({
       id: collectionId,
@@ -62,7 +62,7 @@ describe('reportHunt', () => {
   })
 
   it('accepts a report without metrics', async () => {
-    const db = createTestDb()
+    const db = await createTestDb()
     const result = await reportHunt(db, { postUrl: 'https://threads.net/@v/post/9', authorUsername: 'v' })
     expect(result.created).toBe(true)
     expect(await db.select().from(huntMetrics)).toHaveLength(0)

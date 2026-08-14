@@ -5,7 +5,7 @@ import { logActivity } from '@/lib/activity-log'
 
 describe('logActivity', () => {
   it('inserts event with JSON detail', async () => {
-    const db = createTestDb()
+    const db = await createTestDb()
     await logActivity(db, 'heartbeat', { ok: true })
     const rows = await db.select().from(activityLog)
     expect(rows).toHaveLength(1)
@@ -14,7 +14,7 @@ describe('logActivity', () => {
   })
 
   it('allows empty detail', async () => {
-    const db = createTestDb()
+    const db = await createTestDb()
     await logActivity(db, 'heartbeat')
     const rows = await db.select().from(activityLog)
     expect(rows[0].detail).toBeNull()

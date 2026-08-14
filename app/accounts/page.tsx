@@ -4,7 +4,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Progress } from '@/components/ui/progress'
 import { AccountActions } from '@/components/account-actions'
 import { NewAccountDialog } from '@/components/new-account-dialog'
-import { db } from '@/db'
+import { getDb } from '@/db'
 import { accounts, postings } from '@/db/schema'
 import { formatCount } from '@/lib/format'
 
@@ -17,6 +17,7 @@ function startOfTodayIso(): string {
 }
 
 export default async function AccountsPage() {
+  const db = await getDb()
   const all = await db.select().from(accounts).orderBy(desc(accounts.createdAt))
   const todayRows = await db
     .select({ accountId: postings.accountId, count: sql<number>`count(*)` })

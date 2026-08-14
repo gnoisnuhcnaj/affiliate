@@ -13,7 +13,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { db } from '@/db'
+import { getDb } from '@/db'
 import { accounts, collections, postings, tasks } from '@/db/schema'
 import { formatCount, formatDateTime } from '@/lib/format'
 
@@ -51,6 +51,7 @@ export default async function TrackerPage({
   const { collection: collectionFilter, account: accountFilter, date: rawDate } = await searchParams
   const dateFilter = rawDate && /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : undefined
 
+  const db = await getDb()
   const allPostings = await db.select().from(postings).orderBy(desc(postings.postedAt))
   const collectionRows = await db.select().from(collections)
   const accountRows = await db.select().from(accounts)

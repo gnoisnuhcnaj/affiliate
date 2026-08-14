@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { db } from '@/db'
+import { getDb } from '@/db'
 import { verifyAgentAuth } from '@/lib/api-auth'
 import { claimTask } from '@/lib/api-tasks'
 
@@ -10,6 +10,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
   }
   const { id } = await params
+  const db = await getDb()
   const ok = await claimTask(db, id)
   if (!ok) return NextResponse.json({ error: 'task not in assigned state' }, { status: 409 })
   return NextResponse.json({ ok: true })

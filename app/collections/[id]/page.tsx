@@ -7,14 +7,15 @@ import { Separator } from '@/components/ui/separator'
 import { CollectionSettings } from '@/components/collection-settings'
 import { GalleryPicker } from '@/components/gallery-picker'
 import { PhotoGrid } from '@/components/photo-grid'
-import { db } from '@/db'
+import { getDb } from '@/db'
 import { collectionPhotos, collections, photos } from '@/db/schema'
 
 export const dynamic = 'force-dynamic'
 
 export default async function CollectionDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  const collection = await db.select().from(collections).where(eq(collections.id, id)).get()
+  const db = await getDb()
+  const collection = (await db.select().from(collections).where(eq(collections.id, id)))[0]
   if (!collection) notFound()
 
   const albumRows = await db

@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { asc, eq } from 'drizzle-orm'
-import { db } from '@/db'
+import { getDb } from '@/db'
 import { collectionPhotos, collections, photos, postings, tasks } from '@/db/schema'
 import { generateTasks } from '@/lib/task-generation'
 
@@ -15,7 +15,8 @@ type PatchBody = {
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  const collection = await db.select().from(collections).where(eq(collections.id, id)).get()
+  const db = await getDb()
+  const collection = (await db.select().from(collections).where(eq(collections.id, id)))[0]
   if (!collection) return NextResponse.json({ error: 'Koleksi tidak ditemukan' }, { status: 404 })
   const albumRows = await db
     .select({
@@ -36,7 +37,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   const body = (await request.json().catch(() => null)) as PatchBody | null
   if (!body) return NextResponse.json({ error: 'Body tidak valid' }, { status: 400 })
 
-  const existing = await db.select().from(collections).where(eq(collections.id, id)).get()
+  const db = await getDb()
+  const existing = (await db.select().from(collections).where(eq(collections.id, id)))[0]
   if (!existing) return NextResponse.json({ error: 'Koleksi tidak ditemukan' }, { status: 404 })
 
   const updates: Partial<typeof collections.$inferInsert> = { updatedAt: new Date().toISOString() }
@@ -56,6 +58,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
 export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
+  const db = await getDb()
   // Gallery photos stay (join rows cascade); remove dependent history first (FK enforcement is ON).
   await db.delete(postings).where(eq(postings.collectionId, id))
   await db.delete(tasks).where(eq(tasks.collectionId, id))

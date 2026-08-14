@@ -101,9 +101,9 @@ async function buildPayload(
   accountId: string,
   baseUrl: string,
 ): Promise<AgentTaskPayload> {
-  const hunt = await db.select().from(hunts).where(eq(hunts.id, huntId)).get()
-  const collection = await db.select().from(collections).where(eq(collections.id, collectionId)).get()
-  const account = await db.select().from(accounts).where(eq(accounts.id, accountId)).get()
+  const hunt = (await db.select().from(hunts).where(eq(hunts.id, huntId)))[0]
+  const collection = (await db.select().from(collections).where(eq(collections.id, collectionId)))[0]
+  const account = (await db.select().from(accounts).where(eq(accounts.id, accountId)))[0]
   if (!hunt || !collection || !account) {
     throw new Error(`task ${taskId} references missing hunt/collection/account`)
   }
@@ -131,7 +131,7 @@ async function buildPayload(
 
 /** Agent confirms it started working on the task. Only valid when assigned. */
 export async function claimTask(db: Db, taskId: string): Promise<boolean> {
-  const task = await db.select().from(tasks).where(eq(tasks.id, taskId)).get()
+  const task = (await db.select().from(tasks).where(eq(tasks.id, taskId)))[0]
   if (!task || task.status !== 'assigned') return false
   await logActivity(db, 'task_claimed', { taskId })
   return true
@@ -139,7 +139,7 @@ export async function claimTask(db: Db, taskId: string): Promise<boolean> {
 
 /** Agent reports a failure; the task will not be retried automatically. */
 export async function failTask(db: Db, taskId: string, reason: string): Promise<boolean> {
-  const task = await db.select().from(tasks).where(eq(tasks.id, taskId)).get()
+  const task = (await db.select().from(tasks).where(eq(tasks.id, taskId)))[0]
   if (!task || task.status !== 'assigned') return false
   await db
     .update(tasks)

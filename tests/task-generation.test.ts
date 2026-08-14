@@ -5,7 +5,7 @@ import { createTestDb } from './helpers/test-db'
 import { collections, hunts, tasks } from '@/db/schema'
 import { generateTasks } from '@/lib/task-generation'
 
-async function seedCollection(db: ReturnType<typeof createTestDb>, name: string, status = 'active') {
+async function seedCollection(db: Awaited<ReturnType<typeof createTestDb>>, name: string, status = 'active') {
   const id = nanoid()
   await db.insert(collections).values({
     id,
@@ -16,7 +16,7 @@ async function seedCollection(db: ReturnType<typeof createTestDb>, name: string,
   return id
 }
 
-async function seedHunt(db: ReturnType<typeof createTestDb>, postUrl: string, status = 'new') {
+async function seedHunt(db: Awaited<ReturnType<typeof createTestDb>>, postUrl: string, status = 'new') {
   const id = nanoid()
   await db.insert(hunts).values({ id, postUrl, authorUsername: 'someone', status })
   return id
@@ -24,7 +24,7 @@ async function seedHunt(db: ReturnType<typeof createTestDb>, postUrl: string, st
 
 describe('generateTasks', () => {
   it('creates one task per new hunt without a task', async () => {
-    const db = createTestDb()
+    const db = await createTestDb()
     const colId = await seedCollection(db, 'Outfit A')
     await seedHunt(db, 'https://threads.net/@a/post/1')
     await seedHunt(db, 'https://threads.net/@b/post/2')
@@ -39,7 +39,7 @@ describe('generateTasks', () => {
   })
 
   it('is idempotent — running twice does not duplicate', async () => {
-    const db = createTestDb()
+    const db = await createTestDb()
     await seedCollection(db, 'Outfit A')
     await seedHunt(db, 'https://threads.net/@a/post/1')
 
@@ -50,7 +50,7 @@ describe('generateTasks', () => {
   })
 
   it('round-robins collections across hunts', async () => {
-    const db = createTestDb()
+    const db = await createTestDb()
     const colA = await seedCollection(db, 'Outfit A')
     const colB = await seedCollection(db, 'Outfit B')
     await seedHunt(db, 'https://threads.net/@a/post/1')
@@ -63,7 +63,7 @@ describe('generateTasks', () => {
   })
 
   it('skips paused collections', async () => {
-    const db = createTestDb()
+    const db = await createTestDb()
     const activeId = await seedCollection(db, 'Active', 'active')
     await seedCollection(db, 'Paused', 'paused')
     await seedHunt(db, 'https://threads.net/@a/post/1')
@@ -75,14 +75,14 @@ describe('generateTasks', () => {
   })
 
   it('creates nothing when there is no active collection', async () => {
-    const db = createTestDb()
+    const db = await createTestDb()
     await seedHunt(db, 'https://threads.net/@a/post/1')
     expect(await generateTasks(db)).toBe(0)
     expect(await db.select().from(tasks)).toHaveLength(0)
   })
 
   it('ignores hunts that are used or skipped', async () => {
-    const db = createTestDb()
+    const db = await createTestDb()
     await seedCollection(db, 'Outfit A')
     await seedHunt(db, 'https://threads.net/@a/post/1', 'used')
     await seedHunt(db, 'https://threads.net/@b/post/2', 'skipped')
@@ -90,7 +90,7 @@ describe('generateTasks', () => {
   })
 
   it('continues round-robin rotation across calls (cursor seeded from existing task count)', async () => {
-    const db = createTestDb()
+    const db = await createTestDb()
     const colA = await seedCollection(db, 'Outfit A')
     const colB = await seedCollection(db, 'Outfit B')
 

@@ -1,26 +1,12 @@
 {
   "version": "7",
-  "dialect": "sqlite",
+  "dialect": "postgresql",
   "entries": [
     {
       "idx": 0,
-      "version": "6",
-      "when": 1786642717543,
-      "tag": "0000_hard_mole_man",
-      "breakpoints": true
-    },
-    {
-      "idx": 1,
-      "version": "6",
-      "when": 1786702038711,
-      "tag": "0001_sloppy_loa",
-      "breakpoints": true
-    },
-    {
-      "idx": 2,
-      "version": "6",
-      "when": 1786703940199,
-      "tag": "0002_calm_maria_hill",
+      "version": "7",
+      "when": 1786719026827,
+      "tag": "0000_noisy_whistler",
       "breakpoints": true
     }
   ]
