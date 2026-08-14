@@ -120,7 +120,7 @@ describe('fetchAndAssignTasks', () => {
 
   it('respects the limit parameter', async () => {
     const db = createTestDb()
-    const { collectionId, accountId } = await seedBase(db)
+    const { collectionId } = await seedBase(db)
     await db.update(accounts).set({ dailyLimit: 100 })
     for (let i = 0; i < 4; i++) {
       const huntId = nanoid()

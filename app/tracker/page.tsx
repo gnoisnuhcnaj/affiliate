@@ -1,7 +1,10 @@
 import Link from 'next/link'
 import { desc, eq, gte } from 'drizzle-orm'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { ResetTaskButton } from '@/components/reset-task-button'
 import {
   Table,
   TableBody,
@@ -22,12 +25,31 @@ function startOfTodayIso(): string {
   return start.toISOString()
 }
 
+/** Local-day range [start, end) for a YYYY-MM-DD string, as ISO timestamps. */
+function dayRangeIso(dateStr: string): { startIso: string; endIso: string } {
+  const start = new Date(`${dateStr}T00:00:00`)
+  start.setHours(0, 0, 0, 0)
+  const end = new Date(start)
+  end.setDate(end.getDate() + 1)
+  return { startIso: start.toISOString(), endIso: end.toISOString() }
+}
+
+function trackerHref(params: { collection?: string; account?: string; date?: string }): string {
+  const sp = new URLSearchParams()
+  if (params.collection) sp.set('collection', params.collection)
+  if (params.account) sp.set('account', params.account)
+  if (params.date) sp.set('date', params.date)
+  const qs = sp.toString()
+  return qs ? `/tracker?${qs}` : '/tracker'
+}
+
 export default async function TrackerPage({
   searchParams,
 }: {
-  searchParams: Promise<{ collection?: string }>
+  searchParams: Promise<{ collection?: string; account?: string; date?: string }>
 }) {
-  const { collection: collectionFilter } = await searchParams
+  const { collection: collectionFilter, account: accountFilter, date: rawDate } = await searchParams
+  const dateFilter = rawDate && /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : undefined
 
   const allPostings = await db.select().from(postings).orderBy(desc(postings.postedAt))
   const collectionRows = await db.select().from(collections)
@@ -43,7 +65,12 @@ export default async function TrackerPage({
 
   const collectionById = new Map(collectionRows.map((c) => [c.id, c.name]))
   const accountById = new Map(accountRows.map((a) => [a.id, a.username]))
-  const visible = collectionFilter ? allPostings.filter((p) => p.collectionId === collectionFilter) : allPostings
+  let visible = collectionFilter ? allPostings.filter((p) => p.collectionId === collectionFilter) : allPostings
+  if (accountFilter) visible = visible.filter((p) => p.accountId === accountFilter)
+  if (dateFilter) {
+    const { startIso, endIso } = dayRangeIso(dateFilter)
+    visible = visible.filter((p) => p.postedAt >= startIso && p.postedAt < endIso)
+  }
 
   return (
     <div className="flex flex-col gap-6">
@@ -76,7 +103,7 @@ export default async function TrackerPage({
       {collectionRows.length > 0 && (
         <div className="flex flex-wrap gap-2">
           <Badge variant={!collectionFilter ? 'default' : 'outline'} className="cursor-pointer" asChild>
-            <Link href="/tracker">Semua</Link>
+            <Link href={trackerHref({ account: accountFilter, date: dateFilter })}>Semua</Link>
           </Badge>
           {collectionRows.map((c) => (
             <Badge
@@ -85,11 +112,48 @@ export default async function TrackerPage({
               className="cursor-pointer"
               asChild
             >
-              <Link href={`/tracker?collection=${c.id}`}>{c.name}</Link>
+              <Link href={trackerHref({ collection: c.id, account: accountFilter, date: dateFilter })}>{c.name}</Link>
             </Badge>
           ))}
         </div>
       )}
+
+      {accountRows.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          <Badge variant={!accountFilter ? 'default' : 'outline'} className="cursor-pointer" asChild>
+            <Link href={trackerHref({ collection: collectionFilter, date: dateFilter })}>Semua akun</Link>
+          </Badge>
+          {accountRows.map((a) => (
+            <Badge
+              key={a.id}
+              variant={accountFilter === a.id ? 'default' : 'outline'}
+              className="cursor-pointer"
+              asChild
+            >
+              <Link href={trackerHref({ collection: collectionFilter, account: a.id, date: dateFilter })}>
+                @{a.username}
+              </Link>
+            </Badge>
+          ))}
+        </div>
+      )}
+
+      <form method="get" className="flex items-center gap-2">
+        {collectionFilter && <input type="hidden" name="collection" value={collectionFilter} />}
+        {accountFilter && <input type="hidden" name="account" value={accountFilter} />}
+        <Input type="date" name="date" defaultValue={dateFilter ?? ''} className="w-auto" />
+        <Button type="submit" variant="secondary" size="sm">
+          Filter tanggal
+        </Button>
+        {dateFilter && (
+          <Link
+            href={trackerHref({ collection: collectionFilter, account: accountFilter })}
+            className="text-sm text-primary underline-offset-2 hover:underline"
+          >
+            Hapus filter tanggal
+          </Link>
+        )}
+      </form>
 
       <Card>
         <CardContent className="p-0">
@@ -102,6 +166,7 @@ export default async function TrackerPage({
                   <TableHead>Waktu</TableHead>
                   <TableHead>Koleksi</TableHead>
                   <TableHead>Akun</TableHead>
+                  <TableHead>Caption</TableHead>
                   <TableHead>Postingan target</TableHead>
                   <TableHead>Komentar</TableHead>
                 </TableRow>
@@ -112,6 +177,12 @@ export default async function TrackerPage({
                     <TableCell className="whitespace-nowrap text-sm text-muted-foreground">{formatDateTime(p.postedAt)}</TableCell>
                     <TableCell>{collectionById.get(p.collectionId) ?? '—'}</TableCell>
                     <TableCell>@{accountById.get(p.accountId) ?? '—'}</TableCell>
+                    <TableCell>
+                      <details>
+                        <summary className="max-w-[220px] cursor-pointer truncate">{p.captionUsed}</summary>
+                        <p className="mt-1 max-w-[320px] whitespace-pre-wrap text-sm">{p.captionUsed}</p>
+                      </details>
+                    </TableCell>
                     <TableCell>
                       <a href={p.targetPostUrl} target="_blank" rel="noopener noreferrer" className="text-primary underline-offset-2 hover:underline">
                         Buka postingan ↗
@@ -141,6 +212,7 @@ export default async function TrackerPage({
                 <TableRow>
                   <TableHead>Waktu</TableHead>
                   <TableHead>Alasan</TableHead>
+                  <TableHead>Aksi</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -149,7 +221,15 @@ export default async function TrackerPage({
                     <TableCell className="whitespace-nowrap text-sm text-muted-foreground">
                       {t.completedAt ? formatDateTime(t.completedAt) : '—'}
                     </TableCell>
-                    <TableCell className="text-sm">{t.failureReason ?? '—'}</TableCell>
+                    <TableCell className="text-sm">
+                      <span className="flex items-center gap-2">
+                        <Badge variant="destructive">Gagal</Badge>
+                        {t.failureReason ?? '—'}
+                      </span>
+                    </TableCell>
+                    <TableCell>
+                      <ResetTaskButton taskId={t.id} />
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>

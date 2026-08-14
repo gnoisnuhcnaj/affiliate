@@ -7,8 +7,11 @@ export const dynamic = 'force-dynamic'
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  const body = (await request.json().catch(() => null)) as { status?: 'active' | 'paused'; dailyLimit?: number } | null
+  const body = (await request.json().catch(() => null)) as { status?: string; dailyLimit?: number } | null
   if (!body) return NextResponse.json({ error: 'Body tidak valid' }, { status: 400 })
+  if (body.status !== undefined && body.status !== 'active' && body.status !== 'paused') {
+    return NextResponse.json({ error: 'Status harus active atau paused' }, { status: 400 })
+  }
 
   const updates: Record<string, unknown> = {}
   if (body.status !== undefined) updates.status = body.status

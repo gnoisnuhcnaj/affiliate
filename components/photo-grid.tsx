@@ -1,7 +1,6 @@
 'use client'
 
 import { useState } from 'react'
-import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 
@@ -12,7 +11,6 @@ export interface PhotoItem {
 }
 
 export function PhotoGrid({ collectionId, initialPhotos }: { collectionId: string; initialPhotos: PhotoItem[] }) {
-  const router = useRouter()
   const [items, setItems] = useState(() => [...initialPhotos].sort((a, b) => a.position - b.position))
   const [dragIndex, setDragIndex] = useState<number | null>(null)
   const [savingOrder, setSavingOrder] = useState(false)
@@ -76,7 +74,7 @@ export function PhotoGrid({ collectionId, initialPhotos }: { collectionId: strin
             <Button
               variant="destructive"
               size="sm"
-              className="absolute bottom-2 right-2 opacity-0 transition-opacity group-hover:opacity-100"
+              className="absolute bottom-2 right-2 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
               onClick={() => handleDelete(photo.id)}
             >
               Hapus

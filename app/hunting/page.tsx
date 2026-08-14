@@ -73,7 +73,7 @@ export default async function HuntingPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {rows.map(({ hunt, metrics, engagement }) => (
+                {rows.map(({ hunt, metrics }) => (
                   <TableRow key={hunt.id}>
                     <TableCell className="max-w-md">
                       <a href={hunt.postUrl} target="_blank" rel="noopener noreferrer" className="font-medium underline-offset-2 hover:underline">

@@ -2,13 +2,16 @@ import { NextResponse } from 'next/server'
 import { and, eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { db } from '@/db'
-import { photos } from '@/db/schema'
+import { collections, photos } from '@/db/schema'
 import { savePhoto, validatePhoto } from '@/lib/photos'
 
 export const dynamic = 'force-dynamic'
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
+  const collection = await db.select().from(collections).where(eq(collections.id, id)).get()
+  if (!collection) return NextResponse.json({ error: 'Koleksi tidak ditemukan' }, { status: 404 })
+
   const form = await request.formData().catch(() => null)
   if (!form) return NextResponse.json({ error: 'Body harus multipart form' }, { status: 400 })
   const files = form.getAll('photos').filter((f): f is File => f instanceof File)

@@ -2,6 +2,7 @@ import { desc, gte, sql } from 'drizzle-orm'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Progress } from '@/components/ui/progress'
+import { AccountActions } from '@/components/account-actions'
 import { NewAccountDialog } from '@/components/new-account-dialog'
 import { db } from '@/db'
 import { accounts, postings } from '@/db/schema'
@@ -60,6 +61,7 @@ export default async function AccountsPage() {
                     </span>
                   </div>
                   <Progress value={percent} />
+                  <AccountActions accountId={a.id} status={a.status} dailyLimit={a.dailyLimit} />
                 </CardContent>
               </Card>
             )
