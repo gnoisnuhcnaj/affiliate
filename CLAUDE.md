@@ -15,7 +15,7 @@ Dashboard untuk mengoperasikan kampanye **affiliate Threads** bersama **Hermes a
 | Framework | **Next.js 15** (App Router, **root-level layout** — bukan `src/`), Turbopack |
 | Bahasa | TypeScript **strict**, no `any` |
 | Styling/UI | Tailwind CSS + **shadcn/ui** (komponen native di `components/ui/`); toasts pakai `sonner` |
-| Database | **Drizzle ORM**; lokal = **PGlite** (embedded Postgres di `data/pg`), produksi = Postgres sungguhan via `DATABASE_URL`; schema di `db/schema.ts` (pgTable) |
+| Database | **Drizzle ORM**; lokal = **PGlite** (embedded Postgres di `data/pg`), produksi = **Postgres mentah** dari openship via `DATABASE_URL`; schema di `db/schema.ts` (pgTable). Supabase self-hosted **ditunda** (VPS belum kuat) — rencana masa depan untuk Realtime multi-staff (3-5 orang) |
 | Storage foto | **Cloudflare R2** (bucket `affiliate-product`) via `@aws-sdk/client-s3`; **tidak ada fallback disk** |
 | Package manager | **pnpm** |
 | Testing | **Vitest** (`pnpm test`) |
