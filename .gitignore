@@ -44,3 +44,7 @@ next-env.d.ts
 /photos
 /data/*
 !/data/.gitkeep
+
+# openship local artifacts
+.openship/
+openship.json
