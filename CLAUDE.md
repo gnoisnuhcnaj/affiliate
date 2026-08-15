@@ -91,3 +91,15 @@ pnpm agent:mock     # simulasi satu siklus agent (butuh pnpm dev berjalan)
 - Data lokal ada di PGlite (`data/pg`); 2 foto sudah di R2.
 - Repo sudah di-push ke `gnoisnuhcnaj/affiliate` (private).
 - Target deploy: VPS via openship (lihat `docs/deploy-openship.md`).
+
+## Catatan Penting: PGlite Rentan Corrupt
+
+PGlite (database lokal di `data/pg`) bisa corrupt jika:
+- Ada **lebih dari satu proses** yang membuka `data/pg` bersamaan (misal 2 dev server)
+- Dev server dimatikan paksa (kill -9) saat sedang write
+
+Gejala: app error 500, log `RuntimeError: Aborted()`, PGlite tidak bisa dibuka.
+
+**Pemulihan:** jalankan `pnpm tsx scripts/restore-from-sqlite-backup.ts` (lihat komentar di file script untuk langkah-langkahnya). Backup sumber: `data/app.db` (SQLite snapshot).
+
+**Aturan:** hanya SATU proses yang boleh membuka data/pg; matikan dev server dengan graceful (Ctrl+C, bukan kill -9).
