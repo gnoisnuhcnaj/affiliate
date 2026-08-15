@@ -109,3 +109,17 @@ Gejala: app error 500, log `RuntimeError: Aborted()`, PGlite tidak bisa dibuka.
 **Pemulihan:** jalankan `pnpm tsx scripts/restore-from-sqlite-backup.ts` (lihat komentar di file script untuk langkah-langkahnya). Backup sumber: `data/app.db` (SQLite snapshot).
 
 **Aturan:** hanya SATU proses yang boleh membuka data/pg; matikan dev server dengan graceful (Ctrl+C, bukan kill -9).
+
+## Agent skills
+
+### Issue tracker
+
+Tiket & spec disimpan sebagai file markdown di `.scratch/<feature>/`. Lihat `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Lima label triage default (nama label = nama peran). Lihat `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `CONTEXT.md` di root + `docs/adr/` (dibuat lazily oleh `/domain-modeling` saat istilah/keputusan benar-benar disepakati). Lihat `docs/agents/domain.md`.
