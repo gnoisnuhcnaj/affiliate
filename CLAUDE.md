@@ -77,6 +77,14 @@ pnpm agent:mock     # simulasi satu siklus agent (butuh pnpm dev berjalan)
 - **Jangan commit/push tanpa diminta.** Konfirmasi sebelum operasi destruktif (hapus, force push, reset).
 - Kalau ada beberapa opsi, jelaskan trade-off.
 
+## Git & Deployment Workflow
+
+- **Model:** clone permanen di laptop (tidak dihapus/di-clone ulang). Sinkronisasi via `git pull` (sebelum kerja) dan `git push` (setelah commit). Tidak pakai worktree.
+- **Push:** manual, dilakukan setelah user minta. Kredensial GitHub sudah tersimpan di macOS Keychain (credential helper `osxkeychain`) — tidak perlu token lagi.
+- **Remote:** `origin` = `https://github.com/gnoisnuhcnaj/affiliate.git` (private, branch `main`).
+- **Deploy:** target = VPS via openship. VPS mengambil kode dari GitHub (`git pull`), laptop adalah tempat development. Lihat `docs/deploy-openship.md`.
+- **Jangan pernah menaruh token/secret di URL remote atau di file yang ter-commit.**
+
 ## Status Saat Ini
 
 - Semua fitur inti MVP + galeri R2 sudah selesai & teruji (lihat `docs/superpowers/specs/` & `plans/`).
