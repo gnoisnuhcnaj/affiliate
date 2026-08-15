@@ -11,6 +11,9 @@ interface PendingPhoto {
   file: File
   previewUrl: string
   link: string
+  productName: string
+  brand: string
+  picName: string
 }
 
 export function GalleryUploader() {
@@ -27,13 +30,15 @@ export function GalleryUploader() {
         toast.error(`${file.name}: format harus JPG, PNG, atau WebP`)
         continue
       }
-      next.push({ file, previewUrl: URL.createObjectURL(file), link: '' })
+      next.push({ file, previewUrl: URL.createObjectURL(file), link: '', productName: '', brand: '', picName: '' })
     }
     if (next.length > 0) setPending((prev) => [...prev, ...next])
     if (inputRef.current) inputRef.current.value = ''
   }
 
-  const allLinksFilled = pending.length > 0 && pending.every((p) => p.link.trim().length > 0)
+  const allFilled =
+    pending.length > 0 &&
+    pending.every((p) => p.link.trim() && p.productName.trim() && p.brand.trim() && p.picName.trim())
 
   const handleSubmit = async () => {
     setSaving(true)
@@ -42,6 +47,9 @@ export function GalleryUploader() {
       for (const p of pending) {
         form.append('photos', p.file)
         form.append('links', p.link.trim())
+        form.append('productNames', p.productName.trim())
+        form.append('brands', p.brand.trim())
+        form.append('pics', p.picName.trim())
       }
       const res = await fetch('/api/photos', { method: 'POST', body: form })
       const data = await res.json()
@@ -77,24 +85,73 @@ export function GalleryUploader() {
 
       {pending.length > 0 && (
         <div className="w-full max-w-lg rounded-lg border bg-card p-4">
-          <p className="mb-3 text-sm font-medium">Isi affiliate link untuk tiap foto:</p>
-          <div className="flex flex-col gap-3">
+          <p className="mb-3 text-sm font-medium">Isi affiliate link dan metadata untuk tiap foto:</p>
+          <div className="flex flex-col gap-4">
             {pending.map((p, index) => (
-              <div key={p.previewUrl} className="flex items-center gap-3">
+              <div key={p.previewUrl} className="flex gap-3">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={p.previewUrl} alt={`Preview ${index + 1}`} className="h-16 w-[51px] shrink-0 rounded object-cover" />
-                <div className="flex flex-1 flex-col gap-1">
-                  <Label htmlFor={`link-${index}`} className="text-xs text-muted-foreground">
-                    Link foto {index + 1}
-                  </Label>
-                  <Input
-                    id={`link-${index}`}
-                    value={p.link}
-                    onChange={(e) =>
-                      setPending((prev) => prev.map((item, i) => (i === index ? { ...item, link: e.target.value } : item)))
-                    }
-                    placeholder="https://shopee.ee/..."
-                  />
+                <img src={p.previewUrl} alt={`Preview ${index + 1}`} className="h-24 w-[77px] shrink-0 rounded object-cover" />
+                <div className="flex flex-1 flex-col gap-2">
+                  <div className="flex flex-col gap-1">
+                    <Label htmlFor={`link-${index}`} className="text-xs text-muted-foreground">
+                      Link affiliate foto {index + 1}
+                    </Label>
+                    <Input
+                      id={`link-${index}`}
+                      value={p.link}
+                      onChange={(e) =>
+                        setPending((prev) => prev.map((item, i) => (i === index ? { ...item, link: e.target.value } : item)))
+                      }
+                      placeholder="https://shopee.ee/..."
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <Label htmlFor={`product-${index}`} className="text-xs text-muted-foreground">
+                      Nama produk
+                    </Label>
+                    <Input
+                      id={`product-${index}`}
+                      value={p.productName}
+                      onChange={(e) =>
+                        setPending((prev) =>
+                          prev.map((item, i) => (i === index ? { ...item, productName: e.target.value } : item)),
+                        )
+                      }
+                      placeholder="Contoh: Serum Wajah 20ml"
+                    />
+                  </div>
+                  <div className="flex gap-2">
+                    <div className="flex flex-1 flex-col gap-1">
+                      <Label htmlFor={`brand-${index}`} className="text-xs text-muted-foreground">
+                        Brand
+                      </Label>
+                      <Input
+                        id={`brand-${index}`}
+                        value={p.brand}
+                        onChange={(e) =>
+                          setPending((prev) =>
+                            prev.map((item, i) => (i === index ? { ...item, brand: e.target.value } : item)),
+                          )
+                        }
+                        placeholder="Nama brand"
+                      />
+                    </div>
+                    <div className="flex flex-1 flex-col gap-1">
+                      <Label htmlFor={`pic-${index}`} className="text-xs text-muted-foreground">
+                        Nama PIC
+                      </Label>
+                      <Input
+                        id={`pic-${index}`}
+                        value={p.picName}
+                        onChange={(e) =>
+                          setPending((prev) =>
+                            prev.map((item, i) => (i === index ? { ...item, picName: e.target.value } : item)),
+                          )
+                        }
+                        placeholder="Nama PIC"
+                      />
+                    </div>
+                  </div>
                 </div>
               </div>
             ))}
@@ -110,7 +167,7 @@ export function GalleryUploader() {
             >
               Batal
             </Button>
-            <Button onClick={handleSubmit} disabled={saving || !allLinksFilled}>
+            <Button onClick={handleSubmit} disabled={saving || !allFilled}>
               {saving ? 'Menyimpan...' : `Simpan ${pending.length} Foto`}
             </Button>
           </div>
