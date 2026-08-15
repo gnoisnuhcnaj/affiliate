@@ -8,6 +8,13 @@
       "when": 1786719026827,
       "tag": "0000_noisy_whistler",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1786798678670,
+      "tag": "0001_tiny_madame_hydra",
+      "breakpoints": true
     }
   ]
 }

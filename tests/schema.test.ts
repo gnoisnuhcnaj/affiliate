@@ -58,4 +58,23 @@ describe('database schema', () => {
     expect(await db.select().from(collectionPhotos)).toHaveLength(0)
     expect(await db.select().from(photos)).toHaveLength(1) // gallery photo survives
   })
+
+  it('photos carry product metadata (productName, brand, picName) with defaults', async () => {
+    const db = await createTestDb()
+    const photoId = nanoid()
+    await db.insert(photos).values({ id: photoId, filename: 'm.jpg', affiliateLink: 'https://shopee.ee/m' })
+    const row = (await db.select().from(photos).where(eq(photos.id, photoId)))[0]
+    expect(row.productName).toBe('')
+    expect(row.brand).toBe('')
+    expect(row.picName).toBe('')
+
+    await db
+      .update(photos)
+      .set({ productName: 'Yellow Dress', brand: 'Livou', picName: 'Andi' })
+      .where(eq(photos.id, photoId))
+    const updated = (await db.select().from(photos).where(eq(photos.id, photoId)))[0]
+    expect(updated.productName).toBe('Yellow Dress')
+    expect(updated.brand).toBe('Livou')
+    expect(updated.picName).toBe('Andi')
+  })
 })

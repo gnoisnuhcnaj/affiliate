@@ -16,6 +16,9 @@ export const photos = pgTable('photos', {
   id: text('id').primaryKey(),
   filename: text('filename').notNull(),
   affiliateLink: text('affiliate_link').notNull(),
+  productName: text('product_name').notNull().default(''),
+  brand: text('brand').notNull().default(''),
+  picName: text('pic_name').notNull().default(''),
   uploadedAt: text('uploaded_at').notNull().$defaultFn(nowIso),
 })
 
