@@ -1,6 +1,6 @@
-# Thread Posting Dashboard
+# Affiliate LivouGroup
 
-Dashboard local untuk mengoperasikan kampanye affiliate Threads bersama Hermes agent (Nous Research).
+Dashboard untuk mengoperasikan kampanye affiliate Threads bersama Hermes agent (Nous Research).
 
 ## Fitur
 

@@ -8,8 +8,8 @@ const geistSans = Geist({ variable: '--font-geist-sans', subsets: ['latin'] })
 const geistMono = Geist_Mono({ variable: '--font-geist-mono', subsets: ['latin'] })
 
 export const metadata: Metadata = {
-  title: 'Thread Posting Dashboard',
-  description: 'Monitor postingan affiliate Threads oleh agent AI',
+  title: 'Affiliate LivouGroup',
+  description: 'Dashboard affiliate Threads: gallery foto, koleksi, dan monitoring agent AI',
 }
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

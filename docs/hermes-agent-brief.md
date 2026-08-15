@@ -1,4 +1,4 @@
-# Brief untuk Hermes Agent — Thread Posting
+# Brief untuk Hermes Agent — Affiliate LivouGroup
 
 Kamu bertugas menyebarkan foto produk affiliate sebagai komentar di postingan Threads yang ramai, dan berburu postingan viral setiap hari. Semua koordinasi lewat HTTP API dashboard.
 

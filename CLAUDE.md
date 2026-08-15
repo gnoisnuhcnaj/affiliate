@@ -1,0 +1,85 @@
+# CLAUDE.md — Affiliate LivouGroup
+
+Dashboard untuk mengoperasikan kampanye **affiliate Threads** bersama **Hermes agent** (Nous Research). User mengelola gallery foto produk + link affiliate Shopee, menyusunnya jadi koleksi/album, lalu agent menyebarkan komentar berisi foto + link ke postingan Threads yang ramai, dan dashboard memantau hasil sebaran + hunting postingan viral.
+
+## Identitas
+
+- **Nama website:** Affiliate LivouGroup (sebelumnya "Thread Posting")
+- **Repo GitHub:** `gnoisnuhcnaj/affiliate` (private) — remote `origin` = `https://github.com/gnoisnuhcnaj/affiliate.git`
+- **Bahasa:** UI copy Bahasa Indonesia; code & comments English
+
+## Stack
+
+| Layer | Teknologi |
+|---|---|
+| Framework | **Next.js 15** (App Router, **root-level layout** — bukan `src/`), Turbopack |
+| Bahasa | TypeScript **strict**, no `any` |
+| Styling/UI | Tailwind CSS + **shadcn/ui** (komponen native di `components/ui/`); toasts pakai `sonner` |
+| Database | **Drizzle ORM**; lokal = **PGlite** (embedded Postgres di `data/pg`), produksi = Postgres sungguhan via `DATABASE_URL`; schema di `db/schema.ts` (pgTable) |
+| Storage foto | **Cloudflare R2** (bucket `affiliate-product`) via `@aws-sdk/client-s3`; **tidak ada fallback disk** |
+| Package manager | **pnpm** |
+| Testing | **Vitest** (`pnpm test`) |
+| Agent eksternal | Hermes agent (Nous Research) via REST API + browser automation |
+
+## Perintah
+
+```bash
+pnpm install        # install deps
+pnpm dev            # dev server (port 3000, Turbopack)
+pnpm build          # build produksi
+pnpm start          # start build produksi
+pnpm test           # jalankan semua test (Vitest)
+pnpm lint           # eslint
+pnpm db:generate    # generate migration Drizzle (setelah ubah db/schema.ts)
+pnpm agent:mock     # simulasi satu siklus agent (butuh pnpm dev berjalan)
+```
+
+## Konvensi & Pola Penting
+
+- **Alias import:** `@/*` → root project (bukan `src/`).
+- **Database access:** semua konsumen pakai `const db = await getDb()` dari `@/db` (async karena ada auto-migrate saat start). Jangan pakai `import { db }` value.
+- **Auto-migrate:** migration Drizzle jalan otomatis saat app start untuk kedua driver (PGlite lokal & Postgres produksi). Tidak perlu `db:migrate` manual.
+- **Query baris tunggal:** pakai pola `(await db.select()...)[0]`, BUKAN `.get()` (`.get()` khusus SQLite dan sudah dihapus saat migrasi Postgres).
+- **Foto di R2:** object key = kolom `photos.filename` (nanoid.ext). Upload/hapus lewat `lib/r2.ts` (`uploadPhoto`/`deletePhoto`/`photoPublicUrl`). Route `/photos/[filename]` redirect ke URL publik R2. Tanpa env R2 lengkap, upload menolak (503).
+- **Komponen UI:** wajib shadcn/ui native (`components/ui/`). Custom hanya untuk drag & drop reorder foto (HTML5 drag events di plain div) di `components/photo-grid.tsx`.
+- **Env:** lihat `.env.example`. Kunci: `AGENT_API_KEY`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_PUBLIC_URL`, dan opsional `DATABASE_URL` (produksi).
+- **`.env` tidak di-commit** (git-ignored).
+
+## Struktur Data Inti
+
+- `collections` — album (name, captionTemplate, status active/paused). Link affiliate TIDAK di sini.
+- `photos` — foto di gallery (filename = R2 key, affiliateLink per foto).
+- `collection_photos` — join table many-to-many (collectionId, photoId, position). Satu foto bisa di banyak album.
+- `accounts` — akun Threads milik Hermes (username, dailyLimit, status).
+- `hunts` — postingan viral hasil hunting agent (postUrl unique, status new/used/skipped).
+- `hunt_metrics` — snapshot metrik per hunt (likes/replies/reposts/quotes).
+- `tasks` — tugas posting untuk agent (collectionId, huntId unique, accountId, status pending/assigned/done/failed).
+- `postings` — riwayat komentar yang berhasil disebarkan (taskId unique).
+- `activity_log` — jejak komunikasi agent.
+
+## Logika Bisnis Penting
+
+- **Task assignment:** hanya task dengan koleksi `active` + hunt `new` yang di-assign; akun dipilih yang masih punya sisa `dailyLimit` hari ini. Ada **stale recovery**: task `assigned` >1 jam kembali `pending`.
+- **Payload agent:** `photos[]` berisi `{url, affiliateLink}` (url = URL publik R2); field top-level `affiliateLink` = link foto pertama (untuk `{link}` di caption).
+- **Hapus album** tidak menghapus foto gallery (foto tetap ada); hapus foto menghapus dari semua album (join cascade) + objek R2.
+
+## Dokumentasi
+
+- `docs/deploy-openship.md` — panduan deploy ke VPS via openship
+- `docs/hermes-agent-brief.md` — instruksi untuk Hermes agent (serahkan ke agent beserta base URL + AGENT_API_KEY)
+- `docs/superpowers/specs/` — design specs
+- `docs/superpowers/plans/` — implementation plans
+
+## Workflow
+
+- Selalu baca file yang ada sebelum edit; cek struktur dengan `ls`/`find` dulu, jangan asumsi.
+- Jalankan `pnpm test` setelah perubahan besar.
+- **Jangan commit/push tanpa diminta.** Konfirmasi sebelum operasi destruktif (hapus, force push, reset).
+- Kalau ada beberapa opsi, jelaskan trade-off.
+
+## Status Saat Ini
+
+- Semua fitur inti MVP + galeri R2 sudah selesai & teruji (lihat `docs/superpowers/specs/` & `plans/`).
+- Data lokal ada di PGlite (`data/pg`); 2 foto sudah di R2.
+- Repo sudah di-push ke `gnoisnuhcnaj/affiliate` (private).
+- Target deploy: VPS via openship (lihat `docs/deploy-openship.md`).
