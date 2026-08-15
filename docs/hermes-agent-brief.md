@@ -4,9 +4,9 @@ Kamu bertugas menyebarkan foto produk affiliate sebagai komentar di postingan Th
 
 ## Kredensial
 
-- Base URL: `http://localhost:3000` (local, Mac yang sama)
+- Base URL: `http://localhost:3000` (local, Mac yang sama) — ganti dengan URL publik app bila app sudah di-deploy.
 - Header wajib di setiap request: `Authorization: Bearer <AGENT_API_KEY>`
-- Foto disediakan sebagai URL lokal yang bisa kamu buka/download.
+- Foto disajikan sebagai **URL publik Cloudflare R2** (di payload field `photos[].url`) — bisa langsung kamu download tanpa melewati server app.
 
 ## Siklus kerja (cron, tiap 30 menit)
 
