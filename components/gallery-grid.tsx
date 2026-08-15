@@ -3,6 +3,16 @@
 import { useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -40,6 +50,7 @@ export function GalleryGrid({ initialPhotos }: { initialPhotos: GalleryPhoto[] }
   const [brand, setBrand] = useState('')
   const [picName, setPicName] = useState('')
   const [saving, setSaving] = useState(false)
+  const [confirmOpen, setConfirmOpen] = useState(false)
 
   const [search, setSearch] = useState('')
   const [brandFilter, setBrandFilter] = useState('all')
@@ -98,8 +109,8 @@ export function GalleryGrid({ initialPhotos }: { initialPhotos: GalleryPhoto[] }
   }
 
   const deletePhoto = async () => {
+    setConfirmOpen(false)
     if (!selected) return
-    if (!confirm('Hapus foto ini dari gallery dan semua album?')) return
     setSaving(true)
     try {
       const res = await fetch(`/api/photos/${selected.id}`, { method: 'DELETE' })
@@ -226,7 +237,7 @@ export function GalleryGrid({ initialPhotos }: { initialPhotos: GalleryPhoto[] }
             </div>
           )}
           <DialogFooter>
-            <Button variant="destructive" onClick={deletePhoto} disabled={saving}>
+            <Button variant="destructive" onClick={() => setConfirmOpen(true)} disabled={saving}>
               Hapus
             </Button>
             <Button
@@ -238,6 +249,23 @@ export function GalleryGrid({ initialPhotos }: { initialPhotos: GalleryPhoto[] }
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Hapus foto ini?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Foto akan dihapus dari gallery dan semua album.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Batal</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={deletePhoto}>
+              Hapus
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   )
 }

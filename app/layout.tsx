@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import { Geist, Geist_Mono } from 'next/font/google'
 import { Toaster } from '@/components/ui/sonner'
+import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar'
 import { AppSidebar } from '@/components/app-sidebar'
 import './globals.css'
 
@@ -16,10 +17,15 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="id">
       <body className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
-        <div className="flex min-h-screen">
+        <SidebarProvider>
           <AppSidebar />
-          <main className="min-w-0 flex-1 p-6 md:p-8">{children}</main>
-        </div>
+          <SidebarInset>
+            <div className="flex h-12 items-center gap-2 px-6 md:px-8">
+              <SidebarTrigger className="md:hidden" />
+            </div>
+            <main className="flex-1 px-6 pb-6 md:px-8 md:pb-8">{children}</main>
+          </SidebarInset>
+        </SidebarProvider>
         <Toaster />
       </body>
     </html>

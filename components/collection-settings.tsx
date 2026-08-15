@@ -3,6 +3,16 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -22,6 +32,7 @@ export function CollectionSettings({ collection }: { collection: CollectionValue
   const [captionTemplate, setCaptionTemplate] = useState(collection.captionTemplate)
   const [notes, setNotes] = useState(collection.notes ?? '')
   const [saving, setSaving] = useState(false)
+  const [confirmOpen, setConfirmOpen] = useState(false)
 
   const patch = async (body: Record<string, unknown>, successMessage: string) => {
     setSaving(true)
@@ -48,7 +59,7 @@ export function CollectionSettings({ collection }: { collection: CollectionValue
   }
 
   const handleDelete = async () => {
-    if (!confirm('Hapus album ini? Foto-fotonya tetap aman di Gallery.')) return
+    setConfirmOpen(false)
     await fetch(`/api/collections/${collection.id}`, { method: 'DELETE' })
     router.push('/collections')
     router.refresh()
@@ -79,10 +90,25 @@ export function CollectionSettings({ collection }: { collection: CollectionValue
         <Button variant="secondary" onClick={toggleStatus} disabled={saving}>
           {collection.status === 'active' ? 'Pause Koleksi' : 'Aktifkan Koleksi'}
         </Button>
-        <Button variant="destructive" onClick={handleDelete} disabled={saving}>
+        <Button variant="destructive" onClick={() => setConfirmOpen(true)} disabled={saving}>
           Hapus Koleksi
         </Button>
       </div>
+
+      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Hapus album ini?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Foto-fotonya tetap aman di Gallery. Hanya albumnya yang dihapus.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Batal</AlertDialogCancel>
+            <AlertDialogAction onClick={handleDelete}>Hapus</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }
