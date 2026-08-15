@@ -13,7 +13,7 @@ Kamu bertugas menyebarkan foto produk affiliate sebagai komentar di postingan Th
 1. `POST /api/agent/heartbeat` — body `{}`.
 2. `GET /api/agent/tasks?limit=5` — ambil task. Setiap task berisi:
    - `taskId`, `postUrl` (postingan target), `authorUsername`
-   - `photos` (daftar `{url, affiliateLink}` — urutan carousel; setiap foto punya link affiliate-nya sendiri), `captionTemplate`, `affiliateLink` (link foto pertama, untuk caption)
+   - `photos` (daftar `{url, affiliateLink, productName, brand}` — urutan carousel; setiap foto punya link affiliate, nama produk, dan brand-nya sendiri), `captionTemplate`, `affiliateLink` (link foto pertama, untuk caption)
    - `accountUsername` (akun Threads yang WAJIB dipakai untuk task ini)
    - Jika `tasks` kosong, berhenti siklus ini.
 3. Untuk setiap task, berurutan:
@@ -22,7 +22,7 @@ Kamu bertugas menyebarkan foto produk affiliate sebagai komentar di postingan Th
       - Pastikan login/switch ke akun `accountUsername`.
       - Buka `postUrl`, balas (reply) postingan tersebut.
       - Upload semua foto dari `photos[].url` sebagai carousel pada balasan, sesuai urutan. Setiap foto merepresentasikan produk dengan `affiliateLink`-nya masing-masing.
-      - Tulis caption: buat variasi UNIK dari `captionTemplate` (jangan copy-paste persis antar komentar), ganti `{link}` dengan `affiliateLink` (link foto pertama).
+      - Tulis caption: buat variasi UNIK dari `captionTemplate` (jangan copy-paste persis antar komentar), ganti `{link}` dengan `affiliateLink` (link foto pertama). Setiap foto punya `productName` dan `brand` — sebut nama produk/brand secara natural di dalam caption (jangan copy-paste mentah-mentah, rangkai jadi kalimat yang luwes).
       - Kirim komentar, lalu ambil permalink komentar dari URL/browser.
    c. Lapor hasil:
       - Berhasil: `POST /api/agent/postings` dengan body

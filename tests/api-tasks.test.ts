@@ -21,8 +21,8 @@ async function seedBase(db: TestDb) {
   const photoA = nanoid()
   const photoB = nanoid()
   await db.insert(photos).values([
-    { id: photoB, filename: 'b.jpg', affiliateLink: 'https://shopee.ee/b' },
-    { id: photoA, filename: 'a.jpg', affiliateLink: 'https://shopee.ee/a' },
+    { id: photoB, filename: 'b.jpg', affiliateLink: 'https://shopee.ee/b', productName: 'White Blouse', brand: 'Livou' },
+    { id: photoA, filename: 'a.jpg', affiliateLink: 'https://shopee.ee/a', productName: 'Yellow Dress', brand: 'Livou' },
   ])
   await db.insert(collectionPhotos).values([
     { collectionId, photoId: photoA, position: 0 },
@@ -47,8 +47,8 @@ describe('fetchAndAssignTasks', () => {
     expect(result[0].taskId).toBe(taskId)
     expect(result[0].postUrl).toBe('https://threads.net/@x/post/1')
     expect(result[0].photos).toEqual([
-      { url: 'https://r2.example.com/a.jpg', affiliateLink: 'https://shopee.ee/a' },
-      { url: 'https://r2.example.com/b.jpg', affiliateLink: 'https://shopee.ee/b' },
+      { url: 'https://r2.example.com/a.jpg', affiliateLink: 'https://shopee.ee/a', productName: 'Yellow Dress', brand: 'Livou' },
+      { url: 'https://r2.example.com/b.jpg', affiliateLink: 'https://shopee.ee/b', productName: 'White Blouse', brand: 'Livou' },
     ])
     expect(result[0].affiliateLink).toBe('https://shopee.ee/a') // link foto pertama untuk caption
     expect(result[0].accountUsername).toBe('agent.one')

@@ -24,13 +24,25 @@ export async function POST(request: Request) {
   if (!form) return NextResponse.json({ error: 'Body harus multipart form' }, { status: 400 })
   const files = form.getAll('photos').filter((f): f is File => f instanceof File)
   const links = form.getAll('links').map((v) => String(v).trim())
+  const productNames = form.getAll('productNames').map((v) => String(v).trim())
+  const brands = form.getAll('brands').map((v) => String(v).trim())
+  const pics = form.getAll('pics').map((v) => String(v).trim())
   if (files.length === 0) return NextResponse.json({ error: 'Tidak ada file foto' }, { status: 400 })
   if (links.length !== files.length || links.some((l) => l.length === 0)) {
     return NextResponse.json({ error: 'Setiap foto wajib punya affiliate link' }, { status: 400 })
   }
+  if (productNames.length !== files.length || productNames.some((v) => v.length === 0)) {
+    return NextResponse.json({ error: 'Setiap foto wajib punya nama produk' }, { status: 400 })
+  }
+  if (brands.length !== files.length || brands.some((v) => v.length === 0)) {
+    return NextResponse.json({ error: 'Setiap foto wajib punya brand' }, { status: 400 })
+  }
+  if (pics.length !== files.length || pics.some((v) => v.length === 0)) {
+    return NextResponse.json({ error: 'Setiap foto wajib punya nama PIC' }, { status: 400 })
+  }
 
   const db = await getDb()
-  const added: Array<{ id: string; filename: string; url: string; affiliateLink: string }> = []
+  const added: Array<{ id: string; filename: string; url: string; affiliateLink: string; productName: string; brand: string; picName: string }> = []
   const errors: string[] = []
   for (let i = 0; i < files.length; i++) {
     const file = files[i]
@@ -43,8 +55,15 @@ export async function POST(request: Request) {
     const filename = `${nanoid()}.${EXT_BY_TYPE[file.type] ?? 'bin'}`
     await uploadPhoto(filename, buffer, file.type)
     const id = nanoid()
-    await db.insert(photos).values({ id, filename, affiliateLink: links[i] })
-    added.push({ id, filename, url: photoPublicUrl(filename), affiliateLink: links[i] })
+    await db.insert(photos).values({
+      id,
+      filename,
+      affiliateLink: links[i],
+      productName: productNames[i],
+      brand: brands[i],
+      picName: pics[i],
+    })
+    added.push({ id, filename, url: photoPublicUrl(filename), affiliateLink: links[i], productName: productNames[i], brand: brands[i], picName: pics[i] })
   }
   return NextResponse.json({ added, errors })
 }

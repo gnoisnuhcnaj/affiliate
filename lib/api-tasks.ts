@@ -9,7 +9,7 @@ export interface AgentTaskPayload {
   taskId: string
   postUrl: string
   authorUsername: string
-  photos: Array<{ url: string; affiliateLink: string }>
+  photos: Array<{ url: string; affiliateLink: string; productName: string; brand: string }>
   captionTemplate: string
   affiliateLink: string
   accountUsername: string
@@ -111,6 +111,8 @@ async function buildPayload(
     .select({
       filename: photos.filename,
       affiliateLink: photos.affiliateLink,
+      productName: photos.productName,
+      brand: photos.brand,
       position: collectionPhotos.position,
     })
     .from(collectionPhotos)
@@ -122,7 +124,7 @@ async function buildPayload(
     taskId,
     postUrl: hunt.postUrl,
     authorUsername: hunt.authorUsername,
-    photos: albumRows.map((p) => ({ url: photoPublicUrl(p.filename), affiliateLink: p.affiliateLink })),
+    photos: albumRows.map((p) => ({ url: photoPublicUrl(p.filename), affiliateLink: p.affiliateLink, productName: p.productName, brand: p.brand })),
     captionTemplate: collection.captionTemplate,
     affiliateLink: albumRows[0]?.affiliateLink ?? '',
     accountUsername: account.username,
