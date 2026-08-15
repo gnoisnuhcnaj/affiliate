@@ -18,7 +18,7 @@ export async function GET() {
 
 export async function POST(request: Request) {
   if (!r2Configured()) {
-    return NextResponse.json({ error: 'Storage R2 belum dikonfigurasi di server (env R2_*)' }, { status: 503 })
+    return NextResponse.json({ error: 'Object storage belum dikonfigurasi di server (env S3_*: endpoint, access key, secret, bucket, public URL)' }, { status: 503 })
   }
   const form = await request.formData().catch(() => null)
   if (!form) return NextResponse.json({ error: 'Body harus multipart form' }, { status: 400 })

@@ -14,6 +14,7 @@ export interface HuntReport {
 }
 
 export interface HuntReportResult {
+  id: string
   created: boolean
   alreadyUsed: boolean
 }
@@ -54,5 +55,5 @@ export async function reportHunt(db: Db, report: HuntReport): Promise<HuntReport
 
   await logActivity(db, 'hunt_reported', { postUrl: report.postUrl, created })
   await generateTasks(db)
-  return { created, alreadyUsed: hunt.status === 'used' }
+  return { id: hunt.id, created, alreadyUsed: hunt.status === 'used' }
 }

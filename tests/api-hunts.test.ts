@@ -16,10 +16,12 @@ describe('reportHunt', () => {
   it('creates a hunt with metrics', async () => {
     const db = await createTestDb()
     const result = await reportHunt(db, baseReport())
-    expect(result).toEqual({ created: true, alreadyUsed: false })
+    expect(result.created).toBe(true)
+    expect(result.alreadyUsed).toBe(false)
 
     const huntRows = await db.select().from(hunts)
     expect(huntRows).toHaveLength(1)
+    expect(result.id).toBe(huntRows[0].id)
     const metricRows = await db.select().from(huntMetrics)
     expect(metricRows).toHaveLength(1)
     expect(metricRows[0].likes).toBe(1200)

@@ -6,7 +6,7 @@ import { accounts, collectionPhotos, collections, hunts, photos, postings, tasks
 import { fetchAndAssignTasks } from '@/lib/api-tasks'
 
 beforeAll(() => {
-  process.env.R2_PUBLIC_URL ??= 'https://r2.example.com'
+  process.env.S3_PUBLIC_URL ??= 'https://r2.example.com'
 })
 
 type TestDb = Awaited<ReturnType<typeof createTestDb>>

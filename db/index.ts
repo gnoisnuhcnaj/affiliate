@@ -28,10 +28,18 @@ async function createDb() {
   return db
 }
 
-const dbPromise = createDb().catch((err) => {
+// Next.js dev mode can evaluate this module in more than one server runtime
+// (RSC pages vs API route handlers), which would create multiple PGlite
+// instances on the same data dir — separate caches that don't see each
+// other's writes. globalThis keeps a single instance per process.
+const globalForDb = globalThis as unknown as {
+  dbPromise?: Promise<Awaited<ReturnType<typeof createDb>>>
+}
+
+const dbPromise = (globalForDb.dbPromise ??= createDb().catch((err) => {
   console.error('[db] startup failure (migrate/connect):', err)
   throw err
-})
+}))
 
 /** Await this in every consumer instead of importing `db` directly. */
 export async function getDb() {

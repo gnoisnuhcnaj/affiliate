@@ -28,7 +28,7 @@ const CONTENT_TYPE_BY_EXT: Record<string, string> = {
 
 async function main() {
   if (!r2Configured()) {
-    console.error('Env R2 belum lengkap — isi .env dulu (R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET, R2_PUBLIC_URL).')
+    console.error('Env object storage belum lengkap — isi .env dulu (S3_ENDPOINT, S3_ACCESS_KEY, S3_SECRET_KEY, S3_BUCKET, S3_PUBLIC_URL).')
     process.exit(1)
   }
   const db = await getDb()

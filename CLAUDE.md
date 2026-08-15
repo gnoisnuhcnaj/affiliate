@@ -16,7 +16,7 @@ Dashboard untuk mengoperasikan kampanye **affiliate Threads** bersama **Hermes a
 | Bahasa | TypeScript **strict**, no `any` |
 | Styling/UI | Tailwind CSS + **shadcn/ui** (komponen native di `components/ui/`); toasts pakai `sonner` |
 | Database | **Drizzle ORM**; lokal = **PGlite** (embedded Postgres di `data/pg`), produksi = **Postgres mentah** dari openship via `DATABASE_URL`; schema di `db/schema.ts` (pgTable). Supabase self-hosted **ditunda** (VPS belum kuat) — rencana masa depan untuk Realtime multi-staff (3-5 orang) |
-| Storage foto | **Cloudflare R2** (bucket `affiliate-product`) via `@aws-sdk/client-s3`; **tidak ada fallback disk** |
+| Storage foto | **Object storage S3-compatible** (bucket `affiliate-product`; saat ini Cloudflare R2, siap pindah MinIO/openship) via `@aws-sdk/client-s3`; **tidak ada fallback disk** |
 | Package manager | **pnpm** |
 | Testing | **Vitest** (`pnpm test`) |
 | Agent eksternal | Hermes agent (Nous Research) via REST API + browser automation |
@@ -32,6 +32,7 @@ pnpm test           # jalankan semua test (Vitest)
 pnpm lint           # eslint
 pnpm db:generate    # generate migration Drizzle (setelah ubah db/schema.ts)
 pnpm agent:mock     # simulasi satu siklus agent (butuh pnpm dev berjalan)
+pnpm seed:demo      # isi dummy data 🧪 via API (butuh pnpm dev berjalan); tambah `-- --env prod` untuk target produksi
 ```
 
 ## Konvensi & Pola Penting
@@ -40,7 +41,7 @@ pnpm agent:mock     # simulasi satu siklus agent (butuh pnpm dev berjalan)
 - **Database access:** semua konsumen pakai `const db = await getDb()` dari `@/db` (async karena ada auto-migrate saat start). Jangan pakai `import { db }` value.
 - **Auto-migrate:** migration Drizzle jalan otomatis saat app start untuk kedua driver (PGlite lokal & Postgres produksi). Tidak perlu `db:migrate` manual.
 - **Query baris tunggal:** pakai pola `(await db.select()...)[0]`, BUKAN `.get()` (`.get()` khusus SQLite dan sudah dihapus saat migrasi Postgres).
-- **Foto di R2:** object key = kolom `photos.filename` (nanoid.ext). Upload/hapus lewat `lib/r2.ts` (`uploadPhoto`/`deletePhoto`/`photoPublicUrl`). Route `/photos/[filename]` redirect ke URL publik R2. Tanpa env R2 lengkap, upload menolak (503).
+- **Foto di object storage:** object key = kolom `photos.filename` (nanoid.ext). Upload/hapus lewat `lib/r2.ts` (`uploadPhoto`/`deletePhoto`/`photoPublicUrl`) — client S3 generik, provider ditentukan env `S3_*` (R2/MinIO/S3 lain). Route `/photos/[filename]` redirect ke URL publik (`S3_PUBLIC_URL`). Tanpa env storage lengkap, upload menolak (503).
 - **Komponen UI: WAJIB 100% shadcn/ui native** (`components/ui/`). Ini aturan keras — JANGAN buat komponen custom sendiri untuk apa pun yang sudah tersedia di shadcn.
   - Selalu cek dulu: `ls components/ui/` untuk komponen yang sudah ada; `pnpm dlx shadcn@latest add <name>` untuk menambah yang belum ada.
   - Yang native di project ini (per 2026-08-15): button, card, dialog, alert-dialog, input, textarea, label, select, table, badge, progress, tabs, scroll-area, separator, sonner, sidebar (resmi dengan SidebarProvider/SidebarInset di layout), sheet, skeleton, tooltip.
@@ -48,7 +49,7 @@ pnpm agent:mock     # simulasi satu siklus agent (butuh pnpm dev berjalan)
   - Navigasi → komponen `Sidebar` resmi (bukan aside custom).
   - Pengecualian yang diizinkan (tidak ada padanan shadcn): (a) wrapper `<button>` untuk kartu foto interaktif di `gallery-grid.tsx`/`gallery-picker.tsx`, (b) drag & drop reorder (HTML5 drag events) di `photo-grid.tsx`, (c) `<input type="file">` tersembunyi yang di-trigger shadcn Button.
   - Kalau review menemukan elemen HTML mentah selain pengecualian di atas, ganti dengan komponen shadcn.
-- **Env:** lihat `.env.example`. Kunci: `AGENT_API_KEY`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_PUBLIC_URL`, dan opsional `DATABASE_URL` (produksi).
+- **Env:** lihat `.env.example`. Kunci: `AGENT_API_KEY`, `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET`, `S3_PUBLIC_URL`, dan opsional `DATABASE_URL` (produksi).
 - **`.env` tidak di-commit** (git-ignored).
 
 ## Struktur Data Inti
@@ -96,7 +97,8 @@ pnpm agent:mock     # simulasi satu siklus agent (butuh pnpm dev berjalan)
 - Semua fitur inti MVP + galeri R2 sudah selesai & teruji (lihat `docs/superpowers/specs/` & `plans/`).
 - Data lokal ada di PGlite (`data/pg`); 2 foto sudah di R2.
 - Repo sudah di-push ke `gnoisnuhcnaj/affiliate` (private).
-- Target deploy: VPS via openship (lihat `docs/deploy-openship.md`).
+- **Sudah live di produksi**: VPS via openship, URL `https://affiliate.livougroup.com` (lihat `docs/deploy-openship.md`). Database produksi fresh (PGlite hanya lokal). Storage produksi = Cloudflare R2 via connector Object Storage openship (env `S3_*`).
+- **⚠️ Temuan (2026-08-15):** domain publik generik `pub-*.r2.dev` **tidak terjangkau dari jaringan Indonesia** (koneksi ditolak level TCP; DNS resolve normal, cloudflare.com OK — kemungkinan blokir ISP/Kominfo). Dampak: Hermes agent & user lokal tidak bisa mengakses URL foto dari `S3_PUBLIC_URL`. **Solusi berikutnya: pindah ke MinIO/openship Object Storage** (kode sudah S3-generik, tinggal ganti env) — akses foto dari domain VPS sendiri.
 
 ## Catatan Penting: PGlite Rentan Corrupt
 

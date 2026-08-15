@@ -16,14 +16,17 @@ Panduan deploy thread-posting dashboard ke VPS via [openship](https://github.com
 |---|---|---|
 | `DATABASE_URL` | `postgresql://...` dari service Postgres | Wajib di produksi. Migration jalan otomatis saat app start. |
 | `AGENT_API_KEY` | string acak (misal `openssl rand -hex 24`) | Dipakai Hermes agent di header `Authorization: Bearer`. |
-| `R2_ACCOUNT_ID` | Cloudflare account ID | Wajib — storage foto di R2. |
-| `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` | kredensial R2 API token | Wajib — upload/hapus objek R2. |
-| `R2_BUCKET` | `affiliate-product` | Nama bucket. |
-| `R2_PUBLIC_URL` | `https://pub-xxxx.r2.dev` | URL publik bucket (Settings → Public access). Dipakai payload agent untuk URL foto. |
+| `S3_ENDPOINT` | `https://<account>.r2.cloudflarestorage.com` (R2) / endpoint MinIO | Wajib — object storage foto. |
+| `S3_ACCESS_KEY` / `S3_SECRET_KEY` | kredensial object storage | Wajib — upload/hapus objek. |
+| `S3_BUCKET` | `affiliate-product` | Nama bucket. |
+| `S3_PUBLIC_URL` | URL publik bucket | Dipakai payload agent untuk URL foto. ⚠️ domain `pub-*.r2.dev` diblokir jaringan Indonesia — pakai domain VPS/CDN sendiri bila memungkinkan. |
+| `S3_REGION` | `auto` (R2) / region MinIO | Opsional; default `auto`. |
 
-## Foto di Cloudflare R2
+Cara praktis: **Configuration → Object storage** di dashboard openship → pilih provider (Cloudflare R2 eksternal atau MinIO) → **Test & connect** memvalidasi kredensial dengan objek uji. Pastikan nama env yang ditulis sesuai `S3_*` di atas (connector menulis env standar openship; sesuaikan bila beda), dan `S3_PUBLIC_URL` tetap perlu ditambahkan manual di Environment variables karena connector tidak membuatnya.
 
-Foto disimpan di **Cloudflare R2**, bukan di disk server — **tidak perlu volume `photos/`**. Payload agent membawa URL publik R2 langsung (`photos[].url`), jadi app VPS tidak perlu melayani file foto.
+## Foto di object storage
+
+Foto disimpan di **object storage S3-compatible** (saat ini Cloudflare R2), bukan di disk server — **tidak perlu volume `photos/`**. Payload agent membawa URL publik storage langsung (`photos[].url`), jadi app VPS tidak perlu melayani file foto.
 
 ## Backup
 
