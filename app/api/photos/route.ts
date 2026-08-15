@@ -3,7 +3,10 @@ import { desc } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { getDb } from '@/db'
 import { photos } from '@/db/schema'
-import { savePhoto, validatePhoto } from '@/lib/photos'
+import { validatePhoto } from '@/lib/photos'
+import { photoPublicUrl, r2Configured, uploadPhoto } from '@/lib/r2'
+
+const EXT_BY_TYPE: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }
 
 export const dynamic = 'force-dynamic'
 
@@ -14,6 +17,9 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  if (!r2Configured()) {
+    return NextResponse.json({ error: 'Storage R2 belum dikonfigurasi di server (env R2_*)' }, { status: 503 })
+  }
   const form = await request.formData().catch(() => null)
   if (!form) return NextResponse.json({ error: 'Body harus multipart form' }, { status: 400 })
   const files = form.getAll('photos').filter((f): f is File => f instanceof File)
@@ -34,10 +40,11 @@ export async function POST(request: Request) {
       continue
     }
     const buffer = new Uint8Array(await file.arrayBuffer())
-    const filename = savePhoto(buffer, file.type)
+    const filename = `${nanoid()}.${EXT_BY_TYPE[file.type] ?? 'bin'}`
+    await uploadPhoto(filename, buffer, file.type)
     const id = nanoid()
     await db.insert(photos).values({ id, filename, affiliateLink: links[i] })
-    added.push({ id, filename, url: `/photos/${filename}`, affiliateLink: links[i] })
+    added.push({ id, filename, url: photoPublicUrl(filename), affiliateLink: links[i] })
   }
   return NextResponse.json({ added, errors })
 }

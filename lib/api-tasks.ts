@@ -3,6 +3,7 @@ import type { Db } from '@/db'
 import { accounts, collectionPhotos, collections, hunts, photos, postings, tasks } from '@/db/schema'
 import { isStaleAssigned, pickAccount, type AccountUsage } from './task-assignment'
 import { logActivity } from './activity-log'
+import { photoPublicUrl } from './r2'
 
 export interface AgentTaskPayload {
   taskId: string
@@ -24,7 +25,7 @@ function startOfTodayIso(now: Date): string {
  * Fetch pending tasks, recover stale assignments, assign each task to an
  * active account that still has daily capacity, and return agent payloads.
  */
-export async function fetchAndAssignTasks(db: Db, limit: number, baseUrl: string): Promise<AgentTaskPayload[]> {
+export async function fetchAndAssignTasks(db: Db, limit: number): Promise<AgentTaskPayload[]> {
   const now = new Date()
 
   // 1. Recover stale assigned tasks (agent crashed after fetching)
@@ -84,7 +85,7 @@ export async function fetchAndAssignTasks(db: Db, limit: number, baseUrl: string
       .set({ status: 'assigned', accountId, assignedAt: now.toISOString() })
       .where(eq(tasks.id, row.task.id))
 
-    payloads.push(await buildPayload(db, row.task.id, row.task.huntId, row.task.collectionId, accountId, baseUrl))
+    payloads.push(await buildPayload(db, row.task.id, row.task.huntId, row.task.collectionId, accountId))
   }
 
   if (payloads.length > 0) {
@@ -99,7 +100,6 @@ async function buildPayload(
   huntId: string,
   collectionId: string,
   accountId: string,
-  baseUrl: string,
 ): Promise<AgentTaskPayload> {
   const hunt = (await db.select().from(hunts).where(eq(hunts.id, huntId)))[0]
   const collection = (await db.select().from(collections).where(eq(collections.id, collectionId)))[0]
@@ -122,7 +122,7 @@ async function buildPayload(
     taskId,
     postUrl: hunt.postUrl,
     authorUsername: hunt.authorUsername,
-    photos: albumRows.map((p) => ({ url: `${baseUrl}/photos/${p.filename}`, affiliateLink: p.affiliateLink })),
+    photos: albumRows.map((p) => ({ url: photoPublicUrl(p.filename), affiliateLink: p.affiliateLink })),
     captionTemplate: collection.captionTemplate,
     affiliateLink: albumRows[0]?.affiliateLink ?? '',
     accountUsername: account.username,

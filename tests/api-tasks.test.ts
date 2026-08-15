@@ -1,9 +1,13 @@
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { createTestDb } from './helpers/test-db'
 import { accounts, collectionPhotos, collections, hunts, photos, postings, tasks } from '@/db/schema'
 import { fetchAndAssignTasks } from '@/lib/api-tasks'
+
+beforeAll(() => {
+  process.env.R2_PUBLIC_URL ??= 'https://r2.example.com'
+})
 
 type TestDb = Awaited<ReturnType<typeof createTestDb>>
 
@@ -38,13 +42,13 @@ describe('fetchAndAssignTasks', () => {
     const db = await createTestDb()
     const { accountId, taskId } = await seedBase(db)
 
-    const result = await fetchAndAssignTasks(db, 5, 'http://localhost:3000')
+    const result = await fetchAndAssignTasks(db, 5)
     expect(result).toHaveLength(1)
     expect(result[0].taskId).toBe(taskId)
     expect(result[0].postUrl).toBe('https://threads.net/@x/post/1')
     expect(result[0].photos).toEqual([
-      { url: 'http://localhost:3000/photos/a.jpg', affiliateLink: 'https://shopee.ee/a' },
-      { url: 'http://localhost:3000/photos/b.jpg', affiliateLink: 'https://shopee.ee/b' },
+      { url: 'https://r2.example.com/a.jpg', affiliateLink: 'https://shopee.ee/a' },
+      { url: 'https://r2.example.com/b.jpg', affiliateLink: 'https://shopee.ee/b' },
     ])
     expect(result[0].affiliateLink).toBe('https://shopee.ee/a') // link foto pertama untuk caption
     expect(result[0].accountUsername).toBe('agent.one')
@@ -76,7 +80,7 @@ describe('fetchAndAssignTasks', () => {
       { id: nanoid(), taskId: fillerTasks[1], collectionId, accountId, targetPostUrl: 'u2', commentPermalink: 'c2', captionUsed: 'x', postedAt: postedNow },
     ])
 
-    const result = await fetchAndAssignTasks(db, 5, 'http://localhost:3000')
+    const result = await fetchAndAssignTasks(db, 5)
     expect(result).toHaveLength(0)
   })
 
@@ -85,7 +89,7 @@ describe('fetchAndAssignTasks', () => {
     const { collectionId, taskId } = await seedBase(db)
     await db.update(collections).set({ status: 'paused' }).where(eq(collections.id, collectionId))
 
-    const result = await fetchAndAssignTasks(db, 5, 'http://localhost:3000')
+    const result = await fetchAndAssignTasks(db, 5)
     expect(result).toHaveLength(0)
 
     const task = (await db.select().from(tasks).where(eq(tasks.id, taskId)))[0]
@@ -97,7 +101,7 @@ describe('fetchAndAssignTasks', () => {
     const { huntId, taskId } = await seedBase(db)
     await db.update(hunts).set({ status: 'skipped' }).where(eq(hunts.id, huntId))
 
-    const result = await fetchAndAssignTasks(db, 5, 'http://localhost:3000')
+    const result = await fetchAndAssignTasks(db, 5)
     expect(result).toHaveLength(0)
 
     const task = (await db.select().from(tasks).where(eq(tasks.id, taskId)))[0]
@@ -109,7 +113,7 @@ describe('fetchAndAssignTasks', () => {
     await seedBase(db)
     await db.update(accounts).set({ status: 'paused' })
 
-    const result = await fetchAndAssignTasks(db, 5, 'http://localhost:3000')
+    const result = await fetchAndAssignTasks(db, 5)
     expect(result).toHaveLength(0)
   })
 
@@ -119,7 +123,7 @@ describe('fetchAndAssignTasks', () => {
     const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString()
     await db.update(tasks).set({ status: 'assigned', assignedAt: twoHoursAgo, accountId: null })
 
-    const result = await fetchAndAssignTasks(db, 5, 'http://localhost:3000')
+    const result = await fetchAndAssignTasks(db, 5)
     expect(result).toHaveLength(1)
     expect(result[0].taskId).toBe(taskId)
   })
@@ -134,7 +138,7 @@ describe('fetchAndAssignTasks', () => {
       await db.insert(tasks).values({ id: nanoid(), collectionId, huntId })
     }
 
-    const result = await fetchAndAssignTasks(db, 2, 'http://localhost:3000')
+    const result = await fetchAndAssignTasks(db, 2)
     expect(result).toHaveLength(2)
   })
 })

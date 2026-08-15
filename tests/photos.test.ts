@@ -1,19 +1,5 @@
-import fs from 'node:fs'
-import os from 'node:os'
-import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import {
-  deletePhotoFile,
-  MAX_PHOTO_BYTES,
-  photoAbsPath,
-  safePhotoFilename,
-  savePhoto,
-  validatePhoto,
-} from '@/lib/photos'
-
-function tmpDir(): string {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'photos-test-'))
-}
+import { MAX_PHOTO_BYTES, safePhotoFilename, validatePhoto } from '@/lib/photos'
 
 describe('validatePhoto', () => {
   it('accepts jpg, png, webp under the size limit', () => {
@@ -40,23 +26,5 @@ describe('safePhotoFilename', () => {
     expect(safePhotoFilename('../x.jpg')).toBe(false)
     expect(safePhotoFilename('a/b.jpg')).toBe(false)
     expect(safePhotoFilename('..')).toBe(false)
-  })
-})
-
-describe('savePhoto / deletePhotoFile', () => {
-  it('saves a buffer to the given dir and deletes it again', () => {
-    const dir = tmpDir()
-    const filename = savePhoto(new Uint8Array([1, 2, 3]), 'image/png', dir)
-    expect(filename.endsWith('.png')).toBe(true)
-    expect(fs.existsSync(photoAbsPath(filename, dir))).toBe(true)
-
-    deletePhotoFile(filename, dir)
-    expect(fs.existsSync(photoAbsPath(filename, dir))).toBe(false)
-  })
-
-  it('maps image/jpeg to .jpg extension', () => {
-    const dir = tmpDir()
-    const filename = savePhoto(new Uint8Array([1]), 'image/jpeg', dir)
-    expect(filename.endsWith('.jpg')).toBe(true)
   })
 })

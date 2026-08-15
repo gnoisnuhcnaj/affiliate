@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { eq } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { photos } from '@/db/schema'
-import { deletePhotoFile } from '@/lib/photos'
+import { deletePhoto } from '@/lib/r2'
 
 export const dynamic = 'force-dynamic'
 
@@ -23,7 +23,7 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
   const db = await getDb()
   const photo = (await db.select().from(photos).where(eq(photos.id, id)))[0]
   if (!photo) return NextResponse.json({ error: 'Foto tidak ditemukan' }, { status: 404 })
-  deletePhotoFile(photo.filename)
+  await deletePhoto(photo.filename)
   await db.delete(photos).where(eq(photos.id, id)) // collection_photos rows cascade
   return NextResponse.json({ ok: true })
 }
