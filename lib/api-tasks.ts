@@ -12,6 +12,8 @@ export interface AgentTaskPayload {
   authorUsername: string
   photos: Array<{ url: string; affiliateLink: string; productName: string; brand: string }>
   captionTemplate: string
+  /** Ready-to-copy caption: the collection template with {link} substituted. Rendered fresh on every fetch. */
+  caption: string
   affiliateLink: string
   accountUsername: string
 }
@@ -123,6 +125,7 @@ async function buildPayload(
     .orderBy(asc(collectionPhotos.position))
 
   const rowsWithLinks = albumRows.map((p) => ({ ...p, link: effectiveAffiliateLink(p) }))
+  const firstLink = rowsWithLinks[0]?.link ?? ''
 
   return {
     taskId,
@@ -130,7 +133,8 @@ async function buildPayload(
     authorUsername: hunt.authorUsername,
     photos: rowsWithLinks.map((p) => ({ url: photoPublicUrl(p.filename), affiliateLink: p.link, productName: p.productName, brand: p.brand })),
     captionTemplate: collection.captionTemplate,
-    affiliateLink: rowsWithLinks[0]?.link ?? '',
+    caption: collection.captionTemplate.replaceAll('{link}', firstLink),
+    affiliateLink: firstLink,
     accountUsername: account.username,
   }
 }

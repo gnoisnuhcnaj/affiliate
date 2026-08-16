@@ -13,7 +13,7 @@ Kamu bertugas menyebarkan foto produk affiliate sebagai komentar di postingan Th
 1. `POST /api/agent/heartbeat` — body `{}`.
 2. `GET /api/agent/tasks?limit=5` — ambil task. Setiap task berisi:
    - `taskId`, `postUrl` (postingan target), `authorUsername`
-   - `photos` (daftar `{url, affiliateLink, productName, brand}` — urutan carousel; setiap foto punya link affiliate, nama produk, dan brand-nya sendiri), `captionTemplate`, `affiliateLink` (link foto pertama, untuk caption)
+   - `photos` (daftar `{url, affiliateLink, productName, brand}` — urutan carousel; setiap foto punya link affiliate, nama produk, dan brand-nya sendiri), `caption` (caption SIAP PAKAI: template dengan link affiliate sudah tersubstitusi — dirender fresh tiap fetch), `captionTemplate` (template mentah, untuk kompatibilitas), `affiliateLink` (link foto pertama)
    - `accountUsername` (akun Threads yang WAJIB dipakai untuk task ini)
    - Jika `tasks` kosong, berhenti siklus ini.
 3. Untuk setiap task, berurutan:
@@ -22,7 +22,7 @@ Kamu bertugas menyebarkan foto produk affiliate sebagai komentar di postingan Th
       - Pastikan login/switch ke akun `accountUsername`.
       - Buka `postUrl`, balas (reply) postingan tersebut.
       - Upload semua foto dari `photos[].url` sebagai carousel pada balasan, sesuai urutan. Setiap foto merepresentasikan produk dengan `affiliateLink`-nya masing-masing.
-      - Tulis caption: buat variasi UNIK dari `captionTemplate` (jangan copy-paste persis antar komentar), ganti `{link}` dengan `affiliateLink` (link foto pertama). Setiap foto punya `productName` dan `brand` — sebut nama produk/brand secara natural di dalam caption (jangan copy-paste mentah-mentah, rangkai jadi kalimat yang luwes).
+      - Tulis caption: pakai field `caption` — sudah jadi, link affiliate sudah tersubstitusi; tinggal copy. Boleh parafrase ringan untuk variasi anti-spam, TAPI jangan pernah mengubah/menghapus link affiliate di dalamnya. Setiap foto punya `productName` dan `brand` — boleh menyebutnya secara natural bila parafrase.
       - Kirim komentar, lalu ambil permalink komentar dari URL/browser.
       - **Ambil snapshot postingan target** langsung dari halaman postingan (Threads tidak punya API publik untuk ini, jadi baca dari browser saat masih terbuka): isi teks postingan (`postText`), username pemilik postingan, dan angka engagement yang terlihat SAAT ITU — likes, replies, reposts, quotes (bukan realtime; angka di momen komentar diposting saja).
    c. Lapor hasil:
@@ -43,7 +43,7 @@ Kamu bertugas menyebarkan foto produk affiliate sebagai komentar di postingan Th
 ## Aturan wajib
 
 - Jangan pernah komentar dua kali di postingan yang sama (dashboard sudah mencegah lewat task, tapi tetap cek di browser bila ragu).
-- Variasi caption wajib — komentar identik beruntun memicu deteksi spam.
+- Variasi caption wajib — komentar identik beruntun memicu deteksi spam. (Basisnya field `caption` yang sudah jadi; variasi berupa parafrase ringan tanpa mengubah link affiliate.)
 - Hormati jeda natural antar komentar (beri jeda beberapa menit per komentar).
 - Jika Threads menunjukkan challenge/CAPTCHA/limit pada satu akun, hentikan akun itu siklus tersebut dan laporkan task sebagai failed dengan reason "rate limited".
 - Caption maksimal pendek dan sopan; jangan spam emoji berlebihan.

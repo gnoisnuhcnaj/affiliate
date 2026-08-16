@@ -51,6 +51,8 @@ describe('fetchAndAssignTasks', () => {
       { url: 'https://r2.example.com/b.jpg', affiliateLink: 'https://shopee.ee/b', productName: 'White Blouse', brand: 'Livou' },
     ])
     expect(result[0].affiliateLink).toBe('https://shopee.ee/a') // link foto pertama untuk caption
+    expect(result[0].captionTemplate).toBe('Nice! {link}')
+    expect(result[0].caption).toBe('Nice! https://shopee.ee/a') // pre-rendered, siap copy
     expect(result[0].accountUsername).toBe('agent.one')
 
     const task = (await db.select().from(tasks).where(eq(tasks.id, taskId)))[0]
@@ -79,6 +81,44 @@ describe('fetchAndAssignTasks', () => {
     expect(result[0].affiliateLink).toBe('https://shopee.co.id/linked-a')
     // The unlinked photo keeps falling back to its legacy link.
     expect(result[0].photos[1].affiliateLink).toBe('https://shopee.ee/b')
+    // The ready-to-copy caption uses the linked link too.
+    expect(result[0].caption).toBe('Nice! https://shopee.co.id/linked-a')
+  })
+
+  it('renders the caption fresh on every fetch (template + link changes are picked up)', async () => {
+    const db = await createTestDb()
+    const { collectionId, taskId } = await seedBase(db)
+
+    const first = await fetchAndAssignTasks(db, 5)
+    expect(first[0].caption).toBe('Nice! https://shopee.ee/a')
+
+    // Reset the task to pending, change the template, and fetch again.
+    await db.update(tasks).set({ status: 'pending', accountId: null, assignedAt: null }).where(eq(tasks.id, taskId))
+    await db.update(collections).set({ captionTemplate: 'Racun! {link}' }).where(eq(collections.id, collectionId))
+
+    const second = await fetchAndAssignTasks(db, 5)
+    expect(second).toHaveLength(1)
+    expect(second[0].caption).toBe('Racun! https://shopee.ee/a')
+  })
+
+  it('keeps the payload safe for a collection without photos', async () => {
+    const db = await createTestDb()
+    const collectionId = nanoid()
+    await db.insert(collections).values({ id: collectionId, name: 'Kosong', captionTemplate: 'Cek {link}' })
+    await db.insert(photos).values({ id: nanoid(), filename: 'x.jpg', affiliateLink: 'https://shopee.ee/x' })
+    // Photo exists but is NOT attached to the collection album.
+    const accountId = nanoid()
+    await db.insert(accounts).values({ id: accountId, username: 'agent.one' })
+    const huntId = nanoid()
+    await db.insert(hunts).values({ id: huntId, postUrl: 'https://threads.net/@x/post/1', authorUsername: 'x' })
+    await db.insert(tasks).values({ id: nanoid(), collectionId, huntId })
+
+    const result = await fetchAndAssignTasks(db, 5)
+    expect(result).toHaveLength(1)
+    expect(result[0].photos).toEqual([])
+    expect(result[0].affiliateLink).toBe('')
+    expect(result[0].captionTemplate).toBe('Cek {link}')
+    expect(typeof result[0].caption).toBe('string') // no crash on empty album
   })
 
   it('does not exceed the daily limit of an account', async () => {
