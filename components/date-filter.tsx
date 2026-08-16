@@ -64,7 +64,6 @@ export function DateFilter({
           </Button>
         </PopoverTrigger>
         <PopoverContent className="w-auto p-0" align="start">
-          {/* Matches the official shadcn DatePickerWithRange example exactly. */}
           <Calendar
             locale={localeId}
             mode="range"
@@ -72,6 +71,7 @@ export function DateFilter({
             selected={{ from: fromDay, to: toDay }}
             onSelect={apply}
             numberOfMonths={2}
+            captionLayout="dropdown"
             autoFocus
           />
         </PopoverContent>
