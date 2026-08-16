@@ -106,6 +106,7 @@ pnpm seed:demo      # isi dummy data 🧪 via API (butuh pnpm dev berjalan); tam
 PGlite (database lokal di `data/pg`) bisa corrupt jika:
 - Ada **lebih dari satu proses** yang membuka `data/pg` bersamaan (misal 2 dev server)
 - Dev server dimatikan paksa (kill -9) saat sedang write
+- **`pnpm build` dijalankan saat dev server aktif** — build menyalakan server sendiri yang ikut membuka `data/pg` (dua instance → corrupt). Matikan dev server dulu, atau build dulu baru dev.
 
 Gejala: app error 500, log `RuntimeError: Aborted()`, PGlite tidak bisa dibuka.
 

@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
+import { Autocomplete } from '@/components/autocomplete-combobox'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -15,11 +16,8 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 
 const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp']
-const NEW_PIC_VALUE = '__new__'
-const NEW_BRAND_VALUE = '__new__'
 
 export function NewProductDialog({ picOptions, brandOptions }: { picOptions: string[]; brandOptions: string[] }) {
   const router = useRouter()
@@ -28,24 +26,20 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
   const [saving, setSaving] = useState(false)
   const [file, setFile] = useState<File | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
-  const [brandSelect, setBrandSelect] = useState<string | undefined>(undefined)
-  const [newBrandName, setNewBrandName] = useState('')
+  const [brand, setBrand] = useState<string | null>(null)
   const [name, setName] = useState('')
   const [shopeeLink, setShopeeLink] = useState('')
   const [tiktokLink, setTiktokLink] = useState('')
-  const [picSelect, setPicSelect] = useState<string | undefined>(undefined)
-  const [newPicName, setNewPicName] = useState('')
-
-  const hasExistingBrands = brandOptions.length > 0
-  const addingNewBrand = !hasExistingBrands || brandSelect === NEW_BRAND_VALUE
-  const brand = addingNewBrand ? newBrandName.trim() : (brandSelect ?? '')
-
-  const hasExistingPics = picOptions.length > 0
-  const addingNewPic = !hasExistingPics || picSelect === NEW_PIC_VALUE
-  const picName = addingNewPic ? newPicName.trim() : (picSelect ?? '')
+  const [picName, setPicName] = useState<string | null>(null)
 
   const requiredFilled =
-    file !== null && brand.trim().length > 0 && name.trim().length > 0 && shopeeLink.trim().length > 0 && picName.length > 0
+    file !== null &&
+    brand !== null &&
+    brand.trim().length > 0 &&
+    name.trim().length > 0 &&
+    shopeeLink.trim().length > 0 &&
+    picName !== null &&
+    picName.trim().length > 0
 
   const handlePickFile = (picked: File | null) => {
     if (previewUrl) URL.revokeObjectURL(previewUrl)
@@ -66,13 +60,11 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
     if (previewUrl) URL.revokeObjectURL(previewUrl)
     setFile(null)
     setPreviewUrl(null)
-    setBrandSelect(undefined)
-    setNewBrandName('')
+    setBrand(null)
     setName('')
     setShopeeLink('')
     setTiktokLink('')
-    setPicSelect(undefined)
-    setNewPicName('')
+    setPicName(null)
   }
 
   const handleOpenChange = (next: boolean) => {
@@ -81,7 +73,7 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
   }
 
   const handleSubmit = async () => {
-    if (!file) return
+    if (!file || !brand || !picName) return
     setSaving(true)
     try {
       const form = new FormData()
@@ -90,7 +82,7 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
       form.append('name', name.trim())
       form.append('shopeeLink', shopeeLink.trim())
       form.append('tiktokLink', tiktokLink.trim())
-      form.append('picName', picName)
+      form.append('picName', picName.trim())
       const res = await fetch('/api/products', { method: 'POST', body: form })
       const data = await res.json()
       if (!res.ok) {
@@ -150,26 +142,13 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
           </div>
           <div className="flex flex-col gap-2">
             <Label>Nama brand</Label>
-            {hasExistingBrands ? (
-              <Select value={brandSelect} onValueChange={setBrandSelect}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Pilih brand" />
-                </SelectTrigger>
-                <SelectContent>
-                  {brandOptions.map((option) => (
-                    <SelectItem key={option} value={option}>
-                      {option}
-                    </SelectItem>
-                  ))}
-                  <SelectItem value={NEW_BRAND_VALUE}>+ Brand baru…</SelectItem>
-                </SelectContent>
-              </Select>
-            ) : (
-              <Input value={newBrandName} onChange={(e) => setNewBrandName(e.target.value)} placeholder="Livou" />
-            )}
-            {addingNewBrand && hasExistingBrands && (
-              <Input value={newBrandName} onChange={(e) => setNewBrandName(e.target.value)} placeholder="Nama brand baru" />
-            )}
+            <Autocomplete
+              options={brandOptions}
+              value={brand}
+              onChange={setBrand}
+              placeholder="Pilih brand atau ketik yang baru"
+              allowCreate
+            />
           </div>
           <div className="flex flex-col gap-2">
             <Label htmlFor="name">Nama produk</Label>
@@ -185,26 +164,13 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
           </div>
           <div className="flex flex-col gap-2">
             <Label>PIC yang meregister</Label>
-            {hasExistingPics ? (
-              <Select value={picSelect} onValueChange={setPicSelect}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Pilih PIC" />
-                </SelectTrigger>
-                <SelectContent>
-                  {picOptions.map((pic) => (
-                    <SelectItem key={pic} value={pic}>
-                      {pic}
-                    </SelectItem>
-                  ))}
-                  <SelectItem value={NEW_PIC_VALUE}>+ PIC baru…</SelectItem>
-                </SelectContent>
-              </Select>
-            ) : (
-              <Input value={newPicName} onChange={(e) => setNewPicName(e.target.value)} placeholder="Nama PIC" />
-            )}
-            {addingNewPic && hasExistingPics && (
-              <Input value={newPicName} onChange={(e) => setNewPicName(e.target.value)} placeholder="Nama PIC baru" />
-            )}
+            <Autocomplete
+              options={picOptions}
+              value={picName}
+              onChange={setPicName}
+              placeholder="Pilih PIC atau ketik yang baru"
+              allowCreate
+            />
           </div>
         </div>
         <DialogFooter>
