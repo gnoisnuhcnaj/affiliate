@@ -15,6 +15,12 @@ function parseDay(value?: string): Date | undefined {
   return value ? new Date(`${value}T00:00:00`) : undefined
 }
 
+// Exactly 12 years (11 past + current) so the year dropdown matches the
+// month dropdown's height; both remain scrollable.
+const CURRENT_YEAR = new Date().getFullYear()
+const START_MONTH = new Date(CURRENT_YEAR - 11, 0, 1)
+const END_MONTH = new Date(CURRENT_YEAR, 11, 31)
+
 /** Date-range filter that applies immediately when a range is complete — no submit button needed. */
 export function DateFilter({
   collectionId,
@@ -72,6 +78,8 @@ export function DateFilter({
             onSelect={apply}
             numberOfMonths={2}
             captionLayout="dropdown"
+            startMonth={START_MONTH}
+            endMonth={END_MONTH}
             autoFocus
           />
         </PopoverContent>
