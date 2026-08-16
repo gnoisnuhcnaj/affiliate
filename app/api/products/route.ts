@@ -37,13 +37,6 @@ export async function POST(request: Request) {
   if (!name) return NextResponse.json({ error: 'Nama produk wajib diisi' }, { status: 400 })
   if (!shopeeLink) return NextResponse.json({ error: 'Link affiliate Shopee wajib diisi' }, { status: 400 })
   if (!picName) return NextResponse.json({ error: 'PIC wajib diisi' }, { status: 400 })
-  if (tiktokLink) {
-    try {
-      new URL(tiktokLink)
-    } catch {
-      return NextResponse.json({ error: 'Link affiliate TikTok tidak valid' }, { status: 400 })
-    }
-  }
 
   const validationError = validatePhoto(file.type, file.size)
   if (validationError) return NextResponse.json({ error: validationError }, { status: 400 })
