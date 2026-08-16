@@ -4,9 +4,10 @@ Dashboard untuk mengoperasikan kampanye **affiliate Threads** bersama **Hermes a
 
 ## Identitas
 
-- **Nama website:** Affiliate LivouGroup (sebelumnya "Thread Posting")
-- **Repo GitHub:** `gnoisnuhcnaj/affiliate` (private) — remote `origin` = `https://github.com/gnoisnuhcnaj/affiliate.git`
+- **Nama website:** Affiliate LivouGroup
+- **Repo GitHub:** `gnoisnuhcnaj/affiliate` (private), remote `origin` = `https://github.com/gnoisnuhcnaj/affiliate.git` (branch `main`)
 - **Bahasa:** UI copy Bahasa Indonesia; code & comments English
+- **Produksi:** live di `https://affiliate.livougroup.com` (VPS via openship)
 
 ## Stack
 
@@ -41,22 +42,25 @@ pnpm seed:demo      # isi dummy data 🧪 via API (butuh pnpm dev berjalan); tam
 - **Database access:** semua konsumen pakai `const db = await getDb()` dari `@/db` (async karena ada auto-migrate saat start). Jangan pakai `import { db }` value.
 - **Auto-migrate:** migration Drizzle jalan otomatis saat app start untuk kedua driver (PGlite lokal & Postgres produksi). Tidak perlu `db:migrate` manual.
 - **Query baris tunggal:** pakai pola `(await db.select()...)[0]`, BUKAN `.get()` (`.get()` khusus SQLite dan sudah dihapus saat migrasi Postgres).
+- **Effective affiliate link:** link posting sebuah foto selalu di-resolve via `lib/photos.ts#effectiveAffiliateLink` — pakai helper ini, jangan baca kolomnya langsung.
 - **Foto di object storage:** object key = kolom `photos.filename` (nanoid.ext). Upload/hapus lewat `lib/r2.ts` (`uploadPhoto`/`deletePhoto`/`photoPublicUrl`) — client S3 generik, provider ditentukan env `S3_*` (R2/MinIO/S3 lain). Route `/photos/[filename]` redirect ke URL publik (`S3_PUBLIC_URL`). Tanpa env storage lengkap, upload menolak (503).
 - **Komponen UI: WAJIB 100% shadcn/ui native** (`components/ui/`). Ini aturan keras — JANGAN buat komponen custom sendiri untuk apa pun yang sudah tersedia di shadcn.
   - Selalu cek dulu: `ls components/ui/` untuk komponen yang sudah ada; `pnpm dlx shadcn@latest add <name>` untuk menambah yang belum ada.
-  - Yang native di project ini (per 2026-08-15): button, card, dialog, alert-dialog, input, textarea, label, select, table, badge, progress, tabs, scroll-area, separator, sonner, sidebar (resmi dengan SidebarProvider/SidebarInset di layout), sheet, skeleton, tooltip.
+  - Yang native di project ini (per 2026-08-16): button, card, dialog, alert-dialog, input, input-group, textarea, label, select, table, badge, progress, tabs, scroll-area, separator, sonner, sidebar (resmi dengan SidebarProvider/SidebarInset di layout), sheet, skeleton, tooltip, command, popover, field, avatar, breadcrumb, chart, checkbox, dropdown-menu, drawer, toggle, toggle-group.
+  - Shell app mengikuti block shadcn `dashboard-01` + `sidebar-07` (spacing container query di `app/layout.tsx`; nav di `NAV_GROUPS` `components/app-sidebar.tsx`).
   - Konfirmasi/destruktif → **AlertDialog** (jangan pernah `window.confirm()`).
   - Navigasi → komponen `Sidebar` resmi (bukan aside custom).
   - Pengecualian yang diizinkan (tidak ada padanan shadcn): (a) wrapper `<button>` untuk kartu foto interaktif di `gallery-grid.tsx`/`gallery-picker.tsx`, (b) drag & drop reorder (HTML5 drag events) di `photo-grid.tsx`, (c) `<input type="file">` tersembunyi yang di-trigger shadcn Button.
   - Kalau review menemukan elemen HTML mentah selain pengecualian di atas, ganti dengan komponen shadcn.
+- **Validasi form:** tombol submit tidak boleh disabled karena field belum lengkap — biarkan klik, set flag `attempted`, lalu tampilkan `FieldError` (komponen shadcn `Field` dengan `data-invalid` + `aria-invalid` di kontrol) di setiap field yang kurang. Tombol hanya disabled saat request in-flight (`saving`). Pola rujukan: `new-product-dialog.tsx`, `gallery-upload-sheet.tsx`.
 - **Env:** lihat `.env.example`. Kunci: `AGENT_API_KEY`, `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET`, `S3_PUBLIC_URL`, dan opsional `DATABASE_URL` (produksi).
 - **`.env` tidak di-commit** (git-ignored).
 
 ## Struktur Data Inti
 
-- `collections` — album (name, captionTemplate, status active/paused). Link affiliate TIDAK di sini.
 - `products` — registry produk brand (brand, name, photoFilename, shopeeLink wajib, tiktokLink opsional/nullable, picName, createdAt). Dedupe case-insensitive brand+name via `ilike` di API (bukan unique index DB). Sumber link affiliate untuk integrasi Gallery di masa depan.
-- `photos` — foto di gallery (filename = R2 key, affiliateLink per foto).
+- `photos` — foto di gallery (filename = R2 key). Link `productId` opsional: link + identitas produk di-**snapshot** ke foto saat link — detail semantik di ADR-0001 (`docs/adr/0001-foto-snapshot-produk.md`). Kolom legacy `affiliateLink` = fallback foto tanpa produk.
+- `collections` — album (name, captionTemplate, status active/paused). Link affiliate TIDAK di sini.
 - `collection_photos` — join table many-to-many (collectionId, photoId, position). Satu foto bisa di banyak album.
 - `accounts` — akun Threads milik Hermes (username, dailyLimit, status).
 - `hunts` — postingan viral hasil hunting agent (postUrl unique, status new/used/skipped).
@@ -68,21 +72,21 @@ pnpm seed:demo      # isi dummy data 🧪 via API (butuh pnpm dev berjalan); tam
 ## Logika Bisnis Penting
 
 - **Task assignment:** hanya task dengan koleksi `active` + hunt `new` yang di-assign; akun dipilih yang masih punya sisa `dailyLimit` hari ini. Ada **stale recovery**: task `assigned` >1 jam kembali `pending`.
-- **Payload agent:** `photos[]` berisi `{url, affiliateLink}` (url = URL publik R2); field top-level `affiliateLink` = link foto pertama (untuk `{link}` di caption).
-- **Hapus album** tidak menghapus foto gallery (foto tetap ada); hapus foto menghapus dari semua album (join cascade) + objek R2.
+- **Payload agent:** `photos[]` berisi `{url, affiliateLink, productName, brand}` (url = URL publik storage; affiliateLink = effective link); field top-level `affiliateLink` = link foto pertama (untuk `{link}` di caption); `caption` = template siap pakai dengan link tersubstitusi, `captionTemplate` = template mentah.
+- **Hapus album** tidak menghapus foto gallery (foto tetap ada); hapus foto menghapus dari semua album (join cascade) + objek storage.
 
 ## Dokumentasi
 
+- `CONTEXT.md` — glosarium domain (sumber kebenaran istilah)
+- `docs/adr/` — Architecture Decision Records
 - `docs/deploy-openship.md` — panduan deploy ke VPS via openship
 - `docs/hermes-agent-brief.md` — instruksi untuk Hermes agent (serahkan ke agent beserta base URL + AGENT_API_KEY)
-- `docs/superpowers/specs/` — design specs
-- `docs/superpowers/plans/` — implementation plans
 
 ## Workflow
 
 - Selalu baca file yang ada sebelum edit; cek struktur dengan `ls`/`find` dulu, jangan asumsi.
 - Jalankan `pnpm test` setelah perubahan besar.
-- **Jangan commit/push tanpa diminta.** Konfirmasi sebelum operasi destruktif (hapus, force push, reset).
+- Commit boleh dilakukan langsung tanpa konfirmasi; **push tetap manual setelah diminta**. Konfirmasi sebelum operasi destruktif (hapus, force push, reset).
 - Kalau ada beberapa opsi, jelaskan trade-off.
 
 ## Git & Deployment Workflow
@@ -93,12 +97,16 @@ pnpm seed:demo      # isi dummy data 🧪 via API (butuh pnpm dev berjalan); tam
 - **Deploy:** target = VPS via openship. VPS mengambil kode dari GitHub (`git pull`), laptop adalah tempat development. Lihat `docs/deploy-openship.md`.
 - **Jangan pernah menaruh token/secret di URL remote atau di file yang ter-commit.**
 
+## Storage Lokal Dev
+
+`.env` lokal pakai storage **asli S3-compatible** (bukan mock). Tanpa env `S3_*` lengkap, semua upload ditolak 503 ("Object storage belum dikonfigurasi di server"). Foto contoh tersedia via `pnpm seed:demo` (butuh dev server + env storage).
+
 ## Status Saat Ini
 
-- Semua fitur inti MVP + galeri R2 sudah selesai & teruji (lihat `docs/superpowers/specs/` & `plans/`).
-- Data lokal ada di PGlite (`data/pg`); 2 foto sudah di R2.
+- Semua fitur inti MVP + galeri storage + produk-gallery-revamp (tiket 01–07 di `.scratch/`) selesai & teruji.
+- Data lokal ada di PGlite (`data/pg`); produksi = Postgres fresh + storage R2.
 - Repo sudah di-push ke `gnoisnuhcnaj/affiliate` (private).
-- **Sudah live di produksi**: VPS via openship, URL `https://affiliate.livougroup.com` (lihat `docs/deploy-openship.md`). Database produksi fresh (PGlite hanya lokal). Storage produksi = Cloudflare R2 via connector Object Storage openship (env `S3_*`).
+- **Sudah live di produksi**: VPS via openship, URL `https://affiliate.livougroup.com` (lihat `docs/deploy-openship.md`).
 - **⚠️ Temuan (2026-08-15):** domain publik generik `pub-*.r2.dev` **tidak terjangkau dari jaringan Indonesia** (koneksi ditolak level TCP; DNS resolve normal, cloudflare.com OK — kemungkinan blokir ISP/Kominfo). Dampak: Hermes agent & user lokal tidak bisa mengakses URL foto dari `S3_PUBLIC_URL`. **Solusi berikutnya: pindah ke MinIO/openship Object Storage** (kode sudah S3-generik, tinggal ganti env) — akses foto dari domain VPS sendiri.
 
 ## Catatan Penting: PGlite Rentan Corrupt
@@ -126,7 +134,7 @@ Lima label triage default (nama label = nama peran). Lihat `docs/agents/triage-l
 
 ### Domain docs
 
-Single-context: `CONTEXT.md` di root + `docs/adr/` (dibuat lazily oleh `/domain-modeling` saat istilah/keputusan benar-benar disepakati). Lihat `docs/agents/domain.md`.
+Single-context: glosarium domain di `CONTEXT.md` (root) + keputusan arsitektur di `docs/adr/` — keduanya sudah ada. Saat membahas istilah domain atau membuat keputusan, pakai & rawat file ini sesuai `docs/agents/domain.md` (skill `/domain-modeling` yang membuatnya secara lazy saat istilah/keputusan disepakati).
 
 ### Pipeline skill mattpocock (alur develop fitur)
 
@@ -138,5 +146,5 @@ Saat `/grill-me` atau `/grill-me-with-docs` (nama plugin: `/mattpocock-skills:gr
 4. **`/implement`** — implementasi tiket. Skill ini otomatis menjalankan **`/tdd`** (test-first di seams yang disepakati) dan **`/code-review`** di akhir sebelum commit.
 
 Catatan:
-- Commit di ujung `/implement` tetap mengikuti aturan repo: **konfirmasi dulu sebelum commit/push** (jangan commit tanpa diminta).
+- Commit di ujung `/implement` dilakukan langsung sesuai aturan repo (push tetap manual setelah diminta).
 - Kalau rantai terhenti di tengah (error/keputusan menggantung), lanjutkan dari titik itu — ulangi dari langkah terakhir, bukan dari awal.
