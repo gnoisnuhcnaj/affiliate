@@ -1,4 +1,4 @@
-import { DeleteObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
+import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
 
 /**
  * Generic S3-compatible object storage — one client for every provider:
@@ -48,6 +48,22 @@ export async function uploadPhoto(key: string, buffer: Uint8Array, contentType: 
   const { bucket } = storageEnv()
   if (!bucket) throw new Error('S3_BUCKET belum dikonfigurasi')
   await getClient().send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: buffer, ContentType: contentType }))
+}
+
+/** Read a photo's bytes + content type from storage — used to proxy photos through the app. */
+export async function getPhoto(key: string): Promise<{ bytes: Uint8Array; contentType: string } | null> {
+  const { bucket } = storageEnv()
+  if (!bucket) return null
+  let res
+  try {
+    res = await getClient().send(new GetObjectCommand({ Bucket: bucket, Key: key }))
+  } catch (err) {
+    // A missing object is a clean 404 upstream, not a server error.
+    if ((err as { name?: string }).name === 'NoSuchKey') return null
+    throw err
+  }
+  if (!res.Body) return null
+  return { bytes: await res.Body.transformToByteArray(), contentType: res.ContentType ?? 'application/octet-stream' }
 }
 
 export async function deletePhoto(key: string): Promise<void> {
