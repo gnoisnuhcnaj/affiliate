@@ -23,8 +23,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <SidebarProvider
             style={
               {
-                // 16rem (shadcn default); dashboard-01's 72 (288px) is too wide for a flat nav
-                '--sidebar-width': 'calc(var(--spacing) * 64)',
+                // dashboard-01 ships 72 (288px); our flat nav is tighter at 56 (224px)
+                '--sidebar-width': 'calc(var(--spacing) * 56)',
                 '--header-height': 'calc(var(--spacing) * 12)',
               } as React.CSSProperties
             }
