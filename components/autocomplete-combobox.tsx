@@ -128,7 +128,9 @@ export function Autocomplete({
             }}
             onFocus={() => {
               setEditing(true)
-              setOpen(true)
+              // Only open when there is something to show — an empty create
+              // field stays closed until the user actually types.
+              setOpen(allowAll || options.length > 0)
             }}
             onBlur={handleBlur}
             onKeyDown={handleKeyDown}
@@ -176,7 +178,9 @@ export function Autocomplete({
           </button>
         )}
         {!allowAll && matches.length === 0 && !showCreate && (
-          <p className="py-4 text-center text-sm text-muted-foreground">Tidak ada hasil.</p>
+          <p className="py-4 text-center text-sm text-muted-foreground">
+            {allowCreate ? 'Ketik nama baru, lalu tekan Enter.' : 'Tidak ada hasil.'}
+          </p>
         )}
       </PopoverContent>
     </Popover>
