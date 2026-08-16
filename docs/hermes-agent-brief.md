@@ -4,9 +4,9 @@ Kamu bertugas menyebarkan foto produk affiliate sebagai komentar di postingan Th
 
 ## Kredensial
 
-- Base URL: `http://localhost:3000` (local, Mac yang sama) — ganti dengan URL publik app bila app sudah di-deploy.
+- Base URL: `https://affiliate.livougroup.com` (produksi). Untuk development lokal pakai `http://localhost:3000`.
 - Header wajib di setiap request: `Authorization: Bearer <AGENT_API_KEY>`
-- Foto disajikan sebagai **URL publik Cloudflare R2** (di payload field `photos[].url`) — bisa langsung kamu download tanpa melewati server app.
+- Foto disajikan sebagai **URL publik object storage** (di payload field `photos[].url`) — bisa langsung kamu download tanpa melewati server app.
 
 ## Siklus kerja (cron, tiap 30 menit)
 

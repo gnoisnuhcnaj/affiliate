@@ -1,6 +1,6 @@
 # Deploy ke VPS dengan Openship
 
-Panduan deploy thread-posting dashboard ke VPS via [openship](https://github.com/oblien/openship).
+Panduan deploy dashboard Affiliate LivouGroup ke VPS via [openship](https://github.com/oblien/openship). Produksi berjalan di `https://affiliate.livougroup.com`.
 
 ## Yang dibutuhkan
 
@@ -31,12 +31,12 @@ Foto disimpan di **object storage S3-compatible** (saat ini Cloudflare R2), buka
 ## Backup
 
 - Database: `pg_dump` (backup bawaan openship / cron manual).
-- Foto: sudah di R2 — backup terpisah dari VPS (R2 punya versioning/lifecycle sendiri bila dibutuhkan).
+- Foto: sudah di object storage — backup terpisah dari VPS (storage punya versioning/lifecycle sendiri bila dibutuhkan).
 
 ## Setelah deploy
 
-- Buka `https://domain-kamu.com` — dashboard siap dipakai.
-- Serahkan `docs/hermes-agent-brief.md` ke Hermes agent beserta base URL baru (`https://domain-kamu.com`) dan nilai `AGENT_API_KEY`. Foto disajikan dari URL publik R2 sehingga agent tidak perlu satu mesin yang sama.
+- Buka `https://affiliate.livougroup.com` — dashboard siap dipakai.
+- Serahkan `docs/hermes-agent-brief.md` ke Hermes agent beserta base URL dan nilai `AGENT_API_KEY`. Foto disajikan dari URL publik storage sehingga agent tidak perlu satu mesin yang sama.
 
 ## Lokal (tanpa DATABASE_URL)
 
@@ -44,10 +44,10 @@ Tanpa `DATABASE_URL`, app memakai Postgres embedded (PGlite) di `data/pg` — co
 
 ## Pindah dari laptop ke VPS
 
-App bersifat stateless (semua data terstruktur di Postgres; foto di R2), jadi pindah mesin = pindah database saja:
+App bersifat stateless (semua data terstruktur di Postgres; foto di object storage), jadi pindah mesin = pindah database saja:
 
 1. **Dump database lokal (PGlite):** dari app lokal, export data PGlite ke SQL (atau gunakan script port bila tersedia) → `backup.sql`. Alternatif sederhana: karena skala data kecil, re-input manual juga layak.
 2. **Restore di VPS:** `psql "$DATABASE_URL_VPS" < backup.sql`
-3. Di openship VPS: set `DATABASE_URL` (service Postgres VPS), `AGENT_API_KEY` (boleh sama), dan semua env R2; deploy repo yang sama.
+3. Di openship VPS: set `DATABASE_URL` (service Postgres VPS), `AGENT_API_KEY` (boleh sama), dan semua env `S3_*`; deploy repo yang sama.
 
-Selesai — foto tidak perlu dipindah karena sudah di R2 (terpisah dari server).
+Selesai — foto tidak perlu dipindah karena sudah di object storage (terpisah dari server).

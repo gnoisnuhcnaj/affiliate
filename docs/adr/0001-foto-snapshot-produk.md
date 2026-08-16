@@ -1,0 +1,3 @@
+# Foto menyimpan snapshot produk, bukan referensi hidup
+
+Foto gallery bisa dihubungkan ke produk terdaftar, tetapi link (Shopee/TikTok) dan identitas produk (nama, brand) disalin sebagai snapshot ke foto pada momen link — perubahan produk sesudahnya tidak retro-propagate ke foto. Kita memilih snapshot karena komentar yang sudah tersebar tidak bisa diubah: foto yang pernah diposting dengan link A harus tetap memegang link A meski link produk kemudian diganti B, supaya riwayat posting (`captionUsed`, link di payload) selalu konsisten dengan yang benar-benar terposting. Konsekuensinya: mengubah link produk hanya memengaruhi posting masa depan setelah foto di-relink ke produk tersebut.
