@@ -24,25 +24,31 @@ import zlib from 'node:zlib'
 
 const PROD_URL = 'https://affiliate.livougroup.com'
 
-// Dummy product photos: solid-color PNGs generated below.
-const SOURCE_PHOTOS = [
-  {
-    slug: 'dummy-serum',
-    rgb: [236, 72, 153] as [number, number, number], // pink
-    productName: '🧪 Serum Glowing Livou',
-    brand: '🧪 Livou',
-    picName: '🧪 PIC Demo',
-    affiliateLink: 'https://shopee.co.id/dummy/serum-glowing-livou',
-  },
-  {
-    slug: 'dummy-tas',
-    rgb: [59, 130, 246] as [number, number, number], // blue
-    productName: '🧪 Tas Selempang Kanvas',
-    brand: '🧪 Livou',
-    picName: '🧪 PIC Demo',
-    affiliateLink: 'https://shopee.co.id/dummy/tas-selempang-kanvas',
-  },
+// Gallery photos linked to registered products (links snapshotted from the
+// product at upload). 10 of them so a collection album can demo the 9-cell
+// collage "+N" blur.
+const GALLERY_LINKED_PHOTOS = [
+  { slug: 'dummy-serum-a', rgb: [236, 72, 153] as [number, number, number], productName: 'Serum Glowing', picName: '🧪 PIC Demo' },
+  { slug: 'dummy-serum-b', rgb: [244, 114, 182] as [number, number, number], productName: 'Serum Glowing', picName: '🧪 PIC Demo' },
+  { slug: 'dummy-serum-c', rgb: [251, 146, 160] as [number, number, number], productName: 'Serum Glowing', picName: '🧪 PIC Demo' },
+  { slug: 'dummy-serum-d', rgb: [232, 121, 249] as [number, number, number], productName: 'Serum Glowing', picName: '🧪 PIC Demo' },
+  { slug: 'dummy-serum-e', rgb: [192, 38, 211] as [number, number, number], productName: 'Serum Glowing', picName: '🧪 PIC Demo' },
+  { slug: 'dummy-tas-a', rgb: [59, 130, 246] as [number, number, number], productName: 'Tas Selempang Kanvas', picName: '🧪 PIC Demo' },
+  { slug: 'dummy-tas-b', rgb: [96, 165, 250] as [number, number, number], productName: 'Tas Selempang Kanvas', picName: '🧪 PIC Demo' },
+  { slug: 'dummy-tas-c', rgb: [14, 165, 233] as [number, number, number], productName: 'Tas Selempang Kanvas', picName: '🧪 PIC Demo' },
+  { slug: 'dummy-tas-d', rgb: [6, 182, 212] as [number, number, number], productName: 'Tas Selempang Kanvas', picName: '🧪 PIC Demo' },
+  { slug: 'dummy-tas-e', rgb: [20, 184, 166] as [number, number, number], productName: 'Tas Selempang Kanvas', picName: '🧪 PIC Demo' },
 ] as const
+
+// One gallery photo WITHOUT a product link — demonstrates the legacy fallback.
+const GALLERY_UNLINKED_PHOTO = {
+  slug: 'dummy-legacy',
+  rgb: [245, 158, 11] as [number, number, number],
+  productName: '🧪 Foto Tanpa Produk',
+  brand: '🧪 Livou',
+  picName: '🧪 PIC Demo',
+  affiliateLink: 'https://shopee.co.id/dummy/legacy',
+} as const
 
 const ACCOUNTS = [
   { username: 'dummy.hermes01', dailyLimit: 50 },
@@ -250,42 +256,16 @@ async function main() {
     }
   }
 
-  // 2. Gallery photos: generate placeholder PNGs, upload through the target's
-  // upload endpoint (which stores them in R2).
-  step('Gallery foto')
-  const existing = await api<{ photos: Array<{ id: string; productName: string }> }>('GET', '/api/photos')
-  const photoIds: string[] = []
-  for (const source of SOURCE_PHOTOS) {
-    const found = existing.photos.find((p) => p.productName === source.productName)
-    if (found) {
-      console.log(`  ~ ${source.productName} sudah ada, skip upload`)
-      photoIds.push(found.id)
-      continue
-    }
-    const bytes = solidPng(800, 800, source.rgb)
-    const form = new FormData()
-    // Copy into a fresh Uint8Array<ArrayBuffer> so TS strict accepts it as a BlobPart.
-    form.append('photos', new Blob([new Uint8Array(bytes)], { type: 'image/png' }), `${source.slug}.png`)
-    form.append('links', source.affiliateLink)
-    form.append('productNames', source.productName)
-    form.append('brands', source.brand)
-    form.append('pics', source.picName)
-    const res = await fetch(`${BASE_URL}/api/photos`, { method: 'POST', body: form })
-    const result = (await res.json()) as { added?: Array<{ id: string }>; errors?: string[] }
-    if (!res.ok || !result.added?.length) {
-      throw new Error(`Upload ${source.slug} gagal -> ${res.status}: ${JSON.stringify(result.errors ?? result)}`)
-    }
-    photoIds.push(result.added[0].id)
-    console.log(`  + ${source.productName} (${bytes.length} bytes)`)
-  }
-
-  // 3. Registered products (separate registry from gallery photos)
+  // 2. Registered products first (registry is separate from gallery photos) —
+  // gallery photos below link to these by id.
   step('Registry produk')
   const existingProducts = await api<{ products: Array<{ id: string; brand: string; name: string }> }>('GET', '/api/products')
+  const productIdByName = new Map<string, string>()
   for (const product of REGISTERED_PRODUCTS) {
     const found = existingProducts.products.find((p) => p.brand === product.brand && p.name === product.name)
     if (found) {
       console.log(`  ~ ${product.brand} — ${product.name} sudah terdaftar, skip`)
+      productIdByName.set(product.name, found.id)
       continue
     }
     const bytes = solidPng(800, 800, product.rgb)
@@ -301,7 +281,67 @@ async function main() {
     if (!res.ok || !result.product) {
       throw new Error(`Register ${product.slug} gagal -> ${res.status}: ${result.error}`)
     }
+    productIdByName.set(product.name, result.product.id)
     console.log(`  + ${product.brand} — ${product.name} (${bytes.length} bytes)`)
+  }
+
+  // 3. Gallery photos: 10 linked to products (links snapshotted from the
+  // product) + 1 unlinked photo as the legacy-fallback example.
+  step('Gallery foto')
+  const existing = await api<{ photos: Array<{ id: string; productId: string | null; productName: string }> }>('GET', '/api/photos')
+  const photoIds: string[] = []
+  const uploadOne = async (filename: string, bytes: Buffer, picName: string, productId: string | null, productName: string): Promise<string> => {
+    const form = new FormData()
+    form.append('photos', new Blob([new Uint8Array(bytes)], { type: 'image/png' }), filename)
+    form.append('pics', picName)
+    if (productId) form.append('productId', productId)
+    const res = await fetch(`${BASE_URL}/api/photos`, { method: 'POST', body: form })
+    const result = (await res.json()) as { added?: Array<{ id: string }>; errors?: string[] }
+    if (!res.ok || !result.added?.length) {
+      throw new Error(`Upload ${filename} gagal -> ${res.status}: ${JSON.stringify(result.errors ?? result)}`)
+    }
+    console.log(`  + ${productName} (${bytes.length} bytes)`)
+    return result.added[0].id
+  }
+  // Idempotency: the server generates filenames, so dedupe by counting photos
+  // already linked to each product — upload only the missing ones.
+  const seededPerProduct = new Map<string, number>()
+  for (const photo of existing.photos) {
+    if (photo.productId) seededPerProduct.set(photo.productId, (seededPerProduct.get(photo.productId) ?? 0) + 1)
+  }
+  const uploadedThisRun = new Map<string, number>()
+  for (const source of GALLERY_LINKED_PHOTOS) {
+    const productId = productIdByName.get(source.productName)
+    if (!productId) throw new Error(`Produk "${source.productName}" tidak ditemukan — seed produk dulu`)
+    const totalForProduct = GALLERY_LINKED_PHOTOS.filter((s) => s.productName === source.productName).length
+    const have = (seededPerProduct.get(productId) ?? 0) + (uploadedThisRun.get(productId) ?? 0)
+    if (have >= totalForProduct) {
+      console.log(`  ~ ${source.productName} sudah cukup (${totalForProduct}), skip upload`)
+      continue
+    }
+    photoIds.push(await uploadOne(`${source.slug}.png`, solidPng(800, 800, source.rgb), source.picName, productId, source.productName))
+    uploadedThisRun.set(productId, (uploadedThisRun.get(productId) ?? 0) + 1)
+  }
+  // Unlinked fallback photo uses the legacy per-photo fields.
+  const unlinkedFound = existing.photos.find((p) => p.productName === GALLERY_UNLINKED_PHOTO.productName)
+  if (unlinkedFound) {
+    console.log(`  ~ ${GALLERY_UNLINKED_PHOTO.productName} sudah ada, skip upload`)
+    photoIds.push(unlinkedFound.id)
+  } else {
+    const form = new FormData()
+    const bytes = solidPng(800, 800, GALLERY_UNLINKED_PHOTO.rgb)
+    form.append('photos', new Blob([new Uint8Array(bytes)], { type: 'image/png' }), `${GALLERY_UNLINKED_PHOTO.slug}.png`)
+    form.append('links', GALLERY_UNLINKED_PHOTO.affiliateLink)
+    form.append('productNames', GALLERY_UNLINKED_PHOTO.productName)
+    form.append('brands', GALLERY_UNLINKED_PHOTO.brand)
+    form.append('pics', GALLERY_UNLINKED_PHOTO.picName)
+    const res = await fetch(`${BASE_URL}/api/photos`, { method: 'POST', body: form })
+    const result = (await res.json()) as { added?: Array<{ id: string }>; errors?: string[] }
+    if (!res.ok || !result.added?.length) {
+      throw new Error(`Upload ${GALLERY_UNLINKED_PHOTO.slug} gagal -> ${res.status}: ${JSON.stringify(result.errors ?? result)}`)
+    }
+    photoIds.push(result.added[0].id)
+    console.log(`  + ${GALLERY_UNLINKED_PHOTO.productName} (${bytes.length} bytes)`)
   }
 
   // 4. Collections + attach photos. Collection 2 is paused immediately after
