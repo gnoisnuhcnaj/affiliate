@@ -30,13 +30,12 @@ function startOfTodayIso(): string {
   return start.toISOString()
 }
 
-/** Local-day range [start, end) for a YYYY-MM-DD string, as ISO timestamps. */
-function dayRangeIso(dateStr: string): { startIso: string; endIso: string } {
-  const start = new Date(`${dateStr}T00:00:00`)
-  start.setHours(0, 0, 0, 0)
-  const end = new Date(start)
-  end.setDate(end.getDate() + 1)
-  return { startIso: start.toISOString(), endIso: end.toISOString() }
+/** Local-day span [startIso, endIso) for an inclusive YYYY-MM-DD date range. */
+function rangeFilterIso(fromStr: string, toStr: string): { startIso: string; endIso: string } {
+  const start = new Date(`${fromStr}T00:00:00`)
+  const endExclusive = new Date(`${toStr}T00:00:00`)
+  endExclusive.setDate(endExclusive.getDate() + 1)
+  return { startIso: start.toISOString(), endIso: endExclusive.toISOString() }
 }
 
 /**
@@ -79,13 +78,18 @@ function TargetPostCell({ posting }: { posting: Posting }) {
   )
 }
 
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/
+
 export default async function TrackerPage({
   searchParams,
 }: {
-  searchParams: Promise<{ collection?: string; account?: string; date?: string; view?: string }>
+  searchParams: Promise<{ collection?: string; account?: string; from?: string; to?: string; view?: string }>
 }) {
-  const { collection: collectionFilter, account: accountFilter, date: rawDate, view: rawView } = await searchParams
-  const dateFilter = rawDate && /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : undefined
+  const { collection: collectionFilter, account: accountFilter, from: rawFrom, to: rawTo, view: rawView } =
+    await searchParams
+  const fromFilter = rawFrom && DAY_RE.test(rawFrom) ? rawFrom : undefined
+  // A range needs a start; a missing end falls back to the start (single-day filter).
+  const toFilter = fromFilter ? (rawTo && DAY_RE.test(rawTo) ? rawTo : fromFilter) : undefined
   const view = rawView === 'kanban' ? 'kanban' : 'table'
 
   const db = await getDb()
@@ -111,8 +115,8 @@ export default async function TrackerPage({
 
   let visible = collectionFilter ? allPostings.filter((p) => p.collectionId === collectionFilter) : allPostings
   if (accountFilter) visible = visible.filter((p) => p.accountId === accountFilter)
-  if (dateFilter) {
-    const { startIso, endIso } = dayRangeIso(dateFilter)
+  if (fromFilter && toFilter) {
+    const { startIso, endIso } = rangeFilterIso(fromFilter, toFilter)
     visible = visible.filter((p) => p.postedAt >= startIso && p.postedAt < endIso)
   }
 
@@ -154,7 +158,9 @@ export default async function TrackerPage({
       {collectionRows.length > 0 && (
         <div className="flex flex-wrap gap-2">
           <Badge variant={!collectionFilter ? 'default' : 'outline'} className="cursor-pointer" asChild>
-            <Link href={trackerHref({ account: accountFilter, date: dateFilter, view: rawView })}>Semua</Link>
+            <Link href={trackerHref({ account: accountFilter, from: fromFilter, to: toFilter, view: rawView })}>
+              Semua
+            </Link>
           </Badge>
           {collectionRows.map((c) => (
             <Badge
@@ -163,7 +169,9 @@ export default async function TrackerPage({
               className="cursor-pointer"
               asChild
             >
-              <Link href={trackerHref({ collection: c.id, account: accountFilter, date: dateFilter, view: rawView })}>
+              <Link
+                href={trackerHref({ collection: c.id, account: accountFilter, from: fromFilter, to: toFilter, view: rawView })}
+              >
                 {c.name}
               </Link>
             </Badge>
@@ -174,7 +182,9 @@ export default async function TrackerPage({
       {view === 'table' && accountRows.length > 0 && (
         <div className="flex flex-wrap gap-2">
           <Badge variant={!accountFilter ? 'default' : 'outline'} className="cursor-pointer" asChild>
-            <Link href={trackerHref({ collection: collectionFilter, date: dateFilter })}>Semua akun</Link>
+            <Link href={trackerHref({ collection: collectionFilter, from: fromFilter, to: toFilter })}>
+              Semua akun
+            </Link>
           </Badge>
           {accountRows.map((a) => (
             <Badge
@@ -183,7 +193,7 @@ export default async function TrackerPage({
               className="cursor-pointer"
               asChild
             >
-              <Link href={trackerHref({ collection: collectionFilter, account: a.id, date: dateFilter })}>
+              <Link href={trackerHref({ collection: collectionFilter, account: a.id, from: fromFilter, to: toFilter })}>
                 @{a.username}
               </Link>
             </Badge>
@@ -191,18 +201,18 @@ export default async function TrackerPage({
         </div>
       )}
 
-      <DateFilter collectionId={collectionFilter} accountId={accountFilter} date={dateFilter} view={view} />
+      <DateFilter collectionId={collectionFilter} accountId={accountFilter} from={fromFilter} to={toFilter} view={view} />
 
       <Tabs value={view} className="gap-4">
         <TabsList>
           <TabsTrigger value="table" asChild>
-            <Link href={trackerHref({ collection: collectionFilter, account: accountFilter, date: dateFilter })}>
+            <Link href={trackerHref({ collection: collectionFilter, account: accountFilter, from: fromFilter, to: toFilter })}>
               Tabel
             </Link>
           </TabsTrigger>
           <TabsTrigger value="kanban" asChild>
             {/* Kanban ignores the account filter — every account is its own column. */}
-            <Link href={trackerHref({ collection: collectionFilter, date: dateFilter, view: 'kanban' })}>
+            <Link href={trackerHref({ collection: collectionFilter, from: fromFilter, to: toFilter, view: 'kanban' })}>
               Kanban
             </Link>
           </TabsTrigger>

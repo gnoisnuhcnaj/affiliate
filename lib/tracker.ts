@@ -37,11 +37,18 @@ export function formatMetricParts(metrics: TargetSnapshot['metrics'] | undefined
 }
 
 /** Build the tracker URL with the given filter/view params; `view` is omitted for the default table view. */
-export function trackerHref(params: { collection?: string; account?: string; date?: string; view?: string }): string {
+export function trackerHref(params: {
+  collection?: string
+  account?: string
+  from?: string
+  to?: string
+  view?: string
+}): string {
   const sp = new URLSearchParams()
   if (params.collection) sp.set('collection', params.collection)
   if (params.account) sp.set('account', params.account)
-  if (params.date) sp.set('date', params.date)
+  if (params.from) sp.set('from', params.from)
+  if (params.to) sp.set('to', params.to)
   if (params.view === 'kanban') sp.set('view', 'kanban')
   const qs = sp.toString()
   return qs ? `/tracker?${qs}` : '/tracker'

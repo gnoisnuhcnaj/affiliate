@@ -5,35 +5,54 @@ import { useRouter } from 'next/navigation'
 import { format } from 'date-fns'
 import { id as localeId } from 'date-fns/locale'
 import { CalendarDays } from 'lucide-react'
+import type { DateRange } from 'react-day-picker'
 import { Button } from '@/components/ui/button'
 import { Calendar } from '@/components/ui/calendar'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { trackerHref } from '@/lib/tracker'
 
-/** Date filter that applies immediately when a day is picked — no submit button needed. */
+function parseDay(value?: string): Date | undefined {
+  return value ? new Date(`${value}T00:00:00`) : undefined
+}
+
+/** Date-range filter that applies immediately when a range is complete — no submit button needed. */
 export function DateFilter({
   collectionId,
   accountId,
-  date,
+  from,
+  to,
   view,
 }: {
   collectionId?: string
   accountId?: string
-  date?: string
+  from?: string
+  to?: string
   view: 'table' | 'kanban'
 }) {
   const router = useRouter()
-  const selected = date ? new Date(`${date}T00:00:00`) : undefined
+  const fromDay = parseDay(from)
+  const toDay = parseDay(to)
 
-  const apply = (next: Date | undefined) =>
+  const label =
+    fromDay && toDay
+      ? `${format(fromDay, 'd MMM yyyy', { locale: localeId })} – ${format(toDay, 'd MMM yyyy', { locale: localeId })}`
+      : fromDay
+        ? `Sejak ${format(fromDay, 'd MMM yyyy', { locale: localeId })}`
+        : 'Semua tanggal'
+
+  const apply = (range: DateRange | undefined) => {
+    // Only navigate once the range is complete; a half-picked range keeps the picker open.
+    if (!range?.from || !range.to) return
     router.push(
       trackerHref({
         collection: collectionId,
         account: accountId,
-        date: next ? format(next, 'yyyy-MM-dd') : undefined,
+        from: format(range.from, 'yyyy-MM-dd'),
+        to: format(range.to, 'yyyy-MM-dd'),
         view,
       }),
     )
+  }
 
   return (
     <div className="flex items-center gap-2">
@@ -41,14 +60,22 @@ export function DateFilter({
         <PopoverTrigger asChild>
           <Button variant="outline" className="w-auto justify-start font-normal">
             <CalendarDays />
-            {selected ? format(selected, 'd MMMM yyyy', { locale: localeId }) : 'Semua tanggal'}
+            {label}
           </Button>
         </PopoverTrigger>
         <PopoverContent className="w-auto p-0" align="start">
-          <Calendar locale={localeId} mode="single" selected={selected} onSelect={apply} autoFocus />
+          <Calendar
+            locale={localeId}
+            mode="range"
+            numberOfMonths={2}
+            captionLayout="dropdown"
+            selected={{ from: fromDay, to: toDay }}
+            onSelect={apply}
+            autoFocus
+          />
         </PopoverContent>
       </Popover>
-      {date && (
+      {from && (
         <Link
           href={trackerHref({ collection: collectionId, account: accountId, view })}
           className="text-sm text-primary underline-offset-2 hover:underline"
