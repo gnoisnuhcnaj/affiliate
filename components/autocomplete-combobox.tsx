@@ -108,7 +108,9 @@ export function Autocomplete({
     )
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    // modal=false: Radix' modal focus management fights opening from input focus
+    // modal=false: the dropdown must not trap focus from the input.
+    <Popover open={open} onOpenChange={setOpen} modal={false}>
       <PopoverAnchor asChild>
         <InputGroup className={cn('h-9', className)}>
           {allowAll && value !== null && (
@@ -148,7 +150,13 @@ export function Autocomplete({
         className="w-(--radix-popover-trigger-width) p-1"
         align="start"
         onOpenAutoFocus={(e) => e.preventDefault()}
+        // Dismissal is driven solely by the input's blur handler: the anchor
+        // input is not the popover trigger, so Radix' outside-interaction
+        // listeners would otherwise close it the instant it opens.
         onPointerDown={(e) => e.preventDefault()}
+        onPointerDownOutside={(e) => e.preventDefault()}
+        onFocusOutside={(e) => e.preventDefault()}
+        onInteractOutside={(e) => e.preventDefault()}
       >
         {allowAll && (
           <button type="button" onClick={() => commit(null)} className={itemClass(value === null)}>
