@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { asc, desc, sql } from 'drizzle-orm'
+import { CollectionCollage } from '@/components/collection-collage'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { NewCollectionDialog } from '@/components/new-collection-dialog'
@@ -37,7 +38,7 @@ export default async function CollectionsPage() {
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {all.map((c) => {
             const album = joinRows.filter((j) => j.collectionId === c.id)
-            const thumbnail = album.length > 0 ? photoById.get(album[0].photoId) : undefined
+            const filenames = album.map((j) => photoById.get(j.photoId)?.filename).filter((f): f is string => f !== undefined)
             const postingsCount = countByCollection.get(c.id) ?? 0
             return (
               <Link key={c.id} href={`/collections/${c.id}`}>
@@ -51,14 +52,7 @@ export default async function CollectionsPage() {
                     </div>
                   </CardHeader>
                   <CardContent>
-                    {thumbnail ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={`/photos/${thumbnail.filename}`} alt={c.name} className="mb-3 aspect-[4/5] w-full rounded-md object-cover" />
-                    ) : (
-                      <div className="mb-3 flex aspect-[4/5] w-full items-center justify-center rounded-md bg-muted text-xs text-muted-foreground">
-                        Belum ada foto
-                      </div>
-                    )}
+                    <CollectionCollage filenames={filenames} name={c.name} />
                     <p className="text-sm text-muted-foreground">
                       {formatCount(album.length)} foto · {formatCount(postingsCount)} komentar tersebar
                     </p>
