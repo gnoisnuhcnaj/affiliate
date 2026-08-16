@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_PHOTO_BYTES, safePhotoFilename, validatePhoto } from '@/lib/photos'
+import { MAX_PHOTO_BYTES, effectiveAffiliateLink, safePhotoFilename, validatePhoto } from '@/lib/photos'
 
 describe('validatePhoto', () => {
   it('accepts jpg, png, webp under the size limit', () => {
@@ -26,5 +26,19 @@ describe('safePhotoFilename', () => {
     expect(safePhotoFilename('../x.jpg')).toBe(false)
     expect(safePhotoFilename('a/b.jpg')).toBe(false)
     expect(safePhotoFilename('..')).toBe(false)
+  })
+})
+
+describe('effectiveAffiliateLink', () => {
+  it('prefers the product-linked Shopee link', () => {
+    expect(effectiveAffiliateLink({ affiliateLink: 'https://old.link', shopeeLink: 'https://new.link' })).toBe('https://new.link')
+  })
+
+  it('falls back to the legacy link when the photo has no product link', () => {
+    expect(effectiveAffiliateLink({ affiliateLink: 'https://old.link', shopeeLink: null })).toBe('https://old.link')
+  })
+
+  it('falls back when the product link snapshot is an empty string', () => {
+    expect(effectiveAffiliateLink({ affiliateLink: 'https://old.link', shopeeLink: '' })).toBe('https://old.link')
   })
 })

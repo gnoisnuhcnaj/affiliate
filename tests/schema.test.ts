@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { createTestDb } from './helpers/test-db'
-import { collectionPhotos, collections, photos } from '@/db/schema'
+import { collectionPhotos, collections, photos, products } from '@/db/schema'
 
 describe('database schema', () => {
   it('insert & select collection with photos', async () => {
@@ -76,5 +76,115 @@ describe('database schema', () => {
     expect(updated.productName).toBe('Yellow Dress')
     expect(updated.brand).toBe('Livou')
     expect(updated.picName).toBe('Andi')
+  })
+})
+
+describe('products registry', () => {
+  it('inserts with required fields; tiktokLink defaults to null, createdAt auto-filled', async () => {
+    const db = await createTestDb()
+    const id = nanoid()
+    await db.insert(products).values({
+      id,
+      brand: 'Livou',
+      name: 'Yellow Dress',
+      photoFilename: 'p1.jpg',
+      shopeeLink: 'https://shopee.co.id/livou/yellow-dress',
+      picName: 'Andi',
+    })
+    const row = (await db.select().from(products).where(eq(products.id, id)))[0]
+    expect(row.tiktokLink).toBeNull()
+    expect(row.createdAt).toBeTruthy()
+    expect(row.shopeeLink).toBe('https://shopee.co.id/livou/yellow-dress')
+  })
+
+  it('round-trips a product with tiktokLink set', async () => {
+    const db = await createTestDb()
+    const id = nanoid()
+    await db.insert(products).values({
+      id,
+      brand: 'Livou',
+      name: 'Canvas Tote',
+      photoFilename: 'p2.webp',
+      shopeeLink: 'https://shopee.co.id/livou/tote',
+      tiktokLink: 'https://www.tiktok.com/shop/livou-tote',
+      picName: 'Budi',
+    })
+    const row = (await db.select().from(products).where(eq(products.id, id)))[0]
+    expect(row.tiktokLink).toBe('https://www.tiktok.com/shop/livou-tote')
+    expect(row.picName).toBe('Budi')
+  })
+})
+
+describe('photo ↔ product linkage', () => {
+  it('defaults productId and both link snapshots to null', async () => {
+    const db = await createTestDb()
+    const photoId = nanoid()
+    await db.insert(photos).values({ id: photoId, filename: 'x.jpg', affiliateLink: 'https://shopee.ee/old' })
+    const row = (await db.select().from(photos).where(eq(photos.id, photoId)))[0]
+    expect(row.productId).toBeNull()
+    expect(row.shopeeLink).toBeNull()
+    expect(row.tiktokLink).toBeNull()
+  })
+
+  it('stores a product link with copied link snapshots', async () => {
+    const db = await createTestDb()
+    const productId = nanoid()
+    await db.insert(products).values({
+      id: productId,
+      brand: 'Livou',
+      name: 'Yellow Dress',
+      photoFilename: 'p.jpg',
+      shopeeLink: 'https://shopee.co.id/livou/dress',
+      tiktokLink: 'https://www.tiktok.com/shop/livou-dress',
+      picName: 'Andi',
+    })
+    const photoId = nanoid()
+    await db.insert(photos).values({
+      id: photoId,
+      filename: 'x.jpg',
+      affiliateLink: 'https://shopee.co.id/livou/dress',
+      productId,
+      shopeeLink: 'https://shopee.co.id/livou/dress',
+      tiktokLink: 'https://www.tiktok.com/shop/livou-dress',
+    })
+    const row = (await db.select().from(photos).where(eq(photos.id, photoId)))[0]
+    expect(row.productId).toBe(productId)
+    expect(row.shopeeLink).toBe('https://shopee.co.id/livou/dress')
+    expect(row.tiktokLink).toBe('https://www.tiktok.com/shop/livou-dress')
+  })
+
+  it('relinking a photo to another product updates the link snapshots', async () => {
+    const db = await createTestDb()
+    const productA = nanoid()
+    const productB = nanoid()
+    await db.insert(products).values([
+      { id: productA, brand: 'Livou', name: 'A', photoFilename: 'a.jpg', shopeeLink: 'https://shopee.co.id/a', picName: 'p' },
+      { id: productB, brand: 'Livou', name: 'B', photoFilename: 'b.jpg', shopeeLink: 'https://shopee.co.id/b', tiktokLink: 'https://www.tiktok.com/b', picName: 'p' },
+    ])
+    const photoId = nanoid()
+    await db.insert(photos).values({
+      id: photoId,
+      filename: 'x.jpg',
+      affiliateLink: 'https://shopee.co.id/a',
+      productId: productA,
+      shopeeLink: 'https://shopee.co.id/a',
+    })
+
+    await db
+      .update(photos)
+      .set({ productId: productB, shopeeLink: 'https://shopee.co.id/b', tiktokLink: 'https://www.tiktok.com/b' })
+      .where(eq(photos.id, photoId))
+
+    const row = (await db.select().from(photos).where(eq(photos.id, photoId)))[0]
+    expect(row.productId).toBe(productB)
+    expect(row.shopeeLink).toBe('https://shopee.co.id/b')
+    expect(row.tiktokLink).toBe('https://www.tiktok.com/b')
+  })
+
+  it('rejects linking to a product that does not exist', async () => {
+    const db = await createTestDb()
+    await expect(
+      db.insert(photos).values({ id: nanoid(), filename: 'x.jpg', affiliateLink: 'l', productId: 'no-such-product' }),
+    ).rejects.toThrow()
   })
 })

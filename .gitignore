@@ -48,3 +48,6 @@ next-env.d.ts
 # openship local artifacts
 .openship/
 openship.json
+
+# Claude Code worktrees
+/.claude/worktrees/

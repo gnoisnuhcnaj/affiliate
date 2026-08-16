@@ -15,10 +15,13 @@ export const collections = pgTable('collections', {
 export const photos = pgTable('photos', {
   id: text('id').primaryKey(),
   filename: text('filename').notNull(),
-  affiliateLink: text('affiliate_link').notNull(),
+  affiliateLink: text('affiliate_link').notNull(), // legacy link; kept as fallback for photos without a product
   productName: text('product_name').notNull().default(''),
   brand: text('brand').notNull().default(''),
   picName: text('pic_name').notNull().default(''),
+  productId: text('product_id').references(() => products.id),
+  shopeeLink: text('shopee_link'), // snapshot of products.shopee_link at link time
+  tiktokLink: text('tiktok_link'), // snapshot of products.tiktok_link at link time
   uploadedAt: text('uploaded_at').notNull().$defaultFn(nowIso),
 })
 
@@ -106,5 +109,16 @@ export const activityLog = pgTable('activity_log', {
   id: text('id').primaryKey(),
   event: text('event').notNull(),
   detail: text('detail'), // JSON string
+  createdAt: text('created_at').notNull().$defaultFn(nowIso),
+})
+
+export const products = pgTable('products', {
+  id: text('id').primaryKey(),
+  brand: text('brand').notNull(),
+  name: text('name').notNull(),
+  photoFilename: text('photo_filename').notNull(),
+  shopeeLink: text('shopee_link').notNull(),
+  tiktokLink: text('tiktok_link'),
+  picName: text('pic_name').notNull(),
   createdAt: text('created_at').notNull().$defaultFn(nowIso),
 })

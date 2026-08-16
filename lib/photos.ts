@@ -16,3 +16,8 @@ export function validatePhoto(contentType: string, sizeBytes: number): string | 
 export function safePhotoFilename(filename: string): boolean {
   return filename.length > 0 && !filename.includes('/') && !filename.includes('\\') && filename !== '..' && filename !== '.'
 }
+
+/** The affiliate link a photo posts with: product-linked Shopee link, else the legacy column. */
+export function effectiveAffiliateLink(photo: { affiliateLink: string; shopeeLink: string | null }): string {
+  return photo.shopeeLink && photo.shopeeLink.length > 0 ? photo.shopeeLink : photo.affiliateLink
+}

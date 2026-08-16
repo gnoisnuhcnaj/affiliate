@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { eq } from 'drizzle-orm'
 import { getDb } from '@/db'
-import { photos } from '@/db/schema'
+import { photos, products } from '@/db/schema'
 import { deletePhoto } from '@/lib/r2'
 
 export const dynamic = 'force-dynamic'
@@ -9,6 +9,7 @@ export const dynamic = 'force-dynamic'
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   const body = (await request.json().catch(() => null)) as {
+    productId?: string | null
     affiliateLink?: string
     productName?: string
     brand?: string
@@ -21,15 +22,35 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   if (body.productName !== undefined) updates.productName = body.productName.trim()
   if (body.brand !== undefined) updates.brand = body.brand.trim()
   if (body.picName !== undefined) updates.picName = body.picName.trim()
+
+  const db = await getDb()
+  const photo = (await db.select().from(photos).where(eq(photos.id, id)))[0]
+  if (!photo) return NextResponse.json({ error: 'Foto tidak ditemukan' }, { status: 404 })
+
+  // Relink to a registered product: copy its links, name and brand as snapshots.
+  if (body.productId !== undefined) {
+    if (body.productId === null) {
+      updates.productId = null
+      updates.shopeeLink = null
+      updates.tiktokLink = null
+    } else {
+      const product = (await db.select().from(products).where(eq(products.id, body.productId)))[0]
+      if (!product) return NextResponse.json({ error: 'Produk tidak ditemukan' }, { status: 404 })
+      updates.productId = product.id
+      updates.shopeeLink = product.shopeeLink
+      updates.tiktokLink = product.tiktokLink
+      updates.affiliateLink = product.shopeeLink
+      updates.productName = product.name
+      updates.brand = product.brand
+    }
+  }
+
   if (Object.keys(updates).length === 0) {
     return NextResponse.json({ error: 'Tidak ada field untuk diubah' }, { status: 400 })
   }
   const hasEmpty = Object.values(updates).some((v) => typeof v === 'string' && v.length === 0)
   if (hasEmpty) return NextResponse.json({ error: 'Field tidak boleh kosong' }, { status: 400 })
 
-  const db = await getDb()
-  const photo = (await db.select().from(photos).where(eq(photos.id, id)))[0]
-  if (!photo) return NextResponse.json({ error: 'Foto tidak ditemukan' }, { status: 404 })
   await db.update(photos).set(updates).where(eq(photos.id, id))
   return NextResponse.json({ ok: true })
 }

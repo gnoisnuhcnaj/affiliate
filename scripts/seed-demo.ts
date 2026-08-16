@@ -48,6 +48,28 @@ const ACCOUNTS = [
   { username: 'dummy.hermes02', dailyLimit: 30 },
 ] as const
 
+// Dummy registered products (registry is separate from gallery photos).
+const REGISTERED_PRODUCTS = [
+  {
+    slug: 'dummy-reg-serum',
+    rgb: [16, 185, 129] as [number, number, number], // green
+    brand: '🧪 Livou',
+    name: 'Serum Glowing',
+    shopeeLink: 'https://shopee.co.id/dummy/reg-serum-glowing',
+    tiktokLink: 'https://www.tiktok.com/shop/dummy-reg-serum',
+    picName: '🧪 PIC Demo',
+  },
+  {
+    slug: 'dummy-reg-tas',
+    rgb: [245, 158, 11] as [number, number, number], // amber
+    brand: '🧪 Livou',
+    name: 'Tas Selempang Kanvas',
+    shopeeLink: 'https://shopee.co.id/dummy/reg-tas-kanvas',
+    tiktokLink: '',
+    picName: '🧪 PIC Demo',
+  },
+] as const
+
 const COLLECTIONS = [
   {
     name: '🧪 Skincare Rutin Livou',
@@ -250,7 +272,32 @@ async function main() {
     console.log(`  + ${source.productName} (${bytes.length} bytes)`)
   }
 
-  // 3. Collections + attach photos. Collection 2 is paused immediately after
+  // 3. Registered products (separate registry from gallery photos)
+  step('Registry produk')
+  const existingProducts = await api<{ products: Array<{ id: string; brand: string; name: string }> }>('GET', '/api/products')
+  for (const product of REGISTERED_PRODUCTS) {
+    const found = existingProducts.products.find((p) => p.brand === product.brand && p.name === product.name)
+    if (found) {
+      console.log(`  ~ ${product.brand} — ${product.name} sudah terdaftar, skip`)
+      continue
+    }
+    const bytes = solidPng(800, 800, product.rgb)
+    const form = new FormData()
+    form.append('photo', new Blob([new Uint8Array(bytes)], { type: 'image/png' }), `${product.slug}.png`)
+    form.append('brand', product.brand)
+    form.append('name', product.name)
+    form.append('shopeeLink', product.shopeeLink)
+    form.append('tiktokLink', product.tiktokLink)
+    form.append('picName', product.picName)
+    const res = await fetch(`${BASE_URL}/api/products`, { method: 'POST', body: form })
+    const result = (await res.json()) as { product?: { id: string }; error?: string }
+    if (!res.ok || !result.product) {
+      throw new Error(`Register ${product.slug} gagal -> ${res.status}: ${result.error}`)
+    }
+    console.log(`  + ${product.brand} — ${product.name} (${bytes.length} bytes)`)
+  }
+
+  // 4. Collections + attach photos. Collection 2 is paused immediately after
   // creation so hunts 1-4 all get tasks on the active collection only.
   step('Koleksi')
   const existingCollections = await api<{ collections: Array<{ id: string; name: string }> }>('GET', '/api/collections')
@@ -270,7 +317,7 @@ async function main() {
     console.log(`    foto di album: +${attach.added}, skip ${attach.skipped}`)
   }
 
-  // 4. Hunts via the agent API (each report auto-generates a task for active collections)
+  // 5. Hunts via the agent API (each report auto-generates a task for active collections)
   step('Hunting')
   const huntIds: string[] = []
   for (const hunt of HUNTS) {
@@ -284,7 +331,7 @@ async function main() {
     console.log(`  ${result.created ? '+' : '~'} @${hunt.authorUsername} (${hunt.outcome}) ${result.created ? '' : 'sudah ada, metrics snapshot baru'}`)
   }
 
-  // 5. One hunt that never gets a task: skipped right after reporting, so
+  // 6. One hunt that never gets a task: skipped right after reporting, so
   // generateTasks (called inside reportHunt) finds it non-'new' and skips it.
   step('Hunt skipped (tanpa task)')
   const skippedHunt = await agentApi<{ id: string; created: boolean }>('POST', '/api/agent/hunts', {
@@ -296,7 +343,7 @@ async function main() {
   await api('POST', `/api/hunts/${skippedHunt.id}/skip`, {})
   console.log(`  + hunt @dummy_kacau -> status skipped`)
 
-  // 6. Run the agent cycle: one done posting + one failed task
+  // 7. Run the agent cycle: one done posting + one failed task
   step('Siklus agent (Tracker)')
   const assigned = await agentApi<{
     tasks: Array<{ taskId: string; postUrl: string; affiliateLink: string; accountUsername: string }>
@@ -321,13 +368,16 @@ async function main() {
     console.log(`  + task @${failedTask.accountUsername} gagal untuk ${failedTask.postUrl} (bisa di-reset dari Tracker)`)
   }
 
-  // 7. Summary
+  // 8. Summary
   step('Ringkasan')
   const after = await api<{ photos: unknown[] }>('GET', '/api/photos')
   const afterCollections = await api<{ collections: unknown[] }>('GET', '/api/collections')
   const afterAccounts = await api<{ accounts: unknown[] }>('GET', '/api/accounts')
-  console.log(`  foto: ${after.photos.length} | koleksi: ${afterCollections.collections.length} | akun: ${afterAccounts.accounts.length} | hunts: ${huntIds.length + 1}`)
-  console.log(`\nSelesai ✅ Cek halaman Overview, Gallery, Koleksi, Hunting, Tracker, dan Akun di ${BASE_URL}`)
+  const afterProducts = await api<{ products: unknown[] }>('GET', '/api/products')
+  console.log(
+    `  foto: ${after.photos.length} | produk: ${afterProducts.products.length} | koleksi: ${afterCollections.collections.length} | akun: ${afterAccounts.accounts.length} | hunts: ${huntIds.length + 1}`,
+  )
+  console.log(`\nSelesai ✅ Cek halaman Overview, Gallery, Produk, Koleksi, Hunting, Tracker, dan Akun di ${BASE_URL}`)
 }
 
 main().catch((error) => {

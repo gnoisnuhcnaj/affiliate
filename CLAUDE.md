@@ -55,6 +55,7 @@ pnpm seed:demo      # isi dummy data 🧪 via API (butuh pnpm dev berjalan); tam
 ## Struktur Data Inti
 
 - `collections` — album (name, captionTemplate, status active/paused). Link affiliate TIDAK di sini.
+- `products` — registry produk brand (brand, name, photoFilename, shopeeLink wajib, tiktokLink opsional/nullable, picName, createdAt). Dedupe case-insensitive brand+name via `ilike` di API (bukan unique index DB). Sumber link affiliate untuk integrasi Gallery di masa depan.
 - `photos` — foto di gallery (filename = R2 key, affiliateLink per foto).
 - `collection_photos` — join table many-to-many (collectionId, photoId, position). Satu foto bisa di banyak album.
 - `accounts` — akun Threads milik Hermes (username, dailyLimit, status).

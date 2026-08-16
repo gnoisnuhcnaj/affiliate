@@ -3,6 +3,7 @@ import type { Db } from '@/db'
 import { accounts, collectionPhotos, collections, hunts, photos, postings, tasks } from '@/db/schema'
 import { isStaleAssigned, pickAccount, type AccountUsage } from './task-assignment'
 import { logActivity } from './activity-log'
+import { effectiveAffiliateLink } from './photos'
 import { photoPublicUrl } from './r2'
 
 export interface AgentTaskPayload {
@@ -111,6 +112,7 @@ async function buildPayload(
     .select({
       filename: photos.filename,
       affiliateLink: photos.affiliateLink,
+      shopeeLink: photos.shopeeLink,
       productName: photos.productName,
       brand: photos.brand,
       position: collectionPhotos.position,
@@ -120,13 +122,15 @@ async function buildPayload(
     .where(eq(collectionPhotos.collectionId, collectionId))
     .orderBy(asc(collectionPhotos.position))
 
+  const rowsWithLinks = albumRows.map((p) => ({ ...p, link: effectiveAffiliateLink(p) }))
+
   return {
     taskId,
     postUrl: hunt.postUrl,
     authorUsername: hunt.authorUsername,
-    photos: albumRows.map((p) => ({ url: photoPublicUrl(p.filename), affiliateLink: p.affiliateLink, productName: p.productName, brand: p.brand })),
+    photos: rowsWithLinks.map((p) => ({ url: photoPublicUrl(p.filename), affiliateLink: p.link, productName: p.productName, brand: p.brand })),
     captionTemplate: collection.captionTemplate,
-    affiliateLink: albumRows[0]?.affiliateLink ?? '',
+    affiliateLink: rowsWithLinks[0]?.link ?? '',
     accountUsername: account.username,
   }
 }

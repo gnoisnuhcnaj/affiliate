@@ -15,6 +15,20 @@
       "when": 1786798678670,
       "tag": "0001_tiny_madame_hydra",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1786860123693,
+      "tag": "0002_loving_warlock",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1786865661280,
+      "tag": "0003_wandering_rachel_grey",
+      "breakpoints": true
     }
   ]
 }
