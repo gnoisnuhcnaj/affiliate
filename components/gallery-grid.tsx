@@ -3,6 +3,8 @@
 import { useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
+import { Autocomplete } from '@/components/autocomplete-combobox'
+import { type UploadableProduct } from '@/components/gallery-upload-sheet'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -39,16 +41,16 @@ export interface GalleryPhoto {
   productName: string
   brand: string
   picName: string
+  productId: string | null
   uploadedAt: string
 }
 
-export function GalleryGrid({ initialPhotos }: { initialPhotos: GalleryPhoto[] }) {
+export function GalleryGrid({ initialPhotos, products }: { initialPhotos: GalleryPhoto[]; products: UploadableProduct[] }) {
   const router = useRouter()
   const [selected, setSelected] = useState<GalleryPhoto | null>(null)
-  const [link, setLink] = useState('')
-  const [productName, setProductName] = useState('')
-  const [brand, setBrand] = useState('')
-  const [picName, setPicName] = useState('')
+  const [editBrand, setEditBrand] = useState<string | null>(null)
+  const [editProductName, setEditProductName] = useState<string | null>(null)
+  const [editPicName, setEditPicName] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
 
@@ -79,20 +81,26 @@ export function GalleryGrid({ initialPhotos }: { initialPhotos: GalleryPhoto[] }
 
   const openPhoto = (photo: GalleryPhoto) => {
     setSelected(photo)
-    setLink(photo.affiliateLink)
-    setProductName(photo.productName)
-    setBrand(photo.brand)
-    setPicName(photo.picName)
+    setEditBrand(photo.brand || null)
+    setEditProductName(photo.productId ? photo.productName : null)
+    setEditPicName(photo.picName || null)
   }
 
+  // Cascade: the product selected in the edit dialog (brand → product).
+  const editBrandProducts = useMemo(
+    () => (editBrand ? products.filter((p) => p.brand === editBrand) : []),
+    [products, editBrand],
+  )
+  const editSelectedProduct = editBrandProducts.find((p) => p.name === editProductName) ?? null
+
   const savePhoto = async () => {
-    if (!selected) return
+    if (!selected || !editSelectedProduct || !editPicName) return
     setSaving(true)
     try {
       const res = await fetch(`/api/photos/${selected.id}`, {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ affiliateLink: link, productName, brand, picName }),
+        body: JSON.stringify({ productId: editSelectedProduct.id, picName: editPicName.trim() }),
       })
       if (!res.ok) {
         toast.error('Gagal menyimpan perubahan')
@@ -218,21 +226,57 @@ export function GalleryGrid({ initialPhotos }: { initialPhotos: GalleryPhoto[] }
                 alt="Foto produk"
                 className="mx-auto aspect-[4/5] max-h-80 rounded-lg object-cover"
               />
+              {selected.productId === null && (
+                <p className="rounded-md border bg-muted/40 p-2 text-xs text-muted-foreground">
+                  Foto ini belum terkait produk — pilih produk agar link affiliate terisi otomatis.
+                </p>
+              )}
               <div className="flex flex-col gap-2">
-                <Label htmlFor="photo-link">Affiliate link</Label>
-                <Input id="photo-link" value={link} onChange={(e) => setLink(e.target.value)} />
+                <Label>Brand</Label>
+                <Autocomplete
+                  options={[...new Set(products.map((p) => p.brand))].sort()}
+                  value={editBrand}
+                  onChange={(next) => {
+                    setEditBrand(next)
+                    setEditProductName(null)
+                  }}
+                  placeholder="Pilih brand"
+                />
               </div>
               <div className="flex flex-col gap-2">
-                <Label htmlFor="photo-product">Nama produk</Label>
-                <Input id="photo-product" value={productName} onChange={(e) => setProductName(e.target.value)} />
+                <Label>Nama produk</Label>
+                <Autocomplete
+                  options={editBrandProducts.map((p) => p.name).sort()}
+                  value={editProductName}
+                  onChange={setEditProductName}
+                  placeholder={editBrand ? 'Pilih produk' : 'Pilih brand dulu'}
+                />
               </div>
               <div className="flex flex-col gap-2">
-                <Label htmlFor="photo-brand">Brand</Label>
-                <Input id="photo-brand" value={brand} onChange={(e) => setBrand(e.target.value)} />
+                <Label>Link affiliate</Label>
+                {editSelectedProduct ? (
+                  <div className="flex flex-col gap-1 rounded-md border bg-muted/40 p-3 text-xs">
+                    <span className="truncate" title={editSelectedProduct.shopeeLink}>
+                      <span className="font-medium">Shopee:</span> {editSelectedProduct.shopeeLink}
+                    </span>
+                    <span className="truncate text-muted-foreground" title={editSelectedProduct.tiktokLink ?? ''}>
+                      <span className="font-medium">TikTok:</span> {editSelectedProduct.tiktokLink ?? '—'}
+                    </span>
+                    <span className="text-muted-foreground">Link mengikuti produk dan tidak bisa diubah.</span>
+                  </div>
+                ) : (
+                  <p className="text-xs text-muted-foreground">Pilih produk untuk melihat link affiliate-nya.</p>
+                )}
               </div>
               <div className="flex flex-col gap-2">
-                <Label htmlFor="photo-pic">Nama PIC</Label>
-                <Input id="photo-pic" value={picName} onChange={(e) => setPicName(e.target.value)} />
+                <Label>Nama PIC</Label>
+                <Autocomplete
+                  options={picOptions}
+                  value={editPicName}
+                  onChange={setEditPicName}
+                  placeholder="Pilih PIC atau ketik yang baru"
+                  allowCreate
+                />
               </div>
             </div>
           )}
@@ -242,7 +286,7 @@ export function GalleryGrid({ initialPhotos }: { initialPhotos: GalleryPhoto[] }
             </Button>
             <Button
               onClick={savePhoto}
-              disabled={saving || !link.trim() || !productName.trim() || !brand.trim() || !picName.trim()}
+              disabled={saving || !editSelectedProduct || !editPicName || editPicName.trim().length === 0}
             >
               {saving ? 'Menyimpan...' : 'Simpan'}
             </Button>

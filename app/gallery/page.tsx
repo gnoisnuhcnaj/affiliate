@@ -25,7 +25,7 @@ export default async function GalleryPage() {
       {allPhotos.length === 0 ? (
         <p className="text-sm text-muted-foreground">Belum ada foto. Upload foto pertama lewat tombol di atas.</p>
       ) : (
-        <GalleryGrid initialPhotos={allPhotos} />
+        <GalleryGrid initialPhotos={allPhotos} products={allProducts} />
       )}
     </div>
   )
