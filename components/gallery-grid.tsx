@@ -2,8 +2,10 @@
 
 import { useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { motion } from 'motion/react'
 import { toast } from 'sonner'
 import { Autocomplete } from '@/components/autocomplete-combobox'
+import { InView } from '@/components/core/in-view'
 import { type UploadableProduct } from '@/components/gallery-upload-sheet'
 import {
   AlertDialog,
@@ -191,25 +193,37 @@ export function GalleryGrid({ initialPhotos, products }: { initialPhotos: Galler
       {filtered.length === 0 ? (
         <p className="py-8 text-center text-sm text-muted-foreground">Tidak ada foto yang cocok dengan filter.</p>
       ) : (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-          {filtered.map((photo) => (
-            <button
-              key={photo.id}
-              type="button"
-              onClick={() => openPhoto(photo)}
-              className="group relative overflow-hidden rounded-lg border bg-card text-left"
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={`/photos/${photo.filename}`} alt="Foto produk" className="aspect-[4/5] w-full object-cover" />
-              <span className="absolute inset-x-0 bottom-0 block bg-background/80 px-2 py-1">
-                <span className="block truncate text-xs font-medium">{photo.productName}</span>
-                <span className="block truncate text-xs text-muted-foreground">
-                  {[photo.brand, photo.picName].filter(Boolean).join(' · ')}
+        <InView
+          viewOptions={{ once: true, margin: '0px 0px -80px 0px' }}
+          variants={{
+            hidden: { opacity: 0 },
+            visible: { opacity: 1, transition: { staggerChildren: 0.06 } },
+          }}
+        >
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+            {filtered.map((photo) => (
+              <motion.button
+                key={photo.id}
+                type="button"
+                onClick={() => openPhoto(photo)}
+                className="group relative overflow-hidden rounded-lg border bg-card text-left"
+                variants={{
+                  hidden: { opacity: 0, scale: 0.95, filter: 'blur(6px)' },
+                  visible: { opacity: 1, scale: 1, filter: 'blur(0px)' },
+                }}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={`/photos/${photo.filename}`} alt="Foto produk" className="aspect-[4/5] w-full object-cover" />
+                <span className="absolute inset-x-0 bottom-0 block bg-background/80 px-2 py-1">
+                  <span className="block truncate text-xs font-medium">{photo.productName}</span>
+                  <span className="block truncate text-xs text-muted-foreground">
+                    {[photo.brand, photo.picName].filter(Boolean).join(' · ')}
+                  </span>
                 </span>
-              </span>
-            </button>
-          ))}
-        </div>
+              </motion.button>
+            ))}
+          </div>
+        </InView>
       )}
 
       <Dialog open={selected !== null} onOpenChange={(open) => !open && setSelected(null)}>
