@@ -127,3 +127,16 @@ Lima label triage default (nama label = nama peran). Lihat `docs/agents/triage-l
 ### Domain docs
 
 Single-context: `CONTEXT.md` di root + `docs/adr/` (dibuat lazily oleh `/domain-modeling` saat istilah/keputusan benar-benar disepakati). Lihat `docs/agents/domain.md`.
+
+### Pipeline skill mattpocock (alur develop fitur)
+
+Saat `/grill-me` atau `/grill-me-with-docs` (nama plugin: `/mattpocock-skills:grill-me`, `/mattpocock-skills:grill-with-docs`) dipanggil, **lanjutkan otomatis seluruh rantai** sampai selesai tanpa menunggu instruksi tambahan:
+
+1. **Grill** — interview sampai keputusan desain terkunci (design tree).
+2. **`/to-spec`** — sintesis hasil grill menjadi spec, simpan ke issue tracker lokal (`.scratch/<feature>/`).
+3. **`/to-tickets`** — pecah spec jadi tiket tracer-bullet (vertical slice + blocking edges).
+4. **`/implement`** — implementasi tiket. Skill ini otomatis menjalankan **`/tdd`** (test-first di seams yang disepakati) dan **`/code-review`** di akhir sebelum commit.
+
+Catatan:
+- Commit di ujung `/implement` tetap mengikuti aturan repo: **konfirmasi dulu sebelum commit/push** (jangan commit tanpa diminta).
+- Kalau rantai terhenti di tengah (error/keputusan menggantung), lanjutkan dari titik itu — ulangi dari langkah terakhir, bukan dari awal.
