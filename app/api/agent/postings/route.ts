@@ -14,6 +14,7 @@ export async function POST(request: Request) {
     commentPermalink?: string
     captionUsed?: string
     postedAt?: string
+    targetSnapshot?: unknown
   } | null
 
   if (!body?.taskId || !body.commentPermalink || !body.captionUsed || !body.postedAt) {
@@ -26,6 +27,7 @@ export async function POST(request: Request) {
     commentPermalink: body.commentPermalink,
     captionUsed: body.captionUsed,
     postedAt: body.postedAt,
+    targetSnapshot: body.targetSnapshot,
   })
   if (!ok) return NextResponse.json({ error: 'task not in assigned state' }, { status: 409 })
   return NextResponse.json({ ok: true })

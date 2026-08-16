@@ -6,6 +6,7 @@
  * Usage:
  *   pnpm seed:demo                # targets http://localhost:3000 (needs pnpm dev running)
  *   pnpm seed:demo -- --env prod  # targets https://affiliate.livougroup.com (reads .env.production)
+ *   pnpm seed:demo -- --base-url http://localhost:3001  # any other running instance (local only)
  *
  * Idempotency: photo upload skips by productName; collections/accounts/hunts
  * skip on conflict. Reruns add a new metrics snapshot but create no duplicates.
@@ -135,6 +136,12 @@ if (envName !== undefined && envName !== 'local' && envName !== 'prod') {
   console.error(`--env harus "local" atau "prod" (dapat: ${envName})`)
   process.exit(1)
 }
+const baseUrlIdx = args.indexOf('--base-url')
+const baseUrlOverride = baseUrlIdx >= 0 ? args[baseUrlIdx + 1] : undefined
+if (baseUrlOverride !== undefined && !/^https?:\/\//.test(baseUrlOverride)) {
+  console.error(`--base-url harus URL http(s) (dapat: ${baseUrlOverride})`)
+  process.exit(1)
+}
 const target: 'local' | 'prod' = envName === 'prod' ? 'prod' : 'local'
 
 // local: .env carries AGENT_API_KEY. prod: secrets live in .env.production
@@ -142,7 +149,7 @@ const target: 'local' | 'prod' = envName === 'prod' ? 'prod' : 'local'
 const envVars =
   target === 'prod' ? parseEnvFile(path.join(process.cwd(), '.env.production')) : parseEnvFile(path.join(process.cwd(), '.env'))
 
-const BASE_URL = target === 'prod' ? PROD_URL : 'http://localhost:3000'
+const BASE_URL = target === 'prod' ? PROD_URL : baseUrlOverride ?? 'http://localhost:3000'
 const API_KEY = envVars.AGENT_API_KEY
 if (!API_KEY) {
   console.error(`AGENT_API_KEY tidak ditemukan di ${target === 'prod' ? '.env.production' : '.env'} — tidak bisa mengisi Tracker.`)
@@ -359,6 +366,12 @@ async function main() {
       commentPermalink: `https://www.threads.net/@${doneTask.accountUsername}/post/CMT${doneTask.taskId.slice(0, 8)}`,
       captionUsed: `🧪 Racun! Cek di sini: ${doneTask.affiliateLink}`,
       postedAt: new Date().toISOString(),
+      // Target-post snapshot (content + engagement at the moment of commenting)
+      targetSnapshot: {
+        authorUsername: 'dummy_viral',
+        postText: '🧪 Skincare routine pagi ini, glowing parah! ✨',
+        metrics: { likes: 15200, replies: 340, reposts: 210, quotes: 12 },
+      },
     })
     console.log(`  + posting oleh @${doneTask.accountUsername} untuk ${doneTask.postUrl}`)
   }

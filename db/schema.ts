@@ -1,4 +1,4 @@
-import { pgTable, text, integer, primaryKey } from 'drizzle-orm/pg-core'
+import { pgTable, text, integer, primaryKey, jsonb } from 'drizzle-orm/pg-core'
 
 const nowIso = () => new Date().toISOString()
 
@@ -87,6 +87,21 @@ export const tasks = pgTable('tasks', {
   completedAt: text('completed_at'),
 })
 
+export const METRIC_KEYS = ['likes', 'replies', 'reposts', 'quotes'] as const
+
+/**
+ * Snapshot of the target post, captured by the agent in the browser at the
+ * moment it commented (Threads has no public API for this data). Metrics are
+ * the numbers visible at that instant — intentionally not updated afterwards.
+ * Null on rows reported before this field existed.
+ */
+export interface TargetSnapshot {
+  authorUsername?: string
+  postText?: string
+  /** Partial by design: the agent sends whichever metrics it could read. */
+  metrics?: { likes?: number; replies?: number; reposts?: number; quotes?: number }
+}
+
 export const postings = pgTable('postings', {
   id: text('id').primaryKey(),
   taskId: text('task_id')
@@ -103,6 +118,7 @@ export const postings = pgTable('postings', {
   commentPermalink: text('comment_permalink').notNull(),
   captionUsed: text('caption_used').notNull(),
   postedAt: text('posted_at').notNull(),
+  targetSnapshot: jsonb('target_snapshot').$type<TargetSnapshot>(),
 })
 
 export const activityLog = pgTable('activity_log', {

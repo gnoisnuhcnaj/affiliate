@@ -1,7 +1,9 @@
 import { eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { Db } from '@/db'
-import { hunts, postings, tasks } from '@/db/schema'
+import { METRIC_KEYS, hunts, postings, tasks } from '@/db/schema'
+import type { TargetSnapshot } from '@/db/schema'
+import type { TrackerAccountStatus } from '@/lib/tracker'
 import { logActivity } from './activity-log'
 
 export interface PostingReport {
@@ -9,6 +11,38 @@ export interface PostingReport {
   commentPermalink: string
   captionUsed: string
   postedAt: string
+  /** Untrusted agent payload; validated by normalizeSnapshot before storing. */
+  targetSnapshot?: unknown
+}
+
+/** Accept only known account statuses; anything else defaults to active. */
+export function normalizeAccountStatus(value: string): TrackerAccountStatus {
+  return value === 'paused' ? 'paused' : 'active'
+}
+
+/** Keep every metric that is a finite non-negative number; drop the rest field-by-field. */
+function normalizeMetrics(value: unknown): TargetSnapshot['metrics'] | undefined {
+  if (typeof value !== 'object' || value === null) return undefined
+  const raw = value as Record<string, unknown>
+  const metrics: NonNullable<TargetSnapshot['metrics']> = {}
+  for (const key of METRIC_KEYS) {
+    const v = raw[key]
+    if (typeof v === 'number' && Number.isFinite(v) && v >= 0) metrics[key] = v
+  }
+  return Object.keys(metrics).length > 0 ? metrics : undefined
+}
+
+/** Keep only the known snapshot shape; drop anything unexpected or malformed. */
+function normalizeSnapshot(raw: unknown): TargetSnapshot | null {
+  if (typeof raw !== 'object' || raw === null) return null
+  const r = raw as Record<string, unknown>
+  const snapshot: TargetSnapshot = {}
+  if (typeof r.authorUsername === 'string' && r.authorUsername.trim()) snapshot.authorUsername = r.authorUsername.trim()
+  // Agent-controlled text: cap it before storing.
+  if (typeof r.postText === 'string') snapshot.postText = r.postText.slice(0, 5000)
+  const metrics = normalizeMetrics(r.metrics)
+  if (metrics) snapshot.metrics = metrics
+  return Object.keys(snapshot).length > 0 ? snapshot : null
 }
 
 /**
@@ -32,6 +66,7 @@ export async function reportPosting(db: Db, report: PostingReport): Promise<bool
     commentPermalink: report.commentPermalink,
     captionUsed: report.captionUsed,
     postedAt: report.postedAt,
+    targetSnapshot: normalizeSnapshot(report.targetSnapshot),
   })
   await db
     .update(tasks)

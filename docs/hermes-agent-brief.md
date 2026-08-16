@@ -24,9 +24,11 @@ Kamu bertugas menyebarkan foto produk affiliate sebagai komentar di postingan Th
       - Upload semua foto dari `photos[].url` sebagai carousel pada balasan, sesuai urutan. Setiap foto merepresentasikan produk dengan `affiliateLink`-nya masing-masing.
       - Tulis caption: buat variasi UNIK dari `captionTemplate` (jangan copy-paste persis antar komentar), ganti `{link}` dengan `affiliateLink` (link foto pertama). Setiap foto punya `productName` dan `brand` — sebut nama produk/brand secara natural di dalam caption (jangan copy-paste mentah-mentah, rangkai jadi kalimat yang luwes).
       - Kirim komentar, lalu ambil permalink komentar dari URL/browser.
+      - **Ambil snapshot postingan target** langsung dari halaman postingan (Threads tidak punya API publik untuk ini, jadi baca dari browser saat masih terbuka): isi teks postingan (`postText`), username pemilik postingan, dan angka engagement yang terlihat SAAT ITU — likes, replies, reposts, quotes (bukan realtime; angka di momen komentar diposting saja).
    c. Lapor hasil:
       - Berhasil: `POST /api/agent/postings` dengan body
-        `{ "taskId": ..., "commentPermalink": "https://www.threads.net/@<akun>/post/<id>", "captionUsed": "<caption final>", "postedAt": "<ISO 8601>" }`
+        `{ "taskId": ..., "commentPermalink": "https://www.threads.net/@<akun>/post/<id>", "captionUsed": "<caption final>", "postedAt": "<ISO 8601>", "targetSnapshot": { "authorUsername": "<pemilik postingan>", "postText": "<isi postingan>", "metrics": { "likes": 1200, "replies": 340, "reposts": 89, "quotes": 12 } } }`
+        (`targetSnapshot` opsional tapi sangat diharapkan — dipakai dashboard untuk menampilkan detail aktivitas per akun. Boleh parsial: kalau ada bagian yang tidak terbaca, kirim saja bagian yang ada — dashboard hanya menampilkan field yang ada.)
       - Gagal: `POST /api/agent/tasks/{taskId}/failed` dengan body `{ "reason": "<alasan singkat>" }`
 
 ## Hunting harian (cron, sekali per hari pagi)

@@ -76,6 +76,12 @@ async function main() {
         commentPermalink: `${BASE_URL}/mock-comment/${task.taskId}`,
         captionUsed: `Lucu banget! Cek di sini: ${task.affiliateLink}`,
         postedAt: new Date().toISOString(),
+        // Target-post snapshot, as the agent reads it from the browser when the comment lands
+        targetSnapshot: {
+          authorUsername: 'mockuser',
+          postText: 'OOTD hari ini, lucu banget kan? 🔥',
+          metrics: { likes: 1500, replies: 420, reposts: 120, quotes: 18 },
+        },
       })
     } else {
       await call('POST', `/api/agent/tasks/${task.taskId}/failed`, { reason: 'postingan target sudah dihapus' })
