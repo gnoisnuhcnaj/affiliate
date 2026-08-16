@@ -27,6 +27,8 @@ interface AutocompleteProps {
   allowAll?: boolean
   allLabel?: string
   className?: string
+  /** Marks the trigger invalid (red border via aria-invalid) — set after a submit attempt. */
+  invalid?: boolean
 }
 
 /**
@@ -42,6 +44,7 @@ export function Autocomplete({
   allowAll = false,
   allLabel = 'Semua',
   className,
+  invalid = false,
 }: AutocompleteProps) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -59,7 +62,13 @@ export function Autocomplete({
   return (
     <Popover open={open} onOpenChange={(next) => { setOpen(next); if (!next) setQuery('') }}>
       <PopoverTrigger asChild>
-        <Button variant="outline" role="combobox" aria-expanded={open} className={cn('justify-between font-normal', className)}>
+        <Button
+          variant="outline"
+          role="combobox"
+          aria-expanded={open}
+          aria-invalid={invalid || undefined}
+          className={cn('justify-between font-normal', className)}
+        >
           <span className="truncate">{value ?? placeholder}</span>
           <ChevronsUpDown className="ml-2 size-4 shrink-0 opacity-50" />
         </Button>

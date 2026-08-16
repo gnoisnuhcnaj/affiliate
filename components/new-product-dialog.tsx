@@ -14,8 +14,8 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
+import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 
 const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 
@@ -24,6 +24,7 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [open, setOpen] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [attempted, setAttempted] = useState(false)
   const [file, setFile] = useState<File | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [brand, setBrand] = useState<string | null>(null)
@@ -32,14 +33,12 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
   const [tiktokLink, setTiktokLink] = useState('')
   const [picName, setPicName] = useState<string | null>(null)
 
-  const requiredFilled =
-    file !== null &&
-    brand !== null &&
-    brand.trim().length > 0 &&
-    name.trim().length > 0 &&
-    shopeeLink.trim().length > 0 &&
-    picName !== null &&
-    picName.trim().length > 0
+  const photoFilled = file !== null
+  const brandFilled = brand !== null && brand.trim().length > 0
+  const nameFilled = name.trim().length > 0
+  const shopeeFilled = shopeeLink.trim().length > 0
+  const picFilled = picName !== null && picName.trim().length > 0
+  const requiredFilled = photoFilled && brandFilled && nameFilled && shopeeFilled && picFilled
 
   const handlePickFile = (picked: File | null) => {
     if (previewUrl) URL.revokeObjectURL(previewUrl)
@@ -65,6 +64,7 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
     setShopeeLink('')
     setTiktokLink('')
     setPicName(null)
+    setAttempted(false)
   }
 
   const handleOpenChange = (next: boolean) => {
@@ -73,6 +73,10 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
   }
 
   const handleSubmit = async () => {
+    if (!requiredFilled) {
+      setAttempted(true)
+      return
+    }
     if (!file || !brand || !picName) return
     setSaving(true)
     try {
@@ -93,6 +97,8 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
       resetForm()
       setOpen(false)
       router.refresh()
+    } catch {
+      toast.error('Gagal mendaftarkan produk')
     } finally {
       setSaving(false)
     }
@@ -110,9 +116,9 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
             Daftarkan produk brand beserta foto dan link affiliate. Link akan dipakai otomatis saat foto produk masuk Gallery.
           </DialogDescription>
         </DialogHeader>
-        <div className="flex flex-col gap-4">
-          <div className="flex flex-col gap-2">
-            <Label>Foto produk</Label>
+        <FieldGroup>
+          <Field data-invalid={attempted && !photoFilled}>
+            <FieldLabel>Foto produk</FieldLabel>
             <input
               ref={fileInputRef}
               type="file"
@@ -139,42 +145,70 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
                 Pilih foto
               </Button>
             )}
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label>Nama brand</Label>
+            {attempted && !photoFilled && <FieldError>Pilih foto produk terlebih dahulu.</FieldError>}
+          </Field>
+          <Field data-invalid={attempted && !brandFilled}>
+            <FieldLabel>Nama brand</FieldLabel>
             <Autocomplete
               options={brandOptions}
               value={brand}
               onChange={setBrand}
               placeholder="Pilih brand atau ketik yang baru"
               allowCreate
+              invalid={attempted && !brandFilled}
             />
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="name">Nama produk</Label>
-            <Input id="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Yellow Dress" />
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="shopee">Link affiliate Shopee</Label>
-            <Input id="shopee" value={shopeeLink} onChange={(e) => setShopeeLink(e.target.value)} placeholder="https://shopee.co.id/..." />
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="tiktok">Link affiliate TikTok (opsional)</Label>
-            <Input id="tiktok" value={tiktokLink} onChange={(e) => setTiktokLink(e.target.value)} placeholder="https://www.tiktok.com/shop/..." />
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label>PIC yang meregister</Label>
+            {attempted && !brandFilled && (
+              <FieldError>Pilih brand dari daftar, atau ketik nama baru lalu pilih “Baru: …”.</FieldError>
+            )}
+          </Field>
+          <Field data-invalid={attempted && !nameFilled}>
+            <FieldLabel htmlFor="name">Nama produk</FieldLabel>
+            <Input
+              id="name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Yellow Dress"
+              aria-invalid={(attempted && !nameFilled) || undefined}
+            />
+            {attempted && !nameFilled && <FieldError>Nama produk wajib diisi.</FieldError>}
+          </Field>
+          <Field data-invalid={attempted && !shopeeFilled}>
+            <FieldLabel htmlFor="shopee">Link affiliate Shopee</FieldLabel>
+            <Input
+              id="shopee"
+              value={shopeeLink}
+              onChange={(e) => setShopeeLink(e.target.value)}
+              placeholder="https://shopee.co.id/..."
+              aria-invalid={(attempted && !shopeeFilled) || undefined}
+            />
+            {attempted && !shopeeFilled && <FieldError>Link affiliate Shopee wajib diisi.</FieldError>}
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="tiktok">Link affiliate TikTok (opsional)</FieldLabel>
+            <Input
+              id="tiktok"
+              value={tiktokLink}
+              onChange={(e) => setTiktokLink(e.target.value)}
+              placeholder="https://www.tiktok.com/shop/..."
+            />
+          </Field>
+          <Field data-invalid={attempted && !picFilled}>
+            <FieldLabel>PIC yang meregister</FieldLabel>
             <Autocomplete
               options={picOptions}
               value={picName}
               onChange={setPicName}
               placeholder="Pilih PIC atau ketik yang baru"
               allowCreate
+              invalid={attempted && !picFilled}
             />
-          </div>
-        </div>
+            {attempted && !picFilled && (
+              <FieldError>Pilih PIC dari daftar, atau ketik nama baru lalu pilih “Baru: …”.</FieldError>
+            )}
+          </Field>
+        </FieldGroup>
         <DialogFooter>
-          <Button onClick={handleSubmit} disabled={saving || !requiredFilled}>
+          <Button onClick={handleSubmit} disabled={saving}>
             {saving ? 'Menyimpan...' : 'Daftarkan'}
           </Button>
         </DialogFooter>

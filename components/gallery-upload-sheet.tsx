@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { Autocomplete } from '@/components/autocomplete-combobox'
 import { Button } from '@/components/ui/button'
-import { Label } from '@/components/ui/label'
+import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import {
   Sheet,
   SheetContent,
@@ -37,6 +37,7 @@ export function GalleryUploadSheet({ products, picOptions }: { products: Uploada
   const inputRef = useRef<HTMLInputElement>(null)
   const [open, setOpen] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [attempted, setAttempted] = useState(false)
   const [brand, setBrand] = useState<string | null>(null)
   const [productName, setProductName] = useState<string | null>(null)
   const [picName, setPicName] = useState<string | null>(null)
@@ -52,6 +53,10 @@ export function GalleryUploadSheet({ products, picOptions }: { products: Uploada
   const selectedProduct = productsOfBrand.find((p) => p.name === productName) ?? null
 
   const canUpload = selectedProduct !== null && picName !== null && picName.trim().length > 0 && files.length > 0
+  const brandFilled = brand !== null
+  const productFilled = selectedProduct !== null
+  const picFilled = picName !== null && picName.trim().length > 0
+  const filesFilled = files.length > 0
 
   const handlePickFiles = (picked: FileList | null) => {
     if (!picked || picked.length === 0) return
@@ -81,6 +86,7 @@ export function GalleryUploadSheet({ products, picOptions }: { products: Uploada
     setBrand(null)
     setProductName(null)
     setPicName(null)
+    setAttempted(false)
   }
 
   const handleOpenChange = (next: boolean) => {
@@ -94,6 +100,10 @@ export function GalleryUploadSheet({ products, picOptions }: { products: Uploada
   }
 
   const handleSubmit = async () => {
+    if (!canUpload) {
+      setAttempted(true)
+      return
+    }
     if (!selectedProduct || !picName) return
     setSaving(true)
     try {
@@ -134,107 +144,123 @@ export function GalleryUploadSheet({ products, picOptions }: { products: Uploada
           </SheetDescription>
         </SheetHeader>
 
-        <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-4 pt-0">
-          <div className="flex flex-col gap-2">
-            <Label>Brand</Label>
-            <Autocomplete options={brandOptions} value={brand} onChange={handleBrandChange} placeholder="Pilih brand" />
-            {brandOptions.length === 0 && (
-              <p className="text-xs text-muted-foreground">
-                Belum ada produk terdaftar.{' '}
-                <Link href="/products" className="text-primary underline-offset-2 hover:underline">
-                  Register produk dulu
-                </Link>
-                .
-              </p>
-            )}
-          </div>
+        <div className="flex flex-1 flex-col overflow-y-auto p-4 pt-0">
+          <FieldGroup>
+            <Field data-invalid={attempted && !brandFilled}>
+              <FieldLabel>Brand</FieldLabel>
+              <Autocomplete
+                options={brandOptions}
+                value={brand}
+                onChange={handleBrandChange}
+                placeholder="Pilih brand"
+                invalid={attempted && !brandFilled}
+              />
+              {brandOptions.length === 0 && (
+                <p className="text-xs text-muted-foreground">
+                  Belum ada produk terdaftar.{' '}
+                  <Link href="/products" className="text-primary underline-offset-2 hover:underline">
+                    Register produk dulu
+                  </Link>
+                  .
+                </p>
+              )}
+              {attempted && !brandFilled && <FieldError>Pilih brand terlebih dahulu.</FieldError>}
+            </Field>
 
-          <div className="flex flex-col gap-2">
-            <Label>Nama produk</Label>
-            <Autocomplete
-              options={productOptions}
-              value={productName}
-              onChange={setProductName}
-              placeholder={brand ? 'Pilih produk' : 'Pilih brand dulu'}
-            />
-            {brand && productOptions.length === 0 && (
-              <p className="text-xs text-muted-foreground">
-                Brand ini belum punya produk terdaftar.{' '}
-                <Link href="/products" className="text-primary underline-offset-2 hover:underline">
-                  Register produk dulu
-                </Link>
-                .
-              </p>
-            )}
-          </div>
+            <Field data-invalid={attempted && !productFilled}>
+              <FieldLabel>Nama produk</FieldLabel>
+              <Autocomplete
+                options={productOptions}
+                value={productName}
+                onChange={setProductName}
+                placeholder={brand ? 'Pilih produk' : 'Pilih brand dulu'}
+                invalid={attempted && !productFilled}
+              />
+              {brand && productOptions.length === 0 && (
+                <p className="text-xs text-muted-foreground">
+                  Brand ini belum punya produk terdaftar.{' '}
+                  <Link href="/products" className="text-primary underline-offset-2 hover:underline">
+                    Register produk dulu
+                  </Link>
+                  .
+                </p>
+              )}
+              {attempted && !productFilled && <FieldError>Pilih produk terlebih dahulu.</FieldError>}
+            </Field>
 
-          <div className="flex flex-col gap-2">
-            <Label>Link affiliate</Label>
-            {selectedProduct ? (
-              <div className="flex flex-col gap-1 rounded-md border bg-muted/40 p-3 text-xs">
-                <span className="truncate" title={selectedProduct.shopeeLink}>
-                  <span className="font-medium">Shopee:</span> {selectedProduct.shopeeLink}
-                </span>
-                <span className="truncate text-muted-foreground" title={selectedProduct.tiktokLink ?? ''}>
-                  <span className="font-medium">TikTok:</span> {selectedProduct.tiktokLink ?? '—'}
-                </span>
-                <span className="text-muted-foreground">Link terisi otomatis dari produk dan tidak bisa diubah.</span>
-              </div>
-            ) : (
-              <p className="text-xs text-muted-foreground">Pilih produk untuk melihat link affiliate-nya.</p>
-            )}
-          </div>
+            <Field>
+              <FieldLabel>Link affiliate</FieldLabel>
+              {selectedProduct ? (
+                <div className="flex flex-col gap-1 rounded-md border bg-muted/40 p-3 text-xs">
+                  <span className="truncate" title={selectedProduct.shopeeLink}>
+                    <span className="font-medium">Shopee:</span> {selectedProduct.shopeeLink}
+                  </span>
+                  <span className="truncate text-muted-foreground" title={selectedProduct.tiktokLink ?? ''}>
+                    <span className="font-medium">TikTok:</span> {selectedProduct.tiktokLink ?? '—'}
+                  </span>
+                  <span className="text-muted-foreground">Link terisi otomatis dari produk dan tidak bisa diubah.</span>
+                </div>
+              ) : (
+                <p className="text-xs text-muted-foreground">Pilih produk untuk melihat link affiliate-nya.</p>
+              )}
+            </Field>
 
-          <div className="flex flex-col gap-2">
-            <Label>Nama PIC</Label>
-            <Autocomplete
-              options={picOptions}
-              value={picName}
-              onChange={setPicName}
-              placeholder="Pilih PIC atau ketik yang baru"
-              allowCreate
-            />
-          </div>
+            <Field data-invalid={attempted && !picFilled}>
+              <FieldLabel>Nama PIC</FieldLabel>
+              <Autocomplete
+                options={picOptions}
+                value={picName}
+                onChange={setPicName}
+                placeholder="Pilih PIC atau ketik yang baru"
+                allowCreate
+                invalid={attempted && !picFilled}
+              />
+              {attempted && !picFilled && (
+                <FieldError>Pilih PIC dari daftar, atau ketik nama baru lalu pilih “Baru: …”.</FieldError>
+              )}
+            </Field>
 
-          <div className="flex flex-col gap-2">
-            <Label>Foto</Label>
-            <input
-              ref={inputRef}
-              type="file"
-              multiple
-              accept="image/jpeg,image/png,image/webp"
-              className="hidden"
-              onChange={(e) => handlePickFiles(e.target.files)}
-            />
-            <Button variant="outline" onClick={() => inputRef.current?.click()}>
-              Pilih file foto
-            </Button>
-            {files.length > 0 && (
-              <div className="grid grid-cols-3 gap-2">
-                {files.map((pending, index) => (
-                  <div key={pending.previewUrl} className="group relative">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={pending.previewUrl} alt={`Preview ${index + 1}`} className="aspect-[4/5] w-full rounded object-cover" />
-                    <Button
-                      type="button"
-                      variant="destructive"
-                      size="icon-xs"
-                      onClick={() => removeFile(index)}
-                      className="absolute top-1 right-1 rounded-full"
-                      aria-label={`Hapus preview ${index + 1}`}
-                    >
-                      ×
-                    </Button>
-                  </div>
-                ))}
-              </div>
-            )}
-            <p className="text-xs text-muted-foreground">Semua foto di sesi ini akan terkait ke produk yang dipilih.</p>
-          </div>
+            <Field data-invalid={attempted && !filesFilled}>
+              <FieldLabel>Foto</FieldLabel>
+              <input
+                ref={inputRef}
+                type="file"
+                multiple
+                accept="image/jpeg,image/png,image/webp"
+                className="hidden"
+                onChange={(e) => handlePickFiles(e.target.files)}
+              />
+              <Button variant="outline" onClick={() => inputRef.current?.click()}>
+                Pilih file foto
+              </Button>
+              {files.length > 0 && (
+                <div className="grid grid-cols-3 gap-2">
+                  {files.map((pending, index) => (
+                    <div key={pending.previewUrl} className="group relative">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={pending.previewUrl} alt={`Preview ${index + 1}`} className="aspect-[4/5] w-full rounded object-cover" />
+                      <Button
+                        type="button"
+                        variant="destructive"
+                        size="icon-xs"
+                        onClick={() => removeFile(index)}
+                        className="absolute top-1 right-1 rounded-full"
+                        aria-label={`Hapus preview ${index + 1}`}
+                      >
+                        ×
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <p className="text-xs text-muted-foreground">Semua foto di sesi ini akan terkait ke produk yang dipilih.</p>
+              {attempted && !filesFilled && <FieldError>Pilih minimal satu foto.</FieldError>}
+            </Field>
+          </FieldGroup>
         </div>
 
         <SheetFooter>
-          <Button onClick={handleSubmit} disabled={saving || !canUpload} className="w-full">
+          <Button onClick={handleSubmit} disabled={saving} className="w-full">
             {saving ? 'Mengunggah...' : files.length > 0 ? `Upload ${files.length} Foto` : 'Upload'}
           </Button>
         </SheetFooter>
