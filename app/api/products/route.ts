@@ -3,10 +3,8 @@ import { and, desc, eq, ilike } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { getDb } from '@/db'
 import { products } from '@/db/schema'
-import { validatePhoto } from '@/lib/photos'
+import { extensionFor, validatePhoto } from '@/lib/photos'
 import { photoPublicUrl, r2Configured, uploadPhoto } from '@/lib/r2'
-
-const EXT_BY_TYPE: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }
 
 export const dynamic = 'force-dynamic'
 
@@ -59,7 +57,7 @@ export async function POST(request: Request) {
   }
 
   const buffer = new Uint8Array(await file.arrayBuffer())
-  const filename = `${nanoid()}.${EXT_BY_TYPE[file.type] ?? 'bin'}`
+  const filename = `${nanoid()}.${extensionFor(file.type)}`
   await uploadPhoto(filename, buffer, file.type)
 
   const id = nanoid()

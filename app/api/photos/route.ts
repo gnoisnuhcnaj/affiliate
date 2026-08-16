@@ -3,10 +3,8 @@ import { desc, eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { getDb } from '@/db'
 import { photos, products } from '@/db/schema'
-import { validatePhoto } from '@/lib/photos'
+import { extensionFor, productLinkSnapshot, validatePhoto } from '@/lib/photos'
 import { photoPublicUrl, r2Configured, uploadPhoto } from '@/lib/r2'
-
-const EXT_BY_TYPE: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }
 
 export const dynamic = 'force-dynamic'
 
@@ -64,32 +62,17 @@ export async function POST(request: Request) {
       errors.push(`${file.name}: ${validationError}`)
       continue
     }
+    // Resolve once per photo: product snapshot, or the per-photo legacy fields.
+    const resolved = product
+      ? productLinkSnapshot(product)
+      : { productId: null, shopeeLink: null, tiktokLink: null, affiliateLink: links[i], productName: productNames[i], brand: brands[i] }
+
     const buffer = new Uint8Array(await file.arrayBuffer())
-    const filename = `${nanoid()}.${EXT_BY_TYPE[file.type] ?? 'bin'}`
+    const filename = `${nanoid()}.${extensionFor(file.type)}`
     await uploadPhoto(filename, buffer, file.type)
     const id = nanoid()
-    const affiliateLink = product ? product.shopeeLink : links[i]
-    await db.insert(photos).values({
-      id,
-      filename,
-      affiliateLink,
-      productName: product ? product.name : productNames[i],
-      brand: product ? product.brand : brands[i],
-      picName: pics[i],
-      productId: product ? product.id : null,
-      shopeeLink: product ? product.shopeeLink : null,
-      tiktokLink: product ? product.tiktokLink : null,
-    })
-    added.push({
-      id,
-      filename,
-      url: photoPublicUrl(filename),
-      affiliateLink,
-      productName: product ? product.name : productNames[i],
-      brand: product ? product.brand : brands[i],
-      picName: pics[i],
-      productId: product ? product.id : null,
-    })
+    await db.insert(photos).values({ id, filename, picName: pics[i], ...resolved })
+    added.push({ id, filename, url: photoPublicUrl(filename), picName: pics[i], ...resolved })
   }
   return NextResponse.json({ added, errors })
 }

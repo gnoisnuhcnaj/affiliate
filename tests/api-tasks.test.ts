@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { createTestDb } from './helpers/test-db'
-import { accounts, collectionPhotos, collections, hunts, photos, postings, tasks } from '@/db/schema'
+import { accounts, collectionPhotos, collections, hunts, photos, postings, products, tasks } from '@/db/schema'
 import { fetchAndAssignTasks } from '@/lib/api-tasks'
 
 beforeAll(() => {
@@ -56,6 +56,29 @@ describe('fetchAndAssignTasks', () => {
     const task = (await db.select().from(tasks).where(eq(tasks.id, taskId)))[0]
     expect(task?.status).toBe('assigned')
     expect(task?.accountId).toBe(accountId)
+  })
+
+  it('prefers the product-linked shopee_link over the legacy affiliate_link in the payload', async () => {
+    const db = await createTestDb()
+    await seedBase(db)
+    // Link photo a.jpg to a product: its snapshot shopee_link must win in the payload.
+    const productId = nanoid()
+    await db.insert(products).values({
+      id: productId,
+      brand: 'Livou',
+      name: 'Yellow Dress',
+      photoFilename: 'p.jpg',
+      shopeeLink: 'https://shopee.co.id/linked-a',
+      picName: 'p',
+    })
+    await db.update(photos).set({ productId, shopeeLink: 'https://shopee.co.id/linked-a' }).where(eq(photos.filename, 'a.jpg'))
+
+    const result = await fetchAndAssignTasks(db, 5)
+    expect(result).toHaveLength(1)
+    expect(result[0].photos[0].affiliateLink).toBe('https://shopee.co.id/linked-a')
+    expect(result[0].affiliateLink).toBe('https://shopee.co.id/linked-a')
+    // The unlinked photo keeps falling back to its legacy link.
+    expect(result[0].photos[1].affiliateLink).toBe('https://shopee.ee/b')
   })
 
   it('does not exceed the daily limit of an account', async () => {

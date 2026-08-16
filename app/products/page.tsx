@@ -2,7 +2,7 @@ import { desc } from 'drizzle-orm'
 import { NewProductDialog } from '@/components/new-product-dialog'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { getDb } from '@/db'
-import { photos, products } from '@/db/schema'
+import { products } from '@/db/schema'
 import { formatDateTime } from '@/lib/format'
 
 export const dynamic = 'force-dynamic'
@@ -10,10 +10,7 @@ export const dynamic = 'force-dynamic'
 export default async function ProductsPage() {
   const db = await getDb()
   const all = await db.select().from(products).orderBy(desc(products.createdAt))
-  const photoRows = await db.select({ picName: photos.picName }).from(photos)
-  const picOptions = [...new Set([...all.map((p) => p.picName), ...photoRows.map((p) => p.picName)])]
-    .filter(Boolean)
-    .sort()
+  const picOptions = [...new Set(all.map((p) => p.picName))].filter(Boolean).sort()
   const brandOptions = [...new Set(all.map((p) => p.brand))].sort()
 
   return (

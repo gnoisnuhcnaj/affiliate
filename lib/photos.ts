@@ -1,5 +1,14 @@
+import type { products } from '@/db/schema'
+
 export const ALLOWED_PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const
 export const MAX_PHOTO_BYTES = 10 * 1024 * 1024 // 10MB
+
+const EXT_BY_TYPE: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }
+
+/** File extension for an image content type (bin fallback). */
+export function extensionFor(contentType: string): string {
+  return EXT_BY_TYPE[contentType] ?? 'bin'
+}
 
 /** Returns an Indonesian error message, or null when the photo is valid. */
 export function validatePhoto(contentType: string, sizeBytes: number): string | null {
@@ -20,4 +29,19 @@ export function safePhotoFilename(filename: string): boolean {
 /** The affiliate link a photo posts with: product-linked Shopee link, else the legacy column. */
 export function effectiveAffiliateLink(photo: { affiliateLink: string; shopeeLink: string | null }): string {
   return photo.shopeeLink && photo.shopeeLink.length > 0 ? photo.shopeeLink : photo.affiliateLink
+}
+
+/**
+ * The photo fields a registered product snapshots onto a photo it is linked to:
+ * both links, display name, brand, and the legacy affiliate link (kept in sync).
+ */
+export function productLinkSnapshot(product: typeof products.$inferSelect) {
+  return {
+    productId: product.id,
+    shopeeLink: product.shopeeLink,
+    tiktokLink: product.tiktokLink,
+    affiliateLink: product.shopeeLink,
+    productName: product.name,
+    brand: product.brand,
+  }
 }

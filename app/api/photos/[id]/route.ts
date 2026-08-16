@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { eq } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { photos, products } from '@/db/schema'
+import { productLinkSnapshot } from '@/lib/photos'
 import { deletePhoto } from '@/lib/r2'
 
 export const dynamic = 'force-dynamic'
@@ -36,12 +37,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     } else {
       const product = (await db.select().from(products).where(eq(products.id, body.productId)))[0]
       if (!product) return NextResponse.json({ error: 'Produk tidak ditemukan' }, { status: 404 })
-      updates.productId = product.id
-      updates.shopeeLink = product.shopeeLink
-      updates.tiktokLink = product.tiktokLink
-      updates.affiliateLink = product.shopeeLink
-      updates.productName = product.name
-      updates.brand = product.brand
+      Object.assign(updates, productLinkSnapshot(product))
     }
   }
 
