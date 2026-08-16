@@ -114,18 +114,23 @@ export function GalleryUploadSheet({ products, picOptions }: { products: Uploada
         form.append('pics', picName.trim())
       }
       const res = await fetch('/api/photos', { method: 'POST', body: form })
-      const data = await res.json()
+      let data: { added?: unknown[]; errors?: string[]; error?: string } | null = null
+      try {
+        data = await res.json()
+      } catch {
+        // Non-JSON body (e.g. an HTML error page from a 500)
+      }
       if (!res.ok) {
-        toast.error(data.error ?? 'Upload gagal')
+        toast.error(data?.error ?? `Upload gagal (HTTP ${res.status})`)
         return
       }
-      if (data.added?.length > 0) toast.success(`${data.added.length} foto masuk gallery`)
-      for (const error of data.errors ?? []) toast.error(error)
+      if (data?.added?.length) toast.success(`${data.added.length} foto masuk gallery`)
+      for (const error of data?.errors ?? []) toast.error(error)
       resetForm()
       setOpen(false)
       router.refresh()
-    } catch {
-      toast.error('Upload gagal')
+    } catch (err) {
+      toast.error(err instanceof Error ? `Upload gagal: ${err.message}` : 'Upload gagal')
     } finally {
       setSaving(false)
     }
