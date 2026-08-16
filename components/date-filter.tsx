@@ -2,10 +2,15 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { Input } from '@/components/ui/input'
+import { format } from 'date-fns'
+import { id as localeId } from 'date-fns/locale'
+import { CalendarDays } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Calendar } from '@/components/ui/calendar'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { trackerHref } from '@/lib/tracker'
 
-/** Date filter that applies immediately on change — no submit button needed. */
+/** Date filter that applies immediately when a day is picked — no submit button needed. */
 export function DateFilter({
   collectionId,
   accountId,
@@ -18,17 +23,31 @@ export function DateFilter({
   view: 'table' | 'kanban'
 }) {
   const router = useRouter()
+  const selected = date ? new Date(`${date}T00:00:00`) : undefined
+
+  const apply = (next: Date | undefined) =>
+    router.push(
+      trackerHref({
+        collection: collectionId,
+        account: accountId,
+        date: next ? format(next, 'yyyy-MM-dd') : undefined,
+        view,
+      }),
+    )
 
   return (
     <div className="flex items-center gap-2">
-      <Input
-        type="date"
-        value={date ?? ''}
-        onChange={(e) =>
-          router.push(trackerHref({ collection: collectionId, account: accountId, date: e.target.value || undefined, view }))
-        }
-        className="w-auto"
-      />
+      <Popover>
+        <PopoverTrigger asChild>
+          <Button variant="outline" className="w-auto justify-start font-normal">
+            <CalendarDays />
+            {selected ? format(selected, 'd MMMM yyyy', { locale: localeId }) : 'Semua tanggal'}
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent className="w-auto p-0" align="start">
+          <Calendar locale={localeId} mode="single" selected={selected} onSelect={apply} autoFocus />
+        </PopoverContent>
+      </Popover>
       {date && (
         <Link
           href={trackerHref({ collection: collectionId, account: accountId, view })}
