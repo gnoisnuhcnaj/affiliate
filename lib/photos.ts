@@ -26,6 +26,21 @@ export function safePhotoFilename(filename: string): boolean {
   return filename.length > 0 && !filename.includes('/') && !filename.includes('\\') && filename !== '..' && filename !== '.'
 }
 
+/**
+ * Human-readable download filename from a photo's label, keeping the storage
+ * file's extension: "Livou-Yellow-Dress.jpg". Falls back to the raw storage
+ * filename (a nanoid) when no usable label remains.
+ */
+export function downloadPhotoFilename(filename: string, label: { brand?: string; name?: string } | null): string {
+  const dot = filename.lastIndexOf('.')
+  const extension = dot > 0 ? filename.slice(dot + 1) : 'jpg'
+  const base = [label?.brand, label?.name]
+    .map((part) => part?.trim().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, ''))
+    .filter(Boolean)
+    .join('-')
+  return base ? `${base}.${extension}` : filename
+}
+
 /** The affiliate link a photo posts with: product-linked Shopee link, else the legacy column. */
 export function effectiveAffiliateLink(photo: { affiliateLink: string; shopeeLink: string | null }): string {
   return photo.shopeeLink && photo.shopeeLink.length > 0 ? photo.shopeeLink : photo.affiliateLink

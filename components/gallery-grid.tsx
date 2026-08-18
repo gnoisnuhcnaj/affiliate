@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { Download } from 'lucide-react'
 import { motion } from 'motion/react'
 import { toast } from 'sonner'
 import { Autocomplete } from '@/components/autocomplete-combobox'
@@ -35,6 +36,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { downloadPhotoFilename } from '@/lib/photos'
 
 export interface GalleryPhoto {
   id: string
@@ -295,6 +297,17 @@ export function GalleryGrid({ initialPhotos, products }: { initialPhotos: Galler
             </div>
           )}
           <DialogFooter>
+            {selected && (
+              <Button variant="outline" asChild disabled={saving}>
+                <a
+                  href={`/photos/${selected.filename}`}
+                  download={downloadPhotoFilename(selected.filename, { brand: selected.brand, name: selected.productName })}
+                >
+                  <Download data-icon="inline-start" />
+                  Download
+                </a>
+              </Button>
+            )}
             <Button variant="destructive" onClick={() => setConfirmOpen(true)} disabled={saving}>
               Hapus
             </Button>

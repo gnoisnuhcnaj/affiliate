@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_PHOTO_BYTES, effectiveAffiliateLink, extensionFor, productLinkSnapshot, safePhotoFilename, validatePhoto } from '@/lib/photos'
+import { MAX_PHOTO_BYTES, downloadPhotoFilename, effectiveAffiliateLink, extensionFor, productLinkSnapshot, safePhotoFilename, validatePhoto } from '@/lib/photos'
 
 describe('validatePhoto', () => {
   it('accepts jpg, png, webp under the size limit', () => {
@@ -26,6 +26,29 @@ describe('safePhotoFilename', () => {
     expect(safePhotoFilename('../x.jpg')).toBe(false)
     expect(safePhotoFilename('a/b.jpg')).toBe(false)
     expect(safePhotoFilename('..')).toBe(false)
+  })
+})
+
+describe('downloadPhotoFilename', () => {
+  it('builds a slug from brand and name with the storage extension', () => {
+    expect(downloadPhotoFilename('abc123.webp', { brand: 'Livou', name: 'Yellow Dress' })).toBe('Livou-Yellow-Dress.webp')
+  })
+
+  it('keeps only letters and digits, collapsing the rest to dashes', () => {
+    expect(downloadPhotoFilename('abc.jpg', { brand: 'A&B', name: 'Dress (v2)' })).toBe('A-B-Dress-v2.jpg')
+  })
+
+  it('uses name alone when brand is missing', () => {
+    expect(downloadPhotoFilename('abc.png', { brand: '', name: 'Tote' })).toBe('Tote.png')
+  })
+
+  it('falls back to the storage filename when no label survives', () => {
+    expect(downloadPhotoFilename('abc123.jpg', { brand: ' ', name: undefined })).toBe('abc123.jpg')
+    expect(downloadPhotoFilename('abc123.jpg', null)).toBe('abc123.jpg')
+  })
+
+  it('keeps unicode letters intact', () => {
+    expect(downloadPhotoFilename('abc.jpg', { brand: 'Livou', name: 'Gamis Élegan' })).toBe('Livou-Gamis-Élegan.jpg')
   })
 })
 

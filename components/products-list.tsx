@@ -1,6 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import { Download } from 'lucide-react'
 import { motion } from 'motion/react'
 import { Autocomplete } from '@/components/autocomplete-combobox'
 import { InView } from '@/components/core/in-view'
@@ -8,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { formatDateTime } from '@/lib/format'
+import { downloadPhotoFilename } from '@/lib/photos'
 
 /** motion-enhanced shadcn TableRow — keeps the native tr semantics and styling. */
 const MotionTableRow = motion.create(TableRow)
@@ -114,6 +116,21 @@ export function ProductsList({ products }: { products: ProductRow[] }) {
                       alt={`${product.brand} ${product.name}`}
                       className="aspect-[4/5] w-14 rounded object-cover"
                     />
+                    <Button
+                      asChild
+                      variant="ghost"
+                      size="icon-xs"
+                      className="mt-1"
+                    >
+                      <a
+                        href={`/photos/${product.photoFilename}`}
+                        download={downloadPhotoFilename(product.photoFilename, { brand: product.brand, name: product.name })}
+                        aria-label={`Download foto ${product.brand} ${product.name}`}
+                      >
+                        <Download />
+                        <span className="sr-only">Download</span>
+                      </a>
+                    </Button>
                   </TableCell>
                   <TableCell className="font-medium">{product.brand}</TableCell>
                   <TableCell>{product.name}</TableCell>
