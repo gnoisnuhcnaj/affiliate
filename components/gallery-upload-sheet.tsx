@@ -141,7 +141,11 @@ export function GalleryUploadSheet({ products, picOptions }: { products: Uploada
       <SheetTrigger asChild>
         <Button>+ Upload Foto</Button>
       </SheetTrigger>
-      <SheetContent side="right" className="sm:max-w-md">
+      <SheetContent
+        side="right"
+        className="sm:max-w-md"
+        onOpenAutoFocus={(e) => e.preventDefault()}
+      >
         <SheetHeader>
           <SheetTitle>Upload Foto</SheetTitle>
           <SheetDescription>
