@@ -139,22 +139,43 @@ async function buildPayload(
   }
 }
 
+/** The task if it exists and is currently assigned; null otherwise. */
+export async function getAssignedTask(db: Db, taskId: string) {
+  const task = (await db.select().from(tasks).where(eq(tasks.id, taskId)))[0]
+  if (!task || task.status !== 'assigned') return null
+  return task
+}
+
 /** Agent confirms it started working on the task. Only valid when assigned. */
 export async function claimTask(db: Db, taskId: string): Promise<boolean> {
-  const task = (await db.select().from(tasks).where(eq(tasks.id, taskId)))[0]
-  if (!task || task.status !== 'assigned') return false
+  const task = await getAssignedTask(db, taskId)
+  if (!task) return false
   await logActivity(db, 'task_claimed', { taskId })
   return true
 }
 
 /** Agent reports a failure; the task will not be retried automatically. */
 export async function failTask(db: Db, taskId: string, reason: string): Promise<boolean> {
-  const task = (await db.select().from(tasks).where(eq(tasks.id, taskId)))[0]
-  if (!task || task.status !== 'assigned') return false
+  const task = await getAssignedTask(db, taskId)
+  if (!task) return false
   await db
     .update(tasks)
     .set({ status: 'failed', failureReason: reason, completedAt: new Date().toISOString() })
     .where(eq(tasks.id, taskId))
   await logActivity(db, 'post_failed', { taskId, reason })
+  return true
+}
+
+/**
+ * Store the filename of a blocker screenshot the agent uploaded for an
+ * assigned task. The bytes themselves live in object storage (uploaded by the
+ * route); here we only persist the reference. Only valid while the task is
+ * still assigned — the agent uploads the screenshot BEFORE reporting failed.
+ */
+export async function attachFailureScreenshot(db: Db, taskId: string, filename: string): Promise<boolean> {
+  const task = await getAssignedTask(db, taskId)
+  if (!task) return false
+  await db.update(tasks).set({ failureScreenshot: filename }).where(eq(tasks.id, taskId))
+  await logActivity(db, 'failure_screenshot_attached', { taskId, filename })
   return true
 }

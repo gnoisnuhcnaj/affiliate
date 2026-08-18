@@ -3,6 +3,7 @@ import { desc, eq, gte } from 'drizzle-orm'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { PostingsChart, type DailyPosting } from '@/components/postings-chart'
 import { ResetTaskButton } from '@/components/reset-task-button'
 import { DateFilter } from '@/components/date-filter'
 import { TrackerKanban } from '@/components/tracker-kanban'
@@ -16,7 +17,7 @@ import {
 } from '@/components/ui/table'
 import { getDb } from '@/db'
 import { accounts, collections, postings, tasks } from '@/db/schema'
-import { formatCount, formatDateTime } from '@/lib/format'
+import { formatCount, formatDateTime, localDayKey } from '@/lib/format'
 import { normalizeAccountStatus } from '@/lib/api-postings'
 import { formatMetricParts, trackerHref, type TrackerAccount } from '@/lib/tracker'
 
@@ -120,6 +121,33 @@ export default async function TrackerPage({
     visible = visible.filter((p) => p.postedAt >= startIso && p.postedAt < endIso)
   }
 
+  // Daily series for the chart: zero-filled per day. With a date filter the
+  // series follows the filter window; otherwise the last 14 days. Day bucketing
+  // uses local time (postedAt is ISO/UTC — a WIB post at 00:30 belongs to the
+  // local day, not the UTC one).
+  const byDay = new Map<string, number>()
+  for (const p of visible) {
+    const day = localDayKey(p.postedAt)
+    byDay.set(day, (byDay.get(day) ?? 0) + 1)
+  }
+  const chartData: DailyPosting[] = []
+  const pad = (n: number) => String(n).padStart(2, '0')
+  if (fromFilter && toFilter) {
+    const start = new Date(`${fromFilter}T00:00:00`)
+    const end = new Date(`${toFilter}T00:00:00`)
+    for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+      const key = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+      chartData.push({ date: key, comments: byDay.get(key) ?? 0 })
+    }
+  } else {
+    for (let i = 13; i >= 0; i -= 1) {
+      const d = new Date()
+      d.setDate(d.getDate() - i)
+      const key = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+      chartData.push({ date: key, comments: byDay.get(key) ?? 0 })
+    }
+  }
+
   // Kanban always shows every account as its own column — the account filter is table-only.
   const kanbanAccounts: TrackerAccount[] = accountRows.map((a) => ({
     id: a.id,
@@ -131,23 +159,73 @@ export default async function TrackerPage({
     <div className="flex flex-col gap-6">
       <div>
         <h2 className="text-2xl font-semibold tracking-tight">Posting Tracker</h2>
-        <p className="text-sm text-muted-foreground">Semua komentar affiliate yang sudah disebarkan agent.</p>
+        <p className="text-sm text-muted-foreground">Riwayat komentar affiliate yang disebarkan agent ke postingan viral.</p>
       </div>
 
-      <div className="flex gap-4">
-        <Card className="flex-1">
+      <div className="flex flex-col gap-2">
+        {collectionRows.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            <Badge variant={!collectionFilter ? 'default' : 'outline'} className="cursor-pointer" asChild>
+              <Link href={trackerHref({ account: accountFilter, from: fromFilter, to: toFilter, view: rawView })}>
+                Semua koleksi
+              </Link>
+            </Badge>
+            {collectionRows.map((c) => (
+              <Badge
+                key={c.id}
+                variant={collectionFilter === c.id ? 'default' : 'outline'}
+                className="cursor-pointer"
+                asChild
+              >
+                <Link
+                  href={trackerHref({ collection: c.id, account: accountFilter, from: fromFilter, to: toFilter, view: rawView })}
+                >
+                  {c.name}
+                </Link>
+              </Badge>
+            ))}
+          </div>
+        )}
+
+        {view === 'table' && accountRows.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            <Badge variant={!accountFilter ? 'default' : 'outline'} className="cursor-pointer" asChild>
+              <Link href={trackerHref({ collection: collectionFilter, from: fromFilter, to: toFilter })}>
+                Semua akun
+              </Link>
+            </Badge>
+            {accountRows.map((a) => (
+              <Badge
+                key={a.id}
+                variant={accountFilter === a.id ? 'default' : 'outline'}
+                className="cursor-pointer"
+                asChild
+              >
+                <Link href={trackerHref({ collection: collectionFilter, account: a.id, from: fromFilter, to: toFilter })}>
+                  @{a.username}
+                </Link>
+              </Badge>
+            ))}
+          </div>
+        )}
+
+        <DateFilter collectionId={collectionFilter} accountId={accountFilter} from={fromFilter} to={toFilter} view={view} />
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Card>
           <CardHeader className="pb-1">
             <CardTitle className="text-sm font-medium text-muted-foreground">Komentar hari ini</CardTitle>
           </CardHeader>
           <CardContent className="text-2xl font-semibold">{formatCount(todayCount)}</CardContent>
         </Card>
-        <Card className="flex-1">
+        <Card>
           <CardHeader className="pb-1">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Total tersebar</CardTitle>
+            <CardTitle className="text-sm font-medium text-muted-foreground">Total komentar</CardTitle>
           </CardHeader>
           <CardContent className="text-2xl font-semibold">{formatCount(allPostings.length)}</CardContent>
         </Card>
-        <Card className="flex-1">
+        <Card>
           <CardHeader className="pb-1">
             <CardTitle className="text-sm font-medium text-muted-foreground">Task gagal</CardTitle>
           </CardHeader>
@@ -155,53 +233,7 @@ export default async function TrackerPage({
         </Card>
       </div>
 
-      {collectionRows.length > 0 && (
-        <div className="flex flex-wrap gap-2">
-          <Badge variant={!collectionFilter ? 'default' : 'outline'} className="cursor-pointer" asChild>
-            <Link href={trackerHref({ account: accountFilter, from: fromFilter, to: toFilter, view: rawView })}>
-              Semua
-            </Link>
-          </Badge>
-          {collectionRows.map((c) => (
-            <Badge
-              key={c.id}
-              variant={collectionFilter === c.id ? 'default' : 'outline'}
-              className="cursor-pointer"
-              asChild
-            >
-              <Link
-                href={trackerHref({ collection: c.id, account: accountFilter, from: fromFilter, to: toFilter, view: rawView })}
-              >
-                {c.name}
-              </Link>
-            </Badge>
-          ))}
-        </div>
-      )}
-
-      {view === 'table' && accountRows.length > 0 && (
-        <div className="flex flex-wrap gap-2">
-          <Badge variant={!accountFilter ? 'default' : 'outline'} className="cursor-pointer" asChild>
-            <Link href={trackerHref({ collection: collectionFilter, from: fromFilter, to: toFilter })}>
-              Semua akun
-            </Link>
-          </Badge>
-          {accountRows.map((a) => (
-            <Badge
-              key={a.id}
-              variant={accountFilter === a.id ? 'default' : 'outline'}
-              className="cursor-pointer"
-              asChild
-            >
-              <Link href={trackerHref({ collection: collectionFilter, account: a.id, from: fromFilter, to: toFilter })}>
-                @{a.username}
-              </Link>
-            </Badge>
-          ))}
-        </div>
-      )}
-
-      <DateFilter collectionId={collectionFilter} accountId={accountFilter} from={fromFilter} to={toFilter} view={view} />
+      <PostingsChart data={chartData} fixedRange={Boolean(fromFilter && toFilter)} />
 
       <Tabs value={view} className="gap-4">
         <TabsList>

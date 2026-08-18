@@ -28,7 +28,7 @@ const chartConfig = {
   },
 } satisfies ChartConfig
 
-export function PostingsChart({ data }: { data: DailyPosting[] }) {
+export function PostingsChart({ data, fixedRange = false }: { data: DailyPosting[]; fixedRange?: boolean }) {
   const isMobile = useIsMobile()
   const [timeRange, setTimeRange] = useState('90d')
 
@@ -41,7 +41,8 @@ export function PostingsChart({ data }: { data: DailyPosting[] }) {
   const startDate = new Date(referenceDate)
   startDate.setDate(startDate.getDate() - days)
 
-  const filteredData = data.filter((item) => new Date(item.date) >= startDate)
+  // fixedRange: the caller already narrowed the data (date filter applied) — show it as-is.
+  const filteredData = fixedRange ? data : data.filter((item) => new Date(item.date) >= startDate)
   const total = filteredData.reduce((sum, item) => sum + item.comments, 0)
 
   return (
@@ -52,39 +53,41 @@ export function PostingsChart({ data }: { data: DailyPosting[] }) {
           <span className="hidden @[540px]/card:block">Jumlah komentar per hari — total {total} pada rentang ini</span>
           <span className="@[540px]/card:hidden">Total {total} pada rentang ini</span>
         </CardDescription>
-        <CardAction>
-          <ToggleGroup
-            type="single"
-            value={timeRange}
-            onValueChange={(v) => v && setTimeRange(v)}
-            variant="outline"
-            className="hidden *:data-[slot=toggle-group-item]:px-4! @[767px]/card:flex"
-          >
-            <ToggleGroupItem value="90d">90 hari</ToggleGroupItem>
-            <ToggleGroupItem value="30d">30 hari</ToggleGroupItem>
-            <ToggleGroupItem value="7d">7 hari</ToggleGroupItem>
-          </ToggleGroup>
-          <Select value={timeRange} onValueChange={setTimeRange}>
-            <SelectTrigger
-              className="flex w-40 **:data-[slot=select-value]:block **:data-[slot=select-value]:truncate @[767px]/card:hidden"
-              size="sm"
-              aria-label="Pilih rentang waktu"
+        {!fixedRange && (
+          <CardAction>
+            <ToggleGroup
+              type="single"
+              value={timeRange}
+              onValueChange={(v) => v && setTimeRange(v)}
+              variant="outline"
+              className="hidden *:data-[slot=toggle-group-item]:px-4! @[767px]/card:flex"
             >
-              <SelectValue placeholder="90 hari" />
-            </SelectTrigger>
-            <SelectContent className="rounded-xl">
-              <SelectItem value="90d" className="rounded-lg">
-                90 hari
-              </SelectItem>
-              <SelectItem value="30d" className="rounded-lg">
-                30 hari
-              </SelectItem>
-              <SelectItem value="7d" className="rounded-lg">
-                7 hari
-              </SelectItem>
-            </SelectContent>
-          </Select>
-        </CardAction>
+              <ToggleGroupItem value="90d">90 hari</ToggleGroupItem>
+              <ToggleGroupItem value="30d">30 hari</ToggleGroupItem>
+              <ToggleGroupItem value="7d">7 hari</ToggleGroupItem>
+            </ToggleGroup>
+            <Select value={timeRange} onValueChange={setTimeRange}>
+              <SelectTrigger
+                className="flex w-40 **:data-[slot=select-value]:block **:data-[slot=select-value]:truncate @[767px]/card:hidden"
+                size="sm"
+                aria-label="Pilih rentang waktu"
+              >
+                <SelectValue placeholder="90 hari" />
+              </SelectTrigger>
+              <SelectContent className="rounded-xl">
+                <SelectItem value="90d" className="rounded-lg">
+                  90 hari
+                </SelectItem>
+                <SelectItem value="30d" className="rounded-lg">
+                  30 hari
+                </SelectItem>
+                <SelectItem value="7d" className="rounded-lg">
+                  7 hari
+                </SelectItem>
+              </SelectContent>
+            </Select>
+          </CardAction>
+        )}
       </CardHeader>
       <CardContent className="px-2 pt-4 sm:px-6 sm:pt-6">
         {total === 0 ? (

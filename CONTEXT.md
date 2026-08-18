@@ -40,6 +40,14 @@ _Avoid_: template teks
 Perintah posting satu koleksi ke satu postingan viral dengan satu akun.
 _Avoid_: job, pekerjaan
 
+**Blocker**:
+Halangan nyata yang membuat agent tidak bisa mengirim komentar (mis. challenge/CAPTCHA, rate limit, sesi login habis). Agent melaporkan task gagal hanya bila ada blocker, disertai alasan tertulis jelas dan screenshot kondisi blocker saat terjadi.
+_Avoid_: error (ambigu), post not found
+
+**Failure Screenshot**:
+Screenshot kondisi blocker yang di-upload agent saat melaporkan task gagal; bukti visual untuk evaluasi & bahan training perilaku agent.
+_Avoid_: bukti error
+
 **Posting**:
 Catatan satu komentar yang berhasil disebarkan agent (permalink komentar, caption yang dipakai, waktu).
 _Avoid_: post (ambigu dengan postingan target)

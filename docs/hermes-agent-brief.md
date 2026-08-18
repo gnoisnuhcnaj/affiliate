@@ -33,17 +33,47 @@ Kamu bertugas menyebarkan foto produk affiliate sebagai komentar di postingan Th
 
 ## Hunting harian (cron, sekali per hari pagi)
 
-1. Jelajahi Threads bebas (search keyword/hashtag yang kamu pilih sendiri — cari yang sedang ramai).
+1. Jelajahi Threads dengan **seed keyword fashion Indonesia** di bawah ini (kombinasikan dan variasikan antar siklus; cari yang sedang ramai):
+   - `OOTD Shopee`, `racun Shopee`, `racun outfit`
+   - `#OOTDIndonesia`, `#OutfitOfTheDay`
+   - `rekomendasi outfit`, `inspirasi outfit`, `mix and match outfit`
+   - `outfit hijab`, `outfit kantor`, `outfit kondangan`, `outfit kuliah`
+   - `fashion lokal`, `brand lokal Indonesia`, `thrift outfit`
 2. Untuk tiap kandidat postingan viral (target: kumpulkan 20-30 kandidat):
    - Buka postingannya di browser, catat angka likes, komentar (replies), reposts, quotes.
    - `POST /api/agent/hunts` dengan body:
      `{ "postUrl": "...", "authorUsername": "...", "postText": "...", "postedAt": "<ISO jika ada>", "metrics": { "likes": 1200, "replies": 340, "reposts": 89, "quotes": 12 } }`
 3. Dashboard otomatis membuat task dari hunt baru; kamu akan mengeksekusinya di siklus berikutnya.
 
+## Melaporkan hasil komentar (WAJIB lengkap)
+
+Saat berhasil mengirim komentar, **wajib** sertakan `targetSnapshot` lengkap — termasuk `metrics` pada **detik komentar dikirim** (bukan angka sebelumnya):
+
+```
+POST /api/agent/postings
+{ "taskId": "...", "commentPermalink": "...", "captionUsed": "...", "postedAt": "<ISO>",
+  "targetSnapshot": { "authorUsername": "...", "postText": "...",
+                      "metrics": { "likes": 1200, "replies": 340, "reposts": 89, "quotes": 12 } } }
+```
+
+Jika sebagian angka tidak terbaca di halaman, kirim yang terbaca saja — tetapi jangan pernah mengirim laporan tanpa `metrics` sama sekali bila halaman menampilkannya.
+
+## Melaporkan kegagalan (model blocker)
+
+Laporkan task sebagai `failed` **hanya bila ada blocker nyata** yang menghalangi pengiriman komentar — contoh: challenge/CAPTCHA, rate limit, sesi login habis, error teknis. Post yang dihapus atau tidak bisa dibuka juga termasuk blocker.
+
+Urutan langkah saat gagal:
+
+1. **Ambil screenshot kondisi blocker** di browser.
+2. Upload screenshot: `POST /api/agent/tasks/{taskId}/screenshot` (multipart/form-data, field `screenshot`).
+3. Lapor gagal: `POST /api/agent/tasks/{taskId}/failed` dengan body `{ "reason": "<jelaskan blockernya secara spesifik>" }`.
+
+Reason wajib spesifik dan jelas (mis. "challenge muncul saat klik tombol like", bukan sekadar "gagal") — alasan + screenshot ini menjadi bahan evaluasi dan training perilaku agent.
+
 ## Aturan wajib
 
 - Jangan pernah komentar dua kali di postingan yang sama (dashboard sudah mencegah lewat task, tapi tetap cek di browser bila ragu).
 - Variasi caption wajib — komentar identik beruntun memicu deteksi spam. (Basisnya field `caption` yang sudah jadi; variasi berupa parafrase ringan tanpa mengubah link affiliate.)
 - Hormati jeda natural antar komentar (beri jeda beberapa menit per komentar).
-- Jika Threads menunjukkan challenge/CAPTCHA/limit pada satu akun, hentikan akun itu siklus tersebut dan laporkan task sebagai failed dengan reason "rate limited".
+- Jika Threads menunjukkan challenge/CAPTCHA/limit pada satu akun, hentikan akun itu siklus tersebut dan laporkan task sebagai failed mengikuti **model blocker** di atas.
 - Caption maksimal pendek dan sopan; jangan spam emoji berlebihan.

@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { createTestDb } from './helpers/test-db'
 import { accounts, collectionPhotos, collections, hunts, photos, postings, products, tasks } from '@/db/schema'
-import { fetchAndAssignTasks } from '@/lib/api-tasks'
+import { attachFailureScreenshot, failTask, fetchAndAssignTasks } from '@/lib/api-tasks'
 
 beforeAll(() => {
   process.env.S3_PUBLIC_URL ??= 'https://r2.example.com'
@@ -203,5 +203,53 @@ describe('fetchAndAssignTasks', () => {
 
     const result = await fetchAndAssignTasks(db, 2)
     expect(result).toHaveLength(2)
+  })
+})
+
+describe('attachFailureScreenshot', () => {
+  async function seedAssigned(db: TestDb) {
+    const seeded = await seedBase(db)
+    await db.update(tasks).set({ status: 'assigned', accountId: seeded.accountId }).where(eq(tasks.id, seeded.taskId))
+    return seeded
+  }
+
+  it('records the screenshot filename on an assigned task', async () => {
+    const db = await createTestDb()
+    const { taskId } = await seedAssigned(db)
+
+    const ok = await attachFailureScreenshot(db, taskId, 'screenshot-abc.jpg')
+    expect(ok).toBe(true)
+
+    const task = (await db.select().from(tasks).where(eq(tasks.id, taskId)))[0]
+    expect(task?.failureScreenshot).toBe('screenshot-abc.jpg')
+    expect(task?.status).toBe('assigned') // attaching does not change status
+  })
+
+  it('rejects when the task is not assigned', async () => {
+    const db = await createTestDb()
+    const { taskId } = await seedBase(db) // still 'pending'
+
+    const ok = await attachFailureScreenshot(db, taskId, 'screenshot-abc.jpg')
+    expect(ok).toBe(false)
+  })
+
+  it('rejects unknown task', async () => {
+    const db = await createTestDb()
+    const ok = await attachFailureScreenshot(db, 'nope', 'screenshot-abc.jpg')
+    expect(ok).toBe(false)
+  })
+
+  it('screenshot survives a subsequent failed report (blocker evidence for training)', async () => {
+    const db = await createTestDb()
+    const { taskId } = await seedAssigned(db)
+
+    // Agent order: upload screenshot first, then report failed.
+    expect(await attachFailureScreenshot(db, taskId, 'screenshot-abc.jpg')).toBe(true)
+    expect(await failTask(db, taskId, 'rate limited')).toBe(true)
+
+    const task = (await db.select().from(tasks).where(eq(tasks.id, taskId)))[0]
+    expect(task?.status).toBe('failed')
+    expect(task?.failureReason).toBe('rate limited')
+    expect(task?.failureScreenshot).toBe('screenshot-abc.jpg')
   })
 })

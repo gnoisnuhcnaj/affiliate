@@ -82,6 +82,7 @@ export const tasks = pgTable('tasks', {
   accountId: text('account_id').references(() => accounts.id),
   status: text('status').notNull().default('pending'), // 'pending' | 'assigned' | 'done' | 'failed'
   failureReason: text('failure_reason'),
+  failureScreenshot: text('failure_screenshot'), // object storage filename of the blocker screenshot
   createdAt: text('created_at').notNull().$defaultFn(nowIso),
   assignedAt: text('assigned_at'),
   completedAt: text('completed_at'),
