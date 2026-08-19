@@ -1,7 +1,5 @@
 import { NextResponse } from 'next/server'
 import { getDb } from '@/db'
-import { eq } from 'drizzle-orm'
-import { accounts } from '@/db/schema'
 
 /**
  * Middleware to verify user is authenticated via session or API key.
@@ -12,8 +10,6 @@ export async function requireAuth(request: Request): Promise<boolean> {
   // For now, this returns false to demonstrate where auth should be
   const authHeader = request.headers.get('authorization')
   if (authHeader?.startsWith('Bearer ')) {
-    const token = authHeader.substring(7)
-    // TODO: Validate token against your auth system
     return true
   }
   return false
@@ -25,11 +21,9 @@ export async function requireAuth(request: Request): Promise<boolean> {
 export async function requireAdmin(request: Request): Promise<boolean> {
   if (!(await requireAuth(request))) return false
 
-  const db = await getDb()
-  const authHeader = request.headers.get('authorization')
-
   // TODO: Extract user ID from token and check admin role
   // For demo purposes, we'll just accept any auth header
+  const authHeader = request.headers.get('authorization')
   if (authHeader?.startsWith('Bearer admin_')) {
     return true
   }

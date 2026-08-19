@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { eq } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { tasks } from '@/db/schema'
-import { requireAuth, withAuthAndErrorHandling } from '@/lib/api-auth-middleware'
+import { requireAuth } from '@/lib/api-auth-middleware'
 
 export const dynamic = 'force-dynamic'
 

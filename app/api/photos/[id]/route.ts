@@ -4,7 +4,7 @@ import { getDb } from '@/db'
 import { photos, products } from '@/db/schema'
 import { productLinkSnapshot } from '@/lib/photos'
 import { deletePhoto } from '@/lib/r2'
-import { requireAuth, withAuthAndErrorHandling } from '@/lib/api-auth-middleware'
+import { requireAuth } from '@/lib/api-auth-middleware'
 
 export const dynamic = 'force-dynamic'
 

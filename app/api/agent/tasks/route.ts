@@ -2,7 +2,6 @@ import { NextResponse } from 'next/server'
 import { getDb } from '@/db'
 import { verifyAgentAuth } from '@/lib/api-auth'
 import { fetchAndAssignTasks } from '@/lib/api-tasks'
-import { handleApiError } from '@/lib/api-error-handler'
 
 export const dynamic = 'force-dynamic'
 
