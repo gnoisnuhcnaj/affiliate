@@ -16,6 +16,8 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
 
     const { id, photoId } = await params
     const db = await getDb()
+    if (!db) throw new Error('Database not available')
+
     await db.delete(collectionPhotos).where(and(eq(collectionPhotos.collectionId, id), eq(collectionPhotos.photoId, photoId)))
     return NextResponse.json({ ok: true })
   } catch (error) {

@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { eq } from 'drizzle-orm'
-import { getDb } from '@/db'
+import { type DbConnection, getDb } from '@/db'
 import { accounts } from '@/db/schema'
 import { requireAuth } from '@/lib/api-auth-middleware'
 
@@ -30,7 +30,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     }
 
     const db = await getDb()
-    await db.update(accounts).set(updates).where(eq(accounts.id, id))
+    if (!db) throw new Error('Database not available')
+
+    const typedDb = db as DbConnection
+    await typedDb.update(accounts).set(updates).where(eq(accounts.id, id))
     return NextResponse.json({ ok: true })
   } catch (error) {
     console.error('Update account failed:', error)

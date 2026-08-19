@@ -5,6 +5,7 @@ import { Progress } from '@/components/ui/progress'
 import { AccountActions } from '@/components/account-actions'
 import { NewAccountDialog } from '@/components/new-account-dialog'
 import { getDb } from '@/db'
+import type { DbConnection } from '@/db'
 import { accounts, postings } from '@/db/schema'
 import { formatCount } from '@/lib/format'
 
@@ -20,13 +21,15 @@ export default async function AccountsPage() {
   const db = await getDb()
   if (!db) return <div className="text-destructive">Database not available</div>
 
-  const all = await db.select().from(accounts).orderBy(desc(accounts.createdAt))
-  const todayRows = await db
+  // Type assertion - we know db has select() from the null check above
+  const typedDb = db as DbConnection
+  const all = await typedDb.select().from(accounts).orderBy(desc(accounts.createdAt))
+  const todayRowsArray = await typedDb
     .select({ accountId: postings.accountId, count: sql<number>`count(*)` })
     .from(postings)
     .where(gte(postings.postedAt, startOfTodayIso()))
-    .groupBy(postings.accountId)
-  const today = new Map<string, number>(todayRows.map((r: { accountId: string; count: number }) => [r.accountId, Number(r.count)]))
+    .groupBy(postings.accountId) as Array<{ accountId: string; count: number }>
+  const today = new Map<string, number>(todayRowsArray.map((r) => [r.accountId, Number(r.count)]))
 
   return (
     <div className="flex flex-col gap-6">

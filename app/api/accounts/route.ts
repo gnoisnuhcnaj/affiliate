@@ -16,6 +16,8 @@ function startOfTodayIso(): string {
 export async function GET() {
   try {
     const db = await getDb()
+    if (!db) throw new Error('Database not available')
+
     const all = await db.select().from(accounts).orderBy(desc(accounts.createdAt))
     const todayRows = await db
       .select({ accountId: postings.accountId, count: sql<number>`count(*)` })
@@ -58,6 +60,8 @@ export async function POST(request: Request) {
     const dailyLimit = body?.dailyLimit && body.dailyLimit > 0 ? Math.round(Math.min(Math.max(1, body.dailyLimit), 250)) : 50
 
     const db = await getDb()
+    if (!db) throw new Error('Database not available')
+
     const existing = (await db.select().from(accounts).where(eq(accounts.username, username)))[0]
     if (existing) return NextResponse.json({ error: 'Username sudah terdaftar' }, { status: 409 })
 

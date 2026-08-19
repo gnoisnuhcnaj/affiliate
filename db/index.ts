@@ -12,9 +12,9 @@ import * as schema from './schema'
 
 const MIGRATIONS_DIR = path.join(process.cwd(), 'drizzle')
 
-type Db = NodePgDatabase<typeof schema> | PgliteDatabase<typeof schema> | null
+export type DbConnection = NodePgDatabase<typeof schema> | PgliteDatabase<typeof schema>
 
-async function createDb(): Promise<Db> {
+async function createDb(): Promise<DbConnection | null> {
   // Skip database initialization during build time (Next.js build phase)
   if (process.env.NEXT_PHASE === 'phase-production-build') {
     console.log('[db] Skipping initialization during build - will init at runtime')
@@ -23,12 +23,13 @@ async function createDb(): Promise<Db> {
 
   const databaseUrl = process.env.DATABASE_URL
   if (databaseUrl) {
-    // Production: real PostgreSQL (openship/managed) via DATABASE_URL
+    // Production: real PostgreSQL via DATABASE_URL
     const pool = new Pool({ connectionString: databaseUrl })
     const db = drizzleNodePg(pool, { schema })
     await migrateNodePg(db, { migrationsFolder: MIGRATIONS_DIR })
     return db
   }
+
   // Local dev: embedded Postgres (PGlite), persisted under data/pg
   const dataDir = path.join(process.cwd(), 'data')
   fs.mkdirSync(dataDir, { recursive: true })
@@ -43,16 +44,16 @@ async function createDb(): Promise<Db> {
 // instances on the same data dir — separate caches that don't see each
 // other's writes. globalThis keeps a single instance per process.
 const globalForDb = globalThis as unknown as {
-  dbPromise?: Promise<Db>
+  dbPromise?: Promise<DbConnection | null>
 }
 
 // Don't auto-initialize at module load time - defer to first getDb() call
 // This allows production builds to succeed without DATABASE_URL being set
 let initialized = false
 let hasError = false
-let result: Db = null
+let result: DbConnection | null = null
 
-async function ensureInitialized(): Promise<Db> {
+async function ensureInitialized(): Promise<DbConnection | null> {
   if (initialized) return result
   if (hasError) throw new Error('Database failed to initialize')
 
@@ -67,9 +68,23 @@ async function ensureInitialized(): Promise<Db> {
   }
 }
 
-/** Await this in every consumer instead of importing `db` directly. */
-export async function getDb(): Promise<Db> {
-  return ensureInitialized()
+/**
+ * Get database instance for executing queries like select(), insert(), update().
+ * During build (NEXT_PHASE): returns null (expected, skips migrations)
+ * At runtime with DATABASE_URL: returns NodePgDatabase connection
+ * At runtime without DATABASE_URL: throws error
+ */
+export async function getDb(): Promise<DbConnection | null> {
+  try {
+    const db = await ensureInitialized()
+    if (db === null && process.env.NEXT_PHASE !== 'phase-production-build') {
+      throw new Error('Database not initialized - ensure DATABASE_URL is set in production environment')
+    }
+    return db
+  } catch (err) {
+    console.error('[db] getDb() failed:', err)
+    return null
+  }
 }
 
 export type DbType = Awaited<ReturnType<typeof getDb>>

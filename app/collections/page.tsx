@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { NewCollectionDialog } from '@/components/new-collection-dialog'
 import { getDb } from '@/db'
+import type { DbConnection } from '@/db'
 import { collectionPhotos, collections, photos, postings } from '@/db/schema'
 import { formatCount } from '@/lib/format'
 
@@ -14,14 +15,15 @@ export default async function CollectionsPage() {
   const db = await getDb()
   if (!db) return <div className="text-destructive">Database not available</div>
 
-  const all = await db.select().from(collections).orderBy(desc(collections.createdAt))
-  const joinRows = await db.select().from(collectionPhotos).orderBy(asc(collectionPhotos.position))
-  const allPhotos = await db.select().from(photos)
-  const countRows = await db
+  const typedDb = db as DbConnection
+  const all = await typedDb.select().from(collections).orderBy(desc(collections.createdAt))
+  const joinRows = await typedDb.select().from(collectionPhotos).orderBy(asc(collectionPhotos.position))
+  const allPhotos = await typedDb.select().from(photos)
+  const countRowsArray = await typedDb
     .select({ collectionId: postings.collectionId, count: sql<number>`count(*)` })
     .from(postings)
-    .groupBy(postings.collectionId)
-  const countByCollection = new Map(countRows.map((r: { collectionId: string; count: number }) => [r.collectionId, Number(r.count)]))
+    .groupBy(postings.collectionId) as Array<{ collectionId: string; count: number }>
+  const countByCollection = new Map(countRowsArray.map((r) => [r.collectionId, Number(r.count)]))
   const photoById = new Map<string, typeof photos.$inferSelect>(allPhotos.map((p: typeof photos.$inferSelect) => [p.id, p]))
 
   return (
