@@ -26,10 +26,10 @@ export async function GET() {
       .select({ accountId: postings.accountId, count: sql<number>`count(*)` })
       .from(postings)
       .groupBy(postings.accountId)
-    const today = new Map(todayRows.map((r) => [r.accountId, Number(r.count)]))
-    const total = new Map(totalRows.map((r) => [r.accountId, Number(r.count)]))
+    const today = new Map(todayRows.map((r: { accountId: string; count: number }) => [r.accountId, Number(r.count)]))
+    const total = new Map(totalRows.map((r: { accountId: string; count: number }) => [r.accountId, Number(r.count)]))
 
-    const result = all.map((a) => ({
+    const result = all.map((a: typeof accounts.$inferSelect) => ({
       id: a.id,
       username: a.username,
       dailyLimit: a.dailyLimit,

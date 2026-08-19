@@ -21,8 +21,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     }
     const db = await getDb()
     const existing = await db.select().from(collectionPhotos).where(eq(collectionPhotos.collectionId, id))
-    const existingPhotoIds = new Set(existing.map((e) => e.photoId))
-    let nextPosition = existing.length === 0 ? 0 : Math.max(...existing.map((e) => e.position)) + 1
+    const existingPhotoIds = new Set(existing.map((e: typeof collectionPhotos.$inferSelect) => e.photoId))
+    let nextPosition = existing.length === 0 ? 0 : Math.max(...existing.map((e: typeof collectionPhotos.$inferSelect) => e.position)) + 1
 
     let added = 0
     let skipped = 0

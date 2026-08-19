@@ -12,6 +12,8 @@ export const dynamic = 'force-dynamic'
 
 export default async function CollectionsPage() {
   const db = await getDb()
+  if (!db) return <div className="text-destructive">Database not available</div>
+
   const all = await db.select().from(collections).orderBy(desc(collections.createdAt))
   const joinRows = await db.select().from(collectionPhotos).orderBy(asc(collectionPhotos.position))
   const allPhotos = await db.select().from(photos)
@@ -19,8 +21,8 @@ export default async function CollectionsPage() {
     .select({ collectionId: postings.collectionId, count: sql<number>`count(*)` })
     .from(postings)
     .groupBy(postings.collectionId)
-  const countByCollection = new Map(countRows.map((r) => [r.collectionId, Number(r.count)]))
-  const photoById = new Map(allPhotos.map((p) => [p.id, p]))
+  const countByCollection = new Map(countRows.map((r: { collectionId: string; count: number }) => [r.collectionId, Number(r.count)]))
+  const photoById = new Map<string, typeof photos.$inferSelect>(allPhotos.map((p: typeof photos.$inferSelect) => [p.id, p]))
 
   return (
     <div className="flex flex-col gap-6">
@@ -36,10 +38,16 @@ export default async function CollectionsPage() {
         <p className="text-sm text-muted-foreground">Belum ada koleksi. Buat yang pertama untuk mulai.</p>
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {all.map((c) => {
-            const album = joinRows.filter((j) => j.collectionId === c.id)
-            const filenames = album.map((j) => photoById.get(j.photoId)?.filename).filter((f): f is string => f !== undefined)
-            const postingsCount = countByCollection.get(c.id) ?? 0
+          {all.map((c: typeof collections.$inferSelect) => {
+            const album = joinRows.filter((j: typeof collectionPhotos.$inferSelect) => j.collectionId === c.id)
+            const filenameArray: (string | null)[] = album.map((j: typeof collectionPhotos.$inferSelect) => {
+              const value = photoById.get(j.photoId)
+              if (!value || !('filename' in value)) return null
+              return value.filename
+            })
+            const filenames = filenameArray.filter((f): f is string => f !== null)
+            const albumCount = album.length
+            const postingsCount = Number(countByCollection.get(c.id)) ?? 0
             return (
               <Link key={c.id} href={`/collections/${c.id}`}>
                 <Card className="h-full transition-colors hover:bg-muted/50">
@@ -54,7 +62,7 @@ export default async function CollectionsPage() {
                   <CardContent>
                     <CollectionCollage filenames={filenames} name={c.name} />
                     <p className="text-sm text-muted-foreground">
-                      {formatCount(album.length)} foto · {formatCount(postingsCount)} komentar tersebar
+                      {formatCount(albumCount)} foto · {formatCount(postingsCount)} komentar tersebar
                     </p>
                   </CardContent>
                 </Card>

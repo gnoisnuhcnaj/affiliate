@@ -15,6 +15,8 @@ export const dynamic = 'force-dynamic'
 export default async function CollectionDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   const db = await getDb()
+  if (!db) return <div className="text-destructive">Database not available</div>
+
   const collection = (await db.select().from(collections).where(eq(collections.id, id)))[0]
   if (!collection) notFound()
 
@@ -47,11 +49,11 @@ export default async function CollectionDetailPage({ params }: { params: Promise
         <GalleryPicker
           collectionId={collection.id}
           allPhotos={galleryPhotos}
-          alreadyInAlbum={albumRows.map((r) => r.photoId)}
+          alreadyInAlbum={albumRows.map((r: { photoId: string }) => r.photoId)}
         />
       </div>
 
-      <PhotoGrid key={albumRows.map((p) => p.photoId).join(',')} collectionId={collection.id} initialPhotos={albumRows} />
+      <PhotoGrid key={albumRows.map((p: typeof albumRows[0]) => p.photoId).join(',')} collectionId={collection.id} initialPhotos={albumRows} />
 
       <Separator />
 

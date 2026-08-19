@@ -1,17 +1,27 @@
 import path from 'node:path'
 import fs from 'node:fs'
 import { Pool } from 'pg'
+import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { drizzle as drizzleNodePg } from 'drizzle-orm/node-postgres'
 import { migrate as migrateNodePg } from 'drizzle-orm/node-postgres/migrator'
 import { PGlite } from '@electric-sql/pglite'
+import type { PGliteDatabase } from 'drizzle-orm/pglite'
 import { drizzle as drizzlePglite } from 'drizzle-orm/pglite'
 import { migrate as migratePglite } from 'drizzle-orm/pglite/migrator'
 import * as schema from './schema'
 
 const MIGRATIONS_DIR = path.join(process.cwd(), 'drizzle')
-const databaseUrl = process.env.DATABASE_URL
 
-async function createDb() {
+type Db = NodePgDatabase<typeof schema> | PGliteDatabase<typeof schema> | null
+
+async function createDb(): Promise<Db> {
+  // Skip database initialization during build time (Next.js build phase)
+  if (process.env.NEXT_PHASE === 'phase-production-build') {
+    console.log('[db] Skipping initialization during build - will init at runtime')
+    return null
+  }
+
+  const databaseUrl = process.env.DATABASE_URL
   if (databaseUrl) {
     // Production: real PostgreSQL (openship/managed) via DATABASE_URL
     const pool = new Pool({ connectionString: databaseUrl })
@@ -33,17 +43,14 @@ async function createDb() {
 // instances on the same data dir — separate caches that don't see each
 // other's writes. globalThis keeps a single instance per process.
 const globalForDb = globalThis as unknown as {
-  dbPromise?: Promise<Awaited<ReturnType<typeof createDb>>>
+  dbPromise?: Promise<Db>
 }
 
-const dbPromise = (globalForDb.dbPromise ??= createDb().catch((err) => {
-  console.error('[db] startup failure (migrate/connect):', err)
-  throw err
-}))
+const dbPromise = (globalForDb.dbPromise ??= createDb())
 
 /** Await this in every consumer instead of importing `db` directly. */
-export async function getDb() {
-  return dbPromise
+export async function getDb(): Promise<Db> {
+  return await dbPromise
 }
 
-export type Db = Awaited<ReturnType<typeof getDb>>
+export type DbType = Awaited<ReturnType<typeof getDb>>

@@ -8,9 +8,15 @@ export const dynamic = 'force-dynamic'
 
 export default async function GalleryPage() {
   const db = await getDb()
+  if (!db) return <div className="text-destructive">Database not available</div>
+
   const allPhotos = await db.select().from(photos).orderBy(desc(photos.uploadedAt))
   const allProducts = await db.select().from(products)
-  const picOptions = [...new Set(allPhotos.map((p) => p.picName))].filter(Boolean).sort()
+  const picOptionsMap = new Map<string, true>()
+  for (const p of allPhotos) {
+    if (p.picName) picOptionsMap.set(p.picName, true)
+  }
+  const picOptions = Array.from(picOptionsMap.keys()).sort()
 
   return (
     <div className="flex flex-col gap-6">

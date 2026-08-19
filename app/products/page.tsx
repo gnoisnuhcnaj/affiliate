@@ -8,6 +8,8 @@ export const dynamic = 'force-dynamic'
 
 export default async function ProductsPage() {
   const db = await getDb()
+  if (!db) return <div className="text-destructive">Database not available</div>
+
   const all = await db.select().from(products).orderBy(desc(products.createdAt))
   const brandOptions = [...new Set(all.map((p) => p.brand))].filter(Boolean).sort()
   const picOptions = [...new Set(all.map((p) => p.picName))].filter(Boolean).sort()

@@ -77,6 +77,8 @@ export default async function TrackerPage({
   const view = rawView === 'kanban' ? 'kanban' : 'table'
 
   const db = await getDb()
+  if (!db) return <div className="text-destructive">Database not available</div>
+
   const allPostings = await db.select().from(postings).orderBy(desc(postings.postedAt))
   const collectionRows = await db.select().from(collections)
   const accountRows = await db.select().from(accounts)

@@ -24,6 +24,8 @@ const STATUS_LABEL: Record<string, string> = {
 
 export default async function HuntingPage() {
   const db = await getDb()
+  if (!db) return <div className="text-destructive">Database not available</div>
+
   const allHunts = await db.select().from(hunts).orderBy(desc(hunts.huntedAt))
   const allMetrics = await db.select().from(huntMetrics)
 
@@ -37,12 +39,12 @@ export default async function HuntingPage() {
   }
 
   const rows = allHunts
-    .map((h) => {
+    .map((h: typeof hunts.$inferSelect) => {
       const m = latestMetrics.get(h.id)
       const engagement = m ? m.likes + m.replies + m.reposts + m.quotes : 0
       return { hunt: h, metrics: m ?? null, engagement }
     })
-    .sort((a, b) => b.engagement - a.engagement || (a.hunt.huntedAt < b.hunt.huntedAt ? 1 : -1))
+    .sort((a: { engagement: number; hunt: typeof hunts.$inferSelect }, b: { engagement: number; hunt: typeof hunts.$inferSelect }) => b.engagement - a.engagement || (a.hunt.huntedAt < b.hunt.huntedAt ? 1 : -1))
 
   return (
     <div className="flex flex-col gap-6">
@@ -74,27 +76,29 @@ export default async function HuntingPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {rows.map(({ hunt, metrics }) => (
-                  <TableRow key={hunt.id}>
-                    <TableCell className="max-w-md">
-                      <a href={hunt.postUrl} target="_blank" rel="noopener noreferrer" className="font-medium underline-offset-2 hover:underline">
-                        @{hunt.authorUsername}
-                      </a>
-                      {hunt.postText && <p className="line-clamp-2 text-sm text-muted-foreground">{hunt.postText}</p>}
-                    </TableCell>
-                    <TableCell>{metrics ? formatCount(metrics.likes) : '—'}</TableCell>
-                    <TableCell>{metrics ? formatCount(metrics.replies) : '—'}</TableCell>
-                    <TableCell>{metrics ? formatCount(metrics.reposts) : '—'}</TableCell>
-                    <TableCell>{metrics ? formatCount(metrics.quotes) : '—'}</TableCell>
-                    <TableCell className="whitespace-nowrap text-sm text-muted-foreground">{timeAgo(hunt.huntedAt)}</TableCell>
-                    <TableCell>
-                      <Badge variant={hunt.status === 'new' ? 'default' : 'secondary'}>
-                        {STATUS_LABEL[hunt.status] ?? hunt.status}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>{hunt.status === 'new' ? <SkipHuntButton huntId={hunt.id} /> : null}</TableCell>
-                  </TableRow>
-                ))}
+                {rows.map((row: { hunt: typeof hunts.$inferSelect; metrics: typeof huntMetrics.$inferSelect | null; engagement: number }) => {
+                  const { hunt, metrics } = row
+                  return (
+                    <TableRow key={hunt.id}>
+                      <TableCell className="max-w-md">
+                        <a href={hunt.postUrl} target="_blank" rel="noopener noreferrer" className="font-medium underline-offset-2 hover:underline">
+                          @{hunt.authorUsername}
+                        </a>
+                        {hunt.postText && <p className="line-clamp-2 text-sm text-muted-foreground">{hunt.postText}</p>}
+                      </TableCell>
+                      <TableCell>{metrics ? formatCount(metrics.likes) : '—'}</TableCell>
+                      <TableCell>{metrics ? formatCount(metrics.replies) : '—'}</TableCell>
+                      <TableCell>{metrics ? formatCount(metrics.reposts) : '—'}</TableCell>
+                      <TableCell>{metrics ? formatCount(metrics.quotes) : '—'}</TableCell>
+                      <TableCell className="whitespace-nowrap text-sm text-muted-foreground">{timeAgo(hunt.huntedAt)}</TableCell>
+                      <TableCell>
+                        <Badge variant={hunt.status === 'new' ? 'default' : 'secondary'}>
+                          {STATUS_LABEL[hunt.status] ?? hunt.status}
+                        </Badge>
+                      </TableCell>
+                      <TableCell>{hunt.status === 'new' ? <SkipHuntButton huntId={hunt.id} /> : null}</TableCell>
+                    </TableRow>
+                  )})}
               </TableBody>
             </Table>
           )}

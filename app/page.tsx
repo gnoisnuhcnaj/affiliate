@@ -26,6 +26,7 @@ function daysAgoIso(days: number): string {
 
 export default async function OverviewPage() {
   const db = await getDb()
+  if (!db) return <div className="text-destructive">Database not available</div>
 
   const [todayRows, allPostings, activeCollections, activeAccounts, pendingTasks, recentRows, perCollection] =
     await Promise.all([
@@ -46,8 +47,8 @@ export default async function OverviewPage() {
     ])
 
   const collectionRows = await db.select().from(collections)
-  const nameById = new Map(collectionRows.map((c) => [c.id, c.name]))
-  const topCollection = perCollection.sort((a, b) => Number(b.count) - Number(a.count))[0]
+  const nameById = new Map(collectionRows.map((c: typeof collections.$inferSelect) => [c.id, c.name]))
+  const topCollection = perCollection.sort((a: any, b: any) => Number(b.count) - Number(a.count))[0]
 
   // One query for the last 90 days feeds both the weekly trend and the daily series.
   const last90 = await db.select().from(postings).where(gte(postings.postedAt, daysAgoIso(90)))
@@ -77,8 +78,8 @@ export default async function OverviewPage() {
     chartData.push({ date: key, comments: byDay.get(key) ?? 0 })
   }
 
-  const accountById = new Map((await db.select().from(accounts)).map((a) => [a.id, a.username]))
-  const tableRows: PostingRow[] = recentRows.map((p) => ({
+  const accountById = new Map((await db.select().from(accounts)).map((a: typeof accounts.$inferSelect) => [a.id, a.username]))
+  const tableRows: PostingRow[] = recentRows.map((p: typeof postings.$inferSelect) => ({
     id: p.id,
     captionUsed: p.captionUsed,
     accountUsername: accountById.get(p.accountId) ?? '?',

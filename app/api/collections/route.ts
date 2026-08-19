@@ -16,10 +16,10 @@ export async function GET() {
       .select({ collectionId: postings.collectionId, count: sql<number>`count(*)` })
       .from(postings)
       .groupBy(postings.collectionId)
-    const countByCollection = new Map(countRows.map((r) => [r.collectionId, Number(r.count)]))
+    const countByCollection = new Map(countRows.map((r: { collectionId: string; count: number }) => [r.collectionId, Number(r.count)]))
 
-    const result = all.map((c) => {
-      const album = joinRows.filter((j) => j.collectionId === c.id)
+    const result = all.map((c: typeof collections.$inferSelect) => {
+      const album = joinRows.filter((j: typeof collectionPhotos.$inferSelect) => j.collectionId === c.id)
       return {
         id: c.id,
         name: c.name,

@@ -18,13 +18,15 @@ function startOfTodayIso(): string {
 
 export default async function AccountsPage() {
   const db = await getDb()
+  if (!db) return <div className="text-destructive">Database not available</div>
+
   const all = await db.select().from(accounts).orderBy(desc(accounts.createdAt))
   const todayRows = await db
     .select({ accountId: postings.accountId, count: sql<number>`count(*)` })
     .from(postings)
     .where(gte(postings.postedAt, startOfTodayIso()))
     .groupBy(postings.accountId)
-  const today = new Map(todayRows.map((r) => [r.accountId, Number(r.count)]))
+  const today = new Map<string, number>(todayRows.map((r: { accountId: string; count: number }) => [r.accountId, Number(r.count)]))
 
   return (
     <div className="flex flex-col gap-6">
@@ -40,7 +42,7 @@ export default async function AccountsPage() {
         <p className="text-sm text-muted-foreground">Belum ada akun. Tambahkan akun Threads milik Hermes agent.</p>
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          {all.map((a) => {
+          {all.map((a: typeof accounts.$inferSelect) => {
             const usedToday = today.get(a.id) ?? 0
             const percent = Math.min(100, Math.round((usedToday / a.dailyLimit) * 100))
             return (
