@@ -16,7 +16,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { getDb } from '@/db'
-import { accounts, collections, postings, tasks } from '@/db/schema'
+import { accounts, collections, hunts, postings, tasks } from '@/db/schema'
 import { formatCount, formatDateTime, localDayKey } from '@/lib/format'
 import { normalizeAccountStatus } from '@/lib/api-postings'
 import { trackerHref, type TrackerAccount } from '@/lib/tracker'
@@ -81,8 +81,9 @@ export default async function TrackerPage({
   const collectionRows = await db.select().from(collections)
   const accountRows = await db.select().from(accounts)
   const failedTasks = await db
-    .select()
+    .select({ task: tasks, huntPostUrl: hunts.postUrl, huntAuthor: hunts.authorUsername })
     .from(tasks)
+    .leftJoin(hunts, eq(tasks.huntId, hunts.id))
     .where(eq(tasks.status, 'failed'))
     .orderBy(desc(tasks.completedAt))
   const todayCount = (
@@ -325,21 +326,55 @@ export default async function TrackerPage({
                   <TableHeader>
                     <TableRow>
                       <TableHead>Waktu</TableHead>
+                      <TableHead>Akun</TableHead>
+                      <TableHead>Koleksi</TableHead>
+                      <TableHead>Postingan target</TableHead>
                       <TableHead>Alasan</TableHead>
+                      <TableHead>Screenshot</TableHead>
                       <TableHead>Aksi</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {failedTasks.slice(0, 10).map((t) => (
+                    {failedTasks.slice(0, 10).map(({ task: t, huntPostUrl, huntAuthor }) => (
                       <TableRow key={t.id}>
                         <TableCell className="whitespace-nowrap text-sm text-muted-foreground">
                           {t.completedAt ? formatDateTime(t.completedAt) : '—'}
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap text-sm">@{accountUsernameById[t.accountId ?? ''] ?? '—'}</TableCell>
+                        <TableCell className="text-sm">{collectionNameById[t.collectionId] ?? '—'}</TableCell>
+                        <TableCell className="text-sm">
+                          {huntPostUrl ? (
+                            <a
+                              href={huntPostUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-primary underline-offset-2 hover:underline"
+                            >
+                              {huntAuthor ? `@${huntAuthor}` : 'Buka postingan'} ↗
+                            </a>
+                          ) : (
+                            '—'
+                          )}
                         </TableCell>
                         <TableCell className="text-sm">
                           <span className="flex items-center gap-2">
                             <Badge variant="destructive">Gagal</Badge>
                             {t.failureReason ?? '—'}
                           </span>
+                        </TableCell>
+                        <TableCell>
+                          {t.failureScreenshot ? (
+                            <a href={`/photos/${t.failureScreenshot}`} target="_blank" rel="noopener noreferrer">
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={`/photos/${t.failureScreenshot}`}
+                                alt="Screenshot blocker"
+                                className="h-10 w-14 rounded-md object-cover"
+                              />
+                            </a>
+                          ) : (
+                            <span className="text-sm text-muted-foreground">—</span>
+                          )}
                         </TableCell>
                         <TableCell>
                           <ResetTaskButton taskId={t.id} />
