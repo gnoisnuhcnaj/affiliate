@@ -3,6 +3,7 @@ import { asc, eq } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { collectionPhotos, collections, photos, postings, tasks } from '@/db/schema'
 import { generateTasks } from '@/lib/task-generation'
+import { requireAuth } from '@/lib/api-auth-middleware'
 
 export const dynamic = 'force-dynamic'
 

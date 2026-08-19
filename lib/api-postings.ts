@@ -52,25 +52,29 @@ function normalizeSnapshot(raw: unknown): TargetSnapshot | null {
  * Uses transaction to ensure all operations succeed or fail together.
  */
 export async function reportPosting(db: Db, report: PostingReport): Promise<boolean> {
-  const task = (await db.select().from(tasks).where(eq(tasks.id, report.taskId)))[0]
+  const selectedTasks = await db.select().from(tasks).where(eq(tasks.id, report.taskId))
+  const task = selectedTasks.at(0)
   if (!task || task.status !== 'assigned' || !task.accountId) return false
 
-  const hunt = (await db.select().from(hunts).where(eq(hunts.id, task.huntId)))[0]
+  const selectedHunts = await db.select().from(hunts).where(eq(hunts.id, task.huntId))
+  const hunt = selectedHunts.at(0)
   if (!hunt) return false
 
   try {
+    const snapshot = normalizeSnapshot(report.targetSnapshot)
     await db.transaction(async (tx) => {
-      await tx.insert(postings).values({
+      const values = {
         id: nanoid(),
         taskId: task.id,
         collectionId: task.collectionId,
-        accountId: task.accountId,
+        accountId: task.accountId as string,
         targetPostUrl: hunt.postUrl,
         commentPermalink: report.commentPermalink,
         captionUsed: report.captionUsed,
         postedAt: report.postedAt,
-        targetSnapshot: normalizeSnapshot(report.targetSnapshot),
-      })
+        targetSnapshot: snapshot === null ? undefined : snapshot,
+      } satisfies typeof postings.$inferInsert
+      await tx.insert(postings).values(values)
       await tx
         .update(tasks)
         .set({ status: 'done', completedAt: new Date().toISOString() })

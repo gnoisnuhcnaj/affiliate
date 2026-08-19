@@ -1,5 +1,4 @@
 import { NextResponse } from 'next/server'
-import { getDb } from '@/db'
 
 /**
  * Middleware to verify user is authenticated via session or API key.
