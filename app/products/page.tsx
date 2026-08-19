@@ -11,8 +11,14 @@ export default async function ProductsPage() {
   if (!db) return <div className="text-destructive">Database not available</div>
 
   const all = await db.select().from(products).orderBy(desc(products.createdAt))
-  const brandOptions = [...new Set(all.map((p) => p.brand))].filter(Boolean).sort()
-  const picOptions = [...new Set(all.map((p) => p.picName))].filter(Boolean).sort()
+  const brandSet = new Set<string>()
+  const picSet = new Set<string>()
+  for (const p of all) {
+    if (p.brand) brandSet.add(p.brand)
+    if (p.picName) picSet.add(p.picName)
+  }
+  const brandOptions = Array.from(brandSet).sort()
+  const picOptions = Array.from(picSet).sort()
 
   return (
     <div className="flex flex-col gap-6">

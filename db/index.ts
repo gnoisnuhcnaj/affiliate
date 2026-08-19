@@ -5,14 +5,14 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { drizzle as drizzleNodePg } from 'drizzle-orm/node-postgres'
 import { migrate as migrateNodePg } from 'drizzle-orm/node-postgres/migrator'
 import { PGlite } from '@electric-sql/pglite'
-import type { PGliteDatabase } from 'drizzle-orm/pglite'
+import type { PgliteDatabase } from 'drizzle-orm/pglite'
 import { drizzle as drizzlePglite } from 'drizzle-orm/pglite'
 import { migrate as migratePglite } from 'drizzle-orm/pglite/migrator'
 import * as schema from './schema'
 
 const MIGRATIONS_DIR = path.join(process.cwd(), 'drizzle')
 
-type Db = NodePgDatabase<typeof schema> | PGliteDatabase<typeof schema> | null
+type Db = NodePgDatabase<typeof schema> | PgliteDatabase<typeof schema> | null
 
 async function createDb(): Promise<Db> {
   // Skip database initialization during build time (Next.js build phase)

@@ -48,7 +48,8 @@ export default async function OverviewPage() {
 
   const collectionRows = await db.select().from(collections)
   const nameById = new Map(collectionRows.map((c: typeof collections.$inferSelect) => [c.id, c.name]))
-  const topCollection = perCollection.sort((a: any, b: any) => Number(b.count) - Number(a.count))[0]
+  const sorted = perCollection.sort((a: { collectionId: string; count: number | string }, b: { collectionId: string; count: number | string }) => Number(b.count) - Number(a.count))
+  const topCollection = sorted.length > 0 ? sorted[0] : undefined
 
   // One query for the last 90 days feeds both the weekly trend and the daily series.
   const last90 = await db.select().from(postings).where(gte(postings.postedAt, daysAgoIso(90)))
@@ -96,7 +97,7 @@ export default async function OverviewPage() {
     weekDelta,
     totalPostings: allPostings.length,
     activeCollections: activeCollections.length,
-    topCollectionName: topCollection ? (nameById.get(topCollection.collectionId) ?? null) : null,
+    topCollectionName: (topCollection && nameById.get((topCollection as { collectionId: string }).collectionId)) ?? null,
     activeAccounts: activeAccounts.length,
     pendingTasks: pendingTasks.length,
   }

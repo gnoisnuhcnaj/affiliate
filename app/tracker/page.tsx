@@ -92,19 +92,25 @@ export default async function TrackerPage({
     await db.select().from(postings).where(gte(postings.postedAt, startOfTodayIso()))
   ).length
 
-  const collectionNameById: Record<string, string> = Object.fromEntries(collectionRows.map((c) => [c.id, c.name]))
-  const accountUsernameById: Record<string, string> = Object.fromEntries(accountRows.map((a) => [a.id, a.username]))
+  const collectionNameById: Record<string, string> = {}
+  for (const c of collectionRows) {
+    collectionNameById[c.id] = c.name
+  }
+  const accountUsernameById: Record<string, string> = {}
+  for (const a of accountRows) {
+    accountUsernameById[a.id] = a.username
+  }
   // Unfiltered totals for the kanban column headers (spec: "jumlah total postingnya").
   const postingCountByAccount: Record<string, number> = {}
   for (const p of allPostings) {
     postingCountByAccount[p.accountId] = (postingCountByAccount[p.accountId] ?? 0) + 1
   }
 
-  let visible = collectionFilter ? allPostings.filter((p) => p.collectionId === collectionFilter) : allPostings
-  if (accountFilter) visible = visible.filter((p) => p.accountId === accountFilter)
+  const visible = collectionFilter ? allPostings.filter((p: typeof postings.$inferSelect) => p.collectionId === collectionFilter) : allPostings
+  let finalVisible = accountFilter ? (visible as typeof postings.$inferSelect[]).filter((p) => p.accountId === accountFilter) : visible
   if (fromFilter && toFilter) {
     const { startIso, endIso } = rangeFilterIso(fromFilter, toFilter)
-    visible = visible.filter((p) => p.postedAt >= startIso && p.postedAt < endIso)
+    finalVisible = (finalVisible as typeof postings.$inferSelect[]).filter((p) => p.postedAt >= startIso && p.postedAt < endIso)
   }
 
   // Daily series for the chart: zero-filled per day. With a date filter the
@@ -112,7 +118,7 @@ export default async function TrackerPage({
   // uses local time (postedAt is ISO/UTC — a WIB post at 00:30 belongs to the
   // local day, not the UTC one).
   const byDay = new Map<string, number>()
-  for (const p of visible) {
+  for (const p of finalVisible as typeof postings.$inferSelect[]) {
     const day = localDayKey(p.postedAt)
     byDay.set(day, (byDay.get(day) ?? 0) + 1)
   }
@@ -135,7 +141,7 @@ export default async function TrackerPage({
   }
 
   // Kanban always shows every account as its own column — the account filter is table-only.
-  const kanbanAccounts: TrackerAccount[] = accountRows.map((a) => ({
+  const kanbanAccounts: TrackerAccount[] = (accountRows as typeof accounts.$inferSelect[]).map((a) => ({
     id: a.id,
     username: a.username,
     status: normalizeAccountStatus(a.status),
@@ -156,7 +162,7 @@ export default async function TrackerPage({
                 Semua koleksi
               </Link>
             </Badge>
-            {collectionRows.map((c) => (
+            {(collectionRows as typeof collections.$inferSelect[]).map((c) => (
               <Badge
                 key={c.id}
                 variant={collectionFilter === c.id ? 'default' : 'outline'}
@@ -180,7 +186,7 @@ export default async function TrackerPage({
                 Semua akun
               </Link>
             </Badge>
-            {accountRows.map((a) => (
+            {(accountRows as typeof accounts.$inferSelect[]).map((a) => (
               <Badge
                 key={a.id}
                 variant={accountFilter === a.id ? 'default' : 'outline'}
@@ -261,7 +267,7 @@ export default async function TrackerPage({
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {visible.map((p) => {
+                    {(visible as typeof postings.$inferSelect[]).map((p) => {
                       const snapshot = p.targetSnapshot
                       const metrics = snapshot?.metrics
                       return (
@@ -337,7 +343,7 @@ export default async function TrackerPage({
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {failedTasks.slice(0, 10).map(({ task: t, huntPostUrl, huntAuthor }) => (
+                    {(failedTasks as Array<{ task: typeof tasks.$inferSelect; huntPostUrl: string; huntAuthor: string }>).slice(0, 10).map(({ task: t, huntPostUrl, huntAuthor }) => (
                       <TableRow key={t.id}>
                         <TableCell className="whitespace-nowrap text-sm text-muted-foreground">
                           {t.completedAt ? formatDateTime(t.completedAt) : '—'}
