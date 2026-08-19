@@ -46,11 +46,30 @@ const globalForDb = globalThis as unknown as {
   dbPromise?: Promise<Db>
 }
 
-const dbPromise = (globalForDb.dbPromise ??= createDb())
+// Don't auto-initialize at module load time - defer to first getDb() call
+// This allows production builds to succeed without DATABASE_URL being set
+let initialized = false
+let hasError = false
+let result: Db = null
+
+async function ensureInitialized(): Promise<Db> {
+  if (initialized) return result
+  if (hasError) throw new Error('Database failed to initialize')
+
+  try {
+    result = await createDb()
+    initialized = true
+    return result
+  } catch (err) {
+    console.error('[db] initialization failed:', err)
+    hasError = true
+    throw err
+  }
+}
 
 /** Await this in every consumer instead of importing `db` directly. */
 export async function getDb(): Promise<Db> {
-  return await dbPromise
+  return ensureInitialized()
 }
 
 export type DbType = Awaited<ReturnType<typeof getDb>>
