@@ -19,7 +19,8 @@ import { getDb } from '@/db'
 import { accounts, collections, postings, tasks } from '@/db/schema'
 import { formatCount, formatDateTime, localDayKey } from '@/lib/format'
 import { normalizeAccountStatus } from '@/lib/api-postings'
-import { formatMetricParts, trackerHref, type TrackerAccount } from '@/lib/tracker'
+import { trackerHref, type TrackerAccount } from '@/lib/tracker'
+import { METRIC_KEYS } from '@/db/schema'
 
 export const dynamic = 'force-dynamic'
 
@@ -39,43 +40,25 @@ function rangeFilterIso(fromStr: string, toStr: string): { startIso: string; end
   return { startIso: start.toISOString(), endIso: endExclusive.toISOString() }
 }
 
-/**
- * Target post as reported by the agent: who owns it, what it says, and the
- * engagement numbers visible at the moment the comment was posted. Rows
- * reported before snapshots existed only get the plain link.
- */
-function TargetPostCell({ posting }: { posting: Posting }) {
-  const snapshot = posting.targetSnapshot
-  if (!snapshot) {
-    return (
-      <a
-        href={posting.targetPostUrl}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="text-primary underline-offset-2 hover:underline"
-      >
-        Buka postingan ↗
-      </a>
-    )
-  }
-  const metricParts = formatMetricParts(snapshot.metrics)
+/** Indonesian per-metric column headers — one column per metric for analysis. */
+const METRIC_HEADERS: Record<(typeof METRIC_KEYS)[number], string> = {
+  likes: 'Suka',
+  replies: 'Balasan',
+  reposts: 'Repost',
+  quotes: 'Kutipan',
+}
+
+/** Target-post link; plain fallback text for rows reported before snapshots existed. */
+function TargetLink({ posting }: { posting: Posting }) {
   return (
-    <div className="flex flex-col gap-1">
-      <a
-        href={posting.targetPostUrl}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="w-fit text-sm font-medium underline-offset-2 hover:underline"
-      >
-        {snapshot.authorUsername ? `@${snapshot.authorUsername}` : 'Buka postingan ↗'}
-      </a>
-      {snapshot.postText ? <p className="line-clamp-2 text-sm text-muted-foreground">{snapshot.postText}</p> : null}
-      {metricParts.length > 0 ? (
-        <div className="text-xs text-muted-foreground">
-          {metricParts.join(' · ')} — saat komentar diposting ({formatDateTime(posting.postedAt)})
-        </div>
-      ) : null}
-    </div>
+    <a
+      href={posting.targetPostUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="text-primary underline-offset-2 hover:underline"
+    >
+      Buka postingan ↗
+    </a>
   )
 }
 
@@ -264,31 +247,68 @@ export default async function TrackerPage({
                       <TableHead>Akun</TableHead>
                       <TableHead>Caption</TableHead>
                       <TableHead>Postingan target</TableHead>
+                      <TableHead>Author target</TableHead>
+                      <TableHead>Teks postingan</TableHead>
+                      {METRIC_KEYS.map((key) => (
+                        <TableHead key={key} className="text-right">
+                          {METRIC_HEADERS[key]}
+                        </TableHead>
+                      ))}
                       <TableHead>Komentar</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {visible.map((p) => (
-                      <TableRow key={p.id}>
-                        <TableCell className="whitespace-nowrap text-sm text-muted-foreground">{formatDateTime(p.postedAt)}</TableCell>
-                        <TableCell>{collectionNameById[p.collectionId] ?? '—'}</TableCell>
-                        <TableCell>@{accountUsernameById[p.accountId] ?? '—'}</TableCell>
-                        <TableCell>
-                          <details>
-                            <summary className="max-w-[220px] cursor-pointer truncate">{p.captionUsed}</summary>
-                            <p className="mt-1 max-w-[320px] whitespace-pre-wrap text-sm">{p.captionUsed}</p>
-                          </details>
-                        </TableCell>
-                        <TableCell>
-                          <TargetPostCell posting={p} />
-                        </TableCell>
-                        <TableCell>
-                          <a href={p.commentPermalink} target="_blank" rel="noopener noreferrer" className="text-primary underline-offset-2 hover:underline">
-                            Lihat komentar ↗
-                          </a>
-                        </TableCell>
-                      </TableRow>
-                    ))}
+                    {visible.map((p) => {
+                      const snapshot = p.targetSnapshot
+                      const metrics = snapshot?.metrics
+                      return (
+                        <TableRow key={p.id}>
+                          <TableCell className="whitespace-nowrap text-sm text-muted-foreground">{formatDateTime(p.postedAt)}</TableCell>
+                          <TableCell>{collectionNameById[p.collectionId] ?? '—'}</TableCell>
+                          <TableCell>@{accountUsernameById[p.accountId] ?? '—'}</TableCell>
+                          <TableCell>
+                            <details>
+                              <summary className="max-w-[220px] cursor-pointer truncate">{p.captionUsed}</summary>
+                              <p className="mt-1 max-w-[320px] whitespace-pre-wrap text-sm">{p.captionUsed}</p>
+                            </details>
+                          </TableCell>
+                          <TableCell>
+                            {snapshot ? (
+                              <a
+                                href={p.targetPostUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-primary underline-offset-2 hover:underline"
+                              >
+                                @{snapshot.authorUsername ?? 'Buka postingan'} ↗
+                              </a>
+                            ) : (
+                              <TargetLink posting={p} />
+                            )}
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap text-sm">
+                            {snapshot?.authorUsername ? `@${snapshot.authorUsername}` : '—'}
+                          </TableCell>
+                          <TableCell className="max-w-[280px]">
+                            {snapshot?.postText ? (
+                              <span className="line-clamp-2 text-sm text-muted-foreground">{snapshot.postText}</span>
+                            ) : (
+                              '—'
+                            )}
+                          </TableCell>
+                          {METRIC_KEYS.map((key) => (
+                            <TableCell key={key} className="whitespace-nowrap text-right tabular-nums">
+                              {metrics?.[key] !== undefined ? formatCount(metrics[key]) : '—'}
+                            </TableCell>
+                          ))}
+                          <TableCell>
+                            <a href={p.commentPermalink} target="_blank" rel="noopener noreferrer" className="text-primary underline-offset-2 hover:underline">
+                              Lihat komentar ↗
+                            </a>
+                          </TableCell>
+                        </TableRow>
+                      )
+                    })}
                   </TableBody>
                 </Table>
               )}
