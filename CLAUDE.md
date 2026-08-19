@@ -55,6 +55,10 @@ pnpm seed:demo      # isi dummy data 🧪 via API (butuh pnpm dev berjalan); tam
 - **Validasi form:** tombol submit tidak boleh disabled karena field belum lengkap — biarkan klik, set flag `attempted`, lalu tampilkan `FieldError` (komponen shadcn `Field` dengan `data-invalid` + `aria-invalid` di kontrol) di setiap field yang kurang. Tombol hanya disabled saat request in-flight (`saving`). Pola rujukan: `new-product-dialog.tsx`, `gallery-upload-sheet.tsx`.
 - **Env:** lihat `.env.example`. Kunci: `AGENT_API_KEY`, `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET`, `S3_PUBLIC_URL`, dan opsional `DATABASE_URL` (produksi).
 - **`.env` tidak di-commit** (git-ignored).
+- **Dokumentasi API/tools itu WAJIB dan selalu sinkron dengan kode.** Setiap kali ada perubahan pada API agent (endpoint di `app/api/agent/`), ikuti aturan ini tanpa perlu diingatkan:
+  - **Tools/endpoint baru** (termasuk hasil eksplorasi): tambahkan definisinya ke `docs/openapi.json` (OpenAPI 3.1 — single source of truth), update tabel tools di `docs/hermes-agent-brief.md`, dan halaman Documentation di website (`app/docs`, render langsung dari spec) akan ikut berubah otomatis.
+  - **Endpoint yang dinonaktifkan/diganti** dengan yang lebih efektif: hapus/ubah definisinya di spec, dan catat alasan penggantian (plus tanggal) di ADR (`docs/adr/`) — jangan biarkan docs menggantung ke endpoint yang sudah tidak ada.
+  - Prinsip: `docs/openapi.json` harus selalu mencerminkan kondisi endpoint yang benar-benar live; kalau keduanya tidak sinkron, perbaiki docs dulu sebelum lanjut.
 
 ## Struktur Data Inti
 
@@ -79,8 +83,9 @@ pnpm seed:demo      # isi dummy data 🧪 via API (butuh pnpm dev berjalan); tam
 
 - `CONTEXT.md` — glosarium domain (sumber kebenaran istilah)
 - `docs/adr/` — Architecture Decision Records
+- `docs/openapi.json` — OpenAPI 3.1 spec API agent (single source of truth definisi tools; wajib di-update setiap tambah/ubah/nonaktifkan endpoint)
 - `docs/deploy-openship.md` — panduan deploy ke VPS via openship
-- `docs/hermes-agent-brief.md` — instruksi untuk Hermes agent (serahkan ke agent beserta base URL + AGENT_API_KEY)
+- `docs/hermes-agent-brief.md` — instruksi untuk Hermes agent (serahkan ke agent beserta base URL + AGENT_API_KEY; bagian "Referensi API" berisi tabel tools)
 
 ## Workflow
 
