@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import {
+  BookOpenText,
   ChevronsUpDown,
   Flame,
   FolderKanban,
@@ -69,7 +70,10 @@ export const NAV_GROUPS: NavGroup[] = [
   },
   {
     label: 'Sistem',
-    items: [{ href: '/accounts', label: 'Akun Hermes', icon: Users }],
+    items: [
+      { href: '/accounts', label: 'Akun Hermes', icon: Users },
+      { href: '/docs', label: 'Documentation', icon: BookOpenText },
+    ],
   },
 ]
 

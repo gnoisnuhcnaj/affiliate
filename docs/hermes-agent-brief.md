@@ -8,6 +8,24 @@ Kamu bertugas menyebarkan foto produk affiliate sebagai komentar di postingan Th
 - Header wajib di setiap request: `Authorization: Bearer <AGENT_API_KEY>`
 - Foto disajikan sebagai **URL publik object storage** (di payload field `photos[].url`) — bisa langsung kamu download tanpa melewati server app.
 
+## Referensi API (machine-readable)
+
+Definisi lengkap seluruh endpoint — path, method, parameter, schema request/response, dan contoh — ada di **OpenAPI 3.1 spec**: `docs/openapi.json` di repo ini. Ringkasan terbaca manusianya tersedia di dashboard: halaman **Documentation** (menu Sistem).
+
+Daftar "tools" yang kamu punya (7 endpoint):
+
+| Tool | Endpoint | Fungsi |
+|---|---|---|
+| heartbeat | `POST /api/agent/heartbeat` | Penanda agent hidup |
+| fetchTasks | `GET /api/agent/tasks` | Ambil task yang sudah di-assign |
+| claimTask | `POST /api/agent/tasks/{taskId}/claim` | Konfirmasi mulai mengerjakan |
+| uploadFailureScreenshot | `POST /api/agent/tasks/{taskId}/screenshot` | Upload bukti blocker (multipart) |
+| failTask | `POST /api/agent/tasks/{taskId}/failed` | Lapor task gagal + alasan |
+| reportPosting | `POST /api/agent/postings` | Rekap komentar berhasil + snapshot target |
+| reportHunt | `POST /api/agent/hunts` | Setor postingan viral hasil hunting |
+
+Brief ini tetap panduan perilaku (urutan kerja, aturan anti-spam); untuk bentuk request/response yang presisi, rujuk spec OpenAPI.
+
 ## Siklus kerja (cron, tiap 30 menit)
 
 1. `POST /api/agent/heartbeat` — body `{}`.

@@ -1,0 +1,611 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Affiliate LivouGroup — Agent API",
+    "version": "1.0.0",
+    "description": "HTTP API yang dipakai Hermes agent untuk berkoordinasi dengan dashboard Affiliate LivouGroup: mengambil task, melaporkan komentar yang berhasil diposting, melaporkan kegagalan beserta screenshot, dan menyetor hasil hunting postingan viral. Semua endpoint memakai autentikasi Bearer token (AGENT_API_KEY).",
+    "contact": {
+      "name": "LivouGroup"
+    }
+  },
+  "servers": [
+    {
+      "url": "https://affiliate.livougroup.com",
+      "description": "Produksi"
+    },
+    {
+      "url": "http://localhost:3000",
+      "description": "Development lokal"
+    }
+  ],
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Kirim header `Authorization: Bearer <AGENT_API_KEY>` di setiap request. Token dibagikan secara manual oleh operator dashboard."
+      }
+    },
+    "schemas": {
+      "Ok": {
+        "type": "object",
+        "properties": {
+          "ok": { "type": "boolean", "examples": [true] }
+        },
+        "required": ["ok"]
+      },
+      "Error": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "Pesan singkat penyebab kegagalan.",
+            "examples": ["unauthorized"]
+          }
+        },
+        "required": ["error"]
+      },
+      "Metrics": {
+        "type": "object",
+        "description": "Angka engagement postingan Threads. Boleh parsial — kirim saja field yang terbaca; dashboard hanya menyimpan field yang ada.",
+        "properties": {
+          "likes": { "type": "integer", "minimum": 0 },
+          "replies": { "type": "integer", "minimum": 0 },
+          "reposts": { "type": "integer", "minimum": 0 },
+          "quotes": { "type": "integer", "minimum": 0 }
+        }
+      },
+      "TargetSnapshot": {
+        "type": "object",
+        "description": "Snapshot postingan target yang dibaca agent dari halaman Threads sesaat sebelum/setelah komentar dikirim. Dipakai dashboard untuk menampilkan detail postingan target di Posting Tracker. Boleh parsial.",
+        "properties": {
+          "authorUsername": {
+            "type": "string",
+            "description": "Username pemilik postingan target (tanpa @).",
+            "examples": ["racun_ootd"]
+          },
+          "postText": {
+            "type": "string",
+            "description": "Isi teks postingan target. Maksimal 5.000 karakter (kelebihan dipotong server).",
+            "examples": ["OOTD hari ini, spill dong beli di mana"]
+          },
+          "metrics": { "$ref": "#/components/schemas/Metrics" }
+        }
+      },
+      "Photo": {
+        "type": "object",
+        "description": "Satu foto carousel beserta identitas produknya.",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "URL publik object storage — bisa langsung di-download agent tanpa melewati server app.",
+            "examples": ["https://example.r2.dev/abc123.png"]
+          },
+          "affiliateLink": {
+            "type": "string",
+            "description": "Link affiliate efektif foto ini (dari produk snapshot atau fallback).",
+            "examples": ["https://shopee.co.id/dummy/reg-serum-glowing"]
+          },
+          "productName": {
+            "type": "string",
+            "description": "Nama produk foto ini. Bisa string kosong untuk foto tanpa produk.",
+            "examples": ["Serum Glowing"]
+          },
+          "brand": {
+            "type": "string",
+            "description": "Brand produk foto ini.",
+            "examples": ["Livou"]
+          }
+        },
+        "required": ["url", "affiliateLink", "productName", "brand"]
+      },
+      "AgentTask": {
+        "type": "object",
+        "description": "Satu tugas posting yang sudah di-assign ke akun tertentu.",
+        "properties": {
+          "taskId": {
+            "type": "string",
+            "description": "ID unik task — dipakai di claim, failed, screenshot, dan postings.",
+            "examples": ["d1SSAjEOKU-h7lKQQGdGT"]
+          },
+          "postUrl": {
+            "type": "string",
+            "description": "URL postingan Threads target yang harus dikomentari.",
+            "examples": ["https://www.threads.net/@racun_ootd/post/ABC123"]
+          },
+          "authorUsername": {
+            "type": "string",
+            "description": "Username pemilik postingan target (tanpa @)."
+          },
+          "photos": {
+            "type": "array",
+            "description": "Daftar foto carousel sesuai urutan album. Setiap foto punya link affiliate dan identitas produknya sendiri.",
+            "items": { "$ref": "#/components/schemas/Photo" }
+          },
+          "captionTemplate": {
+            "type": "string",
+            "description": "Template mentah caption koleksi (masih berisi placeholder {link}). Untuk kompatibilitas saja — pakai field `caption`.",
+            "examples": ["Racun skincare! Cek {link} sebelum kehabisan ✨"]
+          },
+          "caption": {
+            "type": "string",
+            "description": "Caption SIAP PAKAI: template dengan link affiliate sudah tersubstitusi, dirender fresh setiap fetch. Boleh diparafrase ringan untuk variasi, tetapi link affiliate tidak boleh diubah atau dihapus.",
+            "examples": ["Racun skincare! Cek https://shopee.co.id/dummy/reg-serum-glowing sebelum kehabisan ✨"]
+          },
+          "affiliateLink": {
+            "type": "string",
+            "description": "Link affiliate foto pertama — sama dengan link yang tersubstitusi di `caption`."
+          },
+          "accountUsername": {
+            "type": "string",
+            "description": "Akun Threads yang WAJIB dipakai untuk task ini (dashboard yang memilih berdasarkan kuota harian)."
+          }
+        },
+        "required": ["taskId", "postUrl", "authorUsername", "photos", "captionTemplate", "caption", "affiliateLink", "accountUsername"]
+      },
+      "TaskList": {
+        "type": "object",
+        "properties": {
+          "tasks": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/AgentTask" }
+          }
+        },
+        "required": ["tasks"]
+      },
+      "PostingReport": {
+        "type": "object",
+        "description": "Laporan komentar yang berhasil diposting.",
+        "properties": {
+          "taskId": {
+            "type": "string",
+            "description": "ID task yang dilaporkan.",
+            "examples": ["d1SSAjEOKU-h7lKQQGdGT"]
+          },
+          "commentPermalink": {
+            "type": "string",
+            "description": "URL permanen komentar yang diposting (dari URL halaman/browser setelah komentar terkirim).",
+            "examples": ["https://www.threads.net/@dummy.hermes01/post/ABC123?comment_id=c_9876543"]
+          },
+          "captionUsed": {
+            "type": "string",
+            "description": "Teks caption final yang benar-benar dipakai (setelah parafrase, bila ada)."
+          },
+          "postedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Waktu komentar terkirim dalam ISO 8601.",
+            "examples": ["2026-08-19T07:14:00Z"]
+          },
+          "targetSnapshot": { "$ref": "#/components/schemas/TargetSnapshot" }
+        },
+        "required": ["taskId", "commentPermalink", "captionUsed", "postedAt"]
+      },
+      "HuntReport": {
+        "type": "object",
+        "description": "Laporan postingan viral hasil hunting. Dashboard otomatis membuat task baru dari setiap hunt baru.",
+        "properties": {
+          "postUrl": {
+            "type": "string",
+            "description": "URL postingan Threads yang ditemukan. Menjadi kunci unik — laporan ulang URL yang sama tidak membuat duplikat.",
+            "examples": ["https://www.threads.net/@racun_ootd/post/ABC123"]
+          },
+          "authorUsername": {
+            "type": "string",
+            "description": "Username pemilik postingan (tanpa @).",
+            "examples": ["racun_ootd"]
+          },
+          "postText": {
+            "type": "string",
+            "description": "Isi teks postingan, bila terbaca."
+          },
+          "postedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Waktu posting asli, bila terlihat di halaman."
+          },
+          "metrics": { "$ref": "#/components/schemas/Metrics" }
+        },
+        "required": ["postUrl", "authorUsername"]
+      },
+      "HuntResult": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "description": "ID hunt di dashboard." },
+          "created": {
+            "type": "boolean",
+            "description": "true = hunt baru dibuat; false = URL sudah pernah dilaporkan (metrik snapshot tetap ditambah)."
+          },
+          "alreadyUsed": {
+            "type": "boolean",
+            "description": "true = hunt sudah pernah dipakai untuk posting."
+          }
+        },
+        "required": ["id", "created", "alreadyUsed"]
+      }
+    },
+    "responses": {
+      "Unauthorized": {
+        "description": "Token tidak ada atau salah.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" },
+            "examples": { "unauthorized": { "value": { "error": "unauthorized" } } }
+          }
+        }
+      }
+    }
+  },
+  "paths": {
+    "/api/agent/heartbeat": {
+      "post": {
+        "operationId": "heartbeat",
+        "summary": "Heartbeat",
+        "description": "Menandai agent masih hidup. Dipanggil di awal setiap siklus. Body boleh kosong `{}`.",
+        "tags": ["Siklus task"],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": { "type": "object", "additionalProperties": true }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Heartbeat tercatat.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Ok" },
+                "examples": { "ok": { "value": { "ok": true } } }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/api/agent/tasks": {
+      "get": {
+        "operationId": "fetchTasks",
+        "summary": "Ambil task yang di-assign",
+        "description": "Mengambil task pending, meng-assign-nya ke akun yang masih punya kuota harian, dan mengembalikan payload lengkap. Setiap pemanggilan otomatis mengubah task yang diambil menjadi status `assigned` — langsung eksekusi atau lapor gagal, jangan dibiarkan menggantung (assigned > 1 jam tanpa kabar akan dikembalikan ke pending oleh sistem).",
+        "tags": ["Siklus task"],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Jumlah maksimal task yang diambil (1–20, default 5).",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 20, "default": 5 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Daftar task (bisa kosong jika tidak ada pekerjaan).",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/TaskList" },
+                "examples": { "empty": { "value": { "tasks": [] } } }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/api/agent/tasks/{taskId}/claim": {
+      "post": {
+        "operationId": "claimTask",
+        "summary": "Konfirmasi mulai mengerjakan task",
+        "description": "Memberi tahu dashboard bahwa agent mulai mengerjakan task ini. Body kosong `{}`. Opsional tetapi disarankan sebelum eksekusi.",
+        "tags": ["Siklus task"],
+        "parameters": [
+          {
+            "name": "taskId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" },
+            "description": "ID task dari fetch task."
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": { "type": "object", "additionalProperties": true }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Claim tercatat.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Ok" },
+                "examples": { "ok": { "value": { "ok": true } } }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "409": {
+            "description": "Task tidak berstatus assigned (sudah selesai, gagal, atau diambil ulang oleh sistem).",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" },
+                "examples": { "conflict": { "value": { "error": "task not in assigned state" } } }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/agent/tasks/{taskId}/screenshot": {
+      "post": {
+        "operationId": "uploadFailureScreenshot",
+        "summary": "Upload screenshot bukti kegagalan",
+        "description": "Upload screenshot halangan yang mencegah agent menyelesaikan task (misal: halaman error, komentar diblokir, sesi login kedaluwarsa). DIPANGGIL SEBELUM lapor gagal — begitu task berstatus failed, upload tidak diterima lagi. Gambar disimpan di object storage dan ditampilkan di Posting Tracker.",
+        "tags": ["Siklus task"],
+        "parameters": [
+          {
+            "name": "taskId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" },
+            "description": "ID task yang gagal."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "screenshot": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "File gambar (PNG/JPEG/WebP) bukti halangan."
+                  }
+                },
+                "required": ["screenshot"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Screenshot tersimpan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": { "type": "boolean" },
+                    "filename": {
+                      "type": "string",
+                      "description": "Nama file di object storage.",
+                      "examples": ["screenshot-yuLRunyzhBnFG8PsNYjiH.png"]
+                    }
+                  },
+                  "required": ["ok", "filename"]
+                },
+                "examples": { "ok": { "value": { "ok": true, "filename": "screenshot-yuLRunyzhBnFG8PsNYjiH.png" } } }
+              }
+            }
+          },
+          "400": {
+            "description": "Bukan gambar yang valid (format/ukuran ditolak).",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" },
+                "examples": { "invalid": { "value": { "error": "Field \"screenshot\" wajib berisi file gambar" } } }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "409": {
+            "description": "Task tidak berstatus assigned (sudah dilaporkan gagal/selesai).",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" },
+                "examples": { "conflict": { "value": { "error": "task not in assigned state" } } }
+              }
+            }
+          },
+          "503": {
+            "description": "Object storage belum dikonfigurasi di server.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/agent/tasks/{taskId}/failed": {
+      "post": {
+        "operationId": "failTask",
+        "summary": "Lapor task gagal",
+        "description": "Menandai task sebagai gagal beserta alasannya. Task gagal tidak di-retry otomatis — operator dashboard bisa me-resetnya ke pending bila perlu. Jika ada bukti, upload screenshot terlebih dahulu via endpoint screenshot.",
+        "tags": ["Siklus task"],
+        "parameters": [
+          {
+            "name": "taskId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" },
+            "description": "ID task yang gagal."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "description": "Alasan singkat kegagalan, misal: \"postingan target sudah dihapus\", \"login kedaluwarsa sebelum membuka postingan target\", \"komentar ditolak Threads\".",
+                    "examples": ["postingan target sudah dihapus"]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Task ditandai gagal.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Ok" },
+                "examples": { "ok": { "value": { "ok": true } } }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "409": {
+            "description": "Task tidak berstatus assigned.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" },
+                "examples": { "conflict": { "value": { "error": "task not in assigned state" } } }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/agent/postings": {
+      "post": {
+        "operationId": "reportPosting",
+        "summary": "Lapor komentar berhasil diposting (rekap)",
+        "description": "Melaporkan komentar yang berhasil dikirim beserta snapshot postingan target. Efek: baris baru di Posting Tracker, task menjadi `done`, hunt menjadi `used`. Valid hanya saat task berstatus `assigned` — laporan duplikat ditolak 409. Sertakan `targetSnapshot` selengkap mungkin (baca angka engagement dari halaman SAAT komentar dikirim).",
+        "tags": ["Rekap posting"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/PostingReport" },
+              "examples": {
+                "lengkap": {
+                  "value": {
+                    "taskId": "d1SSAjEOKU-h7lKQQGdGT",
+                    "commentPermalink": "https://www.threads.net/@dummy.hermes01/post/ABC123?comment_id=c_9876543",
+                    "captionUsed": "Racun skincare! Cek https://shopee.co.id/dummy/reg-serum-glowing sebelum kehabisan ✨",
+                    "postedAt": "2026-08-19T07:14:00Z",
+                    "targetSnapshot": {
+                      "authorUsername": "racun_ootd",
+                      "postText": "OOTD hari ini, spill dong beli di mana",
+                      "metrics": { "likes": 5200, "replies": 680, "reposts": 240, "quotes": 31 }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Posting tercatat.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Ok" },
+                "examples": { "ok": { "value": { "ok": true } } }
+              }
+            }
+          },
+          "400": {
+            "description": "Ada field wajib yang hilang.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" },
+                "examples": { "incomplete": { "value": { "error": "taskId, commentPermalink, captionUsed, postedAt are required" } } }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "409": {
+            "description": "Task tidak berstatus assigned (biasanya laporan duplikat).",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" },
+                "examples": { "conflict": { "value": { "error": "task not in assigned state" } } }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/agent/hunts": {
+      "post": {
+        "operationId": "reportHunt",
+        "summary": "Lapor postingan viral hasil hunting",
+        "description": "Menyetor kandidat postingan viral. Idempoten terhadap `postUrl` — laporan ulang URL yang sama tidak membuat hunt baru, hanya menambah snapshot metrik. Setiap hunt baru otomatis dibuatkan task posting oleh dashboard (dikoleksi aktif dipilih bergiliran).",
+        "tags": ["Hunting"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/HuntReport" },
+              "examples": {
+                "lengkap": {
+                  "value": {
+                    "postUrl": "https://www.threads.net/@racun_ootd/post/ABC123",
+                    "authorUsername": "racun_ootd",
+                    "postText": "OOTD hari ini, spill dong beli di mana",
+                    "postedAt": "2026-08-18T10:00:00Z",
+                    "metrics": { "likes": 2400, "replies": 310, "reposts": 95, "quotes": 12 }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Hunt tercatat.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/HuntResult" },
+                "examples": { "created": { "value": { "id": "JxpiB8_6DysffR2dNjjbE", "created": true, "alreadyUsed": false } } }
+              }
+            }
+          },
+          "400": {
+            "description": "postUrl atau authorUsername tidak ada.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" },
+                "examples": { "incomplete": { "value": { "error": "postUrl and authorUsername are required" } } }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "Siklus task",
+      "description": "Alur kerja utama tiap siklus: heartbeat → ambil task → claim → eksekusi via browser → lapor hasil (postings / failed)."
+    },
+    {
+      "name": "Rekap posting",
+      "description": "Melaporkan komentar yang berhasil diposting ke Posting Tracker."
+    },
+    {
+      "name": "Hunting",
+      "description": "Menyetor postingan viral baru; dashboard otomatis membuat task dari hunt."
+    }
+  ]
+}
