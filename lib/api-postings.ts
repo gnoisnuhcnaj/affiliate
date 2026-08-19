@@ -49,6 +49,7 @@ function normalizeSnapshot(raw: unknown): TargetSnapshot | null {
  * Record a successful comment posted by the agent.
  * Valid only when the task is currently 'assigned' (prevents duplicate reports).
  * Effects: insert postings row, task -> done, hunt -> used.
+ * Uses transaction to ensure all operations succeed or fail together.
  */
 export async function reportPosting(db: Db, report: PostingReport): Promise<boolean> {
   const task = (await db.select().from(tasks).where(eq(tasks.id, report.taskId)))[0]
@@ -57,22 +58,28 @@ export async function reportPosting(db: Db, report: PostingReport): Promise<bool
   const hunt = (await db.select().from(hunts).where(eq(hunts.id, task.huntId)))[0]
   if (!hunt) return false
 
-  await db.insert(postings).values({
-    id: nanoid(),
-    taskId: task.id,
-    collectionId: task.collectionId,
-    accountId: task.accountId,
-    targetPostUrl: hunt.postUrl,
-    commentPermalink: report.commentPermalink,
-    captionUsed: report.captionUsed,
-    postedAt: report.postedAt,
-    targetSnapshot: normalizeSnapshot(report.targetSnapshot),
-  })
-  await db
-    .update(tasks)
-    .set({ status: 'done', completedAt: new Date().toISOString() })
-    .where(eq(tasks.id, task.id))
-  await db.update(hunts).set({ status: 'used' }).where(eq(hunts.id, hunt.id))
-  await logActivity(db, 'post_reported', { taskId: task.id })
-  return true
+  try {
+    await db.transaction(async (tx) => {
+      await tx.insert(postings).values({
+        id: nanoid(),
+        taskId: task.id,
+        collectionId: task.collectionId,
+        accountId: task.accountId,
+        targetPostUrl: hunt.postUrl,
+        commentPermalink: report.commentPermalink,
+        captionUsed: report.captionUsed,
+        postedAt: report.postedAt,
+        targetSnapshot: normalizeSnapshot(report.targetSnapshot),
+      })
+      await tx
+        .update(tasks)
+        .set({ status: 'done', completedAt: new Date().toISOString() })
+        .where(eq(tasks.id, task.id))
+      await tx.update(hunts).set({ status: 'used' }).where(eq(hunts.id, hunt.id))
+      await logActivity(tx as unknown as Db, 'post_reported', { taskId: task.id })
+    })
+    return true
+  } catch {
+    return false
+  }
 }

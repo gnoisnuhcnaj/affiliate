@@ -4,59 +4,82 @@ import { getDb } from '@/db'
 import { photos, products } from '@/db/schema'
 import { productLinkSnapshot } from '@/lib/photos'
 import { deletePhoto } from '@/lib/r2'
+import { requireAuth, withAuthAndErrorHandling } from '@/lib/api-auth-middleware'
 
 export const dynamic = 'force-dynamic'
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params
-  const body = (await request.json().catch(() => null)) as {
-    productId?: string | null
-    affiliateLink?: string
-    productName?: string
-    brand?: string
-    picName?: string
-  } | null
-  if (!body) return NextResponse.json({ error: 'Body tidak valid' }, { status: 400 })
-
-  const updates: Partial<typeof photos.$inferInsert> = {}
-  if (body.affiliateLink !== undefined) updates.affiliateLink = body.affiliateLink.trim()
-  if (body.productName !== undefined) updates.productName = body.productName.trim()
-  if (body.brand !== undefined) updates.brand = body.brand.trim()
-  if (body.picName !== undefined) updates.picName = body.picName.trim()
-
-  const db = await getDb()
-  const photo = (await db.select().from(photos).where(eq(photos.id, id)))[0]
-  if (!photo) return NextResponse.json({ error: 'Foto tidak ditemukan' }, { status: 404 })
-
-  // Relink to a registered product: copy its links, name and brand as snapshots.
-  if (body.productId !== undefined) {
-    if (body.productId === null) {
-      updates.productId = null
-      updates.shopeeLink = null
-      updates.tiktokLink = null
-    } else {
-      const product = (await db.select().from(products).where(eq(products.id, body.productId)))[0]
-      if (!product) return NextResponse.json({ error: 'Produk tidak ditemukan' }, { status: 404 })
-      Object.assign(updates, productLinkSnapshot(product))
+  try {
+    // Auth check
+    const isAuthenticated = await requireAuth(request)
+    if (!isAuthenticated) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
-  }
 
-  if (Object.keys(updates).length === 0) {
-    return NextResponse.json({ error: 'Tidak ada field untuk diubah' }, { status: 400 })
-  }
-  const hasEmpty = Object.values(updates).some((v) => typeof v === 'string' && v.length === 0)
-  if (hasEmpty) return NextResponse.json({ error: 'Field tidak boleh kosong' }, { status: 400 })
+    const { id } = await params
+    const body = (await request.json().catch(() => null)) as {
+      productId?: string | null
+      affiliateLink?: string
+      productName?: string
+      brand?: string
+      picName?: string
+    } | null
+    if (!body) return NextResponse.json({ error: 'Body tidak valid' }, { status: 400 })
 
-  await db.update(photos).set(updates).where(eq(photos.id, id))
-  return NextResponse.json({ ok: true })
+    const updates: Partial<typeof photos.$inferInsert> = {}
+    if (body.affiliateLink !== undefined) updates.affiliateLink = body.affiliateLink.trim()
+    if (body.productName !== undefined) updates.productName = body.productName.trim()
+    if (body.brand !== undefined) updates.brand = body.brand.trim()
+    if (body.picName !== undefined) updates.picName = body.picName.trim()
+
+    const db = await getDb()
+    const photo = (await db.select().from(photos).where(eq(photos.id, id)))[0]
+    if (!photo) return NextResponse.json({ error: 'Foto tidak ditemukan' }, { status: 404 })
+
+    // Relink to a registered product: copy its links, name and brand as snapshots.
+    if (body.productId !== undefined) {
+      if (body.productId === null) {
+        updates.productId = null
+        updates.shopeeLink = null
+        updates.tiktokLink = null
+      } else {
+        const product = (await db.select().from(products).where(eq(products.id, body.productId)))[0]
+        if (!product) return NextResponse.json({ error: 'Produk tidak ditemukan' }, { status: 404 })
+        Object.assign(updates, productLinkSnapshot(product))
+      }
+    }
+
+    if (Object.keys(updates).length === 0) {
+      return NextResponse.json({ error: 'Tidak ada field untuk diubah' }, { status: 400 })
+    }
+    const hasEmpty = Object.values(updates).some((v) => typeof v === 'string' && v.length === 0)
+    if (hasEmpty) return NextResponse.json({ error: 'Field tidak boleh kosong' }, { status: 400 })
+
+    await db.update(photos).set(updates).where(eq(photos.id, id))
+    return NextResponse.json({ ok: true })
+  } catch (error) {
+    console.error('Update photo failed:', error)
+    return NextResponse.json({ error: 'Failed to update photo' }, { status: 500 })
+  }
 }
 
-export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params
-  const db = await getDb()
-  const photo = (await db.select().from(photos).where(eq(photos.id, id)))[0]
-  if (!photo) return NextResponse.json({ error: 'Foto tidak ditemukan' }, { status: 404 })
-  await deletePhoto(photo.filename)
-  await db.delete(photos).where(eq(photos.id, id)) // collection_photos rows cascade
-  return NextResponse.json({ ok: true })
+export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    // Auth check
+    const isAuthenticated = await requireAuth(request)
+    if (!isAuthenticated) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    }
+
+    const { id } = await params
+    const db = await getDb()
+    const photo = (await db.select().from(photos).where(eq(photos.id, id)))[0]
+    if (!photo) return NextResponse.json({ error: 'Foto tidak ditemukan' }, { status: 404 })
+    await deletePhoto(photo.filename)
+    await db.delete(photos).where(eq(photos.id, id)) // collection_photos rows cascade
+    return NextResponse.json({ ok: true })
+  } catch (error) {
+    console.error('Delete photo failed:', error)
+    return NextResponse.json({ error: 'Failed to delete photo' }, { status: 500 })
+  }
 }

@@ -2,44 +2,67 @@ import { NextResponse } from 'next/server'
 import { and, eq } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { collectionPhotos } from '@/db/schema'
+import { requireAuth } from '@/lib/api-auth-middleware'
 
 export const dynamic = 'force-dynamic'
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params
-  const body = (await request.json().catch(() => null)) as { photoIds?: string[] } | null
-  if (!body?.photoIds || body.photoIds.length === 0) {
-    return NextResponse.json({ error: 'Pilih minimal satu foto' }, { status: 400 })
-  }
-  const db = await getDb()
-  const existing = await db.select().from(collectionPhotos).where(eq(collectionPhotos.collectionId, id))
-  const existingPhotoIds = new Set(existing.map((e) => e.photoId))
-  let nextPosition = existing.length === 0 ? 0 : Math.max(...existing.map((e) => e.position)) + 1
-
-  let added = 0
-  let skipped = 0
-  for (const photoId of body.photoIds) {
-    if (existingPhotoIds.has(photoId)) {
-      skipped += 1
-      continue
+  try {
+    // Auth check
+    const isAuthenticated = await requireAuth(request)
+    if (!isAuthenticated) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
-    await db.insert(collectionPhotos).values({ collectionId: id, photoId, position: nextPosition })
-    nextPosition += 1
-    added += 1
+
+    const { id } = await params
+    const body = (await request.json().catch(() => null)) as { photoIds?: string[] } | null
+    if (!body?.photoIds || body.photoIds.length === 0) {
+      return NextResponse.json({ error: 'Pilih minimal satu foto' }, { status: 400 })
+    }
+    const db = await getDb()
+    const existing = await db.select().from(collectionPhotos).where(eq(collectionPhotos.collectionId, id))
+    const existingPhotoIds = new Set(existing.map((e) => e.photoId))
+    let nextPosition = existing.length === 0 ? 0 : Math.max(...existing.map((e) => e.position)) + 1
+
+    let added = 0
+    let skipped = 0
+    for (const photoId of body.photoIds) {
+      if (existingPhotoIds.has(photoId)) {
+        skipped += 1
+        continue
+      }
+      await db.insert(collectionPhotos).values({ collectionId: id, photoId, position: nextPosition })
+      nextPosition += 1
+      added += 1
+    }
+    return NextResponse.json({ added, skipped })
+  } catch (error) {
+    console.error('Add photos failed:', error)
+    return NextResponse.json({ error: 'Failed to add photos' }, { status: 500 })
   }
-  return NextResponse.json({ added, skipped })
 }
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params
-  const body = (await request.json().catch(() => null)) as { photos?: Array<{ photoId: string; position: number }> } | null
-  if (!body?.photos) return NextResponse.json({ error: 'Body tidak valid' }, { status: 400 })
-  const db = await getDb()
-  for (const item of body.photos) {
-    await db
-      .update(collectionPhotos)
-      .set({ position: item.position })
-      .where(and(eq(collectionPhotos.photoId, item.photoId), eq(collectionPhotos.collectionId, id)))
+  try {
+    // Auth check
+    const isAuthenticated = await requireAuth(request)
+    if (!isAuthenticated) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    }
+
+    const { id } = await params
+    const body = (await request.json().catch(() => null)) as { photos?: Array<{ photoId: string; position: number }> } | null
+    if (!body?.photos) return NextResponse.json({ error: 'Body tidak valid' }, { status: 400 })
+    const db = await getDb()
+    for (const item of body.photos) {
+      await db
+        .update(collectionPhotos)
+        .set({ position: item.position })
+        .where(and(eq(collectionPhotos.photoId, item.photoId), eq(collectionPhotos.collectionId, id)))
+    }
+    return NextResponse.json({ ok: true })
+  } catch (error) {
+    console.error('Update photo positions failed:', error)
+    return NextResponse.json({ error: 'Failed to update positions' }, { status: 500 })
   }
-  return NextResponse.json({ ok: true })
 }

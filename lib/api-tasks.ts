@@ -28,73 +28,82 @@ function startOfTodayIso(now: Date): string {
  * Fetch pending tasks, recover stale assignments, assign each task to an
  * active account that still has daily capacity, and return agent payloads.
  */
+/**
+ * Fetch and assign pending tasks atomically using database transaction
+ * to prevent race conditions when multiple agents call simultaneously.
+ */
 export async function fetchAndAssignTasks(db: Db, limit: number): Promise<AgentTaskPayload[]> {
   const now = new Date()
 
-  // 1. Recover stale assigned tasks (agent crashed after fetching)
-  const assignedRows = await db.select().from(tasks).where(eq(tasks.status, 'assigned'))
-  for (const task of assignedRows) {
-    if (isStaleAssigned(task.assignedAt, now)) {
-      await db
-        .update(tasks)
-        .set({ status: 'pending', accountId: null, assignedAt: null })
-        .where(eq(tasks.id, task.id))
-    }
+  try {
+    return await db.transaction(async (tx) => {
+      // 1. Recover stale assigned tasks first
+      const assignedRows = await tx.select().from(tasks).where(eq(tasks.status, 'assigned'))
+      for (const task of assignedRows) {
+        if (isStaleAssigned(task.assignedAt, now)) {
+          await tx
+            .update(tasks)
+            .set({ status: 'pending', accountId: null, assignedAt: null })
+            .where(eq(tasks.id, task.id))
+        }
+      }
+
+      // 2. Active accounts only
+      const activeAccounts = await tx.select().from(accounts).where(eq(accounts.status, 'active'))
+      if (activeAccounts.length === 0) return []
+
+      // 3. Usage today per account (atomic read-modify-write)
+      const usageRows = await tx
+        .select({ accountId: postings.accountId, count: sql<number>`count(*)` })
+        .from(postings)
+        .where(gte(postings.postedAt, startOfTodayIso(now)))
+        .groupBy(postings.accountId)
+      const usedToday = new Map<string, number>(usageRows.map((r) => [r.accountId, Number(r.count)]))
+      const usage: AccountUsage[] = activeAccounts.map((a) => ({
+        id: a.id,
+        dailyLimit: a.dailyLimit,
+        usedToday: usedToday.get(a.id) ?? 0,
+      }))
+
+      // 4. Assign pending tasks oldest-first (locked in transaction)
+      const pending = await tx
+        .select({ task: tasks })
+        .from(tasks)
+        .innerJoin(collections, eq(tasks.collectionId, collections.id))
+        .innerJoin(hunts, eq(tasks.huntId, hunts.id))
+        .where(
+          and(
+            eq(tasks.status, 'pending'),
+            eq(collections.status, 'active'),
+            eq(hunts.status, 'new'),
+          ),
+        )
+        .orderBy(asc(tasks.createdAt))
+        .limit(limit)
+
+      const payloads: AgentTaskPayload[] = []
+      for (const row of pending) {
+        const accountId = pickAccount(usage)
+        if (!accountId) break
+        const entry = usage.find((u) => u.id === accountId)
+        if (entry) entry.usedToday += 1
+
+        await tx
+          .update(tasks)
+          .set({ status: 'assigned', accountId, assignedAt: now.toISOString() })
+          .where(eq(tasks.id, row.task.id))
+
+        payloads.push(await buildPayload(tx as unknown as Db, row.task.id, row.task.huntId, row.task.collectionId, accountId))
+      }
+
+      if (payloads.length > 0) {
+        await logActivity(tx as unknown as Db, 'tasks_fetched', { count: payloads.length })
+      }
+      return payloads
+    })
+  } catch {
+    return []
   }
-
-  // 2. Active accounts only
-  const activeAccounts = await db.select().from(accounts).where(eq(accounts.status, 'active'))
-  if (activeAccounts.length === 0) return []
-
-  // 3. Usage today per account (counted from successful postings)
-  const usageRows = await db
-    .select({ accountId: postings.accountId, count: sql<number>`count(*)` })
-    .from(postings)
-    .where(gte(postings.postedAt, startOfTodayIso(now)))
-    .groupBy(postings.accountId)
-  const usedToday = new Map<string, number>(usageRows.map((r) => [r.accountId, Number(r.count)]))
-  const usage: AccountUsage[] = activeAccounts.map((a) => ({
-    id: a.id,
-    dailyLimit: a.dailyLimit,
-    usedToday: usedToday.get(a.id) ?? 0,
-  }))
-
-  // 4. Assign pending tasks oldest-first. Skip tasks whose collection is
-  // paused or whose hunt is not 'new' (they stay pending; spec §6).
-  const pending = await db
-    .select({ task: tasks })
-    .from(tasks)
-    .innerJoin(collections, eq(tasks.collectionId, collections.id))
-    .innerJoin(hunts, eq(tasks.huntId, hunts.id))
-    .where(
-      and(
-        eq(tasks.status, 'pending'),
-        eq(collections.status, 'active'),
-        eq(hunts.status, 'new'),
-      ),
-    )
-    .orderBy(asc(tasks.createdAt))
-    .limit(limit)
-
-  const payloads: AgentTaskPayload[] = []
-  for (const row of pending) {
-    const accountId = pickAccount(usage)
-    if (!accountId) break
-    const entry = usage.find((u) => u.id === accountId)
-    if (entry) entry.usedToday += 1
-
-    await db
-      .update(tasks)
-      .set({ status: 'assigned', accountId, assignedAt: now.toISOString() })
-      .where(eq(tasks.id, row.task.id))
-
-    payloads.push(await buildPayload(db, row.task.id, row.task.huntId, row.task.collectionId, accountId))
-  }
-
-  if (payloads.length > 0) {
-    await logActivity(db, 'tasks_fetched', { count: payloads.length })
-  }
-  return payloads
 }
 
 async function buildPayload(

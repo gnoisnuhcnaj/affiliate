@@ -33,35 +33,57 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
 }
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params
-  const body = (await request.json().catch(() => null)) as PatchBody | null
-  if (!body) return NextResponse.json({ error: 'Body tidak valid' }, { status: 400 })
+  try {
+    // Auth check
+    const isAuthenticated = await requireAuth(request)
+    if (!isAuthenticated) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    }
 
-  const db = await getDb()
-  const existing = (await db.select().from(collections).where(eq(collections.id, id)))[0]
-  if (!existing) return NextResponse.json({ error: 'Koleksi tidak ditemukan' }, { status: 404 })
+    const { id } = await params
+    const body = (await request.json().catch(() => null)) as PatchBody | null
+    if (!body) return NextResponse.json({ error: 'Body tidak valid' }, { status: 400 })
 
-  const updates: Partial<typeof collections.$inferInsert> = { updatedAt: new Date().toISOString() }
-  if (body.name !== undefined) updates.name = body.name
-  if (body.captionTemplate !== undefined) updates.captionTemplate = body.captionTemplate
-  if (body.status !== undefined) updates.status = body.status
-  if (body.notes !== undefined) updates.notes = body.notes
+    const db = await getDb()
+    const existing = (await db.select().from(collections).where(eq(collections.id, id)))[0]
+    if (!existing) return NextResponse.json({ error: 'Koleksi tidak ditemukan' }, { status: 404 })
 
-  await db.update(collections).set(updates).where(eq(collections.id, id))
+    const updates: Partial<typeof collections.$inferInsert> = { updatedAt: new Date().toISOString() }
+    if (body.name !== undefined) updates.name = body.name
+    if (body.captionTemplate !== undefined) updates.captionTemplate = body.captionTemplate
+    if (body.status !== undefined) updates.status = body.status
+    if (body.notes !== undefined) updates.notes = body.notes
 
-  // A newly activated collection may unlock pending tasks for new hunts
-  if (body.status === 'active' && existing.status !== 'active') {
-    await generateTasks(db)
+    await db.update(collections).set(updates).where(eq(collections.id, id))
+
+    // A newly activated collection may unlock pending tasks for new hunts
+    if (body.status === 'active' && existing.status !== 'active') {
+      await generateTasks(db)
+    }
+    return NextResponse.json({ ok: true })
+  } catch (error) {
+    console.error('Update collection failed:', error)
+    return NextResponse.json({ error: 'Failed to update collection' }, { status: 500 })
   }
-  return NextResponse.json({ ok: true })
 }
 
-export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params
-  const db = await getDb()
-  // Gallery photos stay (join rows cascade); remove dependent history first (FK enforcement is ON).
-  await db.delete(postings).where(eq(postings.collectionId, id))
-  await db.delete(tasks).where(eq(tasks.collectionId, id))
-  await db.delete(collections).where(eq(collections.id, id))
-  return NextResponse.json({ ok: true })
+export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    // Auth check
+    const isAuthenticated = await requireAuth(request)
+    if (!isAuthenticated) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    }
+
+    const { id } = await params
+    const db = await getDb()
+    // Gallery photos stay (join rows cascade); remove dependent history first (FK enforcement is ON).
+    await db.delete(postings).where(eq(postings.collectionId, id))
+    await db.delete(tasks).where(eq(tasks.collectionId, id))
+    await db.delete(collections).where(eq(collections.id, id))
+    return NextResponse.json({ ok: true })
+  } catch (error) {
+    console.error('Delete collection failed:', error)
+    return NextResponse.json({ error: 'Failed to delete collection' }, { status: 500 })
+  }
 }
