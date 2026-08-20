@@ -87,4 +87,16 @@ export async function getDb(): Promise<DbConnection | null> {
   }
 }
 
+/**
+ * Get database connection - asserts non-null or throws error.
+ * Use this instead of getDb() when you need guaranteed db connection.
+ */
+export async function getDbOrThrow(): Promise<DbConnection> {
+  const db = await getDb()
+  if (!db) {
+    throw new Error('Database connection unavailable - ensure DATABASE_URL is configured in production')
+  }
+  return db
+}
+
 export type DbType = Awaited<ReturnType<typeof getDb>>
