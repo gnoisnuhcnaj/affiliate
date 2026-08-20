@@ -1,5 +1,5 @@
 import { nanoid } from 'nanoid'
-import type { Db, DbConnection } from '@/db'
+import type { DbConnection } from '@/db'
 import { activityLog } from '@/db/schema'
 
 /** Append an event to the activity log (agent communication trace). */

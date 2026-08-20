@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic'
 
 export async function GET() {
   try {
-    const db = await getDb()
+    const db = await getDbOrThrow()
     if (!db) throw new Error('Database not available')
     const typedDb = db as DbConnection
     const all = await typedDb.select().from(collections).orderBy(desc(collections.createdAt))
@@ -55,7 +55,7 @@ export async function POST(request: Request) {
     if (!body?.name?.trim() || !body.captionTemplate?.trim()) {
       return NextResponse.json({ error: 'Nama dan caption template wajib diisi' }, { status: 400 })
     }
-    const db = await getDb()
+    const db = await getDbOrThrow()
     if (!db) throw new Error('Database not available')
     const typedDb = db as DbConnection
     const id = nanoid()

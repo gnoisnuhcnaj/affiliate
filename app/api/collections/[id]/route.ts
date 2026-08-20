@@ -16,7 +16,7 @@ type PatchBody = {
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  const db = await getDb()
+  const db = await getDbOrThrow()
   if (!db) throw new Error('Database not available')
   const typedDb = db as DbConnection
   const collection = (await typedDb.select().from(collections).where(eq(collections.id, id)))[0]
@@ -47,7 +47,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const body = (await request.json().catch(() => null)) as PatchBody | null
     if (!body) return NextResponse.json({ error: 'Body tidak valid' }, { status: 400 })
 
-    const db = await getDb()
+    const db = await getDbOrThrow()
     if (!db) throw new Error('Database not available')
     const typedDb = db as DbConnection
     const existing = (await typedDb.select().from(collections).where(eq(collections.id, id)))[0]
@@ -81,7 +81,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
     }
 
     const { id } = await params
-    const db = await getDb()
+    const db = await getDbOrThrow()
     if (!db) throw new Error('Database not available')
     const typedDb = db as DbConnection
     // Gallery photos stay (join rows cascade); remove dependent history first (FK enforcement is ON).

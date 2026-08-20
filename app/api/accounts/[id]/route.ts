@@ -29,7 +29,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       return NextResponse.json({ ok: true })
     }
 
-    const db = await getDb()
+    const db = await getDbOrThrow()
     if (!db) throw new Error('Database not available')
 
     const typedDb = db as DbConnection

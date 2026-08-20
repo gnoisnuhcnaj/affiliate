@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { nanoid } from 'nanoid'
-import { getDb } from '@/db'
+import { getDbOrThrow } from '@/db'
 import { verifyAgentAuth } from '@/lib/api-auth'
 import { attachFailureScreenshot, getAssignedTask } from '@/lib/api-tasks'
 import { extensionFor, validatePhoto } from '@/lib/photos'
@@ -28,7 +28,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
   // Validate the task state BEFORE uploading — otherwise a rejected request
   // would leave orphan bytes in object storage.
-  const db = await getDb()
+  const db = await getDbOrThrow()
   const task = await getAssignedTask(db, id)
   if (!task) return NextResponse.json({ error: 'task not in assigned state' }, { status: 409 })
 

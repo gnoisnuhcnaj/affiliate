@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { desc, eq, gte, sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
-import { getDb } from '@/db'
+import { getDbOrThrow } from '@/db'
 import { accounts, postings } from '@/db/schema'
 import { requireAuth } from '@/lib/api-auth-middleware'
 
@@ -15,7 +15,7 @@ function startOfTodayIso(): string {
 
 export async function GET() {
   try {
-    const db = await getDb()
+    const db = await getDbOrThrow()
     if (!db) throw new Error('Database not available')
 
     const all = await db.select().from(accounts).orderBy(desc(accounts.createdAt))
@@ -59,7 +59,7 @@ export async function POST(request: Request) {
     if (!username) return NextResponse.json({ error: 'Username wajib diisi' }, { status: 400 })
     const dailyLimit = body?.dailyLimit && body.dailyLimit > 0 ? Math.round(Math.min(Math.max(1, body.dailyLimit), 250)) : 50
 
-    const db = await getDb()
+    const db = await getDbOrThrow()
     if (!db) throw new Error('Database not available')
 
     const existing = (await db.select().from(accounts).where(eq(accounts.username, username)))[0]

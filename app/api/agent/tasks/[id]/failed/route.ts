@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { getDb } from '@/db'
+import { getDbOrThrow } from '@/db'
 import { verifyAgentAuth } from '@/lib/api-auth'
 import { failTask } from '@/lib/api-tasks'
 
@@ -12,7 +12,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const { id } = await params
   const body = (await request.json().catch(() => null)) as { reason?: string } | null
   const reason = body?.reason ?? 'unknown error'
-  const db = await getDb()
+  const db = await getDbOrThrow()
   const ok = await failTask(db, id, reason)
   if (!ok) return NextResponse.json({ error: 'task not in assigned state' }, { status: 409 })
   return NextResponse.json({ ok: true })

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { getDb } from '@/db'
+import { getDbOrThrow } from '@/db'
 import { verifyAgentAuth } from '@/lib/api-auth'
 import { reportPosting } from '@/lib/api-postings'
 
@@ -21,7 +21,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'taskId, commentPermalink, captionUsed, postedAt are required' }, { status: 400 })
   }
 
-  const db = await getDb()
+  const db = await getDbOrThrow()
   const ok = await reportPosting(db, {
     taskId: body.taskId,
     commentPermalink: body.commentPermalink,

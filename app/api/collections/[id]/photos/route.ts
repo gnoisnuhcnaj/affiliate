@@ -19,7 +19,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (!body?.photoIds || body.photoIds.length === 0) {
       return NextResponse.json({ error: 'Pilih minimal satu foto' }, { status: 400 })
     }
-    const db = await getDb()
+    const db = await getDbOrThrow()
     if (!db) throw new Error('Database not available')
     const typedDb = db as DbConnection
     const existing = await typedDb.select().from(collectionPhotos).where(eq(collectionPhotos.collectionId, id))
@@ -55,7 +55,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const { id } = await params
     const body = (await request.json().catch(() => null)) as { photos?: Array<{ photoId: string; position: number }> } | null
     if (!body?.photos) return NextResponse.json({ error: 'Body tidak valid' }, { status: 400 })
-    const db = await getDb()
+    const db = await getDbOrThrow()
     if (!db) throw new Error('Database not available')
     const typedDb = db as DbConnection
     for (const item of body.photos) {

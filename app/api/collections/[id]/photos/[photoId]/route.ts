@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { and, eq } from 'drizzle-orm'
-import { getDb } from '@/db'
+import { getDbOrThrow } from '@/db'
 import { collectionPhotos } from '@/db/schema'
 import { requireAuth } from '@/lib/api-auth-middleware'
 
@@ -15,7 +15,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
     }
 
     const { id, photoId } = await params
-    const db = await getDb()
+    const db = await getDbOrThrow()
     if (!db) throw new Error('Database not available')
 
     await db.delete(collectionPhotos).where(and(eq(collectionPhotos.collectionId, id), eq(collectionPhotos.photoId, photoId)))

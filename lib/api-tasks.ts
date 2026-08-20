@@ -1,5 +1,5 @@
 import { and, asc, eq, gte, sql } from 'drizzle-orm'
-import type { Db } from '@/db'
+import type { DbConnection } from '@/db'
 import { accounts, collectionPhotos, collections, hunts, photos, postings, tasks } from '@/db/schema'
 import { isStaleAssigned, pickAccount, type AccountUsage } from './task-assignment'
 import { logActivity } from './activity-log'
@@ -32,7 +32,7 @@ function startOfTodayIso(now: Date): string {
  * Fetch and assign pending tasks atomically using database transaction
  * to prevent race conditions when multiple agents call simultaneously.
  */
-export async function fetchAndAssignTasks(db: Db, limit: number): Promise<AgentTaskPayload[]> {
+export async function fetchAndAssignTasks(db: DbConnection, limit: number): Promise<AgentTaskPayload[]> {
   const now = new Date()
 
   try {
@@ -93,11 +93,11 @@ export async function fetchAndAssignTasks(db: Db, limit: number): Promise<AgentT
           .set({ status: 'assigned', accountId, assignedAt: now.toISOString() })
           .where(eq(tasks.id, row.task.id))
 
-        payloads.push(await buildPayload(tx as unknown as Db, row.task.id, row.task.huntId, row.task.collectionId, accountId))
+        payloads.push(await buildPayload(tx as unknown as DbConnection, row.task.id, row.task.huntId, row.task.collectionId, accountId))
       }
 
       if (payloads.length > 0) {
-        await logActivity(tx as unknown as Db, 'tasks_fetched', { count: payloads.length })
+        await logActivity(tx as DbConnection, 'tasks_fetched', { count: payloads.length })
       }
       return payloads
     })
@@ -107,7 +107,7 @@ export async function fetchAndAssignTasks(db: Db, limit: number): Promise<AgentT
 }
 
 async function buildPayload(
-  db: Db,
+  db: DbConnection,
   taskId: string,
   huntId: string,
   collectionId: string,
@@ -149,14 +149,14 @@ async function buildPayload(
 }
 
 /** The task if it exists and is currently assigned; null otherwise. */
-export async function getAssignedTask(db: Db, taskId: string) {
+export async function getAssignedTask(db: DbConnection, taskId: string) {
   const task = (await db.select().from(tasks).where(eq(tasks.id, taskId)))[0]
   if (!task || task.status !== 'assigned') return null
   return task
 }
 
 /** Agent confirms it started working on the task. Only valid when assigned. */
-export async function claimTask(db: Db, taskId: string): Promise<boolean> {
+export async function claimTask(db: DbConnection, taskId: string): Promise<boolean> {
   const task = await getAssignedTask(db, taskId)
   if (!task) return false
   await logActivity(db, 'task_claimed', { taskId })
@@ -164,7 +164,7 @@ export async function claimTask(db: Db, taskId: string): Promise<boolean> {
 }
 
 /** Agent reports a failure; the task will not be retried automatically. */
-export async function failTask(db: Db, taskId: string, reason: string): Promise<boolean> {
+export async function failTask(db: DbConnection, taskId: string, reason: string): Promise<boolean> {
   const task = await getAssignedTask(db, taskId)
   if (!task) return false
   await db
@@ -181,7 +181,7 @@ export async function failTask(db: Db, taskId: string, reason: string): Promise<
  * route); here we only persist the reference. Only valid while the task is
  * still assigned — the agent uploads the screenshot BEFORE reporting failed.
  */
-export async function attachFailureScreenshot(db: Db, taskId: string, filename: string): Promise<boolean> {
+export async function attachFailureScreenshot(db: DbConnection, taskId: string, filename: string): Promise<boolean> {
   const task = await getAssignedTask(db, taskId)
   if (!task) return false
   await db.update(tasks).set({ failureScreenshot: filename }).where(eq(tasks.id, taskId))

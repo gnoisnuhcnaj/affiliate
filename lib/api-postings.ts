@@ -80,7 +80,7 @@ export async function reportPosting(db: DbConnection, report: PostingReport): Pr
         .set({ status: 'done', completedAt: new Date().toISOString() })
         .where(eq(tasks.id, task.id))
       await tx.update(hunts).set({ status: 'used' }).where(eq(hunts.id, hunt.id))
-      await logActivity(tx as unknown as Db, 'post_reported', { taskId: task.id })
+      await logActivity(tx as unknown as DbConnection, 'post_reported', { taskId: task.id })
     })
     return true
   } catch {
