@@ -12,9 +12,9 @@ import * as schema from './schema'
 
 const MIGRATIONS_DIR = path.join(process.cwd(), 'drizzle')
 
-export type DbConnection = NodePgDatabase<typeof schema> | PgliteDatabase<typeof schema>
+export type Db = NodePgDatabase<typeof schema> | PgliteDatabase<typeof schema> | null
 
-async function createDb(): Promise<DbConnection | null> {
+async function createDb(): Promise<Db> {
   // Skip database initialization during build time (Next.js build phase)
   if (process.env.NEXT_PHASE === 'phase-production-build') {
     console.log('[db] Skipping initialization during build - will init at runtime')
@@ -44,16 +44,16 @@ async function createDb(): Promise<DbConnection | null> {
 // instances on the same data dir — separate caches that don't see each
 // other's writes. globalThis keeps a single instance per process.
 const globalForDb = globalThis as unknown as {
-  dbPromise?: Promise<DbConnection | null>
+  dbPromise?: Promise<Db>
 }
 
 // Don't auto-initialize at module load time - defer to first getDb() call
 // This allows production builds to succeed without DATABASE_URL being set
 let initialized = false
 let hasError = false
-let result: DbConnection | null = null
+let result: Db = null
 
-async function ensureInitialized(): Promise<DbConnection | null> {
+async function ensureInitialized(): Promise<Db> {
   if (initialized) return result
   if (hasError) throw new Error('Database failed to initialize')
 
@@ -74,7 +74,7 @@ async function ensureInitialized(): Promise<DbConnection | null> {
  * At runtime with DATABASE_URL: returns NodePgDatabase connection
  * At runtime without DATABASE_URL: throws error
  */
-export async function getDb(): Promise<DbConnection | null> {
+export async function getDb(): Promise<Db> {
   try {
     const db = await ensureInitialized()
     if (db === null && process.env.NEXT_PHASE !== 'phase-production-build') {
@@ -91,9 +91,9 @@ export async function getDb(): Promise<DbConnection | null> {
  * Get database connection - asserts non-null or throws error.
  * Use this instead of getDb() when you need guaranteed db connection.
  */
-export async function getDbOrThrow(): Promise<DbConnection> {
+export async function getDbOrThrow(): Promise<Db> {
   const db = await getDb()
-  if (!db) {
+  if (!db || typeof db.select !== 'function') {
     throw new Error('Database connection unavailable - ensure DATABASE_URL is configured in production')
   }
   return db
