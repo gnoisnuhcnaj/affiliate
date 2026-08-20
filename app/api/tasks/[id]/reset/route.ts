@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { eq } from 'drizzle-orm'
-import { getDb } from '@/db'
+import { getDbOrThrow } from '@/db'
 import { tasks } from '@/db/schema'
 import { requireAuth } from '@/lib/api-auth-middleware'
 
@@ -15,7 +15,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     }
 
     const { id } = await params
-    const db = await getDb()
+    const db = await getDbOrThrow()
     const task = (await db.select().from(tasks).where(eq(tasks.id, id)))[0]
     if (!task) return NextResponse.json({ error: 'Task tidak ditemukan' }, { status: 404 })
     if (task.status !== 'failed') {
