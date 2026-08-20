@@ -4,6 +4,7 @@ import { usePathname } from 'next/navigation'
 import { Separator } from '@/components/ui/separator'
 import { SidebarTrigger } from '@/components/ui/sidebar'
 import { isActivePath, NAV_GROUPS } from '@/components/app-sidebar'
+import { ThemeToggle } from './theme-toggle'
 
 export function SiteHeader() {
   const pathname = usePathname()
@@ -15,6 +16,9 @@ export function SiteHeader() {
         <SidebarTrigger className="-ml-1" />
         <Separator orientation="vertical" className="mx-2 data-[orientation=vertical]:h-4" />
         <h1 className="text-base font-medium">{current?.label ?? 'Affiliate LivouGroup'}</h1>
+        <div className="ml-auto flex items-center gap-2">
+          <ThemeToggle />
+        </div>
       </div>
     </header>
   )
