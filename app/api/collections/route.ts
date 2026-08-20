@@ -56,8 +56,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Nama dan caption template wajib diisi' }, { status: 400 })
     }
     const db = await getDb()
+    if (!db) throw new Error('Database not available')
+    const typedDb = db as DbConnection
     const id = nanoid()
-    await db.insert(collections).values({
+    await typedDb.insert(collections).values({
       id,
       name: body.name.trim(),
       captionTemplate: body.captionTemplate.trim(),
