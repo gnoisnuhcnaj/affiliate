@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { and, eq } from 'drizzle-orm'
-import { getDb } from '@/db'
+import { type DbConnection, getDb } from '@/db'
 import { collectionPhotos } from '@/db/schema'
 import { requireAuth } from '@/lib/api-auth-middleware'
 
@@ -20,7 +20,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       return NextResponse.json({ error: 'Pilih minimal satu foto' }, { status: 400 })
     }
     const db = await getDb()
-    const existing = await db.select().from(collectionPhotos).where(eq(collectionPhotos.collectionId, id))
+    if (!db) throw new Error('Database not available')
+    const typedDb = db as DbConnection
+    const existing = await typedDb.select().from(collectionPhotos).where(eq(collectionPhotos.collectionId, id))
     const existingPhotoIds = new Set(existing.map((e: typeof collectionPhotos.$inferSelect) => e.photoId))
     let nextPosition = existing.length === 0 ? 0 : Math.max(...existing.map((e: typeof collectionPhotos.$inferSelect) => e.position)) + 1
 
@@ -54,8 +56,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const body = (await request.json().catch(() => null)) as { photos?: Array<{ photoId: string; position: number }> } | null
     if (!body?.photos) return NextResponse.json({ error: 'Body tidak valid' }, { status: 400 })
     const db = await getDb()
+    if (!db) throw new Error('Database not available')
+    const typedDb = db as DbConnection
     for (const item of body.photos) {
-      await db
+      await typedDb
         .update(collectionPhotos)
         .set({ position: item.position })
         .where(and(eq(collectionPhotos.photoId, item.photoId), eq(collectionPhotos.collectionId, id)))

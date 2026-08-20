@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { asc, desc, sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
-import { type DbConnection, getDb } from '@/db'
+import { getDb } from '@/db'
 import { collectionPhotos, collections, postings } from '@/db/schema'
 import { requireAuth } from '@/lib/api-auth-middleware'
 
@@ -10,9 +10,11 @@ export const dynamic = 'force-dynamic'
 export async function GET() {
   try {
     const db = await getDb()
-    const all = await db.select().from(collections).orderBy(desc(collections.createdAt))
-    const joinRows = await db.select().from(collectionPhotos).orderBy(asc(collectionPhotos.position))
-    const countRows = await db
+    if (!db) throw new Error('Database not available')
+    const typedDb = db as DbConnection
+    const all = await typedDb.select().from(collections).orderBy(desc(collections.createdAt))
+    const joinRows = await typedDb.select().from(collectionPhotos).orderBy(asc(collectionPhotos.position))
+    const countRows = await typedDb
       .select({ collectionId: postings.collectionId, count: sql<number>`count(*)` })
       .from(postings)
       .groupBy(postings.collectionId)

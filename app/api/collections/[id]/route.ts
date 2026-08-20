@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { asc, eq } from 'drizzle-orm'
-import { getDb } from '@/db'
+import { type DbConnection, getDb } from '@/db'
 import { collectionPhotos, collections, photos, postings, tasks } from '@/db/schema'
 import { generateTasks } from '@/lib/task-generation'
 import { requireAuth } from '@/lib/api-auth-middleware'
@@ -17,7 +17,9 @@ type PatchBody = {
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   const db = await getDb()
-  const collection = (await db.select().from(collections).where(eq(collections.id, id)))[0]
+  if (!db) throw new Error('Database not available')
+  const typedDb = db as DbConnection
+  const collection = (await typedDb.select().from(collections).where(eq(collections.id, id)))[0]
   if (!collection) return NextResponse.json({ error: 'Koleksi tidak ditemukan' }, { status: 404 })
   const albumRows = await db
     .select({
@@ -46,7 +48,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (!body) return NextResponse.json({ error: 'Body tidak valid' }, { status: 400 })
 
     const db = await getDb()
-    const existing = (await db.select().from(collections).where(eq(collections.id, id)))[0]
+    if (!db) throw new Error('Database not available')
+    const typedDb = db as DbConnection
+    const existing = (await typedDb.select().from(collections).where(eq(collections.id, id)))[0]
     if (!existing) return NextResponse.json({ error: 'Koleksi tidak ditemukan' }, { status: 404 })
 
     const updates: Partial<typeof collections.$inferInsert> = { updatedAt: new Date().toISOString() }
@@ -55,11 +59,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (body.status !== undefined) updates.status = body.status
     if (body.notes !== undefined) updates.notes = body.notes
 
-    await db.update(collections).set(updates).where(eq(collections.id, id))
+    await typedDb.update(collections).set(updates).where(eq(collections.id, id))
 
     // A newly activated collection may unlock pending tasks for new hunts
     if (body.status === 'active' && existing.status !== 'active') {
-      await generateTasks(db)
+      await generateTasks(typedDb)
     }
     return NextResponse.json({ ok: true })
   } catch (error) {
@@ -78,10 +82,12 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
 
     const { id } = await params
     const db = await getDb()
+    if (!db) throw new Error('Database not available')
+    const typedDb = db as DbConnection
     // Gallery photos stay (join rows cascade); remove dependent history first (FK enforcement is ON).
-    await db.delete(postings).where(eq(postings.collectionId, id))
-    await db.delete(tasks).where(eq(tasks.collectionId, id))
-    await db.delete(collections).where(eq(collections.id, id))
+    await typedDb.delete(postings).where(eq(postings.collectionId, id))
+    await typedDb.delete(tasks).where(eq(tasks.collectionId, id))
+    await typedDb.delete(collections).where(eq(collections.id, id))
     return NextResponse.json({ ok: true })
   } catch (error) {
     console.error('Delete collection failed:', error)
