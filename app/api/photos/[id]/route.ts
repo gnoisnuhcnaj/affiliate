@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { eq } from 'drizzle-orm'
-import { getDb } from '@/db'
+import { getDbOrThrow } from '@/db'
 import { photos, products } from '@/db/schema'
 import { productLinkSnapshot } from '@/lib/photos'
 import { deletePhoto } from '@/lib/r2'
@@ -32,7 +32,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (body.brand !== undefined) updates.brand = body.brand.trim()
     if (body.picName !== undefined) updates.picName = body.picName.trim()
 
-    const db = await getDb()
+    const db = await getDbOrThrow()
     const photo = (await db.select().from(photos).where(eq(photos.id, id)))[0]
     if (!photo) return NextResponse.json({ error: 'Foto tidak ditemukan' }, { status: 404 })
 
@@ -72,7 +72,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
     }
 
     const { id } = await params
-    const db = await getDb()
+    const db = await getDbOrThrow()
     const photo = (await db.select().from(photos).where(eq(photos.id, id)))[0]
     if (!photo) return NextResponse.json({ error: 'Foto tidak ditemukan' }, { status: 404 })
     await deletePhoto(photo.filename)
