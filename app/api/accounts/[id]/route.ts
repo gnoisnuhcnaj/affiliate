@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { eq } from 'drizzle-orm'
-import { type DbConnection, getDb } from '@/db'
+import { type DbConnection, getDbOrThrow } from '@/db'
 import { accounts } from '@/db/schema'
 import { requireAuth } from '@/lib/api-auth-middleware'
 

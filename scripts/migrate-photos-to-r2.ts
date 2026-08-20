@@ -32,6 +32,7 @@ async function main() {
     process.exit(1)
   }
   const db = await getDb()
+  if (!db) throw new Error('Database not available - ensure DATABASE_URL is configured')
   const allPhotos = await db.select().from(photos)
   const dir = path.join(process.cwd(), 'photos')
   let uploaded = 0

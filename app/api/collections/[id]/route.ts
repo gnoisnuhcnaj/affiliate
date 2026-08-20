@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { asc, eq } from 'drizzle-orm'
-import { type DbConnection, getDb } from '@/db'
+import { type DbConnection, getDbOrThrow } from '@/db'
 import { collectionPhotos, collections, photos, postings, tasks } from '@/db/schema'
 import { generateTasks } from '@/lib/task-generation'
 import { requireAuth } from '@/lib/api-auth-middleware'

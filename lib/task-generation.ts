@@ -1,6 +1,6 @@
 import { and, asc, eq, isNull, sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
-import type { Db } from '@/db'
+import type { DbConnection } from '@/db'
 import { collections, hunts, tasks } from '@/db/schema'
 
 /**
@@ -9,7 +9,7 @@ import { collections, hunts, tasks } from '@/db/schema'
  * (ordered by createdAt) so traffic is spread across products.
  * Returns the number of tasks created. Idempotent.
  */
-export async function generateTasks(db: Db): Promise<number> {
+export async function generateTasks(db: DbConnection): Promise<number> {
   const activeCollections = await db
     .select()
     .from(collections)

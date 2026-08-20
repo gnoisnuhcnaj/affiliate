@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { asc, desc, sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
-import { type DbConnection, getDb } from '@/db'
+import { type DbConnection, getDbOrThrow } from '@/db'
 import { collectionPhotos, collections, postings } from '@/db/schema'
 import { requireAuth } from '@/lib/api-auth-middleware'
 

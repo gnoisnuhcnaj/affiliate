@@ -1,10 +1,10 @@
 import { desc, eq } from 'drizzle-orm'
-import type { Db } from '@/db'
+import type { DbConnection } from '@/db'
 import { activityLog } from '@/db/schema'
 
 export const AGENT_ONLINE_WINDOW_MS = 60 * 60 * 1000 // 1 hour
 
-export async function lastHeartbeatAt(db: Db): Promise<string | null> {
+export async function lastHeartbeatAt(db: DbConnection): Promise<string | null> {
   const rows = await db
     .select({ createdAt: activityLog.createdAt })
     .from(activityLog)
