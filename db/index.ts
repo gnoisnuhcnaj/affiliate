@@ -13,6 +13,7 @@ import * as schema from './schema'
 const MIGRATIONS_DIR = path.join(process.cwd(), 'drizzle')
 
 export type Db = NodePgDatabase<typeof schema> | PgliteDatabase<typeof schema> | null
+export type DbConnection = NodePgDatabase<typeof schema> | PgliteDatabase<typeof schema>
 
 async function createDb(): Promise<Db> {
   // Skip database initialization during build time (Next.js build phase)
@@ -88,15 +89,24 @@ export async function getDb(): Promise<Db> {
 }
 
 /**
- * Get database connection - asserts non-null or throws error.
- * Use this instead of getDb() when you need guaranteed db connection.
+ * Get database connection with explicit typing to avoid any casts.
  */
-export async function getDbOrThrow(): Promise<Db> {
-  const db = await getDb()
-  if (!db || typeof db.select !== 'function') {
+async function createValidDb(): Promise<DbConnection> {
+  const rawDb = await getDb()
+  if (!rawDb) {
     throw new Error('Database connection unavailable - ensure DATABASE_URL is configured in production')
   }
-  return db
+
+  if (typeof rawDb.select === 'function') {
+    // It's a valid NodePgDatabase or PgliteDatabase connection
+    return rawDb as unknown as DbConnection
+  }
+
+  throw new Error('Invalid database instance')
+}
+
+export async function getDbOrThrow(): Promise<DbConnection> {
+  return createValidDb()
 }
 
 export type DbType = Awaited<ReturnType<typeof getDb>>
