@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
-import type { Db } from '@/db'
+import type { DbConnection } from '@/db'
 import { huntMetrics, hunts } from '@/db/schema'
 import { logActivity } from './activity-log'
 import { generateTasks } from './task-generation'
@@ -23,7 +23,7 @@ export interface HuntReportResult {
  * Upsert a hunted post by postUrl and append a metrics snapshot.
  * New hunts immediately become pending tasks (round-robin over active collections).
  */
-export async function reportHunt(db: Db, report: HuntReport): Promise<HuntReportResult> {
+export async function reportHunt(db: DbConnection, report: HuntReport): Promise<HuntReportResult> {
   const existing = (await db.select().from(hunts).where(eq(hunts.postUrl, report.postUrl)))[0]
 
   let hunt = existing

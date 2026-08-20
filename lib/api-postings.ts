@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
-import type { Db } from '@/db'
+import type { DbConnection } from '@/db'
 import { METRIC_KEYS, hunts, postings, tasks } from '@/db/schema'
 import type { TargetSnapshot } from '@/db/schema'
 import type { TrackerAccountStatus } from '@/lib/tracker'
@@ -51,7 +51,7 @@ function normalizeSnapshot(raw: unknown): TargetSnapshot | null {
  * Effects: insert postings row, task -> done, hunt -> used.
  * Uses transaction to ensure all operations succeed or fail together.
  */
-export async function reportPosting(db: Db, report: PostingReport): Promise<boolean> {
+export async function reportPosting(db: DbConnection, report: PostingReport): Promise<boolean> {
   const selectedTasks = await db.select().from(tasks).where(eq(tasks.id, report.taskId))
   const task = selectedTasks.at(0)
   if (!task || task.status !== 'assigned' || !task.accountId) return false

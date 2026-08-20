@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { getDb } from '@/db'
+import { getDbOrThrow } from '@/db'
 import { verifyAgentAuth } from '@/lib/api-auth'
 import { reportHunt } from '@/lib/api-hunts'
 
@@ -21,7 +21,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'postUrl and authorUsername are required' }, { status: 400 })
   }
 
-  const db = await getDb()
+  const db = await getDbOrThrow()
   const result = await reportHunt(db, {
     postUrl: body.postUrl,
     authorUsername: body.authorUsername,
