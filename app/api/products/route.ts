@@ -54,7 +54,7 @@ export async function POST(request: Request) {
     const validationError = validatePhoto(file.type, file.size)
     if (validationError) return NextResponse.json({ error: validationError }, { status: 400 })
 
-    const db = await getDb()
+    const db = await getDbOrThrow()
     const duplicate = (
       await db.select().from(products).where(and(ilike(products.brand, brand), ilike(products.name, name))).limit(1)
     )[0]
