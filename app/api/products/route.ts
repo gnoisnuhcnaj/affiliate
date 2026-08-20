@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { and, desc, eq, ilike } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
-import { getDb } from '@/db'
+import { getDbOrThrow } from '@/db'
 import { products } from '@/db/schema'
 import { extensionFor, validatePhoto } from '@/lib/photos'
 import { photoPublicUrl, r2Configured, uploadPhoto } from '@/lib/r2'
@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic'
 
 export async function GET() {
   try {
-    const db = await getDb()
+    const db = await getDbOrThrow()
     const all = await db.select().from(products).orderBy(desc(products.createdAt))
     return NextResponse.json({ products: all })
   } catch (error) {

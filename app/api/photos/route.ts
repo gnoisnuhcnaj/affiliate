@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { desc, eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
-import { getDb } from '@/db'
+import { getDbOrThrow } from '@/db'
 import { photos, products } from '@/db/schema'
 import { extensionFor, productLinkSnapshot, validatePhoto } from '@/lib/photos'
 import { photoPublicUrl, r2Configured, uploadPhoto } from '@/lib/r2'
@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic'
 
 export async function GET() {
   try {
-    const db = await getDb()
+    const db = await getDbOrThrow()
     const all = await db.select().from(photos).orderBy(desc(photos.uploadedAt))
     return NextResponse.json({ photos: all })
   } catch (error) {
@@ -43,7 +43,7 @@ export async function POST(request: Request) {
     // Linked mode: one registered product for all files of this session — links,
     // product name and brand are copied from the product as snapshots.
     const productId = String(form.get('productId') ?? '').trim() || null
-    const db = await getDb()
+    const db = await getDbOrThrow()
     let product: (typeof products.$inferSelect) | null = null
     if (productId) {
       product = (await db.select().from(products).where(eq(products.id, productId)))[0]
