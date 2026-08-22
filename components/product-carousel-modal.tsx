@@ -49,15 +49,8 @@ export function ProductCarouselModal({
     }
   }, [api])
 
-  // Scroll to initial index once the carousel is ready
-  useEffect(() => {
-    if (api && currentSlide !== initialIndex) {
-      api.scrollTo(initialIndex, true)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api])
-
-  // Keep the tracked slide in sync when reopening on a different photo
+  // Reopen on a different photo: remount via key handles the fresh index,
+  // but keep the tracked slide in sync if initialIndex ever changes in place.
   useEffect(() => {
     setCurrentSlide(initialIndex)
     if (api) api.scrollTo(initialIndex, true)
@@ -80,7 +73,9 @@ export function ProductCarouselModal({
         </DialogTitle>
         <Carousel
           setApi={setApi}
-          opts={{ align: 'center', loop: false }}
+          // startIndex makes embla land on the clicked photo natively;
+          // seeding currentSlide alone never scrolls the track (snap 0 wins).
+          opts={{ align: 'center', loop: false, startIndex: initialIndex }}
           // min-w-0 lets the carousel shrink inside the dialog's grid —
           // without it the embla track's min-content (all slides) forces
           // the region wider than the dialog and the card drifts off-center.
