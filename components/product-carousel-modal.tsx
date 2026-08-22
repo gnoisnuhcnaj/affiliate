@@ -79,7 +79,8 @@ export function ProductCarouselModal({
             {products.map((product) => (
               <CarouselItem key={product.id} className="basis-full">
                 {/* Card container */}
-                <div className="relative w-full overflow-hidden rounded-xl aspect-[4/5] group">
+                {/* 9:16 card, sized by viewport height so it never overflows the screen */}
+                <div className="relative mx-auto aspect-[9/16] h-[min(calc(100dvh-120px),853px)] max-w-full overflow-hidden rounded-xl group">
                   {/* Photo fills entire card */}
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img

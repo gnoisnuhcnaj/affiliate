@@ -27,8 +27,13 @@ import { Input } from '@/components/ui/input'
 import { Separator } from '@/components/ui/separator'
 import type { GalleryPhoto } from './gallery-grid'
 
-// Shared by the carousel card and this drawer so their widths can never drift.
+// The 9:16 carousel card is sized by viewport height, so its rendered width is
+// dynamic. The drawer mirrors that with the same formula (9/16 of the card's
+// height budget) so the two stay visually aligned.
 export const CAROUSEL_CARD_WIDTH = 'max-w-[calc(100%-2rem)] sm:max-w-[480px]'
+export const CAROUSEL_CARD_HEIGHT = 'h-[min(calc(100dvh-120px),853px)]'
+export const CAROUSEL_DRAWER_WIDTH =
+  'w-[min(calc((100dvh-120px)*9/16),480px,calc(100%-2rem))]'
 
 export interface ProductDetail extends GalleryPhoto {
   productName: string
@@ -161,7 +166,7 @@ export function ProductDetailDrawer({
   return (
     <>
       <Drawer open={open} onOpenChange={(next) => !next && onClose()}>
-        <DrawerContent className={`mx-auto ${CAROUSEL_CARD_WIDTH}`}>
+        <DrawerContent className={`mx-auto ${CAROUSEL_DRAWER_WIDTH}`}>
           <DrawerHeader className="text-center">
             <DrawerTitle>Detail Produk</DrawerTitle>
             <DrawerDescription>
