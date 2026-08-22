@@ -88,15 +88,15 @@ export function ProductCarouselModal({
                 {/* 9:16 card, sized by viewport height so it never overflows the screen */}
                 <div className="relative mx-auto aspect-[9/16] h-[min(calc(100dvh-120px),853px)] max-w-full overflow-hidden rounded-xl group">
                   {/*
-                    Photo fills the 9:16 frame by height, keeping its natural
-                    aspect ratio and centered: 9:16 photos cover it edge-to-edge,
-                    wider ones letterbox onto the fully transparent background.
+                    Photo contained WHOLE inside the 9:16 frame — never
+                    cropped or zoomed. Photos whose ratio differs from 9:16
+                    leave transparent letterbox bands inside the frame.
                   */}
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={`/photos/${product.filename}`}
                     alt={product.productName}
-                    className="absolute top-1/2 left-1/2 h-full max-w-none -translate-x-1/2 -translate-y-1/2 object-contain"
+                    className="h-full w-full object-contain"
                   />
 
                   {/* Bottom gradient only — keeps the letterbox area clear */}
