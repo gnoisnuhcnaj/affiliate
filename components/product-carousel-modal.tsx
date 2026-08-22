@@ -66,9 +66,9 @@ export function ProductCarouselModal({
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      {/* fit-content so the transparent dialog hugs the 9:16 card — no dead
-          bands left/right of the photo */}
-      <DialogContent className="w-fit max-w-[calc(100%-2rem)] border-0 bg-transparent p-0 shadow-none [&>button]:hidden">
+      {/* Fit-content hugs the 9:16 card; the built-in overlay dim + blur are
+          neutralized so the letterbox area is truly transparent. */}
+      <DialogContent className="w-fit max-w-[calc(100%-2rem)] border-0 bg-transparent p-0 shadow-none [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent [&>[data-slot=dialog-overlay]]:backdrop-blur-none">
         <DialogTitle className="sr-only">
           Foto produk: {products[currentSlide]?.productName ?? ''}
         </DialogTitle>
@@ -84,19 +84,19 @@ export function ProductCarouselModal({
                 {/* 9:16 card, sized by viewport height so it never overflows the screen */}
                 <div className="relative mx-auto aspect-[9/16] h-[min(calc(100dvh-120px),853px)] max-w-full overflow-hidden rounded-xl group">
                   {/*
-                    Photo keeps its natural aspect ratio, centered in the 9:16
-                    frame: 9:16 photos fill it edge-to-edge, wider ones letterbox
-                    onto the fully transparent frame background.
+                    Photo fills the 9:16 frame by height, keeping its natural
+                    aspect ratio and centered: 9:16 photos cover it edge-to-edge,
+                    wider ones letterbox onto the fully transparent background.
                   */}
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={`/photos/${product.filename}`}
                     alt={product.productName}
-                    className="absolute inset-0 m-auto max-h-full max-w-full object-contain"
+                    className="absolute top-1/2 left-1/2 h-full max-w-none -translate-x-1/2 -translate-y-1/2 object-contain"
                   />
 
-                  {/* Gradient overlay for better text readability */}
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
+                  {/* Bottom gradient only — keeps the letterbox area clear */}
+                  <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-black/70 to-transparent" />
 
                   {/* Close button - positioned at top-right of CARD */}
                   <Button
