@@ -143,8 +143,8 @@ export function ProductCarouselModal({
           />
         </Carousel>
 
-        {/* Pagination indicator */}
-        <div className="mt-4 text-center">
+        {/* Pagination indicator (outside the photo; -mt-2 cancels the dialog's grid gap) */}
+        <div className="-mt-2 pb-2 text-center">
           <span className="px-3 py-1.5 text-xs font-semibold text-white bg-black/60 backdrop-blur-sm rounded-full shadow-lg">
             {currentSlide + 1} dari {products.length}
           </span>
