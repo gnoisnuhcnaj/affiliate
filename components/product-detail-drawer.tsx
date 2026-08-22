@@ -1,92 +1,143 @@
 'use client'
 
-import { useState } from 'react'
-import { copyToClipboard } from '@/lib/utils'
+import { useEffect, useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetFooter,
-  SheetHeader,
-  SheetTitle,
-} from '@/components/ui/sheet'
-import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
+import { Button } from '@/components/ui/button'
+import {
+  Drawer,
+  DrawerContent,
+  DrawerDescription,
+  DrawerFooter,
+  DrawerHeader,
+  DrawerTitle,
+} from '@/components/ui/drawer'
+import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Input } from '@/components/ui/input'
 import { Separator } from '@/components/ui/separator'
-import { Badge } from '@/components/ui/badge'
 import type { GalleryPhoto } from './gallery-grid'
 
 export interface ProductDetail extends GalleryPhoto {
   productName: string
   brand: string
-  shopeeLink?: string | null
-  tiktokLink?: string | null
-  createdAt?: string
 }
 
 interface ProductDetailDrawerProps {
   product: ProductDetail | null
   open: boolean
   onClose: () => void
-  onEdit?: (product: ProductDetail) => void
-  onDelete?: (product: ProductDetail) => void
+  onDeleted: (product: ProductDetail) => void
 }
 
 export function ProductDetailDrawer({
   product,
   open,
   onClose,
-  onEdit,
-  onDelete,
+  onDeleted,
 }: ProductDetailDrawerProps) {
-  const [deleting, setDeleting] = useState(false)
+  const router = useRouter()
   const [editing, setEditing] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [confirmOpen, setConfirmOpen] = useState(false)
+  const [attempted, setAttempted] = useState(false)
+
+  // Form fields (edit mode)
+  const [productName, setProductName] = useState('')
+  const [brand, setBrand] = useState('')
+  const [picName, setPicName] = useState('')
+
+  // Sync form state whenever the drawer opens for a product
+  useEffect(() => {
+    if (open && product) {
+      setProductName(product.productName ?? '')
+      setBrand(product.brand ?? '')
+      setPicName(product.picName ?? '')
+      setEditing(false)
+      setAttempted(false)
+    }
+  }, [open, product])
 
   if (!product) return null
 
-  const handleCopyShopee = async () => {
-    if (!product.affiliateLink) return
-    await copyToClipboard(product.affiliateLink)
-    toast.success('Link Shopee disalin!')
+  // Linked photos inherit name/brand from the product registry (ADR-0001):
+  // editing them on the photo would be silently overridden by the registry,
+  // so they stay read-only. PIC lives only on the photo — always editable.
+  const linkedToProduct = product.productId !== null
+
+  const picNameFilled = picName.trim().length > 0
+
+  const handleCopy = async (text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text)
+      toast.success(`${label} disalin!`)
+    } catch {
+      toast.error('Gagal menyalin')
+    }
   }
 
-  const handleCopyTiktok = async () => {
-    if (!product.tiktokLink) return
-    await copyToClipboard(product.tiktokLink)
-    toast.success('Link TikTok disalin!')
+  const startEdit = () => {
+    setProductName(product.productName ?? '')
+    setBrand(product.brand ?? '')
+    setPicName(product.picName ?? '')
+    setAttempted(false)
+    setEditing(true)
+  }
+
+  const handleSave = async () => {
+    setAttempted(true)
+    if (!picNameFilled) return
+    setSaving(true)
+    try {
+      const res = await fetch(`/api/photos/${product.id}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          ...(linkedToProduct ? {} : { productName: productName.trim(), brand: brand.trim() }),
+          picName: picName.trim(),
+        }),
+      })
+      if (!res.ok) {
+        toast.error('Gagal menyimpan perubahan')
+        return
+      }
+      toast.success('Perubahan disimpan')
+      setEditing(false)
+      router.refresh()
+    } catch {
+      toast.error('Gagal menyimpan perubahan')
+    } finally {
+      setSaving(false)
+    }
   }
 
   const handleDelete = async () => {
     setDeleting(true)
     try {
-      // TODO: Call delete API endpoint
-      console.log('Deleting product:', product.id)
-
-      // Simulate async operation
-      await new Promise(resolve => setTimeout(resolve, 500))
-
+      const res = await fetch(`/api/photos/${product.id}`, { method: 'DELETE' })
+      if (!res.ok) {
+        toast.error('Gagal menghapus foto')
+        return
+      }
       toast.success('Foto dihapus')
+      setConfirmOpen(false)
       onClose()
-      onDelete?.(product)
+      onDeleted(product)
     } catch {
       toast.error('Gagal menghapus foto')
     } finally {
       setDeleting(false)
     }
-  }
-
-  const handleEdit = () => {
-    setEditing(true)
-    onEdit?.(product)
-  }
-
-  const handleSave = async () => {
-    // TODO: Save edited changes
-    console.log('Saving product:', product.id)
-    setEditing(false)
-    toast.success('Perubahan disimpan')
   }
 
   const formatDate = (dateString?: string) => {
@@ -105,124 +156,170 @@ export function ProductDetailDrawer({
   }
 
   return (
-    <Sheet open={open} onOpenChange={onClose}>
-      <SheetContent
-        side="bottom"
-        className="sm:max-w-[600px] max-w-[calc(100%-32px)] h-[300px] rounded-t-xl overflow-y-auto bg-white/80 dark:bg-black/80 backdrop-blur-sm border-0 mx-auto shadow-lg"
-      >
-        {/* Custom drag handle */}
-        <div className="flex items-center justify-center pt-2 pb-4">
-          <div className="w-12 h-1.5 bg-muted-foreground/30 rounded-full" />
-        </div>
+    <>
+      <Drawer open={open} onOpenChange={(next) => !next && onClose()}>
+        <DrawerContent className="mx-auto w-[min(600px,calc(100%-2rem))]">
+          <DrawerHeader className="text-center">
+            <DrawerTitle>Detail Produk</DrawerTitle>
+            <DrawerDescription>
+              {editing ? 'Ubah informasi foto produk' : 'Informasi lengkap foto dan link affiliate'}
+            </DrawerDescription>
+          </DrawerHeader>
 
-        <SheetHeader className="pb-4 px-4">
-          <SheetTitle className="text-xl text-center">Detail Produk</SheetTitle>
-          <SheetDescription className="text-center">
-            Informasi lengkap foto dan link affiliate
-          </SheetDescription>
-        </SheetHeader>
+          <div className="max-h-[60vh] overflow-y-auto px-4 pb-2">
+            <FieldGroup>
+              <Field>
+                <FieldLabel htmlFor="drawer-product-name">Nama Produk</FieldLabel>
+                {editing && !linkedToProduct ? (
+                  <>
+                    <Input
+                      id="drawer-product-name"
+                      value={productName}
+                      onChange={(e) => setProductName(e.target.value)}
+                      aria-invalid={attempted && !productName.trim()}
+                    />
+                    {attempted && !productName.trim() && (
+                      <FieldError>Nama produk wajib diisi</FieldError>
+                    )}
+                  </>
+                ) : (
+                  <span className="text-sm font-medium">{product.productName}</span>
+                )}
+              </Field>
 
-        <Separator />
+              <Field>
+                <FieldLabel htmlFor="drawer-brand">Brand</FieldLabel>
+                {editing && !linkedToProduct ? (
+                  <>
+                    <Input
+                      id="drawer-brand"
+                      value={brand}
+                      onChange={(e) => setBrand(e.target.value)}
+                      aria-invalid={attempted && !brand.trim()}
+                    />
+                    {attempted && !brand.trim() && <FieldError>Brand wajib diisi</FieldError>}
+                  </>
+                ) : (
+                  <span className="text-sm font-medium">{product.brand}</span>
+                )}
+              </Field>
 
-        {/* Field-based layout - no photo */}
-        <div className="p-4 space-y-4">
-          <FieldGroup className="space-y-4">
-            {/* Brand */}
-            <Field>
-              <FieldLabel>Brand</FieldLabel>
-              <div className="flex items-start gap-2">
-                <span className="font-medium text-sm">{product.brand}</span>
-                <Badge variant="secondary" className="ml-2">
-                  {product.brand}
-                </Badge>
-              </div>
-            </Field>
+              <Field data-invalid={editing && attempted && !picNameFilled ? '' : undefined}>
+                <FieldLabel htmlFor="drawer-pic">PIC</FieldLabel>
+                {editing ? (
+                  <>
+                    <Input
+                      id="drawer-pic"
+                      value={picName}
+                      onChange={(e) => setPicName(e.target.value)}
+                      aria-invalid={attempted && !picNameFilled}
+                    />
+                    {attempted && !picNameFilled && <FieldError>PIC wajib diisi</FieldError>}
+                  </>
+                ) : (
+                  <span className="text-sm">{product.picName || '—'}</span>
+                )}
+              </Field>
 
-            {/* Product Name */}
-            <Field>
-              <FieldLabel>Nama Produk</FieldLabel>
-              <div className="font-medium text-sm">{product.productName}</div>
-            </Field>
+              {editing && linkedToProduct && (
+                <p className="text-xs text-muted-foreground">
+                  Nama produk, brand, dan link mengikuti produk terdaftar — ubah lewat halaman Produk.
+                </p>
+              )}
 
-            {/* PIC Name */}
-            <Field>
-              <FieldLabel>PIC</FieldLabel>
-              <div className="text-sm">{product.picName || '—'}</div>
-            </Field>
+              <Separator />
 
-            <Separator />
+              {/* Links are snapshots of the linked product (ADR-0001) — always read-only */}
+              <Field>
+                <FieldLabel htmlFor="drawer-shopee">Shopee Link</FieldLabel>
+                <div className="flex items-center gap-2">
+                  <Input
+                    id="drawer-shopee"
+                    value={product.affiliateLink || ''}
+                    readOnly
+                    className="flex-1 truncate font-mono text-xs bg-secondary"
+                    placeholder="Tidak ada link"
+                  />
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => handleCopy(product.affiliateLink, 'Link Shopee')}
+                    disabled={!product.affiliateLink}
+                  >
+                    Salin
+                  </Button>
+                </div>
+              </Field>
 
-            {/* Affiliate Link (primary) */}
-            <Field>
-              <FieldLabel>Shopee Link</FieldLabel>
-              <div className="flex items-center gap-2">
-                <Input
-                  value={product.affiliateLink || ''}
-                  readOnly
-                  className="flex-1 truncate font-mono text-xs bg-secondary"
-                  placeholder="Tidak ada link"
-                />
-                <Button size="sm" onClick={handleCopyShopee} disabled={!product.affiliateLink}>
-                  Salin
-                </Button>
-              </div>
-            </Field>
-
-            {/* TikTok Link (optional) */}
-            {product.tiktokLink && (
-              <>
-                <Separator />
+              {product.tiktokLink && (
                 <Field>
-                  <FieldLabel>TikTok Link</FieldLabel>
+                  <FieldLabel htmlFor="drawer-tiktok">TikTok Link</FieldLabel>
                   <div className="flex items-center gap-2">
                     <Input
+                      id="drawer-tiktok"
                       value={product.tiktokLink}
                       readOnly
                       className="flex-1 truncate font-mono text-xs bg-secondary"
                     />
-                    <Button size="sm" onClick={handleCopyTiktok}>
+                    <Button size="sm" variant="outline" onClick={() => handleCopy(product.tiktokLink!, 'Link TikTok')}>
                       Salin
                     </Button>
                   </div>
                 </Field>
-              </>
-            )}
+              )}
 
-            <Separator />
+              <Separator />
 
-            {/* Created At */}
-            <Field>
-              <FieldLabel>Ditambahkan</FieldLabel>
-              <div className="text-sm text-muted-foreground">
-                {formatDate(product.uploadedAt)}
-              </div>
-            </Field>
-          </FieldGroup>
-        </div>
+              <Field>
+                <FieldLabel>Ditambahkan</FieldLabel>
+                <span className="text-sm text-muted-foreground">
+                  {formatDate(product.uploadedAt)}
+                </span>
+              </Field>
+            </FieldGroup>
+          </div>
 
-        <SheetFooter className="mt-4 pt-4 border-t px-4 pb-4">
-          <div className="flex gap-2 w-full justify-center">
-            <Button variant="outline" onClick={onClose} disabled={deleting || editing}>
-              Batal
-            </Button>
-
+          <DrawerFooter className="flex-row justify-center gap-2 border-t">
             {editing ? (
-              <Button onClick={handleSave}>
-                Simpan Perubahan
-              </Button>
+              <>
+                <Button variant="outline" onClick={() => setEditing(false)} disabled={saving}>
+                  Batal
+                </Button>
+                <Button onClick={handleSave} disabled={saving}>
+                  {saving ? 'Menyimpan...' : 'Simpan Perubahan'}
+                </Button>
+              </>
             ) : (
               <>
-                <Button onClick={handleEdit}>
-                  Edit
+                <Button variant="outline" onClick={onClose}>
+                  Tutup
                 </Button>
-                <Button variant="destructive" onClick={handleDelete} disabled={deleting}>
+                <Button variant="destructive" onClick={() => setConfirmOpen(true)}>
                   Hapus
                 </Button>
+                <Button onClick={startEdit}>Edit</Button>
               </>
             )}
-          </div>
-        </SheetFooter>
-      </SheetContent>
-    </Sheet>
+          </DrawerFooter>
+        </DrawerContent>
+      </Drawer>
+
+      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Hapus foto ini?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Foto akan dihapus dari gallery dan semua album.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleting}>Batal</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={handleDelete} disabled={deleting}>
+              Hapus
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   )
 }

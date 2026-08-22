@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/carousel'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Badge } from '@/components/ui/badge'
+import { ProductDetailDrawer } from './product-detail-drawer'
 import type { GalleryPhoto } from './gallery-grid'
 
 export interface ProductForCarousel extends GalleryPhoto {
@@ -25,17 +26,18 @@ interface ProductCarouselModalProps {
   products: ProductForCarousel[]
   initialIndex: number
   onClose: () => void
-  onDeleteClick?: (product: ProductForCarousel) => void
+  onPhotoDeleted?: (photo: GalleryPhoto) => void
 }
 
 export function ProductCarouselModal({
   products,
   initialIndex,
   onClose,
-  onDeleteClick,
+  onPhotoDeleted,
 }: ProductCarouselModalProps) {
   const [api, setApi] = useState<CarouselApi | null>(null)
   const [currentSlide, setCurrentSlide] = useState(initialIndex)
+  const [drawerOpen, setDrawerOpen] = useState(false)
 
   // Track current slide
   useEffect(() => {
@@ -64,7 +66,7 @@ export function ProductCarouselModal({
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-[600px] border-0 bg-transparent p-0 shadow-none [&>button]:hidden">
+      <DialogContent className="max-w-[600px] sm:max-w-[600px] border-0 bg-transparent p-0 shadow-none [&>button]:hidden">
         <DialogTitle className="sr-only">
           Foto produk: {products[currentSlide]?.productName ?? ''}
         </DialogTitle>
@@ -114,17 +116,15 @@ export function ProductCarouselModal({
                     PIC: {product.picName || '—'}
                   </p>
 
-                  {/* Delete shortcut - bottom-left, next to PIC */}
-                  {onDeleteClick && (
-                    <Button
-                      variant="destructive"
-                      size="sm"
-                      className="absolute bottom-5 right-3 h-8 px-3 shadow-lg text-xs z-20 opacity-0 group-hover:opacity-100 transition-opacity"
-                      onClick={() => onDeleteClick(product)}
-                    >
-                      Hapus Foto
-                    </Button>
-                  )}
+                  {/* Edit shortcut - opens the detail drawer */}
+                  <Button
+                    variant="default"
+                    size="sm"
+                    className="absolute bottom-5 right-3 h-8 px-3 shadow-lg text-xs z-20 opacity-0 group-hover:opacity-100 transition-opacity max-sm:opacity-100"
+                    onClick={() => setDrawerOpen(true)}
+                  >
+                    Edit
+                  </Button>
                 </div>
               </CarouselItem>
             ))}
@@ -149,6 +149,22 @@ export function ProductCarouselModal({
             {currentSlide + 1} dari {products.length}
           </span>
         </div>
+
+        {/* Detail drawer for the photo on the current slide */}
+        {products[currentSlide] && (
+          <ProductDetailDrawer
+            product={products[currentSlide]}
+            open={drawerOpen}
+            onClose={() => setDrawerOpen(false)}
+            onDeleted={(deleted) => {
+              // The deleted photo's slide is gone once the parent refreshes —
+              // close the whole modal rather than showing a stale slide.
+              setDrawerOpen(false)
+              onClose()
+              onPhotoDeleted?.(deleted)
+            }}
+          />
+        )}
       </DialogContent>
     </Dialog>
   )

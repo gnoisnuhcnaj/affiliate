@@ -3,19 +3,8 @@
 import { useMemo, useState } from 'react'
 import { motion } from 'motion/react'
 import { useRouter } from 'next/navigation'
-import { toast } from 'sonner'
 import { InView } from '@/components/core/in-view'
 import { type UploadableProduct } from '@/components/gallery-upload-sheet'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -35,16 +24,15 @@ export interface GalleryPhoto {
   brand: string
   picName: string
   productId: string | null
+  shopeeLink: string | null
+  tiktokLink: string | null
   uploadedAt: string
 }
 
 export function GalleryGrid({ initialPhotos, products }: { initialPhotos: GalleryPhoto[]; products: UploadableProduct[] }) {
   const router = useRouter()
-  const [carouselProducts, setCarouselProducts] = useState<ProductForCarousel[]>([])
   const [selectedSlideIndex, setSelectedSlideIndex] = useState<number>(0)
   const [showCarousel, setShowCarousel] = useState(false)
-  const [confirmPhoto, setConfirmPhoto] = useState<GalleryPhoto | null>(null)
-  const [deleting, setDeleting] = useState(false)
 
   const [search, setSearch] = useState('')
   const [brandFilter, setBrandFilter] = useState('all')
@@ -71,86 +59,41 @@ export function GalleryGrid({ initialPhotos, products }: { initialPhotos: Galler
 
   const hasFilter = search.trim() !== '' || brandFilter !== 'all' || picFilter !== 'all'
 
-  // Helper function to map photos to carousel products
-  const mapPhotosToCarouselProducts = (photos: GalleryPhoto[], products: UploadableProduct[]): ProductForCarousel[] => {
+  // Photos joined with their registered product (name/brand from the registry,
+  // everything else from the photo). Falls back to raw photos when nothing maps.
+  const mappedProducts = useMemo<ProductForCarousel[]>(() => {
+    if (initialPhotos.length === 0 || products.length === 0) {
+      return initialPhotos.map((p) => ({ ...p }))
+    }
     const photoByProductId = new Map<string, GalleryPhoto>()
-    photos.forEach(photo => {
-      if (photo.productId) {
-        photoByProductId.set(photo.productId, photo)
-      }
-    })
-
-    return products
-      .map(product => {
+    for (const photo of initialPhotos) {
+      if (photo.productId) photoByProductId.set(photo.productId, photo)
+    }
+    const mapped = products
+      .map((product) => {
         const matchingPhoto = photoByProductId.get(product.id)
         if (!matchingPhoto) return null
-
-        return {
-          ...matchingPhoto,
-          productName: product.name,
-          brand: product.brand,
-        } as ProductForCarousel
+        return { ...matchingPhoto, productName: product.name, brand: product.brand }
       })
       .filter(Boolean) as ProductForCarousel[]
-  }
+    return mapped.length > 0 ? mapped : initialPhotos.map((p) => ({ ...p }))
+  }, [initialPhotos, products])
 
-  const deletePhoto = async () => {
-    if (!confirmPhoto) return
-    setDeleting(true)
-    try {
-      const res = await fetch(`/api/photos/${confirmPhoto.id}`, { method: 'DELETE' })
-      if (!res.ok) {
-        toast.error('Gagal menghapus foto')
-        return
-      }
-      toast.success('Foto dihapus')
-      setConfirmPhoto(null)
-      router.refresh()
-    } catch {
-      toast.error('Gagal menghapus foto')
-    } finally {
-      setDeleting(false)
-    }
-  }
-
-  // Carousel contents: same filter rules as the grid, computed from the mapped
-  // products. Falls back to the raw photos (unlinked ones) when nothing maps.
-  const visibleCarouselProducts = (): ProductForCarousel[] => {
-    let mapped = carouselProducts
-    if (mapped.length === 0 && initialPhotos.length > 0 && products.length > 0) {
-      mapped = mapPhotosToCarouselProducts(initialPhotos, products)
-      setCarouselProducts(mapped)
-    }
-    if (mapped.length === 0) {
-      // Photos without a registered product still need to be browsable.
-      mapped = initialPhotos.map((p) => ({ ...p })) as ProductForCarousel[]
-    }
+  // Carousel shows exactly this filtered slice of mappedProducts.
+  const carouselItems = useMemo(() => {
     const q = search.trim().toLowerCase()
-    return mapped.filter((p) => {
+    return mappedProducts.filter((p) => {
       const matchSearch = !q || p.productName.toLowerCase().includes(q)
       const matchBrand = brandFilter === 'all' || p.brand === brandFilter
       const matchPic = picFilter === 'all' || p.picName === picFilter
       return matchSearch && matchBrand && matchPic
     })
-  }
+  }, [mappedProducts, search, brandFilter, picFilter])
 
   // The carousel shows exactly the filtered list, so the clicked card's index
-  // in `filtered` is the right starting slide.
+  // in that list is the right starting slide.
   const openCarousel = (photo: GalleryPhoto) => {
-    let mapped = carouselProducts
-    if (mapped.length === 0 && initialPhotos.length > 0 && products.length > 0) {
-      mapped = mapPhotosToCarouselProducts(initialPhotos, products)
-      setCarouselProducts(mapped)
-    }
-    // Filter with the SAME rules the grid uses, then find the index there.
-    const q = search.trim().toLowerCase()
-    const visible = mapped.filter((p) => {
-      const matchSearch = !q || p.productName.toLowerCase().includes(q)
-      const matchBrand = brandFilter === 'all' || p.brand === brandFilter
-      const matchPic = picFilter === 'all' || p.picName === picFilter
-      return matchSearch && matchBrand && matchPic
-    })
-    const index = visible.findIndex((p) => p.filename === photo.filename)
+    const index = carouselItems.findIndex((p) => p.filename === photo.filename)
     setShowCarousel(true)
     setSelectedSlideIndex(index !== -1 ? index : 0)
   }
@@ -259,35 +202,12 @@ export function GalleryGrid({ initialPhotos, products }: { initialPhotos: Galler
       {/* Product Carousel Modal */}
       {showCarousel && (
         <ProductCarouselModal
-          products={visibleCarouselProducts()}
+          products={carouselItems}
           initialIndex={selectedSlideIndex}
           onClose={() => setShowCarousel(false)}
-          onDeleteClick={(product) => {
-            const photo = initialPhotos.find((p) => p.id === product.id)
-            if (photo) setConfirmPhoto(photo)
-          }}
+          onPhotoDeleted={() => router.refresh()}
         />
       )}
-
-      <AlertDialog
-        open={confirmPhoto !== null}
-        onOpenChange={(open) => !open && setConfirmPhoto(null)}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Hapus foto ini?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Foto akan dihapus dari gallery dan semua album.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Batal</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={deletePhoto} disabled={deleting}>
-              Hapus
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </>
   )
 }
