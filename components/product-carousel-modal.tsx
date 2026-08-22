@@ -13,7 +13,7 @@ import {
 } from '@/components/ui/carousel'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Badge } from '@/components/ui/badge'
-import { ProductDetailDrawer } from './product-detail-drawer'
+import { CAROUSEL_CARD_WIDTH, ProductDetailDrawer } from './product-detail-drawer'
 import type { GalleryPhoto } from './gallery-grid'
 
 export interface ProductForCarousel extends GalleryPhoto {
@@ -66,7 +66,7 @@ export function ProductCarouselModal({
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-[600px] sm:max-w-[600px] border-0 bg-transparent p-0 shadow-none [&>button]:hidden">
+      <DialogContent className={`${CAROUSEL_CARD_WIDTH} border-0 bg-transparent p-0 shadow-none [&>button]:hidden`}>
         <DialogTitle className="sr-only">
           Foto produk: {products[currentSlide]?.productName ?? ''}
         </DialogTitle>

@@ -27,6 +27,9 @@ import { Input } from '@/components/ui/input'
 import { Separator } from '@/components/ui/separator'
 import type { GalleryPhoto } from './gallery-grid'
 
+// Shared by the carousel card and this drawer so their widths can never drift.
+export const CAROUSEL_CARD_WIDTH = 'max-w-[calc(100%-2rem)] sm:max-w-[480px]'
+
 export interface ProductDetail extends GalleryPhoto {
   productName: string
   brand: string
@@ -158,7 +161,7 @@ export function ProductDetailDrawer({
   return (
     <>
       <Drawer open={open} onOpenChange={(next) => !next && onClose()}>
-        <DrawerContent className="mx-auto w-[min(600px,calc(100%-2rem))]">
+        <DrawerContent className={`mx-auto ${CAROUSEL_CARD_WIDTH}`}>
           <DrawerHeader className="text-center">
             <DrawerTitle>Detail Produk</DrawerTitle>
             <DrawerDescription>
