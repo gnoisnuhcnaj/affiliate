@@ -85,17 +85,9 @@ export function ProductCarouselModal({
                 <div className="relative mx-auto aspect-[9/16] h-[min(calc(100dvh-120px),853px)] max-w-full overflow-hidden rounded-xl group">
                   {/*
                     Photo keeps its natural aspect ratio, centered in the 9:16
-                    frame: 9:16 photos fill it edge-to-edge, wider ones show
-                    letterboxed with the blurred photo as backdrop (no dead
-                    gray space).
+                    frame: 9:16 photos fill it edge-to-edge, wider ones letterbox
+                    onto the fully transparent frame background.
                   */}
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={`/photos/${product.filename}`}
-                    alt=""
-                    aria-hidden="true"
-                    className="absolute inset-0 h-full w-full scale-110 object-cover blur-2xl"
-                  />
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={`/photos/${product.filename}`}
