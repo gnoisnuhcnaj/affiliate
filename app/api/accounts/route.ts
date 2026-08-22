@@ -4,14 +4,9 @@ import { nanoid } from 'nanoid'
 import { getDbOrThrow } from '@/db'
 import { accounts, postings } from '@/db/schema'
 import { requireAuth } from '@/lib/api-auth-middleware'
+import { startOfTodayIso } from '@/lib/day-window'
 
 export const dynamic = 'force-dynamic'
-
-function startOfTodayIso(): string {
-  const start = new Date()
-  start.setHours(0, 0, 0, 0)
-  return start.toISOString()
-}
 
 export async function GET() {
   try {
@@ -22,7 +17,7 @@ export async function GET() {
     const todayRows = await db
       .select({ accountId: postings.accountId, count: sql<number>`count(*)` })
       .from(postings)
-      .where(gte(postings.postedAt, startOfTodayIso()))
+      .where(gte(postings.postedAt, startOfTodayIso(new Date())))
       .groupBy(postings.accountId)
     const totalRows = await db
       .select({ accountId: postings.accountId, count: sql<number>`count(*)` })
@@ -49,10 +44,8 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     // Auth check for write operation
-    const isAuthenticated = await requireAuth(request)
-    if (!isAuthenticated) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const denied = await requireAuth()
+    if (denied) return denied
 
     const body = (await request.json().catch(() => null)) as { username?: string; dailyLimit?: number } | null
     const username = body?.username?.trim()

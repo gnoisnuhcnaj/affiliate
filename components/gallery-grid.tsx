@@ -1,11 +1,9 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { useRouter } from 'next/navigation'
-import { Download } from 'lucide-react'
 import { motion } from 'motion/react'
+import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
-import { Autocomplete } from '@/components/autocomplete-combobox'
 import { InView } from '@/components/core/in-view'
 import { type UploadableProduct } from '@/components/gallery-upload-sheet'
 import {
@@ -19,16 +17,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import {
   Select,
   SelectContent,
@@ -36,7 +25,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { downloadPhotoFilename } from '@/lib/photos'
+import { ProductCarouselModal, type ProductForCarousel } from './product-carousel-modal'
 
 export interface GalleryPhoto {
   id: string
@@ -51,12 +40,11 @@ export interface GalleryPhoto {
 
 export function GalleryGrid({ initialPhotos, products }: { initialPhotos: GalleryPhoto[]; products: UploadableProduct[] }) {
   const router = useRouter()
-  const [selected, setSelected] = useState<GalleryPhoto | null>(null)
-  const [editBrand, setEditBrand] = useState<string | null>(null)
-  const [editProductName, setEditProductName] = useState<string | null>(null)
-  const [editPicName, setEditPicName] = useState<string | null>(null)
-  const [saving, setSaving] = useState(false)
-  const [confirmOpen, setConfirmOpen] = useState(false)
+  const [carouselProducts, setCarouselProducts] = useState<ProductForCarousel[]>([])
+  const [selectedSlideIndex, setSelectedSlideIndex] = useState<number>(0)
+  const [showCarousel, setShowCarousel] = useState(false)
+  const [confirmPhoto, setConfirmPhoto] = useState<GalleryPhoto | null>(null)
+  const [deleting, setDeleting] = useState(false)
 
   const [search, setSearch] = useState('')
   const [brandFilter, setBrandFilter] = useState('all')
@@ -83,61 +71,88 @@ export function GalleryGrid({ initialPhotos, products }: { initialPhotos: Galler
 
   const hasFilter = search.trim() !== '' || brandFilter !== 'all' || picFilter !== 'all'
 
-  const openPhoto = (photo: GalleryPhoto) => {
-    setSelected(photo)
-    setEditBrand(photo.brand || null)
-    setEditProductName(photo.productId ? photo.productName : null)
-    setEditPicName(photo.picName || null)
-  }
-
-  // Cascade: the product selected in the edit dialog (brand → product).
-  const editBrandProducts = useMemo(
-    () => (editBrand ? products.filter((p) => p.brand === editBrand) : []),
-    [products, editBrand],
-  )
-  const editSelectedProduct = editBrandProducts.find((p) => p.name === editProductName) ?? null
-
-  const savePhoto = async () => {
-    if (!selected || !editSelectedProduct || !editPicName) return
-    setSaving(true)
-    try {
-      const res = await fetch(`/api/photos/${selected.id}`, {
-        method: 'PATCH',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ productId: editSelectedProduct.id, picName: editPicName.trim() }),
-      })
-      if (!res.ok) {
-        toast.error('Gagal menyimpan perubahan')
-        return
+  // Helper function to map photos to carousel products
+  const mapPhotosToCarouselProducts = (photos: GalleryPhoto[], products: UploadableProduct[]): ProductForCarousel[] => {
+    const photoByProductId = new Map<string, GalleryPhoto>()
+    photos.forEach(photo => {
+      if (photo.productId) {
+        photoByProductId.set(photo.productId, photo)
       }
-      toast.success('Perubahan disimpan')
-      setSelected(null)
-      router.refresh()
-    } catch {
-      toast.error('Gagal menyimpan perubahan')
-    } finally {
-      setSaving(false)
-    }
+    })
+
+    return products
+      .map(product => {
+        const matchingPhoto = photoByProductId.get(product.id)
+        if (!matchingPhoto) return null
+
+        return {
+          ...matchingPhoto,
+          productName: product.name,
+          brand: product.brand,
+        } as ProductForCarousel
+      })
+      .filter(Boolean) as ProductForCarousel[]
   }
 
   const deletePhoto = async () => {
-    setConfirmOpen(false)
-    if (!selected) return
-    setSaving(true)
+    if (!confirmPhoto) return
+    setDeleting(true)
     try {
-      const res = await fetch(`/api/photos/${selected.id}`, { method: 'DELETE' })
+      const res = await fetch(`/api/photos/${confirmPhoto.id}`, { method: 'DELETE' })
       if (!res.ok) {
         toast.error('Gagal menghapus foto')
         return
       }
       toast.success('Foto dihapus')
-      setSelected(null)
+      setConfirmPhoto(null)
       router.refresh()
     } catch {
       toast.error('Gagal menghapus foto')
     } finally {
-      setSaving(false)
+      setDeleting(false)
     }
+  }
+
+  // Carousel contents: same filter rules as the grid, computed from the mapped
+  // products. Falls back to the raw photos (unlinked ones) when nothing maps.
+  const visibleCarouselProducts = (): ProductForCarousel[] => {
+    let mapped = carouselProducts
+    if (mapped.length === 0 && initialPhotos.length > 0 && products.length > 0) {
+      mapped = mapPhotosToCarouselProducts(initialPhotos, products)
+      setCarouselProducts(mapped)
+    }
+    if (mapped.length === 0) {
+      // Photos without a registered product still need to be browsable.
+      mapped = initialPhotos.map((p) => ({ ...p })) as ProductForCarousel[]
+    }
+    const q = search.trim().toLowerCase()
+    return mapped.filter((p) => {
+      const matchSearch = !q || p.productName.toLowerCase().includes(q)
+      const matchBrand = brandFilter === 'all' || p.brand === brandFilter
+      const matchPic = picFilter === 'all' || p.picName === picFilter
+      return matchSearch && matchBrand && matchPic
+    })
+  }
+
+  // The carousel shows exactly the filtered list, so the clicked card's index
+  // in `filtered` is the right starting slide.
+  const openCarousel = (photo: GalleryPhoto) => {
+    let mapped = carouselProducts
+    if (mapped.length === 0 && initialPhotos.length > 0 && products.length > 0) {
+      mapped = mapPhotosToCarouselProducts(initialPhotos, products)
+      setCarouselProducts(mapped)
+    }
+    // Filter with the SAME rules the grid uses, then find the index there.
+    const q = search.trim().toLowerCase()
+    const visible = mapped.filter((p) => {
+      const matchSearch = !q || p.productName.toLowerCase().includes(q)
+      const matchBrand = brandFilter === 'all' || p.brand === brandFilter
+      const matchPic = picFilter === 'all' || p.picName === picFilter
+      return matchSearch && matchBrand && matchPic
+    })
+    const index = visible.findIndex((p) => p.filename === photo.filename)
+    setShowCarousel(true)
+    setSelectedSlideIndex(index !== -1 ? index : 0)
   }
 
   return (
@@ -207,7 +222,7 @@ export function GalleryGrid({ initialPhotos, products }: { initialPhotos: Galler
               <motion.button
                 key={photo.id}
                 type="button"
-                onClick={() => openPhoto(photo)}
+                onClick={() => openCarousel(photo)}
                 className="group relative overflow-hidden rounded-lg border bg-card text-left"
                 variants={{
                   hidden: { opacity: 0, scale: 0.95, filter: 'blur(6px)' },
@@ -215,113 +230,49 @@ export function GalleryGrid({ initialPhotos, products }: { initialPhotos: Galler
                 }}
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={`/photos/${photo.filename}`} alt="Foto produk" className="aspect-[4/5] w-full object-cover" />
-                <span className="absolute inset-x-0 bottom-0 block bg-background/80 px-2 py-1">
-                  <span className="block truncate text-xs font-medium">{photo.productName}</span>
-                  <span className="block truncate text-xs text-muted-foreground">
-                    {[photo.brand, photo.picName].filter(Boolean).join(' · ')}
-                  </span>
-                </span>
+                <img
+                  src={`/photos/${photo.filename}`}
+                  alt="Foto produk"
+                  loading="lazy"
+                  decoding="async"
+                  className="aspect-[4/5] w-full object-cover"
+                />
+                {/* Overlay gradient for better text readability */}
+                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent px-3 pb-2">
+                  <div className="flex items-end justify-between gap-2">
+                    <span className="font-semibold text-white drop-shadow-md truncate max-w-[70%]" title={photo.productName}>
+                      {photo.productName}
+                    </span>
+                    {photo.brand && (
+                      <span className="text-xs font-medium text-white/90 uppercase tracking-wide drop-shadow-md whitespace-nowrap">
+                        {photo.brand}
+                      </span>
+                    )}
+                  </div>
+                </div>
               </motion.button>
             ))}
           </div>
         </InView>
       )}
 
-      <Dialog open={selected !== null} onOpenChange={(open) => !open && setSelected(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Detail Foto</DialogTitle>
-            <DialogDescription>Edit metadata foto atau hapus foto dari gallery.</DialogDescription>
-          </DialogHeader>
-          {selected && (
-            <div className="flex flex-col gap-4">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={`/photos/${selected.filename}`}
-                alt="Foto produk"
-                className="mx-auto aspect-[4/5] max-h-80 rounded-lg object-cover"
-              />
-              {selected.productId === null && (
-                <p className="rounded-md border bg-muted/40 p-2 text-xs text-muted-foreground">
-                  Foto ini belum terkait produk — pilih produk agar link affiliate terisi otomatis.
-                </p>
-              )}
-              <div className="flex flex-col gap-2">
-                <Label>Brand</Label>
-                <Autocomplete
-                  options={[...new Set(products.map((p) => p.brand))].sort()}
-                  value={editBrand}
-                  onChange={(next) => {
-                    setEditBrand(next)
-                    setEditProductName(null)
-                  }}
-                  placeholder="Pilih brand"
-                />
-              </div>
-              <div className="flex flex-col gap-2">
-                <Label>Nama produk</Label>
-                <Autocomplete
-                  options={editBrandProducts.map((p) => p.name).sort()}
-                  value={editProductName}
-                  onChange={setEditProductName}
-                  placeholder={editBrand ? 'Pilih produk' : 'Pilih brand dulu'}
-                />
-              </div>
-              <div className="flex flex-col gap-2">
-                <Label>Link affiliate</Label>
-                {editSelectedProduct ? (
-                  <div className="flex flex-col gap-1 rounded-md border bg-muted/40 p-3 text-xs">
-                    <span className="truncate" title={editSelectedProduct.shopeeLink}>
-                      <span className="font-medium">Shopee:</span> {editSelectedProduct.shopeeLink}
-                    </span>
-                    <span className="truncate text-muted-foreground" title={editSelectedProduct.tiktokLink ?? ''}>
-                      <span className="font-medium">TikTok:</span> {editSelectedProduct.tiktokLink ?? '—'}
-                    </span>
-                    <span className="text-muted-foreground">Link mengikuti produk dan tidak bisa diubah.</span>
-                  </div>
-                ) : (
-                  <p className="text-xs text-muted-foreground">Pilih produk untuk melihat link affiliate-nya.</p>
-                )}
-              </div>
-              <div className="flex flex-col gap-2">
-                <Label>Nama PIC</Label>
-                <Autocomplete
-                  options={picOptions}
-                  value={editPicName}
-                  onChange={setEditPicName}
-                  placeholder="Pilih PIC atau ketik yang baru"
-                  allowCreate
-                />
-              </div>
-            </div>
-          )}
-          <DialogFooter>
-            {selected && (
-              <Button variant="outline" asChild disabled={saving}>
-                <a
-                  href={`/photos/${selected.filename}`}
-                  download={downloadPhotoFilename(selected.filename, { brand: selected.brand, name: selected.productName })}
-                >
-                  <Download data-icon="inline-start" />
-                  Download
-                </a>
-              </Button>
-            )}
-            <Button variant="destructive" onClick={() => setConfirmOpen(true)} disabled={saving}>
-              Hapus
-            </Button>
-            <Button
-              onClick={savePhoto}
-              disabled={saving || !editSelectedProduct || !editPicName || editPicName.trim().length === 0}
-            >
-              {saving ? 'Menyimpan...' : 'Simpan'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {/* Product Carousel Modal */}
+      {showCarousel && (
+        <ProductCarouselModal
+          products={visibleCarouselProducts()}
+          initialIndex={selectedSlideIndex}
+          onClose={() => setShowCarousel(false)}
+          onDeleteClick={(product) => {
+            const photo = initialPhotos.find((p) => p.id === product.id)
+            if (photo) setConfirmPhoto(photo)
+          }}
+        />
+      )}
 
-      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+      <AlertDialog
+        open={confirmPhoto !== null}
+        onOpenChange={(open) => !open && setConfirmPhoto(null)}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Hapus foto ini?</AlertDialogTitle>
@@ -331,7 +282,7 @@ export function GalleryGrid({ initialPhotos, products }: { initialPhotos: Galler
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Batal</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={deletePhoto}>
+            <AlertDialogAction variant="destructive" onClick={deletePhoto} disabled={deleting}>
               Hapus
             </AlertDialogAction>
           </AlertDialogFooter>

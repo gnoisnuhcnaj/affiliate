@@ -4,20 +4,12 @@ import { useTheme } from "next-themes"
 import { MoonIcon, SunIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger, TooltipProvider } from "@/components/ui/tooltip"
-import { useEffect, useState } from "react"
 
 export function ThemeToggle() {
-  const { theme, setTheme, systemTheme } = useTheme()
-  const [currentTheme, setCurrentTheme] = useState<theme>(theme)
-
-  // Update currentTheme when theme changes
-  useEffect(() => {
-    setCurrentTheme(theme === "system" ? systemTheme : theme)
-  }, [theme, systemTheme])
+  const { resolvedTheme, setTheme } = useTheme()
 
   const toggleTheme = () => {
-    setCurrentTheme(currentTheme === "dark" ? "light" : "dark")
-    setTheme(currentTheme === "dark" ? "light" : "dark")
+    setTheme(resolvedTheme === "dark" ? "light" : "dark")
   }
 
   return (
@@ -36,7 +28,7 @@ export function ThemeToggle() {
           </Button>
         </TooltipTrigger>
         <TooltipContent sideOffset={8}>
-          {currentTheme === "dark" ? "Mode cahaya" : "Mode gelap"}
+          {resolvedTheme === "dark" ? "Mode terang" : "Mode gelap"}
         </TooltipContent>
       </Tooltip>
     </TooltipProvider>

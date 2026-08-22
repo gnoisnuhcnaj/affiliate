@@ -5,6 +5,7 @@ import { isStaleAssigned, pickAccount, type AccountUsage } from './task-assignme
 import { logActivity } from './activity-log'
 import { effectiveAffiliateLink } from './photos'
 import { photoPublicUrl } from './r2'
+import { startOfTodayIso as pinnedStartOfTodayIso } from './day-window'
 
 export interface AgentTaskPayload {
   taskId: string
@@ -19,9 +20,7 @@ export interface AgentTaskPayload {
 }
 
 function startOfTodayIso(now: Date): string {
-  const start = new Date(now)
-  start.setHours(0, 0, 0, 0)
-  return start.toISOString()
+  return pinnedStartOfTodayIso(now)
 }
 
 /**
@@ -35,75 +34,79 @@ function startOfTodayIso(now: Date): string {
 export async function fetchAndAssignTasks(db: DbConnection, limit: number): Promise<AgentTaskPayload[]> {
   const now = new Date()
 
-  try {
-    return await db.transaction(async (tx) => {
-      // 1. Recover stale assigned tasks first
-      const assignedRows = await tx.select().from(tasks).where(eq(tasks.status, 'assigned'))
-      for (const task of assignedRows) {
-        if (isStaleAssigned(task.assignedAt, now)) {
-          await tx
-            .update(tasks)
-            .set({ status: 'pending', accountId: null, assignedAt: null })
-            .where(eq(tasks.id, task.id))
-        }
-      }
-
-      // 2. Active accounts only
-      const activeAccounts = await tx.select().from(accounts).where(eq(accounts.status, 'active'))
-      if (activeAccounts.length === 0) return []
-
-      // 3. Usage today per account (atomic read-modify-write)
-      const usageRows = await tx
-        .select({ accountId: postings.accountId, count: sql<number>`count(*)` })
-        .from(postings)
-        .where(gte(postings.postedAt, startOfTodayIso(now)))
-        .groupBy(postings.accountId)
-      const usedToday = new Map<string, number>(usageRows.map((r) => [r.accountId, Number(r.count)]))
-      const usage: AccountUsage[] = activeAccounts.map((a) => ({
-        id: a.id,
-        dailyLimit: a.dailyLimit,
-        usedToday: usedToday.get(a.id) ?? 0,
-      }))
-
-      // 4. Assign pending tasks oldest-first (locked in transaction)
-      const pending = await tx
-        .select({ task: tasks })
-        .from(tasks)
-        .innerJoin(collections, eq(tasks.collectionId, collections.id))
-        .innerJoin(hunts, eq(tasks.huntId, hunts.id))
-        .where(
-          and(
-            eq(tasks.status, 'pending'),
-            eq(collections.status, 'active'),
-            eq(hunts.status, 'new'),
-          ),
-        )
-        .orderBy(asc(tasks.createdAt))
-        .limit(limit)
-
-      const payloads: AgentTaskPayload[] = []
-      for (const row of pending) {
-        const accountId = pickAccount(usage)
-        if (!accountId) break
-        const entry = usage.find((u) => u.id === accountId)
-        if (entry) entry.usedToday += 1
-
+  return db.transaction(async (tx) => {
+    // 1. Recover stale assigned tasks first
+    const assignedRows = await tx.select().from(tasks).where(eq(tasks.status, 'assigned'))
+    for (const task of assignedRows) {
+      if (isStaleAssigned(task.assignedAt, now)) {
         await tx
           .update(tasks)
-          .set({ status: 'assigned', accountId, assignedAt: now.toISOString() })
-          .where(eq(tasks.id, row.task.id))
-
-        payloads.push(await buildPayload(tx as unknown as DbConnection, row.task.id, row.task.huntId, row.task.collectionId, accountId))
+          .set({ status: 'pending', accountId: null, assignedAt: null })
+          .where(eq(tasks.id, task.id))
+        await logActivity(tx as unknown as DbConnection, 'task_stale_recovered', { taskId: task.id })
       }
+    }
 
-      if (payloads.length > 0) {
-        await logActivity(tx as DbConnection, 'tasks_fetched', { count: payloads.length })
-      }
-      return payloads
-    })
-  } catch {
-    return []
-  }
+    // 2. Active accounts only
+    const activeAccounts = await tx.select().from(accounts).where(eq(accounts.status, 'active'))
+    if (activeAccounts.length === 0) return []
+
+    // 3. Usage today per account (atomic read-modify-write)
+    const usageRows = await tx
+      .select({ accountId: postings.accountId, count: sql<number>`count(*)` })
+      .from(postings)
+      .where(gte(postings.postedAt, startOfTodayIso(now)))
+      .groupBy(postings.accountId)
+    const usedToday = new Map<string, number>(usageRows.map((r) => [r.accountId, Number(r.count)]))
+    const usage: AccountUsage[] = activeAccounts.map((a) => ({
+      id: a.id,
+      dailyLimit: a.dailyLimit,
+      usedToday: usedToday.get(a.id) ?? 0,
+    }))
+
+    // 4. Assign pending tasks oldest-first. FOR UPDATE SKIP LOCKED makes two
+    // concurrent polls serialize on the same rows instead of double-assigning;
+    // collections with no photos are skipped so the agent never gets an empty album.
+    const pending = await tx
+      .select({ task: tasks })
+      .from(tasks)
+      .innerJoin(collections, eq(tasks.collectionId, collections.id))
+      .innerJoin(hunts, eq(tasks.huntId, hunts.id))
+      .where(
+        and(
+          eq(tasks.status, 'pending'),
+          eq(collections.status, 'active'),
+          eq(hunts.status, 'new'),
+          sql`EXISTS (SELECT 1 FROM ${collectionPhotos} WHERE ${collectionPhotos.collectionId} = ${tasks.collectionId})`,
+        ),
+      )
+      .orderBy(asc(tasks.createdAt))
+      .limit(limit)
+      .for('update', { skipLocked: true })
+
+    const payloads: AgentTaskPayload[] = []
+    for (const row of pending) {
+      const accountId = pickAccount(usage)
+      if (!accountId) break
+      const entry = usage.find((u) => u.id === accountId)
+      if (entry) entry.usedToday += 1
+
+      // Guarded write: only still-pending rows can flip to assigned.
+      const updated = await tx
+        .update(tasks)
+        .set({ status: 'assigned', accountId, assignedAt: now.toISOString() })
+        .where(and(eq(tasks.id, row.task.id), eq(tasks.status, 'pending')))
+        .returning()
+      if (updated.length === 0) continue
+
+      payloads.push(await buildPayload(tx as unknown as DbConnection, row.task.id, row.task.huntId, row.task.collectionId, accountId))
+    }
+
+    if (payloads.length > 0) {
+      await logActivity(tx as DbConnection, 'tasks_fetched', { count: payloads.length })
+    }
+    return payloads
+  })
 }
 
 async function buildPayload(
@@ -155,10 +158,16 @@ export async function getAssignedTask(db: DbConnection, taskId: string) {
   return task
 }
 
-/** Agent confirms it started working on the task. Only valid when assigned. */
+/** Agent confirms it started working on the task. Only valid when assigned.
+ * Renewing assignedAt restarts the staleness clock so the sweep cannot
+ * re-assign a task an agent is actively working on. */
 export async function claimTask(db: DbConnection, taskId: string): Promise<boolean> {
   const task = await getAssignedTask(db, taskId)
   if (!task) return false
+  await db
+    .update(tasks)
+    .set({ assignedAt: new Date().toISOString() })
+    .where(eq(tasks.id, taskId))
   await logActivity(db, 'task_claimed', { taskId })
   return true
 }

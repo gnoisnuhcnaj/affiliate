@@ -43,30 +43,22 @@ async function createDb(): Promise<Db> {
 // Next.js dev mode can evaluate this module in more than one server runtime
 // (RSC pages vs API route handlers), which would create multiple PGlite
 // instances on the same data dir — separate caches that don't see each
-// other's writes. globalThis keeps a single instance per process.
+// other's writes, and concurrent opens are the documented corruption trigger.
+// Caching the PROMISE on globalThis guarantees a single createDb() call per
+// process even when requests race during cold start.
 const globalForDb = globalThis as unknown as {
   dbPromise?: Promise<Db>
 }
 
-// Don't auto-initialize at module load time - defer to first getDb() call
-// This allows production builds to succeed without DATABASE_URL being set
-let initialized = false
-let hasError = false
-let result: Db = null
-
-async function ensureInitialized(): Promise<Db> {
-  if (initialized) return result
-  if (hasError) throw new Error('Database failed to initialize')
-
-  try {
-    result = await createDb()
-    initialized = true
-    return result
-  } catch (err) {
+function ensureInitialized(): Promise<Db> {
+  globalForDb.dbPromise ??= createDb().catch((err) => {
+    // Drop the failed promise so a later request can retry initialization
+    // instead of being bricked for the lifetime of the process.
+    globalForDb.dbPromise = undefined
     console.error('[db] initialization failed:', err)
-    hasError = true
     throw err
-  }
+  })
+  return globalForDb.dbPromise
 }
 
 /**

@@ -56,8 +56,9 @@ try {
     console.log('   Ensure you have run: pnpm db:generate\n')
   }
 
-  // Check 2: .env files (should never be committed)
-  const envFiles = stagedFiles.filter(f => /\.env(\.|$)/i.test(f))
+  // Check 2: .env files (should never be committed). .env.example holds
+  // empty placeholders and is meant to be committed.
+  const envFiles = stagedFiles.filter(f => /\.env(\.|$)/i.test(f) && !/\.env\.example$/i.test(f))
   if (envFiles.length > 0) {
     results.push({
       passed: false,

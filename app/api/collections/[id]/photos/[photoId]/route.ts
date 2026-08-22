@@ -9,10 +9,8 @@ export const dynamic = 'force-dynamic'
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string; photoId: string }> }) {
   try {
     // Auth check
-    const isAuthenticated = await requireAuth(request)
-    if (!isAuthenticated) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const denied = await requireAuth()
+    if (denied) return denied
 
     const { id, photoId } = await params
     const db = await getDbOrThrow()

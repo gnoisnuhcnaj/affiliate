@@ -101,7 +101,7 @@ describe('fetchAndAssignTasks', () => {
     expect(second[0].caption).toBe('Racun! https://shopee.ee/a')
   })
 
-  it('keeps the payload safe for a collection without photos', async () => {
+  it('skips assignment for a collection without photos (agent never gets an empty album)', async () => {
     const db = await createTestDb()
     const collectionId = nanoid()
     await db.insert(collections).values({ id: collectionId, name: 'Kosong', captionTemplate: 'Cek {link}' })
@@ -111,14 +111,15 @@ describe('fetchAndAssignTasks', () => {
     await db.insert(accounts).values({ id: accountId, username: 'agent.one' })
     const huntId = nanoid()
     await db.insert(hunts).values({ id: huntId, postUrl: 'https://threads.net/@x/post/1', authorUsername: 'x' })
-    await db.insert(tasks).values({ id: nanoid(), collectionId, huntId })
+    const taskId = nanoid()
+    await db.insert(tasks).values({ id: taskId, collectionId, huntId })
 
     const result = await fetchAndAssignTasks(db, 5)
-    expect(result).toHaveLength(1)
-    expect(result[0].photos).toEqual([])
-    expect(result[0].affiliateLink).toBe('')
-    expect(result[0].captionTemplate).toBe('Cek {link}')
-    expect(typeof result[0].caption).toBe('string') // no crash on empty album
+    // The task stays pending and unassigned — posting a linkless comment would be worse.
+    expect(result).toHaveLength(0)
+    const task = (await db.select().from(tasks).where(eq(tasks.id, taskId)))[0]
+    expect(task.status).toBe('pending')
+    expect(task.accountId).toBeNull()
   })
 
   it('does not exceed the daily limit of an account', async () => {

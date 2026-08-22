@@ -1,27 +1,56 @@
 import { NextResponse } from 'next/server'
+import fs from 'node:fs'
+import path from 'node:path'
 import { getPhoto } from '@/lib/r2'
 import { safePhotoFilename } from '@/lib/photos'
 
 export const dynamic = 'force-dynamic'
 
 /**
- * Proxy photos through the app instead of redirecting to the storage
+ * Serve photos through the app instead of redirecting to the storage
  * provider's public domain: the provider domain (r2.dev) is blocked or
  * unstable on Indonesian networks, but the app's own domain is not.
- * Filenames are content-addressed, so the response is cached immutably —
- * the browser fetches each photo once and never re-fetches it.
+ *
+ * Dev mode: serves directly from local photos/ folder (fast testing)
+ * Prod mode: serves from S3-compatible storage via proxy
  */
 export async function GET(_request: Request, { params }: { params: Promise<{ filename: string }> }) {
   const { filename } = await params
+
   if (!safePhotoFilename(filename)) {
     return new NextResponse('invalid filename', { status: 400 })
   }
+
+  // Development: serve from local disk directly (no R2 dependency)
+  const isDev = process.env.NODE_ENV === 'development' || !process.env.S3_ENABLED
+  const localPath = path.join(process.cwd(), 'photos', filename)
+
+  if (isDev && fs.existsSync(localPath)) {
+    try {
+      const fileBuffer = fs.readFileSync(localPath)
+      const ext = filename.split('.').pop()?.toLowerCase() ?? ''
+      const contentType = ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' :
+                         ext === 'png' ? 'image/png' :
+                         ext === 'webp' ? 'image/webp' : 'application/octet-stream'
+
+      return new NextResponse(fileBuffer, {
+        headers: {
+          'Content-Type': contentType,
+          'Cache-Control': 'public, max-age=3600, immutable',
+        },
+      })
+    } catch (error) {
+      console.error('Local photo read error:', error)
+      return new NextResponse('file access error', { status: 500 })
+    }
+  }
+
+  // Production / fallback: serve from R2/S3 storage
   const photo = await getPhoto(filename)
   if (!photo) {
     return new NextResponse('foto tidak ditemukan di storage', { status: 404 })
   }
-  // Copy into a plain ArrayBuffer: the SDK's Uint8Array<ArrayBufferLike>
-  // generic does not satisfy the BodyInit union in this TS lib.
+
   return new NextResponse(photo.bytes.slice().buffer as ArrayBuffer, {
     headers: {
       'Content-Type': photo.contentType,

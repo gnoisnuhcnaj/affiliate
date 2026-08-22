@@ -11,10 +11,8 @@ export const dynamic = 'force-dynamic'
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     // Auth check
-    const isAuthenticated = await requireAuth(request)
-    if (!isAuthenticated) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const denied = await requireAuth()
+    if (denied) return denied
 
     const { id } = await params
     const body = (await request.json().catch(() => null)) as {
@@ -66,17 +64,21 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     // Auth check
-    const isAuthenticated = await requireAuth(request)
-    if (!isAuthenticated) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const denied = await requireAuth()
+    if (denied) return denied
 
     const { id } = await params
     const db = await getDbOrThrow()
     const photo = (await db.select().from(photos).where(eq(photos.id, id)))[0]
     if (!photo) return NextResponse.json({ error: 'Foto tidak ditemukan' }, { status: 404 })
-    await deletePhoto(photo.filename)
+    // DB first, storage second: a crash in between leaves an orphan object
+    // (sweepable) instead of a DB row whose image 404s forever.
     await db.delete(photos).where(eq(photos.id, id)) // collection_photos rows cascade
+    try {
+      await deletePhoto(photo.filename)
+    } catch (err) {
+      console.error(`Orphaned storage object after photo delete: ${photo.filename}`, err)
+    }
     return NextResponse.json({ ok: true })
   } catch (error) {
     console.error('Delete photo failed:', error)

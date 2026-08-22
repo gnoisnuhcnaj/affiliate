@@ -79,54 +79,140 @@ pnpm seed:demo -- --env local
 
 ## UI Quality Control (QC)
 
-**Rule**: Setelah setiap UI fix/feature, jalankan QC verification sebelum confirm done.
+**Rule Keras**: Setiap perubahan UI HARUS dilakukan browser QC verification sebelum确认 done.
 
 ### Tool: Ego Browser
 
-Gunakan ego browser skill untuk automated UI verification:
+Gunakan ego browser skill untuk automated UI verification setelah update komponen:
 
 ```bash
 ego-browser nodejs <<'EOF'
 const task = await useOrCreateTaskSpace('ui-check')
 
-await openOrReuseTab('http://localhost:3000/gallery', { wait: true, timeout: 15 })
+await openOrReuseTab('http://localhost:3000/products', { wait: true, timeout: 15 })
 await waitForNetworkIdle()
 await wait(2)
 
-// Take screenshot for visual verification
-await captureScreenshot('/path/to/screenshot.png')
-
-// Extract and verify specific elements
-const photosData = await js(String.raw`(() => {
-  const cards = [...document.querySelectorAll('.card-selector')]
-  return cards.map(card => ({
-    productName: card.querySelector('.product-name')?.textContent.trim(),
-    brandName: card.querySelector('.brand-name')?.textContent.trim()
-  }))
+// Click product to open sheet
+await js(String.raw`(() => {
+  const rows = document.querySelectorAll('table tbody tr');
+  for (let i = 0; i < rows.length; i++) {
+    if (rows[i].textContent.includes('Vitamin C Serum')) {
+      rows[i].click();
+      break;
+    }
+  }
 })()`)
 
-console.log(JSON.stringify(photosData, null, 2))
+await wait(2)
+
+// Screenshot untuk visual inspection
+const screen = await captureScreenshot('/tmp/product-sheet-qc.png')
+
+// Verifikasi sheet structure
+const check = await js(String.raw`(() => {
+  const sheet = document.querySelector('[side="right"]');
+  return {
+    found: !!sheet,
+    hasPhoto: !!sheet?.querySelector('img[src*="/photos/"]'),
+    fieldCount: sheet?.querySelectorAll('[data-slot="field"]').length || 0,
+    buttons: sheet?.querySelectorAll('button').length - 1 // exclude close
+  };
+})()`)
+
+console.log('Sheet state:', JSON.stringify(check, null, 2))
 
 await completeTaskSpace(task.id, { keep: false })
 EOF
 ```
 
-**Common selectors for verification**:
-- `snapshotText()` - get semantic tree of page
-- `captureScreenshot()` - visual verification
-- `js()` - extract data from DOM
-- `waitForElement(selector)` - wait for dynamic content
+**Checklist QC Sheet Component**:
+1. ✅ Foto muncul di atas dengan ukuran benar (300px height)
+2. ✅ Semua Field punya `FieldLabel` + `FieldContent` structure
+3. ✅ Button Salin berfungsi (copy clipboard)
+4. ✅ Edit & Hapus buttons visible dan clickable
+5. ✅ Scrollable jika konten panjang
+6. ✅ Responsive width (`sm:w-[540px]`)
+7. ✅ Screenshot untuk dokumentasi visual
 
-### Workflow
+**Workflow**:
+1. Update component code
+2. Jalankan dev server (`pnpm dev`)
+3. Buka browser + run ego-browser QC script
+4. Review screenshot + console output
+5. **Jika OKE → commit**. Jika ada masalah → fix dulu baru info ke user
 
-1. Open page with proper wait time
-2. Use `waitForNetworkIdle()` or explicit waits
-3. Extract data with `js()` or inspect with `snapshotText()`
-4. Verify expected values are present
-5. Capture screenshot if needed
-6. Complete task space
+### Pattern Field-Based Layout
+
+Untuk sheet yang menampilkan detail data, WAJIB gunakan pattern shadcn Field:
+
+```tsx
+<FieldGroup>
+  <Field>
+    <FieldLabel>Nama Produk</FieldLabel>
+    <div className="flex items-start gap-3">
+      <span>{product.name}</span>
+      {product.brand && <Badge variant="secondary">{product.brand}</Badge>}
+    </div>
+  </Field>
+  
+  <Separator className="my-4" />
+  
+  <Field>
+    <FieldLabel>Shopee Link</FieldLabel>
+    <div className="flex items-center justify-between gap-2">
+      <a href={link} className="truncate">...</a>
+      <Button onClick={...}>Salin</Button>
+    </div>
+  </Field>
+</FieldGroup>
+```
+
+Pattern ini memberikan:
+- Konsistensi visual dengan existing components
+- Proper spacing & alignment otomatis
+- Validation-ready structure
+- Accessibility built-in
+
+📌 **Ingat**: Jangan habitasi langsung inform tanpa browser QC! Selalu screenshot dulu.
 
 ---
+
+## ✅ Completed UI Changes (2026-08-20)
+
+### Product Detail Sheet Implementation
+**Status:** ✅ COMPLETE & VERIFIED
+
+**Changes Made:**
+1. Remove all delete button dari table view dan gallery view
+2. Add click-to-open-sheet functionality di kedua view
+3. Gunakan Field-based layout pattern seperti Gallery Upload Sheet
+4. Photo muncul di atas dengan height 300px
+5. Responsive width: w-[95vw] sm:w-[540px]
+6. Copy buttons untuk Shopee/TikTok link dengan toast notification
+7. Edit & Hapus buttons ada di dalam sheet (bottom section)
+
+**QC Results:**
+- Table View: ✅ Working (4 field labels, photo visible, copy buttons work)
+- Gallery View: ✅ Working (same layout and functionality)
+- Copy Button: ✅ Toast "Shopee link disalin!" muncul
+- Responsive: ✅ Mobile/desktop width adapts
+
+**Files Modified:**
+- `components/product-detail-sheet.tsx` - NEW component with Field pattern
+- `components/products-list.tsx` - Clickable rows + sheet integration  
+- `components/product-gallery.tsx` - Clickable cards + sheet integration
+
+**Browser QC Screenshots:**
+- `/tmp/products-page-before.png`
+- `/tmp/product-sheet-opened.png`
+- `/tmp/gallery-view.png`
+- `/tmp/gallery-product-sheet.png`
+- `/tmp/copy-button-toast.png`
+
+**Next Steps (TODO):**
+- Implement edit product dialog (button placeholder saat ini)
+- Implement delete confirmation dialog
 
 ## Code Standards
 

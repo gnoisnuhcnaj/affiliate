@@ -1,172 +1,208 @@
 'use client'
 
-import { useMemo, useState } from 'react'
-import { Download } from 'lucide-react'
-import { motion } from 'motion/react'
-import { Autocomplete } from '@/components/autocomplete-combobox'
-import { InView } from '@/components/core/in-view'
-import { Button } from '@/components/ui/button'
+import { Search } from 'lucide-react'
 import { Input } from '@/components/ui/input'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { Badge } from '@/components/ui/badge'
+import { ProductForGallery } from './product-gallery'
+import { ProductDetailSheet } from './product-detail-sheet'
+import { useState } from 'react'
 import { formatDateTime } from '@/lib/format'
-import { downloadPhotoFilename } from '@/lib/photos'
 
-/** motion-enhanced shadcn TableRow — keeps the native tr semantics and styling. */
-const MotionTableRow = motion.create(TableRow)
-
-export interface ProductRow {
-  id: string
-  brand: string
-  name: string
-  photoFilename: string
-  shopeeLink: string
-  tiktokLink: string | null
-  picName: string
-  createdAt: string
-}
-
-export function ProductsList({ products }: { products: ProductRow[] }) {
+export function ProductsList({ products }: { products: ProductForGallery[] }) {
+  const [selectedProduct, setSelectedProduct] = useState<ProductForGallery | null>(null)
   const [search, setSearch] = useState('')
-  const [brandFilter, setBrandFilter] = useState<string | null>(null)
-  const [picFilter, setPicFilter] = useState<string | null>(null)
+  const [brandFilter, setBrandFilter] = useState('all')
+  const [picFilter, setPicFilter] = useState('all')
 
-  const brandOptions = useMemo(() => [...new Set(products.map((p) => p.brand))].filter(Boolean).sort(), [products])
-  const picOptions = useMemo(() => [...new Set(products.map((p) => p.picName))].filter(Boolean).sort(), [products])
+  // Get unique filters (narrow out empty/null PIC values)
+  const brands = Array.from(new Set(products.map((p) => p.brand).filter(Boolean)))
+  const pics = Array.from(
+    new Set(products.map((p) => p.picName).filter((p): p is string => Boolean(p))),
+  )
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    return products.filter((p) => {
-      const matchSearch = !q || p.name.toLowerCase().includes(q)
-      const matchBrand = brandFilter === null || p.brand === brandFilter
-      const matchPic = picFilter === null || p.picName === picFilter
-      return matchSearch && matchBrand && matchPic
-    })
-  }, [products, search, brandFilter, picFilter])
+  // Filter products
+  const filtered = products.filter(product => {
+    const matchSearch = !search ||
+      product.name.toLowerCase().includes(search.toLowerCase()) ||
+      product.brand.toLowerCase().includes(search.toLowerCase()) ||
+      (product.picName?.toLowerCase().includes(search.toLowerCase()))
 
-  const hasFilter = search.trim() !== '' || brandFilter !== null || picFilter !== null
+    const matchBrand = brandFilter === 'all' || product.brand === brandFilter
+    const matchPic = picFilter === 'all' || product.picName === picFilter
+
+    return matchSearch && matchBrand && matchPic
+  })
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <Input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Cari nama produk..."
-          className="max-w-xs"
-        />
-        <Autocomplete options={brandOptions} value={brandFilter} onChange={setBrandFilter} placeholder="Semua brand" allowAll className="w-44" />
-        <Autocomplete options={picOptions} value={picFilter} onChange={setPicFilter} placeholder="Semua PIC" allowAll className="w-44" />
-        {hasFilter && (
-          <Button
-            variant="ghost"
-            onClick={() => {
-              setSearch('')
-              setBrandFilter(null)
-              setPicFilter(null)
-            }}
-          >
-            Reset
-          </Button>
-        )}
-        {hasFilter && (
-          <span className="text-sm text-muted-foreground">
-            {filtered.length} dari {products.length} produk
-          </span>
-        )}
+      {/* Filters */}
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="relative flex-1 min-w-[200px]">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Cari nama, brand, atau PIC..."
+            className="pl-9"
+          />
+        </div>
+
+        <Select value={brandFilter} onValueChange={setBrandFilter}>
+          <SelectTrigger className="w-[160px]">
+            <SelectValue placeholder="Brand" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Semua Brand</SelectItem>
+            {brands.map(b => (
+              <SelectItem key={b} value={b}>{b}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+
+        <Select value={picFilter} onValueChange={setPicFilter}>
+          <SelectTrigger className="w-[160px]">
+            <SelectValue placeholder="PIC" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Semua PIC</SelectItem>
+            {pics.map(p => (
+              <SelectItem key={p} value={p}>{p}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+
+        <span className="text-sm text-muted-foreground ml-auto">
+          {filtered.length} dari {products.length} produk
+        </span>
       </div>
 
-      {filtered.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          {products.length === 0 ? 'Belum ada produk terdaftar. Daftarkan produk brand pertama Anda.' : 'Tidak ada produk yang cocok dengan filter.'}
-        </p>
-      ) : (
-        <InView
-          viewOptions={{ once: true, margin: '0px 0px -80px 0px' }}
-          variants={{
-            hidden: { opacity: 0 },
-            visible: { opacity: 1, transition: { staggerChildren: 0.04 } },
-          }}
-        >
-          <div className="overflow-x-auto rounded-lg border">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Foto</TableHead>
-                  <TableHead>Brand</TableHead>
-                  <TableHead>Nama Produk</TableHead>
-                  <TableHead>Link Shopee</TableHead>
-                  <TableHead>Link TikTok</TableHead>
-                  <TableHead>PIC</TableHead>
-                  <TableHead>Didaftarkan</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filtered.map((product) => (
-                  <MotionTableRow
-                    key={product.id}
-                    variants={{
-                      hidden: { opacity: 0, y: 6 },
-                      visible: { opacity: 1, y: 0 },
-                    }}
+      {/* Table */}
+      <div className="rounded-md border overflow-x-auto">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Produk</TableHead>
+              <TableHead>Brand</TableHead>
+              <TableHead>Shopee Link</TableHead>
+              <TableHead>TikTok Link</TableHead>
+              <TableHead>PIC</TableHead>
+              <TableHead>Dibuat</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {filtered.map((product) => (
+              <TableRow
+                key={product.id}
+                onClick={() => setSelectedProduct(product)}
+                className="cursor-pointer hover:bg-accent/50"
+              >
+                {/* Product Name with photo thumbnail */}
+                <TableCell className="font-medium">
+                  <div className="flex items-center gap-3">
+                    {product.photoFilename ? (
+                      <>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={`/photos/${product.photoFilename}`}
+                          alt={product.name}
+                          loading="lazy"
+                          decoding="async"
+                          className="h-8 w-8 rounded object-cover"
+                        />
+                        <span>{product.name}</span>
+                      </>
+                    ) : (
+                      <span>{product.name}</span>
+                    )}
+                  </div>
+                </TableCell>
+
+                {/* Brand */}
+                <TableCell>
+                  {product.brand && (
+                    <Badge variant="secondary">{product.brand}</Badge>
+                  )}
+                </TableCell>
+
+                {/* Shopee Link */}
+                <TableCell>
+                  <a
+                    href={product.shopeeLink}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={(e) => e.stopPropagation()}
+                    className="inline-flex items-center gap-1 text-sm text-primary hover:underline truncate max-w-[200px]"
                   >
-                  <TableCell>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={`/photos/${product.photoFilename}`}
-                      alt={`${product.brand} ${product.name}`}
-                      className="aspect-[4/5] w-14 rounded object-cover"
-                    />
-                    <Button
-                      asChild
-                      variant="ghost"
-                      size="icon-xs"
-                      className="mt-1"
-                    >
-                      <a
-                        href={`/photos/${product.photoFilename}`}
-                        download={downloadPhotoFilename(product.photoFilename, { brand: product.brand, name: product.name })}
-                        aria-label={`Download foto ${product.brand} ${product.name}`}
-                      >
-                        <Download />
-                        <span className="sr-only">Download</span>
-                      </a>
-                    </Button>
-                  </TableCell>
-                  <TableCell className="font-medium">{product.brand}</TableCell>
-                  <TableCell>{product.name}</TableCell>
-                  <TableCell>
+                    <span className="truncate">{product.shopeeLink}</span>
+                  </a>
+                </TableCell>
+
+                {/* TikTok Link */}
+                <TableCell>
+                  {product.tiktokLink ? (
                     <a
-                      href={product.shopeeLink}
+                      href={product.tiktokLink}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="block max-w-48 truncate text-primary underline-offset-2 hover:underline"
+                      onClick={(e) => e.stopPropagation()}
+                      className="text-sm text-primary hover:underline truncate max-w-[200px] inline-block"
                     >
-                      {product.shopeeLink}
+                      {product.tiktokLink}
                     </a>
-                  </TableCell>
-                  <TableCell>
-                    {product.tiktokLink ? (
-                      <a
-                        href={product.tiktokLink}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="block max-w-48 truncate text-primary underline-offset-2 hover:underline"
-                      >
-                        {product.tiktokLink}
-                      </a>
-                    ) : (
-                      <span className="text-muted-foreground">—</span>
-                    )}
-                  </TableCell>
-                    <TableCell>{product.picName}</TableCell>
-                    <TableCell className="whitespace-nowrap text-muted-foreground">{formatDateTime(product.createdAt)}</TableCell>
-                  </MotionTableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        </InView>
-      )}
+                  ) : (
+                    <span className="text-muted-foreground text-sm">—</span>
+                  )}
+                </TableCell>
+
+                {/* PIC */}
+                <TableCell>
+                  {product.picName ? (
+                    <Badge variant="outline">{product.picName}</Badge>
+                  ) : (
+                    <span className="text-muted-foreground text-sm">—</span>
+                  )}
+                </TableCell>
+
+                {/* Created At */}
+                <TableCell>
+                  <span className="text-sm text-muted-foreground">
+                    {formatDateTime(product.createdAt)}
+                  </span>
+                </TableCell>
+              </TableRow>
+            ))}
+
+            {filtered.length === 0 && (
+              <TableRow>
+                <TableCell colSpan={6} className="text-center py-8">
+                  <p className="text-muted-foreground">Tidak ada produk yang cocok.</p>
+                </TableCell>
+              </TableRow>
+            )}
+          </TableBody>
+        </Table>
+      </div>
+
+      {/* Product Detail Sheet */}
+      <ProductDetailSheet
+        product={selectedProduct}
+        onClose={() => setSelectedProduct(null)}
+      />
     </div>
   )
 }

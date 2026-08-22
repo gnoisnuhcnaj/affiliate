@@ -23,10 +23,8 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     // Auth check for write operation
-    const isAuthenticated = await requireAuth(request)
-    if (!isAuthenticated) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const denied = await requireAuth()
+    if (denied) return denied
 
     if (!r2Configured()) {
       return NextResponse.json(

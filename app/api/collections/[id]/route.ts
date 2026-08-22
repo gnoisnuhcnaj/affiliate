@@ -38,10 +38,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     // Auth check
-    const isAuthenticated = await requireAuth(request)
-    if (!isAuthenticated) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const denied = await requireAuth()
+    if (denied) return denied
 
     const { id } = await params
     const body = (await request.json().catch(() => null)) as PatchBody | null
@@ -56,7 +54,14 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const updates: Partial<typeof collections.$inferInsert> = { updatedAt: new Date().toISOString() }
     if (body.name !== undefined) updates.name = body.name
     if (body.captionTemplate !== undefined) updates.captionTemplate = body.captionTemplate
-    if (body.status !== undefined) updates.status = body.status
+    // Runtime whitelist — a garbage status would silently drop the collection
+    // from task assignment (eq(collections.status, 'active') never matches).
+    if (body.status !== undefined) {
+      if (body.status !== 'active' && body.status !== 'paused') {
+        return NextResponse.json({ error: "Status harus 'active' atau 'paused'" }, { status: 400 })
+      }
+      updates.status = body.status
+    }
     if (body.notes !== undefined) updates.notes = body.notes
 
     await typedDb.update(collections).set(updates).where(eq(collections.id, id))
@@ -75,19 +80,21 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     // Auth check
-    const isAuthenticated = await requireAuth(request)
-    if (!isAuthenticated) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const denied = await requireAuth()
+    if (denied) return denied
 
     const { id } = await params
     const db = await getDbOrThrow()
     if (!db) throw new Error('Database not available')
     const typedDb = db as DbConnection
-    // Gallery photos stay (join rows cascade); remove dependent history first (FK enforcement is ON).
-    await typedDb.delete(postings).where(eq(postings.collectionId, id))
-    await typedDb.delete(tasks).where(eq(tasks.collectionId, id))
-    await typedDb.delete(collections).where(eq(collections.id, id))
+    // Atomic: gallery photos stay (join rows cascade), dependent history is
+    // removed in the same transaction so a crash can never leave a collection
+    // alive while its posting history is already gone.
+    await typedDb.transaction(async (tx) => {
+      await tx.delete(postings).where(eq(postings.collectionId, id))
+      await tx.delete(tasks).where(eq(tasks.collectionId, id))
+      await tx.delete(collections).where(eq(collections.id, id))
+    })
     return NextResponse.json({ ok: true })
   } catch (error) {
     console.error('Delete collection failed:', error)

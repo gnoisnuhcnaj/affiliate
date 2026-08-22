@@ -10,8 +10,8 @@ export async function lastHeartbeatAt(db: DbConnection): Promise<string | null> 
     .from(activityLog)
     .where(eq(activityLog.event, 'heartbeat'))
     .orderBy(desc(activityLog.createdAt))
-  const row = rows[0]
-  return row?.createdAt ?? null
+    .limit(1)
+  return rows[0]?.createdAt ?? null
 }
 
 export function isAgentOnline(lastHeartbeat: string | null, now: Date = new Date()): boolean {
