@@ -13,7 +13,7 @@ import {
 } from '@/components/ui/carousel'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Badge } from '@/components/ui/badge'
-import { ProductDetailDrawer } from './product-detail-drawer'
+import { CAROUSEL_DRAWER_WIDTH, ProductDetailDrawer } from './product-detail-drawer'
 import type { GalleryPhoto } from './gallery-grid'
 
 export interface ProductForCarousel extends GalleryPhoto {
@@ -66,16 +66,22 @@ export function ProductCarouselModal({
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      {/* Fit-content hugs the 9:16 card; the built-in overlay dim + blur are
+      {/* Width mirrors the 9:16 card (CAROUSEL_DRAWER_WIDTH) so the dialog
+          hugs it and stays centered; the built-in overlay dim + blur are
           neutralized so the letterbox area is truly transparent. */}
-      <DialogContent className="w-fit max-w-[calc(100%-2rem)] border-0 bg-transparent p-0 shadow-none [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent [&>[data-slot=dialog-overlay]]:backdrop-blur-none">
+      <DialogContent
+        className={`${CAROUSEL_DRAWER_WIDTH} max-w-none sm:max-w-none border-0 bg-transparent p-0 shadow-none [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent [&>[data-slot=dialog-overlay]]:backdrop-blur-none`}
+      >
         <DialogTitle className="sr-only">
           Foto produk: {products[currentSlide]?.productName ?? ''}
         </DialogTitle>
         <Carousel
           setApi={setApi}
           opts={{ align: 'center', loop: false }}
-          className="w-full"
+          // min-w-0 lets the carousel shrink inside the dialog's grid —
+          // without it the embla track's min-content (all slides) forces
+          // the region wider than the dialog and the card drifts off-center.
+          className="w-full min-w-0"
         >
           <CarouselContent>
             {products.map((product) => (
