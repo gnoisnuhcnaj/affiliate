@@ -28,12 +28,10 @@ export interface ProductForCarousel extends GalleryPhoto {
  * - Text anchors to the CARD edges (not the painted photo) — stable across
  *   slides regardless of each photo's letterboxing.
  * - Two flex groups with a uniform 16px inset (p-4):
- *   • Top group: brand badge (left) + close button (right), items-start.
- *   • Bottom group: PIC label (left) + Edit button (right), items-center —
- *     one flex row guarantees vertical alignment instead of two
- *     independently-positioned absolutes.
- * - Type scale (kept): brand badge text-xs 12px, product name text-base
- *   bold 16px, PIC text-sm 14px.
+ *   • Top group: brand badge (left) + close button (right).
+ *   • Bottom group: Edit button (right). No PIC label (removed — detail
+ *     drawer remains the place for PIC info).
+ * - Type scale: brand badge text-sm 14px, product name text-lg bold 18px.
  */
 interface ProductCarouselModalProps {
   products: ProductForCarousel[]
@@ -121,7 +119,7 @@ export function ProductCarouselModal({
                       16px-inset row; name flows under it, no hardcoded offset. */}
                   <div className="absolute inset-x-0 top-0 p-4 z-10">
                     <div className="flex items-start justify-between gap-2">
-                      <Badge variant="secondary" className="text-xs">
+                      <Badge variant="secondary" className="text-sm">
                         {product.brand}
                       </Badge>
                       <Button
@@ -133,16 +131,13 @@ export function ProductCarouselModal({
                         <X />
                       </Button>
                     </div>
-                    <h3 className="mt-2 text-base font-bold text-white drop-shadow-md line-clamp-2 leading-tight">
+                    <h3 className="mt-3 text-lg font-bold text-white drop-shadow-md line-clamp-2 leading-snug">
                       {product.productName}
                     </h3>
                   </div>
 
-                  {/* Bottom group: PIC + Edit share one aligned row */}
-                  <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 p-4 z-20">
-                    <p className="text-sm font-medium text-white/90 drop-shadow-md">
-                      PIC: {product.picName || '—'}
-                    </p>
+                  {/* Bottom group: Edit button only (PIC removed from card) */}
+                  <div className="absolute inset-x-0 bottom-0 flex justify-end p-4 z-20">
                     <Button
                       variant="default"
                       size="sm"

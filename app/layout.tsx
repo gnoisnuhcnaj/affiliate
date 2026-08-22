@@ -17,9 +17,12 @@ export const metadata: Metadata = {
 }
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
+  // Font variables live on <html>, not <body>: Tailwind preflight consumes
+  // --default-font-family (= var(--font-geist-sans)) at the html level, so
+  // defining the variable any lower makes every font fall back to Times.
   return (
-    <html lang="id" suppressHydrationWarning>
-      <body className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
+    <html lang="id" suppressHydrationWarning className={`${geistSans.variable} ${geistMono.variable}`}>
+      <body className="antialiased">
         <ThemeProvider>
           <TooltipProvider>
             <SidebarProvider
