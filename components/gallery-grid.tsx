@@ -59,24 +59,19 @@ export function GalleryGrid({ initialPhotos, products }: { initialPhotos: Galler
 
   const hasFilter = search.trim() !== '' || brandFilter !== 'all' || picFilter !== 'all'
 
-  // Photos joined with their registered product (name/brand from the registry,
-  // everything else from the photo). Falls back to raw photos when nothing maps.
+  // Every photo becomes a carousel slide; photos linked to a registered
+  // product get the registry's name/brand (ADR-0001), unlinked ones keep
+  // their own snapshot values.
   const mappedProducts = useMemo<ProductForCarousel[]>(() => {
-    if (initialPhotos.length === 0 || products.length === 0) {
-      return initialPhotos.map((p) => ({ ...p }))
-    }
-    const photoByProductId = new Map<string, GalleryPhoto>()
-    for (const photo of initialPhotos) {
-      if (photo.productId) photoByProductId.set(photo.productId, photo)
-    }
-    const mapped = products
-      .map((product) => {
-        const matchingPhoto = photoByProductId.get(product.id)
-        if (!matchingPhoto) return null
-        return { ...matchingPhoto, productName: product.name, brand: product.brand }
-      })
-      .filter(Boolean) as ProductForCarousel[]
-    return mapped.length > 0 ? mapped : initialPhotos.map((p) => ({ ...p }))
+    const productById = new Map(products.map((product) => [product.id, product]))
+    return initialPhotos.map((photo) => {
+      const product = photo.productId ? productById.get(photo.productId) : undefined
+      return {
+        ...photo,
+        productName: product?.name ?? photo.productName,
+        brand: product?.brand ?? photo.brand,
+      }
+    })
   }, [initialPhotos, products])
 
   // Carousel shows exactly this filtered slice of mappedProducts.

@@ -66,11 +66,14 @@ export function ProductCarouselModal({
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      {/* Width mirrors the 9:16 card (CAROUSEL_DRAWER_WIDTH) so the dialog
-          hugs it and stays centered; the built-in overlay dim + blur are
-          neutralized so the letterbox area is truly transparent. */}
+      {/* Width mirrors the 9:16 card (CAROUSEL_DRAWER_WIDTH); on sm+ it grows
+          by 2×48px gutters (sm:px-12) so the native -left/right-12 arrows sit
+          OUTSIDE the card but still INSIDE the dialog box — anything landing
+          on the overlay counts as outside-click and closes the modal. The
+          built-in overlay dim + blur are neutralized so the letterbox area
+          stays truly transparent. */}
       <DialogContent
-        className={`${CAROUSEL_DRAWER_WIDTH} max-w-none sm:max-w-none border-0 bg-transparent p-0 shadow-none [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent [&>[data-slot=dialog-overlay]]:backdrop-blur-none`}
+        className={`${CAROUSEL_DRAWER_WIDTH} max-w-none sm:max-w-none sm:w-[min(calc((100dvh-120px)*9/16+6rem),calc(100%-2rem))] border-0 bg-transparent p-0 sm:px-12 shadow-none [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent [&>[data-slot=dialog-overlay]]:backdrop-blur-none`}
       >
         <DialogTitle className="sr-only">
           Foto produk: {products[currentSlide]?.productName ?? ''}
@@ -143,7 +146,8 @@ export function ProductCarouselModal({
             ))}
           </CarouselContent>
 
-          {/* Navigation arrows */}
+          {/* Native shadcn arrows: -left/right-12 puts them outside the card,
+              inside the dialog's sm:px-12 gutter (see DialogContent above). */}
           <CarouselPrevious
             variant="default"
             size="icon"
