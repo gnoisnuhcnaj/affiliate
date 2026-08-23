@@ -162,10 +162,9 @@ async function buildPayload(
 
   const rowsWithLinks = albumRows.map((p) => {
     const live = p.productId ? liveLinks.get(p.productId) : undefined
-    if (live) return { ...p, shopeeEffective: live.shopee, tiktokEffective: live.tiktok }
-    // Standalone photo (or its product was deleted): legacy fallback only.
-    const legacyShopee = effectiveAffiliateLink(p)
-    return { ...p, shopeeEffective: legacyShopee, tiktokEffective: p.tiktokLink }
+    const shopee = live?.shopee ?? effectiveAffiliateLink(p) // last resort: the photo's own legacy link
+    const tiktok = live ? live.tiktok : p.tiktokLink
+    return { ...p, shopeeEffective: shopee, tiktokEffective: tiktok }
   })
   const firstLink = rowsWithLinks[0]?.shopeeEffective ?? ''
 

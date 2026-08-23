@@ -167,7 +167,7 @@ export function GalleryUploadSheet({ products, picOptions }: { products: Uploada
               {brandOptions.length === 0 && (
                 <p className="text-xs text-muted-foreground">
                   Belum ada produk terdaftar.{' '}
-                  <Link href="/products" className="text-primary underline-offset-2 hover:underline">
+                  <Link href="/brand-product" className="text-primary underline-offset-2 hover:underline">
                     Register produk dulu
                   </Link>
                   .
@@ -188,7 +188,7 @@ export function GalleryUploadSheet({ products, picOptions }: { products: Uploada
               {brand && productOptions.length === 0 && (
                 <p className="text-xs text-muted-foreground">
                   Brand ini belum punya produk terdaftar.{' '}
-                  <Link href="/products" className="text-primary underline-offset-2 hover:underline">
+                  <Link href="/brand-product" className="text-primary underline-offset-2 hover:underline">
                     Register produk dulu
                   </Link>
                   .

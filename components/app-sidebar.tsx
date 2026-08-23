@@ -56,8 +56,8 @@ export const NAV_GROUPS: NavGroup[] = [
     label: 'Operasi',
     items: [
       { href: '/', label: 'Overview', icon: LayoutDashboard },
-      { href: '/gallery', label: 'Content', icon: Images },
-      { href: '/products', label: 'Brand Product', icon: Package },
+      { href: '/content', label: 'Content', icon: Images },
+      { href: '/brand-product', label: 'Brand Product', icon: Package },
       { href: '/collections', label: 'Koleksi', icon: FolderKanban },
     ],
   },
@@ -71,7 +71,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Sistem',
     items: [
-      { href: '/accounts', label: 'Akun Hermes', icon: Users },
+      { href: '/accounts', label: 'Akun', icon: Users },
       { href: '/docs', label: 'Documentation', icon: BookOpenText },
     ],
   },
