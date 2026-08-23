@@ -123,11 +123,12 @@ export function ProductCarouselModal({
                   <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-black/70 to-transparent" />
 
                   {/* Close button stays pinned to the card's top-right corner
-                      (24px inset), independent of the text block. */}
+                      (24px inset), independent of the text block. Glass
+                      surface matches the pagination pill (theme-aware). */}
                   <Button
                     variant="ghost"
                     size="icon-lg"
-                    className="absolute top-6 right-6 rounded-full bg-black/50 text-white hover:bg-black/70 z-20 opacity-0 group-hover:opacity-100 transition-opacity"
+                    className="absolute top-6 right-6 z-20 rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 border-black/10 bg-black/10 text-black hover:bg-black/20 dark:border-white/20 dark:bg-white/10 dark:text-white dark:hover:bg-white/20 opacity-0 group-hover:opacity-100 transition-opacity"
                     onClick={onClose}
                   >
                     <X />
@@ -147,9 +148,9 @@ export function ProductCarouselModal({
                       </span>
                     </div>
                     <Button
-                      variant="default"
+                      variant="ghost"
                       size="lg"
-                      className="shadow-lg shrink-0 opacity-0 group-hover:opacity-100 transition-opacity max-sm:opacity-100"
+                      className="rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 border-black/10 bg-black/10 text-black hover:bg-black/20 dark:border-white/20 dark:bg-white/10 dark:text-white dark:hover:bg-white/20 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity max-sm:opacity-100"
                       onClick={() => setDrawerOpen(true)}
                     >
                       Edit
