@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useTheme } from 'next-themes'
 import { X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -56,6 +57,70 @@ export function ProductCarouselModal({
   const [api, setApi] = useState<CarouselApi | null>(null)
   const [currentSlide, setCurrentSlide] = useState(initialIndex)
   const [drawerOpen, setDrawerOpen] = useState(false)
+  // iOS-style adaptive glass: sample the photo's luminance under the close
+  // button's corner and flip the material — bright backdrop gets a charcoal
+  // glass, dark backdrop gets a milky glass. Edit stays static charcoal
+  // (always over the dark bottom gradient); the pill is theme-aware.
+  const { resolvedTheme } = useTheme()
+  const [closeOnBright, setCloseOnBright] = useState(true)
+  const imgRef = useRef<HTMLImageElement>(null)
+
+  const sampleCornerLuminance = useCallback((img: HTMLImageElement) => {
+    // Letterbox bands are transparent in the <img>, so seed the canvas with
+    // the card's own backdrop color (black on light theme, white on dark)
+    // before drawing — the sampled area then matches what the user sees.
+    const isDark = document.documentElement.classList.contains('dark')
+    const canvas = document.createElement('canvas')
+    const W = 64
+    const H = 64
+    canvas.width = W
+    canvas.height = H
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })
+    if (!ctx) return
+    ctx.fillStyle = isDark ? '#ffffff' : '#000000'
+    ctx.fillRect(0, 0, W, H)
+    // Draw only the top-right quadrant (the close button's zone), scaled to fit.
+    ctx.drawImage(img, img.naturalWidth / 2, 0, img.naturalWidth / 2, img.naturalHeight / 2, 0, 0, W, H)
+    const { data } = ctx.getImageData(0, 0, W, H)
+    let sum = 0
+    for (let i = 0; i < data.length; i += 4) {
+      sum += 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]
+    }
+    // Threshold sits mid-gap between the observed dark/bright photo clusters
+    // (corner luminance ≤114 vs ≥139) so borderline photos never flicker.
+    setCloseOnBright(sum / (data.length / 4) > 126)
+  }, [])
+
+  useEffect(() => {
+    const img = imgRef.current
+    if (!img) return
+    let cancelled = false
+    const run = () => {
+      if (!cancelled) sampleCornerLuminance(img)
+    }
+    if (img.complete && img.naturalWidth > 0) {
+      // Already decoded (cache) — wait one frame so the committed DOM settles.
+      const raf = requestAnimationFrame(run)
+      return () => {
+        cancelled = true
+        cancelAnimationFrame(raf)
+      }
+    }
+    // decode() resolves whenever pixels are ready — no missed-event race.
+    img.decode().then(run).catch(() => {
+      img.addEventListener('load', run, { once: true })
+    })
+    return () => {
+      cancelled = true
+      img.removeEventListener('load', run)
+    }
+  }, [currentSlide, sampleCornerLuminance])
+
+  // Re-sample when the theme flips: the letterbox color changes too.
+  useEffect(() => {
+    const img = imgRef.current
+    if (img?.complete && img.naturalWidth > 0) sampleCornerLuminance(img)
+  }, [resolvedTheme, sampleCornerLuminance])
 
   // Track current slide
   useEffect(() => {
@@ -100,7 +165,7 @@ export function ProductCarouselModal({
           className="w-full min-w-0"
         >
           <CarouselContent>
-            {products.map((product) => (
+            {products.map((product, index) => (
               <CarouselItem key={product.id} className="basis-full">
                 {/* Card container */}
                 {/* 9:16 card, sized by viewport height so it never overflows the screen.
@@ -111,9 +176,11 @@ export function ProductCarouselModal({
                     Photo contained WHOLE inside the 9:16 frame — never
                     cropped or zoomed. Photos whose ratio differs from 9:16
                     leave transparent letterbox bands inside the frame.
+                    Only the ACTIVE slide's img gets the luminance-sampling ref.
                   */}
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
+                    ref={index === currentSlide ? imgRef : undefined}
                     src={`/photos/${product.filename}`}
                     alt={product.productName}
                     className="h-full w-full object-contain"
@@ -123,12 +190,17 @@ export function ProductCarouselModal({
                   <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-black/70 to-transparent" />
 
                   {/* Close button stays pinned to the card's top-right corner
-                      (24px inset), independent of the text block. Glass
-                      surface matches the pagination pill (theme-aware). */}
+                      (24px inset), independent of the text block. iOS-style
+                      ADAPTIVE glass: bright backdrop → charcoal glass with a
+                      white icon; dark backdrop → milky glass with a black one. */}
                   <Button
                     variant="ghost"
                     size="icon-lg"
-                    className="absolute top-6 right-6 z-20 rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 border-black/10 bg-black/10 text-black hover:bg-black/20 dark:border-white/20 dark:bg-white/10 dark:text-white dark:hover:bg-white/20 opacity-0 group-hover:opacity-100 transition-opacity"
+                    className={`absolute top-6 right-6 z-20 rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 opacity-0 group-hover:opacity-100 transition-colors ${
+                      closeOnBright
+                        ? 'border-black/10 bg-black/40 text-white hover:bg-black/50'
+                        : 'border-white/60 bg-white/70 text-black hover:bg-white/80'
+                    }`}
                     onClick={onClose}
                   >
                     <X />
@@ -137,7 +209,9 @@ export function ProductCarouselModal({
                   {/* Bottom group (see overlay spec above): name + brand take
                       over the old PIC slot at bottom-left; Edit stays
                       right, baseline-aligned with brand so every bottom edge
-                      sits at the same 24px inset. */}
+                      sits at the same 24px inset. Edit's glass is STATIC
+                      charcoal: it always floats over the dark bottom gradient,
+                      so no sampling needed. */}
                   <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 p-6 z-20">
                     <div>
                       <h3 className="text-2xl font-bold text-white drop-shadow-lg line-clamp-2 leading-snug">
@@ -150,7 +224,7 @@ export function ProductCarouselModal({
                     <Button
                       variant="ghost"
                       size="lg"
-                      className="rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 border-black/10 bg-black/10 text-black hover:bg-black/20 dark:border-white/20 dark:bg-white/10 dark:text-white dark:hover:bg-white/20 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity max-sm:opacity-100"
+                      className="rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 border-white/25 bg-black/35 text-white hover:bg-black/45 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity max-sm:opacity-100"
                       onClick={() => setDrawerOpen(true)}
                     >
                       Edit
@@ -180,7 +254,7 @@ export function ProductCarouselModal({
             from adding phantom height. Glass surface: white/10 fill, white/20
             hairline, blur(12px)+saturate; text flips dark on light theme. */}
         <div className="pt-3 pb-2 text-center leading-none">
-          <span className="inline-block px-3 py-1.5 text-xs font-semibold rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 border-black/10 bg-black/10 text-black dark:border-white/20 dark:bg-white/10 dark:text-white">
+          <span className="inline-block px-3 py-1.5 text-xs font-semibold rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 border-black/10 bg-black/10 text-black dark:border-white/40 dark:bg-white/25 dark:text-white">
             {currentSlide + 1} dari {products.length}
           </span>
         </div>
