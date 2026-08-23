@@ -176,7 +176,7 @@ export function GalleryGrid({ initialPhotos, products }: { initialPhotos: Galler
                   className="aspect-[4/5] w-full object-cover"
                 />
                 {/* Overlay gradient for better text readability */}
-                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent px-3 pb-2">
+                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent px-4 pb-4">
                   <div className="flex items-end justify-between gap-2">
                     <span className="text-white drop-shadow-md truncate max-w-[70%]" title={photo.productName}>
                       {photo.productName}
