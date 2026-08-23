@@ -29,8 +29,9 @@ export interface ProductForCarousel extends GalleryPhoto {
  * - Two flex groups with a uniform 16px inset (p-4):
  *   • Top group: brand label (plain text, no badge) + close button.
  *   • Bottom group: PIC label (left) + Edit button (right), items-center.
- * - Type scale: brand text-lg semibold 18px, product name text-lg bold
- *   18px, PIC text-sm 14px; name sits 4px under the brand line.
+ * - Type scale (all regular 400 — readability over photos comes from the
+ *   drop-shadow): brand text-lg 18px uppercase, product name text-lg 18px,
+ *   PIC text-sm 14px; name sits 4px under the brand line.
  */
 interface ProductCarouselModalProps {
   products: ProductForCarousel[]
@@ -118,7 +119,7 @@ export function ProductCarouselModal({
                       16px-inset row; name flows under it, no hardcoded offset. */}
                   <div className="absolute inset-x-0 top-0 p-4 z-10">
                     <div className="flex items-start justify-between gap-2">
-                      <span className="text-lg font-semibold text-white uppercase tracking-wide drop-shadow-md">
+                      <span className="text-lg text-white uppercase tracking-wide drop-shadow-md">
                         {product.brand}
                       </span>
                       <Button
@@ -130,14 +131,14 @@ export function ProductCarouselModal({
                         <X />
                       </Button>
                     </div>
-                    <h3 className="mt-1 text-lg font-bold text-white drop-shadow-md line-clamp-2 leading-snug">
+                    <h3 className="mt-1 text-lg text-white drop-shadow-lg line-clamp-2 leading-snug">
                       {product.productName}
                     </h3>
                   </div>
 
                   {/* Bottom group: PIC + Edit share one aligned row */}
                   <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 p-4 z-20">
-                    <p className="text-sm font-medium text-white/90 drop-shadow-md">
+                    <p className="text-sm text-white/90 drop-shadow-lg">
                       PIC: {product.picName || '—'}
                     </p>
                     <Button
