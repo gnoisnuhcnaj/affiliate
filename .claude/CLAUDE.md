@@ -83,11 +83,17 @@ pnpm seed:demo -- --env local
 
 ### Tool: Ego Browser
 
-Gunakan ego browser skill untuk automated UI verification setelah update komponen:
+Gunakan ego browser skill untuk automated UI verification setelah update komponen.
+
+**Rule Keras — Task Space QC (WAJIB):**
+- **SELALU** pakai task space bernama `Affiliate-QC` (`useOrCreateTaskSpace('Affiliate-QC')`) — JANGAN pernah buka task space baru dengan nama lain untuk QC UI project ini.
+- Setiap sesi QC selesai → **tutup semua tab** yang dibuka selama test (`completeTaskSpace('Affiliate-QC', { keep: false })` di heredoc terakhir, atau `closeTab` satu per satu). Tidak boleh ada tab QC yang tertinggal.
+- Boleh pakai 2–3 tab dalam satu space kalau memang perlu (misal bandingkan dua halaman), tapi tetap wajib ditutup semua setelah selesai.
+- Kalau space sudah ada dari sesi sebelumnya → **reuse**, jangan buat baru.
 
 ```bash
 ego-browser nodejs <<'EOF'
-const task = await useOrCreateTaskSpace('ui-check')
+const task = await useOrCreateTaskSpace('Affiliate-QC')
 
 await openOrReuseTab('http://localhost:3000/products', { wait: true, timeout: 15 })
 await waitForNetworkIdle()
