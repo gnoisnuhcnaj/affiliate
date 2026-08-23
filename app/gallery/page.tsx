@@ -1,5 +1,5 @@
 import { desc } from 'drizzle-orm'
-import { GalleryGrid } from '@/components/gallery-grid'
+import { ContentViewSwitcher } from '@/components/content-view-switcher'
 import { GalleryUploadSheet } from '@/components/gallery-upload-sheet'
 import { getDb } from '@/db'
 import { photos, products } from '@/db/schema'
@@ -31,7 +31,7 @@ export default async function GalleryPage() {
       {allPhotos.length === 0 ? (
         <p className="text-sm text-muted-foreground">Belum ada foto. Upload foto pertama lewat tombol di atas.</p>
       ) : (
-        <GalleryGrid initialPhotos={allPhotos} products={allProducts} />
+        <ContentViewSwitcher photos={allPhotos} products={allProducts} />
       )}
     </div>
   )
