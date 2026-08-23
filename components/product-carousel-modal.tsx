@@ -137,8 +137,8 @@ export function ProductCarouselModal({
                     size="icon-lg"
                     className={`absolute top-6 right-6 z-20 rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 opacity-0 group-hover:opacity-100 transition-colors ${
                       isDarkTheme
-                        ? 'border-black/10 bg-black/30 text-white hover:bg-black/40 hover:text-white!'
-                        : 'border-white/60 bg-white/55 text-black hover:bg-white/65 hover:text-black!'
+                        ? 'border-black/10 bg-black/25 text-white hover:bg-black/35 hover:text-white!'
+                        : 'border-white/60 bg-white/45 text-black hover:bg-white/55 hover:text-black!'
                     }`}
                     onClick={onClose}
                   >
@@ -149,7 +149,7 @@ export function ProductCarouselModal({
                       over the old PIC slot at bottom-left; Edit stays
                       right, baseline-aligned with brand so every bottom edge
                       sits at the same 24px inset. Same iOS glass pair as X,
-                      with Edit's agreed stadium metrics (py-2.5/px-4, 14px). */}
+                      with Edit's agreed stadium metrics (py-2/px-4, 14px). */}
                   <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 p-6 z-20">
                     <div>
                       <h3 className="text-2xl font-bold text-white drop-shadow-lg line-clamp-2 leading-snug">
@@ -161,10 +161,10 @@ export function ProductCarouselModal({
                     </div>
                     <Button
                       variant="ghost"
-                      className={`h-auto rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 px-4 py-2.5 text-sm font-medium shrink-0 opacity-0 group-hover:opacity-100 transition-colors max-sm:opacity-100 ${
+                      className={`h-auto rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 px-4 py-2 text-sm font-medium shrink-0 opacity-0 group-hover:opacity-100 transition-colors max-sm:opacity-100 ${
                         isDarkTheme
-                          ? 'border-black/10 bg-black/30 text-white hover:bg-black/40 hover:text-white!'
-                          : 'border-white/60 bg-white/55 text-black hover:bg-white/65 hover:text-black!'
+                          ? 'border-black/10 bg-black/25 text-white hover:bg-black/35 hover:text-white!'
+                          : 'border-white/60 bg-white/45 text-black hover:bg-white/55 hover:text-black!'
                       }`}
                       onClick={() => setDrawerOpen(true)}
                     >
@@ -198,8 +198,8 @@ export function ProductCarouselModal({
           <span
             className={`inline-block px-3 py-1.5 text-xs font-semibold rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 transition-colors ${
               isDarkTheme
-                ? 'border-black/10 bg-black/30 text-white'
-                : 'border-white/60 bg-white/55 text-black'
+                ? 'border-black/10 bg-black/25 text-white'
+                : 'border-white/60 bg-white/45 text-black'
             }`}
           >
             {currentSlide + 1} dari {products.length}
