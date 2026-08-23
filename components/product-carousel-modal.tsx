@@ -209,9 +209,10 @@ export function ProductCarouselModal({
                   {/* Bottom group (see overlay spec above): name + brand take
                       over the old PIC slot at bottom-left; Edit stays
                       right, baseline-aligned with brand so every bottom edge
-                      sits at the same 24px inset. Edit's glass is STATIC
-                      charcoal: it always floats over the dark bottom gradient,
-                      so no sampling needed. */}
+                      sits at the same 24px inset. Edit is an OPAQUE warm-gray
+                      stadium pill (spec agreed 2026-08-23) — not glass.
+                      Display/nowrap come from the Button base; h-auto +
+                      paddings neutralize the built-in size metrics. */}
                   <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 p-6 z-20">
                     <div>
                       <h3 className="text-2xl font-bold text-white drop-shadow-lg line-clamp-2 leading-snug">
@@ -223,8 +224,10 @@ export function ProductCarouselModal({
                     </div>
                     <Button
                       variant="ghost"
-                      size="lg"
-                      className="rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 border-black/10 bg-black/40 text-white hover:bg-black/50 hover:text-white! shrink-0 opacity-0 group-hover:opacity-100 transition-opacity max-sm:opacity-100"
+                      // Warm-gray GLASS per user correction ("tetap mau glass"):
+                      // translucent fill of #6b6459 + blur/saturate, same
+                      // stadium/padding/type metrics as the agreed spec.
+                      className="h-auto rounded-full border border-white/20 bg-[#6b6459]/65 px-4 py-2.5 text-sm font-medium text-[#f5f5f0] shadow-lg backdrop-blur-md backdrop-saturate-150 hover:bg-[#7a7264]/80 hover:text-[#f5f5f0]! shrink-0 opacity-0 group-hover:opacity-100 transition-opacity max-sm:opacity-100"
                       onClick={() => setDrawerOpen(true)}
                     >
                       Edit
