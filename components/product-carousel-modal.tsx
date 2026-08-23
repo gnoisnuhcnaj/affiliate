@@ -77,7 +77,7 @@ export function ProductCarouselModal({
           built-in overlay dim + blur are neutralized so the letterbox area
           stays truly transparent. */}
       <DialogContent
-        className={`${CAROUSEL_DRAWER_WIDTH} max-w-none sm:max-w-none sm:w-[min(calc((100dvh-120px)*9/16+6rem),calc(100%-2rem))] border-0 bg-transparent p-0 ring-0 sm:px-12 shadow-none [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent [&>[data-slot=dialog-overlay]]:backdrop-blur-none`}
+        className={`gap-0 ${CAROUSEL_DRAWER_WIDTH} max-w-none sm:max-w-none sm:w-[min(calc((100dvh-120px)*9/16+6rem),calc(100%-2rem))] border-0 bg-transparent p-0 ring-0 sm:px-12 shadow-none [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent [&>[data-slot=dialog-overlay]]:backdrop-blur-none`}
       >
         <DialogTitle className="sr-only">
           Foto produk: {products[currentSlide]?.productName ?? ''}
@@ -167,9 +167,12 @@ export function ProductCarouselModal({
           />
         </Carousel>
 
-        {/* Pagination indicator (outside the photo; -mt-2 cancels the dialog's grid gap) */}
-        <div className="-mt-2 pb-2 text-center">
-          <span className="px-3 py-1.5 text-xs font-semibold text-white bg-black/60 backdrop-blur-sm rounded-full shadow-lg">
+        {/* Pagination indicator (outside the photo). pt-3 sets the card→pill
+            gap at exactly 12px — leading-none + inline-block keep the line box
+            from adding phantom height. Glass surface: white/10 fill, white/20
+            hairline, blur(12px)+saturate; text flips dark on light theme. */}
+        <div className="pt-3 pb-2 text-center leading-none">
+          <span className="inline-block px-3 py-1.5 text-xs font-semibold rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 border-black/10 bg-black/10 text-black dark:border-white/20 dark:bg-white/10 dark:text-white">
             {currentSlide + 1} dari {products.length}
           </span>
         </div>
