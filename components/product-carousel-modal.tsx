@@ -27,10 +27,9 @@ export interface ProductForCarousel extends GalleryPhoto {
  * - Text anchors to the CARD edges (not the painted photo) — stable across
  *   slides regardless of each photo's letterboxing.
  * - Two flex groups with a uniform 16px inset (p-4):
- *   • Top group: product name + close button; brand label flows under it.
- *     Both pushed down from the top edge (mt-6 = 24px) so the block sits
- *     clear of the card's corner curvature.
- *   • Bottom group: Edit button only, right-aligned.
+ *   • Bottom-left group: product name, brand flows under it — occupying
+ *     the old PIC slot.
+ *   • Top-right: close button. Bottom-right: Edit button.
  * - Type scale: product name 24px bold, brand 16px regular uppercase;
  *   readability over photos comes from the drop-shadow.
  */
@@ -127,23 +126,22 @@ export function ProductCarouselModal({
                     <X />
                   </Button>
 
-                  {/* Top group (see overlay spec above): name + brand, dropped
-                      24px below the top edge to clear the corner curvature. */}
-                  <div className="absolute inset-x-0 top-0 mt-6 p-4 z-10">
-                    <h3 className="text-2xl font-bold text-white drop-shadow-lg line-clamp-2 leading-snug">
-                      {product.productName}
-                    </h3>
-                    <span className="mt-1 block text-base text-white uppercase tracking-wide drop-shadow-md">
-                      {product.brand}
-                    </span>
-                  </div>
-
-                  {/* Bottom group: Edit button only, right-aligned */}
-                  <div className="absolute inset-x-0 bottom-0 flex justify-end p-4 z-20">
+                  {/* Bottom group (see overlay spec above): name + brand take
+                      over the old PIC slot at bottom-left; Edit stays
+                      right, vertically centered against the text block. */}
+                  <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 p-4 z-20">
+                    <div>
+                      <h3 className="text-2xl font-bold text-white drop-shadow-lg line-clamp-2 leading-snug">
+                        {product.productName}
+                      </h3>
+                      <span className="mt-1 block text-base text-white uppercase tracking-wide drop-shadow-md">
+                        {product.brand}
+                      </span>
+                    </div>
                     <Button
                       variant="default"
                       size="sm"
-                      className="h-8 px-3 shadow-lg text-xs opacity-0 group-hover:opacity-100 transition-opacity max-sm:opacity-100"
+                      className="h-8 px-3 shadow-lg text-xs shrink-0 opacity-0 group-hover:opacity-100 transition-opacity max-sm:opacity-100"
                       onClick={() => setDrawerOpen(true)}
                     >
                       Edit
