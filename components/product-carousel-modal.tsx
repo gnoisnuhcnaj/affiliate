@@ -99,7 +99,7 @@ export function ProductCarouselModal({
                 {/* 9:16 card, sized by viewport height so it never overflows the screen.
                     Letterbox backdrop flips per theme: black gap on light, white on dark
                     (the contained img leaves these bands transparent). */}
-                <div className="relative mx-auto aspect-[9/16] h-[min(calc(100dvh-120px),853px)] max-w-full overflow-hidden rounded-xl bg-black group dark:bg-white">
+                <div className="relative mx-auto aspect-[9/16] h-[min(calc(100dvh-120px),853px)] max-w-full overflow-hidden rounded-[38px] bg-black group dark:bg-white">
                   {/*
                     Photo contained WHOLE inside the 9:16 frame — never
                     cropped or zoomed. Photos whose ratio differs from 9:16
