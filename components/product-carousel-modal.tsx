@@ -30,8 +30,8 @@ export interface ProductForCarousel extends GalleryPhoto {
  *   • Bottom-left group: product name, brand flows under it — occupying
  *     the old PIC slot.
  *   • Top-right: close button (also 24px). Bottom-right: Edit button.
- * - Type scale: product name 24px bold, brand 16px regular uppercase;
- *   readability over photos comes from the drop-shadow.
+ * - Type scale: product name 24px bold, brand 16px regular (original
+ *   casing); readability over photos comes from the drop-shadow.
  */
 interface ProductCarouselModalProps {
   products: ProductForCarousel[]
@@ -135,7 +135,7 @@ export function ProductCarouselModal({
                       <h3 className="text-2xl font-bold text-white drop-shadow-lg line-clamp-2 leading-snug">
                         {product.productName}
                       </h3>
-                      <span className="mt-1 block text-base text-white uppercase tracking-wide drop-shadow-md">
+                      <span className="mt-1 block text-base text-white drop-shadow-md">
                         {product.brand}
                       </span>
                     </div>

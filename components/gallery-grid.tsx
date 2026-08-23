@@ -182,7 +182,7 @@ export function GalleryGrid({ initialPhotos, products }: { initialPhotos: Galler
                       {photo.productName}
                     </span>
                     {photo.brand && (
-                      <span className="text-white/90 uppercase tracking-wide drop-shadow-md whitespace-nowrap">
+                      <span className="text-white/90 drop-shadow-md whitespace-nowrap">
                         {photo.brand}
                       </span>
                     )}
