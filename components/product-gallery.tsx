@@ -121,12 +121,29 @@ export function ProductGallery({ products }: { products: ProductForGallery[] }) 
         </div>
       </InView>
 
-      {/* Same carousel modal as the Content page (Edit → photo-style drawer) */}
+      {/* Same carousel modal as the Content page, but Edit opens the registry
+          drawer (Shopee/TikTok links) — not the photo drawer with a comment */}
       {showCarousel && (
         <ProductCarouselModal
           products={carouselItems}
           initialIndex={selectedSlideIndex}
           onClose={() => setShowCarousel(false)}
+          renderDrawer={(product, open, onDrawerClose) => (
+            <ProductRegistryDrawer
+              product={{
+                id: product.id,
+                productName: product.productName,
+                brand: product.brand,
+                picName: product.picName,
+                affiliateLink: product.shopeeLink || product.affiliateLink,
+                shopeeLink: product.shopeeLink,
+                tiktokLink: product.tiktokLink,
+                uploadedAt: product.uploadedAt,
+              }}
+              open={open}
+              onClose={onDrawerClose}
+            />
+          )}
         />
       )}
 

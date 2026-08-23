@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -38,6 +38,12 @@ interface ProductCarouselModalProps {
   initialIndex: number
   onClose: () => void
   onPhotoDeleted?: (photo: GalleryPhoto) => void
+  /**
+   * Drawer the Edit button opens for the current slide. Defaults to the
+   * photo drawer (Content page); Brand Product injects the registry drawer
+   * so its Edit shows Shopee/TikTok links instead of a comment.
+   */
+  renderDrawer?: (product: ProductForCarousel, open: boolean, onClose: () => void) => ReactNode
 }
 
 export function ProductCarouselModal({
@@ -45,6 +51,7 @@ export function ProductCarouselModal({
   initialIndex,
   onClose,
   onPhotoDeleted,
+  renderDrawer,
 }: ProductCarouselModalProps) {
   const [api, setApi] = useState<CarouselApi | null>(null)
   const [currentSlide, setCurrentSlide] = useState(initialIndex)
@@ -177,21 +184,24 @@ export function ProductCarouselModal({
           </span>
         </div>
 
-        {/* Detail drawer for the photo on the current slide */}
-        {products[currentSlide] && (
-          <ProductDetailDrawer
-            product={products[currentSlide]}
-            open={drawerOpen}
-            onClose={() => setDrawerOpen(false)}
-            onDeleted={(deleted) => {
-              // The deleted photo's slide is gone once the parent refreshes —
-              // close the whole modal rather than showing a stale slide.
-              setDrawerOpen(false)
-              onClose()
-              onPhotoDeleted?.(deleted)
-            }}
-          />
-        )}
+        {/* Detail drawer for the photo on the current slide (overridable) */}
+        {products[currentSlide] &&
+          (renderDrawer ? (
+            renderDrawer(products[currentSlide], drawerOpen, () => setDrawerOpen(false))
+          ) : (
+            <ProductDetailDrawer
+              product={products[currentSlide]}
+              open={drawerOpen}
+              onClose={() => setDrawerOpen(false)}
+              onDeleted={(deleted) => {
+                // The deleted photo's slide is gone once the parent refreshes —
+                // close the whole modal rather than showing a stale slide.
+                setDrawerOpen(false)
+                onClose()
+                onPhotoDeleted?.(deleted)
+              }}
+            />
+          ))}
       </DialogContent>
     </Dialog>
   )
