@@ -251,10 +251,17 @@ export function ProductCarouselModal({
 
         {/* Pagination indicator (outside the photo). pt-3 sets the card→pill
             gap at exactly 12px — leading-none + inline-block keep the line box
-            from adding phantom height. Glass surface: white/10 fill, white/20
-            hairline, blur(12px)+saturate; text flips dark on light theme. */}
+            from adding phantom height. Same glass pair as the overlay buttons,
+            mapped by theme: its backdrop (page background) is uniform per
+            theme, so light → charcoal, dark → milky — no sampling needed. */}
         <div className="pt-3 pb-2 text-center leading-none">
-          <span className="inline-block px-3 py-1.5 text-xs font-semibold rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 border-black/10 bg-black/10 text-black dark:border-white/40 dark:bg-white/25 dark:text-white">
+          <span
+            className={`inline-block px-3 py-1.5 text-xs font-semibold rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 transition-colors ${
+              resolvedTheme === 'dark'
+                ? 'border-white/60 bg-white/70 text-black'
+                : 'border-black/10 bg-black/40 text-white'
+            }`}
+          >
             {currentSlide + 1} dari {products.length}
           </span>
         </div>
