@@ -198,8 +198,8 @@ export function ProductCarouselModal({
                     size="icon-lg"
                     className={`absolute top-6 right-6 z-20 rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 opacity-0 group-hover:opacity-100 transition-colors ${
                       closeOnBright
-                        ? 'border-black/10 bg-black/40 text-white hover:bg-black/50'
-                        : 'border-white/60 bg-white/70 text-black hover:bg-white/80'
+                        ? 'border-black/10 bg-black/40 text-white hover:bg-black/50 hover:text-white!'
+                        : 'border-white/60 bg-white/70 text-black hover:bg-white/80 hover:text-black!'
                     }`}
                     onClick={onClose}
                   >
@@ -224,7 +224,7 @@ export function ProductCarouselModal({
                     <Button
                       variant="ghost"
                       size="lg"
-                      className="rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 border-white/25 bg-black/35 text-white hover:bg-black/45 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity max-sm:opacity-100"
+                      className="rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 border-white/25 bg-black/35 text-white hover:bg-black/45 hover:text-white! shrink-0 opacity-0 group-hover:opacity-100 transition-opacity max-sm:opacity-100"
                       onClick={() => setDrawerOpen(true)}
                     >
                       Edit
