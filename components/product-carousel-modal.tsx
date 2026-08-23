@@ -137,8 +137,8 @@ export function ProductCarouselModal({
                     size="icon-lg"
                     className={`absolute top-6 right-6 z-20 rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 opacity-0 group-hover:opacity-100 transition-colors ${
                       isDarkTheme
-                        ? 'border-black/10 bg-black/40 text-white hover:bg-black/50 hover:text-white!'
-                        : 'border-white/60 bg-white/70 text-black hover:bg-white/80 hover:text-black!'
+                        ? 'border-black/10 bg-black/30 text-white hover:bg-black/40 hover:text-white!'
+                        : 'border-white/60 bg-white/55 text-black hover:bg-white/65 hover:text-black!'
                     }`}
                     onClick={onClose}
                   >
@@ -163,8 +163,8 @@ export function ProductCarouselModal({
                       variant="ghost"
                       className={`h-auto rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 px-4 py-2.5 text-sm font-medium shrink-0 opacity-0 group-hover:opacity-100 transition-colors max-sm:opacity-100 ${
                         isDarkTheme
-                          ? 'border-black/10 bg-black/40 text-white hover:bg-black/50 hover:text-white!'
-                          : 'border-white/60 bg-white/70 text-black hover:bg-white/80 hover:text-black!'
+                          ? 'border-black/10 bg-black/30 text-white hover:bg-black/40 hover:text-white!'
+                          : 'border-white/60 bg-white/55 text-black hover:bg-white/65 hover:text-black!'
                       }`}
                       onClick={() => setDrawerOpen(true)}
                     >
@@ -198,8 +198,8 @@ export function ProductCarouselModal({
           <span
             className={`inline-block px-3 py-1.5 text-xs font-semibold rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 transition-colors ${
               isDarkTheme
-                ? 'border-black/10 bg-black/40 text-white'
-                : 'border-white/60 bg-white/70 text-black'
+                ? 'border-black/10 bg-black/30 text-white'
+                : 'border-white/60 bg-white/55 text-black'
             }`}
           >
             {currentSlide + 1} dari {products.length}
