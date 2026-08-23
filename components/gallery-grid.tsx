@@ -161,7 +161,7 @@ export function GalleryGrid({ initialPhotos, products }: { initialPhotos: Galler
                 key={photo.id}
                 type="button"
                 onClick={() => openCarousel(photo)}
-                className="group relative overflow-hidden rounded-[38px] border bg-card text-left"
+                className="group relative overflow-hidden rounded-[20px] border bg-card text-left"
                 variants={{
                   hidden: { opacity: 0, scale: 0.95, filter: 'blur(6px)' },
                   visible: { opacity: 1, scale: 1, filter: 'blur(0px)' },
