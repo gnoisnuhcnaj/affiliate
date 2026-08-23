@@ -178,11 +178,11 @@ export function GalleryGrid({ initialPhotos, products }: { initialPhotos: Galler
                 {/* Overlay gradient for better text readability */}
                 <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent px-3 pb-2">
                   <div className="flex items-end justify-between gap-2">
-                    <span className="font-semibold text-white drop-shadow-md truncate max-w-[70%]" title={photo.productName}>
+                    <span className="text-white drop-shadow-md truncate max-w-[70%]" title={photo.productName}>
                       {photo.productName}
                     </span>
                     {photo.brand && (
-                      <span className="text-xs font-medium text-white/90 uppercase tracking-wide drop-shadow-md whitespace-nowrap">
+                      <span className="text-white/90 uppercase tracking-wide drop-shadow-md whitespace-nowrap">
                         {photo.brand}
                       </span>
                     )}
