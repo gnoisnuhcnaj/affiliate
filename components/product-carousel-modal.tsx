@@ -26,10 +26,10 @@ export interface ProductForCarousel extends GalleryPhoto {
  *
  * - Text anchors to the CARD edges (not the painted photo) — stable across
  *   slides regardless of each photo's letterboxing.
- * - Two flex groups with a uniform 16px inset (p-4):
+ * - Two flex groups with a uniform 24px inset (p-6):
  *   • Bottom-left group: product name, brand flows under it — occupying
  *     the old PIC slot.
- *   • Top-right: close button. Bottom-right: Edit button.
+ *   • Top-right: close button (also 24px). Bottom-right: Edit button.
  * - Type scale: product name 24px bold, brand 16px regular uppercase;
  *   readability over photos comes from the drop-shadow.
  */
@@ -116,11 +116,11 @@ export function ProductCarouselModal({
                   <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-black/70 to-transparent" />
 
                   {/* Close button stays pinned to the card's top-right corner
-                      (16px inset), independent of the pushed-down text block. */}
+                      (24px inset), independent of the text block. */}
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="absolute top-4 right-4 h-8 w-8 rounded-full bg-black/50 text-white hover:bg-black/70 z-20 opacity-0 group-hover:opacity-100 transition-opacity"
+                    className="absolute top-6 right-6 h-8 w-8 rounded-full bg-black/50 text-white hover:bg-black/70 z-20 opacity-0 group-hover:opacity-100 transition-opacity"
                     onClick={onClose}
                   >
                     <X />
@@ -128,8 +128,9 @@ export function ProductCarouselModal({
 
                   {/* Bottom group (see overlay spec above): name + brand take
                       over the old PIC slot at bottom-left; Edit stays
-                      right, vertically centered against the text block. */}
-                  <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 p-4 z-20">
+                      right, vertically centered against the text block.
+                      All text insets are 24px (p-6). */}
+                  <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 p-6 z-20">
                     <div>
                       <h3 className="text-2xl font-bold text-white drop-shadow-lg line-clamp-2 leading-snug">
                         {product.productName}
