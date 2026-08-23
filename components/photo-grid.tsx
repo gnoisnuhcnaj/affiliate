@@ -57,7 +57,7 @@ export function PhotoGrid({ collectionId, initialPhotos }: { collectionId: strin
   }
 
   if (items.length === 0) {
-    return <p className="text-sm text-muted-foreground">Album kosong. Tambahkan foto dari Gallery.</p>
+    return <p className="text-sm text-muted-foreground">Album kosong. Tambahkan foto dari Content.</p>
   }
 
   return (

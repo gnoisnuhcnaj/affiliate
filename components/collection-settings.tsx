@@ -100,7 +100,7 @@ export function CollectionSettings({ collection }: { collection: CollectionValue
           <AlertDialogHeader>
             <AlertDialogTitle>Hapus album ini?</AlertDialogTitle>
             <AlertDialogDescription>
-              Foto-fotonya tetap aman di Gallery. Hanya albumnya yang dihapus.
+              Foto-fotonya tetap aman di Content. Hanya albumnya yang dihapus.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

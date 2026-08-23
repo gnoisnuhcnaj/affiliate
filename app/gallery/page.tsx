@@ -22,8 +22,8 @@ export default async function GalleryPage() {
     <div className="flex flex-col gap-6">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-2xl font-semibold tracking-tight">Gallery</h2>
-          <p className="text-sm text-muted-foreground">Semua foto produk beserta link affiliate masing-masing.</p>
+          <h2 className="text-2xl font-semibold tracking-tight">Content</h2>
+          <p className="text-sm text-muted-foreground">Konten siap posting — hasil AI generation atau foto asli tim creative.</p>
         </div>
         <GalleryUploadSheet products={allProducts} picOptions={picOptions} />
       </div>

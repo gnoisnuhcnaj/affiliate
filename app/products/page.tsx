@@ -23,9 +23,9 @@ export default async function ProductsPage() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-2xl font-semibold tracking-tight">Produk</h2>
+          <h2 className="text-2xl font-semibold tracking-tight">Brand Product</h2>
           <p className="text-sm text-muted-foreground">
-            Registry produk brand — sumber data link affiliate saat foto masuk ke Gallery.
+            Master data produk per brand — foto & link affiliate sebagai bahan AI generation dan Content.
           </p>
         </div>
         <NewProductDialog picOptions={picOptions} brandOptions={brandOptions} />

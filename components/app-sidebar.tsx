@@ -56,8 +56,8 @@ export const NAV_GROUPS: NavGroup[] = [
     label: 'Operasi',
     items: [
       { href: '/', label: 'Overview', icon: LayoutDashboard },
-      { href: '/gallery', label: 'Gallery', icon: Images },
-      { href: '/products', label: 'Produk', icon: Package },
+      { href: '/gallery', label: 'Content', icon: Images },
+      { href: '/products', label: 'Brand Product', icon: Package },
       { href: '/collections', label: 'Koleksi', icon: FolderKanban },
     ],
   },

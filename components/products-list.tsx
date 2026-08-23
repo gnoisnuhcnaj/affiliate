@@ -96,7 +96,7 @@ export function ProductsList({ products }: { products: ProductForGallery[] }) {
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Produk</TableHead>
+              <TableHead>Nama Produk</TableHead>
               <TableHead>Brand</TableHead>
               <TableHead>Shopee Link</TableHead>
               <TableHead>TikTok Link</TableHead>

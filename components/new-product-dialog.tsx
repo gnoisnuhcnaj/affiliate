@@ -113,7 +113,7 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
         <DialogHeader>
           <DialogTitle>Register Produk</DialogTitle>
           <DialogDescription>
-            Daftarkan produk brand beserta foto dan link affiliate. Link akan dipakai otomatis saat foto produk masuk Gallery.
+            Daftarkan produk brand beserta foto dan link affiliate. Link akan dipakai otomatis saat foto produk masuk Content.
           </DialogDescription>
         </DialogHeader>
         <FieldGroup>

@@ -75,11 +75,11 @@ export function GalleryPicker({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button>+ Tambah dari Gallery</Button>
+        <Button>+ Tambah dari Content</Button>
       </DialogTrigger>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Tambah dari Gallery</DialogTitle>
+          <DialogTitle>Tambah dari Content</DialogTitle>
           <DialogDescription>Pilih foto yang sudah ada di gallery untuk masuk album ini.</DialogDescription>
         </DialogHeader>
         <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari berdasarkan link..." />
