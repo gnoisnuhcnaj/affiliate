@@ -1,5 +1,5 @@
 import type { Metadata } from 'next'
-import { Geist, Geist_Mono } from 'next/font/google'
+import localFont from 'next/font/local'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
@@ -8,8 +8,22 @@ import { SiteHeader } from '@/components/site-header'
 import { ThemeProvider } from './providers'
 import './globals.css'
 
-const geistSans = Geist({ variable: '--font-geist-sans', subsets: ['latin'] })
-const geistMono = Geist_Mono({ variable: '--font-geist-mono', subsets: ['latin'] })
+// ABC Diatype (Dinamo) self-hosted webfonts. NOTE: unlicensed copies sourced
+// from onlinewebfonts.com per user decision 2026-08-23 — internal tool only;
+// do NOT ship to any public/commercial domain without a Dinamo web license.
+const diatypeSans = localFont({
+  src: [
+    { path: './fonts/ABCDiatype-Regular.woff2', weight: '400', style: 'normal' },
+    { path: './fonts/ABCDiatype-Bold.woff2', weight: '700', style: 'normal' },
+  ],
+  variable: '--font-diatype',
+  display: 'swap',
+})
+const geistMono = localFont({
+  src: './fonts/ABCDiatype-Regular.woff2',
+  variable: '--font-geist-mono',
+  display: 'swap',
+})
 
 export const metadata: Metadata = {
   title: 'Affiliate LivouGroup',
@@ -21,7 +35,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   // --default-font-family (= var(--font-geist-sans)) at the html level, so
   // defining the variable any lower makes every font fall back to Times.
   return (
-    <html lang="id" suppressHydrationWarning className={`${geistSans.variable} ${geistMono.variable}`}>
+    <html lang="id" suppressHydrationWarning className={`${diatypeSans.variable} ${geistMono.variable}`}>
       <body className="antialiased">
         <ThemeProvider>
           <TooltipProvider>
