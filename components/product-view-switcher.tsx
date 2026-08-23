@@ -25,7 +25,7 @@ export default function ProductViewSwitcher({
   productsAll,
   productsGallery
 }: ProductViewSwitcherProps) {
-  const [activeTab, setActiveTab] = useState<'gallery' | 'table'>('table')
+  const [activeTab, setActiveTab] = useState<'gallery' | 'table'>('gallery')
 
   return (
     <Tabs value={activeTab} onValueChange={(value) => {

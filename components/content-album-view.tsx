@@ -3,13 +3,11 @@
 import { motion } from 'motion/react'
 import { InView } from '@/components/core/in-view'
 import { GalleryGrid, type GalleryPhoto } from './gallery-grid'
-import type { UploadableProduct } from '@/components/gallery-upload-sheet'
 
-// Album View on the Content page — the same thumbnail language as the
-// carousel card: 20px radius, 16px text, 16px padding. Filtering and the
-// carousel/drawer interaction live in GalleryGrid; this wrapper only adds
-// the motion entrance so both views feel consistent.
-export function ContentAlbumView({ photos, products }: { photos: GalleryPhoto[]; products: UploadableProduct[] }) {
+// Album View on the Content page. Filtering and registry-name resolution
+// (ADR-0001) already happen in ContentViewSwitcher; this wrapper only adds
+// the motion entrance around GalleryGrid's thumbnail grid + carousel.
+export function ContentAlbumView({ photos }: { photos: GalleryPhoto[] }) {
   return (
     <InView
       viewOptions={{ once: true, margin: '0px 0px -80px 0px' }}
@@ -21,7 +19,7 @@ export function ContentAlbumView({ photos, products }: { photos: GalleryPhoto[];
       <motion.div
         variants={{ hidden: { opacity: 0, y: 8 }, visible: { opacity: 1, y: 0 } }}
       >
-        <GalleryGrid initialPhotos={photos} products={products} />
+        <GalleryGrid initialPhotos={photos} />
       </motion.div>
     </InView>
   )

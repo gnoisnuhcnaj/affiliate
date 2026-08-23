@@ -4,16 +4,6 @@ import { useMemo, useState } from 'react'
 import { motion } from 'motion/react'
 import { useRouter } from 'next/navigation'
 import { InView } from '@/components/core/in-view'
-import { type UploadableProduct } from '@/components/gallery-upload-sheet'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { ProductCarouselModal, type ProductForCarousel } from './product-carousel-modal'
 
 export interface GalleryPhoto {
@@ -29,64 +19,17 @@ export interface GalleryPhoto {
   uploadedAt: string
 }
 
-export function GalleryGrid({ initialPhotos, products }: { initialPhotos: GalleryPhoto[]; products: UploadableProduct[] }) {
+export function GalleryGrid({ initialPhotos }: { initialPhotos: GalleryPhoto[] }) {
   const router = useRouter()
   const [selectedSlideIndex, setSelectedSlideIndex] = useState<number>(0)
   const [showCarousel, setShowCarousel] = useState(false)
 
-  const [search, setSearch] = useState('')
-  const [brandFilter, setBrandFilter] = useState('all')
-  const [picFilter, setPicFilter] = useState('all')
+  // Filtering and registry-name resolution (ADR-0001) live in the parent
+  // (ContentViewSwitcher); this grid renders the slice it receives.
+  const carouselItems = useMemo<ProductForCarousel[]>(() => initialPhotos, [initialPhotos])
 
-  const brandOptions = useMemo(
-    () => [...new Set(initialPhotos.map((p) => p.brand).filter(Boolean))].sort(),
-    [initialPhotos],
-  )
-  const picOptions = useMemo(
-    () => [...new Set(initialPhotos.map((p) => p.picName).filter(Boolean))].sort(),
-    [initialPhotos],
-  )
-
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    return initialPhotos.filter((p) => {
-      const matchSearch = !q || p.productName.toLowerCase().includes(q)
-      const matchBrand = brandFilter === 'all' || p.brand === brandFilter
-      const matchPic = picFilter === 'all' || p.picName === picFilter
-      return matchSearch && matchBrand && matchPic
-    })
-  }, [initialPhotos, search, brandFilter, picFilter])
-
-  const hasFilter = search.trim() !== '' || brandFilter !== 'all' || picFilter !== 'all'
-
-  // Every photo becomes a carousel slide; photos linked to a registered
-  // product get the registry's name/brand (ADR-0001), unlinked ones keep
-  // their own snapshot values.
-  const mappedProducts = useMemo<ProductForCarousel[]>(() => {
-    const productById = new Map(products.map((product) => [product.id, product]))
-    return initialPhotos.map((photo) => {
-      const product = photo.productId ? productById.get(photo.productId) : undefined
-      return {
-        ...photo,
-        productName: product?.name ?? photo.productName,
-        brand: product?.brand ?? photo.brand,
-      }
-    })
-  }, [initialPhotos, products])
-
-  // Carousel shows exactly this filtered slice of mappedProducts.
-  const carouselItems = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    return mappedProducts.filter((p) => {
-      const matchSearch = !q || p.productName.toLowerCase().includes(q)
-      const matchBrand = brandFilter === 'all' || p.brand === brandFilter
-      const matchPic = picFilter === 'all' || p.picName === picFilter
-      return matchSearch && matchBrand && matchPic
-    })
-  }, [mappedProducts, search, brandFilter, picFilter])
-
-  // The carousel shows exactly the filtered list, so the clicked card's index
-  // in that list is the right starting slide.
+  // The carousel shows exactly this list, so the clicked card's index in it
+  // is the right starting slide.
   const openCarousel = (photo: GalleryPhoto) => {
     const index = carouselItems.findIndex((p) => p.filename === photo.filename)
     setShowCarousel(true)
@@ -95,58 +38,8 @@ export function GalleryGrid({ initialPhotos, products }: { initialPhotos: Galler
 
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2">
-        <Input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Cari nama produk..."
-          className="max-w-xs"
-        />
-        <Select value={brandFilter} onValueChange={setBrandFilter}>
-          <SelectTrigger>
-            <SelectValue placeholder="Brand" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">Semua brand</SelectItem>
-            {brandOptions.map((b) => (
-              <SelectItem key={b} value={b}>
-                {b}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Select value={picFilter} onValueChange={setPicFilter}>
-          <SelectTrigger>
-            <SelectValue placeholder="PIC" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">Semua PIC</SelectItem>
-            {picOptions.map((p) => (
-              <SelectItem key={p} value={p}>
-                {p}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        {hasFilter && (
-          <Button
-            variant="ghost"
-            onClick={() => {
-              setSearch('')
-              setBrandFilter('all')
-              setPicFilter('all')
-            }}
-          >
-            Reset
-          </Button>
-        )}
-        <span className="ml-auto text-sm text-muted-foreground">
-          {filtered.length} dari {initialPhotos.length} foto
-        </span>
-      </div>
-
-      {filtered.length === 0 ? (
-        <p className="py-8 text-center text-sm text-muted-foreground">Tidak ada foto yang cocok dengan filter.</p>
+      {initialPhotos.length === 0 ? (
+        <p className="py-8 text-center text-sm text-muted-foreground">Tidak ada konten yang cocok dengan filter.</p>
       ) : (
         <InView
           viewOptions={{ once: true, margin: '0px 0px -80px 0px' }}
@@ -156,7 +49,7 @@ export function GalleryGrid({ initialPhotos, products }: { initialPhotos: Galler
           }}
         >
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-            {filtered.map((photo) => (
+            {initialPhotos.map((photo) => (
               <motion.button
                 key={photo.id}
                 type="button"
