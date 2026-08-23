@@ -1,4 +1,4 @@
-import { pgTable, text, integer, primaryKey, jsonb } from 'drizzle-orm/pg-core'
+import { pgTable, text, integer, primaryKey, jsonb, uniqueIndex } from 'drizzle-orm/pg-core'
 
 const nowIso = () => new Date().toISOString()
 
@@ -130,11 +130,55 @@ export const activityLog = pgTable('activity_log', {
   createdAt: text('created_at').notNull().$defaultFn(nowIso),
 })
 
+export const AFFILIATE_PLATFORMS = ['shopee', 'tiktok'] as const
+export type AffiliatePlatform = (typeof AFFILIATE_PLATFORMS)[number]
+
+/**
+ * Registration of one person in one affiliate program (Shopee OR TikTok —
+ * one row per program). Not a login credential: it attributes who generated
+ * the links and therefore who receives the commission.
+ */
+export const affiliateAccounts = pgTable(
+  'affiliate_accounts',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    platform: text('platform').notNull(), // 'shopee' | 'tiktok'
+    status: text('status').notNull().default('active'), // 'active' | 'paused'; informational only
+    notes: text('notes'),
+    createdAt: text('created_at').notNull().$defaultFn(nowIso),
+  },
+  (table) => [uniqueIndex('affiliate_accounts_name_platform_idx').on(table.name, table.platform)],
+)
+
+/**
+ * The single active affiliate link for one product on one platform, owned by
+ * an affiliate account. Replacing a link overwrites this row — no history.
+ */
+export const productAffiliateLinks = pgTable(
+  'product_affiliate_links',
+  {
+    id: text('id').primaryKey(),
+    productId: text('product_id')
+      .notNull()
+      .references(() => products.id, { onDelete: 'cascade' }),
+    affiliateAccountId: text('affiliate_account_id')
+      .notNull()
+      .references(() => affiliateAccounts.id, { onDelete: 'cascade' }),
+    platform: text('platform').notNull(), // 'shopee' | 'tiktok'
+    link: text('link').notNull(),
+    createdAt: text('created_at').notNull().$defaultFn(nowIso),
+  },
+  (table) => [uniqueIndex('product_affiliate_links_product_platform_idx').on(table.productId, table.platform)],
+)
+
 export const products = pgTable('products', {
   id: text('id').primaryKey(),
   brand: text('brand').notNull(),
   name: text('name').notNull(),
   photoFilename: text('photo_filename').notNull(),
+  // Direct catalog links (no affiliate tracking). shopeeLink required,
+  // tiktokLink optional. Affiliate links live in product_affiliate_links.
   shopeeLink: text('shopee_link').notNull(),
   tiktokLink: text('tiktok_link'),
   picName: text('pic_name').notNull(),

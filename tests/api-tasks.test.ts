@@ -2,7 +2,18 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { createTestDb } from './helpers/test-db'
-import { accounts, collectionPhotos, collections, hunts, photos, postings, products, tasks } from '@/db/schema'
+import {
+  accounts,
+  affiliateAccounts,
+  collectionPhotos,
+  collections,
+  hunts,
+  photos,
+  postings,
+  productAffiliateLinks,
+  products,
+  tasks,
+} from '@/db/schema'
 import { attachFailureScreenshot, failTask, fetchAndAssignTasks } from '@/lib/api-tasks'
 
 beforeAll(() => {
@@ -47,8 +58,8 @@ describe('fetchAndAssignTasks', () => {
     expect(result[0].taskId).toBe(taskId)
     expect(result[0].postUrl).toBe('https://threads.net/@x/post/1')
     expect(result[0].photos).toEqual([
-      { url: 'https://r2.example.com/a.jpg', affiliateLink: 'https://shopee.ee/a', productName: 'Yellow Dress', brand: 'Livou' },
-      { url: 'https://r2.example.com/b.jpg', affiliateLink: 'https://shopee.ee/b', productName: 'White Blouse', brand: 'Livou' },
+      { url: 'https://r2.example.com/a.jpg', affiliateLink: 'https://shopee.ee/a', tiktokAffiliateLink: null, productName: 'Yellow Dress', brand: 'Livou' },
+      { url: 'https://r2.example.com/b.jpg', affiliateLink: 'https://shopee.ee/b', tiktokAffiliateLink: null, productName: 'White Blouse', brand: 'Livou' },
     ])
     expect(result[0].affiliateLink).toBe('https://shopee.ee/a') // link foto pertama untuk caption
     expect(result[0].captionTemplate).toBe('Nice! {link}')
@@ -60,29 +71,109 @@ describe('fetchAndAssignTasks', () => {
     expect(task?.accountId).toBe(accountId)
   })
 
-  it('prefers the product-linked shopee_link over the legacy affiliate_link in the payload', async () => {
+  it('prefers the live product links over legacy snapshots in the payload (ADR-0003)', async () => {
     const db = await createTestDb()
     await seedBase(db)
-    // Link photo a.jpg to a product: its snapshot shopee_link must win in the payload.
+    // Photo a.jpg is linked to a product whose columns are now DIRECT catalog
+    // links; the affiliate link lives in product_affiliate_links.
     const productId = nanoid()
+    const accountIdShopee = nanoid()
+    const accountIdTiktok = nanoid()
+    await db.insert(affiliateAccounts).values([
+      { id: accountIdShopee, name: 'Rina', platform: 'shopee' },
+      { id: accountIdTiktok, name: 'Rina', platform: 'tiktok' },
+    ])
     await db.insert(products).values({
       id: productId,
       brand: 'Livou',
       name: 'Yellow Dress',
       photoFilename: 'p.jpg',
-      shopeeLink: 'https://shopee.co.id/linked-a',
+      shopeeLink: 'https://shopee.co.id/direct-a',
+      tiktokLink: 'https://www.tiktok.com/shop/direct-a',
       picName: 'p',
     })
-    await db.update(photos).set({ productId, shopeeLink: 'https://shopee.co.id/linked-a' }).where(eq(photos.filename, 'a.jpg'))
+    await db.insert(productAffiliateLinks).values([
+      { id: nanoid(), productId, affiliateAccountId: accountIdShopee, platform: 'shopee', link: 'https://s.shopee.co.id/aff-a' },
+      { id: nanoid(), productId, affiliateAccountId: accountIdTiktok, platform: 'tiktok', link: 'https://vt.tiktok.com/aff-a' },
+    ])
+    // Stale snapshot on the photo from link time — must NOT win anymore.
+    await db.update(photos).set({ productId, shopeeLink: 'https://stale.example/old', tiktokLink: 'https://stale.example/tiktok-old' }).where(eq(photos.filename, 'a.jpg'))
 
     const result = await fetchAndAssignTasks(db, 5)
     expect(result).toHaveLength(1)
-    expect(result[0].photos[0].affiliateLink).toBe('https://shopee.co.id/linked-a')
-    expect(result[0].affiliateLink).toBe('https://shopee.co.id/linked-a')
-    // The unlinked photo keeps falling back to its legacy link.
-    expect(result[0].photos[1].affiliateLink).toBe('https://shopee.ee/b')
-    // The ready-to-copy caption uses the linked link too.
-    expect(result[0].caption).toBe('Nice! https://shopee.co.id/linked-a')
+    expect(result[0].photos[0]).toEqual({
+      url: 'https://r2.example.com/a.jpg',
+      affiliateLink: 'https://s.shopee.co.id/aff-a',
+      tiktokAffiliateLink: 'https://vt.tiktok.com/aff-a',
+      productName: 'Yellow Dress',
+      brand: 'Livou',
+    })
+    expect(result[0].affiliateLink).toBe('https://s.shopee.co.id/aff-a')
+    expect(result[0].caption).toBe('Nice! https://s.shopee.co.id/aff-a')
+    // The unlinked photo keeps falling back to its legacy link, no TikTok.
+    expect(result[0].photos[1]).toEqual({
+      url: 'https://r2.example.com/b.jpg',
+      affiliateLink: 'https://shopee.ee/b',
+      tiktokAffiliateLink: null,
+      productName: 'White Blouse',
+      brand: 'Livou',
+    })
+  })
+
+  it('falls back to direct catalog links when no affiliate link is registered', async () => {
+    const db = await createTestDb()
+    await seedBase(db)
+    const productId = nanoid()
+    await db.insert(products).values({
+      id: productId,
+      brand: 'Livou',
+      name: 'Serum',
+      photoFilename: 'p.jpg',
+      shopeeLink: 'https://shopee.co.id/direct-s',
+      tiktokLink: null,
+      picName: 'p',
+    })
+    await db.update(photos).set({ productId }).where(eq(photos.filename, 'a.jpg'))
+
+    const result = await fetchAndAssignTasks(db, 5)
+    expect(result[0].photos[0].affiliateLink).toBe('https://shopee.co.id/direct-s')
+    expect(result[0].photos[0].tiktokAffiliateLink).toBeNull()
+  })
+
+  it('picks up an affiliate link change live on the next fetch (no relink)', async () => {
+    const db = await createTestDb()
+    await seedBase(db)
+    const productId = nanoid()
+    const accountIdShopee = nanoid()
+    await db.insert(affiliateAccounts).values({ id: accountIdShopee, name: 'Default', platform: 'shopee' })
+    await db.insert(products).values({
+      id: productId,
+      brand: 'Livou',
+      name: 'Dress',
+      photoFilename: 'p.jpg',
+      shopeeLink: '',
+      picName: 'p',
+    })
+    const linkId = nanoid()
+    await db.insert(productAffiliateLinks).values({
+      id: linkId,
+      productId,
+      affiliateAccountId: accountIdShopee,
+      platform: 'shopee',
+      link: 'https://s.shopee.co.id/v1',
+    })
+    await db.update(photos).set({ productId }).where(eq(photos.filename, 'a.jpg'))
+    const taskId = (await db.select().from(tasks))[0].id
+
+    const first = await fetchAndAssignTasks(db, 5)
+    expect(first[0].photos[0].affiliateLink).toBe('https://s.shopee.co.id/v1')
+
+    // The old affiliate link died: overwrite it (unique per platform), reset task, refetch.
+    await db.update(productAffiliateLinks).set({ link: 'https://s.shopee.co.id/v2' }).where(eq(productAffiliateLinks.id, linkId))
+    await db.update(tasks).set({ status: 'pending', accountId: null, assignedAt: null }).where(eq(tasks.id, taskId))
+
+    const second = await fetchAndAssignTasks(db, 5)
+    expect(second[0].photos[0].affiliateLink).toBe('https://s.shopee.co.id/v2')
   })
 
   it('renders the caption fresh on every fetch (template + link changes are picked up)', async () => {

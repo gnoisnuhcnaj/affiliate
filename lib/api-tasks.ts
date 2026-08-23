@@ -1,6 +1,17 @@
-import { and, asc, eq, gte, sql } from 'drizzle-orm'
+import { and, asc, eq, gte, inArray, sql } from 'drizzle-orm'
 import type { DbConnection } from '@/db'
-import { accounts, collectionPhotos, collections, hunts, photos, postings, tasks } from '@/db/schema'
+import {
+  accounts,
+  collectionPhotos,
+  collections,
+  hunts,
+  photos,
+  postings,
+  productAffiliateLinks,
+  products,
+  tasks,
+  type AffiliatePlatform,
+} from '@/db/schema'
 import { isStaleAssigned, pickAccount, type AccountUsage } from './task-assignment'
 import { logActivity } from './activity-log'
 import { effectiveAffiliateLink } from './photos'
@@ -11,7 +22,13 @@ export interface AgentTaskPayload {
   taskId: string
   postUrl: string
   authorUsername: string
-  photos: Array<{ url: string; affiliateLink: string; productName: string; brand: string }>
+  photos: Array<{
+    url: string
+    affiliateLink: string
+    tiktokAffiliateLink: string | null
+    productName: string
+    brand: string
+  }>
   captionTemplate: string
   /** Ready-to-copy caption: the collection template with {link} substituted. Rendered fresh on every fetch. */
   caption: string
@@ -126,7 +143,11 @@ async function buildPayload(
     .select({
       filename: photos.filename,
       affiliateLink: photos.affiliateLink,
+      productId: photos.productId,
+      // Direct catalog links snapshot on the photo (fallback for standalone
+      // photos); product-linked photos resolve live below.
       shopeeLink: photos.shopeeLink,
+      tiktokLink: photos.tiktokLink,
       productName: photos.productName,
       brand: photos.brand,
       position: collectionPhotos.position,
@@ -136,19 +157,67 @@ async function buildPayload(
     .where(eq(collectionPhotos.collectionId, collectionId))
     .orderBy(asc(collectionPhotos.position))
 
-  const rowsWithLinks = albumRows.map((p) => ({ ...p, link: effectiveAffiliateLink(p) }))
-  const firstLink = rowsWithLinks[0]?.link ?? ''
+  const productIds = [...new Set(albumRows.map((p) => p.productId).filter((id): id is string => id !== null))]
+  const liveLinks = await currentProductLinks(db, productIds)
+
+  const rowsWithLinks = albumRows.map((p) => {
+    const live = p.productId ? liveLinks.get(p.productId) : undefined
+    if (live) return { ...p, shopeeEffective: live.shopee, tiktokEffective: live.tiktok }
+    // Standalone photo (or its product was deleted): legacy fallback only.
+    const legacyShopee = effectiveAffiliateLink(p)
+    return { ...p, shopeeEffective: legacyShopee, tiktokEffective: p.tiktokLink }
+  })
+  const firstLink = rowsWithLinks[0]?.shopeeEffective ?? ''
 
   return {
     taskId,
     postUrl: hunt.postUrl,
     authorUsername: hunt.authorUsername,
-    photos: rowsWithLinks.map((p) => ({ url: photoPublicUrl(p.filename), affiliateLink: p.link, productName: p.productName, brand: p.brand })),
+    photos: rowsWithLinks.map((p) => ({
+      url: photoPublicUrl(p.filename),
+      affiliateLink: p.shopeeEffective,
+      tiktokAffiliateLink: p.tiktokEffective,
+      productName: p.productName,
+      brand: p.brand,
+    })),
     captionTemplate: collection.captionTemplate,
     caption: collection.captionTemplate.replaceAll('{link}', firstLink),
     affiliateLink: firstLink,
     accountUsername: account.username,
   }
+}
+
+/**
+ * Live resolution per ADR-0003: for each product, per platform the registered
+ * affiliate link wins over the direct catalog link. Photos linked to these
+ * products pick this up at fetch time — no relink needed after link changes.
+ */
+async function currentProductLinks(db: DbConnection, productIds: string[]): Promise<Map<string, { shopee: string | null; tiktok: string | null }>> {
+  if (productIds.length === 0) return new Map()
+  const [productRows, linkRows] = await Promise.all([
+    db.select({ id: products.id, shopeeLink: products.shopeeLink, tiktokLink: products.tiktokLink }).from(products).where(inArray(products.id, productIds)),
+    db
+      .select({ productId: productAffiliateLinks.productId, platform: productAffiliateLinks.platform, link: productAffiliateLinks.link })
+      .from(productAffiliateLinks)
+      .where(inArray(productAffiliateLinks.productId, productIds)),
+  ])
+  const byProductDirect = new Map(productRows.map((p) => [p.id, p]))
+  const byProductAffiliate = new Map<string, Partial<Record<AffiliatePlatform, string>>>()
+  for (const row of linkRows) {
+    const entry = byProductAffiliate.get(row.productId) ?? {}
+    entry[row.platform as AffiliatePlatform] = row.link
+    byProductAffiliate.set(row.productId, entry)
+  }
+  const resolved = new Map<string, { shopee: string | null; tiktok: string | null }>()
+  for (const id of productIds) {
+    const direct = byProductDirect.get(id)
+    const affiliate = byProductAffiliate.get(id) ?? {}
+    resolved.set(id, {
+      shopee: affiliate.shopee ?? direct?.shopeeLink ?? null,
+      tiktok: affiliate.tiktok ?? direct?.tiktokLink ?? null,
+    })
+  }
+  return resolved
 }
 
 /** The task if it exists and is currently assigned; null otherwise. */

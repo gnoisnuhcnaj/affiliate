@@ -50,6 +50,13 @@
       "when": 1787473148637,
       "tag": "0006_sloppy_mister_fear",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1787500265389,
+      "tag": "0007_wet_stellaris",
+      "breakpoints": true
     }
   ]
 }

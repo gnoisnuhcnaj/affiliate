@@ -31,7 +31,7 @@ Brief ini tetap panduan perilaku (urutan kerja, aturan anti-spam); untuk bentuk 
 1. `POST /api/agent/heartbeat` — body `{}`.
 2. `GET /api/agent/tasks?limit=5` — ambil task. Setiap task berisi:
    - `taskId`, `postUrl` (postingan target), `authorUsername`
-   - `photos` (daftar `{url, affiliateLink, productName, brand}` — urutan carousel; setiap foto punya link affiliate, nama produk, dan brand-nya sendiri), `caption` (caption SIAP PAKAI: template dengan link affiliate sudah tersubstitusi — dirender fresh tiap fetch), `captionTemplate` (template mentah, untuk kompatibilitas), `affiliateLink` (link foto pertama)
+   - `photos` (daftar `{url, affiliateLink, tiktokAffiliateLink, productName, brand}` — urutan carousel; setiap foto punya link efektif Shopee, link efektif TikTok (bisa null bila tidak ada link TikTok), nama produk, dan brand-nya sendiri; link di-resolve LIVE dari kondisi produk terbaru saat fetch), `caption` (caption SIAP PAKAI: template dengan link affiliate sudah tersubstitusi — dirender fresh tiap fetch), `captionTemplate` (template mentah, untuk kompatibilitas), `affiliateLink` (link foto pertama)
    - `accountUsername` (akun Threads yang WAJIB dipakai untuk task ini)
    - Jika `tasks` kosong, berhenti siklus ini.
 3. Untuk setiap task, berurutan:
