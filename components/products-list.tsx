@@ -10,14 +10,54 @@ import {
 } from '@/components/ui/table'
 import { Badge } from '@/components/ui/badge'
 import { ProductForGallery } from './product-gallery'
-import { ProductDetailSheet } from './product-detail-sheet'
-import { useState } from 'react'
+import {
+  ProductCarouselModal,
+  type ProductForCarousel,
+} from './product-carousel-modal'
+import { ProductRegistryDrawer } from './product-registry-drawer'
+import { useMemo, useState } from 'react'
 import { formatDateTime } from '@/lib/format'
 
 // List view on Brand Product. Filtering happens in ProductViewSwitcher
 // (shared with Gallery view); this component renders the slice it receives.
+// Row click mirrors the Gallery view: a photo product opens the same 9:16
+// carousel (Edit → registry drawer); a photo-less product opens the
+// registry drawer directly.
 export function ProductsList({ products }: { products: ProductForGallery[] }) {
+  const [selectedSlideIndex, setSelectedSlideIndex] = useState<number>(0)
+  const [showCarousel, setShowCarousel] = useState(false)
   const [selectedProduct, setSelectedProduct] = useState<ProductForGallery | null>(null)
+
+  // Same slide mapping as ProductGallery so both views share one carousel.
+  const carouselItems = useMemo<ProductForCarousel[]>(
+    () =>
+      products
+        .filter((p) => p.photoFilename)
+        .map((p) => ({
+          id: p.id,
+          filename: p.photoFilename as string,
+          affiliateLink: p.shopeeLink,
+          productName: p.name,
+          brand: p.brand,
+          picName: p.picName ?? '',
+          productId: p.id,
+          shopeeLink: p.shopeeLink,
+          tiktokLink: p.tiktokLink ?? null,
+          comment: null,
+          uploadedAt: p.createdAt,
+        })),
+    [products],
+  )
+
+  const openRow = (product: ProductForGallery) => {
+    if (!product.photoFilename) {
+      setSelectedProduct(product)
+      return
+    }
+    const index = carouselItems.findIndex((p) => p.filename === product.photoFilename)
+    setSelectedSlideIndex(index !== -1 ? index : 0)
+    setShowCarousel(true)
+  }
 
   return (
     <div className="flex flex-col gap-4">
@@ -38,7 +78,7 @@ export function ProductsList({ products }: { products: ProductForGallery[] }) {
             {products.map((product) => (
               <TableRow
                 key={product.id}
-                onClick={() => setSelectedProduct(product)}
+                onClick={() => openRow(product)}
                 className="cursor-pointer hover:bg-accent/50"
               >
                 {/* Product Name with photo thumbnail */}
@@ -128,11 +168,48 @@ export function ProductsList({ products }: { products: ProductForGallery[] }) {
         </Table>
       </div>
 
-      {/* Product Detail Sheet */}
-      <ProductDetailSheet
-        product={selectedProduct}
-        onClose={() => setSelectedProduct(null)}
-      />
+      {/* Same carousel as the Gallery view (Edit → registry drawer) */}
+      {showCarousel && (
+        <ProductCarouselModal
+          products={carouselItems}
+          initialIndex={selectedSlideIndex}
+          onClose={() => setShowCarousel(false)}
+          renderDrawer={(product, open, onDrawerClose) => (
+            <ProductRegistryDrawer
+              product={{
+                id: product.id,
+                productName: product.productName,
+                brand: product.brand,
+                picName: product.picName,
+                affiliateLink: product.shopeeLink || product.affiliateLink,
+                shopeeLink: product.shopeeLink,
+                tiktokLink: product.tiktokLink,
+                uploadedAt: product.uploadedAt,
+              }}
+              open={open}
+              onClose={onDrawerClose}
+            />
+          )}
+        />
+      )}
+
+      {/* Registry drawer for rows without a photo */}
+      {selectedProduct && !selectedProduct.photoFilename && (
+        <ProductRegistryDrawer
+          product={{
+            id: selectedProduct.id,
+            productName: selectedProduct.name,
+            brand: selectedProduct.brand,
+            picName: selectedProduct.picName ?? '',
+            affiliateLink: selectedProduct.shopeeLink,
+            shopeeLink: selectedProduct.shopeeLink,
+            tiktokLink: selectedProduct.tiktokLink ?? null,
+            uploadedAt: selectedProduct.createdAt,
+          }}
+          open
+          onClose={() => setSelectedProduct(null)}
+        />
+      )}
     </div>
   )
 }
