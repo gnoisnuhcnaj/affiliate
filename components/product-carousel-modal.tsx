@@ -119,8 +119,8 @@ export function ProductCarouselModal({
                       (24px inset), independent of the text block. */}
                   <Button
                     variant="ghost"
-                    size="icon"
-                    className="absolute top-6 right-6 h-8 w-8 rounded-full bg-black/50 text-white hover:bg-black/70 z-20 opacity-0 group-hover:opacity-100 transition-opacity"
+                    size="icon-lg"
+                    className="absolute top-6 right-6 rounded-full bg-black/50 text-white hover:bg-black/70 z-20 opacity-0 group-hover:opacity-100 transition-opacity"
                     onClick={onClose}
                   >
                     <X />
@@ -141,8 +141,8 @@ export function ProductCarouselModal({
                     </div>
                     <Button
                       variant="default"
-                      size="sm"
-                      className="h-8 px-3 shadow-lg text-xs shrink-0 opacity-0 group-hover:opacity-100 transition-opacity max-sm:opacity-100"
+                      size="lg"
+                      className="shadow-lg shrink-0 opacity-0 group-hover:opacity-100 transition-opacity max-sm:opacity-100"
                       onClick={() => setDrawerOpen(true)}
                     >
                       Edit
