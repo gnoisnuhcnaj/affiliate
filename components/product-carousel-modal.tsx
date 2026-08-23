@@ -128,9 +128,9 @@ export function ProductCarouselModal({
 
                   {/* Bottom group (see overlay spec above): name + brand take
                       over the old PIC slot at bottom-left; Edit stays
-                      right, vertically centered against the text block.
-                      All text insets are 24px (p-6). */}
-                  <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 p-6 z-20">
+                      right, baseline-aligned with brand so every bottom edge
+                      sits at the same 24px inset. */}
+                  <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 p-6 z-20">
                     <div>
                       <h3 className="text-2xl font-bold text-white drop-shadow-lg line-clamp-2 leading-snug">
                         {product.productName}
