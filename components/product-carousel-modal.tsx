@@ -27,11 +27,11 @@ export interface ProductForCarousel extends GalleryPhoto {
  * - Text anchors to the CARD edges (not the painted photo) — stable across
  *   slides regardless of each photo's letterboxing.
  * - Two flex groups with a uniform 16px inset (p-4):
- *   • Top group: brand label (plain text, no badge) + close button.
+ *   • Top group: product name + close button; brand label flows under it.
  *   • Bottom group: PIC label (left) + Edit button (right), items-center.
  * - Type scale (all regular 400 — readability over photos comes from the
- *   drop-shadow): brand text-lg 18px uppercase, product name text-lg 18px,
- *   PIC text-sm 14px; name sits 4px under the brand line.
+ *   drop-shadow): product name text-xl 20px, brand text-base 16px
+ *   uppercase, PIC text-sm 14px; brand sits 4px under the name line.
  */
 interface ProductCarouselModalProps {
   products: ProductForCarousel[]
@@ -115,13 +115,13 @@ export function ProductCarouselModal({
                   {/* Bottom gradient only — keeps the letterbox area clear */}
                   <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-black/70 to-transparent" />
 
-                  {/* Top group (see overlay spec above): brand + close on one
-                      16px-inset row; name flows under it, no hardcoded offset. */}
+                  {/* Top group (see overlay spec above): name + close on one
+                      16px-inset row; brand flows under it, no hardcoded offset. */}
                   <div className="absolute inset-x-0 top-0 p-4 z-10">
                     <div className="flex items-start justify-between gap-2">
-                      <span className="text-lg text-white uppercase tracking-wide drop-shadow-md">
-                        {product.brand}
-                      </span>
+                      <h3 className="text-xl text-white drop-shadow-lg line-clamp-2 leading-snug">
+                        {product.productName}
+                      </h3>
                       <Button
                         variant="ghost"
                         size="icon"
@@ -131,9 +131,9 @@ export function ProductCarouselModal({
                         <X />
                       </Button>
                     </div>
-                    <h3 className="mt-1 text-lg text-white drop-shadow-lg line-clamp-2 leading-snug">
-                      {product.productName}
-                    </h3>
+                    <span className="mt-1 block text-base text-white uppercase tracking-wide drop-shadow-md">
+                      {product.brand}
+                    </span>
                   </div>
 
                   {/* Bottom group: PIC + Edit share one aligned row */}
