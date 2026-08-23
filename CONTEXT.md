@@ -7,24 +7,28 @@ Konteks domain dashboard kampanye affiliate Threads: dari foto produk dan link a
 ### Produk & Foto
 
 **Produk**:
-Produk brand yang terdaftar di registry, memegang link affiliate kanonik (Shopee wajib, TikTok opsional).
+Produk brand yang terdaftar di registry, memegang Link Produk Langsung (Shopee wajib, TikTok opsional) dan maksimal satu Link Affiliate aktif per platform.
 _Avoid_: item, barang
 
 **Foto**:
 Gambar di gallery yang menjadi bahan komentar posting. Satu foto terhubung ke paling banyak satu produk, atau berdiri sendiri (legacy).
 _Avoid_: image, gambar, asset
 
+**Link Produk Langsung**:
+URL katalog produk tanpa tracking afiliasi, langsung ke halaman produk di Shopee/TikTok. Fallback komentar saat Link Affiliate platform itu tidak ada; juga referensi tim. Shopee wajib saat register, TikTok opsional.
+_Avoid_: link organik, clean link, URL produk (ambigu)
+
 **Link Affiliate**:
-URL afiliasi terlacak (Shopee/TikTok) yang tertanam di komentar.
+URL afiliasi terlacak yang tertanam di komentar, dimiliki satu Akun Affiliate. Terdaftar per produk per platform; maksimal satu aktif per platform per produk. Diganti langsung saat link lama tidak aktif lagi — tanpa riwayat link lama.
 _Avoid_: link, URL produk
 
-**Link Efektif**:
-Link affiliate yang benar-benar dipakai sebuah foto saat diposting: snapshot link Shopee produk bila foto terhubung ke produk, kalau tidak link legacy-nya.
-_Avoid_: link aktif, current link
+**Akun Affiliate**:
+Registrasi seseorang pada satu program afiliasi (Shopee ATAU TikTok — satu baris per program) yang generate link dan menerima komisi. Bukan kredensial login; cuma atribusi pemilik link.
+_Avoid_: akun shopee/tiktok (ambigu dengan login), kreator, akun (itu Akun Threads)
 
-**Snapshot Link**:
-Salinan link + identitas produk (nama, brand) yang direkam ke foto pada momen foto di-link ke produk. Perubahan produk sesudahnya tidak menjalar ke foto.
-_Avoid_: referensi, foreign key
+**Link Efektif**:
+Link yang benar-benar dipakai foto saat diposting, di-resolve LIVE dari kondisi produk terbaru saat task diambil: Link Affiliate platform itu bila ada, kalau tidak Link Produk Langsung. Foto tanpa produk memakai link legacy-nya sendiri. Perubahan link produk otomatis berlaku ke semua foto yang ter-link.
+_Avoid_: link aktif, current link
 
 ### Distribusi
 
@@ -70,8 +74,8 @@ Likes, replies, reposts, quotes pada satu postingan Threads.
 _Avoid_: metrik, stats (tanpa konteks)
 
 **Akun**:
-Akun Threads milik agent yang dipakai berkomentar, dengan batas harian.
-_Avoid_: user, profil
+Akun Threads milik agent yang dipakai berkomentar, dengan batas harian. Di UI berlabel "Akun Threads" untuk membedakan dari Akun Affiliate.
+_Avoid_: user, profil, akun affiliate
 
 ### Agent
 
