@@ -116,23 +116,23 @@ export function ProductCarouselModal({
                   {/* Bottom gradient only — keeps the letterbox area clear */}
                   <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-black/70 to-transparent" />
 
-                  {/* Top group (see overlay spec above): name + close on one
-                      row; brand flows under it. mt-6 drops the block below
-                      the 38px corner curvature. */}
+                  {/* Close button stays pinned to the card's top-right corner
+                      (16px inset), independent of the pushed-down text block. */}
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="absolute top-4 right-4 h-8 w-8 rounded-full bg-black/50 text-white hover:bg-black/70 z-20 opacity-0 group-hover:opacity-100 transition-opacity"
+                    onClick={onClose}
+                  >
+                    <X />
+                  </Button>
+
+                  {/* Top group (see overlay spec above): name + brand, dropped
+                      24px below the top edge to clear the corner curvature. */}
                   <div className="absolute inset-x-0 top-0 mt-6 p-4 z-10">
-                    <div className="flex items-start justify-between gap-2">
-                      <h3 className="text-2xl font-bold text-white drop-shadow-lg line-clamp-2 leading-snug">
-                        {product.productName}
-                      </h3>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="-mt-1 -mr-1 h-8 w-8 shrink-0 rounded-full bg-black/50 text-white hover:bg-black/70 opacity-0 group-hover:opacity-100 transition-opacity"
-                        onClick={onClose}
-                      >
-                        <X />
-                      </Button>
-                    </div>
+                    <h3 className="text-2xl font-bold text-white drop-shadow-lg line-clamp-2 leading-snug">
+                      {product.productName}
+                    </h3>
                     <span className="mt-1 block text-base text-white uppercase tracking-wide drop-shadow-md">
                       {product.brand}
                     </span>
