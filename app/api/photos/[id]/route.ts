@@ -21,6 +21,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       productName?: string
       brand?: string
       picName?: string
+      comment?: string
     } | null
     if (!body) return NextResponse.json({ error: 'Body tidak valid' }, { status: 400 })
 
@@ -29,6 +30,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (body.productName !== undefined) updates.productName = body.productName.trim()
     if (body.brand !== undefined) updates.brand = body.brand.trim()
     if (body.picName !== undefined) updates.picName = body.picName.trim()
+    // Comment is free-form and clearable, so empty string is a valid value here.
+    if (body.comment !== undefined) updates.comment = body.comment.trim() || null
 
     const db = await getDbOrThrow()
     const photo = (await db.select().from(photos).where(eq(photos.id, id)))[0]

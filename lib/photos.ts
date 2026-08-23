@@ -46,6 +46,11 @@ export function effectiveAffiliateLink(photo: { affiliateLink: string; shopeeLin
   return photo.shopeeLink && photo.shopeeLink.length > 0 ? photo.shopeeLink : photo.affiliateLink
 }
 
+/** Default comment seeded from a photo's effective links (team completes the text). */
+export function defaultComment(links: { shopeeLink: string | null; tiktokLink: string | null }): string {
+  return [links.shopeeLink, links.tiktokLink].filter(Boolean).join('\n')
+}
+
 /**
  * The photo fields a registered product snapshots onto a photo it is linked to:
  * both links, display name, brand, and the legacy affiliate link (kept in sync).

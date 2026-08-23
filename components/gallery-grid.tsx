@@ -16,6 +16,7 @@ export interface GalleryPhoto {
   productId: string | null
   shopeeLink: string | null
   tiktokLink: string | null
+  comment: string | null
   uploadedAt: string
 }
 

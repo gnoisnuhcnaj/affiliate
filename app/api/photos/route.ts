@@ -3,7 +3,7 @@ import { desc, eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { getDbOrThrow } from '@/db'
 import { photos, products } from '@/db/schema'
-import { extensionFor, productLinkSnapshot, validatePhoto } from '@/lib/photos'
+import { defaultComment, extensionFor, productLinkSnapshot, validatePhoto } from '@/lib/photos'
 import { photoPublicUrl, r2Configured, uploadPhoto } from '@/lib/r2'
 import { requireAuth } from '@/lib/api-auth-middleware'
 
@@ -64,7 +64,7 @@ export async function POST(request: Request) {
       }
     }
 
-    const added: Array<{ id: string; filename: string; url: string; affiliateLink: string; productName: string; brand: string; picName: string; productId: string | null }> = []
+    const added: Array<{ id: string; filename: string; url: string; affiliateLink: string; productName: string; brand: string; picName: string; productId: string | null; comment: string | null }> = []
     const errors: string[] = []
     for (let i = 0; i < files.length; i++) {
       const file = files[i]
@@ -77,13 +77,15 @@ export async function POST(request: Request) {
       const resolved = product
         ? productLinkSnapshot(product)
         : { productId: null, shopeeLink: null, tiktokLink: null, affiliateLink: links[i], productName: productNames[i], brand: brands[i] }
+      // Seed the comment with the effective links (team completes the text later).
+      const comment = defaultComment(resolved)
 
       const buffer = new Uint8Array(await file.arrayBuffer())
       const filename = `${nanoid()}.${extensionFor(file.type)}`
       await uploadPhoto(filename, buffer, file.type)
       const id = nanoid()
-      await db.insert(photos).values({ id, filename, picName: pics[i], ...resolved })
-      added.push({ id, filename, url: photoPublicUrl(filename), picName: pics[i], ...resolved })
+      await db.insert(photos).values({ id, filename, picName: pics[i], comment, ...resolved })
+      added.push({ id, filename, url: photoPublicUrl(filename), picName: pics[i], comment, ...resolved })
     }
     return NextResponse.json({ added, errors })
   } catch (error) {

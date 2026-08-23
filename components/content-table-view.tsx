@@ -11,7 +11,6 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { ProductCarouselModal } from './product-carousel-modal'
 import type { GalleryPhoto } from './gallery-grid'
-import { effectiveAffiliateLink } from '@/lib/photos'
 import { formatDateTime } from '@/lib/format'
 import { useState } from 'react'
 
@@ -36,7 +35,7 @@ export function ContentTableView({ photos }: { photos: GalleryPhoto[] }) {
               <TableHead>Konten</TableHead>
               <TableHead>Brand</TableHead>
               <TableHead>PIC</TableHead>
-              <TableHead>Shopee Link</TableHead>
+              <TableHead>Comment</TableHead>
               <TableHead>Diunggah</TableHead>
             </TableRow>
           </TableHeader>
@@ -70,18 +69,12 @@ export function ContentTableView({ photos }: { photos: GalleryPhoto[] }) {
                   {photo.picName ? <Badge variant="outline">{photo.picName}</Badge> : <span className="text-muted-foreground text-sm">—</span>}
                 </TableCell>
 
-                {/* Shopee Link — resolved via effectiveAffiliateLink (repo convention) */}
+                {/* Comment */}
                 <TableCell>
-                  {photo.affiliateLink || photo.shopeeLink ? (
-                    <a
-                      href={effectiveAffiliateLink(photo)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={(e) => e.stopPropagation()}
-                      className="inline-flex items-center text-sm text-primary hover:underline max-w-[200px]"
-                    >
-                      <span className="truncate">{effectiveAffiliateLink(photo)}</span>
-                    </a>
+                  {photo.comment ? (
+                    <span className="block max-w-[220px] truncate text-sm" title={photo.comment}>
+                      {photo.comment}
+                    </span>
                   ) : (
                     <span className="text-muted-foreground text-sm">—</span>
                   )}

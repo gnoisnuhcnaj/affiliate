@@ -45,6 +45,7 @@ export function ProductGallery({ products }: { products: ProductForGallery[] }) 
           productId: p.id,
           shopeeLink: p.shopeeLink,
           tiktokLink: p.tiktokLink ?? null,
+          comment: null,
           uploadedAt: p.createdAt,
         })),
     [products],

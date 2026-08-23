@@ -24,6 +24,7 @@ import {
 } from '@/components/ui/drawer'
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
 import { Separator } from '@/components/ui/separator'
 import type { GalleryPhoto } from './gallery-grid'
 
@@ -64,6 +65,7 @@ export function ProductDetailDrawer({
   const [productName, setProductName] = useState('')
   const [brand, setBrand] = useState('')
   const [picName, setPicName] = useState('')
+  const [comment, setComment] = useState('')
 
   // Sync form state whenever the drawer opens for a product
   useEffect(() => {
@@ -71,6 +73,7 @@ export function ProductDetailDrawer({
       setProductName(product.productName ?? '')
       setBrand(product.brand ?? '')
       setPicName(product.picName ?? '')
+      setComment(product.comment ?? '')
       setEditing(false)
       setAttempted(false)
     }
@@ -85,19 +88,11 @@ export function ProductDetailDrawer({
 
   const picNameFilled = picName.trim().length > 0
 
-  const handleCopy = async (text: string, label: string) => {
-    try {
-      await navigator.clipboard.writeText(text)
-      toast.success(`${label} disalin!`)
-    } catch {
-      toast.error('Gagal menyalin')
-    }
-  }
-
   const startEdit = () => {
     setProductName(product.productName ?? '')
     setBrand(product.brand ?? '')
     setPicName(product.picName ?? '')
+    setComment(product.comment ?? '')
     setAttempted(false)
     setEditing(true)
   }
@@ -113,6 +108,7 @@ export function ProductDetailDrawer({
         body: JSON.stringify({
           ...(linkedToProduct ? {} : { productName: productName.trim(), brand: brand.trim() }),
           picName: picName.trim(),
+          comment: comment.trim(),
         }),
       })
       if (!res.ok) {
@@ -237,44 +233,23 @@ export function ProductDetailDrawer({
 
               <Separator />
 
-              {/* Links are snapshots of the linked product (ADR-0001) — always read-only */}
+              {/* Comment replaces the old Shopee/TikTok link fields on this
+                  drawer — links live in Brand Product; here the team annotates
+                  the photo. Textarea is resizable (shadcn native). */}
               <Field>
-                <FieldLabel htmlFor="drawer-shopee">Shopee Link</FieldLabel>
-                <div className="flex items-center gap-2">
-                  <Input
-                    id="drawer-shopee"
-                    value={product.affiliateLink || ''}
-                    readOnly
-                    className="flex-1 truncate font-mono text-xs bg-secondary"
-                    placeholder="Tidak ada link"
+                <FieldLabel htmlFor="drawer-comment">Comment</FieldLabel>
+                {editing ? (
+                  <Textarea
+                    id="drawer-comment"
+                    value={comment}
+                    onChange={(e) => setComment(e.target.value)}
+                    placeholder="Catatan untuk konten ini..."
+                    className="min-h-20 resize-y"
                   />
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => handleCopy(product.affiliateLink, 'Link Shopee')}
-                    disabled={!product.affiliateLink}
-                  >
-                    Salin
-                  </Button>
-                </div>
+                ) : (
+                  <span className="whitespace-pre-wrap text-sm">{product.comment || '—'}</span>
+                )}
               </Field>
-
-              {product.tiktokLink && (
-                <Field>
-                  <FieldLabel htmlFor="drawer-tiktok">TikTok Link</FieldLabel>
-                  <div className="flex items-center gap-2">
-                    <Input
-                      id="drawer-tiktok"
-                      value={product.tiktokLink}
-                      readOnly
-                      className="flex-1 truncate font-mono text-xs bg-secondary"
-                    />
-                    <Button size="sm" variant="outline" onClick={() => handleCopy(product.tiktokLink!, 'Link TikTok')}>
-                      Salin
-                    </Button>
-                  </div>
-                </Field>
-              )}
 
               <Separator />
 

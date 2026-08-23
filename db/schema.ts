@@ -22,6 +22,7 @@ export const photos = pgTable('photos', {
   productId: text('product_id').references(() => products.id),
   shopeeLink: text('shopee_link'), // snapshot of products.shopee_link at link time
   tiktokLink: text('tiktok_link'), // snapshot of products.tiktok_link at link time
+  comment: text('comment'), // free-form note for the creative team; nullable
   uploadedAt: text('uploaded_at').notNull().$defaultFn(nowIso),
 })
 
