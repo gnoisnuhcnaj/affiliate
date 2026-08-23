@@ -23,7 +23,7 @@ interface ContentViewSwitcherProps {
 }
 
 // Same tab pattern as ProductViewSwitcher on the Brand Product page:
-// Album View (thumbnail grid) is the default, Table View the alternative.
+// Gallery (thumbnail grid) is the default, List the alternative.
 // The filter bar shares the tab row (pinned right) so BOTH views consume
 // the same slice — filtering and registry-name resolution (ADR-0001)
 // happen once here, not inside each view.
@@ -82,7 +82,7 @@ export function ContentViewSwitcher({ photos, products }: ContentViewSwitcherPro
               <circle cx="9" cy="9" r="2" />
               <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
             </svg>
-            Album View
+            Gallery
           </TabsTrigger>
           <TabsTrigger value="table" className="flex items-center gap-2">
             {/* List/Table icon */}
@@ -92,7 +92,7 @@ export function ContentViewSwitcher({ photos, products }: ContentViewSwitcherPro
               <line x1="7" x2="17" y1="12" y2="12" />
               <line x1="7" x2="12" y1="16" y2="16" />
             </svg>
-            Table View
+            List
           </TabsTrigger>
         </TabsList>
 

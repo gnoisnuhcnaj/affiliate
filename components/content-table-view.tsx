@@ -14,8 +14,8 @@ import type { GalleryPhoto } from './gallery-grid'
 import { formatDateTime } from '@/lib/format'
 import { useState } from 'react'
 
-// Table View on the Content page. Filtering happens in ContentViewSwitcher
-// (shared with Album View); clicking a row opens the same carousel modal.
+// List view on the Content page. Filtering happens in ContentViewSwitcher
+// (shared with Gallery view); clicking a row opens the same carousel modal.
 export function ContentTableView({ photos }: { photos: GalleryPhoto[] }) {
   const [selectedSlideIndex, setSelectedSlideIndex] = useState<number>(0)
   const [showCarousel, setShowCarousel] = useState(false)
@@ -100,7 +100,7 @@ export function ContentTableView({ photos }: { photos: GalleryPhoto[] }) {
         </Table>
       </div>
 
-      {/* Same carousel modal as Album View */}
+      {/* Same carousel modal as Gallery view */}
       {showCarousel && (
         <ProductCarouselModal
           products={photos}

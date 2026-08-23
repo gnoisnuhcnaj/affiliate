@@ -14,8 +14,8 @@ import { ProductDetailSheet } from './product-detail-sheet'
 import { useState } from 'react'
 import { formatDateTime } from '@/lib/format'
 
-// Table View on Brand Product. Filtering happens in ProductViewSwitcher
-// (shared with Album View); this component renders the slice it receives.
+// List view on Brand Product. Filtering happens in ProductViewSwitcher
+// (shared with Gallery view); this component renders the slice it receives.
 export function ProductsList({ products }: { products: ProductForGallery[] }) {
   const [selectedProduct, setSelectedProduct] = useState<ProductForGallery | null>(null)
 

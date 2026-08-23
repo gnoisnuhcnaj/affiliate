@@ -20,7 +20,7 @@ export interface ProductForGallery {
   createdAt: string
 }
 
-// Album View on Brand Product — adopts the Content page's visual language
+// Gallery view on Brand Product — adopts the Content page's visual language
 // verbatim: 20px-radius thumbnails with the bottom gradient overlay, and a
 // click opens the same 9:16 ProductCarouselModal (whose Edit button opens
 // the drawer). Registry products have no photo-level fields, so the drawer

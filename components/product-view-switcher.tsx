@@ -33,7 +33,7 @@ interface ProductViewSwitcherProps {
 
 // Same layout as ContentViewSwitcher on the Content page: tab group left,
 // shared filter bar right — BOTH views consume the same filtered slice.
-// Default is Album View.
+// Default is Gallery.
 export default function ProductViewSwitcher({
   productsAll,
   productsGallery
@@ -104,7 +104,7 @@ export default function ProductViewSwitcher({
               <circle cx="9" cy="9" r="2" />
               <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
             </svg>
-            Album View
+            Gallery
           </TabsTrigger>
           <TabsTrigger value="table" className="flex items-center gap-2">
             {/* List/Table icon */}
@@ -114,7 +114,7 @@ export default function ProductViewSwitcher({
               <line x1="7" x2="17" y1="12" y2="12" />
               <line x1="7" x2="12" y1="16" y2="16" />
             </svg>
-            Table View
+            List
           </TabsTrigger>
         </TabsList>
 

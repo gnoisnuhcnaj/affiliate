@@ -4,7 +4,7 @@ import { motion } from 'motion/react'
 import { InView } from '@/components/core/in-view'
 import { GalleryGrid, type GalleryPhoto } from './gallery-grid'
 
-// Album View on the Content page. Filtering and registry-name resolution
+// Gallery view on the Content page. Filtering and registry-name resolution
 // (ADR-0001) already happen in ContentViewSwitcher; this wrapper only adds
 // the motion entrance around GalleryGrid's thumbnail grid + carousel.
 export function ContentAlbumView({ photos }: { photos: GalleryPhoto[] }) {
