@@ -162,9 +162,9 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
             invalid={attempted && !photoFilled}
           />
 
-        {/* Right: the form card, same height as the photo card */}
-        <div className="flex min-w-0 flex-col rounded-xl bg-popover text-popover-foreground ring-1 ring-foreground/10 sm:w-md">
-          <div className="overflow-y-auto p-6 pb-0 sm:max-h-[min(calc(100dvh-236px),744px)]">
+        {/* Right: the form card, stretched to match the photo card's height */}
+        <div className="flex min-w-0 flex-col self-stretch overflow-hidden rounded-xl bg-popover text-popover-foreground ring-1 ring-foreground/10 sm:w-md">
+          <div className="min-h-0 flex-1 overflow-y-auto p-6 pb-0">
           <FieldGroup>
           <Field data-invalid={attempted && !brandFilled}>
             <FieldLabel>Nama brand</FieldLabel>
