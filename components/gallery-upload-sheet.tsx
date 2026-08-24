@@ -27,10 +27,6 @@ export interface UploadableProduct {
   tiktokLink: string | null
 }
 
-interface PendingFile {
-  file: File
-  previewUrl: string
-}
 
 export function GalleryUploadSheet({ products, picOptions }: { products: UploadableProduct[]; picOptions: string[] }) {
   const router = useRouter()
@@ -40,7 +36,8 @@ export function GalleryUploadSheet({ products, picOptions }: { products: Uploada
   const [brand, setBrand] = useState<string | null>(null)
   const [productName, setProductName] = useState<string | null>(null)
   const [picName, setPicName] = useState<string | null>(null)
-  const [files, setFiles] = useState<PendingFile[]>([])
+  const [file, setFile] = useState<File | null>(null)
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
 
   // Only brands that have at least one registered product can be picked.
   const brandOptions = useMemo(() => [...new Set(products.map((p) => p.brand))].sort(), [products])
@@ -51,36 +48,29 @@ export function GalleryUploadSheet({ products, picOptions }: { products: Uploada
   const productOptions = useMemo(() => productsOfBrand.map((p) => p.name).sort(), [productsOfBrand])
   const selectedProduct = productsOfBrand.find((p) => p.name === productName) ?? null
 
-  const canUpload = selectedProduct !== null && picName !== null && picName.trim().length > 0 && files.length > 0
+  const canUpload = selectedProduct !== null && picName !== null && picName.trim().length > 0 && file !== null
   const brandFilled = brand !== null
   const productFilled = selectedProduct !== null
   const picFilled = picName !== null && picName.trim().length > 0
-  const filesFilled = files.length > 0
+  const fileFilled = file !== null
 
+  // Single-photo upload: a new pick replaces the previous one (Register Produk semantics).
   const handlePickFiles = (picked: FileList | null) => {
-    if (!picked || picked.length === 0) return
-    const next: PendingFile[] = []
-    for (const file of Array.from(picked)) {
-      if (!ALLOWED_TYPES.includes(file.type)) {
-        toast.error(`${file.name}: format harus JPG, PNG, atau WebP`)
-        continue
-      }
-      next.push({ file, previewUrl: URL.createObjectURL(file) })
+    const pickedFile = picked?.[0] ?? null
+    if (!pickedFile) return
+    if (!ALLOWED_TYPES.includes(pickedFile.type)) {
+      toast.error('Format foto harus JPG, PNG, atau WebP')
+      return
     }
-    if (next.length > 0) setFiles((prev) => [...prev, ...next])
-  }
-
-  const removeFile = (index: number) => {
-    setFiles((prev) => {
-      const removed = prev[index]
-      if (removed) URL.revokeObjectURL(removed.previewUrl)
-      return prev.filter((_, i) => i !== index)
-    })
+    if (previewUrl) URL.revokeObjectURL(previewUrl)
+    setFile(pickedFile)
+    setPreviewUrl(URL.createObjectURL(pickedFile))
   }
 
   const resetForm = () => {
-    files.forEach((f) => URL.revokeObjectURL(f.previewUrl))
-    setFiles([])
+    if (previewUrl) URL.revokeObjectURL(previewUrl)
+    setFile(null)
+    setPreviewUrl(null)
     setBrand(null)
     setProductName(null)
     setPicName(null)
@@ -107,10 +97,8 @@ export function GalleryUploadSheet({ products, picOptions }: { products: Uploada
     try {
       const form = new FormData()
       form.append('productId', selectedProduct.id)
-      for (const pending of files) {
-        form.append('photos', pending.file)
-        form.append('pics', picName.trim())
-      }
+      form.append('photos', file!)
+      form.append('pics', picName.trim())
       const res = await fetch('/api/photos', { method: 'POST', body: form })
       let data: { added?: unknown[]; errors?: string[]; error?: string } | null = null
       try {
@@ -122,7 +110,7 @@ export function GalleryUploadSheet({ products, picOptions }: { products: Uploada
         toast.error(data?.error ?? `Upload gagal (HTTP ${res.status})`)
         return
       }
-      if (data?.added?.length) toast.success(`${data.added.length} foto masuk gallery`)
+      toast.success('Foto masuk gallery')
       for (const error of data?.errors ?? []) toast.error(error)
       resetForm()
       setOpen(false)
@@ -147,11 +135,9 @@ export function GalleryUploadSheet({ products, picOptions }: { products: Uploada
             picker card outside the form card, stacked below lg. */}
         <div className="flex max-h-[calc(100dvh-2rem)] flex-col gap-6 overflow-y-auto lg:max-h-[min(calc(100dvh-120px),853px)] lg:flex-row lg:items-stretch lg:overflow-visible">
           <ProductPhotoPicker
-            previewUrl={files.at(-1)?.previewUrl ?? null}
+            previewUrl={previewUrl}
             onPickFiles={handlePickFiles}
-            invalid={attempted && !filesFilled}
-            multiple
-            fileCount={files.length}
+            invalid={attempted && !fileFilled}
             label="foto"
           />
 
@@ -163,7 +149,7 @@ export function GalleryUploadSheet({ products, picOptions }: { products: Uploada
             <div className="min-w-0">
               <DialogTitle className="text-lg">Upload Foto</DialogTitle>
               <DialogDescription>
-                Pilih brand dan produk — link afiliasi terisi otomatis dari registry produk.
+                Pilih brand dan produk lalu unggah satu foto 9:16.
               </DialogDescription>
             </div>
             <Button
@@ -221,7 +207,7 @@ export function GalleryUploadSheet({ products, picOptions }: { products: Uploada
             </Field>
 
             <Field>
-              <FieldLabel>Link produk terdaftar</FieldLabel>
+              <FieldLabel>Link katalog langsung</FieldLabel>
               {selectedProduct ? (
                 <div className="flex flex-col gap-1 rounded-md border bg-muted/40 p-3 text-xs">
                   <span className="truncate" title={selectedProduct.shopeeLink}>
@@ -230,7 +216,7 @@ export function GalleryUploadSheet({ products, picOptions }: { products: Uploada
                   <span className="truncate text-muted-foreground" title={selectedProduct.tiktokLink ?? ''}>
                     <span className="font-medium">TikTok:</span> {selectedProduct.tiktokLink ?? '—'}
                   </span>
-                  <span className="text-muted-foreground">Komentar selalu memakai link live dari produk ini.</span>
+                  <span className="text-muted-foreground">Hanya referensi — komentar memakai link afiliasi/katalog terbaru dari produk ini saat posting.</span>
                 </div>
               ) : (
                 <p className="text-xs text-muted-foreground">Pilih produk untuk melihat link-nya.</p>
@@ -252,37 +238,20 @@ export function GalleryUploadSheet({ products, picOptions }: { products: Uploada
               )}
             </Field>
 
-            <Field data-invalid={(attempted && !filesFilled) || undefined}>
-              <FieldLabel>Foto terpilih ({files.length})</FieldLabel>
-              {files.length > 0 ? (
-                <div className="grid grid-cols-4 gap-2">
-                  {files.map((pending, index) => (
-                    <button
-                      type="button"
-                      key={pending.previewUrl}
-                      onClick={() => removeFile(index)}
-                      title="Klik untuk hapus foto ini"
-                      className="group relative cursor-pointer overflow-hidden rounded-lg ring-1 ring-transparent transition-shadow hover:ring-destructive/60"
-                    >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={pending.previewUrl} alt={`Preview ${index + 1}`} className="aspect-square w-full object-cover" />
-                      <span className="absolute top-1 right-1 hidden rounded-full bg-destructive px-1.5 py-0.5 text-[10px] font-semibold text-white group-hover:block">
-                        ×
-                      </span>
-                    </button>
-                  ))}
-                </div>
+            <Field data-invalid={(attempted && !fileFilled) || undefined}>
+              <FieldLabel>Foto</FieldLabel>
+              {file ? (
+                <p className="truncate text-xs text-muted-foreground">{file.name}</p>
               ) : (
                 <p className="text-xs text-muted-foreground">Belum ada foto — pilih lewat kartu 9:16 di kiri.</p>
               )}
-              <p className="text-xs text-muted-foreground">Semua foto akan terkait ke produk yang dipilih. Klik thumbnail untuk menghapus.</p>
-              {attempted && !filesFilled && <FieldError>Pilih minimal satu foto.</FieldError>}
+              {attempted && !fileFilled && <FieldError>Pilih foto terlebih dahulu.</FieldError>}
             </Field>
           </FieldGroup>
           </div>
           <DialogFooter className="border-t p-6 pt-4">
             <Button onClick={handleSubmit} disabled={saving}>
-              {saving ? 'Mengunggah...' : files.length > 0 ? `Upload ${files.length} Foto` : 'Upload'}
+              {saving ? 'Mengunggah...' : 'Upload'}
             </Button>
           </DialogFooter>
         </div>
