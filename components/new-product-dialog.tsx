@@ -147,7 +147,7 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
       </DialogTrigger>
       <DialogContent
         showCloseButton={false}
-        className="w-fit max-w-none gap-0 border-0 bg-transparent p-0 ring-0 shadow-none [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent"
+        className="w-fit max-w-none gap-0 border-0 bg-transparent p-0 ring-0 shadow-none sm:max-w-none [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent"
       >
         {/* Two SEPARATE cards: the standalone 9:16 photo picker (its own
             component, carousel-card look) and the form card. Side by side on
