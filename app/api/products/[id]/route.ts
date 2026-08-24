@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { eq } from 'drizzle-orm'
 import { getDbOrThrow } from '@/db'
-import { photos, products } from '@/db/schema'
+import { photos, productPhotos, products } from '@/db/schema'
 import { requireAuth } from '@/lib/api-auth-middleware'
 import { deletePhoto } from '@/lib/r2'
 
@@ -72,8 +72,17 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
     // FK photos.product_id is ON DELETE no action: release the reference
     // first so gallery photos survive as standalone photos (ADR-0003).
     await db.update(photos).set({ productId: null }).where(eq(photos.productId, id))
+    // Extra registration slides are product-ONLY: their rows cascade away with
+    // the product, so grab their storage keys before deleting.
+    const extraRows = await db
+      .select({ filename: productPhotos.filename })
+      .from(productPhotos)
+      .where(eq(productPhotos.productId, id))
     await db.delete(products).where(eq(products.id, id))
     await deletePhoto(product.photoFilename).catch((error) => console.error('Failed to delete product photo object:', error))
+    for (const row of extraRows) {
+      await deletePhoto(row.filename).catch((error) => console.error('Failed to delete product photo object:', error))
+    }
     return NextResponse.json({ ok: true })
   } catch (error) {
     console.error('DELETE product failed:', error)

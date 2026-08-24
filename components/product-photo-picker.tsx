@@ -9,10 +9,10 @@ import { Button } from '@/components/ui/button'
  * letterbox backdrop flipping per theme, contained image) so the preview
  * looks exactly like the final card in Content.
  *
- * Single-file mode (Register Produk): one preview, "Ganti foto" swaps it.
- * Multi-file mode (Upload Foto /content): the main preview shows the newest
- * pick, a count pill lists how many are queued, and "Ganti foto" becomes
- * "+ Tambah foto"; removal happens in the form pane's thumbnail strip.
+ * Single-file mode (Upload Foto): one preview, "Ganti foto" swaps it.
+ * Queue mode (Register Produk): pass multiple + onDelete to get "+ Tambah"
+ * and "Hapus" buttons on the preview pane; the thumbnail strip lives beside
+ * the card (ProductPhotoStrip) and owns selection/reorder state upstream.
  */
 export function ProductPhotoPicker({
   previewUrl,
@@ -21,6 +21,7 @@ export function ProductPhotoPicker({
   multiple = false,
   fileCount = 1,
   label = 'foto',
+  onDelete,
 }: {
   /** Preview of the current (or most recent) selection; null shows the empty state. */
   previewUrl: string | null
@@ -33,6 +34,8 @@ export function ProductPhotoPicker({
   fileCount?: number
   /** Noun for the empty-state copy, e.g. "foto produk". */
   label?: string
+  /** When set, a "Hapus" button joins "+ Tambah" on the filled-state overlay. */
+  onDelete?: () => void
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -58,14 +61,35 @@ export function ProductPhotoPicker({
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={previewUrl} alt={`Preview ${label}`} className="h-full w-full object-contain" />
           <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-black/70 to-transparent" />
-          <Button
-            size="sm"
-            variant="secondary"
-            className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full px-4"
-            onClick={() => inputRef.current?.click()}
-          >
-            {multiple ? `+ Tambah foto${fileCount > 0 ? ` (${fileCount})` : ''}` : 'Ganti foto'}
-          </Button>
+          {onDelete ? (
+            <div className="absolute inset-x-0 bottom-4 flex justify-center gap-2">
+              <Button
+                size="sm"
+                variant="secondary"
+                className="rounded-full px-4"
+                onClick={() => inputRef.current?.click()}
+              >
+                + Tambah{fileCount > 0 ? ` (${fileCount})` : ''}
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                className="rounded-full px-4 text-destructive hover:text-destructive"
+                onClick={onDelete}
+              >
+                Hapus
+              </Button>
+            </div>
+          ) : (
+            <Button
+              size="sm"
+              variant="secondary"
+              className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full px-4"
+              onClick={() => inputRef.current?.click()}
+            >
+              {multiple ? `+ Tambah foto${fileCount > 0 ? ` (${fileCount})` : ''}` : 'Ganti foto'}
+            </Button>
+          )}
         </>
       ) : (
         <button

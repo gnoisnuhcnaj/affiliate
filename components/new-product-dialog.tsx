@@ -1,10 +1,11 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { Autocomplete } from '@/components/autocomplete-combobox'
 import { ProductPhotoPicker } from '@/components/product-photo-picker'
+import { ProductPhotoStrip } from '@/components/product-photo-strip'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -25,8 +26,11 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
   const [open, setOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const [attempted, setAttempted] = useState(false)
-  const [file, setFile] = useState<File | null>(null)
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  // Ordered photo queue: slot 0 is the Cover (products.photoFilename), the
+  // rest become extraPhotos slides 2..N. `url` is a blob object URL for
+  // preview/thumbnails; revoked on delete/reset.
+  const [photos, setPhotos] = useState<Array<{ file: File; url: string }>>([])
+  const [previewIndex, setPreviewIndex] = useState(0)
   const [brand, setBrand] = useState<string | null>(null)
   const [name, setName] = useState('')
   const [shopeeLink, setShopeeLink] = useState('')
@@ -53,7 +57,8 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
     }
   }, [open])
 
-  const photoFilled = file !== null
+  const previewUrl = photos[previewIndex]?.url ?? null
+  const photoFilled = photos.length > 0
   const brandFilled = brand !== null && brand.trim().length > 0
   const nameFilled = name.trim().length > 0
   const shopeeFilled = shopeeLink.trim().length > 0
@@ -63,25 +68,66 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
   const shopeeAffiliateValid = Boolean(affiliateShopeeLink.trim()) === Boolean(affiliateShopeeAccountId)
   const tiktokAffiliateValid = Boolean(affiliateTiktokLink.trim()) === Boolean(affiliateTiktokAccountId)
 
-  const handlePickFile = (picked: File | null) => {
-    if (previewUrl) URL.revokeObjectURL(previewUrl)
-    if (!picked) {
-      setFile(null)
-      setPreviewUrl(null)
-      return
+  // Every pick APPENDS to the queue and the preview jumps to the newest slide.
+  const handlePickFiles = useCallback((picked: FileList | null) => {
+    if (!picked || picked.length === 0) return
+    const accepted: Array<{ file: File; url: string }> = []
+    for (const file of picked) {
+      if (!ALLOWED_TYPES.includes(file.type)) {
+        toast.error(`${file.name}: format foto harus JPG, PNG, atau WebP`)
+        continue
+      }
+      accepted.push({ file, url: URL.createObjectURL(file) })
     }
-    if (!ALLOWED_TYPES.includes(picked.type)) {
-      toast.error('Format foto harus JPG, PNG, atau WebP')
-      return
-    }
-    setFile(picked)
-    setPreviewUrl(URL.createObjectURL(picked))
+    if (accepted.length === 0) return
+    setPhotos((prev) => {
+      setPreviewIndex(prev.length) // first appended slot becomes the previewed slide
+      return [...prev, ...accepted]
+    })
+  }, [])
+
+  // Remove the previewed slide; the index clamps so the next slide shows.
+  const handleDeletePhoto = () => {
+    setPhotos((prev) => {
+      const victim = prev[previewIndex]
+      if (!victim) return prev
+      URL.revokeObjectURL(victim.url)
+      const next = prev.filter((_, i) => i !== previewIndex)
+      setPreviewIndex(Math.max(0, Math.min(previewIndex, next.length - 1)))
+      return next
+    })
+  }
+
+  // Reorder keeps the preview on the SAME photo (tracked by identity), not the
+  // same position — otherwise a reorder followed by delete hits the wrong file.
+  const handleReorder = (from: number, to: number) => {
+    setPhotos((prev) => {
+      const next = [...prev]
+      const [moved] = next.splice(from, 1)
+      next.splice(to, 0, moved)
+      setPreviewIndex(next.indexOf(moved))
+      return next
+    })
+  }
+
+  // Dialog-level arrow support: ↑/← previews the PREVIOUS slide, ↓/→ the
+  // next — pure navigation, clamped at both ends. Reordering stays a drag &
+  // drop affair on the strip. Skipped while typing or navigating a
+  // combobox/select — their own arrow semantics win.
+  const handleDialogKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowLeft' && e.key !== 'ArrowDown' && e.key !== 'ArrowRight') return
+    if (photos.length < 2) return
+    const target = e.target as HTMLElement | null
+    if (target?.closest('input, textarea, select, [role="combobox"], [role="listbox"], [role="option"], [cmdk-input]')) return
+    e.preventDefault()
+    const delta = e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 1
+    setPreviewIndex(Math.max(0, Math.min(photos.length - 1, previewIndex + delta)))
   }
 
   const resetForm = () => {
-    if (previewUrl) URL.revokeObjectURL(previewUrl)
-    setFile(null)
-    setPreviewUrl(null)
+    for (const { url } of photos) URL.revokeObjectURL(url)
+    setPhotos([])
+    setPreviewIndex(0)
     setBrand(null)
     setName('')
     setShopeeLink('')
@@ -104,11 +150,14 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
       setAttempted(true)
       return
     }
-    if (!file || !brand || !picName) return
+    if (photos.length === 0 || !brand || !picName) return
     setSaving(true)
     try {
       const form = new FormData()
-      form.append('photo', file)
+      // Slot 0 is the Cover; the rest ride along as repeated extraPhotos
+      // fields, appended in queue order (= slide order).
+      form.append('photo', photos[0].file)
+      for (const photo of photos.slice(1)) form.append('extraPhotos', photo.file)
       form.append('brand', brand.trim())
       form.append('name', name.trim())
       form.append('shopeeLink', shopeeLink.trim())
@@ -145,6 +194,7 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
         <Button>+ Register Produk</Button>
       </DialogTrigger>
       <DialogContent
+        onKeyDown={handleDialogKeyDown}
         showCloseButton={false}
         className="w-fit max-w-none gap-0 border-0 bg-transparent p-0 ring-0 shadow-none sm:max-w-none [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent"
       >
@@ -152,13 +202,32 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
             component, carousel-card look) and the form card. Side by side on
             wide screens, stacked (scrollable page) when the viewport is too
             narrow to fit both. */}
-        <div className="flex max-h-[calc(100dvh-2rem)] flex-col gap-6 overflow-y-auto lg:max-h-[min(calc(100dvh-120px),853px)] lg:flex-row lg:items-stretch lg:overflow-visible">
+        {/* lg+ left padding reserves the floating strip's full footprint
+            (w-36 thumb column + mr-5 gap = 10.25rem) INSIDE the dialog box,
+            so the centered dialog centers [strip | card | form] as one
+            composition — a smaller pad lets the strip hang outside and the
+            whole thing reads shifted left. */}
+        <div className="flex max-h-[calc(100dvh-2rem)] flex-col gap-6 overflow-y-auto lg:max-h-[min(calc(100dvh-120px),853px)] lg:flex-row lg:items-stretch lg:overflow-visible lg:pl-[10.25rem]">
+          {/* The strip anchors to THIS wrapper (right-full = the picker card's
+              left edge), not the two-card row. Below lg it degrades to an
+              inline row under the picker — see ProductPhotoStrip. */}
+          <div className="relative flex w-full max-w-[340px] shrink-0 flex-col items-center gap-3 self-center lg:h-[min(calc(100dvh-120px),853px)] lg:w-auto lg:max-w-none lg:self-auto">
           <ProductPhotoPicker
             previewUrl={previewUrl}
-            onPickFiles={(files) => handlePickFile(files?.[0] ?? null)}
+            onPickFiles={handlePickFiles}
             invalid={attempted && !photoFilled}
             label="foto produk"
+            multiple
+            fileCount={photos.length}
+            onDelete={photos.length > 0 ? handleDeletePhoto : undefined}
           />
+          <ProductPhotoStrip
+            items={photos}
+            selectedIndex={previewIndex}
+            onSelect={setPreviewIndex}
+            onReorder={handleReorder}
+          />
+          </div>
 
         {/* Right: the form card, stretched to match the photo card's height.
             Header lives INSIDE the form pane: title row with the close

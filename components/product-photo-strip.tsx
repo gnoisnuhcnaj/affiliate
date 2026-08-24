@@ -1,0 +1,146 @@
+'use client'
+
+import { useEffect, useRef, useState } from 'react'
+import { useTheme } from 'next-themes'
+
+/**
+ * Thumbnail strip of the Register Produk photo queue, styled after the
+ * floating variant strip in product-carousel-modal.tsx (same w-36 thumbs,
+ * vertical centering and max-h scroll): a single column hanging LEFT of the
+ * 9:16 preview card at lg+ (absolute, so its presence never shifts the
+ * card), an inline horizontal scroller below the card on narrow screens
+ * (the dialog's scroll container would clip an absolute element below lg).
+ *
+ * The strip is ALWAYS rendered: with an empty queue it shows one dashed
+ * placeholder slot marking where the Cover will land, so the three-pane
+ * composition [strip | preview | form] is stable from the first paint.
+ *
+ * "Cover" is a SLOT ROLE, not a locked photo: the pill sits on slot 0 and
+ * whatever photo occupies that slot becomes products.photoFilename on
+ * submit. Any photo can take it — via drag & drop or the strip's drag &
+ * drop. Items here only handle selection (click / Enter / Space) and native
+ * drag events.
+ */
+export function ProductPhotoStrip({
+  items,
+  selectedIndex,
+  onSelect,
+  onReorder,
+}: {
+  /** Object URLs of the queued photos, in queue order. */
+  items: Array<{ url: string }>
+  selectedIndex: number
+  onSelect: (index: number) => void
+  /** Move items[from] to items[to]; upstream owns the queue state. */
+  onReorder: (from: number, to: number) => void
+}) {
+  const [dragIndex, setDragIndex] = useState<number | null>(null)
+  // Theme-driven selection styling, same pair as the carousel variant strip.
+  const { resolvedTheme } = useTheme()
+  const isDarkTheme = resolvedTheme === 'dark'
+
+  // Align the selected thumbnail whenever the preview moves (upload jump,
+  // keyboard, click). The Cover always snaps to the strip's LEADING EDGE
+  // (top in the lg+ column, left in the narrow-screen row) — its slot is
+  // the anchor of the composition. Slides 2..N land dead-center,
+  // embla-style. Direct INSTANT container arithmetic: smooth animations
+  // proved unreliable inside this dialog (a second smooth scroll can
+  // cancel/reverse them mid-flight).
+  const stripRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    const container = stripRef.current
+    const el = container?.querySelectorAll<HTMLElement>('[role="button"]')[selectedIndex]
+    if (!container || !el) return
+    const resolve = (offset: number, size: number, client: number, total: number) =>
+      selectedIndex === 0
+        ? Math.max(0, Math.min(offset, total - client)) // start-align the cover
+        : Math.max(0, Math.min(offset + size / 2 - client / 2, total - client)) // center the rest
+    container.scrollTo({
+      top: resolve(el.offsetTop, el.offsetHeight, container.clientHeight, container.scrollHeight),
+      left: resolve(el.offsetLeft, el.offsetWidth, container.clientWidth, container.scrollWidth),
+    })
+    // Re-run on queue-size changes too: the first upload keeps
+    // selectedIndex at 0 (unchanged), yet the newly appeared spacer/thumbs
+    // shift the layout — without this the cover would sit mid-strip until
+    // some other interaction happened to fire the effect.
+  }, [selectedIndex, items.length])
+
+  const handleDrop = (targetIndex: number) => {
+    if (dragIndex === null || dragIndex === targetIndex) return
+    onReorder(dragIndex, targetIndex)
+    setDragIndex(null)
+  }
+
+  return (
+    <div
+      ref={stripRef}
+      // base (<lg): inline row under the preview card inside the dialog's
+      // scrollable column. lg+: floats left of the card like the carousel
+      // variant strip, TOP-ALIGNED with the card's upper edge, capped height,
+      // scrolls if the queue outgrows the cap. mr-5 mirrors the carousel's
+      // effective visual gap (its 4.25rem margin minus its px-12 gutter).
+      className="mt-3 w-full overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:absolute lg:top-0 lg:right-full lg:mr-5 lg:mt-0 lg:w-36 lg:overflow-y-auto lg:[--strip-cap:min(calc(100dvh-120px),853px)] lg:max-h-[var(--strip-cap)]"
+    >
+      {/* Inner track carries the embla trick once the queue overflows
+          (3+ slides): BOTTOM-only padding of half-window minus half-thumb at
+          lg+, so the LAST slide can land dead-center. Deliberately no top
+          padding: the cover then starts at content-y 0 and mathematically
+          can never sit below the strip's leading edge (it only ever scrolls
+          up out of view, like any normal scroller) — a symmetric py- padding
+          let mid-strip scroll positions sink the cover ~30px below the
+          preview pane's top line. With 1-2 slides the strip stays natural —
+          Cover flush at the top, no scroll, no phantom gap. */}
+      <div
+        className={`flex w-full gap-3 lg:flex-col ${
+          items.length > 2 ? 'lg:pb-[calc(var(--strip-cap)/2-8rem)]' : ''
+        }`}
+      >
+        {items.length === 0 && (
+          <div
+            // Empty queue: a dashed placeholder marks the Cover slot so the
+            // strip's presence (and the composition) is stable from the start.
+            aria-hidden
+            className="relative aspect-[9/16] w-20 shrink-0 rounded-xl border-2 border-dashed border-muted-foreground/30 lg:w-full"
+          >
+            <span className="absolute left-2 top-2 rounded bg-background/80 px-1.5 text-xs font-medium text-muted-foreground">
+              Cover
+            </span>
+          </div>
+        )}
+        {items.map(({ url }, index) => (
+        <div
+          key={url}
+          draggable
+          onDragStart={() => setDragIndex(index)}
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={() => handleDrop(index)}
+          onClick={() => onSelect(index)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault()
+              onSelect(index)
+            }
+          }}
+          tabIndex={0}
+          role="button"
+          aria-label={`Foto ${index + 1} dari ${items.length}`}
+          aria-current={index === selectedIndex}
+          className={`relative aspect-[9/16] w-20 shrink-0 cursor-grab overflow-hidden rounded-xl border shadow-md transition-all active:cursor-grabbing outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring focus-visible:opacity-100 lg:w-full ${
+            index === selectedIndex
+              ? isDarkTheme
+                ? 'border-white/70 ring-2 ring-white/50'
+                : 'border-black/60 ring-2 ring-black/40'
+              : `${isDarkTheme ? 'border-white/25' : 'border-black/20'} opacity-60 hover:opacity-100`
+          }`}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={url} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
+          {index === 0 && (
+            <span className="absolute left-2 top-2 rounded bg-background/80 px-1.5 text-xs font-medium">Cover</span>
+          )}
+        </div>
+      ))}
+      </div>
+    </div>
+  )
+}

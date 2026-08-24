@@ -1,4 +1,4 @@
-import { pgTable, text, integer, primaryKey, jsonb, uniqueIndex } from 'drizzle-orm/pg-core'
+import { pgTable, text, integer, primaryKey, index, jsonb, uniqueIndex } from 'drizzle-orm/pg-core'
 
 const nowIso = () => new Date().toISOString()
 
@@ -184,3 +184,23 @@ export const products = pgTable('products', {
   picName: text('pic_name').notNull(),
   createdAt: text('created_at').notNull().$defaultFn(nowIso),
 })
+
+/**
+ * Extra product photos registered alongside the cover (products.photoFilename
+ * = slide 1; these are slides 2..N by position). Product-ONLY assets — unlike
+ * photos.productId rows they never appear in the Content gallery. Order is
+ * curated at registration time via the dialog's drag-and-drop strip.
+ */
+export const productPhotos = pgTable(
+  'product_photos',
+  {
+    id: text('id').primaryKey(),
+    productId: text('product_id')
+      .notNull()
+      .references(() => products.id, { onDelete: 'cascade' }),
+    filename: text('filename').notNull(), // object storage key, nanoid.ext
+    position: integer('position').notNull(), // 1..N; 1 = first slide after the cover
+    createdAt: text('created_at').notNull().$defaultFn(nowIso),
+  },
+  (table) => [index('product_photos_product_position_idx').on(table.productId, table.position)],
+)

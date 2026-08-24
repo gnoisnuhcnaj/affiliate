@@ -2,7 +2,13 @@ import { NextResponse } from 'next/server'
 import { and, desc, eq, ilike } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { getDbOrThrow } from '@/db'
-import { affiliateAccounts, productAffiliateLinks, products, type AffiliatePlatform } from '@/db/schema'
+import {
+  affiliateAccounts,
+  productAffiliateLinks,
+  productPhotos,
+  products,
+  type AffiliatePlatform,
+} from '@/db/schema'
 import { extensionFor, validatePhoto } from '@/lib/photos'
 import { photoPublicUrl, r2Configured, uploadPhoto } from '@/lib/r2'
 import { requireAuth } from '@/lib/api-auth-middleware'
@@ -38,6 +44,10 @@ export async function POST(request: Request) {
     const file = form.get('photo')
     if (!(file instanceof File)) return NextResponse.json({ error: 'Foto produk wajib diunggah' }, { status: 400 })
 
+    // Extra slides 2..N (optional, repeated field in append order). Product-ONLY
+    // assets — stored in product_photos, never the Content gallery.
+    const extraFiles = form.getAll('extraPhotos').filter((f): f is File => f instanceof File)
+
     const brand = String(form.get('brand') ?? '').trim()
     const name = String(form.get('name') ?? '').trim()
     const shopeeLink = String(form.get('shopeeLink') ?? '').trim()
@@ -63,6 +73,10 @@ export async function POST(request: Request) {
 
     const validationError = validatePhoto(file.type, file.size)
     if (validationError) return NextResponse.json({ error: validationError }, { status: 400 })
+    for (let i = 0; i < extraFiles.length; i++) {
+      const error = validatePhoto(extraFiles[i].type, extraFiles[i].size)
+      if (error) return NextResponse.json({ error: `Foto ke-${i + 2}: ${error}` }, { status: 400 }) // +2: cover is slide 1
+    }
 
     const db = await getDbOrThrow()
     const duplicate = (
@@ -98,7 +112,22 @@ export async function POST(request: Request) {
       affiliateRows.push({ platform: 'tiktok', link: affiliateTiktokLink, accountId: affiliateTiktokAccountId })
     }
 
+    // Upload everything before opening the transaction. If the transaction
+    // fails afterwards these objects orphan — the same exposure the cover
+    // already has today.
     await uploadPhoto(filename, buffer, file.type)
+    const extraKeys: Array<{ filename: string; buffer: Uint8Array; type: string; position: number }> = []
+    for (let i = 0; i < extraFiles.length; i++) {
+      const extraFile = extraFiles[i]
+      const key = {
+        filename: `${nanoid()}.${extensionFor(extraFile.type)}`,
+        buffer: new Uint8Array(await extraFile.arrayBuffer()),
+        type: extraFile.type,
+        position: i + 1,
+      }
+      await uploadPhoto(key.filename, key.buffer, key.type)
+      extraKeys.push(key)
+    }
     await db.transaction(async (tx) => {
       await tx.insert(products).values({
         id,
@@ -112,6 +141,11 @@ export async function POST(request: Request) {
       if (affiliateRows.length > 0) {
         await tx.insert(productAffiliateLinks).values(
           affiliateRows.map((r) => ({ id: nanoid(), productId: id, affiliateAccountId: r.accountId, platform: r.platform, link: r.link })),
+        )
+      }
+      if (extraKeys.length > 0) {
+        await tx.insert(productPhotos).values(
+          extraKeys.map((key) => ({ id: nanoid(), productId: id, filename: key.filename, position: key.position })),
         )
       }
     })

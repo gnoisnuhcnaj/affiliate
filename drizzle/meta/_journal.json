@@ -57,6 +57,13 @@
       "when": 1787500265389,
       "tag": "0007_wet_stellaris",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1787572589064,
+      "tag": "0008_heavy_pete_wisdom",
+      "breakpoints": true
     }
   ]
 }

@@ -14,6 +14,10 @@ _Avoid_: item, barang
 Gambar di gallery yang menjadi bahan komentar posting. Satu foto terhubung ke paling banyak satu produk, atau berdiri sendiri (legacy).
 _Avoid_: image, gambar, asset
 
+**Foto Produk Tambahan**:
+Slide 2..N milik satu Produk yang didaftarkan bersamaan saat Register Produk (Cover = slide 1). Aset khusus produk — tidak pernah muncul di Content; urutannya dikurasi lewat drag & drop di dialog registrasi.
+_Avoid_: foto varian produk (bentrok dengan varian carousel), foto gallery
+
 **Link Produk Langsung**:
 URL katalog produk tanpa tracking afiliasi, langsung ke halaman produk di Shopee/TikTok. Fallback komentar saat Link Affiliate platform itu tidak ada; juga referensi tim. Shopee wajib saat register, TikTok opsional.
 _Avoid_: link organik, clean link, URL produk (ambigu)

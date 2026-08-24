@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { eq } from 'drizzle-orm'
+import { asc, eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { createTestDb } from './helpers/test-db'
-import { collectionPhotos, collections, photos, products } from '@/db/schema'
+import { collectionPhotos, collections, photos, productPhotos, products } from '@/db/schema'
 
 describe('database schema', () => {
   it('insert & select collection with photos', async () => {
@@ -185,6 +185,62 @@ describe('photo ↔ product linkage', () => {
     const db = await createTestDb()
     await expect(
       db.insert(photos).values({ id: nanoid(), filename: 'x.jpg', affiliateLink: 'l', productId: 'no-such-product' }),
+    ).rejects.toThrow()
+  })
+})
+
+describe('product_photos (extra registration slides)', () => {
+  it('stores ordered extra photos and selects them back by position', async () => {
+    const db = await createTestDb()
+    const productId = nanoid()
+    await db.insert(products).values({
+      id: productId,
+      brand: 'Livou',
+      name: 'Yellow Dress',
+      photoFilename: 'cover.jpg',
+      shopeeLink: 'https://shopee.co.id/livou/dress',
+      picName: 'Andi',
+    })
+    await db.insert(productPhotos).values([
+      { id: nanoid(), productId, filename: 'slide-2.jpg', position: 1 },
+      { id: nanoid(), productId, filename: 'slide-3.jpg', position: 2 },
+      { id: nanoid(), productId, filename: 'slide-4.jpg', position: 3 },
+    ])
+
+    const rows = await db
+      .select()
+      .from(productPhotos)
+      .where(eq(productPhotos.productId, productId))
+      .orderBy(asc(productPhotos.position))
+    expect(rows.map((r) => r.filename)).toEqual(['slide-2.jpg', 'slide-3.jpg', 'slide-4.jpg'])
+    expect(rows[0].createdAt).toBeTruthy()
+  })
+
+  it('cascades when the product is deleted', async () => {
+    const db = await createTestDb()
+    const productId = nanoid()
+    await db.insert(products).values({
+      id: productId,
+      brand: 'Livou',
+      name: 'Canvas Tote',
+      photoFilename: 'cover.jpg',
+      shopeeLink: 'https://shopee.co.id/livou/tote',
+      picName: 'Budi',
+    })
+    await db.insert(productPhotos).values([
+      { id: nanoid(), productId, filename: 'a.jpg', position: 1 },
+      { id: nanoid(), productId, filename: 'b.jpg', position: 2 },
+    ])
+
+    await db.delete(products).where(eq(products.id, productId))
+
+    expect(await db.select().from(productPhotos)).toHaveLength(0)
+  })
+
+  it('rejects rows whose product does not exist', async () => {
+    const db = await createTestDb()
+    await expect(
+      db.insert(productPhotos).values({ id: nanoid(), productId: 'no-such-product', filename: 'x.jpg', position: 1 }),
     ).rejects.toThrow()
   })
 })

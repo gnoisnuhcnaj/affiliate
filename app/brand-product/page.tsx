@@ -1,7 +1,7 @@
 import { asc, desc } from 'drizzle-orm'
 import { NewProductDialog } from '@/components/new-product-dialog'
 import { getDb } from '@/db'
-import { photos, products } from '@/db/schema'
+import { photos, productPhotos, products } from '@/db/schema'
 import ProductViewSwitcher from '@/components/product-view-switcher'
 
 export const dynamic = 'force-dynamic'
@@ -19,6 +19,16 @@ export default async function ProductsPage() {
     .from(photos)
     .orderBy(asc(photos.uploadedAt))
   const variantFilenames: Record<string, string[]> = {}
+  // Extra registration slides first, in the order curated at registration
+  // time — they are slides 2..N right after the cover.
+  const allProductPhotos = await db
+    .select({ productId: productPhotos.productId, filename: productPhotos.filename })
+    .from(productPhotos)
+    .orderBy(asc(productPhotos.productId), asc(productPhotos.position))
+  for (const pp of allProductPhotos) {
+    ;(variantFilenames[pp.productId] ??= []).push(pp.filename)
+  }
+  // Gallery photos linked to a registry product append after them (ADR-0001).
   for (const photo of allPhotos) {
     if (!photo.productId) continue
     ;(variantFilenames[photo.productId] ??= []).push(photo.filename)
