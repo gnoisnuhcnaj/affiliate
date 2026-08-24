@@ -139,8 +139,38 @@ export function ProductCarouselModal({
           Foto produk: {products[currentSlide]?.productName ?? ''}
         </DialogTitle>
         {/* Variant mode lays out [strip | carousel] in one row, both centered
-            against each other; plain mode is the carousel alone. */}
-        <div className={`flex items-center ${hasVariants ? 'gap-5' : ''}`}>
+            against each other; plain mode is the carousel alone. The gap widens
+            to 6rem so the ← arrow (which hangs 54–82px off the card's left
+            edge) floats in open space instead of covering the thumbnails. */}
+        <div className={`flex items-center ${hasVariants ? 'gap-24' : ''}`}>
+        {/* Variant slots: a grid of large thumbnails (2 per row) sitting LEFT
+            of the 9:16 card, its height capped at the card's so both edges
+            stay aligned (items-center above). Click a slot to swap the card's
+            photo without leaving this product (←/→ still switch products —
+            ← lives in the widened gap, → floats right of the card). */}
+        {hasVariants && (
+          <div className="grid max-h-[min(calc(100dvh-120px),853px)] shrink-0 grid-cols-2 content-start gap-2 overflow-y-auto">
+            {slots.map((filename, index) => (
+              <button
+                key={filename}
+                type="button"
+                aria-label={`Foto varian ${index + 1} dari ${slots.length}`}
+                aria-current={index === variantIndex}
+                onClick={() => setVariantIndex(index)}
+                className={`aspect-[9/16] w-36 overflow-hidden rounded-xl border shadow-md transition-all ${
+                  index === variantIndex
+                    ? isDarkTheme
+                      ? 'border-white/70 ring-2 ring-white/50'
+                      : 'border-black/60 ring-2 ring-black/40'
+                    : `${isDarkTheme ? 'border-white/25' : 'border-black/20'} opacity-60 hover:opacity-100`
+                }`}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={`/photos/${filename}`} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
+              </button>
+            ))}
+          </div>
+        )}
         <Carousel
           setApi={setApi}
           // startIndex makes embla land on the clicked photo natively;
@@ -239,35 +269,6 @@ export function ProductCarouselModal({
             }`}
           />
         </Carousel>
-
-        {/* Variant slots: a grid of large thumbnails (2 per row) sitting LEFT
-            of the 9:16 card, its height capped at the card's so both edges
-            stay aligned (items-center on the row above). Click a slot to swap
-            the card's photo without leaving this product (←/→ arrows still
-            switch products — they live in the gap between strip and card). */}
-        {hasVariants && (
-          <div className="grid max-h-[min(calc(100dvh-120px),853px)] shrink-0 grid-cols-2 content-start gap-2 overflow-y-auto">
-            {slots.map((filename, index) => (
-              <button
-                key={filename}
-                type="button"
-                aria-label={`Foto varian ${index + 1} dari ${slots.length}`}
-                aria-current={index === variantIndex}
-                onClick={() => setVariantIndex(index)}
-                className={`aspect-[9/16] w-24 overflow-hidden rounded-xl border shadow-md transition-all ${
-                  index === variantIndex
-                    ? isDarkTheme
-                      ? 'border-white/70 ring-2 ring-white/50'
-                      : 'border-black/60 ring-2 ring-black/40'
-                    : `${isDarkTheme ? 'border-white/25' : 'border-black/20'} opacity-60 hover:opacity-100`
-                }`}
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={`/photos/${filename}`} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
-              </button>
-            ))}
-          </div>
-        )}
         </div>
 
         {/* Pagination indicator (outside the photo). pt-3 sets the card→pill
