@@ -126,12 +126,15 @@ export function ProductCarouselModal({
           built-in overlay dim + blur are neutralized so the letterbox area
           stays truly transparent. */}
       {/* With variant slots the dialog widens to fit [strip | card] side by
-          side (the ←/→ arrows live in the 5rem gap between them); without
-          them the original card-plus-gutters formula applies unchanged. */}
+          side (the ←/→ arrows live in the 6rem gap between them); without
+          them the original card-plus-gutters formula applies unchanged.
+          Variant mode uses w-max (not w-auto): the fixed-positioned dialog's
+          shrink-to-fit caps available space at viewport−left = 50% of the
+          screen, which silently squeezed the whole composition. */}
       <DialogContent
         className={`gap-0 ${
           hasVariants
-            ? 'w-[calc(100%-2rem)] sm:w-auto'
+            ? 'w-[calc(100%-2rem)] sm:w-max'
             : `${CAROUSEL_DRAWER_WIDTH} sm:w-[min(calc((100dvh-120px)*9/16+6rem),calc(100%-2rem))] sm:px-12`
         } max-w-none sm:max-w-none border-0 bg-transparent p-0 ring-0 shadow-none [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent [&>[data-slot=dialog-overlay]]:backdrop-blur-none`}
       >
@@ -171,6 +174,14 @@ export function ProductCarouselModal({
             ))}
           </div>
         )}
+        {/* Variant mode needs a DEFINITE carousel width: the dialog is
+            shrink-to-fit (sm:w-auto) while this carousel would be w-full — a
+            circular sizing loop that collapses both to min-content and
+            squeezes the 9:16 card to ~207px. Pinning the viewport to the
+            card's own width formula (the same one as its height budget)
+            breaks the loop; slides are basis-full of it, so the card renders
+            at its true 9:16 width. Plain mode keeps w-full inside the
+            dialog's explicit px-12 gutters. */}
         <Carousel
           setApi={setApi}
           // startIndex makes embla land on the clicked photo natively;
@@ -179,7 +190,7 @@ export function ProductCarouselModal({
           // min-w-0 lets the carousel shrink inside the dialog's grid —
           // without it the embla track's min-content (all slides) forces
           // the region wider than the dialog and the card drifts off-center.
-          className="w-full min-w-0"
+          className={hasVariants ? 'w-[min(calc((100dvh-120px)*9/16),480px)]' : 'w-full min-w-0'}
         >
           <CarouselContent>
             {products.map((product) => (
