@@ -216,7 +216,6 @@ export function GalleryUploadSheet({ products, picOptions }: { products: Uploada
                   <span className="truncate text-muted-foreground" title={selectedProduct.tiktokLink ?? ''}>
                     <span className="font-medium">TikTok:</span> {selectedProduct.tiktokLink ?? '—'}
                   </span>
-                  <span className="text-muted-foreground">Hanya referensi — komentar memakai link afiliasi/katalog terbaru dari produk ini saat posting.</span>
                 </div>
               ) : (
                 <p className="text-xs text-muted-foreground">Pilih produk untuk melihat link-nya.</p>
@@ -238,15 +237,7 @@ export function GalleryUploadSheet({ products, picOptions }: { products: Uploada
               )}
             </Field>
 
-            <Field data-invalid={(attempted && !fileFilled) || undefined}>
-              <FieldLabel>Foto</FieldLabel>
-              {file ? (
-                <p className="truncate text-xs text-muted-foreground">{file.name}</p>
-              ) : (
-                <p className="text-xs text-muted-foreground">Belum ada foto — pilih lewat kartu 9:16 di kiri.</p>
-              )}
-              {attempted && !fileFilled && <FieldError>Pilih foto terlebih dahulu.</FieldError>}
-            </Field>
+            {attempted && !fileFilled && <FieldError>Pilih foto terlebih dahulu.</FieldError>}
           </FieldGroup>
           </div>
           <DialogFooter className="border-t p-6 pt-4">
