@@ -153,7 +153,7 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
             component, carousel-card look) and the form card. Side by side on
             wide screens, stacked (scrollable page) when the viewport is too
             narrow to fit both. */}
-        <div className="flex max-h-[calc(100dvh-2rem)] flex-col gap-6 overflow-y-auto lg:max-h-none lg:flex-row lg:items-stretch lg:overflow-visible">
+        <div className="flex max-h-[calc(100dvh-2rem)] flex-col gap-6 overflow-y-auto lg:max-h-[min(calc(100dvh-120px),853px)] lg:flex-row lg:items-stretch lg:overflow-visible">
           <ProductPhotoPicker
             previewUrl={previewUrl}
             onPickFile={handlePickFile}
@@ -164,9 +164,28 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
             invalid={attempted && !photoFilled}
           />
 
-        {/* Right: the form card, stretched to match the photo card's height */}
-        <div className="flex min-w-0 flex-col self-center overflow-hidden rounded-xl bg-popover text-popover-foreground ring-1 ring-foreground/10 sm:w-md lg:self-stretch">
-          <div className="min-h-0 flex-1 overflow-y-auto p-6 pb-0">
+        {/* Right: the form card, stretched to match the photo card's height.
+            Header lives INSIDE the form pane: title row with the close
+            button, then the description. */}
+        <div className="flex min-w-0 flex-col self-center overflow-hidden rounded-xl bg-popover text-popover-foreground ring-1 ring-foreground/10 shadow-lg sm:w-md lg:self-stretch">
+          <div className="flex items-start justify-between gap-3 border-b p-6 pb-4">
+            <div className="min-w-0">
+              <DialogTitle className="text-lg">Register Produk</DialogTitle>
+              <DialogDescription>
+                Daftarkan produk beserta foto 9:16 dan link. Link afiliasi opsional — isi bersama akun pemiliknya.
+              </DialogDescription>
+            </div>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Tutup"
+              className="mt-0.5 shrink-0 text-muted-foreground hover:text-foreground"
+              onClick={() => setOpen(false)}
+            >
+              ✕
+            </Button>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto p-6 pb-2">
           <FieldGroup>
           <Field data-invalid={attempted && !brandFilled}>
             <FieldLabel>Nama brand</FieldLabel>
@@ -308,25 +327,6 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
           </DialogFooter>
         </div>
         </div>
-
-        {/* Header floats above the cards, outside them */}
-        <div className="pointer-events-none absolute -top-14 left-0 right-0 text-white drop-shadow-md">
-          <DialogTitle className="text-lg">Register Produk</DialogTitle>
-          <DialogDescription className="text-white/80">
-            Daftarkan produk beserta foto 9:16 dan link. Link afiliasi opsional — isi bersama akun pemiliknya.
-          </DialogDescription>
-        </div>
-
-        {/* Close button, top-right of the whole composition */}
-        <Button
-          variant="secondary"
-          size="icon-sm"
-          aria-label="Tutup"
-          className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full shadow-md sm:-right-3 sm:left-auto sm:translate-x-0"
-          onClick={() => setOpen(false)}
-        >
-          ✕
-        </Button>
       </DialogContent>
     </Dialog>
   )
