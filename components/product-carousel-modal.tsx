@@ -125,12 +125,22 @@ export function ProductCarouselModal({
           on the overlay counts as outside-click and closes the modal. The
           built-in overlay dim + blur are neutralized so the letterbox area
           stays truly transparent. */}
+      {/* With variant slots the dialog widens to fit [strip | card] side by
+          side (the ←/→ arrows live in the 5rem gap between them); without
+          them the original card-plus-gutters formula applies unchanged. */}
       <DialogContent
-        className={`gap-0 ${CAROUSEL_DRAWER_WIDTH} max-w-none sm:max-w-none sm:w-[min(calc((100dvh-120px)*9/16+6rem),calc(100%-2rem))] border-0 bg-transparent p-0 ring-0 sm:px-12 shadow-none [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent [&>[data-slot=dialog-overlay]]:backdrop-blur-none`}
+        className={`gap-0 ${
+          hasVariants
+            ? 'w-[calc(100%-2rem)] sm:w-auto'
+            : `${CAROUSEL_DRAWER_WIDTH} sm:w-[min(calc((100dvh-120px)*9/16+6rem),calc(100%-2rem))] sm:px-12`
+        } max-w-none sm:max-w-none border-0 bg-transparent p-0 ring-0 shadow-none [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent [&>[data-slot=dialog-overlay]]:backdrop-blur-none`}
       >
         <DialogTitle className="sr-only">
           Foto produk: {products[currentSlide]?.productName ?? ''}
         </DialogTitle>
+        {/* Variant mode lays out [strip | carousel] in one row, both centered
+            against each other; plain mode is the carousel alone. */}
+        <div className={`flex items-center ${hasVariants ? 'gap-5' : ''}`}>
         <Carousel
           setApi={setApi}
           // startIndex makes embla land on the clicked photo natively;
@@ -211,27 +221,32 @@ export function ProductCarouselModal({
             ))}
           </CarouselContent>
 
-          {/* Native shadcn arrows: -left/right-12 puts them outside the card,
-              inside the dialog's sm:px-12 gutter (see DialogContent above). */}
+          {/* Native shadcn arrows. Plain mode: outside the card in the dialog's
+              px-12 gutters (unchanged). Variant mode: inside the gap between
+              strip and card, so they stay visible without covering either. */}
           <CarouselPrevious
             variant="default"
             size="icon"
-            className="absolute inset-y-0 -left-12 z-10 hidden sm:flex bg-white/95 text-black hover:bg-white rounded-full shadow-lg"
+            className={`absolute inset-y-0 z-10 hidden sm:flex rounded-full shadow-lg ${
+              hasVariants ? '-left-[4.25rem]' : '-left-12 bg-white/95 text-black hover:bg-white'
+            }`}
           />
           <CarouselNext
             variant="default"
             size="icon"
-            className="absolute inset-y-0 -right-12 z-10 hidden sm:flex bg-white/95 text-black hover:bg-white rounded-full shadow-lg"
+            className={`absolute inset-y-0 z-10 hidden sm:flex rounded-full shadow-lg ${
+              hasVariants ? '-right-[4.25rem] bg-white/95 text-black hover:bg-white' : '-right-12 bg-white/95 text-black hover:bg-white'
+            }`}
           />
         </Carousel>
 
-        {/* Variant slots: vertical thumbnail strip in the LEFT gutter of the
-            9:16 card. Only for products with linked gallery photos (>1 slot);
-            click a slot to swap the card's photo without leaving this product
-            (←/→ arrows still switch products). Same iOS glass language as the
-            pagination pill, theme-driven. */}
+        {/* Variant slots: a grid of large thumbnails (2 per row) sitting LEFT
+            of the 9:16 card, its height capped at the card's so both edges
+            stay aligned (items-center on the row above). Click a slot to swap
+            the card's photo without leaving this product (←/→ arrows still
+            switch products — they live in the gap between strip and card). */}
         {hasVariants && (
-          <div className="absolute top-1/2 left-0 z-10 hidden -translate-y-1/2 flex-col gap-2 sm:flex">
+          <div className="grid max-h-[min(calc(100dvh-120px),853px)] shrink-0 grid-cols-2 content-start gap-2 overflow-y-auto">
             {slots.map((filename, index) => (
               <button
                 key={filename}
@@ -239,7 +254,7 @@ export function ProductCarouselModal({
                 aria-label={`Foto varian ${index + 1} dari ${slots.length}`}
                 aria-current={index === variantIndex}
                 onClick={() => setVariantIndex(index)}
-                className={`h-14 w-9 shrink-0 overflow-hidden rounded-lg border shadow-md transition-all ${
+                className={`aspect-[9/16] w-24 overflow-hidden rounded-xl border shadow-md transition-all ${
                   index === variantIndex
                     ? isDarkTheme
                       ? 'border-white/70 ring-2 ring-white/50'
@@ -253,6 +268,7 @@ export function ProductCarouselModal({
             ))}
           </div>
         )}
+        </div>
 
         {/* Pagination indicator (outside the photo). pt-3 sets the card→pill
             gap at exactly 12px — leading-none + inline-block keep the line box
