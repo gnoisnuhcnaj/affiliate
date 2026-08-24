@@ -163,7 +163,10 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
         {/* Right: the form card, stretched to match the photo card's height.
             Header lives INSIDE the form pane: title row with the close
             button, then the description. */}
-        <div className="flex min-w-0 flex-col self-center overflow-hidden rounded-xl bg-popover text-popover-foreground ring-1 ring-foreground/10 shadow-lg sm:w-md lg:self-stretch">
+        {/* shrink-0: in the stacked (<lg) column the flex algorithm would
+            otherwise crush this card to its header (overflow-hidden then
+            swallows every field) to satisfy the wrapper's max-h. */}
+        <div className="flex min-w-0 shrink-0 flex-col self-center overflow-hidden rounded-xl bg-popover text-popover-foreground ring-1 ring-foreground/10 shadow-lg sm:w-md lg:self-stretch">
           <div className="flex items-start justify-between gap-3 border-b p-6 pb-4">
             <div className="min-w-0">
               <DialogTitle className="text-lg">Register Produk</DialogTitle>
