@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTheme } from 'next-themes'
 import { X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -117,6 +117,16 @@ export function ProductCarouselModal({
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [hasVariants, slots.length])
 
+  // Keep the selected thumbnail in view when the selection moves by keyboard:
+  // scrollIntoView reveals it inside the strip's overflow-y-auto without
+  // scrolling anything outside the strip (block:'nearest').
+  const stripRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    stripRef.current
+      ?.querySelectorAll('button')
+      [variantIndex]?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  }, [variantIndex])
+
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       {/* Width mirrors the 9:16 card (CAROUSEL_DRAWER_WIDTH); on sm+ it grows
@@ -125,34 +135,30 @@ export function ProductCarouselModal({
           on the overlay counts as outside-click and closes the modal. The
           built-in overlay dim + blur are neutralized so the letterbox area
           stays truly transparent. */}
-      {/* With variant slots the dialog widens to fit [strip | card] side by
-          side (the ←/→ arrows live in the 6rem gap between them); without
-          them the original card-plus-gutters formula applies unchanged.
-          Variant mode uses w-max (not w-auto): the fixed-positioned dialog's
-          shrink-to-fit caps available space at viewport−left = 50% of the
-          screen, which silently squeezed the whole composition. */}
+      {/* Variant thumbnails FLOAT left of the card instead of widening the
+          dialog (agreed 2026-08-24): the card keeps its original exact-center
+          position whether or not a product has variants — the strip hangs
+          absolutely off the composition and never shifts the card. */}
       <DialogContent
-        className={`gap-0 ${
-          hasVariants
-            ? 'w-[calc(100%-2rem)] sm:w-max'
-            : `${CAROUSEL_DRAWER_WIDTH} sm:w-[min(calc((100dvh-120px)*9/16+6rem),calc(100%-2rem))] sm:px-12`
-        } max-w-none sm:max-w-none border-0 bg-transparent p-0 ring-0 shadow-none [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent [&>[data-slot=dialog-overlay]]:backdrop-blur-none`}
+        className={`${CAROUSEL_DRAWER_WIDTH} sm:w-[min(calc((100dvh-120px)*9/16+6rem),calc(100%-2rem))] sm:px-12 max-w-none sm:max-w-none gap-0 border-0 bg-transparent p-0 ring-0 shadow-none [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent [&>[data-slot=dialog-overlay]]:backdrop-blur-none`}
       >
         <DialogTitle className="sr-only">
           Foto produk: {products[currentSlide]?.productName ?? ''}
         </DialogTitle>
-        {/* Variant mode lays out [strip | carousel] in one row, both centered
-            against each other; plain mode is the carousel alone. The gap widens
-            to 6rem so the ← arrow (which hangs 54–82px off the card's left
-            edge) floats in open space instead of covering the thumbnails. */}
-        <div className={`flex items-center ${hasVariants ? 'gap-24' : ''}`}>
-        {/* Variant slots: a grid of large thumbnails (2 per row) sitting LEFT
-            of the 9:16 card, its height capped at the card's so both edges
-            stay aligned (items-center above). Click a slot to swap the card's
-            photo without leaving this product (←/→ still switch products —
-            ← lives in the widened gap, → floats right of the card). */}
+        {/* One row: [floating strip | carousel]; the strip is absolute, so
+            this row's box is identical with or without variants. */}
+        <div className="relative flex items-center">
+        {/* Variant slots: a single column of thumbnails FLOATING left of the
+            9:16 card — absolutely positioned so its presence never moves the
+            card from the dialog's exact center. Height capped at the card's;
+            overflow-y-auto + hidden scrollbar when slots exceed it.
+            Click a slot to swap the card's photo without leaving this product
+            (←/→ still switch products). gap-3 = the agreed 12px rhythm. */}
         {hasVariants && (
-          <div className="grid max-h-[min(calc(100dvh-120px),853px)] shrink-0 grid-cols-2 content-start gap-2 overflow-y-auto">
+          <div
+            ref={stripRef}
+            className="absolute top-1/2 right-full mr-[4.25rem] flex max-h-[min(calc(100dvh-120px),853px)] w-36 -translate-y-1/2 flex-col gap-3 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          >
             {slots.map((filename, index) => (
               <button
                 key={filename}
@@ -160,7 +166,7 @@ export function ProductCarouselModal({
                 aria-label={`Foto varian ${index + 1} dari ${slots.length}`}
                 aria-current={index === variantIndex}
                 onClick={() => setVariantIndex(index)}
-                className={`aspect-[9/16] w-36 overflow-hidden rounded-xl border shadow-md transition-all ${
+                className={`aspect-[9/16] w-full shrink-0 overflow-hidden rounded-xl border shadow-md transition-all ${
                   index === variantIndex
                     ? isDarkTheme
                       ? 'border-white/70 ring-2 ring-white/50'
@@ -174,23 +180,17 @@ export function ProductCarouselModal({
             ))}
           </div>
         )}
-        {/* Variant mode needs a DEFINITE carousel width: the dialog is
-            shrink-to-fit (sm:w-auto) while this carousel would be w-full — a
-            circular sizing loop that collapses both to min-content and
-            squeezes the 9:16 card to ~207px. Pinning the viewport to the
-            card's own width formula (the same one as its height budget)
-            breaks the loop; slides are basis-full of it, so the card renders
-            at its true 9:16 width. Plain mode keeps w-full inside the
-            dialog's explicit px-12 gutters. */}
+        {/* The dialog's width is DEFINITE in every mode (card formula above),
+            so the carousel can simply fill it: w-full inside the px-12
+            gutters renders slides exactly at the card's 9:16 width.
+            min-w-0 lets it shrink instead of letting the embla track's
+            min-content force the region wider than the dialog. */}
         <Carousel
           setApi={setApi}
           // startIndex makes embla land on the clicked photo natively;
           // seeding currentSlide alone never scrolls the track (snap 0 wins).
           opts={{ align: 'center', loop: false, startIndex: initialIndex }}
-          // min-w-0 lets the carousel shrink inside the dialog's grid —
-          // without it the embla track's min-content (all slides) forces
-          // the region wider than the dialog and the card drifts off-center.
-          className={hasVariants ? 'w-[min(calc((100dvh-120px)*9/16),480px)]' : 'w-full min-w-0'}
+          className="w-full min-w-0"
         >
           <CarouselContent>
             {products.map((product) => (
@@ -262,22 +262,18 @@ export function ProductCarouselModal({
             ))}
           </CarouselContent>
 
-          {/* Native shadcn arrows. Plain mode: outside the card in the dialog's
-              px-12 gutters (unchanged). Variant mode: inside the gap between
-              strip and card, so they stay visible without covering either. */}
+          {/* Native shadcn arrows, outside the card in the dialog's px-12
+              gutters — identical in both modes now that the strip floats and
+              the card never moves (the strip's 68px offset clears them). */}
           <CarouselPrevious
             variant="default"
             size="icon"
-            className={`absolute inset-y-0 z-10 hidden sm:flex rounded-full shadow-lg ${
-              hasVariants ? '-left-[4.25rem]' : '-left-12 bg-white/95 text-black hover:bg-white'
-            }`}
+            className="absolute inset-y-0 z-10 hidden sm:flex -left-12 rounded-full shadow-lg bg-white/95 text-black hover:bg-white"
           />
           <CarouselNext
             variant="default"
             size="icon"
-            className={`absolute inset-y-0 z-10 hidden sm:flex rounded-full shadow-lg ${
-              hasVariants ? '-right-[4.25rem] bg-white/95 text-black hover:bg-white' : '-right-12 bg-white/95 text-black hover:bg-white'
-            }`}
+            className="absolute inset-y-0 z-10 hidden sm:flex -right-12 rounded-full shadow-lg bg-white/95 text-black hover:bg-white"
           />
         </Carousel>
         </div>
