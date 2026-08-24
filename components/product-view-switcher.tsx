@@ -29,6 +29,8 @@ interface ProductForSwitcher {
 interface ProductViewSwitcherProps {
   productsAll: ProductForSwitcher[]
   productsGallery: ProductForSwitcher[]
+  /** Extra carousel photo slots per product id (gallery photos linked via productId). */
+  variantFilenames: Record<string, string[]>
 }
 
 // Same layout as ContentViewSwitcher on the Content page: tab group left,
@@ -36,7 +38,8 @@ interface ProductViewSwitcherProps {
 // Default is Gallery.
 export default function ProductViewSwitcher({
   productsAll,
-  productsGallery
+  productsGallery,
+  variantFilenames,
 }: ProductViewSwitcherProps) {
   const [activeTab, setActiveTab] = useState<'gallery' | 'table'>('gallery')
   const [search, setSearch] = useState('')
@@ -166,11 +169,11 @@ export default function ProductViewSwitcher({
       </div>
 
       <TabsContent value="gallery" className="mt-4">
-        <ProductGallery products={filteredGallery} />
+        <ProductGallery products={filteredGallery} variantFilenames={variantFilenames} />
       </TabsContent>
 
       <TabsContent value="table" className="mt-4">
-        <ProductsList products={filteredAll} />
+        <ProductsList products={filteredAll} variantFilenames={variantFilenames} />
       </TabsContent>
     </Tabs>
   )

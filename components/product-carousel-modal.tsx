@@ -20,6 +20,8 @@ export interface ProductForCarousel extends GalleryPhoto {
   productName: string
   brand: string
   picName: string
+  /** Extra photo slots of this product (gallery photos linked via productId). */
+  variantFilenames?: string[]
 }
 
 /**
@@ -57,6 +59,9 @@ export function ProductCarouselModal({
   const [api, setApi] = useState<CarouselApi | null>(null)
   const [currentSlide, setCurrentSlide] = useState(initialIndex)
   const [drawerOpen, setDrawerOpen] = useState(false)
+  // Which slot of the current product's photo strip is shown. Resets to the
+  // main photo whenever the product slide changes.
+  const [variantIndex, setVariantIndex] = useState(0)
   // Pure-iOS Liquid Glass styling (agreed 2026-08-23): every control follows
   // the THEME, not the photo content — light theme → milky glass, dark theme
   // → charcoal glass. No luminance sampling; readability comes from blur +
@@ -67,7 +72,10 @@ export function ProductCarouselModal({
   // Track current slide
   useEffect(() => {
     if (!api) return
-    const onSelect = () => setCurrentSlide(api.selectedScrollSnap())
+    const onSelect = () => {
+      setCurrentSlide(api.selectedScrollSnap())
+      setVariantIndex(0)
+    }
     api.on('select', onSelect)
     return () => {
       api.off('select', onSelect)
@@ -78,9 +86,36 @@ export function ProductCarouselModal({
   // but keep the tracked slide in sync if initialIndex ever changes in place.
   useEffect(() => {
     setCurrentSlide(initialIndex)
+    setVariantIndex(0)
     if (api) api.scrollTo(initialIndex, true)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialIndex])
+
+  // Slots of the product currently on screen: main photo first, then the
+  // linked gallery photos. Strip + keyboard nav only appear when there is
+  // more than one slot.
+  const variants = products[currentSlide]?.variantFilenames ?? []
+  const slots = [products[currentSlide]?.filename, ...variants].filter(
+    (f): f is string => Boolean(f),
+  )
+  const hasVariants = slots.length > 1
+
+  // ↑/↓ cycles through the current product's photo slots (wraps around);
+  // ←/→ (embla's own arrows) keep switching PRODUCTS as before.
+  useEffect(() => {
+    if (!hasVariants) return
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+      event.preventDefault()
+      setVariantIndex((prev) =>
+        event.key === 'ArrowUp'
+          ? (prev - 1 + slots.length) % slots.length
+          : (prev + 1) % slots.length,
+      )
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [hasVariants, slots.length])
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -121,7 +156,7 @@ export function ProductCarouselModal({
                   */}
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
-                    src={`/photos/${product.filename}`}
+                    src={`/photos/${slots[variantIndex] ?? product.filename}`}
                     alt={product.productName}
                     className="h-full w-full object-contain"
                   />
@@ -189,6 +224,35 @@ export function ProductCarouselModal({
             className="absolute inset-y-0 -right-12 z-10 hidden sm:flex bg-white/95 text-black hover:bg-white rounded-full shadow-lg"
           />
         </Carousel>
+
+        {/* Variant slots: vertical thumbnail strip in the LEFT gutter of the
+            9:16 card. Only for products with linked gallery photos (>1 slot);
+            click a slot to swap the card's photo without leaving this product
+            (←/→ arrows still switch products). Same iOS glass language as the
+            pagination pill, theme-driven. */}
+        {hasVariants && (
+          <div className="absolute top-1/2 left-0 z-10 hidden -translate-y-1/2 flex-col gap-2 sm:flex">
+            {slots.map((filename, index) => (
+              <button
+                key={filename}
+                type="button"
+                aria-label={`Foto varian ${index + 1} dari ${slots.length}`}
+                aria-current={index === variantIndex}
+                onClick={() => setVariantIndex(index)}
+                className={`h-14 w-9 shrink-0 overflow-hidden rounded-lg border shadow-md transition-all ${
+                  index === variantIndex
+                    ? isDarkTheme
+                      ? 'border-white/70 ring-2 ring-white/50'
+                      : 'border-black/60 ring-2 ring-black/40'
+                    : `${isDarkTheme ? 'border-white/25' : 'border-black/20'} opacity-60 hover:opacity-100`
+                }`}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={`/photos/${filename}`} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
+              </button>
+            ))}
+          </div>
+        )}
 
         {/* Pagination indicator (outside the photo). pt-3 sets the card→pill
             gap at exactly 12px — leading-none + inline-block keep the line box

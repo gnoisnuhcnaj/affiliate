@@ -25,12 +25,20 @@ export interface ProductForGallery {
 // click opens the same 9:16 ProductCarouselModal (whose Edit button opens
 // the drawer). Registry products have no photo-level fields, so the drawer
 // is the read-only registry variant.
-export function ProductGallery({ products }: { products: ProductForGallery[] }) {
+export function ProductGallery({
+  products,
+  variantFilenames,
+}: {
+  products: ProductForGallery[]
+  /** Extra carousel photo slots per product id (gallery photos linked via productId). */
+  variantFilenames: Record<string, string[]>
+}) {
   const [selectedSlideIndex, setSelectedSlideIndex] = useState<number>(0)
   const [showCarousel, setShowCarousel] = useState(false)
   const [selectedProduct, setSelectedProduct] = useState<ProductForGallery | null>(null)
 
   // Carousel slides: products WITH a photo only — the card renders /photos/{key}.
+  // Each product's linked gallery photos join as extra slots of the same slide.
   const carouselItems = useMemo<ProductForCarousel[]>(
     () =>
       products
@@ -38,6 +46,7 @@ export function ProductGallery({ products }: { products: ProductForGallery[] }) 
         .map((p) => ({
           id: p.id,
           filename: p.photoFilename as string,
+          variantFilenames: variantFilenames[p.id] ?? [],
           affiliateLink: p.shopeeLink,
           productName: p.name,
           brand: p.brand,
@@ -48,7 +57,7 @@ export function ProductGallery({ products }: { products: ProductForGallery[] }) 
           comment: null,
           uploadedAt: p.createdAt,
         })),
-    [products],
+    [products, variantFilenames],
   )
 
   const openCarousel = (product: ProductForGallery) => {

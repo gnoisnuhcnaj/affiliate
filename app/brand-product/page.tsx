@@ -1,7 +1,7 @@
-import { desc } from 'drizzle-orm'
+import { asc, desc } from 'drizzle-orm'
 import { NewProductDialog } from '@/components/new-product-dialog'
 import { getDb } from '@/db'
-import { products } from '@/db/schema'
+import { photos, products } from '@/db/schema'
 import ProductViewSwitcher from '@/components/product-view-switcher'
 
 export const dynamic = 'force-dynamic'
@@ -12,6 +12,17 @@ export default async function ProductsPage() {
   if (!db) return <div className="text-destructive">Database not available</div>
 
   const allProducts = await db.select().from(products).orderBy(desc(products.createdAt))
+  // Gallery photos linked to a registry product (ADR-0001) become extra
+  // carousel slots: filename list per product, oldest first (stable order).
+  const allPhotos = await db
+    .select({ id: photos.id, filename: photos.filename, productId: photos.productId })
+    .from(photos)
+    .orderBy(asc(photos.uploadedAt))
+  const variantFilenames: Record<string, string[]> = {}
+  for (const photo of allPhotos) {
+    if (!photo.productId) continue
+    ;(variantFilenames[photo.productId] ??= []).push(photo.filename)
+  }
   const brandOptions = Array.from(new Set(allProducts.map(p => p.brand).filter(Boolean))).sort()
   const picOptions = Array.from(new Set(allProducts.map(p => p.picName).filter(Boolean))).sort()
 
@@ -35,6 +46,7 @@ export default async function ProductsPage() {
       <ProductViewSwitcher
         productsAll={allProducts}
         productsGallery={productsForGallery}
+        variantFilenames={variantFilenames}
       />
     </div>
   )

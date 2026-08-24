@@ -23,12 +23,20 @@ import { formatDateTime } from '@/lib/format'
 // Row click mirrors the Gallery view: a photo product opens the same 9:16
 // carousel (Edit → registry drawer); a photo-less product opens the
 // registry drawer directly.
-export function ProductsList({ products }: { products: ProductForGallery[] }) {
+export function ProductsList({
+  products,
+  variantFilenames,
+}: {
+  products: ProductForGallery[]
+  /** Extra carousel photo slots per product id (gallery photos linked via productId). */
+  variantFilenames: Record<string, string[]>
+}) {
   const [selectedSlideIndex, setSelectedSlideIndex] = useState<number>(0)
   const [showCarousel, setShowCarousel] = useState(false)
   const [selectedProduct, setSelectedProduct] = useState<ProductForGallery | null>(null)
 
   // Same slide mapping as ProductGallery so both views share one carousel.
+  // Each product's linked gallery photos join as extra slots of the same slide.
   const carouselItems = useMemo<ProductForCarousel[]>(
     () =>
       products
@@ -36,6 +44,7 @@ export function ProductsList({ products }: { products: ProductForGallery[] }) {
         .map((p) => ({
           id: p.id,
           filename: p.photoFilename as string,
+          variantFilenames: variantFilenames[p.id] ?? [],
           affiliateLink: p.shopeeLink,
           productName: p.name,
           brand: p.brand,
@@ -46,7 +55,7 @@ export function ProductsList({ products }: { products: ProductForGallery[] }) {
           comment: null,
           uploadedAt: p.createdAt,
         })),
-    [products],
+    [products, variantFilenames],
   )
 
   const openRow = (product: ProductForGallery) => {
