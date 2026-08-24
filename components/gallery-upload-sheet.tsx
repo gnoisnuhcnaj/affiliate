@@ -1,21 +1,21 @@
 'use client'
 
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { Autocomplete } from '@/components/autocomplete-combobox'
+import { ProductPhotoPicker } from '@/components/product-photo-picker'
 import { Button } from '@/components/ui/button'
-import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetFooter,
-  SheetHeader,
-  SheetTitle,
-  SheetTrigger,
-} from '@/components/ui/sheet'
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog'
+import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 
 const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 
@@ -34,7 +34,6 @@ interface PendingFile {
 
 export function GalleryUploadSheet({ products, picOptions }: { products: UploadableProduct[]; picOptions: string[] }) {
   const router = useRouter()
-  const inputRef = useRef<HTMLInputElement>(null)
   const [open, setOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const [attempted, setAttempted] = useState(false)
@@ -69,7 +68,6 @@ export function GalleryUploadSheet({ products, picOptions }: { products: Uploada
       next.push({ file, previewUrl: URL.createObjectURL(file) })
     }
     if (next.length > 0) setFiles((prev) => [...prev, ...next])
-    if (inputRef.current) inputRef.current.value = ''
   }
 
   const removeFile = (index: number) => {
@@ -137,25 +135,50 @@ export function GalleryUploadSheet({ products, picOptions }: { products: Uploada
   }
 
   return (
-    <Sheet open={open} onOpenChange={handleOpenChange}>
-      <SheetTrigger asChild>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogTrigger asChild>
         <Button>+ Upload Foto</Button>
-      </SheetTrigger>
-      <SheetContent
-        side="right"
-        className="sm:max-w-md"
-        onOpenAutoFocus={(e) => e.preventDefault()}
+      </DialogTrigger>
+      <DialogContent
+        showCloseButton={false}
+        className="w-fit max-w-none gap-0 border-0 bg-transparent p-0 ring-0 shadow-none sm:max-w-none [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent"
       >
-        <SheetHeader>
-          <SheetTitle>Upload Foto</SheetTitle>
-          <SheetDescription>
-            Pilih brand dan produk terlebih dahulu — link affiliate terisi otomatis dari registry produk.
-          </SheetDescription>
-        </SheetHeader>
+        {/* Same split composition as Register Produk: the standalone 9:16
+            picker card outside the form card, stacked below lg. */}
+        <div className="flex max-h-[calc(100dvh-2rem)] flex-col gap-6 overflow-y-auto lg:max-h-[min(calc(100dvh-120px),853px)] lg:flex-row lg:items-stretch lg:overflow-visible">
+          <ProductPhotoPicker
+            previewUrl={files.at(-1)?.previewUrl ?? null}
+            onPickFiles={handlePickFiles}
+            invalid={attempted && !filesFilled}
+            multiple
+            fileCount={files.length}
+            label="foto"
+          />
 
-        <div className="flex flex-1 flex-col overflow-y-auto p-4 pt-0">
+        {/* Right: the form card, stretched to match the photo card's height.
+            Header lives INSIDE the form pane: title row with the close
+            button, then the description. */}
+        <div className="flex min-w-0 flex-col self-center overflow-hidden rounded-xl bg-popover text-popover-foreground ring-1 ring-foreground/10 shadow-lg sm:w-md lg:self-stretch">
+          <div className="flex items-start justify-between gap-3 border-b p-6 pb-4">
+            <div className="min-w-0">
+              <DialogTitle className="text-lg">Upload Foto</DialogTitle>
+              <DialogDescription>
+                Pilih brand dan produk — link afiliasi terisi otomatis dari registry produk.
+              </DialogDescription>
+            </div>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Tutup"
+              className="mt-0.5 shrink-0 text-muted-foreground hover:text-foreground"
+              onClick={() => setOpen(false)}
+            >
+              ✕
+            </Button>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto p-6">
           <FieldGroup>
-            <Field data-invalid={attempted && !brandFilled}>
+            <Field data-invalid={(attempted && !brandFilled) || undefined}>
               <FieldLabel>Brand</FieldLabel>
               <Autocomplete
                 options={brandOptions}
@@ -176,7 +199,7 @@ export function GalleryUploadSheet({ products, picOptions }: { products: Uploada
               {attempted && !brandFilled && <FieldError>Pilih brand terlebih dahulu.</FieldError>}
             </Field>
 
-            <Field data-invalid={attempted && !productFilled}>
+            <Field data-invalid={(attempted && !productFilled) || undefined}>
               <FieldLabel>Nama produk</FieldLabel>
               <Autocomplete
                 options={productOptions}
@@ -198,7 +221,7 @@ export function GalleryUploadSheet({ products, picOptions }: { products: Uploada
             </Field>
 
             <Field>
-              <FieldLabel>Link affiliate</FieldLabel>
+              <FieldLabel>Link produk terdaftar</FieldLabel>
               {selectedProduct ? (
                 <div className="flex flex-col gap-1 rounded-md border bg-muted/40 p-3 text-xs">
                   <span className="truncate" title={selectedProduct.shopeeLink}>
@@ -207,14 +230,14 @@ export function GalleryUploadSheet({ products, picOptions }: { products: Uploada
                   <span className="truncate text-muted-foreground" title={selectedProduct.tiktokLink ?? ''}>
                     <span className="font-medium">TikTok:</span> {selectedProduct.tiktokLink ?? '—'}
                   </span>
-                  <span className="text-muted-foreground">Link terisi otomatis dari produk dan tidak bisa diubah.</span>
+                  <span className="text-muted-foreground">Komentar selalu memakai link live dari produk ini.</span>
                 </div>
               ) : (
-                <p className="text-xs text-muted-foreground">Pilih produk untuk melihat link affiliate-nya.</p>
+                <p className="text-xs text-muted-foreground">Pilih produk untuk melihat link-nya.</p>
               )}
             </Field>
 
-            <Field data-invalid={attempted && !picFilled}>
+            <Field data-invalid={(attempted && !picFilled) || undefined}>
               <FieldLabel>Nama PIC</FieldLabel>
               <Autocomplete
                 options={picOptions}
@@ -229,51 +252,42 @@ export function GalleryUploadSheet({ products, picOptions }: { products: Uploada
               )}
             </Field>
 
-            <Field data-invalid={attempted && !filesFilled}>
-              <FieldLabel>Foto</FieldLabel>
-              <input
-                ref={inputRef}
-                type="file"
-                multiple
-                accept="image/jpeg,image/png,image/webp"
-                className="hidden"
-                onChange={(e) => handlePickFiles(e.target.files)}
-              />
-              <Button variant="outline" onClick={() => inputRef.current?.click()}>
-                Pilih file foto
-              </Button>
-              {files.length > 0 && (
-                <div className="grid grid-cols-3 gap-2">
+            <Field data-invalid={(attempted && !filesFilled) || undefined}>
+              <FieldLabel>Foto terpilih ({files.length})</FieldLabel>
+              {files.length > 0 ? (
+                <div className="grid grid-cols-4 gap-2">
                   {files.map((pending, index) => (
-                    <div key={pending.previewUrl} className="group relative">
+                    <button
+                      type="button"
+                      key={pending.previewUrl}
+                      onClick={() => removeFile(index)}
+                      title="Klik untuk hapus foto ini"
+                      className="group relative cursor-pointer overflow-hidden rounded-lg ring-1 ring-transparent transition-shadow hover:ring-destructive/60"
+                    >
                       {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={pending.previewUrl} alt={`Preview ${index + 1}`} className="aspect-[4/5] w-full rounded object-cover" />
-                      <Button
-                        type="button"
-                        variant="destructive"
-                        size="icon-xs"
-                        onClick={() => removeFile(index)}
-                        className="absolute top-1 right-1 rounded-full"
-                        aria-label={`Hapus preview ${index + 1}`}
-                      >
+                      <img src={pending.previewUrl} alt={`Preview ${index + 1}`} className="aspect-square w-full object-cover" />
+                      <span className="absolute top-1 right-1 hidden rounded-full bg-destructive px-1.5 py-0.5 text-[10px] font-semibold text-white group-hover:block">
                         ×
-                      </Button>
-                    </div>
+                      </span>
+                    </button>
                   ))}
                 </div>
+              ) : (
+                <p className="text-xs text-muted-foreground">Belum ada foto — pilih lewat kartu 9:16 di kiri.</p>
               )}
-              <p className="text-xs text-muted-foreground">Semua foto di sesi ini akan terkait ke produk yang dipilih.</p>
+              <p className="text-xs text-muted-foreground">Semua foto akan terkait ke produk yang dipilih. Klik thumbnail untuk menghapus.</p>
               {attempted && !filesFilled && <FieldError>Pilih minimal satu foto.</FieldError>}
             </Field>
           </FieldGroup>
+          </div>
+          <DialogFooter className="border-t p-6 pt-4">
+            <Button onClick={handleSubmit} disabled={saving}>
+              {saving ? 'Mengunggah...' : files.length > 0 ? `Upload ${files.length} Foto` : 'Upload'}
+            </Button>
+          </DialogFooter>
         </div>
-
-        <SheetFooter>
-          <Button onClick={handleSubmit} disabled={saving} className="w-full">
-            {saving ? 'Mengunggah...' : files.length > 0 ? `Upload ${files.length} Foto` : 'Upload'}
-          </Button>
-        </SheetFooter>
-      </SheetContent>
-    </Sheet>
+        </div>
+      </DialogContent>
+    </Dialog>
   )
 }

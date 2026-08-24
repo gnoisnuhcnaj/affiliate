@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { Autocomplete } from '@/components/autocomplete-combobox'
@@ -22,7 +22,6 @@ const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 
 export function NewProductDialog({ picOptions, brandOptions }: { picOptions: string[]; brandOptions: string[] }) {
   const router = useRouter()
-  const fileInputRef = useRef<HTMLInputElement>(null)
   const [open, setOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const [attempted, setAttempted] = useState(false)
@@ -156,12 +155,9 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
         <div className="flex max-h-[calc(100dvh-2rem)] flex-col gap-6 overflow-y-auto lg:max-h-[min(calc(100dvh-120px),853px)] lg:flex-row lg:items-stretch lg:overflow-visible">
           <ProductPhotoPicker
             previewUrl={previewUrl}
-            onPickFile={handlePickFile}
-            onClearFile={() => {
-              handlePickFile(null)
-              if (fileInputRef.current) fileInputRef.current.value = ''
-            }}
+            onPickFiles={(files) => handlePickFile(files?.[0] ?? null)}
             invalid={attempted && !photoFilled}
+            label="foto produk"
           />
 
         {/* Right: the form card, stretched to match the photo card's height.
