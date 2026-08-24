@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { and, desc, eq, ilike } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { getDbOrThrow } from '@/db'
-import { products } from '@/db/schema'
+import { affiliateAccounts, productAffiliateLinks, products, type AffiliatePlatform } from '@/db/schema'
 import { extensionFor, validatePhoto } from '@/lib/photos'
 import { photoPublicUrl, r2Configured, uploadPhoto } from '@/lib/r2'
 import { requireAuth } from '@/lib/api-auth-middleware'
@@ -44,9 +44,21 @@ export async function POST(request: Request) {
     const picName = String(form.get('picName') ?? '').trim()
     const tiktokLink = String(form.get('tiktokLink') ?? '').trim()
 
+    // Optional affiliate links, each paired with its owner account.
+    const affiliateShopeeLink = String(form.get('affiliateShopeeLink') ?? '').trim()
+    const affiliateShopeeAccountId = String(form.get('affiliateShopeeAccountId') ?? '').trim()
+    const affiliateTiktokLink = String(form.get('affiliateTiktokLink') ?? '').trim()
+    const affiliateTiktokAccountId = String(form.get('affiliateTiktokAccountId') ?? '').trim()
+    if (Boolean(affiliateShopeeLink) !== Boolean(affiliateShopeeAccountId)) {
+      return NextResponse.json({ error: 'Link affiliate Shopee harus diisi bersama akun affiliate-nya' }, { status: 400 })
+    }
+    if (Boolean(affiliateTiktokLink) !== Boolean(affiliateTiktokAccountId)) {
+      return NextResponse.json({ error: 'Link affiliate TikTok harus diisi bersama akun affiliate-nya' }, { status: 400 })
+    }
+
     if (!brand) return NextResponse.json({ error: 'Nama brand wajib diisi' }, { status: 400 })
     if (!name) return NextResponse.json({ error: 'Nama produk wajib diisi' }, { status: 400 })
-    if (!shopeeLink) return NextResponse.json({ error: 'Link affiliate Shopee wajib diisi' }, { status: 400 })
+    if (!shopeeLink) return NextResponse.json({ error: 'Link produk Shopee wajib diisi' }, { status: 400 })
     if (!picName) return NextResponse.json({ error: 'PIC wajib diisi' }, { status: 400 })
 
     const validationError = validatePhoto(file.type, file.size)
@@ -62,17 +74,46 @@ export async function POST(request: Request) {
 
     const buffer = new Uint8Array(await file.arrayBuffer())
     const filename = `${nanoid()}.${extensionFor(file.type)}`
-    await uploadPhoto(filename, buffer, file.type)
 
     const id = nanoid()
-    await db.insert(products).values({
-      id,
-      brand,
-      name,
-      photoFilename: filename,
-      shopeeLink,
-      tiktokLink: tiktokLink || null,
-      picName,
+    // Validate affiliate accounts BEFORE uploading so a bad account id cannot
+    // leave an orphaned storage object behind.
+    const affiliateRows: Array<{ platform: AffiliatePlatform; link: string; accountId: string }> = []
+    if (affiliateShopeeLink) {
+      const account = (
+        await db.select().from(affiliateAccounts).where(eq(affiliateAccounts.id, affiliateShopeeAccountId))
+      )[0]
+      if (!account || account.platform !== 'shopee') {
+        return NextResponse.json({ error: 'Akun affiliate Shopee tidak ditemukan' }, { status: 400 })
+      }
+      affiliateRows.push({ platform: 'shopee', link: affiliateShopeeLink, accountId: affiliateShopeeAccountId })
+    }
+    if (affiliateTiktokLink) {
+      const account = (
+        await db.select().from(affiliateAccounts).where(eq(affiliateAccounts.id, affiliateTiktokAccountId))
+      )[0]
+      if (!account || account.platform !== 'tiktok') {
+        return NextResponse.json({ error: 'Akun affiliate TikTok tidak ditemukan' }, { status: 400 })
+      }
+      affiliateRows.push({ platform: 'tiktok', link: affiliateTiktokLink, accountId: affiliateTiktokAccountId })
+    }
+
+    await uploadPhoto(filename, buffer, file.type)
+    await db.transaction(async (tx) => {
+      await tx.insert(products).values({
+        id,
+        brand,
+        name,
+        photoFilename: filename,
+        shopeeLink,
+        tiktokLink: tiktokLink || null,
+        picName,
+      })
+      if (affiliateRows.length > 0) {
+        await tx.insert(productAffiliateLinks).values(
+          affiliateRows.map((r) => ({ id: nanoid(), productId: id, affiliateAccountId: r.accountId, platform: r.platform, link: r.link })),
+        )
+      }
     })
     const row = (await db.select().from(products).where(eq(products.id, id)))[0]
     return NextResponse.json({ product: { ...row, url: photoPublicUrl(filename) } }, { status: 201 })

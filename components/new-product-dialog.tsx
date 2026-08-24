@@ -1,21 +1,22 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { Autocomplete } from '@/components/autocomplete-combobox'
+import { ProductPhotoPicker } from '@/components/product-photo-picker'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogFooter,
-  DialogHeader,
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 
 const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 
@@ -32,6 +33,26 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
   const [shopeeLink, setShopeeLink] = useState('')
   const [tiktokLink, setTiktokLink] = useState('')
   const [picName, setPicName] = useState<string | null>(null)
+  const [affiliateOptions, setAffiliateOptions] = useState<Array<{ id: string; name: string; platform: string }>>([])
+  const [affiliateShopeeLink, setAffiliateShopeeLink] = useState('')
+  const [affiliateShopeeAccountId, setAffiliateShopeeAccountId] = useState<string | null>(null)
+  const [affiliateTiktokLink, setAffiliateTiktokLink] = useState('')
+  const [affiliateTiktokAccountId, setAffiliateTiktokAccountId] = useState<string | null>(null)
+
+  // Load Akun Affiliate options while the dialog is open.
+  useEffect(() => {
+    if (!open) return
+    let cancelled = false
+    fetch('/api/affiliate-accounts')
+      .then((res) => res.json())
+      .then((data) => {
+        if (!cancelled) setAffiliateOptions((data.accounts as Array<{ id: string; name: string; platform: string }>) ?? [])
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [open])
 
   const photoFilled = file !== null
   const brandFilled = brand !== null && brand.trim().length > 0
@@ -39,6 +60,9 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
   const shopeeFilled = shopeeLink.trim().length > 0
   const picFilled = picName !== null && picName.trim().length > 0
   const requiredFilled = photoFilled && brandFilled && nameFilled && shopeeFilled && picFilled
+  // Optional affiliate entries are pairwise: a link always needs its owner account.
+  const shopeeAffiliateValid = Boolean(affiliateShopeeLink.trim()) === Boolean(affiliateShopeeAccountId)
+  const tiktokAffiliateValid = Boolean(affiliateTiktokLink.trim()) === Boolean(affiliateTiktokAccountId)
 
   const handlePickFile = (picked: File | null) => {
     if (previewUrl) URL.revokeObjectURL(previewUrl)
@@ -64,6 +88,10 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
     setShopeeLink('')
     setTiktokLink('')
     setPicName(null)
+    setAffiliateShopeeLink('')
+    setAffiliateShopeeAccountId(null)
+    setAffiliateTiktokLink('')
+    setAffiliateTiktokAccountId(null)
     setAttempted(false)
   }
 
@@ -73,7 +101,7 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
   }
 
   const handleSubmit = async () => {
-    if (!requiredFilled) {
+    if (!requiredFilled || !shopeeAffiliateValid || !tiktokAffiliateValid) {
       setAttempted(true)
       return
     }
@@ -87,6 +115,14 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
       form.append('shopeeLink', shopeeLink.trim())
       form.append('tiktokLink', tiktokLink.trim())
       form.append('picName', picName.trim())
+      if (affiliateShopeeLink.trim() && affiliateShopeeAccountId) {
+        form.append('affiliateShopeeLink', affiliateShopeeLink.trim())
+        form.append('affiliateShopeeAccountId', affiliateShopeeAccountId)
+      }
+      if (affiliateTiktokLink.trim() && affiliateTiktokAccountId) {
+        form.append('affiliateTiktokLink', affiliateTiktokLink.trim())
+        form.append('affiliateTiktokAccountId', affiliateTiktokAccountId)
+      }
       const res = await fetch('/api/products', { method: 'POST', body: form })
       const data = await res.json()
       if (!res.ok) {
@@ -109,44 +145,27 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
       <DialogTrigger asChild>
         <Button>+ Register Produk</Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>Register Produk</DialogTitle>
-          <DialogDescription>
-            Daftarkan produk brand beserta foto dan link affiliate. Link akan dipakai otomatis saat foto produk masuk Content.
-          </DialogDescription>
-        </DialogHeader>
-        <FieldGroup>
-          <Field data-invalid={attempted && !photoFilled}>
-            <FieldLabel>Foto produk</FieldLabel>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              className="hidden"
-              onChange={(e) => handlePickFile(e.target.files?.[0] ?? null)}
-            />
-            {previewUrl ? (
-              <div className="flex items-center gap-3">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={previewUrl} alt="Preview foto produk" className="aspect-[4/5] w-20 rounded object-cover" />
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    handlePickFile(null)
-                    if (fileInputRef.current) fileInputRef.current.value = ''
-                  }}
-                >
-                  Ganti foto
-                </Button>
-              </div>
-            ) : (
-              <Button variant="outline" onClick={() => fileInputRef.current?.click()}>
-                Pilih foto
-              </Button>
-            )}
-            {attempted && !photoFilled && <FieldError>Pilih foto produk terlebih dahulu.</FieldError>}
-          </Field>
+      <DialogContent
+        showCloseButton={false}
+        className="w-fit max-w-none gap-0 border-0 bg-transparent p-0 ring-0 shadow-none [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent"
+      >
+        {/* Two SEPARATE cards floating side by side: the standalone 9:16 photo
+            picker (its own component, carousel-card look) and the form card. */}
+        <div className="flex items-stretch gap-6">
+          <ProductPhotoPicker
+            previewUrl={previewUrl}
+            onPickFile={handlePickFile}
+            onClearFile={() => {
+              handlePickFile(null)
+              if (fileInputRef.current) fileInputRef.current.value = ''
+            }}
+            invalid={attempted && !photoFilled}
+          />
+
+        {/* Right: the form card, same height as the photo card */}
+        <div className="flex min-w-0 flex-col rounded-xl bg-popover text-popover-foreground ring-1 ring-foreground/10 sm:w-md">
+          <div className="overflow-y-auto p-6 pb-0 sm:max-h-[min(calc(100dvh-236px),744px)]">
+          <FieldGroup>
           <Field data-invalid={attempted && !brandFilled}>
             <FieldLabel>Nama brand</FieldLabel>
             <Autocomplete
@@ -173,7 +192,7 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
             {attempted && !nameFilled && <FieldError>Nama produk wajib diisi.</FieldError>}
           </Field>
           <Field data-invalid={attempted && !shopeeFilled}>
-            <FieldLabel htmlFor="shopee">Link affiliate Shopee</FieldLabel>
+            <FieldLabel htmlFor="shopee">Link produk Shopee</FieldLabel>
             <Input
               id="shopee"
               value={shopeeLink}
@@ -181,16 +200,88 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
               placeholder="https://shopee.co.id/..."
               aria-invalid={(attempted && !shopeeFilled) || undefined}
             />
-            {attempted && !shopeeFilled && <FieldError>Link affiliate Shopee wajib diisi.</FieldError>}
+            {attempted && !shopeeFilled && <FieldError>Link produk Shopee wajib diisi.</FieldError>}
           </Field>
           <Field>
-            <FieldLabel htmlFor="tiktok">Link affiliate TikTok (opsional)</FieldLabel>
+            <FieldLabel htmlFor="tiktok">Link produk TikTok (opsional)</FieldLabel>
             <Input
               id="tiktok"
               value={tiktokLink}
               onChange={(e) => setTiktokLink(e.target.value)}
               placeholder="https://www.tiktok.com/shop/..."
             />
+          </Field>
+
+          {/* Optional affiliate links with their owner account — pairwise: link needs its account */}
+          <Field data-invalid={attempted && !shopeeAffiliateValid}>
+            <FieldLabel htmlFor="affiliate-shopee">Link affiliate Shopee (opsional)</FieldLabel>
+            <Input
+              id="affiliate-shopee"
+              value={affiliateShopeeLink}
+              onChange={(e) => setAffiliateShopeeLink(e.target.value)}
+              placeholder="https://s.shopee.co.id/..."
+              aria-invalid={attempted && !shopeeAffiliateValid ? true : undefined}
+            />
+            <Select
+              value={affiliateShopeeAccountId ?? undefined}
+              onValueChange={setAffiliateShopeeAccountId}
+            >
+              <SelectTrigger className="w-full" aria-invalid={attempted && !shopeeAffiliateValid ? true : undefined}>
+                <SelectValue placeholder="Akun affiliate pemilik link" />
+              </SelectTrigger>
+              <SelectContent>
+                {affiliateOptions
+                  .filter((a) => a.platform === 'shopee')
+                  .map((a) => (
+                    <SelectItem key={a.id} value={a.id}>
+                      {a.name}
+                    </SelectItem>
+                  ))}
+              </SelectContent>
+            </Select>
+            {affiliateOptions.filter((a) => a.platform === 'shopee').length === 0 && (
+              <p className="text-xs text-muted-foreground">
+                Belum ada Akun Affiliate Shopee — daftarkan dulu di halaman Akun.
+              </p>
+            )}
+            {attempted && !shopeeAffiliateValid && (
+              <FieldError>Link dan akun affiliate harus diisi berpasangan.</FieldError>
+            )}
+          </Field>
+          <Field data-invalid={attempted && !tiktokAffiliateValid}>
+            <FieldLabel htmlFor="affiliate-tiktok">Link affiliate TikTok (opsional)</FieldLabel>
+            <Input
+              id="affiliate-tiktok"
+              value={affiliateTiktokLink}
+              onChange={(e) => setAffiliateTiktokLink(e.target.value)}
+              placeholder="https://vt.tiktok.com/..."
+              aria-invalid={attempted && !tiktokAffiliateValid ? true : undefined}
+            />
+            <Select
+              value={affiliateTiktokAccountId ?? undefined}
+              onValueChange={setAffiliateTiktokAccountId}
+            >
+              <SelectTrigger className="w-full" aria-invalid={attempted && !tiktokAffiliateValid ? true : undefined}>
+                <SelectValue placeholder="Akun affiliate pemilik link" />
+              </SelectTrigger>
+              <SelectContent>
+                {affiliateOptions
+                  .filter((a) => a.platform === 'tiktok')
+                  .map((a) => (
+                    <SelectItem key={a.id} value={a.id}>
+                      {a.name}
+                    </SelectItem>
+                  ))}
+              </SelectContent>
+            </Select>
+            {affiliateOptions.filter((a) => a.platform === 'tiktok').length === 0 && (
+              <p className="text-xs text-muted-foreground">
+                Belum ada Akun Affiliate TikTok — daftarkan dulu di halaman Akun.
+              </p>
+            )}
+            {attempted && !tiktokAffiliateValid && (
+              <FieldError>Link dan akun affiliate harus diisi berpasangan.</FieldError>
+            )}
           </Field>
           <Field data-invalid={attempted && !picFilled}>
             <FieldLabel>PIC yang meregister</FieldLabel>
@@ -206,12 +297,34 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
               <FieldError>Pilih PIC dari daftar, atau ketik nama baru lalu pilih “Baru: …”.</FieldError>
             )}
           </Field>
-        </FieldGroup>
-        <DialogFooter>
-          <Button onClick={handleSubmit} disabled={saving}>
-            {saving ? 'Menyimpan...' : 'Daftarkan'}
-          </Button>
-        </DialogFooter>
+          </FieldGroup>
+          </div>
+          <DialogFooter className="border-t p-6 pt-4">
+            <Button onClick={handleSubmit} disabled={saving}>
+              {saving ? 'Menyimpan...' : 'Daftarkan'}
+            </Button>
+          </DialogFooter>
+        </div>
+        </div>
+
+        {/* Header floats above the cards, outside them */}
+        <div className="pointer-events-none absolute -top-14 left-0 right-0 text-white drop-shadow-md">
+          <DialogTitle className="text-lg">Register Produk</DialogTitle>
+          <DialogDescription className="text-white/80">
+            Daftarkan produk beserta foto 9:16 dan link. Link afiliasi opsional — isi bersama akun pemiliknya.
+          </DialogDescription>
+        </div>
+
+        {/* Close button, top-right of the whole composition */}
+        <Button
+          variant="secondary"
+          size="icon-sm"
+          aria-label="Tutup"
+          className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full shadow-md sm:-right-3 sm:left-auto sm:translate-x-0"
+          onClick={() => setOpen(false)}
+        >
+          ✕
+        </Button>
       </DialogContent>
     </Dialog>
   )

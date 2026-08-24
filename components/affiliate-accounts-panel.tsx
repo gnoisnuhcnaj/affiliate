@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Skeleton } from '@/components/ui/skeleton'
 import { AffiliateAccountCard, type AffiliateAccountCardData } from './affiliate-account-card'
 import { NewAffiliateAccountDialog } from './new-affiliate-account-dialog'
@@ -10,18 +10,19 @@ export function AffiliateAccountsPanel() {
   const [accounts, setAccounts] = useState<AffiliateAccountCardData[] | null>(null)
   const [error, setError] = useState(false)
 
-  useEffect(() => {
-    let cancelled = false
-    fetch('/api/affiliate-accounts')
-      .then((res) => res.json())
-      .then((data) => {
-        if (!cancelled) setAccounts(data.accounts as AffiliateAccountCardData[])
-      })
-      .catch(() => setError(true))
-    return () => {
-      cancelled = true
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch('/api/affiliate-accounts')
+      const data = await res.json()
+      setAccounts(data.accounts as AffiliateAccountCardData[])
+    } catch {
+      setError(true)
     }
   }, [])
+
+  useEffect(() => {
+    void load()
+  }, [load])
 
   return (
     <div className="flex flex-col gap-6">
@@ -29,7 +30,7 @@ export function AffiliateAccountsPanel() {
         <p className="text-sm text-muted-foreground">
           Pemilik link affiliate per program — komisi cair ke akun ini.
         </p>
-        <NewAffiliateAccountDialog />
+        <NewAffiliateAccountDialog onChanged={() => void load()} />
       </div>
       {error && <p className="text-sm text-destructive">Gagal memuat daftar akun affiliate.</p>}
       {!error && accounts === null && (
@@ -44,7 +45,7 @@ export function AffiliateAccountsPanel() {
       {accounts !== null && accounts.length > 0 && (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {accounts.map((a) => (
-            <AffiliateAccountCard key={a.id} account={a} />
+            <AffiliateAccountCard key={a.id} account={a} onChanged={() => void load()} />
           ))}
         </div>
       )}

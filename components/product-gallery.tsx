@@ -142,6 +142,8 @@ export function ProductGallery({ products }: { products: ProductForGallery[] }) 
               }}
               open={open}
               onClose={onDrawerClose}
+              brandOptions={Array.from(new Set(products.map((p) => p.brand).filter(Boolean))).sort()}
+              picOptions={Array.from(new Set(products.map((p) => p.picName ?? '').filter(Boolean))).sort()}
             />
           )}
         />
@@ -162,6 +164,8 @@ export function ProductGallery({ products }: { products: ProductForGallery[] }) 
           }}
           open
           onClose={() => setSelectedProduct(null)}
+          brandOptions={Array.from(new Set(products.map((p) => p.brand).filter(Boolean))).sort()}
+          picOptions={Array.from(new Set(products.map((p) => p.picName ?? '').filter(Boolean))).sort()}
         />
       )}
     </>

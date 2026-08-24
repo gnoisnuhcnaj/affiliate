@@ -14,7 +14,7 @@ export interface AffiliateAccountCardData {
   linkCount: number
 }
 
-export function AffiliateAccountCard({ account }: { account: AffiliateAccountCardData }) {
+export function AffiliateAccountCard({ account, onChanged }: { account: AffiliateAccountCardData; onChanged?: () => void }) {
   return (
     <Card>
       <CardHeader>
@@ -32,7 +32,7 @@ export function AffiliateAccountCard({ account }: { account: AffiliateAccountCar
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <AffiliateAccountActions accountId={account.id} status={account.status} notes={null} />
+        <AffiliateAccountActions accountId={account.id} status={account.status} notes={null} onChanged={onChanged} />
       </CardContent>
     </Card>
   )

@@ -24,10 +24,12 @@ export function AffiliateAccountActions({
   accountId,
   status,
   notes,
+  onChanged,
 }: {
   accountId: string
   status: string
   notes: string | null
+  onChanged?: () => void
 }) {
   const router = useRouter()
   const [saving, setSaving] = useState(false)
@@ -48,6 +50,7 @@ export function AffiliateAccountActions({
         return
       }
       toast.success(successMessage)
+      onChanged?.()
       router.refresh()
     } catch {
       toast.error('Gagal menyimpan')
@@ -94,6 +97,7 @@ export function AffiliateAccountActions({
           ? `Akun dihapus beserta ${data.deletedLinkCount} link afiliasi produk`
           : 'Akun affiliate dihapus',
       )
+      onChanged?.()
       router.refresh()
     } catch {
       toast.error('Gagal menghapus akun')

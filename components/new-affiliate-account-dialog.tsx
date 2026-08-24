@@ -19,7 +19,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 
 const PLATFORM_LABELS = { shopee: 'Shopee', tiktok: 'TikTok' } as const
 
-export function NewAffiliateAccountDialog() {
+export function NewAffiliateAccountDialog({ onChanged }: { onChanged?: () => void }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -63,6 +63,7 @@ export function NewAffiliateAccountDialog() {
       toast.success('Akun affiliate ditambahkan')
       resetForm()
       setOpen(false)
+      onChanged?.()
       router.refresh()
     } catch {
       toast.error('Gagal menambah akun affiliate')
