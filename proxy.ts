@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 
 /**
- * Dashboard lockdown. When DASHBOARD_PASSWORD is set:
+ * Dashboard lockdown (Next.js 16: the middleware convention is now `proxy`).
+ * When DASHBOARD_PASSWORD is set:
  * - every page and /api/* request must carry a valid session cookie
  *   (issued by POST /api/auth/login), except the public exemptions below.
  * - /api/agent/* stays authenticated by its own AGENT_API_KEY bearer check
@@ -22,7 +23,7 @@ function isPublic(pathname: string): boolean {
   return PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))
 }
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const enabled = !!process.env.DASHBOARD_PASSWORD
   if (!enabled || isPublic(request.nextUrl.pathname)) return NextResponse.next()
 
@@ -42,7 +43,7 @@ export async function middleware(request: NextRequest) {
 /**
  * Verify "<expiresAtMs>.<hexHmac>" against HMAC-SHA256(DASHBOARD_PASSWORD).
  * Same scheme as lib/dashboard-auth (node:crypto on the server side); here we
- * re-implement it with WebCrypto because middleware runs on the Edge runtime.
+ * re-implement it with WebCrypto so it also runs outside the Node runtime.
  */
 async function isValidSession(token: string): Promise<boolean> {
   const dot = token.lastIndexOf('.')
