@@ -149,9 +149,11 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
         showCloseButton={false}
         className="w-fit max-w-none gap-0 border-0 bg-transparent p-0 ring-0 shadow-none [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent"
       >
-        {/* Two SEPARATE cards floating side by side: the standalone 9:16 photo
-            picker (its own component, carousel-card look) and the form card. */}
-        <div className="flex items-stretch gap-6">
+        {/* Two SEPARATE cards: the standalone 9:16 photo picker (its own
+            component, carousel-card look) and the form card. Side by side on
+            wide screens, stacked (scrollable page) when the viewport is too
+            narrow to fit both. */}
+        <div className="flex max-h-[calc(100dvh-2rem)] flex-col gap-6 overflow-y-auto lg:max-h-none lg:flex-row lg:items-stretch lg:overflow-visible">
           <ProductPhotoPicker
             previewUrl={previewUrl}
             onPickFile={handlePickFile}
@@ -163,7 +165,7 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
           />
 
         {/* Right: the form card, stretched to match the photo card's height */}
-        <div className="flex min-w-0 flex-col self-stretch overflow-hidden rounded-xl bg-popover text-popover-foreground ring-1 ring-foreground/10 sm:w-md">
+        <div className="flex min-w-0 flex-col self-center overflow-hidden rounded-xl bg-popover text-popover-foreground ring-1 ring-foreground/10 sm:w-md lg:self-stretch">
           <div className="min-h-0 flex-1 overflow-y-auto p-6 pb-0">
           <FieldGroup>
           <Field data-invalid={attempted && !brandFilled}>

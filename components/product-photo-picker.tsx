@@ -31,7 +31,9 @@ export function ProductPhotoPicker({
   return (
     // Same sizing logic as the carousel card in product-carousel-modal.tsx:
     // height driven by viewport, width follows from the locked 9:16 ratio.
-    <div className="relative aspect-[9/16] h-[min(calc(100dvh-120px),853px)] max-w-full shrink-0 overflow-hidden rounded-[38px] bg-black group dark:bg-white">
+    // Stacked below lg (width-driven so it fits narrow screens); side by
+    // side at lg+ where the viewport height leads.
+    <div className="relative aspect-[9/16] h-auto w-full max-w-[340px] shrink-0 self-center overflow-hidden rounded-[38px] bg-black group dark:bg-white lg:h-[min(calc(100dvh-120px),853px)] lg:w-auto lg:max-w-none lg:self-auto">
       <input
         ref={inputRef}
         type="file"
