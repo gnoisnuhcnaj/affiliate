@@ -29,9 +29,7 @@ interface ProductForSwitcher {
 interface ProductViewSwitcherProps {
   productsAll: ProductForSwitcher[]
   productsGallery: ProductForSwitcher[]
-  /** Extra carousel photo slots per product id (gallery photos linked via productId). */
-  variantFilenames: Record<string, string[]>
-  /** Product-OWNED extra slides per product id (the reorderable subset of variantFilenames). */
+  /** Product-OWNED extra slides per product id (reorderable via PATCH photoOrder). */
   extraFilenames: Record<string, string[]>
 }
 
@@ -41,7 +39,6 @@ interface ProductViewSwitcherProps {
 export default function ProductViewSwitcher({
   productsAll,
   productsGallery,
-  variantFilenames,
   extraFilenames,
 }: ProductViewSwitcherProps) {
   const [activeTab, setActiveTab] = useState<'gallery' | 'table'>('gallery')
@@ -172,11 +169,11 @@ export default function ProductViewSwitcher({
       </div>
 
       <TabsContent value="gallery" className="mt-4">
-        <ProductGallery products={filteredGallery} variantFilenames={variantFilenames} extraFilenames={extraFilenames} />
+        <ProductGallery products={filteredGallery} extraFilenames={extraFilenames} />
       </TabsContent>
 
       <TabsContent value="table" className="mt-4">
-        <ProductsList products={filteredAll} variantFilenames={variantFilenames} extraFilenames={extraFilenames} />
+        <ProductsList products={filteredAll} extraFilenames={extraFilenames} />
       </TabsContent>
     </Tabs>
   )

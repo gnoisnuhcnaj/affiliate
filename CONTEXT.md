@@ -15,7 +15,7 @@ Gambar di gallery yang menjadi bahan komentar posting. Satu foto terhubung ke pa
 _Avoid_: image, gambar, asset
 
 **Foto Produk Tambahan**:
-Slide 2..N milik satu Produk yang didaftarkan bersamaan saat Register Produk (Cover = slide 1). Aset khusus produk — tidak pernah muncul di Content; urutannya dikurasi lewat drag & drop di dialog registrasi.
+Slide 2..N milik satu Produk yang didaftarkan bersamaan saat Register Produk (Cover = slide 1). Aset khusus produk — tidak pernah muncul di Content; urutannya dikurasi lewat drag & drop di dialog registrasi maupun di strip carousel Brand Product. Foto Content yang di-link ke produk tidak termasuk slide carousel (lihat ADR-0004 revisi 2026-08-25).
 _Avoid_: foto varian produk (bentrok dengan varian carousel), foto gallery
 
 **Link Produk Langsung**:

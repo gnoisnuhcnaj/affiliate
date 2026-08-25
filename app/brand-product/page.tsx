@@ -1,7 +1,7 @@
 import { asc, desc } from 'drizzle-orm'
 import { NewProductDialog } from '@/components/new-product-dialog'
 import { getDb } from '@/db'
-import { photos, productPhotos, products } from '@/db/schema'
+import { productPhotos, products } from '@/db/schema'
 import ProductViewSwitcher from '@/components/product-view-switcher'
 
 export const dynamic = 'force-dynamic'
@@ -12,30 +12,20 @@ export default async function ProductsPage() {
   if (!db) return <div className="text-destructive">Database not available</div>
 
   const allProducts = await db.select().from(products).orderBy(desc(products.createdAt))
-  // Gallery photos linked to a registry product (ADR-0001) become extra
-  // carousel slots: filename list per product, oldest first (stable order).
-  const allPhotos = await db
-    .select({ id: photos.id, filename: photos.filename, productId: photos.productId })
-    .from(photos)
-    .orderBy(asc(photos.uploadedAt))
-  const variantFilenames: Record<string, string[]> = {}
-  // Product-OWNED extra slides (reorderable, persisted via PATCH photoOrder)
-  // tracked separately from gallery-linked ones (pinned, order derived).
+  // Carousel slides = product-OWNED photos only (cover + extras registered at
+  // creation, reorderable & persisted via PATCH photoOrder). Gallery photos
+  // linked to a product (ADR-0001) stay Content assets — they feed identity &
+  // affiliate links, but deliberately do NOT appear as product slides
+  // (decision 2026-08-25): Content uploads are a separate asset pool.
   const extraFilenames: Record<string, string[]> = {}
-  // Extra registration slides first, in the order curated at registration
-  // time — they are slides 2..N right after the cover.
+  // Extra registration slides in the order curated at registration time —
+  // they are slides 2..N right after the cover.
   const allProductPhotos = await db
     .select({ productId: productPhotos.productId, filename: productPhotos.filename })
     .from(productPhotos)
     .orderBy(asc(productPhotos.productId), asc(productPhotos.position))
   for (const pp of allProductPhotos) {
-    ;(variantFilenames[pp.productId] ??= []).push(pp.filename)
     ;(extraFilenames[pp.productId] ??= []).push(pp.filename)
-  }
-  // Gallery photos linked to a registry product append after them (ADR-0001).
-  for (const photo of allPhotos) {
-    if (!photo.productId) continue
-    ;(variantFilenames[photo.productId] ??= []).push(photo.filename)
   }
   const brandOptions = Array.from(new Set(allProducts.map(p => p.brand).filter(Boolean))).sort()
   const picOptions = Array.from(new Set(allProducts.map(p => p.picName).filter(Boolean))).sort()
@@ -60,7 +50,6 @@ export default async function ProductsPage() {
       <ProductViewSwitcher
         productsAll={allProducts}
         productsGallery={productsForGallery}
-        variantFilenames={variantFilenames}
         extraFilenames={extraFilenames}
       />
     </div>

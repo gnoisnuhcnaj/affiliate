@@ -2,8 +2,9 @@
 
 import { useEffect, useRef } from 'react'
 import { useTheme } from 'next-themes'
+import { motion } from 'motion/react'
 import { alignStripThumb } from '@/lib/strip-align'
-import { useStripDnD } from '@/lib/use-strip-dnd'
+import { STRIP_SPRING, useStripDnD } from '@/lib/use-strip-dnd'
 
 /**
  * Thumbnail strip of the Register Produk photo queue, styled after the
@@ -19,9 +20,8 @@ import { useStripDnD } from '@/lib/use-strip-dnd'
  *
  * "Cover" is a SLOT ROLE, not a locked photo: the pill sits on slot 0 and
  * whatever photo occupies that slot becomes products.photoFilename on
- * submit. Any photo can take it — via drag & drop or the strip's drag &
- * drop. Items here only handle selection (click / Enter / Space) and native
- * drag events.
+ * submit. Any photo can take it — every slot is draggable via the shared
+ * pointer hook (lib/use-strip-dnd.ts), and clicks / Enter / Space select.
  */
 export function ProductPhotoStrip({
   items,
@@ -98,8 +98,17 @@ export function ProductPhotoStrip({
           </div>
         )}
         {items.map(({ url }, index) => (
-        <div
+        // Motion owns POSITION + lift scale: `layout` animates the
+        // gap-opening slide when a live swap reorders the queue, `animate`
+        // plays the grab "lift" — appearance stays in plain CSS below so the
+        // transforms never fight. Pointer reorder itself remains our own
+        // hook (lib/use-strip-dnd.ts); touch-none keeps finger drags from
+        // turning into container scroll.
+        <motion.div
           key={url}
+          layout
+          transition={STRIP_SPRING}
+          animate={{ scale: dragging === index ? 1.07 : 1 }}
           {...thumbProps(index)}
           onClick={(e) => {
             consumeClick(e)
@@ -117,7 +126,7 @@ export function ProductPhotoStrip({
           aria-current={index === selectedIndex}
           className={`relative aspect-[9/16] w-20 shrink-0 touch-none cursor-grab overflow-hidden rounded-xl border shadow-md transition-all outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring focus-visible:opacity-100 lg:w-full ${
             // Live drag feedback: lift the slot being carried around.
-            dragging === index ? 'z-10 scale-[1.04] ring-2 ring-primary' : ''
+            dragging === index ? 'z-20 shadow-2xl ring-2 ring-primary' : ''
           } active:cursor-grabbing ${
             index === selectedIndex
               ? isDarkTheme
@@ -136,7 +145,7 @@ export function ProductPhotoStrip({
           {index === 0 && (
             <span className="absolute left-2 top-2 rounded bg-background/80 px-1.5 text-xs font-medium">Cover</span>
           )}
-        </div>
+        </motion.div>
       ))}
       </div>
     </div>

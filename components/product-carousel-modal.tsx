@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import { useTheme } from 'next-themes'
 import { X } from 'lucide-react'
+import { motion } from 'motion/react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {
@@ -16,7 +17,7 @@ import {
 } from '@/components/ui/carousel'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { alignStripThumb } from '@/lib/strip-align'
-import { useStripDnD } from '@/lib/use-strip-dnd'
+import { STRIP_SPRING, useStripDnD } from '@/lib/use-strip-dnd'
 import { CAROUSEL_DRAWER_WIDTH, ProductDetailDrawer } from './product-detail-drawer'
 import type { GalleryPhoto } from './gallery-grid'
 
@@ -24,9 +25,7 @@ export interface ProductForCarousel extends GalleryPhoto {
   productName: string
   brand: string
   picName: string
-  /** Extra photo slots of this product (gallery photos linked via productId). */
-  variantFilenames?: string[]
-  /** Product-OWNED extra slides (the reorderable subset of variantFilenames). */
+  /** Product-OWNED extra slides after the cover (reorderable via PATCH photoOrder). */
   extraFilenames?: string[]
 }
 
@@ -68,10 +67,10 @@ export function ProductCarouselModal({
   // Which slot of the current product's photo strip is shown. Resets to the
   // main photo whenever the product slide changes.
   const [variantIndex, setVariantIndex] = useState(0)
-  // Drag & drop reorder of the product's OWN slots (cover + extras) via
-  // pointer events (lib/use-strip-dnd.ts). The override holds the curated
-  // order optimistically while PATCH persists it; gallery-linked slots are
-  // pinned (not draggable, never accept swaps). Resets on product switch.
+  // Drag & drop reorder of the product's slots (cover + extras — every slot
+  // is product-owned) via pointer events (lib/use-strip-dnd.ts). The override
+  // holds the curated order optimistically while PATCH persists it. Resets on
+  // product switch.
   const [slotOrder, setSlotOrder] = useState<string[] | null>(null)
   // Synchronous mirror of the order being dragged — the hook's live swaps
   // must not depend on async React state to stay correct mid-gesture.
@@ -110,19 +109,16 @@ export function ProductCarouselModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialIndex])
 
-  // Slots of the product currently on screen: main photo first, then the
-  // linked gallery photos — or the drag-curated order while it is in flight.
+  // Slots of the product currently on screen: cover first, then its owned
+  // extras — or the drag-curated order while it is in flight. Every slot is
+  // product-owned and draggable; gallery-linked photos are NOT slides here.
   // Strip + keyboard nav only appear when there is more than one slot.
-  const variants = products[currentSlide]?.variantFilenames ?? []
-  const baseSlots = [products[currentSlide]?.filename, ...variants].filter(
-    (f): f is string => Boolean(f),
-  )
+  const baseSlots = [
+    products[currentSlide]?.filename,
+    ...(products[currentSlide]?.extraFilenames ?? []),
+  ].filter((f): f is string => Boolean(f))
   const slots = slotOrder ?? baseSlots
   const hasVariants = slots.length > 1
-  // Own slots = cover + product-owned extras: the contiguous draggable head
-  // of the strip. The count is invariant under cover swaps, so it stays
-  // correct even while the props are still pre-refresh stale.
-  const ownCount = 1 + (products[currentSlide]?.extraFilenames?.length ?? 0)
 
   // Persist a curated order: slot 0 becomes the cover server-side, the rest
   // get positions 1..N. On failure drop the override so the strip snaps back
@@ -134,9 +130,9 @@ export function ProductCarouselModal({
       const res = await fetch(`/api/products/${productId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        // Only the OWN head goes to the server — the strip's tail holds
-        // pinned gallery-linked slots the server must not store.
-        body: JSON.stringify({ photoOrder: order.slice(0, ownCount) }),
+        // Every slot is product-owned, so the whole order goes to the server;
+        // its validation expects exactly this set (order[0] becomes the cover).
+        body: JSON.stringify({ photoOrder: order }),
       })
       if (!res.ok) {
         const data = (await res.json().catch(() => null)) as { error?: string } | null
@@ -152,10 +148,10 @@ export function ProductCarouselModal({
     }
   }
 
-  // Pointer drag over the strip: swaps apply live into the override; release
-  // persists whatever the gesture left behind.
+  // Pointer drag over the strip: every slot is draggable, swaps apply live
+  // into the override; release persists whatever the gesture left behind.
   const { dragging, thumbProps, consumeClick } = useStripDnD({
-    ownCount,
+    ownCount: slots.length,
     onStart: () => {
       orderRef.current = slots
     },
@@ -247,19 +243,26 @@ export function ProductCarouselModal({
             }`}
           >
             {slots.map((filename, index) => (
-              // Pointer-based reorder (lib/use-strip-dnd.ts): own slots carry
-              // the gesture; pinned gallery slots stay click-only. touch-none
-              // keeps a finger drag from turning into container scroll.
-              <div
+              // Pointer-based reorder (lib/use-strip-dnd.ts): every slot is
+              // product-owned and draggable; touch-none keeps a finger drag
+              // from turning into container scroll. The motion wrapper owns
+              // POSITION: `layout` animates the gap-opening slide whenever a
+              // live swap reorders the list, `animate` plays the grab "lift"
+              // (scale) — transforms never fight because appearance stays in
+              // plain CSS on the button below.
+              <motion.div
                 key={filename}
-                {...(index < ownCount ? thumbProps(index) : {})}
+                layout
+                transition={STRIP_SPRING}
+                animate={{ scale: dragging === index ? 1.07 : 1 }}
+                {...thumbProps(index)}
                 onClick={(e) => {
                   consumeClick(e)
                   setVariantIndex(index)
                 }}
-                className={`shrink-0 ${
-                  index < ownCount ? 'touch-none cursor-grab active:cursor-grabbing' : ''
-                } ${dragging === index ? 'z-10 scale-[1.04]' : ''}`}
+                className={`shrink-0 touch-none cursor-grab active:cursor-grabbing ${
+                  dragging === index ? 'z-20' : ''
+                }`}
               >
                 <button
                   type="button"
@@ -267,6 +270,8 @@ export function ProductCarouselModal({
                   aria-current={index === variantIndex}
                   onClick={() => setVariantIndex(index)}
                   className={`relative aspect-[9/16] w-full overflow-hidden rounded-xl border shadow-md transition-all ${
+                    dragging === index ? 'cursor-grabbing shadow-2xl ring-2 ring-primary' : ''
+                  } ${
                     index === variantIndex
                       ? isDarkTheme
                         ? 'border-white/70 ring-2 ring-white/50'
@@ -284,7 +289,7 @@ export function ProductCarouselModal({
                     </span>
                   )}
                 </button>
-              </div>
+              </motion.div>
             ))}
           </div>
         )}

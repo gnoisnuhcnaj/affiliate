@@ -3,6 +3,13 @@
 import { useCallback, useRef, useState } from 'react'
 
 /**
+ * Shared spring for strip reorder animations (Motion `layout` wrappers):
+ * snappy enough to track rapid hover-swaps without feeling laggy. Both
+ * thumbnail strips import this so their feel stays identical.
+ */
+export const STRIP_SPRING = { type: 'spring', stiffness: 450, damping: 40 } as const
+
+/**
  * Pointer-based drag & drop for thumbnail strips (Register Produk queue and
  * the registered-product carousel strip share it).
  *

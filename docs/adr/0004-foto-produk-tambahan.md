@@ -14,10 +14,10 @@ Tabel baru **`product_photos`** (FK cascade ke products, kolom `position` int). 
 Urutan slot carousel Brand Product menjadi:
 
 ```
-[cover (products.photoFilename), ...product_photos by position, ...gallery photos by productId]
+[cover (products.photoFilename), ...product_photos by position]
 ```
 
-Foto yang di-link dari halaman Content tetap append setelahnya seperti semula.
+**Revisi 2026-08-25:** gallery photos yang di-link ke produk TIDAK lagi di-append sebagai slide carousel. Keputusan user: foto Content adalah pool aset terpisah yang di-upload lewat alurnya sendiri — link foto→produk tetap dipakai untuk identitas + sumber link affiliate payload agent, tapi tidak menyisipkan foto ke strip produk. Semua slot strip kini milik produk sehingga semuanya bisa didrag & drop (tidak ada lagi slot pinned).
 
 ## Alternatif yang ditolak
 

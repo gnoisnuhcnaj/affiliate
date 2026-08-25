@@ -27,13 +27,10 @@ export interface ProductForGallery {
 // is the read-only registry variant.
 export function ProductGallery({
   products,
-  variantFilenames,
   extraFilenames,
 }: {
   products: ProductForGallery[]
-  /** Extra carousel photo slots per product id (gallery photos linked via productId). */
-  variantFilenames: Record<string, string[]>
-  /** Product-OWNED extra slides per product id (the reorderable subset). */
+  /** Product-OWNED extra slides per product id (reorderable via PATCH photoOrder). */
   extraFilenames: Record<string, string[]>
 }) {
   const [selectedSlideIndex, setSelectedSlideIndex] = useState<number>(0)
@@ -41,7 +38,7 @@ export function ProductGallery({
   const [selectedProduct, setSelectedProduct] = useState<ProductForGallery | null>(null)
 
   // Carousel slides: products WITH a photo only — the card renders /photos/{key}.
-  // Each product's linked gallery photos join as extra slots of the same slide.
+  // Extra slots are product-owned photos only (see page.tsx).
   const carouselItems = useMemo<ProductForCarousel[]>(
     () =>
       products
@@ -49,7 +46,6 @@ export function ProductGallery({
         .map((p) => ({
           id: p.id,
           filename: p.photoFilename as string,
-          variantFilenames: variantFilenames[p.id] ?? [],
           extraFilenames: extraFilenames[p.id] ?? [],
           affiliateLink: p.shopeeLink,
           productName: p.name,
@@ -61,7 +57,7 @@ export function ProductGallery({
           comment: null,
           uploadedAt: p.createdAt,
         })),
-    [products, variantFilenames, extraFilenames],
+    [products, extraFilenames],
   )
 
   const openCarousel = (product: ProductForGallery) => {
