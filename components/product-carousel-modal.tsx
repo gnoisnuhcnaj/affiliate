@@ -234,38 +234,50 @@ export function ProductCarouselModal({
             }`}
           >
             {slots.map((filename, index) => (
-              <button
+              // The DRAG lives on a plain wrapper div, not on the button:
+              // browsers refuse to start a native HTML5 drag from <button>
+              // (activation behavior swallows the gesture; Safari additionally
+              // wants -webkit-user-drag), and the nested <img> is natively
+              // draggable and steals it into a plain image drag — the exact
+              // mechanics that made the Register strip work are mirrored here
+              // (div wrapper carries the events, img ignores the pointer).
+              <div
                 key={filename}
-                type="button"
                 draggable={index < ownCount}
                 onDragStart={() => setDragIndex(index)}
                 onDragOver={(e) => {
                   if (dragIndex !== null && index < ownCount) e.preventDefault()
                 }}
                 onDrop={() => handleSlotDrop(index)}
-                aria-label={`Foto varian ${index + 1} dari ${slots.length}`}
-                aria-current={index === variantIndex}
-                onClick={() => setVariantIndex(index)}
-                className={`relative aspect-[9/16] w-full shrink-0 overflow-hidden rounded-xl border shadow-md transition-all ${
-                  index < ownCount ? 'cursor-grab active:cursor-grabbing' : ''
-                } ${
-                  index === variantIndex
-                    ? isDarkTheme
-                      ? 'border-white/70 ring-2 ring-white/50'
-                      : 'border-black/60 ring-2 ring-black/40'
-                    : `${isDarkTheme ? 'border-white/25' : 'border-black/20'} opacity-60 hover:opacity-100`
+                onDragEnd={() => setDragIndex(null)}
+                className={`shrink-0 ${
+                  index < ownCount ? 'cursor-grab active:cursor-grabbing [-webkit-user-drag:element]' : ''
                 }`}
               >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={`/photos/${filename}`} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
-                {/* Slot 0 is the cover (products.photoFilename) — same pill
-                    semantics as the Register Produk strip. */}
-                {index === 0 && (
-                  <span className="absolute left-2 top-2 rounded bg-background/80 px-1.5 text-xs font-medium">
-                    Cover
-                  </span>
-                )}
-              </button>
+                <button
+                  type="button"
+                  aria-label={`Foto varian ${index + 1} dari ${slots.length}`}
+                  aria-current={index === variantIndex}
+                  onClick={() => setVariantIndex(index)}
+                  className={`relative aspect-[9/16] w-full overflow-hidden rounded-xl border shadow-md transition-all ${
+                    index === variantIndex
+                      ? isDarkTheme
+                        ? 'border-white/70 ring-2 ring-white/50'
+                        : 'border-black/60 ring-2 ring-black/40'
+                      : `${isDarkTheme ? 'border-white/25' : 'border-black/20'} opacity-60 hover:opacity-100`
+                  }`}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={`/photos/${filename}`} alt="" loading="lazy" decoding="async" className="pointer-events-none h-full w-full object-cover" />
+                  {/* Slot 0 is the cover (products.photoFilename) — same pill
+                      semantics as the Register Produk strip. */}
+                  {index === 0 && (
+                    <span className="absolute left-2 top-2 rounded bg-background/80 px-1.5 text-xs font-medium">
+                      Cover
+                    </span>
+                  )}
+                </button>
+              </div>
             ))}
           </div>
         )}
