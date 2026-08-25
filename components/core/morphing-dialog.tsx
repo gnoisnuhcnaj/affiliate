@@ -29,6 +29,9 @@ import { XIcon } from 'lucide-react';
  * - MorphingDialogTrigger additionally accepts `variants` so grid entrance
  *   stagger (parent InView variant propagation) survives the swap from a
  *   plain motion.button;
+ * - Escape respects layered dismissal: when a Radix layer sits above this
+ *   dialog (detail drawer, AlertDialog) and already consumed the event, the
+ *   carousel stays open — Escape peels one layer per press;
  * - repo hygiene: TS strict types, aria-hidden not needed (dialog semantics
  *   are real here).
  */
@@ -188,7 +191,18 @@ export function MorphingDialogContent({
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      if (
+        event.key === 'Escape' &&
+        // Layered dismissal: a nested Radix layer above this dialog (detail
+        // drawer, confirm AlertDialog) consumes the first Escape for itself
+        // and marks the event defaultPrevented. Only close when no other
+        // modal is open, so Escape peels one layer at a time instead of
+        // tearing everything down at once.
+        !event.defaultPrevented &&
+        !document.querySelector(
+          '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]',
+        )
+      ) {
         setIsOpen(false);
       }
       if (event.key === 'Tab') {
