@@ -1,6 +1,8 @@
 'use client'
 
 import { useRef } from 'react'
+import { useTheme } from 'next-themes'
+import { Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
 /**
@@ -10,9 +12,11 @@ import { Button } from '@/components/ui/button'
  * looks exactly like the final card in Content.
  *
  * Single-file mode (Upload Foto): one preview, "Ganti foto" swaps it.
- * Queue mode (Register Produk): pass multiple + onDelete to get "+ Tambah"
- * and "Hapus" buttons on the preview pane; the thumbnail strip lives beside
- * the card (ProductPhotoStrip) and owns selection/reorder state upstream.
+ * Queue mode (Register Produk): pass multiple + onDelete to get the iOS-glass
+ * controls of the registered carousel pane — trash icon top-right ("Hapus"),
+ * "+ Tambah" stadium bottom-right (24px inset, same material pair); the
+ * thumbnail strip lives beside the card (ProductPhotoStrip) and owns
+ * selection/reorder state upstream.
  */
 export function ProductPhotoPicker({
   previewUrl,
@@ -38,6 +42,13 @@ export function ProductPhotoPicker({
   onDelete?: () => void
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
+  // Pure-iOS Liquid Glass styling (same as product-carousel-modal.tsx): the
+  // controls follow the THEME — light → milky glass, dark → charcoal glass.
+  const { resolvedTheme } = useTheme()
+  const isDarkTheme = resolvedTheme === 'dark'
+  const glass = isDarkTheme
+    ? 'border-black/10 bg-black/25 text-white hover:bg-black/35 hover:text-white!'
+    : 'border-white/60 bg-white/45 text-black hover:bg-white/55 hover:text-black!'
 
   return (
     // Same sizing logic as the carousel card in product-carousel-modal.tsx:
@@ -62,24 +73,27 @@ export function ProductPhotoPicker({
           <img src={previewUrl} alt={`Preview ${label}`} className="h-full w-full object-contain" />
           <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-black/70 to-transparent" />
           {onDelete ? (
-            <div className="absolute inset-x-0 bottom-4 flex justify-center gap-2">
+            <>
+              {/* Top-right: delete the previewed slide — same corner, inset and
+                  icon-button metrics as the carousel's X control. */}
               <Button
-                size="sm"
-                variant="secondary"
-                className="rounded-full px-4"
+                variant="ghost"
+                size="icon-lg"
+                aria-label="Hapus foto"
+                className={`absolute top-6 right-6 z-20 rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 transition-colors ${glass}`}
+                onClick={onDelete}
+              >
+                <Trash2 />
+              </Button>
+              {/* Bottom-right: append more photos to the queue. */}
+              <Button
+                variant="ghost"
+                className={`absolute right-6 bottom-6 z-20 h-auto rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 px-4 py-2 text-sm font-medium transition-colors ${glass}`}
                 onClick={() => inputRef.current?.click()}
               >
                 + Tambah{fileCount > 0 ? ` (${fileCount})` : ''}
               </Button>
-              <Button
-                size="sm"
-                variant="secondary"
-                className="rounded-full px-4 text-destructive hover:text-destructive"
-                onClick={onDelete}
-              >
-                Hapus
-              </Button>
-            </div>
+            </>
           ) : (
             <Button
               size="sm"
