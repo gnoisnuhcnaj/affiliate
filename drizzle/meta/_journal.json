@@ -64,6 +64,20 @@
       "when": 1787572589064,
       "tag": "0008_heavy_pete_wisdom",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1787656444903,
+      "tag": "0009_pretty_patriot",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1787656767596,
+      "tag": "0010_cooing_albert_cleary",
+      "breakpoints": true
     }
   ]
 }

@@ -6,6 +6,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { AccountActions } from '@/components/account-actions'
 import { NewAccountDialog } from '@/components/new-account-dialog'
 import { AffiliateAccountsPanel } from '@/components/affiliate-accounts-panel'
+import { SocialAccountsPanel } from '@/components/social-accounts-panel'
 import { getDb } from '@/db'
 import type { DbConnection } from '@/db'
 import { accounts, postings } from '@/db/schema'
@@ -88,12 +89,16 @@ export default async function AccountsPage() {
         <TabsList>
           <TabsTrigger value="threads">Akun Threads</TabsTrigger>
           <TabsTrigger value="affiliate">Akun Affiliate</TabsTrigger>
+          <TabsTrigger value="sosmed">Akun Sosmed</TabsTrigger>
         </TabsList>
         <TabsContent value="threads" className="flex flex-col gap-6">
           <ThreadsAccounts />
         </TabsContent>
         <TabsContent value="affiliate" className="flex flex-col gap-6">
           <AffiliateAccountsPanel />
+        </TabsContent>
+        <TabsContent value="sosmed" className="flex flex-col gap-6">
+          <SocialAccountsPanel />
         </TabsContent>
       </Tabs>
     </div>
