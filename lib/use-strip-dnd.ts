@@ -15,9 +15,12 @@ import { useCallback, useRef, useState } from 'react'
  * hovering another slot → release commits. Works identically for mouse and
  * touch (pair with `touch-none` on the draggable elements).
  *
- * A plain click never becomes a drag: below the threshold nothing activates,
- * and the click that follows a completed drag is suppressed via
- * `consumeClick` so selection doesn't fire after a reorder.
+ * The move/up tracking lives on WINDOW listeners, not on the pressed element:
+ * with real input, pointermove lands on whichever slot is under the cursor
+ * (setPointerCapture proved unreliable in practice), so the gesture must not
+ * depend on which element the events target. A plain click never becomes a
+ * drag (5px threshold), and the click that follows a completed drag is
+ * suppressed via `consumeClick` so selection doesn't fire after a reorder.
  */
 export function useStripDnD({
   ownCount,
@@ -35,8 +38,9 @@ export function useStripDnD({
   onEnd?: () => void
 }) {
   const [dragging, setDragging] = useState<number | null>(null)
-  // Per-gesture state lives in a ref: pointermove must read the LATEST index
-  // even though React state hasn't re-rendered yet between rapid swaps.
+  // Per-gesture state lives in a ref: the window-level move handler must read
+  // the LATEST index even though React state hasn't re-rendered yet between
+  // rapid swaps.
   const gesture = useRef<{ index: number; startX: number; startY: number; moved: boolean } | null>(null)
   const justDragged = useRef(false)
 
@@ -56,47 +60,44 @@ export function useStripDnD({
         if (index >= ownCount) return
         if (e.pointerType === 'mouse' && e.button !== 0) return
         gesture.current = { index, startX: e.clientX, startY: e.clientY, moved: false }
-        // Capture: every later move/up lands here even outside the strip.
-        // Throws if the pointer vanished between event dispatch and capture
-        // (e.g. synthetic events) — the gesture degrades gracefully instead.
-        try {
-          e.currentTarget.setPointerCapture(e.pointerId)
-        } catch {
-          // no active pointer — keep tracking via plain bubbling events
+
+        // Window-level tracking: see docstring — the events may target any
+        // element while dragging, so they are intercepted globally.
+        const move = (ev: PointerEvent) => {
+          const g = gesture.current
+          if (!g) return
+          if (!g.moved) {
+            if (Math.hypot(ev.clientX - g.startX, ev.clientY - g.startY) < 5) return
+            g.moved = true
+            justDragged.current = true
+            onStart?.()
+            setDragging(g.index)
+          }
+          const over = slotIndexAt(ev.clientX, ev.clientY)
+          if (over === null || over === g.index || over >= ownCount) return
+          onSwap(g.index, over)
+          g.index = over
+          setDragging(over)
         }
-      },
-      onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
-        const g = gesture.current
-        if (!g || g.index !== index) return
-        if (!g.moved) {
-          if (Math.hypot(e.clientX - g.startX, e.clientY - g.startY) < 5) return
-          g.moved = true
-          justDragged.current = true
-          onStart?.()
-          setDragging(g.index)
+        const up = () => {
+          const g = gesture.current
+          gesture.current = null
+          setDragging(null)
+          window.removeEventListener('pointermove', move)
+          window.removeEventListener('pointerup', up)
+          window.removeEventListener('pointercancel', up)
+          if (!g?.moved) return
+          // Clear justDragged on a macrotask so the click dispatched right
+          // after this pointerup still sees it (and gets suppressed), while
+          // the NEXT independent click starts clean.
+          setTimeout(() => {
+            justDragged.current = false
+          }, 0)
+          onEnd?.()
         }
-        const over = slotIndexAt(e.clientX, e.clientY)
-        if (over === null || over === g.index || over >= ownCount) return
-        onSwap(g.index, over)
-        g.index = over
-        setDragging(over)
-      },
-      onPointerUp: () => {
-        const g = gesture.current
-        gesture.current = null
-        setDragging(null)
-        if (!g?.moved) return
-        // Clear justDragged on a macrotask so the click dispatched right
-        // after this pointerup still sees it (and gets suppressed), while
-        // the NEXT independent click starts clean.
-        setTimeout(() => {
-          justDragged.current = false
-        }, 0)
-        onEnd?.()
-      },
-      onPointerCancel: () => {
-        gesture.current = null
-        setDragging(null)
+        window.addEventListener('pointermove', move)
+        window.addEventListener('pointerup', up)
+        window.addEventListener('pointercancel', up)
       },
     }),
     [ownCount, onStart, onSwap, onEnd, slotIndexAt],
