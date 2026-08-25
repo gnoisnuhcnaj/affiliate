@@ -31,7 +31,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (body.picId !== undefined) picError = await validatePicIsStaff(db, body.picId)
     if (picError) return NextResponse.json({ error: picError }, { status: 400 })
 
-    await updateContent(db, id, {
+    const removedKeys = await updateContent(db, id, {
       name: body.name,
       photoFilename: body.photoFilename,
       videoFilename: body.videoFilename,
@@ -41,6 +41,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       picId: body.picId,
       notes: body.notes,
     })
+    for (const key of removedKeys) {
+      await deletePhoto(key) // best-effort; media yang tidak lagi dirujuk dihapus dari bucket
+    }
     return NextResponse.json({ ok: true })
   } catch (error) {
     console.error('Update content failed:', error)

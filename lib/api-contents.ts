@@ -79,6 +79,9 @@ export function validateContent(body: {
   if (body.type === 'single_photo' && !body.photoFilename?.trim()) return 'Single photo wajib punya 1 foto'
   if (body.type === 'carousel' && !(body.slides && body.slides.length > 0)) return 'Carousel wajib punya minimal 1 slide'
   if (body.type === 'reel' && !body.videoFilename?.trim()) return 'Reel wajib punya file video'
+  if ((body.type === 'single_photo' || body.type === 'carousel') && body.videoFilename?.trim()) {
+    return 'Hanya reel yang boleh membawa video'
+  }
   if (!body.picId?.trim()) return 'PIC wajib dipilih'
   return null
 }
@@ -136,13 +139,18 @@ export async function createContent(db: DbConnection, input: ContentInput): Prom
 
 /**
  * Update a Content. Media sets (slides / products) are replaced wholesale when
- * provided — registration-style editing, not per-slide surgery.
+ * provided — registration-style editing, not per-slide surgery. Returns the
+ * storage keys this content no longer references so the caller can delete the
+ * now-orphaned objects from the bucket.
  */
 export async function updateContent(
   db: DbConnection,
   id: string,
   updates: Partial<Omit<ContentInput, 'type'>>,
-): Promise<void> {
+): Promise<string[]> {
+  const before = (await db.select().from(contents).where(eq(contents.id, id)))[0]
+  const beforeSlides = await db.select().from(contentPhotos).where(eq(contentPhotos.contentId, id))
+
   const set: Record<string, unknown> = {}
   if (updates.name !== undefined) set.name = updates.name.trim()
   if (updates.photoFilename !== undefined) set.photoFilename = updates.photoFilename?.trim() || null
@@ -170,6 +178,20 @@ export async function updateContent(
       await db.insert(contentProducts).values(nextProductIds.map((productId) => ({ contentId: id, productId })))
     }
   }
+
+  // Diff old vs new media references — dropped files become bucket deletions.
+  const removed: string[] = []
+  const keptSlides = new Set(updates.slides ?? beforeSlides.map((s) => s.filename))
+  for (const slide of beforeSlides) {
+    if (!keptSlides.has(slide.filename)) removed.push(slide.filename)
+  }
+  if (updates.photoFilename !== undefined && before.photoFilename && updates.photoFilename !== before.photoFilename) {
+    removed.push(before.photoFilename)
+  }
+  if (updates.videoFilename !== undefined && before.videoFilename && updates.videoFilename !== before.videoFilename) {
+    removed.push(before.videoFilename)
+  }
+  return removed
 }
 
 /**

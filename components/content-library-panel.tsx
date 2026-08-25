@@ -120,7 +120,15 @@ export function ContentLibraryPanel() {
             return (
               <Card key={c.id} className="overflow-hidden py-0">
                 <div className="flex h-40 items-center justify-center border-b bg-muted/40">
-                  {cover ? (
+                  {c.type === 'reel' && c.videoFilename ? (
+                    /* Streaming via proxy /videos dengan range seek; metadata-only agar ringan */
+                    <video
+                      src={`/videos/${c.videoFilename}`}
+                      controls
+                      preload="metadata"
+                      className="size-full bg-black object-contain"
+                    />
+                  ) : cover ? (
                     /* eslint-disable-next-line @next/next/no-img-element */
                     <img src={`/photos/${cover}`} alt={c.name} className="size-full object-cover" />
                   ) : (

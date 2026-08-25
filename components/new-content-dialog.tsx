@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { ArrowDown, ArrowUp, ImagePlus, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Film, ImagePlus, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -14,10 +14,44 @@ import {
 } from '@/components/ui/dialog'
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import { Progress } from '@/components/ui/progress'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ProductMultiSelect, type ProductOption } from './product-multi-select'
+import { MAX_VIDEO_BYTES, planParts } from '@/lib/video-upload'
 
-const TYPE_LABELS = { single_photo: 'Single Photo', carousel: 'Carousel' } as const
+const TYPE_LABELS = { single_photo: 'Single Photo', carousel: 'Carousel', reel: 'Reel' } as const
+
+function formatBytes(bytes: number): string {
+  if (bytes >= 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024 / 1024).toFixed(1)} GB`
+  if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+  return `${Math.round(bytes / 1024)} KB`
+}
+
+/** PUT one part straight to the bucket, reporting incremental bytes. */
+function putPart(url: string, chunk: Blob, onLoaded: (loaded: number) => void): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('PUT', url)
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) onLoaded(e.loaded)
+    }
+    xhr.onload = () => {
+      if (xhr.status < 200 || xhr.status >= 300) {
+        reject(new Error(`Upload bagian video gagal (${xhr.status})`))
+        return
+      }
+      // R2 exposes the part ETag only if bucket CORS lists ETag in ExposeHeaders.
+      const etag = xhr.getResponseHeader('ETag') ?? xhr.getResponseHeader('etag')
+      if (!etag) {
+        reject(new Error('ETag part tidak terbaca — pastikan CORS bucket mengekspos header ETag'))
+        return
+      }
+      resolve(etag.replace(/"/g, ''))
+    }
+    xhr.onerror = () => reject(new Error('Koneksi terputus saat upload video'))
+    xhr.send(chunk)
+  })
+}
 
 export interface ContentData {
   id: string
@@ -39,6 +73,12 @@ interface PendingSlide {
   filename?: string
   file?: File
   previewUrl: string
+}
+
+interface PendingVideo {
+  /** Existing storage key (edit mode) or undefined when a new File awaits upload. */
+  filename?: string
+  file?: File
 }
 
 interface StaffOption {
@@ -75,9 +115,13 @@ export function NewContentDialog({
   const [notes, setNotes] = useState('')
   const [cover, setCover] = useState<{ filename?: string; file?: File; previewUrl: string } | null>(null)
   const [slides, setSlides] = useState<PendingSlide[]>([])
+  const [video, setVideo] = useState<PendingVideo | null>(null)
+  const [progress, setProgress] = useState<number | null>(null)
 
   const coverInputRef = useRef<HTMLInputElement>(null)
   const slidesInputRef = useRef<HTMLInputElement>(null)
+  const videoInputRef = useRef<HTMLInputElement>(null)
+  const busyRef = useRef(false)
 
   // Reseed the form whenever the dialog opens for a different target.
   useEffect(() => {
@@ -94,6 +138,8 @@ export function NewContentDialog({
         : null,
     )
     setSlides(content?.slideFilenames.map((f) => ({ filename: f, previewUrl: `/photos/${f}` })) ?? [])
+    setVideo(content?.videoFilename ? { filename: content.videoFilename } : null)
+    setProgress(null)
     setAttempted(false)
     void fetch('/api/team/staff')
       .then((res) => res.json())
@@ -104,7 +150,13 @@ export function NewContentDialog({
   const nameFilled = name.trim().length > 0
   const picFilled = picId !== null
   const mediaFilled =
-    type === 'single_photo' ? cover !== null : type === 'carousel' ? slides.length > 0 : true
+    type === 'single_photo' ? cover !== null : type === 'carousel' ? slides.length > 0 : video !== null
+
+  // Ignore close requests while an upload/save is in flight (ESC / overlay click).
+  const handleOpenChange = (open: boolean) => {
+    if (!open && busyRef.current) return
+    onOpenChange(open)
+  }
 
   const moveSlide = (index: number, dir: -1 | 1) => {
     setSlides((prev) => {
@@ -135,11 +187,57 @@ export function NewContentDialog({
     return data.filename as string
   }
 
+  /** Presigned multipart flow: initiate → PUT parts → complete; aborts on any failure. */
+  const uploadVideoMultipart = async (file: File): Promise<string> => {
+    const initRes = await fetch('/api/contents/video/initiate', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ size: file.size, contentType: file.type }),
+    })
+    const initData = await initRes.json()
+    if (!initRes.ok) throw new Error(initData.error ?? 'Gagal memulai upload video')
+
+    const { key, uploadId, urls } = initData as { key: string; uploadId: string; urls: string[] }
+    try {
+      const parts = planParts(file.size)
+      let doneBytes = 0
+      const completed: Array<{ partNumber: number; etag: string }> = []
+      for (let i = 0; i < parts.length; i++) {
+        const part = parts[i]
+        const etag = await putPart(urls[i], file.slice(part.start, part.end), (loaded) => {
+          setProgress(Math.min(99, Math.round(((doneBytes + loaded) / file.size) * 100)))
+        })
+        doneBytes += part.end - part.start
+        completed.push({ partNumber: part.partNumber, etag })
+      }
+      const completeRes = await fetch('/api/contents/video/complete', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ key, uploadId, parts: completed }),
+      })
+      if (!completeRes.ok) throw new Error('Gagal menyelesaikan upload video')
+      return key
+    } catch (error) {
+      // Never leave billed orphan parts behind.
+      void fetch('/api/contents/video/abort', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ key, uploadId }),
+      })
+      throw error
+    }
+  }
+
   const handleSubmit = async () => {
     if (!nameFilled || !picFilled || !mediaFilled) {
       setAttempted(true)
       return
     }
+    if (video?.file && video.file.size > MAX_VIDEO_BYTES) {
+      toast.error('Ukuran video maksimal 500MB')
+      return
+    }
+    busyRef.current = true
     setSaving(true)
     try {
       let photoFilename = cover?.filename ?? null
@@ -153,11 +251,19 @@ export function NewContentDialog({
         }
       }
 
+      let videoFilename: string | null = video?.filename ?? null
+      if (type === 'reel' && video?.file) {
+        setProgress(0)
+        videoFilename = await uploadVideoMultipart(video.file)
+        setProgress(null)
+      }
+
       const payload = {
         name: name.trim(),
         type,
         photoFilename: type === 'single_photo' ? photoFilename : null,
         slides: type === 'carousel' ? slideFilenames : [],
+        videoFilename: type === 'reel' ? videoFilename : null,
         productIds,
         gdriveLink: gdriveLink.trim(),
         picId,
@@ -180,17 +286,20 @@ export function NewContentDialog({
         return
       }
       toast.success(content ? 'Content diperbarui' : 'Content terdaftar — dianggap selesai editing')
+      busyRef.current = false
       onOpenChange(false)
       onChanged?.()
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Gagal menyimpan content')
     } finally {
       setSaving(false)
+      setProgress(null)
+      busyRef.current = false
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{content ? 'Edit Content' : '+ Register Content'}</DialogTitle>
@@ -304,6 +413,52 @@ export function NewContentDialog({
             </Field>
           )}
 
+          {type === 'reel' && (
+            <Field data-invalid={(attempted && !mediaFilled) || undefined}>
+              <FieldLabel>Video (MP4/WebM/MOV, maks 500MB)</FieldLabel>
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center gap-3">
+                  <Button variant="outline" onClick={() => videoInputRef.current?.click()}>
+                    <Film className="mr-2 size-4" />
+                    {video ? 'Ganti video' : 'Pilih video'}
+                  </Button>
+                  {video && (
+                    <span className="truncate text-sm text-muted-foreground">
+                      {video.file
+                        ? `${video.file.name} (${formatBytes(video.file.size)})`
+                        : 'Video tersimpan — pilih baru untuk mengganti'}
+                    </span>
+                  )}
+                  {video?.file && (
+                    <Button variant="ghost" size="sm" onClick={() => setVideo(null)}>
+                      <X className="mr-1 size-3" /> Batal ganti
+                    </Button>
+                  )}
+                </div>
+                {progress !== null && (
+                  <div className="flex items-center gap-3">
+                    <Progress value={progress} className="flex-1" />
+                    <span className="w-10 text-right text-xs tabular-nums text-muted-foreground">{progress}%</span>
+                  </div>
+                )}
+              </div>
+              {attempted && !mediaFilled && <FieldError>Pilih file video untuk reel.</FieldError>}
+            </Field>
+          )}
+          {type === 'reel' && (
+            <input
+              ref={videoInputRef}
+              type="file"
+              accept="video/mp4,video/webm,video/quicktime"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                if (file) setVideo({ file })
+                e.target.value = ''
+              }}
+            />
+          )}
+
           <Field>
             <FieldLabel>Produk yang difeature</FieldLabel>
             <ProductMultiSelect products={products} selected={productIds} onChange={setProductIds} />
@@ -343,7 +498,7 @@ export function NewContentDialog({
         </FieldGroup>
         <DialogFooter>
           <Button onClick={handleSubmit} disabled={saving}>
-            {saving ? 'Menyimpan...' : 'Simpan'}
+            {progress !== null ? `Mengunggah ${progress}%` : saving ? 'Menyimpan...' : 'Simpan'}
           </Button>
         </DialogFooter>
       </DialogContent>
