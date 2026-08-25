@@ -159,10 +159,26 @@ export function ProductCarouselModal({
   const { markDragStart, markDragEnd, consumeClick } = useStripSelectGuard()
 
   // ↑/↓ cycles through the current product's photo slots (wraps around);
-  // ←/→ (embla's own arrows) keep switching PRODUCTS as before.
+  // ←/→ switches PRODUCTS. Both live on WINDOW: shadcn's Carousel only owns
+  // ←/→ via onKeyDownCapture on its own subtree, and with a variant strip
+  // Radix's initial focus lands on a strip thumb — OUTSIDE that subtree — so
+  // the capture handler never fired and ←/→ went dead. Guards: skip events
+  // already handled (focus inside Carousel → its handler ran first, avoid
+  // double-scroll) and keys typed into editable fields (the Edit drawer's
+  // inputs keep their caret/arrow semantics).
   useEffect(() => {
-    if (!hasVariants) return
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return
+      const target = event.target as HTMLElement | null
+      if (target?.closest?.('input, textarea, select, [contenteditable="true"]')) return
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        if (!api) return
+        event.preventDefault()
+        if (event.key === 'ArrowLeft') api.scrollPrev()
+        else api.scrollNext()
+        return
+      }
+      if (!hasVariants) return
       if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
       event.preventDefault()
       setVariantIndex((prev) =>
@@ -173,7 +189,7 @@ export function ProductCarouselModal({
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [hasVariants, slots.length])
+  }, [api, hasVariants, slots.length])
 
   // Same embla alignment as the Register Produk strip (lib/strip-align.ts):
   // slot 1 start-aligns, slides 2..N land dead-center — smooth. Re-runs on
