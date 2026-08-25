@@ -126,8 +126,13 @@ export function ProductPhotoStrip({
               : `${isDarkTheme ? 'border-white/25' : 'border-black/20'} opacity-60 hover:opacity-100`
           }`}
         >
+          {/* pointer-events-none: WebKit treats every <img> as natively
+              draggable — without this a real drag starts an HTML5 image drag
+              (dragstart) that kills all further pointer events and the
+              reorder gesture dies on the spot. Same guard as the carousel
+              variant strip. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={url} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
+          <img src={url} alt="" draggable={false} loading="lazy" decoding="async" className="pointer-events-none h-full w-full object-cover" />
           {index === 0 && (
             <span className="absolute left-2 top-2 rounded bg-background/80 px-1.5 text-xs font-medium">Cover</span>
           )}
