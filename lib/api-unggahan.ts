@@ -87,6 +87,11 @@ export interface UnggahanView {
   linkUpload: string
   uploadedAt: string
   notes: string | null
+  /** Denormalized latest measurement + delta vs previous snapshot. */
+  latestMetrics: Record<string, number> | null
+  latestDelta: Record<string, number> | null
+  latestMeasuredAt: string | null
+  refreshStatus: string
 }
 
 /** All Unggahan rows, newest upload first — enriched for the tracking table. */
@@ -109,6 +114,10 @@ export async function listUnggahans(db: DbConnection): Promise<UnggahanView[]> {
     linkUpload: u.linkUpload,
     uploadedAt: u.uploadedAt,
     notes: u.notes,
+    latestMetrics: (u.latestMetrics as Record<string, number> | null) ?? null,
+    latestDelta: (u.latestDelta as Record<string, number> | null) ?? null,
+    latestMeasuredAt: u.latestMeasuredAt,
+    refreshStatus: u.refreshStatus,
   }))
 }
 

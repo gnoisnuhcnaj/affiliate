@@ -83,3 +83,64 @@ export function parseFailReason(body: unknown): string {
   const reason = (body as Record<string, unknown> | null)?.reason
   return typeof reason === 'string' ? reason : 'unknown error'
 }
+
+/** Unggahan metrics refresh request body → unggahan ids, or a 400 error string. */
+export function parseUnggahanMetricsQueueInput(body: unknown): Parsed<{ ids: string[] }> {
+  const b = (body ?? {}) as Record<string, unknown>
+  const raw = b.ids
+  if (!Array.isArray(raw) || raw.length === 0 || raw.some((x) => typeof x !== 'string' || x.trim() === '')) {
+    return { ok: false, error: 'ids must be a non-empty array of unggahan ids' }
+  }
+  return { ok: true, value: { ids: (raw as string[]).map((x) => x.trim()) } }
+}
+
+export interface UnggahanMetricsReport {
+  id: string
+  metrics: Record<string, number>
+  measuredAt?: string
+}
+
+/**
+ * Unggahan metrics report body → snapshot payload, or the exact REST 400
+ * error string. Generic by design: any numeric platform key is accepted so a
+ * future automation can swap in without schema churn. measuredAt normalizes
+ * to UTC ISO like postings — ordering and delta math rely on it.
+ */
+export function parseUnggahanMetricsReport(body: unknown): Parsed<UnggahanMetricsReport> {
+  const b = (body ?? {}) as Record<string, unknown>
+  if (!b.id || typeof b.id !== 'string') {
+    return { ok: false, error: 'id is required' }
+  }
+  const metrics = b.metrics
+  if (!metrics || typeof metrics !== 'object' || Array.isArray(metrics)) {
+    return { ok: false, error: 'metrics must be an object of numbers' }
+  }
+  const entries = Object.entries(metrics as Record<string, unknown>)
+  if (entries.length === 0) {
+    return { ok: false, error: 'metrics must not be empty' }
+  }
+  if (entries.length > 30) {
+    return { ok: false, error: 'metrics accepts at most 30 keys' }
+  }
+  const clean: Record<string, number> = {}
+  for (const [key, value] of entries) {
+    if (!/^[a-zA-Z][a-zA-Z0-9_]{0,49}$/.test(key)) {
+      return { ok: false, error: `metric key tidak valid: ${key.slice(0, 20)}` }
+    }
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+      return { ok: false, error: `metric ${key} harus angka >= 0` }
+    }
+    clean[key] = value
+  }
+
+  let measuredAt: string | undefined
+  if (b.measuredAt !== undefined && b.measuredAt !== null && b.measuredAt !== '') {
+    const date = new Date(b.measuredAt as string)
+    if (Number.isNaN(date.getTime())) {
+      return { ok: false, error: 'measuredAt harus timestamp yang valid' }
+    }
+    measuredAt = date.toISOString()
+  }
+
+  return { ok: true, value: { id: b.id.trim(), metrics: clean, measuredAt } }
+}

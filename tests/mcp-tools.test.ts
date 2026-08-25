@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { createTestDb } from './helpers/test-db'
 import type { DbConnection } from '@/db'
-import { accounts, collections, collectionPhotos, hunts, photos, postings, tasks } from '@/db/schema'
+import { accounts, collections, collectionPhotos, contents, hunts, photos, postings, socialAccounts, tasks, teamMembers, unggahans } from '@/db/schema'
 import { startOfTodayIso } from '@/lib/day-window'
 import { dispatchTool } from '@/lib/mcp-tools'
 import type { McpStorage } from '@/lib/mcp-tools'
@@ -280,5 +280,75 @@ describe('dispatchTool — read tools', () => {
     expect(summary.accounts[0].usedToday).toBe(0) // boundary posting excluded
     expect(summary.accounts[0].remainingToday).toBe(summary.accounts[0].dailyLimit)
     expect(summary.recentPostings[0].commentPermalink).toBe('https://threads.net/@a/c/old')
+  })
+})
+
+describe('dispatchTool — unggahan metrics cycle', () => {
+  async function seedUnggahan(db: DbConnection, platform = 'threads') {
+    const picId = nanoid()
+    await db.insert(teamMembers).values({ id: picId, name: 'Rina', type: 'staff' })
+    const contentId = nanoid()
+    await db.insert(contents).values({ id: contentId, name: 'Poster', type: 'single_photo', picId })
+    const accountId = nanoid()
+    await db.insert(socialAccounts).values({ id: accountId, name: '@livougroup', platform })
+    const id = nanoid()
+    await db.insert(unggahans).values({
+      id,
+      contentId,
+      platform,
+      socialAccountId: accountId,
+      linkUpload: 'https://www.threads.net/@a/post/1',
+      uploadedAt: '2026-08-25',
+    })
+    return id
+  }
+
+  it('listUnggahanMetricsQueue returns queued items with account names', async () => {
+    const db = await createTestDb()
+    const id = await seedUnggahan(db)
+
+    const empty = await dispatchTool(db, 'listUnggahanMetricsQueue', {})
+    expect(JSON.parse(empty.text).queue).toEqual([])
+
+    await db.update(unggahans).set({ refreshStatus: 'queued' }).where(eq(unggahans.id, id))
+    const result = await dispatchTool(db, 'listUnggahanMetricsQueue', {})
+    expect(result.isError).toBe(false)
+    const queue = JSON.parse(result.text).queue
+    expect(queue).toHaveLength(1)
+    expect(queue[0]).toMatchObject({ id, platform: 'threads', accountName: '@livougroup' })
+  })
+
+  it('reportUnggahanMetrics records a snapshot, clears the queue, mirrors REST errors', async () => {
+    const db = await createTestDb()
+    const id = await seedUnggahan(db)
+
+    const missing = await dispatchTool(db, 'reportUnggahanMetrics', { id, metrics: {} })
+    expect(missing).toEqual({ isError: true, text: 'metrics must not be empty' })
+
+    const badValue = await dispatchTool(db, 'reportUnggahanMetrics', { id, metrics: { likes: -3 } })
+    expect(badValue).toEqual({ isError: true, text: 'metric likes harus angka >= 0' })
+
+    const unknown = await dispatchTool(db, 'reportUnggahanMetrics', { id: 'nope', metrics: { views: 5 } })
+    expect(unknown).toEqual({ isError: true, text: 'unggahan tidak ditemukan' })
+
+    await db.update(unggahans).set({ refreshStatus: 'queued' }).where(eq(unggahans.id, id))
+    const okResult = await dispatchTool(db, 'reportUnggahanMetrics', {
+      id,
+      metrics: { views: 12000, likes: 300 },
+      measuredAt: '2026-08-25T09:30:00+07:00',
+    })
+    expect(okResult.isError).toBe(false)
+    expect(JSON.parse(okResult.text)).toEqual({ ok: true, delta: {} }) // first report → no delta
+
+    const row = (await db.select().from(unggahans).where(eq(unggahans.id, id)))[0]
+    expect(row.refreshStatus).toBe('idle') // out of the queue
+    expect(row.latestMeasuredAt).toBe(new Date('2026-08-25T09:30:00+07:00').toISOString())
+
+    // Second report computes delta against the previous snapshot.
+    const second = await dispatchTool(db, 'reportUnggahanMetrics', {
+      id,
+      metrics: { views: 15000, likes: 280 },
+    })
+    expect(JSON.parse(second.text).delta).toEqual({ views: 3000, likes: -20 })
   })
 })

@@ -282,9 +282,34 @@ export const unggahans = pgTable(
     linkUpload: text('link_upload').notNull(), // public URL of the post
     uploadedAt: text('uploaded_at').notNull(), // ISO date, default today
     notes: text('notes'),
+    // Latest measurement, denormalized for the tracking table. Delta is
+    // computed server-side against the previous snapshot.
+    latestMetrics: jsonb('latest_metrics'), // { views?, likes?, comments?, shares?, sales?, klikEtalase?, revenue? }
+    latestDelta: jsonb('latest_delta'), // same keys, change vs previous snapshot
+    latestMeasuredAt: text('latest_measured_at'),
+    refreshStatus: text('refresh_status').notNull().default('idle'), // 'idle' | 'queued'
     createdAt: text('created_at').notNull().$defaultFn(nowIso),
   },
   (table) => [index('unggahans_uploaded_at_idx').on(table.uploadedAt)],
+)
+
+/**
+ * Immutable metric snapshots per Unggahan — engagement (agent-scraped) and
+ * commerce (manual input) share one flexible jsonb shape so new platform
+ * metrics never need a migration. Latest + delta live denormalized above.
+ */
+export const unggahanMetrics = pgTable(
+  'unggahan_metrics',
+  {
+    id: text('id').primaryKey(),
+    unggahanId: text('unggahan_id')
+      .notNull()
+      .references(() => unggahans.id, { onDelete: 'cascade' }),
+    metrics: jsonb('metrics').$type<Record<string, number>>().notNull(),
+    source: text('source').notNull().default('agent'), // 'agent' | 'manual'
+    measuredAt: text('measured_at').notNull(),
+  },
+  (table) => [index('unggahan_metrics_unggahan_measured_idx').on(table.unggahanId, table.measuredAt)],
 )
 
 export const products = pgTable('products', {

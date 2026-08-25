@@ -4,7 +4,17 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { format } from 'date-fns'
 import { id as localeId } from 'date-fns/locale'
-import { CalendarDays, ExternalLink, Plus, Copy, Pencil, Trash2 } from 'lucide-react'
+import {
+  CalendarDays,
+  Copy,
+  DollarSign,
+  ExternalLink,
+  History,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Trash2,
+} from 'lucide-react'
 import type { DateRange } from 'react-day-picker'
 import {
   AlertDialog,
@@ -19,6 +29,7 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Calendar } from '@/components/ui/calendar'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -30,6 +41,15 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import {
+  formatDeltaValue,
+  formatMetricValue,
+  formatRelativeTime,
+  metricLabel,
+  orderedMetricKeys,
+} from '@/lib/metrics-format'
+import { CommerceInputDialog } from './commerce-input-dialog'
+import { MetricsHistoryDialog } from './metrics-history-dialog'
 import { NewUnggahanDialog, type AccountOption, type ContentOption, type UnggahanData } from './new-unggahan-dialog'
 import { PLATFORM_LABELS } from './social-account-dialog'
 
@@ -46,6 +66,36 @@ function formatDay(iso: string): string {
   return Number.isNaN(day.getTime()) ? iso : format(day, 'd MMM yyyy', { locale: localeId })
 }
 
+/** Latest values with per-key delta arrows — green up, red down, zero neutral. */
+function MetricCell({ unggahan }: { unggahan: UnggahanData }) {
+  const metrics = unggahan.latestMetrics
+  if (!metrics || Object.keys(metrics).length === 0) return <span className="text-muted-foreground">—</span>
+  const delta = unggahan.latestDelta ?? {}
+  return (
+    <div className="flex flex-wrap gap-x-3 gap-y-1 text-sm">
+      {orderedMetricKeys(metrics).map((key) => (
+        <span key={key} className="inline-flex items-baseline gap-1">
+          <span className="text-muted-foreground">{metricLabel(key)}</span>
+          <span className="font-medium">{formatMetricValue(key, metrics[key])}</span>
+          {typeof delta[key] === 'number' && (
+            <DeltaChip value={delta[key] as number} />
+          )}
+        </span>
+      ))}
+    </div>
+  )
+}
+
+function DeltaChip({ value }: { value: number }) {
+  if (value > 0) {
+    return <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">▲{formatDeltaValue(value)}</span>
+  }
+  if (value < 0) {
+    return <span className="text-xs font-medium text-red-600 dark:text-red-400">▼{formatDeltaValue(Math.abs(value))}</span>
+  }
+  return <span className="text-xs text-muted-foreground">±0</span>
+}
+
 /** Client-side panel so the table refetches after add/edit/delete without a page reload. */
 export function UnggahanPanel() {
   const [rows, setRows] = useState<UnggahanData[] | null>(null)
@@ -55,6 +105,12 @@ export function UnggahanPanel() {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<UnggahanData | null>(null)
   const [pendingDelete, setPendingDelete] = useState<UnggahanData | null>(null)
+
+  // Metrics dashboard state
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [commerceTarget, setCommerceTarget] = useState<UnggahanData | null>(null)
+  const [historyTarget, setHistoryTarget] = useState<UnggahanData | null>(null)
+  const [bulkRefreshing, setBulkRefreshing] = useState(false)
 
   // Filters
   const [platformFilter, setPlatformFilter] = useState('all')
@@ -98,6 +154,61 @@ export function UnggahanPanel() {
       return true
     })
   }, [rows, platformFilter, range])
+
+  // Selection only tracks visible rows so bulk refresh never hits filtered-out items.
+  useEffect(() => {
+    setSelectedIds(new Set())
+  }, [platformFilter, range])
+
+  const allVisibleSelected = filtered.length > 0 && filtered.every((u) => selectedIds.has(u.id))
+  const toggleSelectAll = () => {
+    setSelectedIds(allVisibleSelected ? new Set() : new Set(filtered.map((u) => u.id)))
+  }
+  const toggleSelectOne = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const refreshOne = async (id: string) => {
+    try {
+      const res = await fetch(`/api/unggahan/${id}/refresh`, { method: 'POST' })
+      if (!res.ok) {
+        toast.error('Gagal mengantrekan refresh')
+        return
+      }
+      toast.success('Metrik diantrekan — Hermes akan mengukur segera')
+      void load()
+    } catch {
+      toast.error('Gagal mengantrekan refresh')
+    }
+  }
+
+  const refreshSelected = async () => {
+    if (selectedIds.size === 0 || bulkRefreshing) return
+    setBulkRefreshing(true)
+    try {
+      const res = await fetch('/api/unggahan/refresh', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: [...selectedIds] }),
+      })
+      if (!res.ok) {
+        toast.error('Gagal mengantrekan refresh massal')
+        return
+      }
+      toast.success(`${selectedIds.size} unggahan diantrekan untuk diukur`)
+      setSelectedIds(new Set())
+      void load()
+    } catch {
+      toast.error('Gagal mengantrekan refresh massal')
+    } finally {
+      setBulkRefreshing(false)
+    }
+  }
 
   const confirmDelete = async () => {
     const target = pendingDelete
@@ -178,15 +289,29 @@ export function UnggahanPanel() {
             {filtered.length} unggahan
           </span>
         </div>
-        <Button
-          onClick={() => {
-            setEditing(null)
-            setDialogOpen(true)
-          }}
-        >
-          <Plus className="mr-2 size-4" />
-          + Unggahan Baru
-        </Button>
+        <div className="flex items-center gap-2">
+          {selectedIds.size > 0 && (
+            <>
+              <span className="text-sm text-muted-foreground">{selectedIds.size} dipilih</span>
+              <Button size="sm" onClick={() => void refreshSelected()} disabled={bulkRefreshing}>
+                <RefreshCw />
+                Refresh metrik terpilih
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setSelectedIds(new Set())}>
+                Batal
+              </Button>
+            </>
+          )}
+          <Button
+            onClick={() => {
+              setEditing(null)
+              setDialogOpen(true)
+            }}
+          >
+            <Plus />
+            Unggahan Baru
+          </Button>
+        </div>
       </div>
 
       {error && <p className="text-sm text-destructive">Gagal memuat daftar unggahan.</p>}
@@ -199,7 +324,7 @@ export function UnggahanPanel() {
       )}
       {rows !== null && rows.length === 0 && (
         <p className="text-sm text-muted-foreground">
-          Belum ada unggahan tercatat. Klik “+ Unggahan Baru” untuk mencatat publikasi pertama.
+          Belum ada unggahan tercatat. Klik “Unggahan Baru” untuk mencatat publikasi pertama.
         </p>
       )}
       {rows !== null && rows.length > 0 && filtered.length === 0 && (
@@ -211,74 +336,134 @@ export function UnggahanPanel() {
           <Table>
             <TableHeader>
               <TableRow>
+                <TableHead className="w-10">
+                  <Checkbox
+                    aria-label="Pilih semua yang tampil"
+                    checked={allVisibleSelected}
+                    onCheckedChange={toggleSelectAll}
+                  />
+                </TableHead>
                 <TableHead>Content</TableHead>
                 <TableHead>Platform</TableHead>
                 <TableHead>Akun Sosmed</TableHead>
                 <TableHead>Tanggal Upload</TableHead>
-                <TableHead>Catatan</TableHead>
+                <TableHead>Metrik</TableHead>
+                <TableHead>Update Terakhir</TableHead>
                 <TableHead className="text-right">Link &amp; Aksi</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filtered.map((u) => (
-                <TableRow key={u.id}>
-                  <TableCell className="max-w-56 font-medium">
-                    <div className="flex items-center gap-2">
-                      <span className="truncate">{u.contentName}</span>
-                      {u.contentType && (
-                        <Badge variant="outline" className="shrink-0">
-                          {TYPE_LABELS[u.contentType] ?? u.contentType}
-                        </Badge>
+              {filtered.map((u) => {
+                const queued = u.refreshStatus === 'queued'
+                return (
+                  <TableRow key={u.id} data-selected={selectedIds.has(u.id) || undefined}>
+                    <TableCell>
+                      <Checkbox
+                        aria-label={`Pilih ${u.contentName}`}
+                        checked={selectedIds.has(u.id)}
+                        onCheckedChange={() => toggleSelectOne(u.id)}
+                      />
+                    </TableCell>
+                    <TableCell className="max-w-56 font-medium">
+                      <div className="flex items-center gap-2">
+                        <span className="truncate">{u.contentName}</span>
+                        {u.contentType && (
+                          <Badge variant="outline" className="shrink-0">
+                            {TYPE_LABELS[u.contentType] ?? u.contentType}
+                          </Badge>
+                        )}
+                      </div>
+                      {u.notes && (
+                        <p className="truncate text-xs font-normal text-muted-foreground">{u.notes}</p>
                       )}
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant="secondary">{PLATFORM_LABELS[u.platform] ?? u.platform}</Badge>
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex items-center gap-2">
-                      <span>{u.accountName}</span>
-                      <Badge variant={u.handledBy === 'agent' ? 'default' : 'outline'} className="shrink-0">
-                        {u.handledBy === 'agent' ? 'Agent' : 'Staff'}
-                      </Badge>
-                    </div>
-                  </TableCell>
-                  <TableCell>{formatDay(u.uploadedAt)}</TableCell>
-                  <TableCell className="max-w-40 truncate text-muted-foreground">{u.notes ?? '—'}</TableCell>
-                  <TableCell className="text-right">
-                    <div className="inline-flex justify-end gap-1">
-                      <Button variant="ghost" size="icon-sm" asChild title="Buka postingan">
-                        <a href={u.linkUpload} target="_blank" rel="noopener noreferrer">
-                          <ExternalLink />
-                        </a>
-                      </Button>
-                      <Button variant="ghost" size="icon-sm" title="Salin link" onClick={() => void copyLink(u.linkUpload)}>
-                        <Copy />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        title="Edit"
-                        onClick={() => {
-                          setEditing(u)
-                          setDialogOpen(true)
-                        }}
-                      >
-                        <Pencil />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        title="Hapus"
-                        className="text-destructive hover:text-destructive"
-                        onClick={() => setPendingDelete(u)}
-                      >
-                        <Trash2 />
-                      </Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant="secondary">{PLATFORM_LABELS[u.platform] ?? u.platform}</Badge>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex items-center gap-2">
+                        <span>{u.accountName}</span>
+                        <Badge variant={u.handledBy === 'agent' ? 'default' : 'outline'} className="shrink-0">
+                          {u.handledBy === 'agent' ? 'Agent' : 'Staff'}
+                        </Badge>
+                      </div>
+                    </TableCell>
+                    <TableCell>{formatDay(u.uploadedAt)}</TableCell>
+                    <TableCell className="max-w-64">
+                      <MetricCell unggahan={u} />
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex items-center gap-2 whitespace-nowrap">
+                        <span className="text-sm text-muted-foreground">
+                          {u.latestMeasuredAt ? formatRelativeTime(u.latestMeasuredAt) : '—'}
+                        </span>
+                        {queued && (
+                          <Badge variant="outline" className="border-amber-500/50 text-amber-600 dark:text-amber-400">
+                            Antre
+                          </Badge>
+                        )}
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          title="Refresh metrik via Hermes"
+                          disabled={queued}
+                          onClick={() => void refreshOne(u.id)}
+                        >
+                          <RefreshCw />
+                        </Button>
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <div className="inline-flex justify-end gap-1">
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          title="Riwayat metrik"
+                          onClick={() => setHistoryTarget(u)}
+                        >
+                          <History />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          title="Input angka penjualan"
+                          onClick={() => setCommerceTarget(u)}
+                        >
+                          <DollarSign />
+                        </Button>
+                        <Button variant="ghost" size="icon-sm" asChild title="Buka postingan">
+                          <a href={u.linkUpload} target="_blank" rel="noopener noreferrer">
+                            <ExternalLink />
+                          </a>
+                        </Button>
+                        <Button variant="ghost" size="icon-sm" title="Salin link" onClick={() => void copyLink(u.linkUpload)}>
+                          <Copy />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          title="Edit"
+                          onClick={() => {
+                            setEditing(u)
+                            setDialogOpen(true)
+                          }}
+                        >
+                          <Pencil />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          title="Hapus"
+                          className="text-destructive hover:text-destructive"
+                          onClick={() => setPendingDelete(u)}
+                        >
+                          <Trash2 />
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                )
+              })}
             </TableBody>
           </Table>
         </div>
@@ -293,13 +478,26 @@ export function UnggahanPanel() {
         onChanged={() => void load()}
       />
 
+      <CommerceInputDialog
+        unggahan={commerceTarget}
+        open={commerceTarget !== null}
+        onOpenChange={(open) => !open && setCommerceTarget(null)}
+        onSaved={() => void load()}
+      />
+
+      <MetricsHistoryDialog
+        unggahan={historyTarget}
+        open={historyTarget !== null}
+        onOpenChange={(open) => !open && setHistoryTarget(null)}
+      />
+
       <AlertDialog open={!!pendingDelete} onOpenChange={(open) => !open && setPendingDelete(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Hapus Unggahan?</AlertDialogTitle>
             <AlertDialogDescription>
               Catatan publikasi “{pendingDelete?.contentName}” di {pendingDelete ? PLATFORM_LABELS[pendingDelete.platform] : ''}{' '}
-              akan dihapus. Content dan akunnya tidak ikut terhapus.
+              akan dihapus beserta seluruh riwayat metriknya. Content dan akunnya tidak ikut terhapus.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

@@ -12,7 +12,7 @@ Kamu bertugas menyebarkan foto produk affiliate sebagai komentar di postingan Th
 
 Definisi lengkap seluruh endpoint — path, method, parameter, schema request/response, dan contoh — ada di **OpenAPI 3.1 spec**: `docs/openapi.json` di repo ini. Ringkasan terbaca manusianya tersedia di dashboard: halaman **Documentation** (menu Sistem).
 
-Daftar "tools" yang kamu punya (7 endpoint):
+Daftar "tools" yang kamu punya (9 endpoint):
 
 | Tool | Endpoint | Fungsi |
 |---|---|---|
@@ -23,6 +23,8 @@ Daftar "tools" yang kamu punya (7 endpoint):
 | failTask | `POST /api/agent/tasks/{taskId}/failed` | Lapor task gagal + alasan |
 | reportPosting | `POST /api/agent/postings` | Rekap komentar berhasil + snapshot target |
 | reportHunt | `POST /api/agent/hunts` | Setor postingan viral hasil hunting |
+| listUnggahanMetricsQueue | `GET /api/agent/unggahan-metrics/queue` | Ambil unggahan yang minta diukur engagement-nya (`limit` 1–100, default 20) |
+| reportUnggahanMetrics | `POST /api/agent/unggahan-metrics/report` | Lapor angka engagement satu unggahan (snapshot immutable) |
 
 Brief ini tetap panduan perilaku (urutan kerja, aturan anti-spam); untuk bentuk request/response yang presisi, rujuk spec OpenAPI.
 
@@ -35,7 +37,7 @@ Selain REST di atas, semua tools yang sama tersedia lewat **MCP (Model Context P
 - **Auth:** header yang sama, `Authorization: Bearer <AGENT_API_KEY>`.
 - **Kontrak:** pesan error tool identik dengan error REST; validasi input melalui jalur kode yang sama.
 
-Daftar tools MCP (9):
+Daftar tools MCP (11):
 
 | Tool | Fungsi |
 |---|---|
@@ -48,6 +50,8 @@ Daftar tools MCP (9):
 | reportHunt | Setor postingan viral hasil hunting |
 | listContentPhotos | Baca (read-only): foto konten gallery — url publik, produk, brand, PIC, link efektif (`limit` maks 50, filter opsional `productId`) |
 | getTrackerSummary | Baca (read-only): task per status, sisa kuota harian tiap akun (batas hari WIB), hunt baru, 5 posting terakhir |
+| listUnggahanMetricsQueue | Ambil unggahan yang minta diukur engagement-nya (`limit` 1–100, default 20) |
+| reportUnggahanMetrics | Lapor angka engagement satu unggahan — nama metric bebas, maks 30 key numerik ≥ 0; jadi snapshot immutable |
 
 REST tetap antarmuka utama dan referensi perilaku; kedua jalur menulis ke database yang sama. Tool tulis HANYA mencakup siklus posting-tracker — master data (produk/foto/album/akun) tidak bisa diubah lewat MCP.
 
@@ -87,6 +91,17 @@ REST tetap antarmuka utama dan referensi perilaku; kedua jalur menulis ke databa
    - `POST /api/agent/hunts` dengan body:
      `{ "postUrl": "...", "authorUsername": "...", "postText": "...", "postedAt": "<ISO jika ada>", "metrics": { "likes": 1200, "replies": 340, "reposts": 89, "quotes": 12 } }`
 3. Dashboard otomatis membuat task dari hunt baru; kamu akan mengeksekusinya di siklus berikutnya.
+
+## Pengukuran metrik unggahan (polling opsional)
+
+Staff bisa menekan tombol **Refresh** di halaman Uploaded untuk meminta pengukuran ulang engagement sebuah unggahan (Threads/Facebook/Instagram/TikTok/Shopee). Siklusnya:
+
+1. `GET /api/agent/unggahan-metrics/queue` (atau MCP `listUnggahanMetricsQueue`) — polling tiap 1–2 menit cukup. Item berisi `{id, platform, linkUpload, accountName}`.
+2. Untuk tiap item: buka `linkUpload` di browser dengan akun yang sesuai, baca angka engagement yang terlihat.
+3. `POST /api/agent/unggahan-metrics/report` (atau MCP `reportUnggahanMetrics`) dengan `{id, metrics, measuredAt?}`:
+   - `metrics` nama key-nya bebas tapi konsisten per platform — mis. Threads: `views, likes, comments, shares, reposts`; TikTok: `views(plays), likes, comments, shares, saves`; Shopee video: `likes, comments`. Nilai angka ≥ 0, maksimal 30 key.
+   - Setiap laporan disimpan sebagai **snapshot immutable**; dashboard menampilkan nilai terbaru + delta terhadap snapshot sebelumnya. Jangan khawatir "menimpa" data lama — tidak mungkin.
+   - Laporan menghapus item dari antrean. Item tetap muncul di antrean sampai laporan diterima, jadi aman untuk retry.
 
 ## Melaporkan hasil komentar (WAJIB lengkap)
 

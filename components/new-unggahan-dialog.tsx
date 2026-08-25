@@ -52,6 +52,11 @@ export interface UnggahanData {
   linkUpload: string
   uploadedAt: string
   notes: string | null
+  /** Enriched by the list API for the dashboard table; unused by this dialog. */
+  latestMetrics?: Record<string, number> | null
+  latestDelta?: Record<string, number> | null
+  latestMeasuredAt?: string | null
+  refreshStatus?: string
 }
 
 const PLATFORM_KEYS = Object.keys(PLATFORM_LABELS)
