@@ -128,8 +128,14 @@ export function GalleryUploadSheet({ products, picOptions }: { products: Uploada
       <DialogTrigger asChild>
         {/* relative wrapper + backdrop GlowEffect — same recipe as the
             "+ New Product" trigger in new-product-dialog.tsx. */}
-        <span className="relative inline-flex rounded-lg">
-          <GlowEffect className="rounded-lg" blur="soft" duration={3} />
+        <span className="relative inline-flex">
+          <GlowEffect
+            colors={['#FF5733', '#33FF57', '#3357FF', '#F1C40F']}
+            mode="colorShift"
+            blur="soft"
+            duration={3}
+            scale={0.9}
+          />
           <Button className="relative">+ New Content</Button>
         </span>
       </DialogTrigger>

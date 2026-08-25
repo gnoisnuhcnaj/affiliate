@@ -4,85 +4,98 @@ import type { CSSProperties } from 'react'
 import { motion, type Transition } from 'motion/react'
 import { cn } from '@/lib/utils'
 
-const BLUR_PX = { soft: 9, medium: 14, hard: 24 } as const
+const BLUR_PX = { none: 0, soft: 12, medium: 24, hard: 40 } as const
 
 /**
- * A thin multicolor halo that hugs a control's outline (the "glow effect"
- * pattern from 21st.dev, reworked): one blurred layer per color sits behind
- * the host, each cycling through the palette with a staggered phase so the
- * hues chase each other around the shape (`mode="colorShift"`).
+ * Multicolor glow behind a control (faithful port of the 21st.dev
+ * "glow-effect"): one FULL-SIZE layer per color sits behind the host, each
+ * heavily blurred and shaped into a rounded capsule (borderRadius 50), all
+ * breathing/rotating with staggered phases. In `colorShift` every layer also
+ * cycles through the whole palette, so the hues chase each other around the
+ * silhouette. The host paints on top; what the eye sees is the morphing
+ * colored cloud peeking out past its edges.
  *
- * The halo FOLLOWS THE BORDER, not the filled box: the container carries the
- * BorderTrail mask pair (padding-box ∩ border-box over a transparent
- * `border-[3px]`), which carves everything away except a 3px band riding the
- * element's rounded edge (lifted 1px clear of the host so the opaque control
- * doesn't swallow half of it); a single small blur on that band turns it into
- * a soft rim light. Filling the whole box instead reads as a thick glowing
- * rectangle — never go back to unmasked full-size layers.
+ * Do NOT simplify this back into a masked thin rim (BorderTrail-style carve):
+ * a 3px band has too little colored mass — next to an inverted bright button
+ * on the dark theme it reads as nothing, and without the capsule radius +
+ * rotation a full-size fill reads as a static glowing RECTANGLE. The recipe
+ * here (radius 50 + per-layer blur + constant motion) is what dodges both.
  *
- * Usage: wrap the target in a `relative` container, render this FIRST
- (decorative backdrop), then the real control with `relative` so it paints
- * above. Pass a rounding class matching the control (`className="rounded-lg"`
- * for shadcn Button) so the rim traces its exact silhouette, corners included.
+ * Usage: wrap the target in a `relative` container, render this FIRST, then
+ * the control with `relative` so it stacks above.
  *
- * Performance notes (why this stays cheap):
- * - Animates only background-color (WAAPI) on TINY masked layers plus ONE
- *   static blur filter on the container — one instance per page is negligible;
- *   keep it that way (don't scatter these across grids).
- * - The loop runs continuously once mounted — fine for CTA buttons, but mount
- *   it where the CTA lives, not app-wide.
+ * Performance notes: five tiny blurred layers animating transform/background
+ * only — one instance per page is negligible (WAAPI-driven paint); keep it
+ * that way. Mount it where the CTA lives, not app-wide.
  */
 export function GlowEffect({
   className,
   style,
   colors = ['#FF5733', '#33FF57', '#3357FF', '#F1C40F'],
   mode = 'colorShift',
-  blur = 'soft',
+  blur = 'medium',
   transition,
+  scale = 1,
   duration = 5,
 }: {
   className?: string
   style?: CSSProperties
   /** Palette the layers cycle through. */
   colors?: string[]
-  /** colorShift: hues chase each other. pulse: layers hold their own color. */
-  mode?: 'colorShift' | 'pulse'
-  /** Rim blur — preset name or explicit px. Small values hug the outline. */
+  /** colorShift: hues chase + breathe. rotate/pulse: geometric variants. */
+  mode?: 'colorShift' | 'rotate' | 'pulse'
+  /** Per-layer blur — preset name or explicit px. */
   blur?: keyof typeof BLUR_PX | number
+  /** Base size of the colored cloud relative to the host (<1 hugs edges). */
+  scale?: number
   /** Seconds per full cycle. */
   duration?: number
   /** Motion transition override (duration/delay win over props above). */
   transition?: Transition
 }) {
-  const baseTransition: Transition = { repeat: Infinity, duration, ease: 'linear', ...transition }
+  const baseTransition: Transition = { repeat: Infinity, duration, ease: 'linear' }
   const blurPx = typeof blur === 'number' ? blur : BLUR_PX[blur]
+
+  const animateFor = (index: number) => {
+    switch (mode) {
+      case 'rotate':
+        // Alternating spin directions make the capsules sweep past each other.
+        return { rotate: [0, index % 2 === 0 ? 180 : -180], scale: [scale, scale * 0.85, scale] }
+      case 'pulse':
+        return { scale: [scale, scale + (index + 1) * 0.06, scale] }
+      default:
+        // Full rotation of the palette starting at THIS layer's color; ending
+        // back on it makes every loop seamless. Negative delays offset each
+        // layer's phase so the shift never rests.
+        return {
+          backgroundColor: [...colors.slice(index), ...colors.slice(0, index), colors[index]],
+          scale: [scale, scale * 1.08, scale],
+        }
+    }
+  }
+
+  // Capsule rounding + the blur turn each rectangle into a soft blob — this
+  // pairing is exactly what removes the hard-box read.
+  const layerStyle: CSSProperties = { borderRadius: 50, filter: `blur(${blurPx}px)` }
 
   return (
     // pointer-events-none + aria-hidden: purely decorative, never interactive,
     // invisible to the a11y tree (the host control carries the semantics).
-    // Same carve as BorderTrail: border-[3px] sets the RIM THICKNESS, the mask
-    // pair deletes everything outside that transparent border band, and the
-    // one blur filter melts the band into a halo around the outline.
-    // -inset-px lifts the band 1px clear of the host edge — otherwise the
-    // opaque button swallows the inward half of the halo and it reads faint.
-    <div
-      aria-hidden
-      className="pointer-events-none absolute -inset-px rounded-[inherit] border-[3px] border-transparent [mask-clip:padding-box,border-box] [mask-composite:intersect] [mask-image:linear-gradient(transparent,transparent),linear-gradient(#000,#000)]"
-      style={{ filter: `blur(${blurPx}px)`, ...style }}
-    >
+    <div aria-hidden className={cn('pointer-events-none absolute inset-0', className)} style={style}>
+      {/* Faint neutral halo underneath — keeps a whisper of a rim where a
+          color happens to sit between hues. */}
+      <motion.div
+        className="absolute inset-0"
+        style={{ ...layerStyle, backgroundColor: 'rgb(128 128 128 / 12%)' }}
+        animate={{ scale: [scale, scale * 0.97, scale] }}
+        transition={baseTransition}
+      />
       {colors.map((color, index) => (
         <motion.div
           key={`${color}-${index}`}
-          className="absolute inset-0"
-          style={{ backgroundColor: color }}
-          animate={
-            mode === 'colorShift'
-              ? // Full rotation of the palette starting at THIS layer's color;
-                // ending back on it makes every loop seamless. Negative delays
-                // offset each layer's phase so the shift never rests.
-                { backgroundColor: [...colors.slice(index), ...colors.slice(0, index), color] }
-              : undefined
-          }
+          className="absolute inset-0 will-change-transform"
+          style={{ ...layerStyle, backgroundColor: color }}
+          animate={animateFor(index)}
           transition={{ ...baseTransition, delay: -(index * duration) / colors.length }}
         />
       ))}
