@@ -148,8 +148,13 @@ export function ProductCarouselModal({
           Foto produk: {products[currentSlide]?.productName ?? ''}
         </DialogTitle>
         {/* One row: [floating strip | carousel]; the strip is absolute, so
-            this row's box is identical with or without variants. */}
-        <div className="relative flex items-center">
+            this row's box is identical with or without variants. min-w-0:
+            this is a grid item of DialogContent and grid items default to
+            min-width:auto — without this the row cannot shrink below the
+            embla track's min-content (SUM of every product slide), so with
+            2+ photo products the whole composition overflowed the dialog
+            and the active card hung far outside it. */}
+        <div className="relative flex min-w-0 items-center">
         {/* Variant slots: a single column of thumbnails FLOATING left of the
             9:16 card — absolutely positioned so its presence never moves the
             card from the dialog's exact center. Height capped at the card's;
