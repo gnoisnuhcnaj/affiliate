@@ -269,7 +269,10 @@ export function ProductCarouselModal({
                   aria-label={`Foto varian ${index + 1} dari ${slots.length}`}
                   aria-current={index === variantIndex}
                   onClick={() => setVariantIndex(index)}
-                  className={`relative aspect-[9/16] w-full overflow-hidden rounded-xl border shadow-md transition-all ${
+                  // cursor-grab lives HERE, not just on the wrapper: the UA
+                  // stylesheet gives <button> `cursor: default`, which beats
+                  // the inherited grab — the strip then reads as non-draggable.
+                  className={`relative aspect-[9/16] w-full overflow-hidden rounded-xl border shadow-md transition-all cursor-grab ${
                     dragging === index ? 'cursor-grabbing shadow-2xl ring-2 ring-primary' : ''
                   } ${
                     index === variantIndex
