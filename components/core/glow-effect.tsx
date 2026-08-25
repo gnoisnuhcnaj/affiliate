@@ -4,7 +4,7 @@ import type { CSSProperties } from 'react'
 import { motion, type Transition } from 'motion/react'
 import { cn } from '@/lib/utils'
 
-const BLUR_PX = { soft: 5, medium: 10, hard: 20 } as const
+const BLUR_PX = { soft: 9, medium: 14, hard: 24 } as const
 
 /**
  * A thin multicolor halo that hugs a control's outline (the "glow effect"
@@ -14,9 +14,10 @@ const BLUR_PX = { soft: 5, medium: 10, hard: 20 } as const
  *
  * The halo FOLLOWS THE BORDER, not the filled box: the container carries the
  * BorderTrail mask pair (padding-box ∩ border-box over a transparent
- * `border-2`), which carves everything away except a 2px band riding the
- * element's rounded edge; a single small blur on that band turns it into a
- * soft rim light. Filling the whole box instead reads as a thick glowing
+ * `border-[3px]`), which carves everything away except a 3px band riding the
+ * element's rounded edge (lifted 1px clear of the host so the opaque control
+ * doesn't swallow half of it); a single small blur on that band turns it into
+ * a soft rim light. Filling the whole box instead reads as a thick glowing
  * rectangle — never go back to unmasked full-size layers.
  *
  * Usage: wrap the target in a `relative` container, render this FIRST
@@ -59,12 +60,14 @@ export function GlowEffect({
   return (
     // pointer-events-none + aria-hidden: purely decorative, never interactive,
     // invisible to the a11y tree (the host control carries the semantics).
-    // Same carve as BorderTrail: border-2 sets the RIM THICKNESS, the mask
+    // Same carve as BorderTrail: border-[3px] sets the RIM THICKNESS, the mask
     // pair deletes everything outside that transparent border band, and the
     // one blur filter melts the band into a halo around the outline.
+    // -inset-px lifts the band 1px clear of the host edge — otherwise the
+    // opaque button swallows the inward half of the halo and it reads faint.
     <div
       aria-hidden
-      className="pointer-events-none absolute inset-0 rounded-[inherit] border-2 border-transparent [mask-clip:padding-box,border-box] [mask-composite:intersect] [mask-image:linear-gradient(transparent,transparent),linear-gradient(#000,#000)]"
+      className="pointer-events-none absolute -inset-px rounded-[inherit] border-[3px] border-transparent [mask-clip:padding-box,border-box] [mask-composite:intersect] [mask-image:linear-gradient(transparent,transparent),linear-gradient(#000,#000)]"
       style={{ filter: `blur(${blurPx}px)`, ...style }}
     >
       {colors.map((color, index) => (
