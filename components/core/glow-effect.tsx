@@ -4,7 +4,7 @@ import type { CSSProperties } from 'react'
 import { motion, type Transition } from 'motion/react'
 import { cn } from '@/lib/utils'
 
-const BLUR_PX = { none: 0, soft: 7, medium: 14, hard: 24 } as const
+const BLUR_PX = { none: 0, soft: 4, medium: 8, hard: 16 } as const
 
 /**
  * Multicolor glow behind a control (faithful port of the 21st.dev
@@ -69,7 +69,7 @@ export function GlowEffect({
         // layer's phase so the shift never rests.
         return {
           backgroundColor: [...colors.slice(index), ...colors.slice(0, index), colors[index]],
-          scale: [scale, scale * 1.08, scale],
+          scale: [scale, scale * 1.04, scale],
         }
     }
   }
@@ -86,7 +86,7 @@ export function GlowEffect({
           color happens to sit between hues. */}
       <motion.div
         className="absolute inset-0"
-        style={{ ...layerStyle, backgroundColor: 'rgb(128 128 128 / 12%)' }}
+        style={{ ...layerStyle, backgroundColor: 'rgb(128 128 128 / 8%)' }}
         animate={{ scale: [scale, scale * 0.97, scale] }}
         transition={baseTransition}
       />
