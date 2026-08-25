@@ -42,7 +42,7 @@ export interface ProductForCarousel extends GalleryPhoto {
  * - Type scale: product name 24px bold, brand 16px regular (original
  *   casing); readability over photos comes from the drop-shadow.
  */
-interface ProductCarouselModalProps {
+export interface ProductCarouselModalProps {
   products: ProductForCarousel[]
   initialIndex: number
   onClose: () => void
@@ -55,7 +55,13 @@ interface ProductCarouselModalProps {
   renderDrawer?: (product: ProductForCarousel, open: boolean, onClose: () => void) => ReactNode
 }
 
-export function ProductCarouselModal({
+/**
+ * The carousel composition WITHOUT any dialog shell: strip + slide row +
+ * pagination pill + detail drawer. Two shells host it — ProductCarouselModal
+ * below (Radix, for row-triggered surfaces) and product-carousel-morph.tsx
+ * (shared-layout morph, for photo-card surfaces).
+ */
+export function CarouselBody({
   products,
   initialIndex,
   onClose,
@@ -204,23 +210,11 @@ export function ProductCarouselModal({
   }, [variantIndex, currentSlide, slots.length])
 
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      {/* Width mirrors the 9:16 card (CAROUSEL_DRAWER_WIDTH); on sm+ it grows
-          by 2×48px gutters (sm:px-12) so the native -left/right-12 arrows sit
-          OUTSIDE the card but still INSIDE the dialog box — anything landing
-          on the overlay counts as outside-click and closes the modal. The
-          built-in overlay dim + blur are neutralized so the letterbox area
-          stays truly transparent. */}
-      {/* Variant thumbnails FLOAT left of the card instead of widening the
-          dialog (agreed 2026-08-24): the card keeps its original exact-center
-          position whether or not a product has variants — the strip hangs
-          absolutely off the composition and never shifts the card. */}
-      <DialogContent
-        className={`${CAROUSEL_DRAWER_WIDTH} sm:w-[min(calc((100dvh-120px)*9/16+6rem),calc(100%-2rem))] sm:px-12 max-w-none sm:max-w-none gap-0 border-0 bg-transparent p-0 ring-0 shadow-none [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent [&>[data-slot=dialog-overlay]]:backdrop-blur-none`}
-      >
-        <DialogTitle className="sr-only">
-          Foto produk: {products[currentSlide]?.productName ?? ''}
-        </DialogTitle>
+    <>
+        {/* Variant thumbnails FLOAT left of the card instead of widening the
+            dialog (agreed 2026-08-24): the card keeps its original exact-center
+            position whether or not a product has variants — the strip hangs
+            absolutely off the composition and never shifts the card. */}
         {/* One row: [floating strip | carousel]; the strip is absolute, so
             this row's box is identical with or without variants. min-w-0:
             this is a grid item of DialogContent and grid items default to
@@ -475,6 +469,48 @@ export function ProductCarouselModal({
               }}
             />
           ))}
+    </>
+  )
+}
+
+/**
+ * Radix/shadcn shell around CarouselBody — used by ROW-triggered surfaces
+ * (content-table-view, products-list): the trigger is a table row, so a
+ * shared-layout morph from it would look odd. Photo-card surfaces use
+ * product-carousel-morph.tsx instead.
+ */
+export function ProductCarouselModal({
+  products,
+  initialIndex,
+  onClose,
+  onPhotoDeleted,
+  renderDrawer,
+}: ProductCarouselModalProps) {
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      {/* Width mirrors the 9:16 card (CAROUSEL_DRAWER_WIDTH); on sm+ it grows
+          by 2×48px gutters (sm:px-12) so the native -left/right-12 arrows sit
+          OUTSIDE the card but still INSIDE the dialog box — anything landing
+          on the overlay counts as outside-click and closes the modal. The
+          built-in overlay dim + blur are neutralized so the letterbox area
+          stays truly transparent. */}
+      <DialogContent
+        className={`${CAROUSEL_DRAWER_WIDTH} sm:w-[min(calc((100dvh-120px)*9/16+6rem),calc(100%-2rem))] sm:px-12 max-w-none sm:max-w-none gap-0 border-0 bg-transparent p-0 ring-0 shadow-none [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent [&>[data-slot=dialog-overlay]]:backdrop-blur-none`}
+      >
+        {/* sr-only title labels the dialog for a11y. It pins to the OPENING
+            slide (initialIndex) — once the user scrolls products the visible
+            card changes, but the announcement already happened at open. The
+            live currentSlide lives inside CarouselBody. */}
+        <DialogTitle className="sr-only">
+          Foto produk: {products[initialIndex]?.productName ?? ''}
+        </DialogTitle>
+        <CarouselBody
+          products={products}
+          initialIndex={initialIndex}
+          onClose={onClose}
+          onPhotoDeleted={onPhotoDeleted}
+          renderDrawer={renderDrawer}
+        />
       </DialogContent>
     </Dialog>
   )
