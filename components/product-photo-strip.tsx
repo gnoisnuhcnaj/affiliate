@@ -44,6 +44,22 @@ export function ProductPhotoStrip<T extends { url: string }>({
   // Theme-driven selection styling, same pair as the carousel variant strip.
   const { resolvedTheme } = useTheme()
   const isDarkTheme = resolvedTheme === 'dark'
+  // Same recipe as the registered carousel strip (which feels right): STRING
+  // values and ONE definite axis. Auto-detect + object values made this strip
+  // feel off — Motion measures/animates best with primitives and a pinned
+  // direction. The track still flips direction at lg, so mirror the CSS
+  // breakpoint here instead of relying on detection.
+  const [isLg, setIsLg] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : true,
+  )
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 1024px)')
+    const onChange = () => setIsLg(mq.matches)
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
+  const urls = items.map((item) => item.url)
+  const byUrl = new Map(items.map((item) => [item.url, item]))
 
   // Align the selected thumbnail whenever the preview moves (upload jump,
   // keyboard, click). Shared embla behavior with the registered-product
@@ -70,21 +86,29 @@ export function ProductPhotoStrip<T extends { url: string }>({
       // effective visual gap (its 4.25rem margin minus its px-12 gutter).
       className="mt-3 w-full overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:absolute lg:top-0 lg:right-full lg:mr-5 lg:mt-0 lg:w-36 lg:overflow-y-auto lg:[--strip-cap:min(calc(100dvh-120px),853px)] lg:max-h-[var(--strip-cap)]"
     >
-      {/* The Reorder.Group IS the flex track (no axis prop: Motion detects
-          the direction from the item layout — horizontal <lg, vertical ≥lg).
-          It carries the embla trick once the queue overflows (3+ slides):
-          BOTTOM-only padding of half-window minus half-thumb at lg+, so the
-          LAST slide can land dead-center. Deliberately no top padding: the
-          cover then starts at content-y 0 and mathematically can never sit
-          below the strip's leading edge (it only ever scrolls up out of
-          view, like any normal scroller) — a symmetric py- padding let
-          mid-strip scroll positions sink the cover ~30px below the preview
-          pane's top line. With 1-2 slides the strip stays natural — Cover
-          flush at the top, no scroll, no phantom gap. */}
+      {/* The Reorder.Group IS the flex track. axis mirrors the CSS breakpoint
+          explicitly (horizontal <lg, vertical ≥lg) — same pinned-direction
+          recipe as the registered carousel strip; Motion's auto-detect made
+          this one feel off. It carries the embla trick once the queue
+          overflows (3+ slides): BOTTOM-only padding of half-window minus
+          half-thumb at lg+, so the LAST slide can land dead-center.
+          Deliberately no top padding: the cover then starts at content-y 0
+          and mathematically can never sit below the strip's leading edge (it
+          only ever scrolls up out of view, like any normal scroller) — a
+          symmetric py- padding let mid-strip scroll positions sink the cover
+          ~30px below the preview pane's top line. With 1-2 slides the strip
+          stays natural — Cover flush at the top, no scroll, no phantom gap. */}
       <Reorder.Group
         as="div"
-        values={items}
-        onReorder={onReorder}
+        axis={isLg ? 'y' : 'x'}
+        values={urls}
+        onReorder={(nextUrls) => {
+          onReorder(
+            nextUrls
+              .map((u) => byUrl.get(u))
+              .filter((item): item is T => item !== undefined),
+          )
+        }}
         className={`flex w-full gap-3 lg:flex-col ${
           items.length > 2 ? 'lg:pb-[calc(var(--strip-cap)/2-8rem)]' : ''
         }`}
@@ -104,7 +128,7 @@ export function ProductPhotoStrip<T extends { url: string }>({
         {items.map(({ url }, index) => (
           <Reorder.Item
             key={url}
-            value={items[index]}
+            value={url}
             as="div"
             transition={STRIP_SPRING}
             whileDrag={{ scale: 1.07 }}
@@ -132,7 +156,11 @@ export function ProductPhotoStrip<T extends { url: string }>({
             role="button"
             aria-label={`Foto ${index + 1} dari ${items.length}`}
             aria-current={index === selectedIndex}
-            className={`relative aspect-[9/16] w-20 shrink-0 touch-none cursor-grab overflow-hidden rounded-xl border shadow-md transition-all outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring focus-visible:opacity-100 lg:w-full ${
+            // NO transition-all here (unlike the old version): CSS transform
+            // transitions fight Motion's per-frame transform writes and make
+            // the drag feel laggy — the registered strip keeps its Item bare
+            // too. Appearance fades animate via the property-specific list.
+            className={`relative aspect-[9/16] w-20 shrink-0 touch-none cursor-grab overflow-hidden rounded-xl border shadow-md transition-[border-color,box-shadow,opacity] outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring focus-visible:opacity-100 lg:w-full ${
               // Live drag feedback: lift the slot being carried around.
               draggingUrl === url ? 'z-20 cursor-grabbing shadow-2xl ring-2 ring-primary' : ''
             } active:cursor-grabbing ${
