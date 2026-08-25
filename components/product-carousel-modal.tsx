@@ -16,6 +16,7 @@ import {
 } from '@/components/ui/carousel'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { alignStripThumb } from '@/lib/strip-align'
+import { useStripDnD } from '@/lib/use-strip-dnd'
 import { CAROUSEL_DRAWER_WIDTH, ProductDetailDrawer } from './product-detail-drawer'
 import type { GalleryPhoto } from './gallery-grid'
 
@@ -67,13 +68,14 @@ export function ProductCarouselModal({
   // Which slot of the current product's photo strip is shown. Resets to the
   // main photo whenever the product slide changes.
   const [variantIndex, setVariantIndex] = useState(0)
-  // Drag & drop reorder of the product's OWN slots (cover + extras), same
-  // mechanics as the Register Produk strip. The override holds the curated
+  // Drag & drop reorder of the product's OWN slots (cover + extras) via
+  // pointer events (lib/use-strip-dnd.ts). The override holds the curated
   // order optimistically while PATCH persists it; gallery-linked slots are
-  // pinned (not draggable, never accept drops). Resets on product switch.
+  // pinned (not draggable, never accept swaps). Resets on product switch.
   const [slotOrder, setSlotOrder] = useState<string[] | null>(null)
-  const [dragIndex, setDragIndex] = useState<number | null>(null)
-  const [savingOrder, setSavingOrder] = useState(false)
+  // Synchronous mirror of the order being dragged — the hook's live swaps
+  // must not depend on async React state to stay correct mid-gesture.
+  const orderRef = useRef<string[] | null>(null)
   // Pure-iOS Liquid Glass styling (agreed 2026-08-23): every control follows
   // the THEME, not the photo content — light theme → milky glass, dark theme
   // → charcoal glass. No luminance sampling; readability comes from blur +
@@ -89,6 +91,7 @@ export function ProductCarouselModal({
       setCurrentSlide(api.selectedScrollSnap())
       setVariantIndex(0)
       setSlotOrder(null)
+      orderRef.current = null
     }
     api.on('select', onSelect)
     return () => {
@@ -102,6 +105,7 @@ export function ProductCarouselModal({
     setCurrentSlide(initialIndex)
     setVariantIndex(0)
     setSlotOrder(null)
+    orderRef.current = null
     if (api) api.scrollTo(initialIndex, true)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialIndex])
@@ -126,7 +130,6 @@ export function ProductCarouselModal({
   const persistOrder = async (order: string[]) => {
     const productId = products[currentSlide]?.id
     if (!productId) return
-    setSavingOrder(true)
     try {
       const res = await fetch(`/api/products/${productId}`, {
         method: 'PATCH',
@@ -146,22 +149,32 @@ export function ProductCarouselModal({
     } catch {
       toast.error('Gagal menyimpan urutan foto')
       setSlotOrder(null)
-    } finally {
-      setSavingOrder(false)
     }
   }
 
-  const handleSlotDrop = (to: number) => {
-    const from = dragIndex
-    setDragIndex(null)
-    if (from === null || from === to) return
-    if (from >= ownCount || to >= ownCount || savingOrder) return
-    const next = [...slots]
-    const [moved] = next.splice(from, 1)
-    next.splice(to, 0, moved)
-    setSlotOrder(next)
-    void persistOrder(next)
-  }
+  // Pointer drag over the strip: swaps apply live into the override; release
+  // persists whatever the gesture left behind.
+  const { dragging, thumbProps, consumeClick } = useStripDnD({
+    ownCount,
+    onStart: () => {
+      orderRef.current = slots
+    },
+    onSwap: (from, to) => {
+      const base = orderRef.current ?? slots
+      const next = [...base]
+      const [moved] = next.splice(from, 1)
+      next.splice(to, 0, moved)
+      orderRef.current = next
+      setSlotOrder(next)
+    },
+    onEnd: () => {
+      // The hook only fires this after an actual move, and orderRef holds
+      // the synchronous end-state of the gesture — persist it as-is.
+      const final = orderRef.current
+      orderRef.current = null
+      if (final) void persistOrder(final)
+    },
+  })
 
   // ↑/↓ cycles through the current product's photo slots (wraps around);
   // ←/→ (embla's own arrows) keep switching PRODUCTS as before.
@@ -234,25 +247,19 @@ export function ProductCarouselModal({
             }`}
           >
             {slots.map((filename, index) => (
-              // The DRAG lives on a plain wrapper div, not on the button:
-              // browsers refuse to start a native HTML5 drag from <button>
-              // (activation behavior swallows the gesture; Safari additionally
-              // wants -webkit-user-drag), and the nested <img> is natively
-              // draggable and steals it into a plain image drag — the exact
-              // mechanics that made the Register strip work are mirrored here
-              // (div wrapper carries the events, img ignores the pointer).
+              // Pointer-based reorder (lib/use-strip-dnd.ts): own slots carry
+              // the gesture; pinned gallery slots stay click-only. touch-none
+              // keeps a finger drag from turning into container scroll.
               <div
                 key={filename}
-                draggable={index < ownCount}
-                onDragStart={() => setDragIndex(index)}
-                onDragOver={(e) => {
-                  if (dragIndex !== null && index < ownCount) e.preventDefault()
+                {...(index < ownCount ? thumbProps(index) : {})}
+                onClick={(e) => {
+                  consumeClick(e)
+                  setVariantIndex(index)
                 }}
-                onDrop={() => handleSlotDrop(index)}
-                onDragEnd={() => setDragIndex(null)}
                 className={`shrink-0 ${
-                  index < ownCount ? 'cursor-grab active:cursor-grabbing [-webkit-user-drag:element]' : ''
-                }`}
+                  index < ownCount ? 'touch-none cursor-grab active:cursor-grabbing' : ''
+                } ${dragging === index ? 'z-10 scale-[1.04]' : ''}`}
               >
                 <button
                   type="button"

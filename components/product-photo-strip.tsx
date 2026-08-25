@@ -1,8 +1,9 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { useTheme } from 'next-themes'
 import { alignStripThumb } from '@/lib/strip-align'
+import { useStripDnD } from '@/lib/use-strip-dnd'
 
 /**
  * Thumbnail strip of the Register Produk photo queue, styled after the
@@ -35,7 +36,12 @@ export function ProductPhotoStrip({
   /** Move items[from] to items[to]; upstream owns the queue state. */
   onReorder: (from: number, to: number) => void
 }) {
-  const [dragIndex, setDragIndex] = useState<number | null>(null)
+  // Pointer-based reorder (lib/use-strip-dnd.ts) — every slot is draggable;
+  // swaps go live while hovering, and the parent's onReorder owns the queue.
+  const { dragging, thumbProps, consumeClick } = useStripDnD({
+    ownCount: items.length,
+    onSwap: (from, to) => onReorder(from, to),
+  })
   // Theme-driven selection styling, same pair as the carousel variant strip.
   const { resolvedTheme } = useTheme()
   const isDarkTheme = resolvedTheme === 'dark'
@@ -54,12 +60,6 @@ export function ProductPhotoStrip({
     // shift the layout — without this the cover would sit mid-strip until
     // some other interaction happened to fire the effect.
   }, [selectedIndex, items.length])
-
-  const handleDrop = (targetIndex: number) => {
-    if (dragIndex === null || dragIndex === targetIndex) return
-    onReorder(dragIndex, targetIndex)
-    setDragIndex(null)
-  }
 
   return (
     <div
@@ -100,11 +100,11 @@ export function ProductPhotoStrip({
         {items.map(({ url }, index) => (
         <div
           key={url}
-          draggable
-          onDragStart={() => setDragIndex(index)}
-          onDragOver={(e) => e.preventDefault()}
-          onDrop={() => handleDrop(index)}
-          onClick={() => onSelect(index)}
+          {...thumbProps(index)}
+          onClick={(e) => {
+            consumeClick(e)
+            onSelect(index)
+          }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault()
@@ -115,7 +115,10 @@ export function ProductPhotoStrip({
           role="button"
           aria-label={`Foto ${index + 1} dari ${items.length}`}
           aria-current={index === selectedIndex}
-          className={`relative aspect-[9/16] w-20 shrink-0 cursor-grab overflow-hidden rounded-xl border shadow-md transition-all active:cursor-grabbing outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring focus-visible:opacity-100 lg:w-full ${
+          className={`relative aspect-[9/16] w-20 shrink-0 touch-none cursor-grab overflow-hidden rounded-xl border shadow-md transition-all outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring focus-visible:opacity-100 lg:w-full ${
+            // Live drag feedback: lift the slot being carried around.
+            dragging === index ? 'z-10 scale-[1.04] ring-2 ring-primary' : ''
+          } active:cursor-grabbing ${
             index === selectedIndex
               ? isDarkTheme
                 ? 'border-white/70 ring-2 ring-white/50'
