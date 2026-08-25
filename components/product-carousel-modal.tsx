@@ -303,19 +303,17 @@ export function ProductCarouselModal({
                   // cursor-grab lives HERE, not just on the wrapper: the UA
                   // stylesheet gives <button> `cursor: default`, which beats
                   // the inherited grab — the strip then reads as non-draggable.
-                  className={`relative aspect-[9/16] w-full overflow-hidden rounded-xl border shadow-md transition-[border-color,box-shadow,opacity,filter] cursor-grab ${
+                  // No theme-contrast border (same decision as the Register
+                  // Produk strip): selection reads through dim/blur + comet.
+                  className={`relative aspect-[9/16] w-full overflow-hidden rounded-xl shadow-md transition-[box-shadow,opacity,filter] cursor-grab ${
                     draggingFilename === filename ? 'cursor-grabbing shadow-2xl ring-2 ring-primary' : ''
                   } ${
                     index === variantIndex
-                      ? isDarkTheme
-                        ? 'border-white/70 ring-2 ring-white/50'
-                        : 'border-black/60 ring-2 ring-black/40'
+                      ? ''
                       : // Unselected neighbors sit back: dimmed AND slightly blurred,
                         // same recipe as the Register Produk strip. The carried thumb
                         // escapes the blur — a blurred drag looks broken.
-                        `${isDarkTheme ? 'border-white/25' : 'border-black/20'} opacity-60 ${
-                          draggingFilename === filename ? '' : 'blur-[1px]'
-                        } hover:opacity-100 hover:blur-none`
+                        `opacity-60 ${draggingFilename === filename ? '' : 'blur-[1px]'} hover:opacity-100 hover:blur-none`
                   }`}
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}

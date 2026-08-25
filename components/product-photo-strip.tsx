@@ -161,20 +161,18 @@ export function ProductPhotoStrip<T extends { url: string }>({
             // transitions fight Motion's per-frame transform writes and make
             // the drag feel laggy — the registered strip keeps its Item bare
             // too. Appearance fades animate via the property-specific list.
-            className={`relative aspect-[9/16] w-20 shrink-0 touch-none cursor-grab overflow-hidden rounded-xl border shadow-md transition-[border-color,box-shadow,opacity,filter] outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring focus-visible:opacity-100 focus-visible:blur-none lg:w-full ${
+            // No theme-contrast border: selection reads through the dim/blur
+            // difference and the BorderTrail comet instead.
+            className={`relative aspect-[9/16] w-20 shrink-0 touch-none cursor-grab overflow-hidden rounded-xl shadow-md transition-[box-shadow,opacity,filter] outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring focus-visible:opacity-100 focus-visible:blur-none lg:w-full ${
               // Live drag feedback: lift the slot being carried around.
               draggingUrl === url ? 'z-20 cursor-grabbing shadow-2xl ring-2 ring-primary' : ''
             } active:cursor-grabbing ${
               index === selectedIndex
-                ? isDarkTheme
-                  ? 'border-white/70 ring-2 ring-white/50'
-                  : 'border-black/60 ring-2 ring-black/40'
+                ? ''
                 : // Unselected neighbors sit back: dimmed AND slightly blurred,
                   // so the previewed photo clearly leads the column. The thumb
                   // being carried escapes the blur — a blurred drag looks broken.
-                  `${isDarkTheme ? 'border-white/25' : 'border-black/20'} opacity-60 ${
-                    draggingUrl === url ? '' : 'blur-[1px]'
-                  } hover:opacity-100 hover:blur-none`
+                  `opacity-60 ${draggingUrl === url ? '' : 'blur-[1px]'} hover:opacity-100 hover:blur-none`
             }`}
           >
             {/* pointer-events-none: WebKit treats every <img> as natively
