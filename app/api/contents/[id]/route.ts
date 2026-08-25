@@ -58,10 +58,14 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
 
     const { id } = await params
     const db = await getDbOrThrow()
-    // Refusal while Unggahan references this content arrives with the unggahan schema.
-
-    const storageKeys = await deleteContent(db, id)
-    for (const key of storageKeys) {
+    const result = await deleteContent(db, id)
+    if (!result.ok) {
+      return NextResponse.json(
+        { error: `Content tidak bisa dihapus karena masih punya ${result.usedBy} unggahan. Hapus unggahannya dulu.` },
+        { status: 409 },
+      )
+    }
+    for (const key of result.storageKeys) {
       await deletePhoto(key) // best-effort; no-op tanpa env storage
     }
     return NextResponse.json({ ok: true })

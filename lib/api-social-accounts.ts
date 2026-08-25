@@ -1,7 +1,7 @@
 import { and, desc, eq, ilike } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
-import { HANDLED_BY, SOCIAL_PLATFORMS, socialAccounts, type SocialPlatform } from '@/db/schema'
+import { HANDLED_BY, SOCIAL_PLATFORMS, socialAccounts, unggahans, type SocialPlatform } from '@/db/schema'
 
 export interface SocialAccountView {
   id: string
@@ -82,11 +82,12 @@ export async function updateSocialAccount(db: DbConnection, id: string, updates:
 }
 
 /**
- * Delete an Akun Sosmed. Result carries `usedBy` so the UI can explain a
- * refusal — the usage check itself activates together with the unggahan
- * schema; until then nothing can reference an account.
+ * Delete an Akun Sosmed. Refused while any Unggahan still references it —
+ * `usedBy` carries the count so the UI can explain the refusal.
  */
 export async function deleteSocialAccount(db: DbConnection, id: string): Promise<{ ok: boolean; usedBy: number }> {
+  const usedBy = (await db.select({ id: unggahans.id }).from(unggahans).where(eq(unggahans.socialAccountId, id))).length
+  if (usedBy > 0) return { ok: false, usedBy }
   await db.delete(socialAccounts).where(eq(socialAccounts.id, id))
   return { ok: true, usedBy: 0 }
 }

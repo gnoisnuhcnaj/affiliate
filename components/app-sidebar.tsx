@@ -12,6 +12,7 @@ import {
   LayoutDashboard,
   Package,
   Share2,
+  UploadCloud,
   Users,
   UsersRound,
 } from 'lucide-react'
@@ -65,6 +66,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Monitoring',
     items: [
+      { href: '/uploaded', label: 'Uploaded', icon: UploadCloud },
       { href: '/tracker', label: 'Posting Tracker', icon: Share2 },
       { href: '/hunting', label: 'Viral Hunting', icon: Flame },
     ],

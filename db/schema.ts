@@ -263,6 +263,30 @@ export const contentProducts = pgTable(
   (table) => [primaryKey({ columns: [table.contentId, table.productId] })],
 )
 
+/**
+ * One publication of one Content to one platform by one Akun Sosmed. Reposting
+ * the same content to the same platform again is ALLOWED (new row) — no
+ * dedupe. Deleting a referenced Content or Akun Sosmed is refused (restrict).
+ */
+export const unggahans = pgTable(
+  'unggahans',
+  {
+    id: text('id').primaryKey(),
+    contentId: text('content_id')
+      .notNull()
+      .references(() => contents.id, { onDelete: 'restrict' }),
+    platform: text('platform').notNull(), // SOCIAL_PLATFORMS
+    socialAccountId: text('social_account_id')
+      .notNull()
+      .references(() => socialAccounts.id, { onDelete: 'restrict' }),
+    linkUpload: text('link_upload').notNull(), // public URL of the post
+    uploadedAt: text('uploaded_at').notNull(), // ISO date, default today
+    notes: text('notes'),
+    createdAt: text('created_at').notNull().$defaultFn(nowIso),
+  },
+  (table) => [index('unggahans_uploaded_at_idx').on(table.uploadedAt)],
+)
+
 export const products = pgTable('products', {
   id: text('id').primaryKey(),
   brand: text('brand').notNull(),

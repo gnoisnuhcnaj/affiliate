@@ -7,6 +7,7 @@ import {
   contentProducts,
   contents,
   teamMembers,
+  unggahans,
 } from '@/db/schema'
 
 export interface ContentView {
@@ -195,19 +196,25 @@ export async function updateContent(
 }
 
 /**
- * Delete a Content and return every storage key it owned (cover, video,
- * slides) so the caller can clean the bucket after the DB row is gone.
- * Unggahan-based refusal arrives together with the unggahan schema.
+ * Delete a Content. Refused while any Unggahan still references it — the
+ * publication history must not dangle. On success returns every storage key
+ * the content owned (cover, video, slides) so the caller can clean the bucket
+ * after the DB row is gone.
  */
-export async function deleteContent(db: DbConnection, id: string): Promise<string[]> {
+export async function deleteContent(
+  db: DbConnection,
+  id: string,
+): Promise<{ ok: boolean; usedBy: number; storageKeys: string[] }> {
   const row = (await db.select().from(contents).where(eq(contents.id, id)))[0]
-  if (!row) return []
-  const slides = await db.select().from(contentPhotos).where(eq(contentPhotos.contentId, id))
+  if (!row) return { ok: true, usedBy: 0, storageKeys: [] }
+  const usedBy = (await db.select({ id: unggahans.id }).from(unggahans).where(eq(unggahans.contentId, id))).length
+  if (usedBy > 0) return { ok: false, usedBy, storageKeys: [] }
 
+  const slides = await db.select().from(contentPhotos).where(eq(contentPhotos.contentId, id))
   await db.delete(contents).where(eq(contents.id, id)) // children cascade
 
-  const keys = slides.map((s) => s.filename)
-  if (row.photoFilename) keys.push(row.photoFilename)
-  if (row.videoFilename) keys.push(row.videoFilename)
-  return keys
+  const storageKeys = slides.map((s) => s.filename)
+  if (row.photoFilename) storageKeys.push(row.photoFilename)
+  if (row.videoFilename) storageKeys.push(row.videoFilename)
+  return { ok: true, usedBy: 0, storageKeys }
 }

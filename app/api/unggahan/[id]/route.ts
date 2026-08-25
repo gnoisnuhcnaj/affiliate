@@ -1,0 +1,75 @@
+import { NextResponse } from 'next/server'
+import { eq } from 'drizzle-orm'
+import { getDbOrThrow } from '@/db'
+import { socialAccounts, unggahans } from '@/db/schema'
+import { requireAuth } from '@/lib/api-auth-middleware'
+import { deleteUnggahan, updateUnggahan, validateUnggahan } from '@/lib/api-unggahan'
+
+export const dynamic = 'force-dynamic'
+
+export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    const denied = await requireAuth()
+    if (denied) return denied
+
+    const { id } = await params
+    const body = (await request.json().catch(() => null)) as
+      | {
+          platform?: string
+          socialAccountId?: string
+          linkUpload?: string
+          uploadedAt?: string
+          notes?: string | null
+        }
+      | null
+    if (!body) return NextResponse.json({ error: 'Body tidak valid' }, { status: 400 })
+
+    const db = await getDbOrThrow()
+    const row = (await db.select().from(unggahans).where(eq(unggahans.id, id)).limit(1))[0]
+    if (!row) return NextResponse.json({ error: 'Unggahan tidak ditemukan' }, { status: 404 })
+
+    // Validate the merged result so a partial patch can't break invariants.
+    const mergedError = validateUnggahan({
+      contentId: row.contentId,
+      platform: body.platform ?? row.platform,
+      socialAccountId: body.socialAccountId ?? row.socialAccountId,
+      linkUpload: body.linkUpload ?? row.linkUpload,
+      uploadedAt: body.uploadedAt ?? row.uploadedAt,
+    })
+    if (mergedError) return NextResponse.json({ error: mergedError }, { status: 400 })
+
+    if (body.socialAccountId !== undefined && body.socialAccountId !== row.socialAccountId) {
+      const account = (
+        await db.select({ id: socialAccounts.id }).from(socialAccounts).where(eq(socialAccounts.id, body.socialAccountId)).limit(1)
+      )[0]
+      if (!account) return NextResponse.json({ error: 'Akun sosmed tidak ditemukan' }, { status: 400 })
+    }
+
+    await updateUnggahan(db, id, {
+      platform: body.platform,
+      socialAccountId: body.socialAccountId,
+      linkUpload: body.linkUpload ?? undefined,
+      uploadedAt: body.uploadedAt,
+      notes: body.notes ?? undefined,
+    })
+    return NextResponse.json({ ok: true })
+  } catch (error) {
+    console.error('Update unggahan failed:', error)
+    return NextResponse.json({ error: 'Failed to update unggahan' }, { status: 500 })
+  }
+}
+
+export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    const denied = await requireAuth()
+    if (denied) return denied
+
+    const db = await getDbOrThrow()
+    const { id } = await params
+    await deleteUnggahan(db, id)
+    return NextResponse.json({ ok: true })
+  } catch (error) {
+    console.error('Delete unggahan failed:', error)
+    return NextResponse.json({ error: 'Failed to delete unggahan' }, { status: 500 })
+  }
+}

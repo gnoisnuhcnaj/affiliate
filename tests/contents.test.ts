@@ -234,8 +234,9 @@ describe('deleteContent', () => {
       picId,
     }))!
 
-    const filenames = await deleteContent(db, id)
-    expect(filenames.sort()).toEqual(['a.jpg', 'b.jpg']) // caller cleans these from storage
+    const result = await deleteContent(db, id)
+    expect(result.ok).toBe(true)
+    expect(result.storageKeys.sort()).toEqual(['a.jpg', 'b.jpg']) // caller cleans these from storage
     expect(await listContents(db)).toHaveLength(0)
   })
 })
