@@ -42,7 +42,6 @@ export function ContentTableView({ photos }: { photos: GalleryPhoto[] }) {
               <TableHead>Jenis</TableHead>
               <TableHead>Brand</TableHead>
               <TableHead>PIC</TableHead>
-              <TableHead>Comment</TableHead>
               <TableHead>Diunggah</TableHead>
             </TableRow>
           </TableHeader>
@@ -97,17 +96,6 @@ export function ContentTableView({ photos }: { photos: GalleryPhoto[] }) {
                   {photo.picName ? <Badge variant="outline">{photo.picName}</Badge> : <span className="text-muted-foreground text-sm">—</span>}
                 </TableCell>
 
-                {/* Comment */}
-                <TableCell>
-                  {photo.comment ? (
-                    <span className="block max-w-[220px] truncate text-sm" title={photo.comment}>
-                      {photo.comment}
-                    </span>
-                  ) : (
-                    <span className="text-muted-foreground text-sm">—</span>
-                  )}
-                </TableCell>
-
                 {/* Uploaded At */}
                 <TableCell>
                   <span className="text-sm text-muted-foreground">
@@ -119,7 +107,7 @@ export function ContentTableView({ photos }: { photos: GalleryPhoto[] }) {
 
             {photos.length === 0 && (
               <TableRow>
-                <TableCell colSpan={6} className="text-center py-8">
+                <TableCell colSpan={5} className="text-center py-8">
                   <p className="text-muted-foreground">Tidak ada konten yang cocok.</p>
                 </TableCell>
               </TableRow>

@@ -1,20 +1,20 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ArrowDown, ArrowUp, X } from 'lucide-react'
+import { useTheme } from 'next-themes'
 import { toast } from 'sonner'
 import { Autocomplete } from '@/components/autocomplete-combobox'
 import { GlowEffect } from '@/components/core/glow-effect'
 import { ProductPhotoPicker } from '@/components/product-photo-picker'
+import { ProductPhotoStrip } from '@/components/product-photo-strip'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogFooter,
-  DialogHeader,
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
@@ -72,11 +72,17 @@ export function NewContentSheet({ products, picOptions }: { products: Uploadable
 
   // Carousel media: ordered drafts, first entry becomes the cover.
   const [slides, setSlides] = useState<SlideDraft[]>([])
+  // Which slide the preview pane shows (strip selection follows the same
+  // photo across reorders — tracked by object-URL identity).
+  const [previewIndex, setPreviewIndex] = useState(0)
 
   // Reel media: picked file + staged storage key after the multipart upload.
   const [videoFile, setVideoFile] = useState<File | null>(null)
   const [stagedKey, setStagedKey] = useState<string | null>(null)
   const [videoProgress, setVideoProgress] = useState<number | null>(null)
+  // Local playback URL for the reel preview card — created/revoked in the
+  // pick handlers, same ownership pattern as the single-photo previewUrl.
+  const [videoUrl, setVideoUrl] = useState<string | null>(null)
 
   // Single-photo fields (classic flow)
   const [brand, setBrand] = useState<string | null>(null)
@@ -134,24 +140,32 @@ export function NewContentSheet({ products, picOptions }: { products: Uploadable
       }
       added.push({ file: f, url: URL.createObjectURL(f) })
     }
-    setSlides((prev) => [...prev, ...added])
+    if (added.length === 0) return
+    setSlides((prev) => {
+      setPreviewIndex(prev.length) // the newest slide becomes the previewed one
+      return [...prev, ...added]
+    })
   }
 
-  const moveSlide = (index: number, delta: -1 | 1) => {
+  // Delete the PREVIEWED slide; the index clamps so the next slide shows.
+  const deleteSelectedSlide = () => {
     setSlides((prev) => {
-      const next = [...prev]
-      const target = index + delta
-      if (target < 0 || target >= next.length) return prev
-      ;[next[index], next[target]] = [next[target], next[index]]
+      const victim = prev[previewIndex]
+      if (!victim) return prev
+      URL.revokeObjectURL(victim.url)
+      const next = prev.filter((_, i) => i !== previewIndex)
+      setPreviewIndex(Math.max(0, Math.min(previewIndex, next.length - 1)))
       return next
     })
   }
 
-  const removeSlide = (index: number) => {
-    setSlides((prev) => {
-      URL.revokeObjectURL(prev[index].url)
-      return prev.filter((_, i) => i !== index)
-    })
+  // Motion Reorder hands back the finished queue. The preview follows the SAME
+  // photo (object-URL identity), not the same position — otherwise a reorder
+  // followed by delete would hit the wrong file.
+  const reorderSlides = (next: SlideDraft[]) => {
+    const currentUrl = slides[previewIndex]?.url
+    setSlides(next)
+    setPreviewIndex(Math.max(0, next.findIndex((s) => s.url === currentUrl)))
   }
 
   const handlePickVideo = (picked: FileList | null) => {
@@ -162,7 +176,9 @@ export function NewContentSheet({ products, picOptions }: { products: Uploadable
       toast.error('Ukuran video maksimal 500MB')
       return
     }
+    if (videoUrl) URL.revokeObjectURL(videoUrl)
     setVideoFile(pickedFile)
+    setVideoUrl(URL.createObjectURL(pickedFile))
   }
 
   const resetForm = () => {
@@ -173,7 +189,10 @@ export function NewContentSheet({ products, picOptions }: { products: Uploadable
     setGdriveLink('')
     setPicName(null)
     setSlides([])
+    setPreviewIndex(0)
+    if (videoUrl) URL.revokeObjectURL(videoUrl)
     setVideoFile(null)
+    setVideoUrl(null)
     setStagedKey(null)
     setVideoProgress(null)
     setFile(null)
@@ -305,15 +324,18 @@ export function NewContentSheet({ products, picOptions }: { products: Uploadable
           picOptions={picOptions}
           picName={picName}
           slides={slides}
+          previewIndex={previewIndex}
           videoFile={videoFile}
+          videoUrl={videoUrl}
           videoProgress={videoProgress}
           onJenisChange={setJenis}
           onJudulChange={setJudul}
           onGdriveChange={setGdriveLink}
           onPicChange={setPicName}
           onPickSlides={handlePickSlides}
-          onMoveSlide={moveSlide}
-          onRemoveSlide={removeSlide}
+          onSelectSlide={setPreviewIndex}
+          onReorderSlides={reorderSlides}
+          onDeleteSlide={deleteSelectedSlide}
           onPickVideo={handlePickVideo}
           onClose={() => setOpen(false)}
           onSubmit={handleSubmit}
@@ -494,7 +516,13 @@ function SinglePhotoContent(
   )
 }
 
-/** Carousel/reel layout: one compact form card. */
+/**
+ * Carousel/reel layout: the SAME split composition as Register Produk /
+ * Single Photo — preview card left, form card right. Carousel adds the
+ * ProductPhotoStrip (identical design to /brand-product registration)
+ * hanging beside the card and owns selection/reorder via the strip; reel
+ * gets a plain video preview pane with no strip.
+ */
 function MediaItemContent(
   props: Omit<CommonProps, 'open'> & {
     judul: string
@@ -502,14 +530,17 @@ function MediaItemContent(
     picOptions: string[]
     picName: string | null
     slides: SlideDraft[]
+    previewIndex: number
     videoFile: File | null
+    videoUrl: string | null
     videoProgress: number | null
     onJudulChange: (v: string) => void
     onGdriveChange: (v: string) => void
     onPicChange: (p: string | null) => void
     onPickSlides: (files: FileList | null) => void
-    onMoveSlide: (index: number, delta: -1 | 1) => void
-    onRemoveSlide: (index: number) => void
+    onSelectSlide: (index: number) => void
+    onReorderSlides: (next: SlideDraft[]) => void
+    onDeleteSlide: () => void
     onPickVideo: (files: FileList | null) => void
   },
 ) {
@@ -517,119 +548,196 @@ function MediaItemContent(
   const isCarousel = jenis === 'carousel'
 
   return (
-    <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
-      <DialogHeader>
-        <DialogTitle>+ New Content</DialogTitle>
-        <DialogDescription>
-          {isCarousel
-            ? 'Unggah slide berurutan — foto pertama menjadi cover.'
-            : 'Unggah satu file video untuk reels.'}
-        </DialogDescription>
-      </DialogHeader>
-      <FieldGroup>
-        <JenisField value={jenis} onChange={props.onJenisChange} />
-
-        <Field data-invalid={attempted && !filled.judul ? true : undefined}>
-          <FieldLabel htmlFor="new-content-judul">Judul</FieldLabel>
-          <Input
-            id="new-content-judul"
-            value={props.judul}
-            onChange={(e) => props.onJudulChange(e.target.value)}
-            placeholder="Nama konten untuk identifikasi"
-            aria-invalid={attempted && !filled.judul ? true : undefined}
-          />
-          {attempted && !filled.judul && <FieldError>Judul wajib diisi untuk carousel dan reel.</FieldError>}
-        </Field>
-
+    <DialogContent
+      showCloseButton={false}
+      className="w-fit max-w-none gap-0 border-0 bg-transparent p-0 ring-0 shadow-none sm:max-w-none [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent"
+    >
+      <div
+        className={`flex max-h-[calc(100dvh-2rem)] flex-col gap-6 overflow-y-auto lg:max-h-[min(calc(100dvh-120px),853px)] lg:flex-row lg:items-stretch lg:overflow-visible ${
+          // Reserve the floating strip's footprint inside the dialog box,
+          // same recipe as Register Produk (w-36 column + mr-5 gap).
+          isCarousel ? 'lg:pl-[10.25rem]' : ''
+        }`}
+      >
         {isCarousel ? (
-          <Field data-invalid={attempted && !filled.slides ? true : undefined}>
-            <FieldLabel htmlFor="new-content-slides">Slide ({props.slides.length} dipilih)</FieldLabel>
-            <Input
-              id="new-content-slides"
-              type="file"
-              accept={ALLOWED_TYPES.join(',')}
+          /* Strip anchors to THIS wrapper (right-full = the picker card's
+              left edge); below lg it degrades to an inline row under the
+              card — see ProductPhotoStrip. */
+          <div className="relative flex w-full max-w-[340px] shrink-0 flex-col items-center gap-3 self-center lg:h-[min(calc(100dvh-120px),853px)] lg:w-auto lg:max-w-none lg:self-auto">
+            <ProductPhotoPicker
+              previewUrl={props.slides[props.previewIndex]?.url ?? null}
+              onPickFiles={props.onPickSlides}
+              invalid={attempted && !filled.slides}
+              label="slide"
               multiple
-              onChange={(e) => {
-                props.onPickSlides(e.target.files)
-                e.target.value = ''
-              }}
-              aria-invalid={attempted && !filled.slides ? true : undefined}
+              fileCount={props.slides.length}
+              onDelete={props.slides.length > 0 ? props.onDeleteSlide : undefined}
             />
-            {props.slides.length > 0 && (
-              <ol className="flex flex-col gap-2">
-                {props.slides.map((slide, i) => (
-                  <li key={slide.url} className="flex items-center gap-2 rounded-md border p-2">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={slide.url} alt={`Slide ${i + 1}`} className="h-10 w-10 rounded object-cover" />
-                    <span className="min-w-0 flex-1 truncate text-sm">
-                      {i === 0 ? 'Cover' : `Slide ${i + 1}`} — {slide.file.name}
-                    </span>
-                    <Button variant="ghost" size="icon-sm" aria-label="Naikkan urutan" disabled={i === 0} onClick={() => props.onMoveSlide(i, -1)}>
-                      <ArrowUp />
-                    </Button>
-                    <Button variant="ghost" size="icon-sm" aria-label="Turunkan urutan" disabled={i === props.slides.length - 1} onClick={() => props.onMoveSlide(i, 1)}>
-                      <ArrowDown />
-                    </Button>
-                    <Button variant="ghost" size="icon-sm" aria-label="Hapus slide" onClick={() => props.onRemoveSlide(i)}>
-                      <X />
-                    </Button>
-                  </li>
-                ))}
-              </ol>
-            )}
-            {attempted && !filled.slides && <FieldError>Pilih minimal satu slide.</FieldError>}
-          </Field>
+            <ProductPhotoStrip
+              items={props.slides}
+              selectedIndex={props.previewIndex}
+              onSelect={props.onSelectSlide}
+              onReorder={props.onReorderSlides}
+            />
+          </div>
         ) : (
-          <Field data-invalid={attempted && !filled.video ? true : undefined}>
-            <FieldLabel htmlFor="new-content-video">File video</FieldLabel>
-            <Input
-              id="new-content-video"
-              type="file"
-              accept="video/mp4,video/webm,video/quicktime"
-              onChange={(e) => {
-                props.onPickVideo(e.target.files)
-                e.target.value = ''
-              }}
-              aria-invalid={attempted && !filled.video ? true : undefined}
-            />
-            {props.videoFile && (
-              <p className="text-xs text-muted-foreground">
-                {props.videoFile.name} — {(props.videoFile.size / (1024 * 1024)).toFixed(1)}MB (maks 500MB)
-              </p>
-            )}
-            {props.videoProgress !== null && (
-              <Progress value={props.videoProgress} aria-label="Progres unggah video" />
-            )}
-            {attempted && !filled.video && <FieldError>Pilih file video terlebih dahulu.</FieldError>}
-          </Field>
+          <ReelPreviewCard
+            file={props.videoFile}
+            url={props.videoUrl}
+            progress={props.videoProgress}
+            invalid={attempted && !filled.video}
+            onPick={props.onPickVideo}
+          />
         )}
 
-        <Field>
-          <FieldLabel htmlFor="new-content-gdrive">Link GDrive (opsional)</FieldLabel>
-          <Input
-            id="new-content-gdrive"
-            value={props.gdriveLink}
-            onChange={(e) => props.onGdriveChange(e.target.value)}
-            placeholder="Arsip mentahan / file editan"
-          />
-        </Field>
+        {/* Right: the form card — same shell as SinglePhotoContent. */}
+        <div className="flex min-w-0 shrink-0 flex-col self-center overflow-hidden rounded-xl bg-popover text-popover-foreground ring-1 ring-foreground/10 shadow-lg sm:w-md lg:self-stretch">
+          <div className="flex items-start justify-between gap-3 border-b p-6 pb-4">
+            <div className="min-w-0">
+              <DialogTitle className="text-lg">+ New Content</DialogTitle>
+              <DialogDescription>
+                {isCarousel
+                  ? 'Unggah slide berurutan — foto pertama menjadi cover.'
+                  : 'Unggah satu file video untuk reels.'}
+              </DialogDescription>
+            </div>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Tutup"
+              className="mt-0.5 shrink-0 text-muted-foreground hover:text-foreground"
+              onClick={props.onClose}
+            >
+              ✕
+            </Button>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto p-6">
+            <FieldGroup>
+              <JenisField value={jenis} onChange={props.onJenisChange} />
 
-        <Field>
-          <FieldLabel>PIC (opsional)</FieldLabel>
-          <Autocomplete
-            options={props.picOptions}
-            value={props.picName}
-            onChange={props.onPicChange}
-            placeholder="Pilih PIC atau ketik yang baru"
-            allowCreate
-          />
-        </Field>
-      </FieldGroup>
-      <DialogFooter>
-        <Button onClick={props.onSubmit} disabled={props.saving}>
-          {props.saving ? 'Menyimpan...' : 'Simpan'}
-        </Button>
-      </DialogFooter>
+              <Field data-invalid={attempted && !filled.judul ? true : undefined}>
+                <FieldLabel htmlFor="new-content-judul">Judul</FieldLabel>
+                <Input
+                  id="new-content-judul"
+                  value={props.judul}
+                  onChange={(e) => props.onJudulChange(e.target.value)}
+                  placeholder="Nama konten untuk identifikasi"
+                  aria-invalid={attempted && !filled.judul ? true : undefined}
+                />
+                {attempted && !filled.judul && <FieldError>Judul wajib diisi untuk carousel dan reel.</FieldError>}
+              </Field>
+
+              <Field>
+                <FieldLabel htmlFor="new-content-gdrive">Link GDrive (opsional)</FieldLabel>
+                <Input
+                  id="new-content-gdrive"
+                  value={props.gdriveLink}
+                  onChange={(e) => props.onGdriveChange(e.target.value)}
+                  placeholder="Arsip mentahan / file editan"
+                />
+              </Field>
+
+              <Field>
+                <FieldLabel>PIC (opsional)</FieldLabel>
+                <Autocomplete
+                  options={props.picOptions}
+                  value={props.picName}
+                  onChange={props.onPicChange}
+                  placeholder="Pilih PIC atau ketik yang baru"
+                  allowCreate
+                />
+              </Field>
+            </FieldGroup>
+          </div>
+          <DialogFooter className="border-t p-6 pt-4">
+            <Button onClick={props.onSubmit} disabled={props.saving}>
+              {props.saving ? 'Menyimpan...' : 'Simpan'}
+            </Button>
+          </DialogFooter>
+        </div>
+      </div>
     </DialogContent>
+  )
+}
+
+/**
+ * Reel preview pane — the same 9:16 card language as ProductPhotoPicker but
+ * playing the picked video instead of an image. Empty state is a click-to-
+ * pick surface; once filled it shows the local playback URL with a glass
+ * "Ganti video" pill, the file caption and the upload progress overlay.
+ */
+function ReelPreviewCard({
+  file,
+  url,
+  progress,
+  invalid,
+  onPick,
+}: {
+  file: File | null
+  url: string | null
+  progress: number | null
+  invalid?: boolean
+  onPick: (files: FileList | null) => void
+}) {
+  const inputRef = useRef<HTMLInputElement>(null)
+  // Same theme-driven glass pair as ProductPhotoPicker's iOS controls.
+  const { resolvedTheme } = useTheme()
+  const isDarkTheme = resolvedTheme === 'dark'
+  const glass = isDarkTheme
+    ? 'border-black/10 bg-black/25 text-white hover:bg-black/35 hover:text-white!'
+    : 'border-white/60 bg-white/45 text-black hover:bg-white/55 hover:text-black!'
+
+  return (
+    <div className="relative aspect-[9/16] h-auto w-full max-w-[340px] shrink-0 self-center overflow-hidden rounded-[38px] bg-black group dark:bg-white lg:h-[min(calc(100dvh-120px),853px)] lg:w-auto lg:max-w-none lg:self-auto">
+      <input
+        ref={inputRef}
+        type="file"
+        accept="video/mp4,video/webm,video/quicktime"
+        className="hidden"
+        onChange={(e) => {
+          onPick(e.target.files)
+          if (inputRef.current) inputRef.current.value = ''
+        }}
+      />
+      {url ? (
+        <>
+          {/* key: a fresh pick gets a fresh element so playback resets. */}
+          <video key={url} src={url} controls playsInline className="h-full w-full object-contain" />
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-black/70 to-transparent" />
+          {file && (
+            <p className="absolute inset-x-6 bottom-14 z-10 truncate text-center text-xs font-medium text-white drop-shadow">
+              {file.name} — {(file.size / (1024 * 1024)).toFixed(1)}MB (maks 500MB)
+            </p>
+          )}
+          {progress !== null && (
+            <div className="absolute inset-x-6 bottom-24 z-20">
+              <Progress value={progress} aria-label="Progres unggah video" />
+            </div>
+          )}
+          <Button
+            variant="ghost"
+            className={`absolute right-6 bottom-6 z-20 h-auto rounded-full border px-4 py-2 text-sm font-medium shadow-lg backdrop-blur-md backdrop-saturate-150 transition-colors ${glass}`}
+            onClick={() => inputRef.current?.click()}
+          >
+            Ganti video
+          </Button>
+        </>
+      ) : (
+        <button
+          type="button"
+          onClick={() => inputRef.current?.click()}
+          aria-label="Pilih video"
+          className="flex h-full w-full cursor-pointer flex-col items-center justify-center gap-2 text-white transition-colors hover:bg-white/10 dark:text-black dark:hover:bg-black/5"
+        >
+          <span className="text-3xl">＋</span>
+          <span className="text-sm font-medium">Pilih video</span>
+        </button>
+      )}
+      {invalid && (
+        <p className="absolute inset-x-0 top-3 text-center text-sm font-medium text-red-500 drop-shadow">
+          Pilih video terlebih dahulu.
+        </p>
+      )}
+    </div>
   )
 }
