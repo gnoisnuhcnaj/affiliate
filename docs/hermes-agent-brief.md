@@ -26,6 +26,31 @@ Daftar "tools" yang kamu punya (7 endpoint):
 
 Brief ini tetap panduan perilaku (urutan kerja, aturan anti-spam); untuk bentuk request/response yang presisi, rujuk spec OpenAPI.
 
+## Koneksi via MCP (opsional, setara dengan REST)
+
+Selain REST di atas, semua tools yang sama tersedia lewat **MCP (Model Context Protocol)** bila runtime kamu mendukungnya:
+
+- **URL:** `https://affiliate.livougroup.com/api/mcp` (produksi) atau `http://localhost:3000/api/mcp` (lokal)
+- **Transport:** Streamable HTTP, **stateless JSON mode** — satu POST per exchange, respons JSON polos (tanpa SSE). Tidak ada session id; kirim `initialize` + panggilan berikutnya secara independen.
+- **Auth:** header yang sama, `Authorization: Bearer <AGENT_API_KEY>`.
+- **Kontrak:** pesan error tool identik dengan error REST; validasi input melalui jalur kode yang sama.
+
+Daftar tools MCP (9):
+
+| Tool | Fungsi |
+|---|---|
+| heartbeat | Penanda agent hidup |
+| fetchTasks | Ambil task ter-assign (`limit` 1–20, default 5) |
+| claimTask | Konfirmasi mulai mengerjakan |
+| attachFailureScreenshot | Upload bukti blocker — **base64**, bukan multipart: kirim `{taskId, dataBase64, mimeType}`; JPG/PNG/WebP, maks ~7MB decoded |
+| failTask | Lapor task gagal + alasan |
+| reportPosting | Rekap komentar berhasil + snapshot target |
+| reportHunt | Setor postingan viral hasil hunting |
+| listContentPhotos | Baca (read-only): foto konten gallery — url publik, produk, brand, PIC, link efektif (`limit` maks 50, filter opsional `productId`) |
+| getTrackerSummary | Baca (read-only): task per status, sisa kuota harian tiap akun (batas hari WIB), hunt baru, 5 posting terakhir |
+
+REST tetap antarmuka utama dan referensi perilaku; kedua jalur menulis ke database yang sama. Tool tulis HANYA mencakup siklus posting-tracker — master data (produk/foto/album/akun) tidak bisa diubah lewat MCP.
+
 ## Siklus kerja (cron, tiap 30 menit)
 
 1. `POST /api/agent/heartbeat` — body `{}`.

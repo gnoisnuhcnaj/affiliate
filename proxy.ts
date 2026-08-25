@@ -5,8 +5,8 @@ import { NextRequest, NextResponse } from 'next/server'
  * When DASHBOARD_PASSWORD is set:
  * - every page and /api/* request must carry a valid session cookie
  *   (issued by POST /api/auth/login), except the public exemptions below.
- * - /api/agent/* stays authenticated by its own AGENT_API_KEY bearer check
- *   and is never gated here.
+ * - /api/agent/* (and /api/mcp) are exempted HERE — they authenticate
+ *   themselves with the AGENT_API_KEY bearer check inside their handlers.
  *
  * Without DASHBOARD_PASSWORD everything passes through (local dev mode);
  * the login page and lib/dashboard-auth warn loudly about it.
@@ -15,6 +15,8 @@ import { NextRequest, NextResponse } from 'next/server'
 const PUBLIC_PATHS = [
   '/login',
   '/api/auth', // login/logout themselves must be reachable pre-session
+  '/api/agent', // bearer-authenticated by lib/api-auth, never cookie-gated
+  '/api/mcp', // MCP endpoint: same AGENT_API_KEY bearer check in the route
   '/photos', // photo proxy: images are embedded by agents on Threads, must stay public
   '/docs', // agent API documentation page
 ]
