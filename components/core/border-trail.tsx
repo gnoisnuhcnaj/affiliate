@@ -38,9 +38,11 @@ export function BorderTrail({
   return (
     // pointer-events-none: purely decorative; aria-hidden keeps it out of the
     // a11y tree (the host thumb already carries role/aria semantics).
+    // border-2 sets the visible trail's THICKNESS: the mask pair carves away
+    // everything except this transparent border band.
     <div
       aria-hidden
-      className="pointer-events-none absolute inset-0 z-10 rounded-[inherit] border border-transparent [mask-clip:padding-box,border-box] [mask-composite:intersect] [mask-image:linear-gradient(transparent,transparent),linear-gradient(#000,#000)]"
+      className="pointer-events-none absolute inset-0 z-10 rounded-[inherit] border-2 border-transparent [mask-clip:padding-box,border-box] [mask-composite:intersect] [mask-image:linear-gradient(transparent,transparent),linear-gradient(#000,#000)]"
     >
       <motion.div
         className={cn('absolute aspect-square bg-gradient-to-l from-blue-500 via-cyan-400 to-transparent', className)}
