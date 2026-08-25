@@ -13,6 +13,7 @@ import {
   Package,
   Share2,
   Users,
+  UsersRound,
 } from 'lucide-react'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import {
@@ -72,6 +73,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: 'Sistem',
     items: [
       { href: '/accounts', label: 'Akun', icon: Users },
+      { href: '/team', label: 'Tim', icon: UsersRound },
       { href: '/docs', label: 'Documentation', icon: BookOpenText },
     ],
   },
