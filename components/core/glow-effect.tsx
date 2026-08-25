@@ -4,7 +4,7 @@ import type { CSSProperties } from 'react'
 import { motion, type Transition } from 'motion/react'
 import { cn } from '@/lib/utils'
 
-const BLUR_PX = { none: 0, soft: 12, medium: 24, hard: 40 } as const
+const BLUR_PX = { none: 0, soft: 7, medium: 14, hard: 24 } as const
 
 /**
  * Multicolor glow behind a control (faithful port of the 21st.dev
