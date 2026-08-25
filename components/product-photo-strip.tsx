@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTheme } from 'next-themes'
 import { Reorder } from 'motion/react'
+import { BorderTrail } from '@/components/core/border-trail'
 import { alignStripThumb } from '@/lib/strip-align'
 import { STRIP_SPRING, useStripSelectGuard } from '@/lib/strip-reorder'
 
@@ -183,6 +184,20 @@ export function ProductPhotoStrip<T extends { url: string }>({
                 variant strip. */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={url} alt="" draggable={false} loading="lazy" decoding="async" className="pointer-events-none h-full w-full object-cover" />
+            {index === selectedIndex && (
+              // Selected-slot beacon: a comet riding the border (single
+              // instance per strip — see BorderTrail's perf notes). Glow is
+              // scaled to this small thumb, NOT the snippet's 140px shadows.
+              <BorderTrail
+                size={36}
+                transition={{ duration: 3 }}
+                style={{
+                  boxShadow: isDarkTheme
+                    ? '0 0 14px 3px rgb(255 255 255 / 30%)'
+                    : '0 0 14px 3px rgb(0 0 0 / 20%)',
+                }}
+              />
+            )}
             {index === 0 && (
               <span className="absolute left-2 top-2 rounded bg-background/80 px-1.5 text-xs font-medium">Cover</span>
             )}

@@ -6,6 +6,7 @@ import { useTheme } from 'next-themes'
 import { X } from 'lucide-react'
 import { Reorder } from 'motion/react'
 import { toast } from 'sonner'
+import { BorderTrail } from '@/components/core/border-trail'
 import { Button } from '@/components/ui/button'
 import {
   Carousel,
@@ -319,6 +320,19 @@ export function ProductCarouselModal({
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={`/photos/${filename}`} alt="" loading="lazy" decoding="async" className="pointer-events-none h-full w-full object-cover" />
+                  {index === variantIndex && (
+                    // Selected-slot beacon, same recipe as the Register Produk
+                    // strip: one comet per strip, glow scaled to thumb size.
+                    <BorderTrail
+                      size={64}
+                      transition={{ duration: 3 }}
+                      style={{
+                        boxShadow: isDarkTheme
+                          ? '0 0 16px 4px rgb(255 255 255 / 30%)'
+                          : '0 0 16px 4px rgb(0 0 0 / 20%)',
+                      }}
+                    />
+                  )}
                   {/* Slot 0 is the cover (products.photoFilename) — same pill
                       semantics as the Register Produk strip. */}
                   {index === 0 && (
