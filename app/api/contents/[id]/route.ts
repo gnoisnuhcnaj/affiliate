@@ -1,0 +1,69 @@
+import { NextResponse } from 'next/server'
+import { getDbOrThrow } from '@/db'
+import { requireAuth } from '@/lib/api-auth-middleware'
+import { deleteContent, updateContent, validatePicIsStaff } from '@/lib/api-contents'
+import { deletePhoto } from '@/lib/r2'
+
+export const dynamic = 'force-dynamic'
+
+export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    const denied = await requireAuth()
+    if (denied) return denied
+
+    const { id } = await params
+    const body = (await request.json().catch(() => null)) as
+      | {
+          name?: string
+          photoFilename?: string | null
+          videoFilename?: string | null
+          slides?: string[]
+          productIds?: string[]
+          gdriveLink?: string | null
+          picId?: string
+          notes?: string | null
+        }
+      | null
+    if (!body) return NextResponse.json({ error: 'Body tidak valid' }, { status: 400 })
+
+    const db = await getDbOrThrow()
+    let picError: string | null = null
+    if (body.picId !== undefined) picError = await validatePicIsStaff(db, body.picId)
+    if (picError) return NextResponse.json({ error: picError }, { status: 400 })
+
+    await updateContent(db, id, {
+      name: body.name,
+      photoFilename: body.photoFilename,
+      videoFilename: body.videoFilename,
+      slides: body.slides,
+      productIds: body.productIds,
+      gdriveLink: body.gdriveLink,
+      picId: body.picId,
+      notes: body.notes,
+    })
+    return NextResponse.json({ ok: true })
+  } catch (error) {
+    console.error('Update content failed:', error)
+    return NextResponse.json({ error: 'Failed to update content' }, { status: 500 })
+  }
+}
+
+export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    const denied = await requireAuth()
+    if (denied) return denied
+
+    const { id } = await params
+    const db = await getDbOrThrow()
+    // Refusal while Unggahan references this content arrives with the unggahan schema.
+
+    const storageKeys = await deleteContent(db, id)
+    for (const key of storageKeys) {
+      await deletePhoto(key) // best-effort; no-op tanpa env storage
+    }
+    return NextResponse.json({ ok: true })
+  } catch (error) {
+    console.error('Delete content failed:', error)
+    return NextResponse.json({ error: 'Failed to delete content' }, { status: 500 })
+  }
+}
