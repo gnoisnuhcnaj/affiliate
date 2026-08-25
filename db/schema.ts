@@ -210,6 +210,59 @@ export const productAffiliateLinks = pgTable(
   (table) => [uniqueIndex('product_affiliate_links_product_platform_idx').on(table.productId, table.platform)],
 )
 
+export const CONTENT_TYPES = ['single_photo', 'carousel', 'reel'] as const
+export type ContentType = (typeof CONTENT_TYPES)[number]
+
+/**
+ * A publish-ready content asset — single photo, carousel, or reel — registered
+ * on the Content page BEFORE it can be uploaded anywhere. Registration IS
+ * "editing done": createdAt records the editing-finished date and picId the
+ * responsible staff member. Products featured in it are many-to-many. See
+ * ADR-0006 for why this coexists with photos/collections.
+ */
+export const contents = pgTable('contents', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  type: text('type').notNull(), // CONTENT_TYPES
+  photoFilename: text('photo_filename'), // single_photo media
+  videoFilename: text('video_filename'), // reel media
+  gdriveLink: text('gdrive_link'), // raw/editing archive link, informational only
+  picId: text('pic_id')
+    .notNull()
+    .references(() => teamMembers.id), // active staff at registration time
+  notes: text('notes'),
+  createdAt: text('created_at').notNull().$defaultFn(nowIso), // = tanggal selesai editing
+})
+
+/** Carousel slides 1..N by position; single photos & reels never have rows here. */
+export const contentPhotos = pgTable(
+  'content_photos',
+  {
+    id: text('id').primaryKey(),
+    contentId: text('content_id')
+      .notNull()
+      .references(() => contents.id, { onDelete: 'cascade' }),
+    filename: text('filename').notNull(), // object storage key, nanoid.ext
+    position: integer('position').notNull(), // 1..N
+    createdAt: text('created_at').notNull().$defaultFn(nowIso),
+  },
+  (table) => [index('content_photos_content_position_idx').on(table.contentId, table.position)],
+)
+
+/** Which Products a Content features — one asset may promote many products. */
+export const contentProducts = pgTable(
+  'content_products',
+  {
+    contentId: text('content_id')
+      .notNull()
+      .references(() => contents.id, { onDelete: 'cascade' }),
+    productId: text('product_id')
+      .notNull()
+      .references(() => products.id, { onDelete: 'cascade' }),
+  },
+  (table) => [primaryKey({ columns: [table.contentId, table.productId] })],
+)
+
 export const products = pgTable('products', {
   id: text('id').primaryKey(),
   brand: text('brand').notNull(),
