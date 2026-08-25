@@ -65,9 +65,16 @@ describe('suggestSocialAccountHandle', () => {
     expect(suggestSocialAccountHandle('https://www.threads.net/@promo.livou/post/9')).toBe('@promo.livou')
   })
 
+  it('suggests bare profile segments on Facebook/Instagram, skipping reserved paths', () => {
+    expect(suggestSocialAccountHandle('https://www.instagram.com/livou.group/')).toBe('@livou.group')
+    expect(suggestSocialAccountHandle('https://www.facebook.com/livougroup/reel/123')).toBe('@livougroup')
+    expect(suggestSocialAccountHandle('https://www.instagram.com/p/Cxyz/')).toBeNull() // post path
+    expect(suggestSocialAccountHandle('https://www.facebook.com/people/Nama/12345')).toBeNull()
+  })
+
   it('returns null when the path has no handle segment', () => {
-    expect(suggestSocialAccountHandle('https://www.instagram.com/p/Cxyz/')).toBeNull()
-    expect(suggestSocialAccountHandle('https://fb.watch/abc/')).toBeNull()
+    expect(suggestSocialAccountHandle('https://fb.watch/abc/')).toBeNull() // share host, opaque ID
+    expect(suggestSocialAccountHandle('https://www.tiktok.com/live/encodes/1')).toBeNull()
     expect(suggestSocialAccountHandle('bukan-url')).toBeNull()
   })
 })
@@ -88,13 +95,17 @@ describe('validateUnggahan', () => {
     )
   })
 
-  it('rejects links that are not URLs on a known platform host', () => {
+  it('rejects links that are not URLs or clearly from another platform', () => {
     expect(validateUnggahan({ contentId: 'c', socialAccountId: 'a', linkUpload: 'bukan url', platform: 'tiktok' })).toBe(
       'Link upload harus URL postingan yang valid',
     )
-    expect(validateUnggahan({ contentId: 'c', socialAccountId: 'a', linkUpload: 'https://x.com/1', platform: 'tiktok' })).toBe(
+    expect(validateUnggahan({ contentId: 'c', socialAccountId: 'a', linkUpload: 'https://www.tiktok.com/@a/video/1', platform: 'threads' })).toBe(
       'Link bukan berasal dari platform yang dipilih',
     )
+    // Detection is a UX assist, never a gate — unrecognized hosts (shorteners)
+    // pass so the staff's manual platform choice stands.
+    expect(validateUnggahan({ contentId: 'c', socialAccountId: 'a', linkUpload: 'https://shp.ee/abc123', platform: 'shopee' })).toBeNull()
+    expect(validateUnggahan({ contentId: 'c', socialAccountId: 'a', linkUpload: 'https://bit.ly/xyz', platform: 'facebook' })).toBeNull()
   })
 
   it('accepts a valid unggahan with or without explicit date', () => {

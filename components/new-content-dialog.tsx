@@ -19,7 +19,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { ProductMultiSelect, type ProductOption } from './product-multi-select'
 import { MAX_VIDEO_BYTES, planParts } from '@/lib/video-upload'
 
-const TYPE_LABELS = { single_photo: 'Single Photo', carousel: 'Carousel', reel: 'Reel' } as const
+/** Shared label map for content jenis — single source for dialog + tables. */
+export const CONTENT_TYPE_LABELS: Record<string, string> = {
+  single_photo: 'Single Photo',
+  carousel: 'Carousel',
+  reel: 'Reel',
+}
 
 function formatBytes(bytes: number): string {
   if (bytes >= 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024 / 1024).toFixed(1)} GB`
@@ -327,9 +332,9 @@ export function NewContentDialog({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {(Object.keys(TYPE_LABELS) as Array<keyof typeof TYPE_LABELS>).map((t) => (
+                {Object.keys(CONTENT_TYPE_LABELS).map((t) => (
                   <SelectItem key={t} value={t}>
-                    {TYPE_LABELS[t]}
+                    {CONTENT_TYPE_LABELS[t]}
                   </SelectItem>
                 ))}
               </SelectContent>

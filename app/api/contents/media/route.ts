@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server'
 import { nanoid } from 'nanoid'
-import { getDbOrThrow } from '@/db'
 import { extensionFor, validatePhoto } from '@/lib/photos'
 import { r2Configured, uploadPhoto } from '@/lib/r2'
 import { requireAuth } from '@/lib/api-auth-middleware'

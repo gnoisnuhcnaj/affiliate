@@ -26,17 +26,37 @@ export function detectPlatform(rawUrl: string): string | null {
 }
 
 /**
- * Best-effort handle suggestion from the first @-prefixed path segment
- * (TikTok/Threads style). Null when the URL shape carries no handle — manual
- * account choice stays available either way.
+ * Best-effort handle suggestion: @-prefixed first path segment (TikTok/Threads)
+ * or a bare profile-style segment on Facebook/Instagram only (their share hosts
+ * like fb.watch carry opaque IDs, not handles), skipping reserved post/system
+ * paths (/p/, /reel/, /watch, /share, …). Null when the URL shape carries no
+ * handle — manual account choice stays available either way.
  */
+const BARE_HANDLE_HOSTS = ['instagram.com', 'facebook.com', 'fb.com']
+const RESERVED_SEGMENTS = new Set([
+  'p', 'reel', 'reels', 'tv',
+  'explore', 'stories', 'accounts',
+  'watch', 'share', 'shares', 'groups', 'events', 'marketplace', 'gaming',
+  'people', 'pages', 'profile.php', 'permalink', 'photo', 'video', 'live',
+  'hashtag', 'search', 'login',
+])
+
 export function suggestSocialAccountHandle(rawUrl: string): string | null {
   try {
     const url = new URL(rawUrl.trim())
     if (!detectPlatform(rawUrl)) return null
     const segment = url.pathname.split('/').filter(Boolean)[0]
-    if (!segment || !segment.startsWith('@')) return null
-    return segment.toLowerCase()
+    if (!segment) return null
+    if (segment.startsWith('@')) return segment.toLowerCase()
+    // Bare segments are only trusted on profile-style hosts, when they look
+    // like a username and are not a reserved path (instagram.com/p/CODE).
+    const bareHostOk = BARE_HANDLE_HOSTS.some(
+      (host) => url.hostname === host || url.hostname.endsWith(`.${host}`),
+    )
+    if (!bareHostOk) return null
+    const looksLikeHandle = /^[a-z0-9._-]{2,50}$/i.test(segment) && /\D/.test(segment)
+    if (!looksLikeHandle || RESERVED_SEGMENTS.has(segment.toLowerCase())) return null
+    return `@${segment.toLowerCase()}`
   } catch {
     return null
   }
@@ -63,7 +83,11 @@ export function validateUnggahan(body: {
   } catch {
     return 'Link upload harus URL postingan yang valid'
   }
-  if (detectPlatform(parsed.toString()) !== body.platform) {
+  // Detection is a UX assist, never a gate: reject ONLY when the host clearly
+  // belongs to another known platform. Unrecognized hosts (shorteners like
+  // shp.ee/bit.ly) pass so staff's manual platform choice stands.
+  const detected = detectPlatform(parsed.toString())
+  if (detected !== null && detected !== body.platform) {
     return 'Link bukan berasal dari platform yang dipilih'
   }
   if (body.uploadedAt !== undefined && body.uploadedAt.trim() !== '') {

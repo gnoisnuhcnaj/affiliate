@@ -17,14 +17,8 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
-import { NewContentDialog, type ContentData } from './new-content-dialog'
+import { CONTENT_TYPE_LABELS, NewContentDialog, type ContentData } from './new-content-dialog'
 import { type ProductOption } from './product-multi-select'
-
-const TYPE_LABELS: Record<string, string> = {
-  single_photo: 'Single Photo',
-  carousel: 'Carousel',
-  reel: 'Reel',
-}
 
 function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })
@@ -139,7 +133,7 @@ export function ContentLibraryPanel() {
                   <div className="flex items-start justify-between gap-2">
                     <span className="line-clamp-2 text-sm font-medium leading-snug">{c.name}</span>
                     <Badge variant="outline" className="shrink-0">
-                      {TYPE_LABELS[c.type] ?? c.type}
+                      {CONTENT_TYPE_LABELS[c.type] ?? c.type}
                       {c.type === 'carousel' && ` (${c.slideFilenames.length})`}
                     </Badge>
                   </div>

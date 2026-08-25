@@ -48,18 +48,13 @@ import {
   metricLabel,
   orderedMetricKeys,
 } from '@/lib/metrics-format'
+import { CONTENT_TYPE_LABELS } from './new-content-dialog'
 import { CommerceInputDialog } from './commerce-input-dialog'
 import { MetricsHistoryDialog } from './metrics-history-dialog'
 import { NewUnggahanDialog, type AccountOption, type ContentOption, type UnggahanData } from './new-unggahan-dialog'
 import { PLATFORM_LABELS } from './social-account-dialog'
 
 const PLATFORM_KEYS = Object.keys(PLATFORM_LABELS)
-
-const TYPE_LABELS: Record<string, string> = {
-  single_photo: 'Single',
-  carousel: 'Carousel',
-  reel: 'Reel',
-}
 
 function formatDay(iso: string): string {
   const day = new Date(`${iso.slice(0, 10)}T00:00:00`)
@@ -115,6 +110,7 @@ export function UnggahanPanel() {
   // Filters
   const [platformFilter, setPlatformFilter] = useState('all')
   const [range, setRange] = useState<DateRange | undefined>(undefined)
+  const [sortOrder, setSortOrder] = useState<'desc' | 'asc'>('desc')
 
   const load = useCallback(async () => {
     try {
@@ -154,6 +150,13 @@ export function UnggahanPanel() {
       return true
     })
   }, [rows, platformFilter, range])
+
+  // uploadedAt is yyyy-MM-dd so lexicographic compare sorts chronologically.
+  const sorted = useMemo(() => {
+    return [...filtered].sort((a, b) =>
+      sortOrder === 'desc' ? b.uploadedAt.localeCompare(a.uploadedAt) : a.uploadedAt.localeCompare(b.uploadedAt),
+    )
+  }, [filtered, sortOrder])
 
   // Selection only tracks visible rows so bulk refresh never hits filtered-out items.
   useEffect(() => {
@@ -273,6 +276,15 @@ export function UnggahanPanel() {
               />
             </PopoverContent>
           </Popover>
+          <Select value={sortOrder} onValueChange={(v) => setSortOrder(v as 'desc' | 'asc')}>
+            <SelectTrigger className="w-[150px]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="desc">Terbaru dulu</SelectItem>
+              <SelectItem value="asc">Terlama dulu</SelectItem>
+            </SelectContent>
+          </Select>
           {(platformFilter !== 'all' || range?.from) && (
             <Button
               variant="ghost"
@@ -353,7 +365,7 @@ export function UnggahanPanel() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filtered.map((u) => {
+              {sorted.map((u) => {
                 const queued = u.refreshStatus === 'queued'
                 return (
                   <TableRow key={u.id} data-selected={selectedIds.has(u.id) || undefined}>
@@ -369,7 +381,7 @@ export function UnggahanPanel() {
                         <span className="truncate">{u.contentName}</span>
                         {u.contentType && (
                           <Badge variant="outline" className="shrink-0">
-                            {TYPE_LABELS[u.contentType] ?? u.contentType}
+                            {CONTENT_TYPE_LABELS[u.contentType] ?? u.contentType}
                           </Badge>
                         )}
                       </div>
