@@ -2,13 +2,20 @@
 
 import { useMemo } from 'react'
 import { useRouter } from 'next/navigation'
+import { Images } from 'lucide-react'
 import { InView } from '@/components/core/in-view'
 import type { ProductForCarousel } from './product-carousel-modal'
 import { ProductCarouselMorph } from './product-carousel-morph'
+import { JENIS_LABELS, libraryItemLabel } from '@/lib/photos'
 
 export interface GalleryPhoto {
   id: string
   filename: string
+  jenis: string
+  judul: string | null
+  videoFilename?: string | null
+  /** Carousel slides in playback order (cover excluded). */
+  slideFilenames?: string[]
   affiliateLink: string
   productName: string
   brand: string
@@ -27,67 +34,102 @@ const CARD_VARIANTS = {
   visible: { opacity: 1, scale: 1, filter: 'blur(0px)' },
 }
 
+/** Bottom overlay shared by every card variant: label left, brand right. */
+function CardOverlay({ photo }: { photo: GalleryPhoto }) {
+  const label = libraryItemLabel(photo)
+  return (
+    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent px-4 pb-4">
+      <div className="flex items-end justify-between gap-2">
+        <span className="text-white drop-shadow-md truncate max-w-[70%]" title={label}>
+          {label}
+        </span>
+        {photo.brand && (
+          <span className="text-white/90 drop-shadow-md whitespace-nowrap">
+            {photo.brand}
+          </span>
+        )}
+      </div>
+    </div>
+  )
+}
+
 export function GalleryGrid({ initialPhotos }: { initialPhotos: GalleryPhoto[] }) {
   const router = useRouter()
 
-  // Filtering and registry-name resolution (ADR-0001) live in the parent
-  // (ContentViewSwitcher); this grid renders the slice it receives.
-  const carouselItems = useMemo<ProductForCarousel[]>(() => initialPhotos, [initialPhotos])
+  // Image-backed items go through the morph carousel; reels render as their
+  // own inline player cards (the morph dialog is image-only).
+  const imageItems = useMemo(() => initialPhotos.filter((p) => p.jenis !== 'reel'), [initialPhotos])
+  const reels = useMemo(() => initialPhotos.filter((p) => p.jenis === 'reel'), [initialPhotos])
+  const carouselItems = useMemo<ProductForCarousel[]>(
+    () => imageItems.map((p) => ({ ...p, extraFilenames: p.slideFilenames ?? [] })),
+    [imageItems],
+  )
+
+  if (initialPhotos.length === 0) {
+    return <p className="py-8 text-center text-sm text-muted-foreground">Tidak ada konten yang cocok dengan filter.</p>
+  }
 
   return (
-    <>
-      {initialPhotos.length === 0 ? (
-        <p className="py-8 text-center text-sm text-muted-foreground">Tidak ada konten yang cocok dengan filter.</p>
-      ) : (
-        <InView
-          viewOptions={{ once: true, margin: '0px 0px -80px 0px' }}
-          variants={{
-            hidden: { opacity: 0 },
-            visible: { opacity: 1, transition: { staggerChildren: 0.06 } },
-          }}
-        >
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-            {/* Each card IS its morph dialog: clicking a thumbnail expands it
-                into the carousel starting at that photo (its index in the
-                list = the old openCarousel findIndex result). */}
-            {initialPhotos.map((photo, index) => (
-              <ProductCarouselMorph
-                key={photo.id}
-                products={carouselItems}
-                initialIndex={index}
-                onPhotoDeleted={() => router.refresh()}
-                cardVariants={CARD_VARIANTS}
-                cardClassName="group relative overflow-hidden rounded-[20px] border bg-card text-left"
-                card={
-                  <>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={`/photos/${photo.filename}`}
-                      alt="Foto produk"
-                      loading="lazy"
-                      decoding="async"
-                      className="aspect-[4/5] w-full object-cover"
-                    />
-                    {/* Overlay gradient for better text readability */}
-                    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent px-4 pb-4">
-                      <div className="flex items-end justify-between gap-2">
-                        <span className="text-white drop-shadow-md truncate max-w-[70%]" title={photo.productName}>
-                          {photo.productName}
-                        </span>
-                        {photo.brand && (
-                          <span className="text-white/90 drop-shadow-md whitespace-nowrap">
-                            {photo.brand}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </>
-                }
-              />
-            ))}
+    <InView
+      viewOptions={{ once: true, margin: '0px 0px -80px 0px' }}
+      variants={{
+        hidden: { opacity: 0 },
+        visible: { opacity: 1, transition: { staggerChildren: 0.06 } },
+      }}
+    >
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+        {/* Each image card IS its morph dialog: clicking a thumbnail expands it
+            into the carousel starting at that item (its index in the list =
+            the old openCarousel findIndex result). */}
+        {imageItems.map((photo, index) => (
+          <ProductCarouselMorph
+            key={photo.id}
+            products={carouselItems}
+            initialIndex={index}
+            onPhotoDeleted={() => router.refresh()}
+            cardVariants={CARD_VARIANTS}
+            cardClassName="group relative overflow-hidden rounded-[20px] border bg-card text-left"
+            card={
+              <>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={`/photos/${photo.filename}`}
+                  alt="Foto produk"
+                  loading="lazy"
+                  decoding="async"
+                  className="aspect-[4/5] w-full object-cover"
+                />
+                {photo.jenis === 'carousel' && (photo.slideFilenames?.length ?? 0) > 0 && (
+                  <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-black/60 px-2 py-0.5 text-xs font-medium text-white">
+                    <Images className="h-3 w-3" aria-hidden />
+                    {1 + (photo.slideFilenames?.length ?? 0)}
+                  </span>
+                )}
+                <CardOverlay photo={photo} />
+              </>
+            }
+          />
+        ))}
+
+        {/* Reels: plain playback cards — no modal, video controls directly. */}
+        {reels.map((photo) => (
+          <div
+            key={photo.id}
+            className="group relative overflow-hidden rounded-[20px] border bg-card text-left"
+          >
+            <video
+              src={`/videos/${photo.videoFilename ?? ''}`}
+              controls
+              preload="metadata"
+              className="aspect-[4/5] w-full bg-black object-cover"
+            />
+            <span className="pointer-events-none absolute left-2 top-2 rounded-full bg-black/60 px-2 py-0.5 text-xs font-medium text-white">
+              {JENIS_LABELS.reel}
+            </span>
+            <CardOverlay photo={photo} />
           </div>
-        </InView>
-      )}
-    </>
+        ))}
+      </div>
+    </InView>
   )
 }

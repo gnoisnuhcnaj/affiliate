@@ -45,6 +45,8 @@ export function ProductsList({
           id: p.id,
           filename: p.photoFilename as string,
           extraFilenames: extraFilenames[p.id] ?? [],
+          jenis: 'single_photo',
+          judul: null,
           affiliateLink: p.shopeeLink,
           productName: p.name,
           brand: p.brand,

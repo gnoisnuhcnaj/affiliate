@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { asc, eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { createTestDb } from './helpers/test-db'
-import { collectionPhotos, collections, photos, productPhotos, products } from '@/db/schema'
+import { collectionPhotos, collections, photoSlides, photos, productPhotos, products, socialAccounts, unggahans } from '@/db/schema'
 
 describe('database schema', () => {
   it('insert & select collection with photos', async () => {
@@ -241,6 +241,101 @@ describe('product_photos (extra registration slides)', () => {
     const db = await createTestDb()
     await expect(
       db.insert(productPhotos).values({ id: nanoid(), productId: 'no-such-product', filename: 'x.jpg', position: 1 }),
+    ).rejects.toThrow()
+  })
+})
+
+describe('library model (jenis / photo_slides / unggahan re-point)', () => {
+  it('defaults jenis to single_photo on plain photo inserts', async () => {
+    const db = await createTestDb()
+    const id = nanoid()
+    await db.insert(photos).values({ id, filename: 'a.jpg', affiliateLink: 'l' })
+    const row = (await db.select().from(photos).where(eq(photos.id, id)))[0]
+    expect(row.jenis).toBe('single_photo')
+    expect(row.judul).toBeNull()
+    expect(row.videoFilename).toBeNull()
+    expect(row.gdriveLink).toBeNull()
+  })
+
+  it('stores carousel slides 2..N ordered by position and cascades on photo delete', async () => {
+    const db = await createTestDb()
+    const photoId = nanoid()
+    await db.insert(photos).values({
+      id: photoId,
+      filename: 'cover.jpg', // slide 1
+      jenis: 'carousel',
+      judul: 'Katalog Lengkap',
+      affiliateLink: '',
+    })
+    await db.insert(photoSlides).values([
+      { id: nanoid(), photoId, filename: 'slide-2.jpg', position: 2 },
+      { id: nanoid(), photoId, filename: 'slide-3.jpg', position: 3 },
+    ])
+
+    const rows = await db
+      .select()
+      .from(photoSlides)
+      .where(eq(photoSlides.photoId, photoId))
+      .orderBy(asc(photoSlides.position))
+    expect(rows.map((r) => r.filename)).toEqual(['slide-2.jpg', 'slide-3.jpg'])
+
+    await db.delete(photos).where(eq(photos.id, photoId))
+    expect(await db.select().from(photoSlides)).toHaveLength(0)
+  })
+
+  it('rejects slides whose photo does not exist', async () => {
+    const db = await createTestDb()
+    await expect(
+      db.insert(photoSlides).values({ id: nanoid(), photoId: 'no-such-photo', filename: 'x.jpg', position: 2 }),
+    ).rejects.toThrow()
+  })
+
+  it('refuses deleting a photo still referenced by an unggahan (restrict)', async () => {
+    const db = await createTestDb()
+    const accountId = nanoid()
+    await db.insert(socialAccounts).values({ id: accountId, name: '@livou', platform: 'threads' })
+    const photoId = nanoid()
+    await db.insert(photos).values({
+      id: photoId,
+      filename: '', // reel
+      jenis: 'reel',
+      judul: 'Video Viral',
+      videoFilename: 'reel.mp4',
+      affiliateLink: '',
+    })
+    await db.insert(unggahans).values({
+      id: nanoid(),
+      photoId,
+      platform: 'tiktok',
+      socialAccountId: accountId,
+      linkUpload: 'https://vt.tiktok.com/xyz',
+      uploadedAt: '2026-08-06',
+    })
+
+    let refused = false
+    try {
+      await db.delete(photos).where(eq(photos.id, photoId))
+    } catch {
+      refused = true
+    }
+    expect(refused).toBe(true)
+
+    await db.delete(unggahans)
+    await db.delete(photos).where(eq(photos.id, photoId)) // now allowed
+    expect(await db.select().from(photos)).toHaveLength(0)
+  })
+
+  it('rejects an unggahan pointing at a missing photo or social account', async () => {
+    const db = await createTestDb()
+    await expect(
+      db.insert(unggahans).values({
+        id: nanoid(),
+        photoId: 'no-such-photo',
+        platform: 'tiktok',
+        socialAccountId: 'no-such-account',
+        linkUpload: 'https://vt.tiktok.com/xyz',
+        uploadedAt: '2026-08-06',
+      }),
     ).rejects.toThrow()
   })
 })

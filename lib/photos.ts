@@ -3,6 +3,26 @@ import type { products } from '@/db/schema'
 export const ALLOWED_PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const
 export const MAX_PHOTO_BYTES = 10 * 1024 * 1024 // 10MB
 
+/** Shared label map for library item jenis — single source for dialogs + tables. */
+export const JENIS_LABELS: Record<string, string> = {
+  single_photo: 'Single Photo',
+  carousel: 'Carousel',
+  reel: 'Reel',
+}
+
+/**
+ * Display name of a library item: judul first, then "brand · product",
+ * else a placeholder. Shared by the /content grid and the Unggahan picker —
+ * judul can duplicate, so consumers must key by id, never by label.
+ */
+export function libraryItemLabel(item: { judul?: string | null; brand?: string | null; productName?: string | null } | undefined): string {
+  if (!item) return '(foto terhapus)'
+  const judul = item.judul?.trim()
+  if (judul) return judul
+  const parts = [item.brand, item.productName].map((s) => s?.trim() ?? '').filter((s) => s.length > 0)
+  return parts.length > 0 ? parts.join(' · ') : '(tanpa nama)'
+}
+
 const EXT_BY_TYPE: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }
 
 /** File extension for an image content type (bin fallback). */

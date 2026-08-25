@@ -1,9 +1,10 @@
 import { NextResponse } from 'next/server'
-import { desc, eq } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { getDbOrThrow } from '@/db'
-import { photos, products } from '@/db/schema'
+import { JENIS_TYPES, photoSlides, photos, products } from '@/db/schema'
 import { defaultComment, extensionFor, productLinkSnapshot, validatePhoto } from '@/lib/photos'
+import { listLibraryItems, validateLibraryMedia } from '@/lib/api-library'
 import { photoPublicUrl, r2Configured, uploadPhoto } from '@/lib/r2'
 import { requireAuth } from '@/lib/api-auth-middleware'
 
@@ -12,12 +13,82 @@ export const dynamic = 'force-dynamic'
 export async function GET() {
   try {
     const db = await getDbOrThrow()
-    const all = await db.select().from(photos).orderBy(desc(photos.uploadedAt))
-    return NextResponse.json({ photos: all })
+    const items = await listLibraryItems(db)
+    return NextResponse.json({ photos: items })
   } catch (error) {
     console.error('GET photos failed:', error)
     return NextResponse.json({ error: 'Failed to fetch photos' }, { status: 500 })
   }
+}
+
+/**
+ * Register ONE library item of a rich jenis (carousel/reel). Media files were
+ * validated then uploaded to storage before any DB write; the item row plus
+ * its slides are inserted atomically. Returns in the same `{added, errors}`
+ * envelope as the single-photo batch below.
+ */
+async function createMediaItem(form: FormData, jenis: string) {
+  const judul = String(form.get('judul') ?? '').trim()
+  const gdriveLink = String(form.get('gdriveLink') ?? '').trim() || null
+  const picName = String(form.get('pic') ?? '').trim()
+
+  const filenames: string[] = []
+  let videoFilename: string | null = null
+  if (jenis === 'reel') {
+    videoFilename = String(form.get('videoFilename') ?? '').trim()
+  } else {
+    const files = form.getAll('photos').filter((f): f is File => f instanceof File)
+    if (files.length === 0) return NextResponse.json({ error: 'Carousel wajib punya minimal 1 slide' }, { status: 400 })
+    // Validate EVERYTHING before touching storage — one bad file must not
+    // leave the earlier slides orphaned in the bucket.
+    for (const file of files) {
+      const validationError = validatePhoto(file.type, file.size)
+      if (validationError) return NextResponse.json({ error: `${file.name}: ${validationError}` }, { status: 400 })
+    }
+    // One item, all-or-nothing at the DB layer: objects land first, the row
+    // + slides are written only after every upload succeeded.
+    for (const file of files) {
+      const buffer = new Uint8Array(await file.arrayBuffer())
+      const filename = `${nanoid()}.${extensionFor(file.type)}`
+      await uploadPhoto(filename, buffer, file.type)
+      filenames.push(filename)
+    }
+  }
+
+  const mediaError = validateLibraryMedia({
+    jenis,
+    judul,
+    hasCover: filenames.length > 0,
+    slideTotal: filenames.length,
+    videoFilename,
+  })
+  if (mediaError) return NextResponse.json({ error: mediaError }, { status: 400 })
+
+  const db = await getDbOrThrow()
+  const id = nanoid()
+  await db.transaction(async (tx) => {
+    await tx.insert(photos).values({
+      id,
+      filename: filenames[0] ?? '', // reel keeps an empty key; cover is slide 1
+      jenis,
+      judul: judul || null,
+      gdriveLink,
+      videoFilename,
+      picName,
+      affiliateLink: '',
+    })
+    if (filenames.length > 1) {
+      await tx.insert(photoSlides).values(
+        filenames.slice(1).map((filename, i) => ({ id: nanoid(), photoId: id, filename, position: i + 2 })),
+      )
+    }
+  })
+
+  const cover = filenames[0] ?? ''
+  return NextResponse.json(
+    { added: [{ id, filename: cover, url: cover ? photoPublicUrl(cover) : '', jenis, judul: judul || null }], errors: [] },
+    { status: 201 },
+  )
 }
 
 export async function POST(request: Request) {
@@ -31,6 +102,14 @@ export async function POST(request: Request) {
     }
     const form = await request.formData().catch(() => null)
     if (!form) return NextResponse.json({ error: 'Body harus multipart form' }, { status: 400 })
+
+    // Rich media (one item per request) vs the classic single-photo batch.
+    const jenis = String(form.get('jenis') ?? '').trim() || 'single_photo'
+    if (!(JENIS_TYPES as readonly string[]).includes(jenis)) {
+      return NextResponse.json({ error: 'Jenis harus single_photo, carousel, atau reel' }, { status: 400 })
+    }
+    if (jenis !== 'single_photo') return createMediaItem(form, jenis)
+
     const files = form.getAll('photos').filter((f): f is File => f instanceof File)
     const pics = form.getAll('pics').map((v) => String(v).trim())
     if (files.length === 0) return NextResponse.json({ error: 'Tidak ada file foto' }, { status: 400 })

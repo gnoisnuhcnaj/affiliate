@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { createTestDb } from './helpers/test-db'
 import type { DbConnection } from '@/db'
-import { accounts, collections, collectionPhotos, contents, hunts, photos, postings, socialAccounts, tasks, teamMembers, unggahans } from '@/db/schema'
+import { accounts, collections, collectionPhotos, hunts, photos, postings, socialAccounts, tasks, unggahans } from '@/db/schema'
 import { startOfTodayIso } from '@/lib/day-window'
 import { dispatchTool } from '@/lib/mcp-tools'
 import type { McpStorage } from '@/lib/mcp-tools'
@@ -285,16 +285,14 @@ describe('dispatchTool — read tools', () => {
 
 describe('dispatchTool — unggahan metrics cycle', () => {
   async function seedUnggahan(db: DbConnection, platform = 'threads') {
-    const picId = nanoid()
-    await db.insert(teamMembers).values({ id: picId, name: 'Rina', type: 'staff' })
-    const contentId = nanoid()
-    await db.insert(contents).values({ id: contentId, name: 'Poster', type: 'single_photo', picId })
+    const itemId = nanoid()
+    await db.insert(photos).values({ id: itemId, filename: 'poster.jpg', affiliateLink: '', productName: 'Poster' })
     const accountId = nanoid()
     await db.insert(socialAccounts).values({ id: accountId, name: '@livougroup', platform })
     const id = nanoid()
     await db.insert(unggahans).values({
       id,
-      contentId,
+      photoId: itemId,
       platform,
       socialAccountId: accountId,
       linkUpload: 'https://www.threads.net/@a/post/1',

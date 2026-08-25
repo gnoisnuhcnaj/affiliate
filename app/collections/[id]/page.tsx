@@ -32,7 +32,12 @@ export default async function CollectionDetailPage({ params }: { params: Promise
     .where(eq(collectionPhotos.collectionId, id))
     .orderBy(asc(collectionPhotos.position))
 
-  const galleryPhotos = await db.select().from(photos).orderBy(desc(photos.uploadedAt))
+  // Albums feed the agent pipeline — only single photos are pickable here.
+  const galleryPhotos = await db
+    .select()
+    .from(photos)
+    .where(eq(photos.jenis, 'single_photo'))
+    .orderBy(desc(photos.uploadedAt))
 
   return (
     <div className="flex flex-col gap-6">

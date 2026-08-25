@@ -21,7 +21,7 @@ export async function POST(request: Request) {
     await abortVideoUpload(body.key, body.uploadId)
     return NextResponse.json({ ok: true })
   } catch (error) {
-    console.error('POST contents/video/abort failed:', error)
+    console.error('POST videos/abort failed:', error)
     return NextResponse.json({ error: 'Failed to abort video upload' }, { status: 500 })
   }
 }

@@ -1,7 +1,7 @@
-import { and, desc, eq, sql } from 'drizzle-orm'
+import { and, desc, eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
-import { contents, TEAM_MEMBER_TYPES, teamMembers, type TeamMemberType } from '@/db/schema'
+import { TEAM_MEMBER_TYPES, teamMembers, type TeamMemberType } from '@/db/schema'
 
 export interface TeamMemberView {
   id: string
@@ -67,19 +67,11 @@ export async function updateTeamMember(db: DbConnection, id: string, updates: Te
 }
 
 /**
- * Hard delete. Refused while any Content still references the member as PIC —
- * the caller gets `usedBy` so the UI can say why. Deactivation is the soft path.
+ * Hard delete — always allowed. Library PIC is free text (photos.picName), so
+ * no FK-style reference can dangle; historical attribution lives in that
+ * column. Deactivation remains the soft path for "handled by" markings.
  */
 export async function deleteTeamMember(db: DbConnection, id: string): Promise<{ ok: boolean; usedBy: number }> {
-  const usedBy = Number(
-    (
-      await db
-        .select({ count: sql<number>`count(*)` })
-        .from(contents)
-        .where(eq(contents.picId, id))
-    )[0]?.count ?? 0,
-  )
-  if (usedBy > 0) return { ok: false, usedBy }
   await db.delete(teamMembers).where(eq(teamMembers.id, id))
   return { ok: true, usedBy: 0 }
 }

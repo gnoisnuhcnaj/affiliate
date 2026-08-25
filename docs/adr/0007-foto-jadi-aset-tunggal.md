@@ -1,0 +1,57 @@
+# Foto jadi satu-satunya library aset (unifikasi contents ke photos)
+
+Tanggal: 2026-08-26
+Status: diterima
+Menggantikan: [ADR-0006](0006-content-koeksis-dengan-foto-koleksi.md)
+
+## Konteks
+
+ADR-0006 memilih koeksi: entitas `contents` baru untuk aset siap publikasi (Unggahan menunjuknya),
+sementara `photos`/`collections` tetap milik pipa agent. Setelah beberapa hari dipakai, tab ganda di
+halaman `/content` terasa salah secara UX — staff harus tahu "mana yang perlu didaftarkan ke mana",
+padahal keduanya adalah aset kreatif yang sama. Keputusan user (2026-08-25): **unify total**.
+
+Fakta yang membuat unify jadi murah dibanding saat ADR-0006 ditulis:
+
+- API agent Hermes **tidak pernah** menyentuh `contents` — pipa task/posting hanya konsumen
+  `photos` + `collections`. Kontrak REST/MCP dan `docs/openapi.json` tidak berubah sama sekali.
+- Metrics layer Unggahan hanya menyentuh id unggahan, bukan isi kontennya.
+- Produksi sempat kehilangan seluruh history (2026-08-19), sehingga volume data `contents` yang
+  harus dimigrasi minim.
+
+## Keputusan
+
+1. **`photos` menjadi satu-satunya library aset** (tabel + halaman `/content`). Kolom baru:
+   - `jenis`: `single_photo` (default) | `carousel` | `reel`
+   - `judul`: nama tampilan, wajib untuk carousel/reel; single photo tetap dikenali dari produknya
+   - `gdrive_link`: arsip file mentahan/editan, informasional
+   - `video_filename`: storage key video reel; kolom lama `filename` tetap NOT NULL, reel menyimpan `''`
+2. **Semantik carousel mengikuti pola produk (ADR-0004)**: cover = `photos.filename` (slide 1),
+   slide 2..N di tabel baru `photo_slides` (`position`, cascade delete).
+3. **`unggahans.content_id` → `photo_id`**, FK ke `photos` ON DELETE RESTRICT — item library yang
+   masih dirujuk unggahan tidak boleh terhapus. Id konten lama dipakai ulang verbatim oleh
+   migrasi sehingga tak ada remap.
+4. **Guard pipa agent**: hanya `jenis = 'single_photo'` yang boleh masuk koleksi, payload task,
+   dan tool MCP `listContentPhotos`. Carousel/reel tidak punya representasi komentar Threads.
+5. **Registrasi lewat "+ New Content"**: field jenis + link GDrive pindah ke dialog galeri.
+   Upload tetap staging-first (objek masuk bucket sebelum row DB ditulis) via `/api/uploads/photo`
+   dan trio multipart `/api/videos/{initiate,complete,abort}` (pindah dari `/api/contents/*`).
+6. Tabel `contents`, `content_photos`, `content_products`, `lib/api-contents.ts`, dan route CRUD
+   `/api/contents*` **dihapus**. Migrasi `0014` memetakan konten lama: single→filename,
+   carousel→cover+slides, reel→video_filename; produk pertama (min product_id) menjadi snapshot
+   produk foto, sisanya di-append ke `comment` ("Juga menampilkan produk: …").
+
+## Konsekuensi yang diterima
+
+- **Validasi PIC-staff hilang**: PIC kembali free-text seperti galeri (`photos.pic_name`),
+  tidak lagi FK wajib anggota tim bertipe staff. Anggota tim bisa dihapus kapan saja.
+- **Produk ekstra hasil migrasi** hidup di dalam teks `comment`, bukan relasi — tak bisa
+  difilter/di-resolve live seperti snapshot produk utama.
+- **Orphan staged-upload** (objek bucket tanpa row DB bila registrasi gagal di tengah) tetap
+  risiko pre-existing dari desain staging-first; tidak berubah oleh ADR ini.
+
+## Alternatif yang ditolak
+
+- **Pertahankan koeksi (status quo ADR-0006)**: dua tempat upload untuk aset yang sama;
+  UX terus membingungkan dan biaya pemeliharaan dua model aset berjalan terus.
+- **Unify dengan tabel baru ketiga**: menambah entitas keempat justru memperparah masalah.

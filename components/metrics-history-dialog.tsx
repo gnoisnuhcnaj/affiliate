@@ -65,7 +65,7 @@ export function MetricsHistoryDialog({
         <DialogHeader>
           <DialogTitle>Riwayat Metrik</DialogTitle>
           <DialogDescription>
-            {unggahan?.contentName} · {unggahan?.accountName}. Snapshot lama tidak pernah ditimpa.
+            {unggahan?.itemName} · {unggahan?.accountName}. Snapshot lama tidak pernah ditimpa.
           </DialogDescription>
         </DialogHeader>
         {failed && <p className="text-sm text-destructive">Gagal memuat riwayat metrik.</p>}

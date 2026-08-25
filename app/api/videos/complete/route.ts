@@ -35,7 +35,7 @@ export async function POST(request: Request) {
     }
     return NextResponse.json({ filename: body.key }, { status: 201 })
   } catch (error) {
-    console.error('POST contents/video/complete failed:', error)
+    console.error('POST videos/complete failed:', error)
     return NextResponse.json({ error: 'Failed to complete video upload' }, { status: 500 })
   }
 }

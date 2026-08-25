@@ -16,6 +16,7 @@ import { ContentAlbumView } from './content-album-view'
 import { ContentTableView } from './content-table-view'
 import { type GalleryPhoto } from './gallery-grid'
 import { type UploadableProduct } from './gallery-upload-sheet'
+import { libraryItemLabel } from '@/lib/photos'
 
 interface ContentViewSwitcherProps {
   photos: GalleryPhoto[]
@@ -55,7 +56,7 @@ export function ContentViewSwitcher({ photos, products }: ContentViewSwitcherPro
         }
       })
       .filter((p) => {
-        const matchSearch = !q || p.productName.toLowerCase().includes(q)
+        const matchSearch = !q || libraryItemLabel(p).toLowerCase().includes(q)
         const matchBrand = brandFilter === 'all' || p.brand === brandFilter
         const matchPic = picFilter === 'all' || p.picName === picFilter
         return matchSearch && matchBrand && matchPic
@@ -102,7 +103,7 @@ export function ContentViewSwitcher({ photos, products }: ContentViewSwitcherPro
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari nama produk..."
+              placeholder="Cari judul atau produk..."
               className="w-48 pl-9"
             />
           </div>

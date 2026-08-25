@@ -7,10 +7,10 @@ import { requireAuth } from '@/lib/api-auth-middleware'
 export const dynamic = 'force-dynamic'
 
 /**
- * Upload one media image for a Content registration and return ONLY the
+ * Stage one media image (carousel slide / reel cover) and return ONLY the
  * storage key — no DB row is created here. The row is written by POST /api/
- * contents once the whole form is valid, so failed registrations never leave
- * orphan gallery entries.
+ * photos once the whole form is valid, so failed registrations never leave
+ * orphan library entries.
  */
 export async function POST(request: Request) {
   try {
@@ -33,7 +33,7 @@ export async function POST(request: Request) {
     await uploadPhoto(filename, buffer, file.type)
     return NextResponse.json({ filename }, { status: 201 })
   } catch (error) {
-    console.error('POST contents/media failed:', error)
+    console.error('POST uploads/photo failed:', error)
     return NextResponse.json({ error: 'Failed to upload media' }, { status: 500 })
   }
 }

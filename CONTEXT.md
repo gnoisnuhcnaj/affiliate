@@ -11,11 +11,19 @@ Produk brand yang terdaftar di registry, memegang Link Produk Langsung (Shopee w
 _Avoid_: item, barang
 
 **Foto**:
-Gambar di gallery yang menjadi bahan komentar posting. Satu foto terhubung ke paling banyak satu produk, atau berdiri sendiri (legacy).
+Satu-satunya library aset di halaman Content — satu baris aset berjenis `single_photo` (satu gambar, bahan komentar posting), `carousel` (slide berurutan; Cover = slide 1 di kolom filename, slide 2..N di tabel photo_slides), atau `reel` (video; key-nya di video_filename). Satu foto terhubung ke paling banyak satu produk, atau berdiri sendiri (legacy). Hanya single_photo yang boleh masuk Koleksi dan payload task agent (lihat ADR-0007).
 _Avoid_: image, gambar, asset
 
+**Judul**:
+Nama tampilan satu item library Foto; wajib untuk carousel dan reel. Label tampilan memakai Judul dulu, lalu fallback "brand · product".
+_Avoid_: nama konten (ambigu), title
+
+**Link GDrive**:
+Link arsip file mentahan/hasil editing sebuah item library, bersifat informasional — tidak dipakai pipa agent maupun Unggahan.
+_Avoid_: link drive, arsip
+
 **Foto Produk Tambahan**:
-Slide 2..N milik satu Produk yang didaftarkan bersamaan saat Register Produk (Cover = slide 1). Aset khusus produk — tidak pernah muncul di Content; urutannya dikurasi lewat drag & drop di dialog registrasi maupun di strip carousel Brand Product. Foto Content yang di-link ke produk tidak termasuk slide carousel (lihat ADR-0004 revisi 2026-08-25).
+Slide 2..N milik satu Produk yang didaftarkan bersamaan saat Register Produk (Cover = slide 1). Aset khusus halaman Brand Product; urutannya dikurasi lewat drag & drop di dialog registrasi maupun di strip carousel Brand Product. Slide carousel milik item library Foto adalah konsep terpisah (lihat ADR-0004 revisi 2026-08-25).
 _Avoid_: foto varian produk (bentrok dengan varian carousel), foto gallery
 
 **Link Produk Langsung**:
@@ -66,12 +74,12 @@ Riwayat seluruh posting berhasil, ditampilkan kanban per akun.
 ### Publikasi Organik
 
 **Content**:
-Aset konten siap publikasi yang wajib didaftarkan di halaman Content sebelum boleh diunggah — berbentuk single photo, carousel, atau reel. Satu Content bisa memfeature lebih dari satu Produk. File mentah/hasil editing tidak jadi bagian identitasnya.
-_Avoid_: Materi, materi konten, aset, postingan
+Halaman `/content` — galeri tunggal berisi seluruh library aset: entitas **Foto** dengan jenis single_photo/carousel/reel (lihat ADR-0007). Tidak ada registrasi terpisah; tambah aset lewat "+ New Content" (Jenis, Judul, Link GDrive).
+_Avoid_: library content (tab lama), materi, aset, postingan
 
 **Unggahan**:
-Satu publikasi satu Content ke satu platform oleh satu Akun Sosmed, dengan link unggahan dan riwayat metriknya. Metrik terdiri dari engagement publik (hasil scraping) dan metrik commerce (sales, klik etalase — dari dashboard platform).
-_Avoid_: post, Posting (itu komentar agent), share, konten (itu Content)
+Satu publikasi satu item library Foto ke satu platform oleh satu Akun Sosmed, dengan link unggahan dan riwayat metriknya. Metrik terdiri dari engagement publik (hasil scraping) dan metrik commerce (sales, klik etalase — dari dashboard platform).
+_Avoid_: post, Posting (itu komentar agent), share, konten
 
 **Akun Sosmed**:
 Akun di platform sosial (Instagram, TikTok, Facebook, Threads, Shopee) yang dipakai memublikasikan konten organik, dengan penanda siapa yang menanganinya — agent atau staff. Berbeda dari Akun Threads (milik agent untuk komentar) dan Akun Affiliate (pemilik link).
@@ -98,7 +106,7 @@ _Avoid_: user, profil, akun affiliate
 ### Tim
 
 **Anggota Tim**:
-Orang yang terdaftar sebagai pelaku operasional — tipe `staff` (eksekutor produksi & upload konten) atau `agent` (identitas Hermes). PIC Content dipilih dari anggota bertipe staff.
+Orang yang terdaftar sebagai pelaku operasional — tipe `staff` (eksekutor produksi & upload konten) atau `agent` (identitas Hermes). Sejak ADR-0007, PIC pada item library/produk adalah teks bebas — tidak lagi FK wajib ke anggota bertipe staff.
 _Avoid_: user, karyawan, PIC (itu peran pemakaian Anggota Tim, bukan entitas)
 
 ### Agent

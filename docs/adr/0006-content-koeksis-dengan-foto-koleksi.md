@@ -1,7 +1,8 @@
 # Content sebagai entitas aset kanonik baru, koeksis dengan Foto/Koleksi
 
 Tanggal: 2026-08-25
-Status: diterima
+Status: digantikan oleh [ADR-0007](0007-foto-jadi-aset-tunggal.md) (2026-08-26) — entitas `contents`
+dihapus, `photos` menjadi satu-satunya library aset.
 
 ## Konteks
 

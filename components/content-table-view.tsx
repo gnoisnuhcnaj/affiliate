@@ -11,6 +11,7 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { ProductCarouselModal } from './product-carousel-modal'
 import type { GalleryPhoto } from './gallery-grid'
+import { JENIS_LABELS, libraryItemLabel } from '@/lib/photos'
 import { formatDateTime } from '@/lib/format'
 import { useState } from 'react'
 
@@ -20,8 +21,13 @@ export function ContentTableView({ photos }: { photos: GalleryPhoto[] }) {
   const [selectedSlideIndex, setSelectedSlideIndex] = useState<number>(0)
   const [showCarousel, setShowCarousel] = useState(false)
 
+  // The image modal only plays single photos & carousels.
+  const imageItems = photos.filter((p) => p.jenis !== 'reel')
+  const modalItems = imageItems.map((p) => ({ ...p, extraFilenames: p.slideFilenames ?? [] }))
+
   const openCarousel = (photo: GalleryPhoto) => {
-    const index = photos.findIndex((p) => p.filename === photo.filename)
+    if (photo.jenis === 'reel') return // reels play inline in the thumbnail
+    const index = imageItems.findIndex((p) => p.id === photo.id)
     setSelectedSlideIndex(index !== -1 ? index : 0)
     setShowCarousel(true)
   }
@@ -33,6 +39,7 @@ export function ContentTableView({ photos }: { photos: GalleryPhoto[] }) {
           <TableHeader>
             <TableRow>
               <TableHead>Konten</TableHead>
+              <TableHead>Jenis</TableHead>
               <TableHead>Brand</TableHead>
               <TableHead>PIC</TableHead>
               <TableHead>Comment</TableHead>
@@ -44,21 +51,42 @@ export function ContentTableView({ photos }: { photos: GalleryPhoto[] }) {
               <TableRow
                 key={photo.id}
                 onClick={() => openCarousel(photo)}
-                className="cursor-pointer hover:bg-accent/50"
+                className={`${photo.jenis === 'reel' ? '' : 'cursor-pointer'} hover:bg-accent/50`}
               >
-                {/* Thumbnail + product name */}
+                {/* Thumbnail + display label */}
                 <TableCell className="font-medium">
                   <div className="flex items-center gap-3">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={`/photos/${photo.filename}`}
-                      alt={photo.productName}
-                      loading="lazy"
-                      decoding="async"
-                      className="h-8 w-8 rounded object-cover"
-                    />
-                    <span>{photo.productName}</span>
+                    {photo.jenis === 'reel' ? (
+                      <video
+                        src={`/videos/${photo.videoFilename ?? ''}`}
+                        controls
+                        preload="metadata"
+                        className="h-8 w-8 rounded bg-black object-cover"
+                      />
+                    ) : (
+                      <span className="relative inline-block">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={`/photos/${photo.filename}`}
+                          alt={libraryItemLabel(photo)}
+                          loading="lazy"
+                          decoding="async"
+                          className="h-8 w-8 rounded object-cover"
+                        />
+                        {photo.jenis === 'carousel' && (
+                          <span className="absolute -right-1.5 -top-1.5 rounded-full bg-primary px-1 text-[10px] font-medium leading-4 text-primary-foreground">
+                            ×{1 + (photo.slideFilenames?.length ?? 0)}
+                          </span>
+                        )}
+                      </span>
+                    )}
+                    <span>{libraryItemLabel(photo)}</span>
                   </div>
+                </TableCell>
+
+                {/* Jenis */}
+                <TableCell>
+                  <Badge variant="outline">{JENIS_LABELS[photo.jenis] ?? photo.jenis}</Badge>
                 </TableCell>
 
                 {/* Brand */}
@@ -91,7 +119,7 @@ export function ContentTableView({ photos }: { photos: GalleryPhoto[] }) {
 
             {photos.length === 0 && (
               <TableRow>
-                <TableCell colSpan={5} className="text-center py-8">
+                <TableCell colSpan={6} className="text-center py-8">
                   <p className="text-muted-foreground">Tidak ada konten yang cocok.</p>
                 </TableCell>
               </TableRow>
@@ -103,7 +131,7 @@ export function ContentTableView({ photos }: { photos: GalleryPhoto[] }) {
       {/* Same carousel modal as Gallery view */}
       {showCarousel && (
         <ProductCarouselModal
-          products={photos}
+          products={modalItems}
           initialIndex={selectedSlideIndex}
           onClose={() => setShowCarousel(false)}
         />

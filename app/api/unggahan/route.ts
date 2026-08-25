@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { eq } from 'drizzle-orm'
 import { getDbOrThrow } from '@/db'
-import { contents, socialAccounts } from '@/db/schema'
+import { photos, socialAccounts } from '@/db/schema'
 import { requireAuth } from '@/lib/api-auth-middleware'
 import { createUnggahan, listUnggahans, validateUnggahan } from '@/lib/api-unggahan'
 
@@ -28,7 +28,7 @@ export async function POST(request: Request) {
 
     const body = (await request.json().catch(() => null)) as
       | {
-          contentId?: string
+          photoId?: string
           platform?: string
           socialAccountId?: string
           linkUpload?: string
@@ -37,20 +37,20 @@ export async function POST(request: Request) {
         }
       | null
 
-    // Shape/URL checks are pure; content & account existence is DB-backed.
+    // Shape/URL checks are pure; library item & account existence is DB-backed.
     const validationError = validateUnggahan(body ?? {})
     if (validationError) return NextResponse.json({ error: validationError }, { status: 400 })
 
     const db = await getDbOrThrow()
-    const content = (await db.select({ id: contents.id }).from(contents).where(eq(contents.id, body!.contentId!)).limit(1))[0]
-    if (!content) return NextResponse.json({ error: 'Content tidak ditemukan' }, { status: 400 })
+    const item = (await db.select({ id: photos.id }).from(photos).where(eq(photos.id, body!.photoId!)).limit(1))[0]
+    if (!item) return NextResponse.json({ error: 'Item library tidak ditemukan' }, { status: 400 })
     const account = (
       await db.select({ id: socialAccounts.id }).from(socialAccounts).where(eq(socialAccounts.id, body!.socialAccountId!)).limit(1)
     )[0]
     if (!account) return NextResponse.json({ error: 'Akun sosmed tidak ditemukan' }, { status: 400 })
 
     const id = await createUnggahan(db, {
-      contentId: body!.contentId!,
+      photoId: body!.photoId!,
       platform: body!.platform!,
       socialAccountId: body!.socialAccountId!,
       linkUpload: body!.linkUpload!,

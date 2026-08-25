@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic'
 /**
  * Start a client→bucket multipart upload for a reel: returns presigned PUT
  * URLs for every part (sized by lib/video-upload). No DB state — the storage
- * key is only persisted once POST /api/contents succeeds with the form.
+ * key is only persisted once POST /api/photos succeeds with the form.
  */
 export async function POST(request: Request) {
   try {
@@ -38,7 +38,7 @@ export async function POST(request: Request) {
     )
     return NextResponse.json({ key, uploadId, partSize: PART_SIZE_BYTES, urls }, { status: 201 })
   } catch (error) {
-    console.error('POST contents/video/initiate failed:', error)
+    console.error('POST videos/initiate failed:', error)
     return NextResponse.json({ error: 'Failed to initiate video upload' }, { status: 500 })
   }
 }

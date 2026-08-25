@@ -40,8 +40,10 @@ export async function listContentPhotos(
   const limit = clamp(opts.limit, 20, 1, 50)
 
   // Same shape as the /content page query: newest first, product name joined
-  // for display. The effective link follows the house rule
-  // (lib/photos.ts#effectiveAffiliateLink) instead of reading columns directly.
+  // for display. Only single photos are exposed — agents embed url as an IMAGE
+  // on Threads; carousel/reel assets have no place in a task payload. The
+  // effective link follows the house rule (lib/photos.ts#effectiveAffiliateLink)
+  // instead of reading columns directly.
   const rows = await db
     .select({
       id: photos.id,
@@ -55,6 +57,7 @@ export async function listContentPhotos(
       comment: photos.comment,
     })
     .from(photos)
+    .where(eq(photos.jenis, 'single_photo'))
     .orderBy(desc(photos.uploadedAt))
     .limit(limit + (opts.productId ? 200 : 0)) // overfetch when filtering downstream
 

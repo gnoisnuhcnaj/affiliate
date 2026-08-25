@@ -213,6 +213,58 @@ describe('fetchAndAssignTasks', () => {
     expect(task.accountId).toBeNull()
   })
 
+  it('excludes carousel/reel items from the payload of a mixed collection', async () => {
+    const db = await createTestDb()
+    const { collectionId, taskId } = await seedBase(db)
+    // Attach a reel to the same album: it must never reach the agent payload.
+    const reelId = nanoid()
+    await db.insert(photos).values({
+      id: reelId,
+      filename: '',
+      jenis: 'reel',
+      judul: 'Video Promo',
+      videoFilename: 'promo.mp4',
+      affiliateLink: '',
+    })
+    await db.insert(collectionPhotos).values({ collectionId, photoId: reelId, position: 2 })
+
+    const result = await fetchAndAssignTasks(db, 5)
+    expect(result).toHaveLength(1)
+    expect(result[0].taskId).toBe(taskId)
+    // Only the single photos ride along — the reel is filtered out.
+    expect(result[0].photos.map((p) => p.url)).toEqual([
+      'https://r2.example.com/a.jpg',
+      'https://r2.example.com/b.jpg',
+    ])
+  })
+
+  it('does not assign tasks whose collection holds only carousel/reel items', async () => {
+    const db = await createTestDb()
+    const collectionId = nanoid()
+    await db.insert(collections).values({ id: collectionId, name: 'Reels Only', captionTemplate: 'Cek {link}' })
+    const carouselCover = nanoid()
+    await db.insert(photos).values({
+      id: carouselCover,
+      filename: 'cover.jpg',
+      jenis: 'carousel',
+      judul: 'Katalog',
+      affiliateLink: '',
+    })
+    await db.insert(collectionPhotos).values({ collectionId, photoId: carouselCover, position: 0 })
+    const accountId = nanoid()
+    await db.insert(accounts).values({ id: accountId, username: 'agent.one' })
+    const huntId = nanoid()
+    await db.insert(hunts).values({ id: huntId, postUrl: 'https://threads.net/@x/post/1', authorUsername: 'x' })
+    const taskId = nanoid()
+    await db.insert(tasks).values({ id: taskId, collectionId, huntId })
+
+    const result = await fetchAndAssignTasks(db, 5)
+    expect(result).toHaveLength(0)
+    const task = (await db.select().from(tasks).where(eq(tasks.id, taskId)))[0]
+    expect(task.status).toBe('pending')
+    expect(task.accountId).toBeNull()
+  })
+
   it('does not exceed the daily limit of an account', async () => {
     const db = await createTestDb()
     const { collectionId, accountId } = await seedBase(db)

@@ -48,7 +48,7 @@ import {
   metricLabel,
   orderedMetricKeys,
 } from '@/lib/metrics-format'
-import { CONTENT_TYPE_LABELS } from './new-content-dialog'
+import { JENIS_LABELS, libraryItemLabel } from '@/lib/photos'
 import { CommerceInputDialog } from './commerce-input-dialog'
 import { MetricsHistoryDialog } from './metrics-history-dialog'
 import { NewUnggahanDialog, type AccountOption, type ContentOption, type UnggahanData } from './new-unggahan-dialog'
@@ -94,7 +94,7 @@ function DeltaChip({ value }: { value: number }) {
 /** Client-side panel so the table refetches after add/edit/delete without a page reload. */
 export function UnggahanPanel() {
   const [rows, setRows] = useState<UnggahanData[] | null>(null)
-  const [contents, setContents] = useState<ContentOption[]>([])
+  const [libraryItems, setLibraryItems] = useState<ContentOption[]>([])
   const [accounts, setAccounts] = useState<AccountOption[]>([])
   const [error, setError] = useState(false)
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -114,17 +114,20 @@ export function UnggahanPanel() {
 
   const load = useCallback(async () => {
     try {
-      const [uRes, cRes, aRes] = await Promise.all([
+      const [uRes, iRes, aRes] = await Promise.all([
         fetch('/api/unggahan'),
-        fetch('/api/contents'),
+        fetch('/api/photos'),
         fetch('/api/social-accounts'),
       ])
       const uData = await uRes.json()
-      const cData = await cRes.json()
+      const iData = await iRes.json()
       const aData = await aRes.json()
       setRows((uData.unggahan ?? []) as UnggahanData[])
-      setContents(
-        ((cData.contents ?? []) as ContentOption[]).map((c) => ({ id: c.id, name: c.name, type: c.type })),
+      // Library picker options keyed by ID (labels can duplicate).
+      setLibraryItems(
+        ((iData.photos ?? []) as Array<{ id: string; judul?: string | null; brand?: string | null; productName?: string | null; jenis?: string }>).map(
+          (p) => ({ id: p.id, name: libraryItemLabel(p), type: p.jenis ?? '' }),
+        ),
       )
       setAccounts((aData.accounts ?? []) as AccountOption[])
       setError(false)
@@ -371,17 +374,17 @@ export function UnggahanPanel() {
                   <TableRow key={u.id} data-selected={selectedIds.has(u.id) || undefined}>
                     <TableCell>
                       <Checkbox
-                        aria-label={`Pilih ${u.contentName}`}
+                        aria-label={`Pilih ${u.itemName}`}
                         checked={selectedIds.has(u.id)}
                         onCheckedChange={() => toggleSelectOne(u.id)}
                       />
                     </TableCell>
                     <TableCell className="max-w-56 font-medium">
                       <div className="flex items-center gap-2">
-                        <span className="truncate">{u.contentName}</span>
-                        {u.contentType && (
+                        <span className="truncate">{u.itemName}</span>
+                        {u.itemType && (
                           <Badge variant="outline" className="shrink-0">
-                            {CONTENT_TYPE_LABELS[u.contentType] ?? u.contentType}
+                            {JENIS_LABELS[u.itemType] ?? u.itemType}
                           </Badge>
                         )}
                       </div>
@@ -483,7 +486,7 @@ export function UnggahanPanel() {
 
       <NewUnggahanDialog
         unggahan={editing}
-        contents={contents}
+        contents={libraryItems}
         accounts={accounts}
         open={dialogOpen}
         onOpenChange={setDialogOpen}
@@ -508,7 +511,7 @@ export function UnggahanPanel() {
           <AlertDialogHeader>
             <AlertDialogTitle>Hapus Unggahan?</AlertDialogTitle>
             <AlertDialogDescription>
-              Catatan publikasi “{pendingDelete?.contentName}” di {pendingDelete ? PLATFORM_LABELS[pendingDelete.platform] : ''}{' '}
+              Catatan publikasi “{pendingDelete?.itemName}” di {pendingDelete ? PLATFORM_LABELS[pendingDelete.platform] : ''}{' '}
               akan dihapus beserta seluruh riwayat metriknya. Content dan akunnya tidak ikut terhapus.
             </AlertDialogDescription>
           </AlertDialogHeader>

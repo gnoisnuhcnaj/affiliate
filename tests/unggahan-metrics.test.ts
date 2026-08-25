@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { nanoid } from 'nanoid'
 import { desc, eq } from 'drizzle-orm'
 import { createTestDb } from './helpers/test-db'
-import { contents, socialAccounts, teamMembers, unggahanMetrics, unggahans } from '@/db/schema'
+import { photos, socialAccounts, unggahanMetrics, unggahans } from '@/db/schema'
 import {
   completeRefresh,
   listQueuedRefresh,
@@ -13,16 +13,21 @@ import {
 import { parseUnggahanMetricsQueueInput, parseUnggahanMetricsReport } from '@/lib/api-inputs'
 
 async function seedUnggahan(db: Awaited<ReturnType<typeof createTestDb>>, platform = 'tiktok') {
-  const picId = nanoid()
-  await db.insert(teamMembers).values({ id: picId, name: 'Rina', type: 'staff' })
-  const contentId = nanoid()
-  await db.insert(contents).values({ id: contentId, name: 'Poster', type: 'reel', videoFilename: 'v.mp4', picId })
+  const itemId = nanoid()
+  await db.insert(photos).values({
+    id: itemId,
+    filename: '',
+    jenis: 'reel',
+    judul: 'Poster',
+    videoFilename: 'v.mp4',
+    affiliateLink: '',
+  })
   const accountId = nanoid()
   await db.insert(socialAccounts).values({ id: accountId, name: '@a', platform })
   const id = nanoid()
   await db.insert(unggahans).values({
     id,
-    contentId,
+    photoId: itemId,
     platform,
     socialAccountId: accountId,
     linkUpload: `https://www.${platform}.com/@a/video/1`,

@@ -27,6 +27,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { PLATFORM_LABELS } from './social-account-dialog'
 import { detectPlatform, suggestSocialAccountHandle } from '@/lib/api-unggahan'
 
+/** A library item offered by the picker — keyed by id (labels can duplicate). */
 export interface ContentOption {
   id: string
   name: string
@@ -41,10 +42,10 @@ export interface AccountOption {
 
 export interface UnggahanData {
   id: string
-  contentId: string
-  contentName: string
+  itemId: string
+  itemName: string
   /** Enriched by the list API; unused by this dialog but kept for table reuse. */
-  contentType?: string
+  itemType?: string
   platform: string
   socialAccountId: string
   accountName: string
@@ -88,7 +89,7 @@ export function NewUnggahanDialog({
 }) {
   const [saving, setSaving] = useState(false)
   const [attempted, setAttempted] = useState(false)
-  const [contentId, setContentId] = useState('')
+  const [itemId, setItemId] = useState('')
   const [platform, setPlatform] = useState('')
   const [socialAccountId, setSocialAccountId] = useState('')
   const [linkUpload, setLinkUpload] = useState('')
@@ -99,7 +100,7 @@ export function NewUnggahanDialog({
   // Reseed whenever the dialog opens for a different target.
   useEffect(() => {
     if (!open) return
-    setContentId(unggahan?.contentId ?? '')
+    setItemId(unggahan?.itemId ?? '')
     setPlatform(unggahan?.platform ?? '')
     setSocialAccountId(unggahan?.socialAccountId ?? '')
     setLinkUpload(unggahan?.linkUpload ?? '')
@@ -108,7 +109,7 @@ export function NewUnggahanDialog({
     setAttempted(false)
   }, [open, unggahan])
 
-  const chosenContent = contents.find((c) => c.id === contentId)
+  const chosenItem = contents.find((c) => c.id === itemId)
   const matchingAccounts = accounts.filter((a) => a.platform === platform)
 
   /** Host → platform, plus handle → suggested account. Both remain editable. */
@@ -125,7 +126,7 @@ export function NewUnggahanDialog({
   }
 
   const filled = {
-    content: contentId !== '',
+    content: itemId !== '',
     platform: platform !== '',
     account: socialAccountId !== '',
     link: linkUpload.trim().length > 0,
@@ -139,7 +140,7 @@ export function NewUnggahanDialog({
     }
     setSaving(true)
     try {
-      const payload = { contentId, platform, socialAccountId, linkUpload: linkUpload.trim(), uploadedAt, notes: notes.trim() }
+      const payload = { photoId: itemId, platform, socialAccountId, linkUpload: linkUpload.trim(), uploadedAt, notes: notes.trim() }
       const res = unggahan
         ? await fetch(`/api/unggahan/${unggahan.id}`, {
             method: 'PATCH',
@@ -172,12 +173,12 @@ export function NewUnggahanDialog({
         <DialogHeader>
           <DialogTitle>{unggahan ? 'Edit Unggahan' : '+ Unggahan Baru'}</DialogTitle>
           <DialogDescription>
-            Catat satu publikasi Content ke satu platform oleh satu akun sosmed.
+            Catat satu publikasi item library ke satu platform oleh satu akun sosmed.
           </DialogDescription>
         </DialogHeader>
         <FieldGroup>
           <Field data-invalid={attempted && !filled.content ? true : undefined}>
-            <FieldLabel>Content</FieldLabel>
+            <FieldLabel>Item library</FieldLabel>
             <Popover open={contentPickerOpen} onOpenChange={setContentPickerOpen}>
               <PopoverTrigger asChild>
                 <Button
@@ -187,26 +188,26 @@ export function NewUnggahanDialog({
                   className="w-full justify-between font-normal"
                   aria-invalid={attempted && !filled.content ? true : undefined}
                 >
-                  {chosenContent ? chosenContent.name : 'Pilih content terdaftar'}
+                  {chosenItem ? chosenItem.name : 'Pilih item library'}
                   <ChevronsUpDown className="ml-auto size-4 shrink-0 opacity-50" />
                 </Button>
               </PopoverTrigger>
               <PopoverContent className="w-[360px] p-0" align="start">
                 <Command>
-                  <CommandInput placeholder="Cari content..." />
+                  <CommandInput placeholder="Cari judul / produk..." />
                   <CommandList>
-                    <CommandEmpty>Tidak ada content cocok.</CommandEmpty>
+                    <CommandEmpty>Tidak ada item cocok.</CommandEmpty>
                     <CommandGroup>
                       {contents.map((c) => (
                         <CommandItem
                           key={c.id}
                           value={c.name}
                           onSelect={() => {
-                            setContentId(c.id)
+                            setItemId(c.id)
                             setContentPickerOpen(false)
                           }}
                         >
-                          <Check className={`mr-2 size-4 ${c.id === contentId ? 'opacity-100' : 'opacity-0'}`} />
+                          <Check className={`mr-2 size-4 ${c.id === itemId ? 'opacity-100' : 'opacity-0'}`} />
                           {c.name}
                         </CommandItem>
                       ))}
@@ -215,7 +216,7 @@ export function NewUnggahanDialog({
                 </Command>
               </PopoverContent>
             </Popover>
-            {attempted && !filled.content && <FieldError>Content wajib dipilih.</FieldError>}
+            {attempted && !filled.content && <FieldError>Item library wajib dipilih.</FieldError>}
           </Field>
 
           <Field data-invalid={(attempted && !filled.link) || undefined}>

@@ -7,9 +7,8 @@ export type TeamMemberType = (typeof TEAM_MEMBER_TYPES)[number]
 
 /**
  * People who run operations — staff execute content production & uploads;
- * agents are named automation identities (e.g. Hermes). The PIC of a Content
- * is chosen from ACTIVE STAFF ONLY; agents exist here so "handled by agent"
- * markings can point at a real name.
+ * agents are named automation identities (e.g. Hermes). Agents exist here so
+ * "handled by agent" markings can point at a real name.
  */
 export const teamMembers = pgTable('team_members', {
   id: text('id').primaryKey(),
@@ -50,9 +49,28 @@ export const collections = pgTable('collections', {
   updatedAt: text('updated_at').notNull().$defaultFn(nowIso),
 })
 
+export const JENIS_TYPES = ['single_photo', 'carousel', 'reel'] as const
+export type JenisType = (typeof JENIS_TYPES)[number]
+
+/**
+ * One library asset on /content — the single source of assets for the whole
+ * app (supersedes the separate `contents` entity, see ADR-0007):
+ * - single_photo: one image in `filename` (the only kind allowed into
+ *   collections / agent task payloads).
+ * - carousel: ordered slides; `filename` is the cover (slide 1), slides 2..N
+ *   live in photo_slides (same split as products.photoFilename/productPhotos).
+ * - reel: a video; `videoFilename` holds the storage key and `filename` is ''
+ *   (kept NOT NULL to avoid touching every existing consumer).
+ * `judul` names carousel/reel items (single photos are identified by their
+ * product); `gdriveLink` archives the raw/editing files.
+ */
 export const photos = pgTable('photos', {
   id: text('id').primaryKey(),
   filename: text('filename').notNull(),
+  jenis: text('jenis').notNull().default('single_photo'), // JENIS_TYPES
+  judul: text('judul'), // required for carousel/reel, null for single photos
+  videoFilename: text('video_filename'), // reel media key
+  gdriveLink: text('gdrive_link'), // raw/editing archive link, informational only
   affiliateLink: text('affiliate_link').notNull(), // legacy link; kept as fallback for photos without a product
   productName: text('product_name').notNull().default(''),
   brand: text('brand').notNull().default(''),
@@ -63,6 +81,21 @@ export const photos = pgTable('photos', {
   comment: text('comment'), // free-form note for the creative team; nullable
   uploadedAt: text('uploaded_at').notNull().$defaultFn(nowIso),
 })
+
+/** Carousel slides 2..N by position; single photos & reels never have rows here. */
+export const photoSlides = pgTable(
+  'photo_slides',
+  {
+    id: text('id').primaryKey(),
+    photoId: text('photo_id')
+      .notNull()
+      .references(() => photos.id, { onDelete: 'cascade' }),
+    filename: text('filename').notNull(), // object storage key, nanoid.ext
+    position: integer('position').notNull(), // 2..N (cover = photos.filename)
+    createdAt: text('created_at').notNull().$defaultFn(nowIso),
+  },
+  (table) => [index('photo_slides_photo_position_idx').on(table.photoId, table.position)],
+)
 
 export const collectionPhotos = pgTable(
   'collection_photos',
@@ -210,71 +243,19 @@ export const productAffiliateLinks = pgTable(
   (table) => [uniqueIndex('product_affiliate_links_product_platform_idx').on(table.productId, table.platform)],
 )
 
-export const CONTENT_TYPES = ['single_photo', 'carousel', 'reel'] as const
-export type ContentType = (typeof CONTENT_TYPES)[number]
-
 /**
- * A publish-ready content asset — single photo, carousel, or reel — registered
- * on the Content page BEFORE it can be uploaded anywhere. Registration IS
- * "editing done": createdAt records the editing-finished date and picId the
- * responsible staff member. Products featured in it are many-to-many. See
- * ADR-0006 for why this coexists with photos/collections.
- */
-export const contents = pgTable('contents', {
-  id: text('id').primaryKey(),
-  name: text('name').notNull(),
-  type: text('type').notNull(), // CONTENT_TYPES
-  photoFilename: text('photo_filename'), // single_photo media
-  videoFilename: text('video_filename'), // reel media
-  gdriveLink: text('gdrive_link'), // raw/editing archive link, informational only
-  picId: text('pic_id')
-    .notNull()
-    .references(() => teamMembers.id), // active staff at registration time
-  notes: text('notes'),
-  createdAt: text('created_at').notNull().$defaultFn(nowIso), // = tanggal selesai editing
-})
-
-/** Carousel slides 1..N by position; single photos & reels never have rows here. */
-export const contentPhotos = pgTable(
-  'content_photos',
-  {
-    id: text('id').primaryKey(),
-    contentId: text('content_id')
-      .notNull()
-      .references(() => contents.id, { onDelete: 'cascade' }),
-    filename: text('filename').notNull(), // object storage key, nanoid.ext
-    position: integer('position').notNull(), // 1..N
-    createdAt: text('created_at').notNull().$defaultFn(nowIso),
-  },
-  (table) => [index('content_photos_content_position_idx').on(table.contentId, table.position)],
-)
-
-/** Which Products a Content features — one asset may promote many products. */
-export const contentProducts = pgTable(
-  'content_products',
-  {
-    contentId: text('content_id')
-      .notNull()
-      .references(() => contents.id, { onDelete: 'cascade' }),
-    productId: text('product_id')
-      .notNull()
-      .references(() => products.id, { onDelete: 'cascade' }),
-  },
-  (table) => [primaryKey({ columns: [table.contentId, table.productId] })],
-)
-
-/**
- * One publication of one Content to one platform by one Akun Sosmed. Reposting
- * the same content to the same platform again is ALLOWED (new row) — no
- * dedupe. Deleting a referenced Content or Akun Sosmed is refused (restrict).
+ * One publication of one library asset to one platform by one Akun Sosmed.
+ * Reposting the same asset to the same platform again is ALLOWED (new row) —
+ * no dedupe. Deleting a referenced library item or Akun Sosmed is refused
+ * (restrict).
  */
 export const unggahans = pgTable(
   'unggahans',
   {
     id: text('id').primaryKey(),
-    contentId: text('content_id')
+    photoId: text('photo_id')
       .notNull()
-      .references(() => contents.id, { onDelete: 'restrict' }),
+      .references(() => photos.id, { onDelete: 'restrict' }),
     platform: text('platform').notNull(), // SOCIAL_PLATFORMS
     socialAccountId: text('social_account_id')
       .notNull()

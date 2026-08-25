@@ -30,7 +30,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
     // Validate the merged result so a partial patch can't break invariants.
     const mergedError = validateUnggahan({
-      contentId: row.contentId,
+      photoId: row.photoId,
       platform: body.platform ?? row.platform,
       socialAccountId: body.socialAccountId ?? row.socialAccountId,
       linkUpload: body.linkUpload ?? row.linkUpload,

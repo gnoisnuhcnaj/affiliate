@@ -115,7 +115,7 @@ export function CommerceInputDialog({
         <DialogHeader>
           <DialogTitle>Input Angka Penjualan</DialogTitle>
           <DialogDescription>
-            {unggahan.contentName} · {unggahan.accountName}. Engagement tidak berubah — angka ini digabung ke metrik terbaru.
+            {unggahan.itemName} · {unggahan.accountName}. Engagement tidak berubah — angka ini digabung ke metrik terbaru.
           </DialogDescription>
         </DialogHeader>
         <FieldGroup>

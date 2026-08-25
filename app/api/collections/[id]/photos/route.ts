@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, inArray } from 'drizzle-orm'
 import { type DbConnection, getDbOrThrow } from '@/db'
-import { collectionPhotos } from '@/db/schema'
+import { collectionPhotos, photos } from '@/db/schema'
 import { requireAuth } from '@/lib/api-auth-middleware'
 
 export const dynamic = 'force-dynamic'
@@ -20,6 +20,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const db = await getDbOrThrow()
     if (!db) throw new Error('Database not available')
     const typedDb = db as DbConnection
+
+    // Albums feed the agent pipeline: only single photos may join. Unknown ids
+    // fail here too (they are simply not in the valid set).
+    const candidates = await typedDb.select({ id: photos.id, jenis: photos.jenis }).from(photos).where(inArray(photos.id, body.photoIds))
+    const validIds = new Set(candidates.filter((c) => c.jenis === 'single_photo').map((c) => c.id))
+    if (body.photoIds.some((photoId) => !validIds.has(photoId))) {
+      return NextResponse.json({ error: 'Hanya Single Photo yang bisa dimasukkan ke album' }, { status: 400 })
+    }
+
     const existing = await typedDb.select().from(collectionPhotos).where(eq(collectionPhotos.collectionId, id))
     const existingPhotoIds = new Set(existing.map((e: typeof collectionPhotos.$inferSelect) => e.photoId))
     let nextPosition = existing.length === 0 ? 0 : Math.max(...existing.map((e: typeof collectionPhotos.$inferSelect) => e.position)) + 1

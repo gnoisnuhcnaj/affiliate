@@ -1,7 +1,7 @@
 import { desc, eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
-import { SOCIAL_PLATFORMS, contents, socialAccounts, unggahans } from '@/db/schema'
+import { SOCIAL_PLATFORMS, photos, socialAccounts, unggahans } from '@/db/schema'
 
 /**
  * Platform detection from a post URL's host. Kept generous with subdomains
@@ -64,13 +64,13 @@ export function suggestSocialAccountHandle(rawUrl: string): string | null {
 
 /** Indonesian error message, or null when the input is valid. Pure — no DB access. */
 export function validateUnggahan(body: {
-  contentId?: string
+  photoId?: string
   socialAccountId?: string
   linkUpload?: string
   platform?: string
   uploadedAt?: string
 }): string | null {
-  if (!body.contentId?.trim()) return 'Content wajib dipilih'
+  if (!body.photoId?.trim()) return 'Item library wajib dipilih'
   if (!body.socialAccountId?.trim()) return 'Akun sosmed wajib dipilih'
   if (!body.linkUpload?.trim()) return 'Link upload wajib diisi'
   if (!(SOCIAL_PLATFORMS as readonly string[]).includes(body.platform ?? '')) {
@@ -101,9 +101,9 @@ export function validateUnggahan(body: {
 
 export interface UnggahanView {
   id: string
-  contentId: string
-  contentName: string
-  contentType: string
+  itemId: string
+  itemName: string
+  itemType: string
   platform: string
   socialAccountId: string
   accountName: string
@@ -118,35 +118,46 @@ export interface UnggahanView {
   refreshStatus: string
 }
 
+/** Display label for a library item: judul first, then brand · product. */
+function libraryItemLabel(p: { judul: string | null; productName: string; brand: string } | undefined): string {
+  if (!p) return '(foto terhapus)'
+  if (p.judul?.trim()) return p.judul.trim()
+  const parts = [p.brand, p.productName].filter((s) => s.trim().length > 0)
+  return parts.length > 0 ? parts.join(' · ') : '(tanpa nama)'
+}
+
 /** All Unggahan rows, newest upload first — enriched for the tracking table. */
 export async function listUnggahans(db: DbConnection): Promise<UnggahanView[]> {
   const rows = await db.select().from(unggahans).orderBy(desc(unggahans.uploadedAt), desc(unggahans.createdAt))
-  const contentRows = await db.select().from(contents)
+  const photoRows = await db.select().from(photos)
   const accountRows = await db.select().from(socialAccounts)
-  const contentById = new Map(contentRows.map((c) => [c.id, c]))
+  const photoById = new Map(photoRows.map((p) => [p.id, p]))
   const accountById = new Map(accountRows.map((a) => [a.id, a]))
 
-  return rows.map((u) => ({
-    id: u.id,
-    contentId: u.contentId,
-    contentName: contentById.get(u.contentId)?.name ?? '(content terhapus)',
-    contentType: contentById.get(u.contentId)?.type ?? '',
-    platform: u.platform,
-    socialAccountId: u.socialAccountId,
-    accountName: accountById.get(u.socialAccountId)?.name ?? '(akun terhapus)',
-    handledBy: accountById.get(u.socialAccountId)?.handledBy ?? 'staff',
-    linkUpload: u.linkUpload,
-    uploadedAt: u.uploadedAt,
-    notes: u.notes,
-    latestMetrics: (u.latestMetrics as Record<string, number> | null) ?? null,
-    latestDelta: (u.latestDelta as Record<string, number> | null) ?? null,
-    latestMeasuredAt: u.latestMeasuredAt,
-    refreshStatus: u.refreshStatus,
-  }))
+  return rows.map((u) => {
+    const item = photoById.get(u.photoId)
+    return {
+      id: u.id,
+      itemId: u.photoId,
+      itemName: libraryItemLabel(item),
+      itemType: item?.jenis ?? '',
+      platform: u.platform,
+      socialAccountId: u.socialAccountId,
+      accountName: accountById.get(u.socialAccountId)?.name ?? '(akun terhapus)',
+      handledBy: accountById.get(u.socialAccountId)?.handledBy ?? 'staff',
+      linkUpload: u.linkUpload,
+      uploadedAt: u.uploadedAt,
+      notes: u.notes,
+      latestMetrics: (u.latestMetrics as Record<string, number> | null) ?? null,
+      latestDelta: (u.latestDelta as Record<string, number> | null) ?? null,
+      latestMeasuredAt: u.latestMeasuredAt,
+      refreshStatus: u.refreshStatus,
+    }
+  })
 }
 
 export interface UnggahanInput {
-  contentId: string
+  photoId: string
   platform: string
   socialAccountId: string
   linkUpload: string
@@ -159,7 +170,7 @@ export async function createUnggahan(db: DbConnection, input: UnggahanInput): Pr
   const id = nanoid()
   await db.insert(unggahans).values({
     id,
-    contentId: input.contentId.trim(),
+    photoId: input.photoId.trim(),
     platform: input.platform.trim(),
     socialAccountId: input.socialAccountId.trim(),
     linkUpload: input.linkUpload.trim(),
@@ -183,7 +194,7 @@ export async function updateUnggahan(db: DbConnection, id: string, updates: Part
   }
 }
 
-/** Delete one Unggahan — always allowed; guards live on Content/Akun Sosmed. */
+/** Delete one Unggahan — always allowed; guards live on the library item/Akun Sosmed. */
 export async function deleteUnggahan(db: DbConnection, id: string): Promise<void> {
   await db.delete(unggahans).where(eq(unggahans.id, id))
 }

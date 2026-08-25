@@ -18,6 +18,7 @@ const PUBLIC_PATHS = [
   '/api/agent', // bearer-authenticated by lib/api-auth, never cookie-gated
   '/api/mcp', // MCP endpoint: same AGENT_API_KEY bearer check in the route
   '/photos', // photo proxy: images are embedded by agents on Threads, must stay public
+  '/videos', // video proxy (reels): same reason as /photos — public playback URLs
   '/docs', // agent API documentation page
 ]
 

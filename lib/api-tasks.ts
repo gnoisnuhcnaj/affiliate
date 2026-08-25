@@ -83,7 +83,8 @@ export async function fetchAndAssignTasks(db: DbConnection, limit: number): Prom
 
     // 4. Assign pending tasks oldest-first. FOR UPDATE SKIP LOCKED makes two
     // concurrent polls serialize on the same rows instead of double-assigning;
-    // collections with no photos are skipped so the agent never gets an empty album.
+    // collections with no postable (single_photo) items are skipped so the
+    // agent never gets an empty album — carousel/reel assets never reach it.
     const pending = await tx
       .select({ task: tasks })
       .from(tasks)
@@ -94,7 +95,11 @@ export async function fetchAndAssignTasks(db: DbConnection, limit: number): Prom
           eq(tasks.status, 'pending'),
           eq(collections.status, 'active'),
           eq(hunts.status, 'new'),
-          sql`EXISTS (SELECT 1 FROM ${collectionPhotos} WHERE ${collectionPhotos.collectionId} = ${tasks.collectionId})`,
+          sql`EXISTS (
+            SELECT 1 FROM ${collectionPhotos}
+            INNER JOIN ${photos} ON ${photos.id} = ${collectionPhotos.photoId}
+            WHERE ${collectionPhotos.collectionId} = ${tasks.collectionId} AND ${photos.jenis} = 'single_photo'
+          )`,
         ),
       )
       .orderBy(asc(tasks.createdAt))
@@ -154,7 +159,7 @@ async function buildPayload(
     })
     .from(collectionPhotos)
     .innerJoin(photos, eq(collectionPhotos.photoId, photos.id))
-    .where(eq(collectionPhotos.collectionId, collectionId))
+    .where(and(eq(collectionPhotos.collectionId, collectionId), eq(photos.jenis, 'single_photo')))
     .orderBy(asc(collectionPhotos.position))
 
   const productIds = [...new Set(albumRows.map((p) => p.productId).filter((id): id is string => id !== null))]

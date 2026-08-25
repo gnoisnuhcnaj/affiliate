@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { nanoid } from 'nanoid'
 import { createTestDb } from './helpers/test-db'
-import { contents, socialAccounts, teamMembers, unggahans } from '@/db/schema'
-import { deleteContent } from '@/lib/api-contents'
+import { photos, socialAccounts, unggahans } from '@/db/schema'
+import { deleteLibraryItem } from '@/lib/api-library'
 import { deleteSocialAccount } from '@/lib/api-social-accounts'
 import {
   createUnggahan,
@@ -14,16 +14,22 @@ import {
   validateUnggahan,
 } from '@/lib/api-unggahan'
 
-async function seedStaff(db: Awaited<ReturnType<typeof createTestDb>>) {
-  const id = nanoid()
-  await db.insert(teamMembers).values({ id, name: 'Rina', type: 'staff' })
-  return id
-}
+type Db = Awaited<ReturnType<typeof createTestDb>>
 
-async function seedContent(db: Awaited<ReturnType<typeof createTestDb>>, name = 'Poster Gajian') {
-  const picId = await seedStaff(db)
+/** Insert one library item (photos row) to attach Unggahan records to. */
+async function seedItem(
+  db: Db,
+  over: Partial<typeof photos.$inferInsert> = {},
+): Promise<string> {
   const id = nanoid()
-  await db.insert(contents).values({ id, name, type: 'single_photo', photoFilename: `${id}.jpg`, picId })
+  await db.insert(photos).values({
+    id,
+    filename: `pic-${id}.jpg`,
+    affiliateLink: '',
+    productName: 'Poster Gajian',
+    brand: 'Livou',
+    ...over,
+  })
   return id
 }
 
@@ -80,38 +86,38 @@ describe('suggestSocialAccountHandle', () => {
 })
 
 describe('validateUnggahan', () => {
-  it('requires content, account, link, and a known platform', () => {
-    expect(validateUnggahan({ contentId: '', socialAccountId: 'a', linkUpload: 'https://x', platform: 'tiktok' })).toBe(
-      'Content wajib dipilih',
+  it('requires a library item, account, link, and a known platform', () => {
+    expect(validateUnggahan({ photoId: '', socialAccountId: 'a', linkUpload: 'https://x', platform: 'tiktok' })).toBe(
+      'Item library wajib dipilih',
     )
-    expect(validateUnggahan({ contentId: 'c', socialAccountId: '', linkUpload: 'https://x', platform: 'tiktok' })).toBe(
+    expect(validateUnggahan({ photoId: 'c', socialAccountId: '', linkUpload: 'https://x', platform: 'tiktok' })).toBe(
       'Akun sosmed wajib dipilih',
     )
-    expect(validateUnggahan({ contentId: 'c', socialAccountId: 'a', linkUpload: '', platform: 'tiktok' })).toBe(
+    expect(validateUnggahan({ photoId: 'c', socialAccountId: 'a', linkUpload: '', platform: 'tiktok' })).toBe(
       'Link upload wajib diisi',
     )
-    expect(validateUnggahan({ contentId: 'c', socialAccountId: 'a', linkUpload: 'https://x', platform: 'myspace' })).toBe(
+    expect(validateUnggahan({ photoId: 'c', socialAccountId: 'a', linkUpload: 'https://x', platform: 'myspace' })).toBe(
       'Platform harus threads, facebook, instagram, tiktok, atau shopee',
     )
   })
 
   it('rejects links that are not URLs or clearly from another platform', () => {
-    expect(validateUnggahan({ contentId: 'c', socialAccountId: 'a', linkUpload: 'bukan url', platform: 'tiktok' })).toBe(
+    expect(validateUnggahan({ photoId: 'c', socialAccountId: 'a', linkUpload: 'bukan url', platform: 'tiktok' })).toBe(
       'Link upload harus URL postingan yang valid',
     )
-    expect(validateUnggahan({ contentId: 'c', socialAccountId: 'a', linkUpload: 'https://www.tiktok.com/@a/video/1', platform: 'threads' })).toBe(
+    expect(validateUnggahan({ photoId: 'c', socialAccountId: 'a', linkUpload: 'https://www.tiktok.com/@a/video/1', platform: 'threads' })).toBe(
       'Link bukan berasal dari platform yang dipilih',
     )
     // Detection is a UX assist, never a gate — unrecognized hosts (shorteners)
     // pass so the staff's manual platform choice stands.
-    expect(validateUnggahan({ contentId: 'c', socialAccountId: 'a', linkUpload: 'https://shp.ee/abc123', platform: 'shopee' })).toBeNull()
-    expect(validateUnggahan({ contentId: 'c', socialAccountId: 'a', linkUpload: 'https://bit.ly/xyz', platform: 'facebook' })).toBeNull()
+    expect(validateUnggahan({ photoId: 'c', socialAccountId: 'a', linkUpload: 'https://shp.ee/abc123', platform: 'shopee' })).toBeNull()
+    expect(validateUnggahan({ photoId: 'c', socialAccountId: 'a', linkUpload: 'https://bit.ly/xyz', platform: 'facebook' })).toBeNull()
   })
 
   it('accepts a valid unggahan with or without explicit date', () => {
     expect(
       validateUnggahan({
-        contentId: 'c',
+        photoId: 'c',
         socialAccountId: 'a',
         linkUpload: 'https://www.tiktok.com/@livou/video/1',
         platform: 'tiktok',
@@ -119,7 +125,7 @@ describe('validateUnggahan', () => {
     ).toBeNull()
     expect(
       validateUnggahan({
-        contentId: 'c',
+        photoId: 'c',
         socialAccountId: 'a',
         linkUpload: 'https://www.instagram.com/reel/abc/',
         platform: 'instagram',
@@ -131,7 +137,7 @@ describe('validateUnggahan', () => {
   it('rejects an invalid uploadedAt date string', () => {
     expect(
       validateUnggahan({
-        contentId: 'c',
+        photoId: 'c',
         socialAccountId: 'a',
         linkUpload: 'https://www.tiktok.com/@a/video/1',
         platform: 'tiktok',
@@ -142,13 +148,13 @@ describe('validateUnggahan', () => {
 })
 
 describe('createUnggahan + listUnggahans', () => {
-  it('records an unggahan and joins content/account info in the view', async () => {
+  it('records an unggahan and joins library item/account info in the view', async () => {
     const db = await createTestDb()
-    const contentId = await seedContent(db)
+    const itemId = await seedItem(db, { judul: 'Poster Gajian' })
     const accountId = await seedAccount(db)
 
     const id = await createUnggahan(db, {
-      contentId,
+      photoId: itemId,
       platform: 'tiktok',
       socialAccountId: accountId,
       linkUpload: 'https://www.tiktok.com/@livougroup/video/7123',
@@ -157,19 +163,34 @@ describe('createUnggahan + listUnggahans', () => {
     expect(id).toBeTruthy()
 
     const view = (await listUnggahans(db)).find((u) => u.id === id)
-    expect(view?.contentName).toBe('Poster Gajian')
+    expect(view?.itemName).toBe('Poster Gajian') // judul wins as label
+    expect(view?.itemType).toBe('single_photo')
     expect(view?.accountName).toBe('@livougroup')
     expect(view?.handledBy).toBe('staff')
     expect(view?.platform).toBe('tiktok')
     expect(view?.uploadedAt).toBeTruthy() // defaulted to today
   })
 
-  it('allows reposting the same content to the same platform (no dedupe)', async () => {
+  it('labels items without judul as "brand · product"', async () => {
     const db = await createTestDb()
-    const contentId = await seedContent(db)
+    const itemId = await seedItem(db, { judul: null }) // classic single photo
+    const accountId = await seedAccount(db)
+    await createUnggahan(db, {
+      photoId: itemId,
+      platform: 'tiktok',
+      socialAccountId: accountId,
+      linkUpload: 'https://www.tiktok.com/@livou/video/1',
+    })
+    const view = (await listUnggahans(db))[0]
+    expect(view.itemName).toBe('Livou · Poster Gajian')
+  })
+
+  it('allows reposting the same item to the same platform (no dedupe)', async () => {
+    const db = await createTestDb()
+    const itemId = await seedItem(db)
     const accountId = await seedAccount(db)
     const input = {
-      contentId,
+      photoId: itemId,
       platform: 'tiktok' as const,
       socialAccountId: accountId,
       linkUpload: 'https://www.tiktok.com/@livou/video/1',
@@ -185,11 +206,11 @@ describe('createUnggahan + listUnggahans', () => {
 describe('updateUnggahan', () => {
   it('edits link, date, account, and notes; keeps untouched fields', async () => {
     const db = await createTestDb()
-    const contentId = await seedContent(db)
+    const itemId = await seedItem(db)
     const accA = await seedAccount(db, '@a', 'instagram')
     const accB = await seedAccount(db, '@b', 'instagram')
     const id = (await createUnggahan(db, {
-      contentId,
+      photoId: itemId,
       platform: 'instagram',
       socialAccountId: accA,
       linkUpload: 'https://www.instagram.com/p/A1/',
@@ -213,10 +234,10 @@ describe('updateUnggahan', () => {
 describe('deleteUnggahan', () => {
   it('removes one unggahan row only', async () => {
     const db = await createTestDb()
-    const contentId = await seedContent(db)
+    const itemId = await seedItem(db)
     const accountId = await seedAccount(db)
     const id = (await createUnggahan(db, {
-      contentId,
+      photoId: itemId,
       platform: 'tiktok',
       socialAccountId: accountId,
       linkUpload: 'https://www.tiktok.com/@a/video/1',
@@ -228,32 +249,32 @@ describe('deleteUnggahan', () => {
 })
 
 describe('delete guards', () => {
-  it('refuses deleting a Content still referenced by unggahan, allows after removal', async () => {
+  it('refuses deleting a library item still referenced by unggahan, allows after removal', async () => {
     const db = await createTestDb()
-    const contentId = await seedContent(db)
+    const itemId = await seedItem(db)
     const accountId = await seedAccount(db)
     const uggId = (await createUnggahan(db, {
-      contentId,
+      photoId: itemId,
       platform: 'tiktok',
       socialAccountId: accountId,
       linkUpload: 'https://www.tiktok.com/@a/video/1',
     }))!
 
-    const refused = await deleteContent(db, contentId)
+    const refused = await deleteLibraryItem(db, itemId)
     expect(refused.ok).toBe(false)
     expect(refused.usedBy).toBe(1)
 
     await deleteUnggahan(db, uggId)
-    const allowed = await deleteContent(db, contentId)
+    const allowed = await deleteLibraryItem(db, itemId)
     expect(allowed.ok).toBe(true)
   })
 
   it('refuses deleting an Akun Sosmed still used by unggahan', async () => {
     const db = await createTestDb()
-    const contentId = await seedContent(db)
+    const itemId = await seedItem(db)
     const accountId = await seedAccount(db)
     await createUnggahan(db, {
-      contentId,
+      photoId: itemId,
       platform: 'tiktok',
       socialAccountId: accountId,
       linkUpload: 'https://www.tiktok.com/@a/video/1',
