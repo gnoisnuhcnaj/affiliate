@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { Autocomplete } from '@/components/autocomplete-combobox'
+import { GlowEffect } from '@/components/core/glow-effect'
 import { ProductPhotoPicker } from '@/components/product-photo-picker'
 import { Button } from '@/components/ui/button'
 import {
@@ -125,7 +126,12 @@ export function GalleryUploadSheet({ products, picOptions }: { products: Uploada
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
-        <Button>+ Upload Foto</Button>
+        {/* relative wrapper + backdrop GlowEffect — same recipe as the
+            "+ New Product" trigger in new-product-dialog.tsx. */}
+        <span className="relative inline-flex rounded-lg">
+          <GlowEffect className="rounded-lg" blur="soft" duration={3} scale={0.9} />
+          <Button className="relative">+ New Content</Button>
+        </span>
       </DialogTrigger>
       <DialogContent
         showCloseButton={false}

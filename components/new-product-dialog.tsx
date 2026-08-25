@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { Autocomplete } from '@/components/autocomplete-combobox'
+import { GlowEffect } from '@/components/core/glow-effect'
 import { ProductPhotoPicker } from '@/components/product-photo-picker'
 import { ProductPhotoStrip } from '@/components/product-photo-strip'
 import { Button } from '@/components/ui/button'
@@ -188,7 +189,13 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
-        <Button>+ New Product</Button>
+        {/* relative wrapper: the glow paints behind, the Button (relative)
+            paints above it; Radix's trigger props land here and clicks on the
+            button bubble up. Rounding matches shadcn Button's rounded-lg. */}
+        <span className="relative inline-flex rounded-lg">
+          <GlowEffect className="rounded-lg" blur="soft" duration={3} scale={0.9} />
+          <Button className="relative">+ New Product</Button>
+        </span>
       </DialogTrigger>
       <DialogContent
         onKeyDown={handleDialogKeyDown}
