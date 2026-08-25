@@ -193,7 +193,7 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
             paints above it; Radix's trigger props land here and clicks on the
             button bubble up. Rounding matches shadcn Button's rounded-lg. */}
         <span className="relative inline-flex rounded-lg">
-          <GlowEffect className="rounded-lg" blur="soft" duration={3} scale={0.9} />
+          <GlowEffect className="rounded-lg" blur="soft" duration={3} />
           <Button className="relative">+ New Product</Button>
         </span>
       </DialogTrigger>
