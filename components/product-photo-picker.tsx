@@ -83,7 +83,10 @@ export function ProductPhotoPicker({
                 className={`absolute top-6 right-6 z-20 rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 transition-colors ${glass}`}
                 onClick={onDelete}
               >
-                <Trash2 />
+                {/* Red icon reads as destructive at a glance; the color sits on
+                    the svg itself so it beats the glass pair's inherited text
+                    color without fighting its utility classes. */}
+                <Trash2 className="text-destructive" />
               </Button>
               {/* Bottom-right: append more photos to the queue. */}
               <Button
