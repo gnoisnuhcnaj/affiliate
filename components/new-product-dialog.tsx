@@ -191,7 +191,7 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
-        <Button>+ Register Produk</Button>
+        <Button>+ New Product</Button>
       </DialogTrigger>
       <DialogContent
         onKeyDown={handleDialogKeyDown}
