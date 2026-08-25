@@ -313,7 +313,7 @@ export function ProductCarouselModal({
                         // same recipe as the Register Produk strip. The carried thumb
                         // escapes the blur — a blurred drag looks broken.
                         `${isDarkTheme ? 'border-white/25' : 'border-black/20'} opacity-60 ${
-                          draggingFilename === filename ? '' : 'blur-[2px]'
+                          draggingFilename === filename ? '' : 'blur-[1px]'
                         } hover:opacity-100 hover:blur-none`
                   }`}
                 >

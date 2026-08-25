@@ -172,7 +172,7 @@ export function ProductPhotoStrip<T extends { url: string }>({
                   // so the previewed photo clearly leads the column. The thumb
                   // being carried escapes the blur — a blurred drag looks broken.
                   `${isDarkTheme ? 'border-white/25' : 'border-black/20'} opacity-60 ${
-                    draggingUrl === url ? '' : 'blur-[2px]'
+                    draggingUrl === url ? '' : 'blur-[1px]'
                   } hover:opacity-100 hover:blur-none`
             }`}
           >
