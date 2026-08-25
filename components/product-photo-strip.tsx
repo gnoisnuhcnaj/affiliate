@@ -1,10 +1,10 @@
 'use client'
 
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTheme } from 'next-themes'
-import { motion } from 'motion/react'
+import { Reorder } from 'motion/react'
 import { alignStripThumb } from '@/lib/strip-align'
-import { STRIP_SPRING, useStripDnD } from '@/lib/use-strip-dnd'
+import { STRIP_SPRING, useStripSelectGuard } from '@/lib/strip-reorder'
 
 /**
  * Thumbnail strip of the Register Produk photo queue, styled after the
@@ -20,28 +20,27 @@ import { STRIP_SPRING, useStripDnD } from '@/lib/use-strip-dnd'
  *
  * "Cover" is a SLOT ROLE, not a locked photo: the pill sits on slot 0 and
  * whatever photo occupies that slot becomes products.photoFilename on
- * submit. Any photo can take it — every slot is draggable via the shared
- * pointer hook (lib/use-strip-dnd.ts), and clicks / Enter / Space select.
+ * submit. Any photo can take it — every slot is draggable via Motion's
+ * Reorder components (lib/strip-reorder.ts), and clicks / Enter / Space
+ * select.
  */
-export function ProductPhotoStrip({
+export function ProductPhotoStrip<T extends { url: string }>({
   items,
   selectedIndex,
   onSelect,
   onReorder,
 }: {
-  /** Object URLs of the queued photos, in queue order. */
-  items: Array<{ url: string }>
+  /** Queued photos, in queue order (generic: callers keep their richer shape). */
+  items: T[]
   selectedIndex: number
   onSelect: (index: number) => void
-  /** Move items[from] to items[to]; upstream owns the queue state. */
-  onReorder: (from: number, to: number) => void
+  /** Receives the reordered queue; upstream owns the list state. */
+  onReorder: (next: T[]) => void
 }) {
-  // Pointer-based reorder (lib/use-strip-dnd.ts) — every slot is draggable;
-  // swaps go live while hovering, and the parent's onReorder owns the queue.
-  const { dragging, thumbProps, consumeClick } = useStripDnD({
-    ownCount: items.length,
-    onSwap: (from, to) => onReorder(from, to),
-  })
+  // Motion Reorder owns the gesture AND the slide-aside animation; the guard
+  // only suppresses the phantom click browsers fire after a drop.
+  const { markDragStart, markDragEnd, consumeClick } = useStripSelectGuard()
+  const [draggingUrl, setDraggingUrl] = useState<string | null>(null)
   // Theme-driven selection styling, same pair as the carousel variant strip.
   const { resolvedTheme } = useTheme()
   const isDarkTheme = resolvedTheme === 'dark'
@@ -71,16 +70,21 @@ export function ProductPhotoStrip({
       // effective visual gap (its 4.25rem margin minus its px-12 gutter).
       className="mt-3 w-full overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:absolute lg:top-0 lg:right-full lg:mr-5 lg:mt-0 lg:w-36 lg:overflow-y-auto lg:[--strip-cap:min(calc(100dvh-120px),853px)] lg:max-h-[var(--strip-cap)]"
     >
-      {/* Inner track carries the embla trick once the queue overflows
-          (3+ slides): BOTTOM-only padding of half-window minus half-thumb at
-          lg+, so the LAST slide can land dead-center. Deliberately no top
-          padding: the cover then starts at content-y 0 and mathematically
-          can never sit below the strip's leading edge (it only ever scrolls
-          up out of view, like any normal scroller) — a symmetric py- padding
-          let mid-strip scroll positions sink the cover ~30px below the
-          preview pane's top line. With 1-2 slides the strip stays natural —
-          Cover flush at the top, no scroll, no phantom gap. */}
-      <div
+      {/* The Reorder.Group IS the flex track (no axis prop: Motion detects
+          the direction from the item layout — horizontal <lg, vertical ≥lg).
+          It carries the embla trick once the queue overflows (3+ slides):
+          BOTTOM-only padding of half-window minus half-thumb at lg+, so the
+          LAST slide can land dead-center. Deliberately no top padding: the
+          cover then starts at content-y 0 and mathematically can never sit
+          below the strip's leading edge (it only ever scrolls up out of
+          view, like any normal scroller) — a symmetric py- padding let
+          mid-strip scroll positions sink the cover ~30px below the preview
+          pane's top line. With 1-2 slides the strip stays natural — Cover
+          flush at the top, no scroll, no phantom gap. */}
+      <Reorder.Group
+        as="div"
+        values={items}
+        onReorder={onReorder}
         className={`flex w-full gap-3 lg:flex-col ${
           items.length > 2 ? 'lg:pb-[calc(var(--strip-cap)/2-8rem)]' : ''
         }`}
@@ -98,56 +102,60 @@ export function ProductPhotoStrip({
           </div>
         )}
         {items.map(({ url }, index) => (
-        // Motion owns POSITION + lift scale: `layout` animates the
-        // gap-opening slide when a live swap reorders the queue, `animate`
-        // plays the grab "lift" — appearance stays in plain CSS below so the
-        // transforms never fight. Pointer reorder itself remains our own
-        // hook (lib/use-strip-dnd.ts); touch-none keeps finger drags from
-        // turning into container scroll.
-        <motion.div
-          key={url}
-          layout
-          transition={STRIP_SPRING}
-          animate={{ scale: dragging === index ? 1.07 : 1 }}
-          {...thumbProps(index)}
-          onClick={(e) => {
-            consumeClick(e)
-            onSelect(index)
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault()
+          <Reorder.Item
+            key={url}
+            value={items[index]}
+            as="div"
+            transition={STRIP_SPRING}
+            whileDrag={{ scale: 1.07 }}
+            onDragStart={() => {
+              markDragStart()
+              setDraggingUrl(url)
+            }}
+            onDragEnd={() => {
+              markDragEnd()
+              setDraggingUrl(null)
+            }}
+            data-strip-slot
+            data-strip-index={index}
+            onClick={(e) => {
+              consumeClick(e)
               onSelect(index)
-            }
-          }}
-          tabIndex={0}
-          role="button"
-          aria-label={`Foto ${index + 1} dari ${items.length}`}
-          aria-current={index === selectedIndex}
-          className={`relative aspect-[9/16] w-20 shrink-0 touch-none cursor-grab overflow-hidden rounded-xl border shadow-md transition-all outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring focus-visible:opacity-100 lg:w-full ${
-            // Live drag feedback: lift the slot being carried around.
-            dragging === index ? 'z-20 shadow-2xl ring-2 ring-primary' : ''
-          } active:cursor-grabbing ${
-            index === selectedIndex
-              ? isDarkTheme
-                ? 'border-white/70 ring-2 ring-white/50'
-                : 'border-black/60 ring-2 ring-black/40'
-              : `${isDarkTheme ? 'border-white/25' : 'border-black/20'} opacity-60 hover:opacity-100`
-          }`}
-        >
-          {/* pointer-events-none: WebKit treats every <img> as natively
-              draggable — without this a real drag starts an HTML5 image drag
-              (dragstart) that kills all further pointer events and the
-              reorder gesture dies on the spot. Same guard as the carousel
-              variant strip. */}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={url} alt="" draggable={false} loading="lazy" decoding="async" className="pointer-events-none h-full w-full object-cover" />
-          {index === 0 && (
-            <span className="absolute left-2 top-2 rounded bg-background/80 px-1.5 text-xs font-medium">Cover</span>
-          )}
-        </motion.div>
-      ))}
-      </div>
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault()
+                onSelect(index)
+              }
+            }}
+            tabIndex={0}
+            role="button"
+            aria-label={`Foto ${index + 1} dari ${items.length}`}
+            aria-current={index === selectedIndex}
+            className={`relative aspect-[9/16] w-20 shrink-0 touch-none cursor-grab overflow-hidden rounded-xl border shadow-md transition-all outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring focus-visible:opacity-100 lg:w-full ${
+              // Live drag feedback: lift the slot being carried around.
+              draggingUrl === url ? 'z-20 cursor-grabbing shadow-2xl ring-2 ring-primary' : ''
+            } active:cursor-grabbing ${
+              index === selectedIndex
+                ? isDarkTheme
+                  ? 'border-white/70 ring-2 ring-white/50'
+                  : 'border-black/60 ring-2 ring-black/40'
+                : `${isDarkTheme ? 'border-white/25' : 'border-black/20'} opacity-60 hover:opacity-100`
+            }`}
+          >
+            {/* pointer-events-none: WebKit treats every <img> as natively
+                draggable — without this a real drag starts an HTML5 image drag
+                (dragstart) that kills all further pointer events and the
+                reorder gesture dies on the spot. Same guard as the carousel
+                variant strip. */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={url} alt="" draggable={false} loading="lazy" decoding="async" className="pointer-events-none h-full w-full object-cover" />
+            {index === 0 && (
+              <span className="absolute left-2 top-2 rounded bg-background/80 px-1.5 text-xs font-medium">Cover</span>
+            )}
+          </Reorder.Item>
+        ))}
+      </Reorder.Group>
     </div>
   )
 }

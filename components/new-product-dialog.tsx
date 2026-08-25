@@ -98,16 +98,13 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
     })
   }
 
-  // Reorder keeps the preview on the SAME photo (tracked by identity), not the
-  // same position — otherwise a reorder followed by delete hits the wrong file.
-  const handleReorder = (from: number, to: number) => {
-    setPhotos((prev) => {
-      const next = [...prev]
-      const [moved] = next.splice(from, 1)
-      next.splice(to, 0, moved)
-      setPreviewIndex(next.indexOf(moved))
-      return next
-    })
+  // Motion Reorder hands us the finished queue. The preview follows the SAME
+  // photo (tracked by object URL identity), not the same position — otherwise
+  // a reorder followed by delete hits the wrong file.
+  const handleReorder = (next: Array<{ file: File; url: string }>) => {
+    const currentUrl = photos[previewIndex]?.url
+    setPhotos(next)
+    setPreviewIndex(Math.max(0, next.findIndex((p) => p.url === currentUrl)))
   }
 
   // Dialog-level arrow support: ↑/← previews the PREVIOUS slide, ↓/→ the

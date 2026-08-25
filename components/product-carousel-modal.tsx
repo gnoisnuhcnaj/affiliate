@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import { useTheme } from 'next-themes'
 import { X } from 'lucide-react'
-import { motion } from 'motion/react'
+import { Reorder } from 'motion/react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {
@@ -17,7 +17,7 @@ import {
 } from '@/components/ui/carousel'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { alignStripThumb } from '@/lib/strip-align'
-import { STRIP_SPRING, useStripDnD } from '@/lib/use-strip-dnd'
+import { STRIP_SPRING, useStripSelectGuard } from '@/lib/strip-reorder'
 import { CAROUSEL_DRAWER_WIDTH, ProductDetailDrawer } from './product-detail-drawer'
 import type { GalleryPhoto } from './gallery-grid'
 
@@ -68,13 +68,18 @@ export function ProductCarouselModal({
   // main photo whenever the product slide changes.
   const [variantIndex, setVariantIndex] = useState(0)
   // Drag & drop reorder of the product's slots (cover + extras — every slot
-  // is product-owned) via pointer events (lib/use-strip-dnd.ts). The override
-  // holds the curated order optimistically while PATCH persists it. Resets on
-  // product switch.
+  // is product-owned) via Motion Reorder. The override holds the curated
+  // order optimistically while PATCH persists it. Resets on product switch.
   const [slotOrder, setSlotOrder] = useState<string[] | null>(null)
-  // Synchronous mirror of the order being dragged — the hook's live swaps
-  // must not depend on async React state to stay correct mid-gesture.
+  // Synchronous mirror of the order being dragged — Motion's live swaps call
+  // onReorder mid-gesture; persist reads from here, not async React state.
   const orderRef = useRef<string[] | null>(null)
+  // Whether THIS gesture actually moved a slot: Reorder fires onDragEnd even
+  // for a stationary grab, and persisting an unchanged order would spam a
+  // "tersimpan" toast + router.refresh for nothing.
+  const didMoveRef = useRef(false)
+  // Lifted-thumb feedback (z-index/ring classes) keyed by filename.
+  const [draggingFilename, setDraggingFilename] = useState<string | null>(null)
   // Pure-iOS Liquid Glass styling (agreed 2026-08-23): every control follows
   // the THEME, not the photo content — light theme → milky glass, dark theme
   // → charcoal glass. No luminance sampling; readability comes from blur +
@@ -148,29 +153,10 @@ export function ProductCarouselModal({
     }
   }
 
-  // Pointer drag over the strip: every slot is draggable, swaps apply live
-  // into the override; release persists whatever the gesture left behind.
-  const { dragging, thumbProps, consumeClick } = useStripDnD({
-    ownCount: slots.length,
-    onStart: () => {
-      orderRef.current = slots
-    },
-    onSwap: (from, to) => {
-      const base = orderRef.current ?? slots
-      const next = [...base]
-      const [moved] = next.splice(from, 1)
-      next.splice(to, 0, moved)
-      orderRef.current = next
-      setSlotOrder(next)
-    },
-    onEnd: () => {
-      // The hook only fires this after an actual move, and orderRef holds
-      // the synchronous end-state of the gesture — persist it as-is.
-      const final = orderRef.current
-      orderRef.current = null
-      if (final) void persistOrder(final)
-    },
-  })
+  // Motion Reorder owns the gesture and the gap-opening animation (same feel
+  // as the Register Produk strip via STRIP_SPRING); the guard only suppresses
+  // the phantom click browsers fire after a drop.
+  const { markDragStart, markDragEnd, consumeClick } = useStripSelectGuard()
 
   // ↑/↓ cycles through the current product's photo slots (wraps around);
   // ←/→ (embla's own arrows) keep switching PRODUCTS as before.
@@ -233,8 +219,21 @@ export function ProductCarouselModal({
             Click a slot to swap the card's photo without leaving this product
             (←/→ still switch products). gap-3 = the agreed 12px rhythm. */}
         {hasVariants && (
-          <div
+          // Motion Reorder.Group IS the strip column: every slot is
+          // product-owned and draggable; touch-none keeps a finger drag from
+          // turning into container scroll. Live swaps call onReorder mid-gesture
+          // — we commit them straight into the optimistic override so the card
+          // and neighbors track the cursor in real time.
+          <Reorder.Group
+            as="div"
             ref={stripRef}
+            axis="y"
+            values={slots}
+            onReorder={(next) => {
+              didMoveRef.current = true
+              orderRef.current = next
+              setSlotOrder(next)
+            }}
             className={`absolute top-1/2 right-full mr-[4.25rem] flex w-36 -translate-y-1/2 flex-col gap-3 overflow-y-auto [scrollbar-width:none] [--strip-cap:min(calc(100dvh-120px),853px)] max-h-[var(--strip-cap)] [&::-webkit-scrollbar]:hidden ${
               // Bottom-only half-window padding (embla trick, same as the
               // Register strip) so the LAST slot can land dead-center. No
@@ -243,25 +242,40 @@ export function ProductCarouselModal({
             }`}
           >
             {slots.map((filename, index) => (
-              // Pointer-based reorder (lib/use-strip-dnd.ts): every slot is
-              // product-owned and draggable; touch-none keeps a finger drag
-              // from turning into container scroll. The motion wrapper owns
-              // POSITION: `layout` animates the gap-opening slide whenever a
-              // live swap reorders the list, `animate` plays the grab "lift"
-              // (scale) — transforms never fight because appearance stays in
-              // plain CSS on the button below.
-              <motion.div
+              // The Item owns POSITION + gesture: Reorder animates neighbors
+              // aside and carries the grabbed thumb under the cursor;
+              // whileDrag plays the grab "lift". Appearance stays in plain CSS
+              // on the inner button below — transforms never fight.
+              <Reorder.Item
                 key={filename}
-                layout
+                value={filename}
+                as="div"
                 transition={STRIP_SPRING}
-                animate={{ scale: dragging === index ? 1.07 : 1 }}
-                {...thumbProps(index)}
+                whileDrag={{ scale: 1.07 }}
+                onDragStart={() => {
+                  didMoveRef.current = false
+                  orderRef.current ??= slots
+                  markDragStart()
+                  setDraggingFilename(filename)
+                }}
+                onDragEnd={() => {
+                  markDragEnd()
+                  setDraggingFilename(null)
+                  // Persist only when this gesture actually reordered
+                  // something — a stationary grab must not fire PATCH.
+                  if (!didMoveRef.current) return
+                  const final = orderRef.current
+                  orderRef.current = null
+                  if (final) void persistOrder(final)
+                }}
+                data-strip-slot
+                data-strip-index={index}
                 onClick={(e) => {
                   consumeClick(e)
                   setVariantIndex(index)
                 }}
                 className={`shrink-0 touch-none cursor-grab active:cursor-grabbing ${
-                  dragging === index ? 'z-20' : ''
+                  draggingFilename === filename ? 'z-20' : ''
                 }`}
               >
                 <button
@@ -273,7 +287,7 @@ export function ProductCarouselModal({
                   // stylesheet gives <button> `cursor: default`, which beats
                   // the inherited grab — the strip then reads as non-draggable.
                   className={`relative aspect-[9/16] w-full overflow-hidden rounded-xl border shadow-md transition-all cursor-grab ${
-                    dragging === index ? 'cursor-grabbing shadow-2xl ring-2 ring-primary' : ''
+                    draggingFilename === filename ? 'cursor-grabbing shadow-2xl ring-2 ring-primary' : ''
                   } ${
                     index === variantIndex
                       ? isDarkTheme
@@ -292,9 +306,9 @@ export function ProductCarouselModal({
                     </span>
                   )}
                 </button>
-              </motion.div>
+              </Reorder.Item>
             ))}
-          </div>
+          </Reorder.Group>
         )}
         {/* The dialog's width is DEFINITE in every mode (card formula above),
             so the carousel can simply fill it: w-full inside the px-12
