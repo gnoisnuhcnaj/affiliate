@@ -51,12 +51,12 @@ export default async function GalleryPage() {
       <div>
         <h2 className="text-2xl font-semibold tracking-tight">Content</h2>
         <p className="text-sm text-muted-foreground">
-          Library aset siap publikasi dan galeri foto lama — keduanya tetap tersedia.
+          Aset siap publikasi dan galeri foto lama — keduanya tetap tersedia.
         </p>
       </div>
       <Tabs defaultValue="library" className="gap-6">
         <TabsList>
-          <TabsTrigger value="library">Library Content</TabsTrigger>
+          <TabsTrigger value="library">Content</TabsTrigger>
           <TabsTrigger value="gallery">Galeri Foto</TabsTrigger>
         </TabsList>
         <TabsContent value="library" className="flex flex-col gap-6">

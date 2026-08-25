@@ -82,7 +82,7 @@ export function ContentLibraryPanel() {
     <div className="flex flex-col gap-6">
       <div className="flex items-center justify-between gap-4">
         <p className="text-sm text-muted-foreground">
-          Library aset siap publikasi. Registrasi otomatis mencatat PIC &amp; tanggal — dianggap selesai editing.
+          Aset content siap publikasi. Registrasi otomatis mencatat PIC &amp; tanggal — dianggap selesai editing.
         </p>
         <Button
           onClick={() => {
@@ -91,7 +91,7 @@ export function ContentLibraryPanel() {
           }}
         >
           <ImagePlus className="mr-2 size-4" />
-          + Register Content
+          + New Content
         </Button>
       </div>
 
@@ -104,7 +104,7 @@ export function ContentLibraryPanel() {
         </div>
       )}
       {items !== null && items.length === 0 && (
-        <p className="text-sm text-muted-foreground">Belum ada content terdaftar. Klik “+ Register Content” untuk yang pertama.</p>
+        <p className="text-sm text-muted-foreground">Belum ada content terdaftar. Klik “+ New Content” untuk yang pertama.</p>
       )}
 
       {items !== null && items.length > 0 && (

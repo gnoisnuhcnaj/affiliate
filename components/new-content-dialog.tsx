@@ -307,7 +307,7 @@ export function NewContentDialog({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>{content ? 'Edit Content' : '+ Register Content'}</DialogTitle>
+          <DialogTitle>{content ? 'Edit Content' : '+ New Content'}</DialogTitle>
           <DialogDescription>
             Registrasi aset siap publikasi. Tanggal & PIC otomatis tercatat — registrasi dianggap selesai editing.
           </DialogDescription>

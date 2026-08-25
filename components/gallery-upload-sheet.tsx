@@ -136,7 +136,7 @@ export function GalleryUploadSheet({ products, picOptions }: { products: Uploada
             duration={3}
             scale={0.9}
           />
-          <Button className="relative">+ New Content</Button>
+          <Button className="relative">+ Upload Foto</Button>
         </span>
       </DialogTrigger>
       <DialogContent
