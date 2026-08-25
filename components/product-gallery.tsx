@@ -28,10 +28,13 @@ export interface ProductForGallery {
 export function ProductGallery({
   products,
   variantFilenames,
+  extraFilenames,
 }: {
   products: ProductForGallery[]
   /** Extra carousel photo slots per product id (gallery photos linked via productId). */
   variantFilenames: Record<string, string[]>
+  /** Product-OWNED extra slides per product id (the reorderable subset). */
+  extraFilenames: Record<string, string[]>
 }) {
   const [selectedSlideIndex, setSelectedSlideIndex] = useState<number>(0)
   const [showCarousel, setShowCarousel] = useState(false)
@@ -47,6 +50,7 @@ export function ProductGallery({
           id: p.id,
           filename: p.photoFilename as string,
           variantFilenames: variantFilenames[p.id] ?? [],
+          extraFilenames: extraFilenames[p.id] ?? [],
           affiliateLink: p.shopeeLink,
           productName: p.name,
           brand: p.brand,
@@ -57,7 +61,7 @@ export function ProductGallery({
           comment: null,
           uploadedAt: p.createdAt,
         })),
-    [products, variantFilenames],
+    [products, variantFilenames, extraFilenames],
   )
 
   const openCarousel = (product: ProductForGallery) => {

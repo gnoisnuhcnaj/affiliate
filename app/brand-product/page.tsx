@@ -19,6 +19,9 @@ export default async function ProductsPage() {
     .from(photos)
     .orderBy(asc(photos.uploadedAt))
   const variantFilenames: Record<string, string[]> = {}
+  // Product-OWNED extra slides (reorderable, persisted via PATCH photoOrder)
+  // tracked separately from gallery-linked ones (pinned, order derived).
+  const extraFilenames: Record<string, string[]> = {}
   // Extra registration slides first, in the order curated at registration
   // time — they are slides 2..N right after the cover.
   const allProductPhotos = await db
@@ -27,6 +30,7 @@ export default async function ProductsPage() {
     .orderBy(asc(productPhotos.productId), asc(productPhotos.position))
   for (const pp of allProductPhotos) {
     ;(variantFilenames[pp.productId] ??= []).push(pp.filename)
+    ;(extraFilenames[pp.productId] ??= []).push(pp.filename)
   }
   // Gallery photos linked to a registry product append after them (ADR-0001).
   for (const photo of allPhotos) {
@@ -57,6 +61,7 @@ export default async function ProductsPage() {
         productsAll={allProducts}
         productsGallery={productsForGallery}
         variantFilenames={variantFilenames}
+        extraFilenames={extraFilenames}
       />
     </div>
   )

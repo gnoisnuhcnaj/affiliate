@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { eq } from 'drizzle-orm'
+import { nanoid } from 'nanoid'
 import { getDbOrThrow } from '@/db'
 import { photos, productPhotos, products } from '@/db/schema'
 import { requireAuth } from '@/lib/api-auth-middleware'
@@ -20,6 +21,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       picName?: string
       shopeeLink?: string
       tiktokLink?: string | null
+      photoOrder?: string[]
     } | null
     if (!body) return NextResponse.json({ error: 'Body tidak valid' }, { status: 400 })
 
@@ -42,9 +44,50 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     }
     if (body.tiktokLink !== undefined) updates.tiktokLink = body.tiktokLink?.trim() || null
 
+    const db = await getDbOrThrow()
+
+    // Reorder the product's OWN photos (cover + extra registration slides).
+    // photoOrder[0] becomes the new cover; the rest get positions 1..N in
+    // the given order. Gallery-linked photos are NOT reorderable — they must
+    // not appear here (their order is derived, and they can never be a
+    // cover: products.photoFilename must stay a product-owned object).
+    if (body.photoOrder !== undefined) {
+      const product = (await db.select().from(products).where(eq(products.id, id)))[0]
+      if (!product) return NextResponse.json({ error: 'Produk tidak ditemukan' }, { status: 404 })
+      const extraRows = await db
+        .select({ filename: productPhotos.filename })
+        .from(productPhotos)
+        .where(eq(productPhotos.productId, id))
+      const ownSet = new Set([product.photoFilename, ...extraRows.map((r) => r.filename)])
+      const order = body.photoOrder
+      const valid =
+        Array.isArray(order) &&
+        order.length === ownSet.size &&
+        new Set(order).size === order.length &&
+        order.every((f) => ownSet.has(f))
+      if (!valid) return NextResponse.json({ error: 'Urutan foto tidak valid' }, { status: 400 })
+      updates.photoFilename = order[0]
+      // Rewrite the extra rows wholesale: same filenames, new positions. The
+      // old cover (now an extra when swapped) gains a row; the promoted
+      // extra loses its. Storage objects are untouched — same keys.
+      const newExtras = order.slice(1)
+      await db.transaction(async (tx) => {
+        if (Object.keys(updates).length > 0) {
+          await tx.update(products).set(updates).where(eq(products.id, id))
+        }
+        await tx.delete(productPhotos).where(eq(productPhotos.productId, id))
+        if (newExtras.length > 0) {
+          await tx.insert(productPhotos).values(
+            newExtras.map((filename, i) => ({ id: nanoid(), productId: id, filename, position: i + 1 })),
+          )
+        }
+      })
+      const row = (await db.select().from(products).where(eq(products.id, id)))[0]
+      return NextResponse.json({ ok: true, product: row })
+    }
+
     if (Object.keys(updates).length === 0) return NextResponse.json({ ok: true })
 
-    const db = await getDbOrThrow()
     await db.update(products).set(updates).where(eq(products.id, id))
     const row = (await db.select().from(products).where(eq(products.id, id)))[0]
     if (!row) return NextResponse.json({ error: 'Produk tidak ditemukan' }, { status: 404 })

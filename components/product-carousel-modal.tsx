@@ -1,8 +1,10 @@
 'use client'
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useRouter } from 'next/navigation'
 import { useTheme } from 'next-themes'
 import { X } from 'lucide-react'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {
   Carousel,
@@ -23,6 +25,8 @@ export interface ProductForCarousel extends GalleryPhoto {
   picName: string
   /** Extra photo slots of this product (gallery photos linked via productId). */
   variantFilenames?: string[]
+  /** Product-OWNED extra slides (the reorderable subset of variantFilenames). */
+  extraFilenames?: string[]
 }
 
 /**
@@ -63,12 +67,20 @@ export function ProductCarouselModal({
   // Which slot of the current product's photo strip is shown. Resets to the
   // main photo whenever the product slide changes.
   const [variantIndex, setVariantIndex] = useState(0)
+  // Drag & drop reorder of the product's OWN slots (cover + extras), same
+  // mechanics as the Register Produk strip. The override holds the curated
+  // order optimistically while PATCH persists it; gallery-linked slots are
+  // pinned (not draggable, never accept drops). Resets on product switch.
+  const [slotOrder, setSlotOrder] = useState<string[] | null>(null)
+  const [dragIndex, setDragIndex] = useState<number | null>(null)
+  const [savingOrder, setSavingOrder] = useState(false)
   // Pure-iOS Liquid Glass styling (agreed 2026-08-23): every control follows
   // the THEME, not the photo content — light theme → milky glass, dark theme
   // → charcoal glass. No luminance sampling; readability comes from blur +
   // saturate + hairline + shadow, as on iOS.
   const { resolvedTheme } = useTheme()
   const isDarkTheme = resolvedTheme === 'dark'
+  const router = useRouter()
 
   // Track current slide
   useEffect(() => {
@@ -76,6 +88,7 @@ export function ProductCarouselModal({
     const onSelect = () => {
       setCurrentSlide(api.selectedScrollSnap())
       setVariantIndex(0)
+      setSlotOrder(null)
     }
     api.on('select', onSelect)
     return () => {
@@ -88,18 +101,67 @@ export function ProductCarouselModal({
   useEffect(() => {
     setCurrentSlide(initialIndex)
     setVariantIndex(0)
+    setSlotOrder(null)
     if (api) api.scrollTo(initialIndex, true)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialIndex])
 
   // Slots of the product currently on screen: main photo first, then the
-  // linked gallery photos. Strip + keyboard nav only appear when there is
-  // more than one slot.
+  // linked gallery photos — or the drag-curated order while it is in flight.
+  // Strip + keyboard nav only appear when there is more than one slot.
   const variants = products[currentSlide]?.variantFilenames ?? []
-  const slots = [products[currentSlide]?.filename, ...variants].filter(
+  const baseSlots = [products[currentSlide]?.filename, ...variants].filter(
     (f): f is string => Boolean(f),
   )
+  const slots = slotOrder ?? baseSlots
   const hasVariants = slots.length > 1
+  // Own slots = cover + product-owned extras: the contiguous draggable head
+  // of the strip. The count is invariant under cover swaps, so it stays
+  // correct even while the props are still pre-refresh stale.
+  const ownCount = 1 + (products[currentSlide]?.extraFilenames?.length ?? 0)
+
+  // Persist a curated order: slot 0 becomes the cover server-side, the rest
+  // get positions 1..N. On failure drop the override so the strip snaps back
+  // to the last known-good server order.
+  const persistOrder = async (order: string[]) => {
+    const productId = products[currentSlide]?.id
+    if (!productId) return
+    setSavingOrder(true)
+    try {
+      const res = await fetch(`/api/products/${productId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        // Only the OWN head goes to the server — the strip's tail holds
+        // pinned gallery-linked slots the server must not store.
+        body: JSON.stringify({ photoOrder: order.slice(0, ownCount) }),
+      })
+      if (!res.ok) {
+        const data = (await res.json().catch(() => null)) as { error?: string } | null
+        toast.error(data?.error ?? 'Gagal menyimpan urutan foto')
+        setSlotOrder(null)
+        return
+      }
+      toast.success('Urutan foto tersimpan')
+      router.refresh()
+    } catch {
+      toast.error('Gagal menyimpan urutan foto')
+      setSlotOrder(null)
+    } finally {
+      setSavingOrder(false)
+    }
+  }
+
+  const handleSlotDrop = (to: number) => {
+    const from = dragIndex
+    setDragIndex(null)
+    if (from === null || from === to) return
+    if (from >= ownCount || to >= ownCount || savingOrder) return
+    const next = [...slots]
+    const [moved] = next.splice(from, 1)
+    next.splice(to, 0, moved)
+    setSlotOrder(next)
+    void persistOrder(next)
+  }
 
   // ↑/↓ cycles through the current product's photo slots (wraps around);
   // ←/→ (embla's own arrows) keep switching PRODUCTS as before.
@@ -175,10 +237,18 @@ export function ProductCarouselModal({
               <button
                 key={filename}
                 type="button"
+                draggable={index < ownCount}
+                onDragStart={() => setDragIndex(index)}
+                onDragOver={(e) => {
+                  if (dragIndex !== null && index < ownCount) e.preventDefault()
+                }}
+                onDrop={() => handleSlotDrop(index)}
                 aria-label={`Foto varian ${index + 1} dari ${slots.length}`}
                 aria-current={index === variantIndex}
                 onClick={() => setVariantIndex(index)}
-                className={`aspect-[9/16] w-full shrink-0 overflow-hidden rounded-xl border shadow-md transition-all ${
+                className={`relative aspect-[9/16] w-full shrink-0 overflow-hidden rounded-xl border shadow-md transition-all ${
+                  index < ownCount ? 'cursor-grab active:cursor-grabbing' : ''
+                } ${
                   index === variantIndex
                     ? isDarkTheme
                       ? 'border-white/70 ring-2 ring-white/50'
@@ -188,6 +258,13 @@ export function ProductCarouselModal({
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={`/photos/${filename}`} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
+                {/* Slot 0 is the cover (products.photoFilename) — same pill
+                    semantics as the Register Produk strip. */}
+                {index === 0 && (
+                  <span className="absolute left-2 top-2 rounded bg-background/80 px-1.5 text-xs font-medium">
+                    Cover
+                  </span>
+                )}
               </button>
             ))}
           </div>
