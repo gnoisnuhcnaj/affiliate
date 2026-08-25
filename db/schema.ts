@@ -2,6 +2,44 @@ import { pgTable, text, integer, primaryKey, index, jsonb, uniqueIndex } from 'd
 
 const nowIso = () => new Date().toISOString()
 
+export const TEAM_MEMBER_TYPES = ['staff', 'agent'] as const
+export type TeamMemberType = (typeof TEAM_MEMBER_TYPES)[number]
+
+/**
+ * People who run operations — staff execute content production & uploads;
+ * agents are named automation identities (e.g. Hermes). The PIC of a Content
+ * is chosen from ACTIVE STAFF ONLY; agents exist here so "handled by agent"
+ * markings can point at a real name.
+ */
+export const teamMembers = pgTable('team_members', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  type: text('type').notNull().default('staff'), // 'staff' | 'agent'
+  status: text('status').notNull().default('active'), // 'active' | 'inactive'
+  notes: text('notes'),
+  createdAt: text('created_at').notNull().$defaultFn(nowIso),
+})
+
+export const SOCIAL_PLATFORMS = ['threads', 'facebook', 'instagram', 'tiktok', 'shopee'] as const
+export type SocialPlatform = (typeof SOCIAL_PLATFORMS)[number]
+export const HANDLED_BY = ['agent', 'staff'] as const
+
+/**
+ * Social media accounts used to publish Content organically — NOT Akun Threads
+ * (agent commenting identities) and NOT Akun Affiliate (link owners). The
+ * handledBy marking says who operates the account day to day.
+ */
+export const socialAccounts = pgTable('social_accounts', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(), // handle/nama akun, e.g. "@livougroup"
+  platform: text('platform').notNull(), // SOCIAL_PLATFORMS
+  handledBy: text('handled_by').notNull().default('staff'), // HANDLED_BY
+  status: text('status').notNull().default('active'), // 'active' | 'paused'
+  notes: text('notes'),
+  createdAt: text('created_at').notNull().$defaultFn(nowIso),
+})
+
+
 export const collections = pgTable('collections', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),
