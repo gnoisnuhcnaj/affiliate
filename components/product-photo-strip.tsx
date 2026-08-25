@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { useTheme } from 'next-themes'
+import { alignStripThumb } from '@/lib/strip-align'
 
 /**
  * Thumbnail strip of the Register Produk photo queue, styled after the
@@ -40,25 +41,14 @@ export function ProductPhotoStrip({
   const isDarkTheme = resolvedTheme === 'dark'
 
   // Align the selected thumbnail whenever the preview moves (upload jump,
-  // keyboard, click). The Cover always snaps to the strip's LEADING EDGE
-  // (top in the lg+ column, left in the narrow-screen row) — its slot is
-  // the anchor of the composition. Slides 2..N land dead-center,
-  // embla-style. Direct INSTANT container arithmetic: smooth animations
-  // proved unreliable inside this dialog (a second smooth scroll can
-  // cancel/reverse them mid-flight).
+  // keyboard, click). Shared embla behavior with the registered-product
+  // carousel strip (lib/strip-align.ts): Cover start-aligns to the leading
+  // edge, slides 2..N land dead-center — smooth.
   const stripRef = useRef<HTMLDivElement | null>(null)
   useEffect(() => {
     const container = stripRef.current
-    const el = container?.querySelectorAll<HTMLElement>('[role="button"]')[selectedIndex]
-    if (!container || !el) return
-    const resolve = (offset: number, size: number, client: number, total: number) =>
-      selectedIndex === 0
-        ? Math.max(0, Math.min(offset, total - client)) // start-align the cover
-        : Math.max(0, Math.min(offset + size / 2 - client / 2, total - client)) // center the rest
-    container.scrollTo({
-      top: resolve(el.offsetTop, el.offsetHeight, container.clientHeight, container.scrollHeight),
-      left: resolve(el.offsetLeft, el.offsetWidth, container.clientWidth, container.scrollWidth),
-    })
+    if (!container) return
+    alignStripThumb(container, selectedIndex)
     // Re-run on queue-size changes too: the first upload keeps
     // selectedIndex at 0 (unchanged), yet the newly appeared spacer/thumbs
     // shift the layout — without this the cover would sit mid-strip until

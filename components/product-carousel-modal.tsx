@@ -13,6 +13,7 @@ import {
   type CarouselApi,
 } from '@/components/ui/carousel'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { alignStripThumb } from '@/lib/strip-align'
 import { CAROUSEL_DRAWER_WIDTH, ProductDetailDrawer } from './product-detail-drawer'
 import type { GalleryPhoto } from './gallery-grid'
 
@@ -117,15 +118,16 @@ export function ProductCarouselModal({
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [hasVariants, slots.length])
 
-  // Keep the selected thumbnail in view when the selection moves by keyboard:
-  // scrollIntoView reveals it inside the strip's overflow-y-auto without
-  // scrolling anything outside the strip (block:'nearest').
+  // Same embla alignment as the Register Produk strip (lib/strip-align.ts):
+  // slot 1 start-aligns, slides 2..N land dead-center — smooth. Re-runs on
+  // product switches and slot-count changes too: variantIndex can still be 0
+  // after them, yet the strip must realign to the new queue.
   const stripRef = useRef<HTMLDivElement | null>(null)
   useEffect(() => {
-    stripRef.current
-      ?.querySelectorAll('button')
-      [variantIndex]?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
-  }, [variantIndex])
+    const container = stripRef.current
+    if (!container) return // strip renders only when there are variants
+    alignStripThumb(container, variantIndex)
+  }, [variantIndex, currentSlide, slots.length])
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -157,7 +159,12 @@ export function ProductCarouselModal({
         {hasVariants && (
           <div
             ref={stripRef}
-            className="absolute top-1/2 right-full mr-[4.25rem] flex max-h-[min(calc(100dvh-120px),853px)] w-36 -translate-y-1/2 flex-col gap-3 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            className={`absolute top-1/2 right-full mr-[4.25rem] flex w-36 -translate-y-1/2 flex-col gap-3 overflow-y-auto [scrollbar-width:none] [--strip-cap:min(calc(100dvh-120px),853px)] max-h-[var(--strip-cap)] [&::-webkit-scrollbar]:hidden ${
+              // Bottom-only half-window padding (embla trick, same as the
+              // Register strip) so the LAST slot can land dead-center. No
+              // top padding: slot 1 must never sit below the leading edge.
+              slots.length > 2 ? 'pb-[calc(var(--strip-cap)/2-8rem)]' : ''
+            }`}
           >
             {slots.map((filename, index) => (
               <button
