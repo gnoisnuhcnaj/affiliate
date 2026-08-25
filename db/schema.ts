@@ -2,6 +2,44 @@ import { pgTable, text, integer, primaryKey, index, jsonb, uniqueIndex } from 'd
 
 const nowIso = () => new Date().toISOString()
 
+export const TEAM_MEMBER_TYPES = ['staff', 'agent'] as const
+export type TeamMemberType = (typeof TEAM_MEMBER_TYPES)[number]
+
+/**
+ * People who run operations — staff execute content production & uploads;
+ * agents are named automation identities (e.g. Hermes). The PIC of a Content
+ * is chosen from ACTIVE STAFF ONLY; agents exist here so "handled by agent"
+ * markings can point at a real name.
+ */
+export const teamMembers = pgTable('team_members', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  type: text('type').notNull().default('staff'), // 'staff' | 'agent'
+  status: text('status').notNull().default('active'), // 'active' | 'inactive'
+  notes: text('notes'),
+  createdAt: text('created_at').notNull().$defaultFn(nowIso),
+})
+
+export const SOCIAL_PLATFORMS = ['threads', 'facebook', 'instagram', 'tiktok', 'shopee'] as const
+export type SocialPlatform = (typeof SOCIAL_PLATFORMS)[number]
+export const HANDLED_BY = ['agent', 'staff'] as const
+
+/**
+ * Social media accounts used to publish Content organically — NOT Akun Threads
+ * (agent commenting identities) and NOT Akun Affiliate (link owners). The
+ * handledBy marking says who operates the account day to day.
+ */
+export const socialAccounts = pgTable('social_accounts', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(), // handle/nama akun, e.g. "@livougroup"
+  platform: text('platform').notNull(), // SOCIAL_PLATFORMS
+  handledBy: text('handled_by').notNull().default('staff'), // HANDLED_BY
+  status: text('status').notNull().default('active'), // 'active' | 'paused'
+  notes: text('notes'),
+  createdAt: text('created_at').notNull().$defaultFn(nowIso),
+})
+
+
 export const collections = pgTable('collections', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),
@@ -170,6 +208,108 @@ export const productAffiliateLinks = pgTable(
     createdAt: text('created_at').notNull().$defaultFn(nowIso),
   },
   (table) => [uniqueIndex('product_affiliate_links_product_platform_idx').on(table.productId, table.platform)],
+)
+
+export const CONTENT_TYPES = ['single_photo', 'carousel', 'reel'] as const
+export type ContentType = (typeof CONTENT_TYPES)[number]
+
+/**
+ * A publish-ready content asset — single photo, carousel, or reel — registered
+ * on the Content page BEFORE it can be uploaded anywhere. Registration IS
+ * "editing done": createdAt records the editing-finished date and picId the
+ * responsible staff member. Products featured in it are many-to-many. See
+ * ADR-0006 for why this coexists with photos/collections.
+ */
+export const contents = pgTable('contents', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  type: text('type').notNull(), // CONTENT_TYPES
+  photoFilename: text('photo_filename'), // single_photo media
+  videoFilename: text('video_filename'), // reel media
+  gdriveLink: text('gdrive_link'), // raw/editing archive link, informational only
+  picId: text('pic_id')
+    .notNull()
+    .references(() => teamMembers.id), // active staff at registration time
+  notes: text('notes'),
+  createdAt: text('created_at').notNull().$defaultFn(nowIso), // = tanggal selesai editing
+})
+
+/** Carousel slides 1..N by position; single photos & reels never have rows here. */
+export const contentPhotos = pgTable(
+  'content_photos',
+  {
+    id: text('id').primaryKey(),
+    contentId: text('content_id')
+      .notNull()
+      .references(() => contents.id, { onDelete: 'cascade' }),
+    filename: text('filename').notNull(), // object storage key, nanoid.ext
+    position: integer('position').notNull(), // 1..N
+    createdAt: text('created_at').notNull().$defaultFn(nowIso),
+  },
+  (table) => [index('content_photos_content_position_idx').on(table.contentId, table.position)],
+)
+
+/** Which Products a Content features — one asset may promote many products. */
+export const contentProducts = pgTable(
+  'content_products',
+  {
+    contentId: text('content_id')
+      .notNull()
+      .references(() => contents.id, { onDelete: 'cascade' }),
+    productId: text('product_id')
+      .notNull()
+      .references(() => products.id, { onDelete: 'cascade' }),
+  },
+  (table) => [primaryKey({ columns: [table.contentId, table.productId] })],
+)
+
+/**
+ * One publication of one Content to one platform by one Akun Sosmed. Reposting
+ * the same content to the same platform again is ALLOWED (new row) — no
+ * dedupe. Deleting a referenced Content or Akun Sosmed is refused (restrict).
+ */
+export const unggahans = pgTable(
+  'unggahans',
+  {
+    id: text('id').primaryKey(),
+    contentId: text('content_id')
+      .notNull()
+      .references(() => contents.id, { onDelete: 'restrict' }),
+    platform: text('platform').notNull(), // SOCIAL_PLATFORMS
+    socialAccountId: text('social_account_id')
+      .notNull()
+      .references(() => socialAccounts.id, { onDelete: 'restrict' }),
+    linkUpload: text('link_upload').notNull(), // public URL of the post
+    uploadedAt: text('uploaded_at').notNull(), // ISO date, default today
+    notes: text('notes'),
+    // Latest measurement, denormalized for the tracking table. Delta is
+    // computed server-side against the previous snapshot.
+    latestMetrics: jsonb('latest_metrics'), // { views?, likes?, comments?, shares?, sales?, klikEtalase?, revenue? }
+    latestDelta: jsonb('latest_delta'), // same keys, change vs previous snapshot
+    latestMeasuredAt: text('latest_measured_at'),
+    refreshStatus: text('refresh_status').notNull().default('idle'), // 'idle' | 'queued'
+    createdAt: text('created_at').notNull().$defaultFn(nowIso),
+  },
+  (table) => [index('unggahans_uploaded_at_idx').on(table.uploadedAt)],
+)
+
+/**
+ * Immutable metric snapshots per Unggahan — engagement (agent-scraped) and
+ * commerce (manual input) share one flexible jsonb shape so new platform
+ * metrics never need a migration. Latest + delta live denormalized above.
+ */
+export const unggahanMetrics = pgTable(
+  'unggahan_metrics',
+  {
+    id: text('id').primaryKey(),
+    unggahanId: text('unggahan_id')
+      .notNull()
+      .references(() => unggahans.id, { onDelete: 'cascade' }),
+    metrics: jsonb('metrics').$type<Record<string, number>>().notNull(),
+    source: text('source').notNull().default('agent'), // 'agent' | 'manual'
+    measuredAt: text('measured_at').notNull(),
+  },
+  (table) => [index('unggahan_metrics_unggahan_measured_idx').on(table.unggahanId, table.measuredAt)],
 )
 
 export const products = pgTable('products', {

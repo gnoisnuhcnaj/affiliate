@@ -1,0 +1,189 @@
+import { desc, eq } from 'drizzle-orm'
+import { nanoid } from 'nanoid'
+import type { DbConnection } from '@/db'
+import { SOCIAL_PLATFORMS, contents, socialAccounts, unggahans } from '@/db/schema'
+
+/**
+ * Platform detection from a post URL's host. Kept generous with subdomains
+ * (vt./www./live./s.) because staff paste whatever the share sheet gives them.
+ */
+export function detectPlatform(rawUrl: string): string | null {
+  let host: string
+  try {
+    const url = new URL(rawUrl.trim())
+    if (!/^https?:$/.test(url.protocol)) return null
+    host = url.hostname.toLowerCase()
+  } catch {
+    return null
+  }
+  const isSelfOrSub = (base: string) => host === base || host.endsWith(`.${base}`)
+  if (isSelfOrSub('threads.net') || isSelfOrSub('threads.com')) return 'threads'
+  if (isSelfOrSub('facebook.com') || isSelfOrSub('fb.watch') || isSelfOrSub('fb.com')) return 'facebook'
+  if (isSelfOrSub('instagram.com')) return 'instagram'
+  if (isSelfOrSub('tiktok.com') || isSelfOrSub('tiktokv.com')) return 'tiktok'
+  if (isSelfOrSub('shopee.co.id') || isSelfOrSub('shopee.id')) return 'shopee'
+  return null
+}
+
+/**
+ * Best-effort handle suggestion: @-prefixed first path segment (TikTok/Threads)
+ * or a bare profile-style segment on Facebook/Instagram only (their share hosts
+ * like fb.watch carry opaque IDs, not handles), skipping reserved post/system
+ * paths (/p/, /reel/, /watch, /share, …). Null when the URL shape carries no
+ * handle — manual account choice stays available either way.
+ */
+const BARE_HANDLE_HOSTS = ['instagram.com', 'facebook.com', 'fb.com']
+const RESERVED_SEGMENTS = new Set([
+  'p', 'reel', 'reels', 'tv',
+  'explore', 'stories', 'accounts',
+  'watch', 'share', 'shares', 'groups', 'events', 'marketplace', 'gaming',
+  'people', 'pages', 'profile.php', 'permalink', 'photo', 'video', 'live',
+  'hashtag', 'search', 'login',
+])
+
+export function suggestSocialAccountHandle(rawUrl: string): string | null {
+  try {
+    const url = new URL(rawUrl.trim())
+    if (!detectPlatform(rawUrl)) return null
+    const segment = url.pathname.split('/').filter(Boolean)[0]
+    if (!segment) return null
+    if (segment.startsWith('@')) return segment.toLowerCase()
+    // Bare segments are only trusted on profile-style hosts, when they look
+    // like a username and are not a reserved path (instagram.com/p/CODE).
+    const bareHostOk = BARE_HANDLE_HOSTS.some(
+      (host) => url.hostname === host || url.hostname.endsWith(`.${host}`),
+    )
+    if (!bareHostOk) return null
+    const looksLikeHandle = /^[a-z0-9._-]{2,50}$/i.test(segment) && /\D/.test(segment)
+    if (!looksLikeHandle || RESERVED_SEGMENTS.has(segment.toLowerCase())) return null
+    return `@${segment.toLowerCase()}`
+  } catch {
+    return null
+  }
+}
+
+/** Indonesian error message, or null when the input is valid. Pure — no DB access. */
+export function validateUnggahan(body: {
+  contentId?: string
+  socialAccountId?: string
+  linkUpload?: string
+  platform?: string
+  uploadedAt?: string
+}): string | null {
+  if (!body.contentId?.trim()) return 'Content wajib dipilih'
+  if (!body.socialAccountId?.trim()) return 'Akun sosmed wajib dipilih'
+  if (!body.linkUpload?.trim()) return 'Link upload wajib diisi'
+  if (!(SOCIAL_PLATFORMS as readonly string[]).includes(body.platform ?? '')) {
+    return 'Platform harus threads, facebook, instagram, tiktok, atau shopee'
+  }
+  let parsed: URL
+  try {
+    parsed = new URL(body.linkUpload.trim())
+    if (!/^https?:$/.test(parsed.protocol)) throw new Error('scheme')
+  } catch {
+    return 'Link upload harus URL postingan yang valid'
+  }
+  // Detection is a UX assist, never a gate: reject ONLY when the host clearly
+  // belongs to another known platform. Unrecognized hosts (shorteners like
+  // shp.ee/bit.ly) pass so staff's manual platform choice stands.
+  const detected = detectPlatform(parsed.toString())
+  if (detected !== null && detected !== body.platform) {
+    return 'Link bukan berasal dari platform yang dipilih'
+  }
+  if (body.uploadedAt !== undefined && body.uploadedAt.trim() !== '') {
+    const date = body.uploadedAt.trim()
+    if (!/^\d{4}-\d{2}-\d{2}/.test(date) || Number.isNaN(new Date(date).getTime())) {
+      return 'Tanggal upload tidak valid'
+    }
+  }
+  return null
+}
+
+export interface UnggahanView {
+  id: string
+  contentId: string
+  contentName: string
+  contentType: string
+  platform: string
+  socialAccountId: string
+  accountName: string
+  handledBy: string
+  linkUpload: string
+  uploadedAt: string
+  notes: string | null
+  /** Denormalized latest measurement + delta vs previous snapshot. */
+  latestMetrics: Record<string, number> | null
+  latestDelta: Record<string, number> | null
+  latestMeasuredAt: string | null
+  refreshStatus: string
+}
+
+/** All Unggahan rows, newest upload first — enriched for the tracking table. */
+export async function listUnggahans(db: DbConnection): Promise<UnggahanView[]> {
+  const rows = await db.select().from(unggahans).orderBy(desc(unggahans.uploadedAt), desc(unggahans.createdAt))
+  const contentRows = await db.select().from(contents)
+  const accountRows = await db.select().from(socialAccounts)
+  const contentById = new Map(contentRows.map((c) => [c.id, c]))
+  const accountById = new Map(accountRows.map((a) => [a.id, a]))
+
+  return rows.map((u) => ({
+    id: u.id,
+    contentId: u.contentId,
+    contentName: contentById.get(u.contentId)?.name ?? '(content terhapus)',
+    contentType: contentById.get(u.contentId)?.type ?? '',
+    platform: u.platform,
+    socialAccountId: u.socialAccountId,
+    accountName: accountById.get(u.socialAccountId)?.name ?? '(akun terhapus)',
+    handledBy: accountById.get(u.socialAccountId)?.handledBy ?? 'staff',
+    linkUpload: u.linkUpload,
+    uploadedAt: u.uploadedAt,
+    notes: u.notes,
+    latestMetrics: (u.latestMetrics as Record<string, number> | null) ?? null,
+    latestDelta: (u.latestDelta as Record<string, number> | null) ?? null,
+    latestMeasuredAt: u.latestMeasuredAt,
+    refreshStatus: u.refreshStatus,
+  }))
+}
+
+export interface UnggahanInput {
+  contentId: string
+  platform: string
+  socialAccountId: string
+  linkUpload: string
+  uploadedAt?: string
+  notes?: string
+}
+
+/** Register one publication. uploadedAt defaults to today (YYYY-MM-DD). */
+export async function createUnggahan(db: DbConnection, input: UnggahanInput): Promise<string> {
+  const id = nanoid()
+  await db.insert(unggahans).values({
+    id,
+    contentId: input.contentId.trim(),
+    platform: input.platform.trim(),
+    socialAccountId: input.socialAccountId.trim(),
+    linkUpload: input.linkUpload.trim(),
+    uploadedAt:
+      input.uploadedAt && input.uploadedAt.trim() !== '' ? input.uploadedAt.trim() : new Date().toISOString().slice(0, 10),
+    notes: input.notes?.trim() || null,
+  })
+  return id
+}
+
+/** Update an Unggahan. Fields left undefined keep their current value. */
+export async function updateUnggahan(db: DbConnection, id: string, updates: Partial<UnggahanInput>): Promise<void> {
+  const set: Record<string, unknown> = {}
+  if (updates.platform !== undefined) set.platform = updates.platform.trim()
+  if (updates.socialAccountId !== undefined) set.socialAccountId = updates.socialAccountId.trim()
+  if (updates.linkUpload !== undefined) set.linkUpload = updates.linkUpload.trim()
+  if (updates.uploadedAt !== undefined && updates.uploadedAt.trim() !== '') set.uploadedAt = updates.uploadedAt.trim()
+  if (updates.notes !== undefined) set.notes = updates.notes.trim() || null
+  if (Object.keys(set).length > 0) {
+    await db.update(unggahans).set(set).where(eq(unggahans.id, id))
+  }
+}
+
+/** Delete one Unggahan — always allowed; guards live on Content/Akun Sosmed. */
+export async function deleteUnggahan(db: DbConnection, id: string): Promise<void> {
+  await db.delete(unggahans).where(eq(unggahans.id, id))
+}

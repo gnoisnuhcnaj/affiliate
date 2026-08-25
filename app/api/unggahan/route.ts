@@ -1,0 +1,65 @@
+import { NextResponse } from 'next/server'
+import { eq } from 'drizzle-orm'
+import { getDbOrThrow } from '@/db'
+import { contents, socialAccounts } from '@/db/schema'
+import { requireAuth } from '@/lib/api-auth-middleware'
+import { createUnggahan, listUnggahans, validateUnggahan } from '@/lib/api-unggahan'
+
+export const dynamic = 'force-dynamic'
+
+export async function GET() {
+  try {
+    const denied = await requireAuth()
+    if (denied) return denied
+
+    const db = await getDbOrThrow()
+    const items = await listUnggahans(db)
+    return NextResponse.json({ unggahan: items })
+  } catch (error) {
+    console.error('GET unggahan failed:', error)
+    return NextResponse.json({ error: 'Failed to fetch unggahan' }, { status: 500 })
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const denied = await requireAuth()
+    if (denied) return denied
+
+    const body = (await request.json().catch(() => null)) as
+      | {
+          contentId?: string
+          platform?: string
+          socialAccountId?: string
+          linkUpload?: string
+          uploadedAt?: string
+          notes?: string
+        }
+      | null
+
+    // Shape/URL checks are pure; content & account existence is DB-backed.
+    const validationError = validateUnggahan(body ?? {})
+    if (validationError) return NextResponse.json({ error: validationError }, { status: 400 })
+
+    const db = await getDbOrThrow()
+    const content = (await db.select({ id: contents.id }).from(contents).where(eq(contents.id, body!.contentId!)).limit(1))[0]
+    if (!content) return NextResponse.json({ error: 'Content tidak ditemukan' }, { status: 400 })
+    const account = (
+      await db.select({ id: socialAccounts.id }).from(socialAccounts).where(eq(socialAccounts.id, body!.socialAccountId!)).limit(1)
+    )[0]
+    if (!account) return NextResponse.json({ error: 'Akun sosmed tidak ditemukan' }, { status: 400 })
+
+    const id = await createUnggahan(db, {
+      contentId: body!.contentId!,
+      platform: body!.platform!,
+      socialAccountId: body!.socialAccountId!,
+      linkUpload: body!.linkUpload!,
+      uploadedAt: body?.uploadedAt,
+      notes: body?.notes,
+    })
+    return NextResponse.json({ id }, { status: 201 })
+  } catch (error) {
+    console.error('POST unggahan failed:', error)
+    return NextResponse.json({ error: 'Failed to create unggahan' }, { status: 500 })
+  }
+}

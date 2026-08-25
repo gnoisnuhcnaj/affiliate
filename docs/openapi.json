@@ -332,6 +332,82 @@
           "created",
           "alreadyUsed"
         ]
+      },
+      "UnggahanMetricsQueueItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "platform",
+          "linkUpload"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "ID unggahan yang harus dilaporkan kembali di reportUnggahanMetrics."
+          },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "threads",
+              "facebook",
+              "instagram",
+              "tiktok",
+              "shopee"
+            ]
+          },
+          "linkUpload": {
+            "type": "string",
+            "format": "uri",
+            "description": "URL postingan yang harus dibuka dan diukur."
+          },
+          "accountName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Nama akun sosmed pemilik postingan (bisa null bila akun sudah dihapus)."
+          }
+        }
+      },
+      "UnggahanMetricsQueue": {
+        "type": "object",
+        "required": [
+          "queue"
+        ],
+        "properties": {
+          "queue": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UnggahanMetricsQueueItem"
+            }
+          }
+        }
+      },
+      "UnggahanMetricsReport": {
+        "type": "object",
+        "required": [
+          "id",
+          "metrics"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "ID unggahan dari antrean."
+          },
+          "metrics": {
+            "type": "object",
+            "description": "Angka engagement hasil pengukuran. Nama key bebas (huruf/angka/underscore, mulai huruf, maksimal 50 karakter), nilainya angka >= 0, maksimal 30 key.",
+            "additionalProperties": {
+              "type": "number"
+            },
+            "minProperties": 1,
+            "maxProperties": 30
+          },
+          "measuredAt": {
+            "type": "string",
+            "description": "Timestamp ISO saat pengukuran. Opsional — default waktu server."
+          }
+        }
       }
     },
     "responses": {
@@ -890,6 +966,128 @@
           }
         }
       }
+    },
+    "/api/agent/unggahan-metrics/queue": {
+      "get": {
+        "operationId": "listUnggahanMetricsQueue",
+        "summary": "Ambil antrean unggahan yang minta diukur",
+        "description": "Staff menekan tombol Refresh di halaman Uploaded untuk mengantrekan pengukuran engagement. Ambil antrean ini secara berkala (polling tiap ~1-2 menit cukup), ukur setiap item, lalu laporkan lewat reportUnggahanMetrics. Item tetap muncul di antrean sampai laporannya diterima — aman untuk retry.",
+        "tags": [
+          "Metrik unggahan"
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Daftar unggahan yang diantrekan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnggahanMetricsQueue"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/agent/unggahan-metrics/report": {
+      "post": {
+        "operationId": "reportUnggahanMetrics",
+        "summary": "Lapor hasil pengukuran satu unggahan",
+        "description": "Kirim angka engagement hasil scraping untuk satu unggahan. Setiap laporan disimpan sebagai snapshot immutable; dashboard menampilkan nilai terbaru + delta terhadap snapshot sebelumnya. Gunakan nama metric konsisten per platform (mis. views/likes/comments/shares untuk Threads; plays/likes/comments/shares untuk TikTok). Laporan menghapus item dari antrean (refreshStatus kembali idle).",
+        "tags": [
+          "Metrik unggahan"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnggahanMetricsReport"
+              },
+              "examples": {
+                "threads": {
+                  "value": {
+                    "id": "d1SSAjEOKU-h7lKQQGdGT",
+                    "metrics": {
+                      "views": 12400,
+                      "likes": 890,
+                      "comments": 45,
+                      "shares": 12,
+                      "reposts": 7
+                    },
+                    "measuredAt": "2026-08-25T09:30:00Z"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Snapshot tersimpan; unggahan keluar dari antrean.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Body tidak valid (id kosong / metrics bukan objek 1-30 angka >= 0).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "error": {
+                    "value": {
+                      "error": "metric likes harus angka >= 0"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Unggahan dengan id tersebut tidak ada.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "error": {
+                    "value": {
+                      "error": "unggahan tidak ditemukan"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "tags": [
@@ -904,6 +1102,10 @@
     {
       "name": "Hunting",
       "description": "Menyetor postingan viral baru; dashboard otomatis membuat task dari hunt."
+    },
+    {
+      "name": "Metrik unggahan",
+      "description": "Siklus opsional untuk mengukur engagement unggahan: ambil antrean refresh dari dashboard → buka link postingan → ukur angkanya → laporkan. Nama metric bebas (maksimal 30 key numerik) supaya tidak butuh migrasi saat platform baru ditambahkan."
     }
   ]
 }

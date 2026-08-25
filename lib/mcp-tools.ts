@@ -10,7 +10,12 @@ import {
 import { reportHunt } from './api-hunts'
 import { reportPosting } from './api-postings'
 import { logActivity } from './activity-log'
-import { parseFailReason, parseHuntsInput, parsePostingsInput } from './api-inputs'
+import {
+  completeRefresh,
+  listQueuedRefresh,
+  recordSnapshot,
+} from './api-unggahan-metrics'
+import { parseFailReason, parseHuntsInput, parsePostingsInput, parseUnggahanMetricsReport } from './api-inputs'
 import { extensionFor, validatePhoto } from './photos'
 import { uploadPhoto, r2Configured } from './r2'
 import { getTrackerSummary, listContentPhotos } from './api-content'
@@ -172,6 +177,37 @@ export const MCP_TOOLS: McpToolDefinition[] = [
       'Baca (read-only): ringkasan tracker — task per status, sisa kuota harian tiap akun (batas hari WIB), hunt baru, dan 5 posting terakhir.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
+  {
+    name: 'listUnggahanMetricsQueue',
+    description:
+      'Ambil antrean unggahan yang minta diukur engagement-nya (staff menekan Refresh di halaman Uploaded). ' +
+      'Item tetap di antrean sampai reportUnggahanMetrics diterima — aman untuk retry.',
+    inputSchema: {
+      type: 'object',
+      properties: { limit: { type: 'number', minimum: 1, maximum: 100, description: 'Default 20.' } },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'reportUnggahanMetrics',
+    description:
+      'Lapor hasil pengukuran satu unggahan dari antrean. Setiap laporan jadi snapshot immutable; nama metric bebas ' +
+      '(maks 30 key numerik >= 0) supaya platform baru tidak butuh migrasi. Menghapus item dari antrean.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'ID unggahan dari listUnggahanMetricsQueue.' },
+        metrics: {
+          type: 'object',
+          description: 'Angka engagement hasil pengukuran; key bebas (maks 50 karakter, mulai huruf), nilai angka >= 0.',
+          additionalProperties: { type: 'number' },
+        },
+        measuredAt: { type: 'string', description: 'Timestamp ISO pengukuran; default waktu server.' },
+      },
+      required: ['id', 'metrics'],
+      additionalProperties: false,
+    },
+  },
 ]
 
 export interface ToolResult {
@@ -251,6 +287,20 @@ export async function dispatchTool(
         return ok(await listContentPhotos(db, { limit: args.limit as number | undefined, productId: args.productId as string | undefined }))
       case 'getTrackerSummary':
         return ok(await getTrackerSummary(db))
+      case 'listUnggahanMetricsQueue': {
+        // Same clamp as GET /api/agent/unggahan-metrics/queue.
+        const limit = Math.min(Math.max(Number(args.limit ?? 20) || 20, 1), 100)
+        const queue = await listQueuedRefresh(db)
+        return ok({ queue: queue.slice(0, limit) })
+      }
+      case 'reportUnggahanMetrics': {
+        const parsed = parseUnggahanMetricsReport(args)
+        if (!parsed.ok) return err(parsed.error)
+        const recorded = await recordSnapshot(db, parsed.value.id, parsed.value.metrics, 'agent', parsed.value.measuredAt)
+        if (!recorded) return err('unggahan tidak ditemukan')
+        await completeRefresh(db, parsed.value.id)
+        return ok({ ok: true, delta: recorded.delta })
+      }
       default:
         return err(`Unknown tool: ${name}`)
     }

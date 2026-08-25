@@ -3,3 +3,6 @@ allowBuilds:
   esbuild: true
   sharp: true
   unrs-resolver: true
+overrides:
+  "@smithy/types@>=4": 4.17.2
+  "@smithy/core@>=3": 3.33.3

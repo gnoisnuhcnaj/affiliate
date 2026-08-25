@@ -28,6 +28,27 @@ Cara praktis: **Configuration → Object storage** di dashboard openship → pil
 
 Foto disimpan di **object storage S3-compatible** (saat ini Cloudflare R2), bukan di disk server — **tidak perlu volume `photos/`**. Payload agent membawa URL publik storage langsung (`photos[].url`), jadi app VPS tidak perlu melayani file foto.
 
+## CORS bucket untuk upload video reel (wajib)
+
+Upload video Content (jenis *reel*) memakai presigned multipart PUT langsung dari browser ke bucket —
+melewati batas body server. Agar browser diizinkan melakukan PUT tersebut, bucket harus punya **CORS policy**
+(konfigurasi sekali; untuk R2: dashboard → R2 → bucket `affiliate-product` → Settings → CORS policy):
+
+```json
+[
+  {
+    "AllowedOrigins": ["https://affiliate.livougroup.com", "http://localhost:3000"],
+    "AllowedMethods": ["PUT"],
+    "AllowedHeaders": ["*"],
+    "ExposeHeaders": ["ETag"],
+    "MaxAgeSeconds": 3600
+  }
+]
+```
+
+Tanpa `ETag` di `ExposeHeaders`, browser tidak bisa membaca ETag tiap part dan complete multipart akan gagal.
+Playback video tidak butuh CORS — video distream lewat proxy app `/videos/<filename>` (sama seperti `/photos`).
+
 ## Backup
 
 - Database: `pg_dump` (backup bawaan openship / cron manual).

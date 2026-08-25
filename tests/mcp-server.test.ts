@@ -62,7 +62,7 @@ describe('handleMcpPost — protocol layer', () => {
     expect(body.result.capabilities.tools).toBeDefined()
   })
 
-  it('lists all nine tools with JSON Schema inputs', async () => {
+  it('lists all eleven tools with JSON Schema inputs', async () => {
     const db = await createTestDb()
     // Two consecutive calls: the stateless transport must NOT be reused
     // (the SDK throws on second use if wiring were wrong).
@@ -80,6 +80,8 @@ describe('handleMcpPost — protocol layer', () => {
         'reportHunt',
         'listContentPhotos',
         'getTrackerSummary',
+        'listUnggahanMetricsQueue',
+        'reportUnggahanMetrics',
       ])
       for (const tool of body.result.tools) {
         expect(tool.inputSchema.type).toBe('object')

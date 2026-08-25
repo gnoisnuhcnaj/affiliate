@@ -63,6 +63,20 @@ _Avoid_: post (ambigu dengan postingan target)
 **Posting Tracker**:
 Riwayat seluruh posting berhasil, ditampilkan kanban per akun.
 
+### Publikasi Organik
+
+**Content**:
+Aset konten siap publikasi yang wajib didaftarkan di halaman Content sebelum boleh diunggah — berbentuk single photo, carousel, atau reel. Satu Content bisa memfeature lebih dari satu Produk. File mentah/hasil editing tidak jadi bagian identitasnya.
+_Avoid_: Materi, materi konten, aset, postingan
+
+**Unggahan**:
+Satu publikasi satu Content ke satu platform oleh satu Akun Sosmed, dengan link unggahan dan riwayat metriknya. Metrik terdiri dari engagement publik (hasil scraping) dan metrik commerce (sales, klik etalase — dari dashboard platform).
+_Avoid_: post, Posting (itu komentar agent), share, konten (itu Content)
+
+**Akun Sosmed**:
+Akun di platform sosial (Instagram, TikTok, Facebook, Threads, Shopee) yang dipakai memublikasikan konten organik, dengan penanda siapa yang menanganinya — agent atau staff. Berbeda dari Akun Threads (milik agent untuk komentar) dan Akun Affiliate (pemilik link).
+_Avoid_: Akun (itu Akun Threads), Akun Affiliate, profil
+
 ### Hunting
 
 **Hunt**:
@@ -80,6 +94,12 @@ _Avoid_: metrik, stats (tanpa konteks)
 **Akun**:
 Akun Threads milik agent yang dipakai berkomentar, dengan batas harian. Di UI berlabel "Akun Threads" untuk membedakan dari Akun Affiliate.
 _Avoid_: user, profil, akun affiliate
+
+### Tim
+
+**Anggota Tim**:
+Orang yang terdaftar sebagai pelaku operasional — tipe `staff` (eksekutor produksi & upload konten) atau `agent` (identitas Hermes). PIC Content dipilih dari anggota bertipe staff.
+_Avoid_: user, karyawan, PIC (itu peran pemakaian Anggota Tim, bukan entitas)
 
 ### Agent
 

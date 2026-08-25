@@ -1,4 +1,14 @@
-import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
+import {
+  AbortMultipartUploadCommand,
+  CompleteMultipartUploadCommand,
+  CreateMultipartUploadCommand,
+  DeleteObjectCommand,
+  GetObjectCommand,
+  PutObjectCommand,
+  S3Client,
+  UploadPartCommand,
+} from '@aws-sdk/client-s3'
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 
 /**
  * Generic S3-compatible object storage — one client for every provider:
@@ -76,4 +86,87 @@ export function photoPublicUrl(filename: string): string {
   const { publicUrl } = storageEnv()
   if (!publicUrl) throw new Error('S3_PUBLIC_URL belum dikonfigurasi')
   return `${publicUrl.replace(/\/$/, '')}/${filename}`
+}
+
+// --- Multipart video upload (reel) -----------------------------------------
+//
+// Videos are too big for the server body limit, so the client PUTs parts
+// straight to the bucket using presigned URLs. The server only orchestrates:
+// create, hand out signed part URLs, complete or abort.
+
+export async function createVideoUpload(key: string, contentType: string): Promise<string> {
+  const { bucket } = storageEnv()
+  if (!bucket) throw new Error('S3_BUCKET belum dikonfigurasi')
+  const res = await getClient().send(
+    new CreateMultipartUploadCommand({ Bucket: bucket, Key: key, ContentType: contentType }),
+  )
+  if (!res.UploadId) throw new Error('Provider tidak mengembalikan UploadId')
+  return res.UploadId
+}
+
+/** Presigned PUT URLs, one per part number (1-based), valid for 6 hours. */
+export async function presignVideoParts(key: string, uploadId: string, partNumbers: number[]): Promise<string[]> {
+  const { bucket } = storageEnv()
+  if (!bucket) throw new Error('S3_BUCKET belum dikonfigurasi')
+  const client = getClient()
+  return Promise.all(
+    partNumbers.map((partNumber) =>
+      getSignedUrl(client, new UploadPartCommand({ Bucket: bucket, Key: key, UploadId: uploadId, PartNumber: partNumber }), {
+        expiresIn: 6 * 60 * 60,
+      }),
+    ),
+  )
+}
+
+export interface CompletedPart {
+  ETag: string
+  PartNumber: number
+}
+
+export async function completeVideoUpload(key: string, uploadId: string, parts: CompletedPart[]): Promise<void> {
+  const { bucket } = storageEnv()
+  if (!bucket) throw new Error('S3_BUCKET belum dikonfigurasi')
+  await getClient().send(new CompleteMultipartUploadCommand({ Bucket: bucket, Key: key, UploadId: uploadId, MultipartUpload: { Parts: parts } }))
+}
+
+/** Best-effort abort — leftover parts would otherwise be billed forever. */
+export async function abortVideoUpload(key: string, uploadId: string): Promise<void> {
+  const { bucket } = storageEnv()
+  if (!bucket) return
+  try {
+    await getClient().send(new AbortMultipartUploadCommand({ Bucket: bucket, Key: key, UploadId: uploadId }))
+  } catch (error) {
+    console.error('abortVideoUpload failed:', error)
+  }
+}
+
+export interface VideoObject {
+  body: ReadableStream
+  contentType: string
+  contentLength?: number
+  contentRange?: string
+}
+
+/**
+ * Read a video object as a stream, optionally honoring a Range header so the
+ * browser can seek while streaming through the app proxy. Returns null when
+ * the object does not exist.
+ */
+export async function getVideoStream(key: string, rangeHeader?: string | null): Promise<VideoObject | null> {
+  const { bucket } = storageEnv()
+  if (!bucket) return null
+  let res
+  try {
+    res = await getClient().send(new GetObjectCommand({ Bucket: bucket, Key: key, Range: rangeHeader ?? undefined }))
+  } catch (err) {
+    if ((err as { name?: string }).name === 'NoSuchKey') return null
+    throw err
+  }
+  if (!res.Body) return null
+  return {
+    body: res.Body as ReadableStream,
+    contentType: res.ContentType ?? 'application/octet-stream',
+    contentLength: res.ContentLength,
+    contentRange: res.ContentRange,
+  }
 }

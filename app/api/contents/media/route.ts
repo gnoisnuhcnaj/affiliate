@@ -1,0 +1,39 @@
+import { NextResponse } from 'next/server'
+import { nanoid } from 'nanoid'
+import { extensionFor, validatePhoto } from '@/lib/photos'
+import { r2Configured, uploadPhoto } from '@/lib/r2'
+import { requireAuth } from '@/lib/api-auth-middleware'
+
+export const dynamic = 'force-dynamic'
+
+/**
+ * Upload one media image for a Content registration and return ONLY the
+ * storage key — no DB row is created here. The row is written by POST /api/
+ * contents once the whole form is valid, so failed registrations never leave
+ * orphan gallery entries.
+ */
+export async function POST(request: Request) {
+  try {
+    const denied = await requireAuth()
+    if (denied) return denied
+
+    if (!r2Configured()) {
+      return NextResponse.json({ error: 'Object storage belum dikonfigurasi di server' }, { status: 503 })
+    }
+    const form = await request.formData().catch(() => null)
+    if (!form) return NextResponse.json({ error: 'Body harus multipart form' }, { status: 400 })
+    const file = form.get('file')
+    if (!(file instanceof File)) return NextResponse.json({ error: 'Tidak ada file media' }, { status: 400 })
+
+    const validationError = validatePhoto(file.type, file.size)
+    if (validationError) return NextResponse.json({ error: validationError }, { status: 400 })
+
+    const buffer = new Uint8Array(await file.arrayBuffer())
+    const filename = `${nanoid()}.${extensionFor(file.type)}`
+    await uploadPhoto(filename, buffer, file.type)
+    return NextResponse.json({ filename }, { status: 201 })
+  } catch (error) {
+    console.error('POST contents/media failed:', error)
+    return NextResponse.json({ error: 'Failed to upload media' }, { status: 500 })
+  }
+}
