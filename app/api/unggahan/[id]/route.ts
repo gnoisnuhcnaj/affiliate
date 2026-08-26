@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { eq } from 'drizzle-orm'
+import { and, eq, isNull } from 'drizzle-orm'
 import { getDbOrThrow } from '@/db'
 import { accounts, unggahans } from '@/db/schema'
 import { requireAuth } from '@/lib/api-auth-middleware'
@@ -39,8 +39,13 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (mergedError) return NextResponse.json({ error: mergedError }, { status: 400 })
 
     if (body.socialAccountId !== undefined && body.socialAccountId !== row.socialAccountId) {
+      // Archived registry rows are not publishable (ADR-0009).
       const account = (
-        await db.select({ id: accounts.id }).from(accounts).where(eq(accounts.id, body.socialAccountId)).limit(1)
+        await db
+          .select({ id: accounts.id })
+          .from(accounts)
+          .where(and(eq(accounts.id, body.socialAccountId), isNull(accounts.archivedAt)))
+          .limit(1)
       )[0]
       if (!account) return NextResponse.json({ error: 'Akun tidak ditemukan di Registry Akun' }, { status: 400 })
     }

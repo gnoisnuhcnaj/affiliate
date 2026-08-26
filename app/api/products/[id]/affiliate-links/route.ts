@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, isNull } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { getDbOrThrow } from '@/db'
 import { AFFILIATE_PLATFORMS, accounts, productAffiliateLinks, products } from '@/db/schema'
@@ -55,7 +55,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const db = await getDbOrThrow()
     const product = (await db.select().from(products).where(eq(products.id, id)))[0]
     if (!product) return NextResponse.json({ error: 'Produk tidak ditemukan' }, { status: 404 })
-    const account = (await db.select().from(accounts).where(eq(accounts.id, accountId)))[0]
+    // Archived registry rows are not valid link owners (ADR-0009).
+    const account = (
+      await db.select().from(accounts).where(and(eq(accounts.id, accountId), isNull(accounts.archivedAt)))
+    )[0]
     if (!account) return NextResponse.json({ error: 'Akun pemilik link tidak ditemukan di Registry Akun' }, { status: 404 })
     if (account.platform !== platform) {
       return NextResponse.json(

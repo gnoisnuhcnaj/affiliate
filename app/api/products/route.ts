@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { and, desc, eq, ilike } from 'drizzle-orm'
+import { and, desc, eq, ilike, isNull } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { getDbOrThrow } from '@/db'
 import {
@@ -91,11 +91,15 @@ export async function POST(request: Request) {
 
     const id = nanoid()
     // Validate link owners in the registry (ADR-0009) BEFORE uploading so a
-    // bad account id cannot leave an orphaned storage object behind.
+    // bad account id cannot leave an orphaned storage object behind. Archived
+    // rows are not valid owners.
     const affiliateRows: Array<{ platform: AffiliatePlatform; link: string; accountId: string }> = []
     if (affiliateShopeeLink) {
       const account = (
-        await db.select().from(accounts).where(eq(accounts.id, affiliateShopeeAccountId))
+        await db
+          .select()
+          .from(accounts)
+          .where(and(eq(accounts.id, affiliateShopeeAccountId), isNull(accounts.archivedAt)))
       )[0]
       if (!account || account.platform !== 'shopee') {
         return NextResponse.json({ error: 'Akun Shopee pemilik link tidak ditemukan di Registry Akun' }, { status: 400 })
@@ -104,7 +108,10 @@ export async function POST(request: Request) {
     }
     if (affiliateTiktokLink) {
       const account = (
-        await db.select().from(accounts).where(eq(accounts.id, affiliateTiktokAccountId))
+        await db
+          .select()
+          .from(accounts)
+          .where(and(eq(accounts.id, affiliateTiktokAccountId), isNull(accounts.archivedAt)))
       )[0]
       if (!account || account.platform !== 'tiktok') {
         return NextResponse.json({ error: 'Akun TikTok pemilik link tidak ditemukan di Registry Akun' }, { status: 400 })

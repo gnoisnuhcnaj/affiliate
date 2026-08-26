@@ -17,6 +17,9 @@ tiket kontrak).
       Tabs; badge status (Aktif/Paused/Arsip) + ringkas dailyLimit bila ada
 - [x] Password selalu tersamar (••••); tombol salin bekerja tanpa membuka nilai; tombol mata
       membuka alur konfirmasi
+      *(implementasi: salin = RevealPasswordDialog mode `copy` — nilai didekrip server, masuk
+      clipboard tanpa dirender, tetap wajib ketik nama & tercatat di activity log; menampilkan
+      plaintext tanpa jejak akan melanggar keputusan Q9, jadi alur audit dipertahankan)*
 - [x] Dialog "+ Akun"/Edit: platform teks bebas + saran lima platform; username wajib; email/
       password/persona/PIC/dailyLimit/handledBy/status opsional sesuai konteks; submit tetap
       bisa diklik saat kosong → FieldError per field kurang (bukan disabled)

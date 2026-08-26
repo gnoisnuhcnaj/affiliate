@@ -421,7 +421,9 @@ describe('migration 0018 — legacy account backfill (ADR-0009 contract)', () =>
     await client.exec(`
       INSERT INTO "social_accounts" ("id", "name", "platform", "handled_by", "notes", "created_at") VALUES
         ('soc1', '@livougroup', 'threads', 'staff', 'catatan lama', '2026-08-02T00:00:00.000Z'),
-        ('soc2', '@rina', 'tiktok', 'agent', NULL, '2026-08-03T00:00:00.000Z');
+        ('soc2', '@rina', 'tiktok', 'agent', NULL, '2026-08-03T00:00:00.000Z'),
+        ('soc3', 'dupe.akun', 'facebook', 'staff', NULL, '2026-08-03T01:00:00.000Z'),
+        ('soc4', 'dupe.akun', 'facebook', 'staff', NULL, '2026-08-03T02:00:00.000Z');
       INSERT INTO "affiliate_accounts" ("id", "name", "platform", "status", "created_at") VALUES
         ('aff1', 'Rian Store', 'shopee', 'active', '2026-08-04T00:00:00.000Z'),
         ('aff2', '@rina', 'tiktok', 'active', '2026-08-05T00:00:00.000Z');
@@ -439,9 +441,9 @@ describe('migration 0018 — legacy account backfill (ADR-0009 contract)', () =>
 
     const db = drizzle(client, { schema })
     const rows = await db.select().from(accounts)
-    // reg1 + soc1 + soc2 + aff1 + aff2 + the two rows migration 0007 seeded
+    // reg1 + soc1..soc4 + aff1 + aff2 + the two rows migration 0007 seeded
     // into affiliate_accounts (they ride the same backfill).
-    expect(rows).toHaveLength(7)
+    expect(rows).toHaveLength(9)
     const byId = Object.fromEntries(rows.map((r) => [r.id, r]))
     // Ids preserved; names/platform/flags carried over.
     expect(byId['reg1'].username).toBe('@livougroup') // untouched
@@ -454,6 +456,10 @@ describe('migration 0018 — legacy account backfill (ADR-0009 contract)', () =>
     expect(byId['affiliate_livougroup_default_shopee']?.username).toBe('LivouGroup Default') // 0007 seed migrated too
     expect(byId['aff2'].username).toBe('@rina ·afiliasi') // cross-table collision
     expect(byId['aff2'].handledBy).toBeNull() // affiliate rows have no operator marking
+    // Legacy social table allowed exact duplicates (no unique constraint):
+    // earliest keeps the handle, later ones get the suffix.
+    expect(byId['soc3'].username).toBe('dupe.akun')
+    expect(byId['soc4'].username).toBe('dupe.akun ·sosmed')
     for (const id of ['soc1', 'soc2', 'aff1', 'aff2']) {
       expect(byId[id].dailyLimit).toBeNull()
       expect(byId[id].archivedAt).toBeNull()

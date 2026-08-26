@@ -9,6 +9,9 @@ export const dynamic = 'force-dynamic'
 /** GET /api/accounts — the full account registry; passwords never included. */
 export async function GET() {
   try {
+    const denied = await requireAuth()
+    if (denied) return denied
+
     const db = await getDbOrThrow()
     if (!db) throw new Error('Database not available')
     return NextResponse.json({ accounts: await listAccounts(db) })

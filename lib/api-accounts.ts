@@ -191,8 +191,20 @@ export async function updateAccount(
   }
 
   if (body.password !== undefined) {
-    const newEncrypted = body.password ? encryptSecret(body.password) : null
-    if (row.passwordEncrypted !== newEncrypted) {
+    // Compare PLAINTEXTS: AES-GCM uses a random IV per encryption, so
+    // re-encrypting the unchanged password would yield a different ciphertext
+    // and fake a history row. An unreadable stored value counts as changed.
+    let currentPlain: string | null = null
+    if (row.passwordEncrypted) {
+      try {
+        currentPlain = decryptSecret(row.passwordEncrypted)
+      } catch {
+        currentPlain = null
+      }
+    }
+    const nextPlain: string | null = body.password || null
+    if (currentPlain !== nextPlain) {
+      const newEncrypted = nextPlain ? encryptSecret(nextPlain) : null
       await db.update(accounts).set({ passwordEncrypted: newEncrypted }).where(eq(accounts.id, id))
       // History keeps BOTH ends encrypted so old passwords stay recoverable.
       await writeHistory(db, id, 'password', row.passwordEncrypted, newEncrypted)

@@ -21,6 +21,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { AccountFormDialog, ACCOUNT_VIEW, type AccountData } from './account-form-dialog'
@@ -41,6 +42,7 @@ export function AccountRegistryPanel() {
   const [historyFor, setHistoryFor] = useState<AccountData | null>(null)
   const [pendingArchive, setPendingArchive] = useState<AccountData | null>(null)
   const [revealing, setRevealing] = useState<AccountData | null>(null)
+  const [revealMode, setRevealMode] = useState<'show' | 'copy'>('show')
 
   const load = useCallback(async () => {
     try {
@@ -96,10 +98,10 @@ export function AccountRegistryPanel() {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between gap-4">
-        <label className="flex cursor-pointer items-center gap-2 text-sm">
+        <Label className="flex cursor-pointer items-center gap-2 text-sm">
           <Checkbox checked={showArchived} onCheckedChange={(v) => setShowArchived(v === true)} />
           Tampilkan arsip
-        </label>
+        </Label>
         <Button
           onClick={() => {
             setEditing(null)
@@ -151,9 +153,32 @@ export function AccountRegistryPanel() {
                     <div className="flex items-center gap-1">
                       <span className="font-mono text-xs tracking-widest">{a.hasPassword ? '••••••••' : '—'}</span>
                       {a.hasPassword && (
-                        <Button variant="ghost" size="icon-xs" onClick={() => setRevealing(a)} aria-label="Buka password">
-                          👁
-                        </Button>
+                        <>
+                          {/* Copy copies WITHOUT ever displaying the value —
+                              same typed-name audit trail as the eye. */}
+                          <Button
+                            variant="ghost"
+                            size="icon-xs"
+                            onClick={() => {
+                              setRevealMode('copy')
+                              setRevealing(a)
+                            }}
+                            aria-label="Salin password tanpa membuka"
+                          >
+                            ⧉
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon-xs"
+                            onClick={() => {
+                              setRevealMode('show')
+                              setRevealing(a)
+                            }}
+                            aria-label="Buka password"
+                          >
+                            👁
+                          </Button>
+                        </>
                       )}
                     </div>
                   </TableCell>
@@ -215,8 +240,13 @@ export function AccountRegistryPanel() {
       <RevealPasswordDialog
         open={revealing !== null}
         onOpenChange={(o) => !o && setRevealing(null)}
-        title={`Buka password ${revealing?.username ?? ''}`}
-        description="Akses ini tercatat di activity log atas namamu. Lanjutkan bila memang perlu."
+        mode={revealMode}
+        title={revealMode === 'copy' ? `Salin password ${revealing?.username ?? ''}` : `Buka password ${revealing?.username ?? ''}`}
+        description={
+          revealMode === 'copy'
+            ? 'Nilai disalin ke clipboard tanpa ditampilkan. Akses ini tercatat di activity log atas namamu.'
+            : 'Akses ini tercatat di activity log atas namamu. Lanjutkan bila memang perlu.'
+        }
         resolveValue={async (revealedBy) => {
           if (!revealing) return { error: 'Gagal membuka password' }
           try {

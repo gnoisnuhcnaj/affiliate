@@ -112,6 +112,10 @@ Menghapus akun berarti mengarsipkannya. Ketiga registry lama dimigrasi masuk; ta
 - Seam utama = route handler level, prior art `tests/api-affiliate-accounts.test.ts`
   (invoke handler langsung dengan Request). Suite in-memory PGlite yang sudah menjalankan
   rantai migration otomatis menguji migrasi (backfill, repoint FK, partial unique).
+  **Catatan implementasi (2026-08):** seam yang dipakai adalah level lib (`lib/api-accounts.ts`,
+  prior art `api-tasks`/`api-content`) karena handler tipis (validasi + mapping status) dan
+  lib-lah yang memuat logika; guard route (400/503/409) tercakup sebagian via test schema/lib.
+  Deviasi disetujui diam-diam saat review tiket 01 — dicatat di sini agar spec jujur.
 - Modul yang dites: crypto helper (roundtrip + format + key salah gagal jelas);
   /api/accounts CRUD + diff-history (satu baris per field berubah; password old/new
   terenkripsi); reveal (validasi revealedBy, dekripsi benar, activity log tertulis);

@@ -118,6 +118,15 @@ describe('updateAccount writes Riwayat Akun per changed field', () => {
     expect(rows[0].newValue).toBeNull()
   })
 
+  it('does not write a fake password row when resaving the SAME password', async () => {
+    // AES-GCM randomizes the IV, so ciphertext comparison would always differ.
+    const db = await createTestDb()
+    const id = await seedOne(db)
+    await updateAccount(db, id, { password: 'OldPass!1', pic: 'Rina' })
+    const rows = await historyFor(db, id)
+    expect(rows.map((r) => r.field)).toEqual(['pic'])
+  })
+
   it('returns not_found for a missing account and duplicate for clashing rename', async () => {
     const db = await createTestDb()
     expect(await updateAccount(db, nanoid(), { pic: 'x' })).toBe('not_found')

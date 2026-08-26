@@ -16,7 +16,10 @@ tabel berbeda.
   termasuk nilai password lama (terenkripsi, level proteksi sama). Tanpa atribusi pengubah —
   auth dashboard adalah satu password bersama.
 - **Buka password** wajib konfirmasi AlertDialog: pengguna harus mengetik namanya sendiri;
-  nama itu dicatat ke activity log ("siapa yang membuka").
+  nama itu dicatat ke activity log ("siapa yang membuka"). Endpoint reveal ada dua:
+  `/api/accounts/[id]/reveal` (password live) dan `/api/account-history/[id]/reveal`
+  (pasangan nilai lama/baru dari Riwayat Akun). Alur "salin tanpa membuka" memakai endpoint
+  yang sama — nilai dikirim ke clipboard tanpa dirender, audit tetap tercatat.
 - **Hapus = arsip** (`archivedAt`, soft delete). Riwayat tetap bisa dilihat dari akun arsip.
 - **Penanda peran**: `dailyLimit` nullable (hanya akun komentar agent; mesin assignment
   melewati baris tanpa `dailyLimit`), `handledBy`, `status` aktif/paused.

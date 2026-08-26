@@ -75,9 +75,10 @@ export function AccountFormDialog({
 
   const platformFilled = platform.trim().length > 0
   const usernameFilled = username.trim().length > 0
+  const limitInvalid = dailyLimit.trim() !== '' && (!Number.isInteger(Number(dailyLimit)) || Number(dailyLimit) < 0)
 
   const handleSubmit = async () => {
-    if (!platformFilled || !usernameFilled) {
+    if (!platformFilled || !usernameFilled || limitInvalid) {
       setAttempted(true)
       return
     }
@@ -94,12 +95,7 @@ export function AccountFormDialog({
       }
       if (password) payload.password = password
       if (dailyLimit.trim()) {
-        const parsed = Number(dailyLimit)
-        if (!Number.isInteger(parsed) || parsed < 0) {
-          setAttempted(true)
-          return
-        }
-        payload.dailyLimit = parsed
+        payload.dailyLimit = Number(dailyLimit)
       } else {
         payload.dailyLimit = null
       }
@@ -208,7 +204,7 @@ export function AccountFormDialog({
               <FieldLabel htmlFor="account-pic">PIC (opsional)</FieldLabel>
               <Input id="account-pic" value={pic} onChange={(e) => setPic(e.target.value)} placeholder="Mis. Rina" />
             </Field>
-            <Field>
+            <Field data-invalid={(attempted && limitInvalid) || undefined}>
               <FieldLabel htmlFor="account-limit">Batas harian (opsional)</FieldLabel>
               <Input
                 id="account-limit"
@@ -218,7 +214,9 @@ export function AccountFormDialog({
                 value={dailyLimit}
                 onChange={(e) => setDailyLimit(e.target.value)}
                 placeholder="Kosong = bukan akun komentar agent"
+                aria-invalid={attempted && limitInvalid ? true : undefined}
               />
+              {attempted && limitInvalid && <FieldError>Batas harian harus angka bulat ≥ 0.</FieldError>}
             </Field>
           </div>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

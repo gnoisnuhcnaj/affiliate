@@ -12,6 +12,11 @@ UPDATE "social_accounts" s SET "name" = s."name" || ' ·sosmed'
 WHERE EXISTS (
   SELECT 1 FROM "accounts" a
   WHERE a."platform" = s."platform" AND lower(a."username") = lower(s."name")
+) OR EXISTS (
+  -- The legacy table had no unique constraint; keep only the earliest row of
+  -- an exact duplicate group unsuffixed so the backfill cannot collide.
+  SELECT 1 FROM "social_accounts" s2
+  WHERE s2."id" < s."id" AND s2."platform" = s."platform" AND lower(s2."name") = lower(s."name")
 );--> statement-breakpoint
 UPDATE "affiliate_accounts" f SET "name" = f."name" || ' ·afiliasi'
 WHERE EXISTS (

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { eq } from 'drizzle-orm'
+import { and, eq, isNull } from 'drizzle-orm'
 import { getDbOrThrow } from '@/db'
 import { accounts, photos } from '@/db/schema'
 import { requireAuth } from '@/lib/api-auth-middleware'
@@ -44,8 +44,13 @@ export async function POST(request: Request) {
     const db = await getDbOrThrow()
     const item = (await db.select({ id: photos.id }).from(photos).where(eq(photos.id, body!.photoId!)).limit(1))[0]
     if (!item) return NextResponse.json({ error: 'Item library tidak ditemukan' }, { status: 400 })
+    // Archived registry rows are not publishable (ADR-0009).
     const account = (
-      await db.select({ id: accounts.id }).from(accounts).where(eq(accounts.id, body!.socialAccountId!)).limit(1)
+      await db
+        .select({ id: accounts.id })
+        .from(accounts)
+        .where(and(eq(accounts.id, body!.socialAccountId!), isNull(accounts.archivedAt)))
+        .limit(1)
     )[0]
     if (!account) return NextResponse.json({ error: 'Akun tidak ditemukan di Registry Akun' }, { status: 400 })
 

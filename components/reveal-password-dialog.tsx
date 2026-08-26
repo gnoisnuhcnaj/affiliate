@@ -17,9 +17,12 @@ import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 
 /**
- * Confirmed password reveal (ADR-0009): the viewer must TYPE their own name
- * to proceed — the name is what gets recorded in the activity log. On success
- * the decrypted value is shown with a copy button inside the same dialog.
+ * Confirmed password access (ADR-0009): the viewer must TYPE their own name
+ * to proceed — the name is what gets recorded in the activity log.
+ * - mode "show" (default): on success the decrypted value is displayed with a
+ *   copy button inside the same dialog.
+ * - mode "copy": on success the value goes straight to the clipboard and is
+ *   never rendered — copy without revealing, same audit trail.
  */
 export function RevealPasswordDialog({
   open,
@@ -27,6 +30,7 @@ export function RevealPasswordDialog({
   title,
   description,
   resolveValue,
+  mode = 'show',
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -34,6 +38,7 @@ export function RevealPasswordDialog({
   description: string
   /** Performs the reveal call; returns the decrypted value or an error message. */
   resolveValue: (revealedBy: string) => Promise<{ value: string } | { error: string }>
+  mode?: 'show' | 'copy'
 }) {
   const [name, setName] = useState('')
   const [attempted, setAttempted] = useState(false)
@@ -59,6 +64,12 @@ export function RevealPasswordDialog({
       const result = await resolveValue(name.trim())
       if ('error' in result) {
         toast.error(result.error)
+        return
+      }
+      if (mode === 'copy') {
+        await navigator.clipboard.writeText(result.value)
+        toast.success('Password tersalin ke clipboard')
+        onOpenChange(false)
         return
       }
       setRevealed(result.value)
@@ -91,8 +102,16 @@ export function RevealPasswordDialog({
             </Field>
             <AlertDialogFooter>
               <AlertDialogCancel>Batal</AlertDialogCancel>
-              <AlertDialogAction onClick={() => void handleConfirm()} disabled={busy}>
-                {busy ? 'Membuka...' : 'Buka Password'}
+              {/* preventDefault keeps the two-phase dialog open while the async
+                  confirm resolves — Radix closes AlertDialog.Action by default. */}
+              <AlertDialogAction
+                onClick={(e) => {
+                  e.preventDefault()
+                  void handleConfirm()
+                }}
+                disabled={busy}
+              >
+                {busy ? 'Membuka...' : mode === 'copy' ? 'Salin Password' : 'Buka Password'}
               </AlertDialogAction>
             </AlertDialogFooter>
           </>
