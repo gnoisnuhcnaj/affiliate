@@ -8,7 +8,6 @@ import {
   CalendarDays,
   Copy,
   DollarSign,
-  ExternalLink,
   History,
   Pencil,
   Plus,
@@ -56,27 +55,26 @@ import { PLATFORM_LABELS } from './social-account-dialog'
 
 const PLATFORM_KEYS = Object.keys(PLATFORM_LABELS)
 
+/**
+ * Canonical metric columns — every value gets its own table column. Keys
+ * reported outside this list are appended as extra columns dynamically.
+ */
+const METRIC_COLUMNS = ['views', 'likes', 'comments', 'shares', 'saves', 'klikEtalase', 'sales', 'revenue'] as const
+
 function formatDay(iso: string): string {
   const day = new Date(`${iso.slice(0, 10)}T00:00:00`)
   return Number.isNaN(day.getTime()) ? iso : format(day, 'd MMM yyyy', { locale: localeId })
 }
 
-/** Latest values with per-key delta arrows — green up, red down, zero neutral. */
-function MetricCell({ unggahan }: { unggahan: UnggahanData }) {
-  const metrics = unggahan.latestMetrics
-  if (!metrics || Object.keys(metrics).length === 0) return <span className="text-muted-foreground">—</span>
-  const delta = unggahan.latestDelta ?? {}
+/** One metric's dedicated column cell: formatted value with its delta beneath. */
+function MetricCell({ unggahan, metricKey }: { unggahan: UnggahanData; metricKey: string }) {
+  const value = unggahan.latestMetrics?.[metricKey]
+  const delta = unggahan.latestDelta?.[metricKey]
+  if (typeof value !== 'number') return <span className="text-muted-foreground">—</span>
   return (
-    <div className="flex flex-wrap gap-x-3 gap-y-1 text-sm">
-      {orderedMetricKeys(metrics).map((key) => (
-        <span key={key} className="inline-flex items-baseline gap-1">
-          <span className="text-muted-foreground">{metricLabel(key)}</span>
-          <span className="font-medium">{formatMetricValue(key, metrics[key])}</span>
-          {typeof delta[key] === 'number' && (
-            <DeltaChip value={delta[key] as number} />
-          )}
-        </span>
-      ))}
+    <div className="inline-flex flex-col items-end leading-tight">
+      <span className="font-medium tabular-nums">{formatMetricValue(metricKey, value)}</span>
+      {typeof delta === 'number' && <DeltaChip value={delta} />}
     </div>
   )
 }
@@ -160,6 +158,18 @@ export function UnggahanPanel() {
       sortOrder === 'desc' ? b.uploadedAt.localeCompare(a.uploadedAt) : a.uploadedAt.localeCompare(b.uploadedAt),
     )
   }, [filtered, sortOrder])
+
+  // Metric keys reported outside the canonical list get their own extra
+  // columns after the fixed ones, so nothing a measurement carries is hidden.
+  const extraMetricKeys = useMemo(() => {
+    const keys = new Set<string>()
+    for (const row of rows ?? []) {
+      for (const key of Object.keys(row.latestMetrics ?? {})) {
+        if (!(METRIC_COLUMNS as readonly string[]).includes(key)) keys.add(key)
+      }
+    }
+    return orderedMetricKeys(Object.fromEntries([...keys].map((key) => [key, 0])))
+  }, [rows])
 
   // Selection only tracks visible rows so bulk refresh never hits filtered-out items.
   useEffect(() => {
@@ -347,8 +357,8 @@ export function UnggahanPanel() {
       )}
 
       {filtered.length > 0 && (
-        <div className="overflow-hidden rounded-lg border">
-          <Table>
+        <div className="overflow-x-auto rounded-lg border">
+          <Table className="min-w-[1750px]">
             <TableHeader>
               <TableRow>
                 <TableHead className="w-10">
@@ -359,12 +369,23 @@ export function UnggahanPanel() {
                   />
                 </TableHead>
                 <TableHead>Content</TableHead>
+                <TableHead>Jenis</TableHead>
                 <TableHead>Platform</TableHead>
                 <TableHead>Akun Sosmed</TableHead>
                 <TableHead>Tanggal Upload</TableHead>
-                <TableHead>Metrik</TableHead>
+                <TableHead>Link Upload</TableHead>
+                {METRIC_COLUMNS.map((key) => (
+                  <TableHead key={key} className="text-right whitespace-nowrap">
+                    {metricLabel(key)}
+                  </TableHead>
+                ))}
+                {extraMetricKeys.map((key) => (
+                  <TableHead key={key} className="text-right whitespace-nowrap">
+                    {metricLabel(key)}
+                  </TableHead>
+                ))}
                 <TableHead>Update Terakhir</TableHead>
-                <TableHead className="text-right">Link &amp; Aksi</TableHead>
+                <TableHead className="text-right">Aksi</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -380,16 +401,16 @@ export function UnggahanPanel() {
                       />
                     </TableCell>
                     <TableCell className="max-w-56 font-medium">
-                      <div className="flex items-center gap-2">
-                        <span className="truncate">{u.itemName}</span>
-                        {u.itemType && (
-                          <Badge variant="outline" className="shrink-0">
-                            {JENIS_LABELS[u.itemType] ?? u.itemType}
-                          </Badge>
-                        )}
-                      </div>
+                      <span className="block truncate">{u.itemName}</span>
                       {u.notes && (
                         <p className="truncate text-xs font-normal text-muted-foreground">{u.notes}</p>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      {u.itemType ? (
+                        <Badge variant="outline">{JENIS_LABELS[u.itemType] ?? u.itemType}</Badge>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
                       )}
                     </TableCell>
                     <TableCell>
@@ -403,10 +424,38 @@ export function UnggahanPanel() {
                         </Badge>
                       </div>
                     </TableCell>
-                    <TableCell>{formatDay(u.uploadedAt)}</TableCell>
-                    <TableCell className="max-w-64">
-                      <MetricCell unggahan={u} />
+                    <TableCell className="whitespace-nowrap">{formatDay(u.uploadedAt)}</TableCell>
+                    <TableCell className="max-w-44">
+                      <div className="flex items-center gap-1">
+                        <a
+                          href={u.linkUpload}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="truncate text-sm hover:underline"
+                          title={u.linkUpload}
+                        >
+                          {u.linkUpload.replace(/^https?:\/\//, '')}
+                        </a>
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          title="Salin link"
+                          onClick={() => void copyLink(u.linkUpload)}
+                        >
+                          <Copy />
+                        </Button>
+                      </div>
                     </TableCell>
+                    {METRIC_COLUMNS.map((key) => (
+                      <TableCell key={key} className="text-right">
+                        <MetricCell unggahan={u} metricKey={key} />
+                      </TableCell>
+                    ))}
+                    {extraMetricKeys.map((key) => (
+                      <TableCell key={key} className="text-right">
+                        <MetricCell unggahan={u} metricKey={key} />
+                      </TableCell>
+                    ))}
                     <TableCell>
                       <div className="flex items-center gap-2 whitespace-nowrap">
                         <span className="text-sm text-muted-foreground">
@@ -445,14 +494,6 @@ export function UnggahanPanel() {
                           onClick={() => setCommerceTarget(u)}
                         >
                           <DollarSign />
-                        </Button>
-                        <Button variant="ghost" size="icon-sm" asChild title="Buka postingan">
-                          <a href={u.linkUpload} target="_blank" rel="noopener noreferrer">
-                            <ExternalLink />
-                          </a>
-                        </Button>
-                        <Button variant="ghost" size="icon-sm" title="Salin link" onClick={() => void copyLink(u.linkUpload)}>
-                          <Copy />
                         </Button>
                         <Button
                           variant="ghost"
