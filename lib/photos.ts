@@ -103,7 +103,9 @@ export function contentObjectKey(
 
 /**
  * Object key for BRAND PRODUCT media (registration cover + extra slides):
- * `affiliate_brandproduct_<brand>_<nama>_<YYYYMMDD>_<unique>.<ext>`.
+ * `affiliate_brandproduct_<brand>_<nama>_<YYYYMMDD>_<unique>.<ext>` — `_` only
+ * separates fields; spaces INSIDE a label become `-` ("Serum Glowing" →
+ * "Serum-Glowing").
  */
 export function productObjectKey(
   uniqueId: string,
@@ -111,10 +113,7 @@ export function productObjectKey(
   label: { brand?: string | null; name?: string | null },
   now: Date = new Date(),
 ): string {
-  const base = [labelSlug(label.brand), labelSlug(label.name)]
-    .map((slug) => slug.replace(/-/g, '_'))
-    .filter(Boolean)
-    .join('_') || 'tanpa_nama'
+  const base = [labelSlug(label.brand), labelSlug(label.name)].filter(Boolean).join('_') || 'tanpa-nama'
   return `affiliate_brandproduct_${base}_${storageDatePart(now)}_${uniqueId}.${extension}`
 }
 

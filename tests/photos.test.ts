@@ -87,12 +87,17 @@ describe('storage object keys', () => {
   })
 
   it('productObjectKey slugs brand and product name into the key', () => {
+    // _ separates fields; - joins words inside one label.
     expect(productObjectKey('Bw7Np2', 'webp', { brand: 'A&B', name: 'Dress (v2)' }, noonWib)).toBe(
-      'affiliate_brandproduct_A_B_Dress_v2_20260826_Bw7Np2.webp',
+      'affiliate_brandproduct_A-B_Dress-v2_20260826_Bw7Np2.webp',
     )
     // Missing labels collapse instead of producing dangling separators.
     expect(productObjectKey('x', 'jpg', { brand: ' ', name: '' }, noonWib)).toBe(
-      'affiliate_brandproduct_tanpa_nama_20260826_x.jpg',
+      'affiliate_brandproduct_tanpa-nama_20260826_x.jpg',
+    )
+    // Multi-word brand and name stay dash-joined per label.
+    expect(productObjectKey('y', 'png', { brand: 'Livou', name: 'Serum Glowing' }, noonWib)).toBe(
+      'affiliate_brandproduct_Livou_Serum-Glowing_20260826_y.png',
     )
   })
 
