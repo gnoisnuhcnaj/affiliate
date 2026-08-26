@@ -381,7 +381,7 @@ export function UnggahanPanel() {
 
       {filtered.length > 0 && (
         <div className="overflow-x-auto rounded-lg border">
-          <Table className="min-w-[1850px]">
+          <Table className="min-w-[2050px]">
             <TableHeader>
               <TableRow>
                 <TableHead className="w-10">
@@ -399,6 +399,8 @@ export function UnggahanPanel() {
                 <TableHead>PIC</TableHead>
                 <TableHead>Tanggal Upload</TableHead>
                 <TableHead>Link Upload</TableHead>
+                <TableHead>Caption</TableHead>
+                <TableHead>Musik</TableHead>
                 {METRIC_COLUMNS.map((key) => (
                   <TableHead key={key} className="text-right whitespace-nowrap">
                     {metricLabel(key)}
@@ -478,6 +480,24 @@ export function UnggahanPanel() {
                           <Copy />
                         </Button>
                       </div>
+                    </TableCell>
+                    <TableCell className="max-w-52">
+                      {u.caption ? (
+                        <span className="line-clamp-2 text-sm" title={u.caption}>
+                          {u.caption}
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
+                    </TableCell>
+                    <TableCell className="max-w-36">
+                      {u.music ? (
+                        <span className="truncate block text-sm" title={u.music}>
+                          {u.music}
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
                     </TableCell>
                     {METRIC_COLUMNS.map((key) => (
                       <TableCell key={key} className="text-right">

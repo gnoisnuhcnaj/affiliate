@@ -261,6 +261,8 @@ export const unggahans = pgTable(
       .references(() => socialAccounts.id, { onDelete: 'restrict' }),
     linkUpload: text('link_upload').notNull(), // public URL of the post
     uploadedAt: text('uploaded_at').notNull(), // ISO date, default today
+    caption: text('caption'), // caption actually posted on this publication
+    music: text('music'), // sound/music used on this publication (title or link)
     notes: text('notes'),
     // Latest measurement, denormalized for the tracking table. Delta is
     // computed server-side against the previous snapshot.

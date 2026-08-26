@@ -24,6 +24,7 @@ import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Textarea } from '@/components/ui/textarea'
 import { PLATFORM_LABELS } from './social-account-dialog'
 import { detectPlatform, suggestSocialAccountHandle } from '@/lib/api-unggahan'
 
@@ -52,6 +53,8 @@ export interface UnggahanData {
   handledBy?: string
   linkUpload: string
   uploadedAt: string
+  caption?: string | null
+  music?: string | null
   notes: string | null
   /** Enriched by the list API for the dashboard table; unused by this dialog. */
   latestMetrics?: Record<string, number> | null
@@ -94,6 +97,8 @@ export function NewUnggahanDialog({
   const [socialAccountId, setSocialAccountId] = useState('')
   const [linkUpload, setLinkUpload] = useState('')
   const [uploadedAt, setUploadedAt] = useState('')
+  const [caption, setCaption] = useState('')
+  const [music, setMusic] = useState('')
   const [notes, setNotes] = useState('')
   const [contentPickerOpen, setContentPickerOpen] = useState(false)
 
@@ -105,6 +110,8 @@ export function NewUnggahanDialog({
     setSocialAccountId(unggahan?.socialAccountId ?? '')
     setLinkUpload(unggahan?.linkUpload ?? '')
     setUploadedAt(unggahan?.uploadedAt || todayIso())
+    setCaption(unggahan?.caption ?? '')
+    setMusic(unggahan?.music ?? '')
     setNotes(unggahan?.notes ?? '')
     setAttempted(false)
   }, [open, unggahan])
@@ -140,7 +147,16 @@ export function NewUnggahanDialog({
     }
     setSaving(true)
     try {
-      const payload = { photoId: itemId, platform, socialAccountId, linkUpload: linkUpload.trim(), uploadedAt, notes: notes.trim() }
+      const payload = {
+        photoId: itemId,
+        platform,
+        socialAccountId,
+        linkUpload: linkUpload.trim(),
+        uploadedAt,
+        caption: caption.trim(),
+        music: music.trim(),
+        notes: notes.trim(),
+      }
       const res = unggahan
         ? await fetch(`/api/unggahan/${unggahan.id}`, {
             method: 'PATCH',
@@ -295,9 +311,32 @@ export function NewUnggahanDialog({
           </Field>
 
           <Field>
-            <FieldLabel htmlFor="unggah-notes">Catatan (opsional)</FieldLabel>
-            <Input id="unggah-notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
+            <FieldLabel htmlFor="unggah-caption">Caption (opsional)</FieldLabel>
+            <Textarea
+              id="unggah-caption"
+              value={caption}
+              onChange={(e) => setCaption(e.target.value)}
+              placeholder="Caption yang dipakai di postingan..."
+              className="min-h-20"
+            />
           </Field>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Field>
+              <FieldLabel htmlFor="unggah-music">Musik (opsional)</FieldLabel>
+              <Input
+                id="unggah-music"
+                value={music}
+                onChange={(e) => setMusic(e.target.value)}
+                placeholder="Judul sound / link..."
+              />
+            </Field>
+
+            <Field>
+              <FieldLabel htmlFor="unggah-notes">Catatan (opsional)</FieldLabel>
+              <Input id="unggah-notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
+            </Field>
+          </div>
         </FieldGroup>
         <DialogFooter>
           <Button onClick={handleSubmit} disabled={saving}>

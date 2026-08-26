@@ -33,6 +33,8 @@ export async function POST(request: Request) {
           socialAccountId?: string
           linkUpload?: string
           uploadedAt?: string
+          caption?: string
+          music?: string
           notes?: string
         }
       | null
@@ -55,6 +57,8 @@ export async function POST(request: Request) {
       socialAccountId: body!.socialAccountId!,
       linkUpload: body!.linkUpload!,
       uploadedAt: body?.uploadedAt,
+      caption: body?.caption,
+      music: body?.music,
       notes: body?.notes,
     })
     return NextResponse.json({ id }, { status: 201 })

@@ -108,6 +108,8 @@ const UNGGAHANS = [
     platform: 'threads',
     linkUpload: 'https://www.threads.net/@livou.dummy/post/CdgDummySeed01',
     daysAgo: 6,
+    caption: '🧪 Glow yang bikin nyesel kalau skip! Serum andalan, cek keranjang kuning 🧺✨ #racuntiktok',
+    music: 'Slow Dancing in the Dark — Joji (sped up)',
     notes: '🧪 Data demo — performa paling kuat',
   },
   {
@@ -115,6 +117,8 @@ const UNGGAHANS = [
     platform: 'tiktok',
     linkUpload: 'https://www.tiktok.com/@livoudummy/video/7412345678901234567',
     daysAgo: 4,
+    caption: '🧪 POV: nemu tas kanvas yang muat laptop + dompet + masa depan 😭👜 #TikTokShop',
+    music: 'Original sound — livoudummy',
     notes: '🧪 Data demo — FYP, banyak save',
   },
   {
@@ -122,6 +126,8 @@ const UNGGAHANS = [
     platform: 'instagram',
     linkUpload: 'https://www.instagram.com/p/CdgDummySeed02',
     daysAgo: 2,
+    caption: '🧪 Skincare rutin yang bikin checkout tanpa mikir 🛒✨ Link di bio!',
+    music: null,
     notes: null,
   },
   {
@@ -129,6 +135,8 @@ const UNGGAHANS = [
     platform: 'threads',
     linkUpload: 'https://www.threads.net/@livou.dummy/post/CdgDummySeed03',
     daysAgo: 0,
+    caption: null,
+    music: null,
     notes: null,
   },
 ] as const
@@ -552,6 +560,8 @@ async function main() {
       socialAccountId: account.id,
       linkUpload: row.linkUpload,
       uploadedAt,
+      caption: row.caption ?? undefined,
+      music: row.music ?? undefined,
       ...(row.notes ? { notes: row.notes } : {}),
     })
     console.log(`  + ${row.platform} oleh ${row.accountName} (${uploadedAt})`)

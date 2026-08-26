@@ -69,6 +69,8 @@ export function validateUnggahan(body: {
   linkUpload?: string
   platform?: string
   uploadedAt?: string
+  caption?: string
+  music?: string
 }): string | null {
   if (!body.photoId?.trim()) return 'Item library wajib dipilih'
   if (!body.socialAccountId?.trim()) return 'Akun sosmed wajib dipilih'
@@ -110,6 +112,8 @@ export interface UnggahanView {
   handledBy: string
   linkUpload: string
   uploadedAt: string
+  caption: string | null
+  music: string | null
   notes: string | null
   /** Denormalized latest measurement + delta vs previous snapshot. */
   latestMetrics: Record<string, number> | null
@@ -147,6 +151,8 @@ export async function listUnggahans(db: DbConnection): Promise<UnggahanView[]> {
       handledBy: accountById.get(u.socialAccountId)?.handledBy ?? 'staff',
       linkUpload: u.linkUpload,
       uploadedAt: u.uploadedAt,
+      caption: u.caption,
+      music: u.music,
       notes: u.notes,
       latestMetrics: (u.latestMetrics as Record<string, number> | null) ?? null,
       latestDelta: (u.latestDelta as Record<string, number> | null) ?? null,
@@ -162,6 +168,8 @@ export interface UnggahanInput {
   socialAccountId: string
   linkUpload: string
   uploadedAt?: string
+  caption?: string
+  music?: string
   notes?: string
 }
 
@@ -176,6 +184,8 @@ export async function createUnggahan(db: DbConnection, input: UnggahanInput): Pr
     linkUpload: input.linkUpload.trim(),
     uploadedAt:
       input.uploadedAt && input.uploadedAt.trim() !== '' ? input.uploadedAt.trim() : new Date().toISOString().slice(0, 10),
+    caption: input.caption?.trim() || null,
+    music: input.music?.trim() || null,
     notes: input.notes?.trim() || null,
   })
   return id
@@ -188,6 +198,8 @@ export async function updateUnggahan(db: DbConnection, id: string, updates: Part
   if (updates.socialAccountId !== undefined) set.socialAccountId = updates.socialAccountId.trim()
   if (updates.linkUpload !== undefined) set.linkUpload = updates.linkUpload.trim()
   if (updates.uploadedAt !== undefined && updates.uploadedAt.trim() !== '') set.uploadedAt = updates.uploadedAt.trim()
+  if (updates.caption !== undefined) set.caption = updates.caption.trim() || null
+  if (updates.music !== undefined) set.music = updates.music.trim() || null
   if (updates.notes !== undefined) set.notes = updates.notes.trim() || null
   if (Object.keys(set).length > 0) {
     await db.update(unggahans).set(set).where(eq(unggahans.id, id))

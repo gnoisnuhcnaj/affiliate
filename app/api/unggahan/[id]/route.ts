@@ -19,6 +19,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
           socialAccountId?: string
           linkUpload?: string
           uploadedAt?: string
+          caption?: string | null
+          music?: string | null
           notes?: string | null
         }
       | null
@@ -50,6 +52,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       socialAccountId: body.socialAccountId,
       linkUpload: body.linkUpload ?? undefined,
       uploadedAt: body.uploadedAt,
+      caption: body.caption ?? undefined,
+      music: body.music ?? undefined,
       notes: body.notes ?? undefined,
     })
     return NextResponse.json({ ok: true })
