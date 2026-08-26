@@ -3,6 +3,7 @@ import { eq, inArray } from 'drizzle-orm'
 import { getDbOrThrow } from '@/db'
 import { products, socialAccounts, unggahans } from '@/db/schema'
 import { requireAuth } from '@/lib/api-auth-middleware'
+import { resolveActiveMember } from '@/lib/identity'
 import { deleteUnggahan, getUnggahanProductIds, updateUnggahan, validateUnggahan } from '@/lib/api-unggahan'
 
 export const dynamic = 'force-dynamic'
@@ -23,6 +24,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
           caption?: string | null
           music?: string | null
           notes?: string | null
+          picMemberId?: string | null
         }
       | null
     if (!body) return NextResponse.json({ error: 'Body tidak valid' }, { status: 400 })
@@ -57,6 +59,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       if (!account) return NextResponse.json({ error: 'Akun sosmed tidak ditemukan' }, { status: 400 })
     }
 
+    // null clears the PIC; an id must point at an active member.
+    if (body.picMemberId && !(await resolveActiveMember(db, body.picMemberId))) {
+      return NextResponse.json({ error: 'Anggota tim tidak ditemukan atau tidak aktif' }, { status: 400 })
+    }
+
     await updateUnggahan(db, id, {
       platform: body.platform,
       socialAccountId: body.socialAccountId,
@@ -65,6 +72,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       caption: body.caption ?? undefined,
       music: body.music ?? undefined,
       notes: body.notes ?? undefined,
+      picMemberId: body.picMemberId !== undefined ? body.picMemberId : undefined,
       productIds: body.productIds,
     })
     return NextResponse.json({ ok: true })

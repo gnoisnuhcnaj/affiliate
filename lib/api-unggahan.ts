@@ -1,7 +1,7 @@
 import { asc, desc, eq, inArray } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
-import { SOCIAL_PLATFORMS, photos, products, socialAccounts, unggahanProducts, unggahans } from '@/db/schema'
+import { SOCIAL_PLATFORMS, photos, products, socialAccounts, teamMembers, unggahanProducts, unggahans } from '@/db/schema'
 
 /**
  * Platform detection from a post URL's host. Kept generous with subdomains
@@ -130,6 +130,9 @@ export interface UnggahanView {
   socialAccountId: string
   accountName: string
   handledBy: string
+  /** PIC as a real person; null on legacy rows (badge fallback in the UI). */
+  picMemberId: string | null
+  picName: string | null
   /** Products marketed by this publication, in selection order. */
   products: { id: string; name: string }[]
   linkUpload: string
@@ -164,6 +167,8 @@ export async function listUnggahans(db: DbConnection): Promise<UnggahanView[]> {
     .orderBy(asc(unggahanProducts.position))
   const photoById = new Map(photoRows.map((p) => [p.id, p]))
   const accountById = new Map(accountRows.map((a) => [a.id, a]))
+  const memberRows = await db.select({ id: teamMembers.id, name: teamMembers.name }).from(teamMembers)
+  const memberNameById = new Map(memberRows.map((m) => [m.id, m.name]))
   const productsByUnggahan = new Map<string, { id: string; name: string }[]>()
   for (const row of productRows) {
     const list = productsByUnggahan.get(row.unggahanId) ?? []
@@ -182,6 +187,8 @@ export async function listUnggahans(db: DbConnection): Promise<UnggahanView[]> {
       socialAccountId: u.socialAccountId,
       accountName: accountById.get(u.socialAccountId)?.name ?? '(akun terhapus)',
       handledBy: accountById.get(u.socialAccountId)?.handledBy ?? 'staff',
+      picMemberId: u.picMemberId,
+      picName: u.picMemberId ? (memberNameById.get(u.picMemberId) ?? null) : null,
       products: productsByUnggahan.get(u.id) ?? [],
       linkUpload: u.linkUpload,
       uploadedAt: u.uploadedAt,
@@ -205,6 +212,8 @@ export interface UnggahanInput {
   caption?: string
   music?: string
   notes?: string
+  /** PIC team member id; null keeps the row without a person attribution. */
+  picMemberId?: string | null
   /** Products marketed by this publication, in selection order. */
   productIds: string[]
 }
@@ -232,6 +241,7 @@ export async function createUnggahan(db: DbConnection, input: UnggahanInput): Pr
     caption: input.caption?.trim() || null,
     music: input.music?.trim() || null,
     notes: input.notes?.trim() || null,
+    picMemberId: input.picMemberId ?? null,
   })
   await setUnggahanProducts(db, id, input.productIds)
   return id
@@ -247,6 +257,7 @@ export async function updateUnggahan(db: DbConnection, id: string, updates: Part
   if (updates.caption !== undefined) set.caption = updates.caption.trim() || null
   if (updates.music !== undefined) set.music = updates.music.trim() || null
   if (updates.notes !== undefined) set.notes = updates.notes.trim() || null
+  if (updates.picMemberId !== undefined) set.picMemberId = updates.picMemberId
   if (Object.keys(set).length > 0) {
     await db.update(unggahans).set(set).where(eq(unggahans.id, id))
   }

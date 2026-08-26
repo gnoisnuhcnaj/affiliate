@@ -54,6 +54,7 @@ import {
   NewUnggahanDialog,
   type AccountOption,
   type ContentOption,
+  type MemberOption,
   type ProductOption,
   type UnggahanData,
 } from './new-unggahan-dialog'
@@ -124,6 +125,7 @@ export function UnggahanPanel() {
   const [libraryItems, setLibraryItems] = useState<ContentOption[]>([])
   const [productOptions, setProductOptions] = useState<ProductOption[]>([])
   const [accounts, setAccounts] = useState<AccountOption[]>([])
+  const [activeMembers, setActiveMembers] = useState<MemberOption[]>([])
   const [error, setError] = useState(false)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<UnggahanData | null>(null)
@@ -142,16 +144,18 @@ export function UnggahanPanel() {
 
   const load = useCallback(async () => {
     try {
-      const [uRes, iRes, aRes, pRes] = await Promise.all([
+      const [uRes, iRes, aRes, pRes, tRes] = await Promise.all([
         fetch('/api/unggahan'),
         fetch('/api/photos'),
         fetch('/api/social-accounts'),
         fetch('/api/products'),
+        fetch('/api/team'),
       ])
       const uData = await uRes.json()
       const iData = await iRes.json()
       const aData = await aRes.json()
       const pData = await pRes.json()
+      const tData = await tRes.json()
       setRows((uData.unggahan ?? []) as UnggahanData[])
       // Library picker options keyed by ID (labels can duplicate).
       setLibraryItems(
@@ -167,6 +171,13 @@ export function UnggahanPanel() {
         })),
       )
       setAccounts((aData.accounts ?? []) as AccountOption[])
+      // Only active members can be picked as PIC; deactivated ones stay
+      // resolvable in existing rows via the list API's picName enrichment.
+      setActiveMembers(
+        ((tData.members ?? []) as Array<{ id: string; name: string; type: string; status: string }>)
+          .filter((m) => m.status === 'active')
+          .map((m) => ({ id: m.id, name: m.name, type: m.type })),
+      )
       setError(false)
     } catch {
       setError(true)
@@ -483,10 +494,12 @@ export function UnggahanPanel() {
                       <Badge variant="secondary">{PLATFORM_LABELS[u.platform] ?? u.platform}</Badge>
                     </TableCell>
                     <TableCell className="whitespace-nowrap">{u.accountName}</TableCell>
-                    <TableCell>
-                      <Badge variant={u.handledBy === 'agent' ? 'default' : 'outline'}>
-                        {u.handledBy === 'agent' ? 'Agent' : 'Staff'}
-                      </Badge>
+                    <TableCell className="whitespace-nowrap">
+                      {u.picName ?? (
+                        <Badge variant={u.handledBy === 'agent' ? 'default' : 'outline'}>
+                          {u.handledBy === 'agent' ? 'Agent' : 'Staff'}
+                        </Badge>
+                      )}
                     </TableCell>
                     <TableCell className="whitespace-nowrap">{formatDay(u.uploadedAt)}</TableCell>
                     <TableCell className="max-w-44">
@@ -607,6 +620,7 @@ export function UnggahanPanel() {
         products={productOptions}
         contents={libraryItems}
         accounts={accounts}
+        members={activeMembers}
         open={dialogOpen}
         onOpenChange={setDialogOpen}
         onChanged={() => void load()}

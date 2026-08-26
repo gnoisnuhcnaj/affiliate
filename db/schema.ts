@@ -264,6 +264,10 @@ export const unggahans = pgTable(
     caption: text('caption'), // caption actually posted on this publication
     music: text('music'), // sound/music used on this publication (title or link)
     notes: text('notes'),
+    // PIC as a real person (team member). Nullable: legacy rows keep the
+    // Agent/Staff badge fallback; members are deactivated, never deleted, so
+    // attribution history stays resolvable without an onDelete rule.
+    picMemberId: text('pic_member_id').references(() => teamMembers.id),
     // Latest measurement, denormalized for the tracking table. Delta is
     // computed server-side against the previous snapshot.
     latestMetrics: jsonb('latest_metrics'), // { views?, likes?, comments?, shares?, sales?, klikEtalase?, revenue? }

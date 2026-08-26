@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm'
 import { getDbOrThrow } from '@/db'
 import { photos, socialAccounts } from '@/db/schema'
 import { requireAuth } from '@/lib/api-auth-middleware'
+import { resolveActiveMember } from '@/lib/identity'
 import { allProductsExist, createUnggahan, listUnggahans, validateUnggahan } from '@/lib/api-unggahan'
 
 export const dynamic = 'force-dynamic'
@@ -37,6 +38,7 @@ export async function POST(request: Request) {
           caption?: string
           music?: string
           notes?: string
+          picMemberId?: string | null
         }
       | null
 
@@ -47,6 +49,9 @@ export async function POST(request: Request) {
     const db = await getDbOrThrow()
     if (!(await allProductsExist(db, body!.productIds!))) {
       return NextResponse.json({ error: 'Ada produk yang tidak ditemukan' }, { status: 400 })
+    }
+    if (body!.picMemberId && !(await resolveActiveMember(db, body!.picMemberId))) {
+      return NextResponse.json({ error: 'Anggota tim tidak ditemukan atau tidak aktif' }, { status: 400 })
     }
     const item = (await db.select({ id: photos.id }).from(photos).where(eq(photos.id, body!.photoId!)).limit(1))[0]
     if (!item) return NextResponse.json({ error: 'Item library tidak ditemukan' }, { status: 400 })
@@ -64,6 +69,7 @@ export async function POST(request: Request) {
       caption: body?.caption,
       music: body?.music,
       notes: body?.notes,
+      picMemberId: body?.picMemberId ?? null,
       productIds: body!.productIds!,
     })
     return NextResponse.json({ id }, { status: 201 })

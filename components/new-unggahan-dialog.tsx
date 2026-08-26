@@ -42,6 +42,13 @@ export interface ProductOption {
   brand: string
 }
 
+/** An active team member offered as PIC (staff and agent both qualify). */
+export interface MemberOption {
+  id: string
+  name: string
+  type: string
+}
+
 export interface AccountOption {
   id: string
   name: string
@@ -65,6 +72,9 @@ export interface UnggahanData {
   notes: string | null
   /** Products being marketed (list API); ids prefill the picker when editing. */
   products?: { id: string; name: string }[]
+  /** PIC person; null on legacy rows shows the Agent/Staff badge fallback. */
+  picMemberId?: string | null
+  picName?: string | null
   /** Enriched by the list API for the dashboard table; unused by this dialog. */
   latestMetrics?: Record<string, number> | null
   latestDelta?: Record<string, number> | null
@@ -89,6 +99,7 @@ export function NewUnggahanDialog({
   products,
   contents,
   accounts,
+  members,
   open,
   onOpenChange,
   onChanged,
@@ -97,6 +108,7 @@ export function NewUnggahanDialog({
   products: ProductOption[]
   contents: ContentOption[]
   accounts: AccountOption[]
+  members: MemberOption[]
   open: boolean
   onOpenChange: (open: boolean) => void
   onChanged?: () => void
@@ -104,6 +116,7 @@ export function NewUnggahanDialog({
   const [saving, setSaving] = useState(false)
   const [attempted, setAttempted] = useState(false)
   const [selectedProductIds, setSelectedProductIds] = useState<string[]>([])
+  const [picMemberId, setPicMemberId] = useState('')
   const [itemId, setItemId] = useState('')
   const [platform, setPlatform] = useState('')
   const [socialAccountId, setSocialAccountId] = useState('')
@@ -119,6 +132,7 @@ export function NewUnggahanDialog({
   useEffect(() => {
     if (!open) return
     setSelectedProductIds(unggahan?.products?.map((p) => p.id) ?? [])
+    setPicMemberId(unggahan?.picMemberId ?? '')
     setItemId(unggahan?.itemId ?? '')
     setPlatform(unggahan?.platform ?? '')
     setSocialAccountId(unggahan?.socialAccountId ?? '')
@@ -128,6 +142,26 @@ export function NewUnggahanDialog({
     setMusic(unggahan?.music ?? '')
     setNotes(unggahan?.notes ?? '')
     setAttempted(false)
+  }, [open, unggahan])
+
+  // New rows default PIC to whoever is logged in (staff or agent identity);
+  // edits keep their stored attribution — never silently re-attribute history.
+  useEffect(() => {
+    if (!open || unggahan) return
+    let alive = true
+    void (async () => {
+      try {
+        const res = await fetch('/api/auth/identity')
+        if (!res.ok) return
+        const data = (await res.json()) as { member?: { id: string } | null }
+        if (alive && data.member?.id) setPicMemberId(data.member.id)
+      } catch {
+        // Identity is optional — PIC stays empty and can be picked manually.
+      }
+    })()
+    return () => {
+      alive = false
+    }
   }, [open, unggahan])
 
   // Combobox groups: brand → its products, both sides alphabetical.
@@ -210,6 +244,7 @@ export function NewUnggahanDialog({
         caption: caption.trim(),
         music: music.trim(),
         notes: notes.trim(),
+        ...(picMemberId ? { picMemberId } : {}),
       }
       const res = unggahan
         ? await fetch(`/api/unggahan/${unggahan.id}`, {
@@ -428,6 +463,26 @@ export function NewUnggahanDialog({
               <p className="text-xs text-muted-foreground">Belum ada akun {PLATFORM_LABELS[platform]} terdaftar di /Akun.</p>
             )}
             {attempted && !filled.account && <FieldError>Akun sosmed wajib dipilih.</FieldError>}
+          </Field>
+
+          <Field>
+            <FieldLabel>PIC</FieldLabel>
+            <Select value={picMemberId || undefined} onValueChange={setPicMemberId}>
+              <SelectTrigger className="w-full">
+                <SelectValue placeholder="Pilih anggota tim" />
+              </SelectTrigger>
+              <SelectContent>
+                {members.map((m) => (
+                  <SelectItem key={m.id} value={m.id}>
+                    {m.name}
+                    {m.type === 'agent' ? ' · Agent' : ''}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {members.length === 0 && (
+              <p className="text-xs text-muted-foreground">Belum ada anggota tim aktif — daftarkan di /Tim.</p>
+            )}
           </Field>
 
           <Field>
