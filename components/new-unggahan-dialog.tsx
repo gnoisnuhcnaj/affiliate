@@ -24,8 +24,16 @@ import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { PLATFORM_LABELS } from './social-account-dialog'
 import { detectPlatform, suggestSocialAccountHandle } from '@/lib/api-unggahan'
+
+/** UI labels for the five publication platforms (SOCIAL_PLATFORMS). */
+export const PLATFORM_LABELS: Record<string, string> = {
+  threads: 'Threads',
+  facebook: 'Facebook',
+  instagram: 'Instagram',
+  tiktok: 'TikTok',
+  shopee: 'Shopee',
+}
 
 /** A library item offered by the picker — keyed by id (labels can duplicate). */
 export interface ContentOption {

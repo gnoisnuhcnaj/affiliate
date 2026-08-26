@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { createTestDb } from './helpers/test-db'
 import type { DbConnection } from '@/db'
-import { accounts, collections, collectionPhotos, hunts, photoProducts, photos, postings, products, socialAccounts, tasks, unggahans } from '@/db/schema'
+import { accounts, collections, collectionPhotos, hunts, photoProducts, photos, postings, products, tasks, unggahans } from '@/db/schema'
 import { startOfTodayIso } from '@/lib/day-window'
 import { dispatchTool } from '@/lib/mcp-tools'
 import type { McpStorage } from '@/lib/mcp-tools'
@@ -342,7 +342,7 @@ describe('dispatchTool — unggahan metrics cycle', () => {
     const itemId = nanoid()
     await db.insert(photos).values({ id: itemId, filename: 'poster.jpg' })
     const accountId = nanoid()
-    await db.insert(socialAccounts).values({ id: accountId, name: '@livougroup', platform })
+    await db.insert(accounts).values({ id: accountId, username: '@livougroup', platform })
     const id = nanoid()
     await db.insert(unggahans).values({
       id,

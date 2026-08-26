@@ -4,7 +4,6 @@ import { nanoid } from 'nanoid'
 import { createTestDb } from './helpers/test-db'
 import {
   accounts,
-  affiliateAccounts,
   collectionPhotos,
   collections,
   hunts,
@@ -130,9 +129,9 @@ describe('fetchAndAssignTasks', () => {
     // affiliate link lives in product_affiliate_links.
     const accountIdShopee = nanoid()
     const accountIdTiktok = nanoid()
-    await db.insert(affiliateAccounts).values([
-      { id: accountIdShopee, name: 'Rina', platform: 'shopee' },
-      { id: accountIdTiktok, name: 'Rina', platform: 'tiktok' },
+    await db.insert(accounts).values([
+      { id: accountIdShopee, username: 'Rina', platform: 'shopee' },
+      { id: accountIdTiktok, username: 'Rina', platform: 'tiktok' },
     ])
     const productId = await relinkPrimary(db, photoA, {
       shopeeLink: 'https://shopee.co.id/direct-a',
@@ -185,7 +184,7 @@ describe('fetchAndAssignTasks', () => {
     const db = await createTestDb()
     const { photoA } = await seedBase(db)
     const accountIdShopee = nanoid()
-    await db.insert(affiliateAccounts).values({ id: accountIdShopee, name: 'Default', platform: 'shopee' })
+    await db.insert(accounts).values({ id: accountIdShopee, username: 'Default', platform: 'shopee' })
     const productId = await relinkPrimary(db, photoA, {
       name: 'Dress',
       shopeeLink: '',

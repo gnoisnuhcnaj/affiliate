@@ -55,12 +55,17 @@ export function AffiliateLinkSection({ productId }: { productId: string }) {
     try {
       const [linksRes, accountsRes] = await Promise.all([
         fetch(`/api/products/${productId}/affiliate-links`),
-        fetch('/api/affiliate-accounts'),
+        // Link owners live in the registry now (ADR-0009): active shopee/tiktok Akun.
+        fetch('/api/accounts'),
       ])
       const linksData = await linksRes.json()
       const accountsData = await accountsRes.json()
       setLinks(linksData.links as AffiliateLinkRow[])
-      setAccounts((accountsData.accounts as AffiliateAccountOption[]) ?? [])
+      setAccounts(
+        ((accountsData.accounts ?? []) as Array<{ id: string; username: string; platform: string; archivedAt: string | null }>)
+          .filter((a) => !a.archivedAt && (a.platform === 'shopee' || a.platform === 'tiktok'))
+          .map((a) => ({ id: a.id, name: a.username, platform: a.platform })),
+      )
     } catch {
       toast.error('Gagal memuat link afiliasi')
     }

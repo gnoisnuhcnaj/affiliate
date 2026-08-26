@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { nanoid } from 'nanoid'
 import { createTestDb } from './helpers/test-db'
-import { photoProducts, photoSlides, photos, products, socialAccounts, unggahans } from '@/db/schema'
+import { accounts, photoProducts, photoSlides, photos, products, unggahans } from '@/db/schema'
 import {
   deleteLibraryItem,
   listLibraryItems,
@@ -174,7 +174,7 @@ describe('deleteLibraryItem', () => {
     const db = await createTestDb()
     await seedItem(db, { id: 'used' })
     const accountId = nanoid()
-    await db.insert(socialAccounts).values({ id: accountId, name: '@livou', platform: 'threads', handledBy: 'staff' })
+    await db.insert(accounts).values({ id: accountId, username: '@livou', platform: 'threads', handledBy: 'staff' })
     await db.insert(unggahans).values({
       id: nanoid(),
       photoId: 'used',

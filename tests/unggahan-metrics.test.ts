@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { nanoid } from 'nanoid'
 import { desc, eq } from 'drizzle-orm'
 import { createTestDb } from './helpers/test-db'
-import { photos, socialAccounts, unggahanMetrics, unggahans } from '@/db/schema'
+import { accounts, photos, unggahanMetrics, unggahans } from '@/db/schema'
 import {
   completeRefresh,
   listQueuedRefresh,
@@ -22,7 +22,7 @@ async function seedUnggahan(db: Awaited<ReturnType<typeof createTestDb>>, platfo
     videoFilename: 'v.mp4',
   })
   const accountId = nanoid()
-  await db.insert(socialAccounts).values({ id: accountId, name: '@a', platform })
+  await db.insert(accounts).values({ id: accountId, username: '@a', platform })
   const id = nanoid()
   await db.insert(unggahans).values({
     id,

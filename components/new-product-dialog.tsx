@@ -43,14 +43,19 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
   const [affiliateTiktokLink, setAffiliateTiktokLink] = useState('')
   const [affiliateTiktokAccountId, setAffiliateTiktokAccountId] = useState<string | null>(null)
 
-  // Load Akun Affiliate options while the dialog is open.
+  // Load registry Akun (shopee/tiktok owners, ADR-0009) while the dialog is open.
   useEffect(() => {
     if (!open) return
     let cancelled = false
-    fetch('/api/affiliate-accounts')
+    fetch('/api/accounts')
       .then((res) => res.json())
       .then((data) => {
-        if (!cancelled) setAffiliateOptions((data.accounts as Array<{ id: string; name: string; platform: string }>) ?? [])
+        if (cancelled) return
+        setAffiliateOptions(
+          ((data.accounts ?? []) as Array<{ id: string; username: string; platform: string; archivedAt: string | null }>)
+            .filter((a) => !a.archivedAt && (a.platform === 'shopee' || a.platform === 'tiktok'))
+            .map((a) => ({ id: a.id, name: a.username, platform: a.platform })),
+        )
       })
       .catch(() => {})
     return () => {

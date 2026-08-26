@@ -22,23 +22,6 @@ export const teamMembers = pgTable('team_members', {
 
 export const SOCIAL_PLATFORMS = ['threads', 'facebook', 'instagram', 'tiktok', 'shopee'] as const
 export type SocialPlatform = (typeof SOCIAL_PLATFORMS)[number]
-export const HANDLED_BY = ['agent', 'staff'] as const
-
-/**
- * Social media accounts used to publish Content organically — NOT Akun Threads
- * (agent commenting identities) and NOT Akun Affiliate (link owners). The
- * handledBy marking says who operates the account day to day.
- */
-export const socialAccounts = pgTable('social_accounts', {
-  id: text('id').primaryKey(),
-  name: text('name').notNull(), // handle/nama akun, e.g. "@livougroup"
-  platform: text('platform').notNull(), // SOCIAL_PLATFORMS
-  handledBy: text('handled_by').notNull().default('staff'), // HANDLED_BY
-  status: text('status').notNull().default('active'), // 'active' | 'paused'
-  notes: text('notes'),
-  createdAt: text('created_at').notNull().$defaultFn(nowIso),
-})
-
 
 export const collections = pgTable('collections', {
   id: text('id').primaryKey(),
@@ -268,26 +251,9 @@ export const AFFILIATE_PLATFORMS = ['shopee', 'tiktok'] as const
 export type AffiliatePlatform = (typeof AFFILIATE_PLATFORMS)[number]
 
 /**
- * Registration of one person in one affiliate program (Shopee OR TikTok —
- * one row per program). Not a login credential: it attributes who generated
- * the links and therefore who receives the commission.
- */
-export const affiliateAccounts = pgTable(
-  'affiliate_accounts',
-  {
-    id: text('id').primaryKey(),
-    name: text('name').notNull(),
-    platform: text('platform').notNull(), // 'shopee' | 'tiktok'
-    status: text('status').notNull().default('active'), // 'active' | 'paused'; informational only
-    notes: text('notes'),
-    createdAt: text('created_at').notNull().$defaultFn(nowIso),
-  },
-  (table) => [uniqueIndex('affiliate_accounts_name_platform_idx').on(table.name, table.platform)],
-)
-
-/**
  * The single active affiliate link for one product on one platform, owned by
- * an affiliate account. Replacing a link overwrites this row — no history.
+ * a registry Akun (ADR-0009 — the link owner is whoever receives commission).
+ * Replacing a link overwrites this row — no history.
  */
 export const productAffiliateLinks = pgTable(
   'product_affiliate_links',
@@ -298,7 +264,7 @@ export const productAffiliateLinks = pgTable(
       .references(() => products.id, { onDelete: 'cascade' }),
     affiliateAccountId: text('affiliate_account_id')
       .notNull()
-      .references(() => affiliateAccounts.id, { onDelete: 'cascade' }),
+      .references(() => accounts.id, { onDelete: 'cascade' }),
     platform: text('platform').notNull(), // 'shopee' | 'tiktok'
     link: text('link').notNull(),
     createdAt: text('created_at').notNull().$defaultFn(nowIso),
@@ -307,10 +273,10 @@ export const productAffiliateLinks = pgTable(
 )
 
 /**
- * One publication of one library asset to one platform by one Akun Sosmed.
- * Reposting the same asset to the same platform again is ALLOWED (new row) —
- * no dedupe. Deleting a referenced library item or Akun Sosmed is refused
- * (restrict).
+ * One publication of one library asset to one platform by one registry Akun
+ * (ADR-0009). Reposting the same asset to the same platform again is ALLOWED
+ * (new row) — no dedupe. Deleting a referenced library item or Akun is
+ * refused (restrict).
  */
 export const unggahans = pgTable(
   'unggahans',
@@ -322,7 +288,7 @@ export const unggahans = pgTable(
     platform: text('platform').notNull(), // SOCIAL_PLATFORMS
     socialAccountId: text('social_account_id')
       .notNull()
-      .references(() => socialAccounts.id, { onDelete: 'restrict' }),
+      .references(() => accounts.id, { onDelete: 'restrict' }),
     linkUpload: text('link_upload').notNull(), // public URL of the post
     uploadedAt: text('uploaded_at').notNull(), // ISO date, default today
     notes: text('notes'),

@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { asc, eq } from 'drizzle-orm'
+import { readFileSync } from 'node:fs'
 import { nanoid } from 'nanoid'
+import { PGlite } from '@electric-sql/pglite'
+import { drizzle } from 'drizzle-orm/pglite'
 import { createTestDb } from './helpers/test-db'
-import { accountHistory, accounts, collectionPhotos, collections, photoProducts, photoSlides, photos, productPhotos, products, socialAccounts, unggahans } from '@/db/schema'
+import * as schema from '@/db/schema'
+import { accountHistory, accounts, collectionPhotos, collections, photoProducts, photoSlides, photos, productAffiliateLinks, productPhotos, products, unggahans } from '@/db/schema'
 
 describe('database schema', () => {
   it('insert & select collection with photos', async () => {
@@ -287,7 +291,7 @@ describe('library model (jenis / photo_slides / unggahan re-point)', () => {
   it('refuses deleting a photo still referenced by an unggahan (restrict)', async () => {
     const db = await createTestDb()
     const accountId = nanoid()
-    await db.insert(socialAccounts).values({ id: accountId, name: '@livou', platform: 'threads' })
+    await db.insert(accounts).values({ id: accountId, username: '@livou', platform: 'threads' })
     const photoId = nanoid()
     await db.insert(photos).values({
       id: photoId,
@@ -377,5 +381,118 @@ describe('account registry (unified accounts, ADR-0009)', () => {
     expect(byUser['legacy.agent'].dailyLimit).toBe(25)
     expect(byUser['legacy.agent'].platform).toBe('threads') // default from migration
     expect(byUser['team@livou.id'].dailyLimit).toBeNull()
+  })
+})
+
+/**
+ * Ticket 03 contract (ADR-0009): migration 0018 folds the two legacy account
+ * tables into the registry. Verified against a REAL pre-state DB — the chain
+ * runs up to 0017, legacy rows are seeded, then 0018 executes by hand.
+ */
+describe('migration 0018 — legacy account backfill (ADR-0009 contract)', () => {
+  const BREAKPOINT = '--> statement-breakpoint'
+
+  async function applyMigrationByTag(client: InstanceType<typeof PGlite>, tag: string) {
+    const sql = readFileSync(`./drizzle/${tag}.sql`, 'utf8')
+    for (const stmt of sql.split(BREAKPOINT)) {
+      if (stmt.trim()) await client.exec(stmt)
+    }
+  }
+
+  async function createPreStateDb() {
+    const client = new PGlite()
+    const journal = JSON.parse(readFileSync('./drizzle/meta/_journal.json', 'utf8')) as {
+      entries: Array<{ tag: string }>
+    }
+    const idx = journal.entries.findIndex((e) => e.tag.startsWith('0018'))
+    expect(idx).toBeGreaterThan(0)
+    for (const { tag } of journal.entries.slice(0, idx)) await applyMigrationByTag(client, tag)
+    return client
+  }
+
+  it('moves both legacy tables into accounts keeping ids, then repoints FKs', async () => {
+    const client = await createPreStateDb()
+    // Existing registry row whose handle WILL collide with a social row.
+    // (created_at is explicit: its default lives in the app layer.)
+    await client.exec(
+      `INSERT INTO "accounts" ("id", "platform", "username", "created_at")
+       VALUES ('reg1', 'threads', '@livougroup', '2026-08-01T00:00:00.000Z')`,
+    )
+    await client.exec(`
+      INSERT INTO "social_accounts" ("id", "name", "platform", "handled_by", "notes", "created_at") VALUES
+        ('soc1', '@livougroup', 'threads', 'staff', 'catatan lama', '2026-08-02T00:00:00.000Z'),
+        ('soc2', '@rina', 'tiktok', 'agent', NULL, '2026-08-03T00:00:00.000Z');
+      INSERT INTO "affiliate_accounts" ("id", "name", "platform", "status", "created_at") VALUES
+        ('aff1', 'Rian Store', 'shopee', 'active', '2026-08-04T00:00:00.000Z'),
+        ('aff2', '@rina', 'tiktok', 'active', '2026-08-05T00:00:00.000Z');
+    `)
+
+    const journal = JSON.parse(readFileSync('./drizzle/meta/_journal.json', 'utf8')) as {
+      entries: Array<{ tag: string }>
+    }
+    const m18 = journal.entries.find((e) => e.tag.startsWith('0018'))!
+    await applyMigrationByTag(client, m18.tag)
+
+    // Legacy tables are gone.
+    await expect(client.exec(`SELECT * FROM "social_accounts"`)).rejects.toThrow()
+    await expect(client.exec(`SELECT * FROM "affiliate_accounts"`)).rejects.toThrow()
+
+    const db = drizzle(client, { schema })
+    const rows = await db.select().from(accounts)
+    // reg1 + soc1 + soc2 + aff1 + aff2 + the two rows migration 0007 seeded
+    // into affiliate_accounts (they ride the same backfill).
+    expect(rows).toHaveLength(7)
+    const byId = Object.fromEntries(rows.map((r) => [r.id, r]))
+    // Ids preserved; names/platform/flags carried over.
+    expect(byId['reg1'].username).toBe('@livougroup') // untouched
+    expect(byId['soc1'].username).toBe('@livougroup ·sosmed') // collision disambiguated
+    expect(byId['soc1'].persona).toBe('catatan lama') // legacy notes land in persona
+    expect(byId['soc2'].username).toBe('@rina')
+    expect(byId['soc2'].handledBy).toBe('agent')
+    expect(byId['soc2'].persona).toBeNull()
+    expect(byId['aff1'].username).toBe('Rian Store')
+    expect(byId['affiliate_livougroup_default_shopee']?.username).toBe('LivouGroup Default') // 0007 seed migrated too
+    expect(byId['aff2'].username).toBe('@rina ·afiliasi') // cross-table collision
+    expect(byId['aff2'].handledBy).toBeNull() // affiliate rows have no operator marking
+    for (const id of ['soc1', 'soc2', 'aff1', 'aff2']) {
+      expect(byId[id].dailyLimit).toBeNull()
+      expect(byId[id].archivedAt).toBeNull()
+      expect(byId[id].passwordEncrypted).toBeNull()
+    }
+
+    // The repointed FKs accept migrated ids and still enforce integrity.
+    await db.insert(photos).values({ id: 'ph1', filename: 'p.jpg' })
+    await db.insert(unggahans).values({
+      id: 'ug1',
+      photoId: 'ph1',
+      platform: 'tiktok',
+      socialAccountId: 'soc2',
+      linkUpload: 'https://www.tiktok.com/@rina/video/1',
+      uploadedAt: '2026-08-26',
+    })
+    await db.insert(products).values({
+      id: 'pr1',
+      brand: 'Livou',
+      name: 'Serum',
+      photoFilename: 'p.jpg',
+      shopeeLink: 'https://shopee.co.id/x',
+      picName: 'Rian', // NOT NULL without a DB default
+    })
+    await db.insert(productAffiliateLinks).values({
+      id: 'pl1',
+      productId: 'pr1',
+      affiliateAccountId: 'aff1',
+      platform: 'shopee',
+      link: 'https://s.shopee.co.id/x',
+    })
+    await expect(
+      db.insert(productAffiliateLinks).values({
+        id: 'pl2',
+        productId: 'pr1',
+        affiliateAccountId: 'no-such-account',
+        platform: 'tiktok',
+        link: 'https://vt.tiktok.com/x',
+      }),
+    ).rejects.toThrow()
   })
 })

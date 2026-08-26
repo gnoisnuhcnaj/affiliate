@@ -3,7 +3,7 @@ import { and, desc, eq, ilike } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { getDbOrThrow } from '@/db'
 import {
-  affiliateAccounts,
+  accounts,
   productAffiliateLinks,
   productPhotos,
   products,
@@ -90,24 +90,24 @@ export async function POST(request: Request) {
     const filename = productObjectKey(nanoid(), extensionFor(file.type), { brand, name })
 
     const id = nanoid()
-    // Validate affiliate accounts BEFORE uploading so a bad account id cannot
-    // leave an orphaned storage object behind.
+    // Validate link owners in the registry (ADR-0009) BEFORE uploading so a
+    // bad account id cannot leave an orphaned storage object behind.
     const affiliateRows: Array<{ platform: AffiliatePlatform; link: string; accountId: string }> = []
     if (affiliateShopeeLink) {
       const account = (
-        await db.select().from(affiliateAccounts).where(eq(affiliateAccounts.id, affiliateShopeeAccountId))
+        await db.select().from(accounts).where(eq(accounts.id, affiliateShopeeAccountId))
       )[0]
       if (!account || account.platform !== 'shopee') {
-        return NextResponse.json({ error: 'Akun affiliate Shopee tidak ditemukan' }, { status: 400 })
+        return NextResponse.json({ error: 'Akun Shopee pemilik link tidak ditemukan di Registry Akun' }, { status: 400 })
       }
       affiliateRows.push({ platform: 'shopee', link: affiliateShopeeLink, accountId: affiliateShopeeAccountId })
     }
     if (affiliateTiktokLink) {
       const account = (
-        await db.select().from(affiliateAccounts).where(eq(affiliateAccounts.id, affiliateTiktokAccountId))
+        await db.select().from(accounts).where(eq(accounts.id, affiliateTiktokAccountId))
       )[0]
       if (!account || account.platform !== 'tiktok') {
-        return NextResponse.json({ error: 'Akun affiliate TikTok tidak ditemukan' }, { status: 400 })
+        return NextResponse.json({ error: 'Akun TikTok pemilik link tidak ditemukan di Registry Akun' }, { status: 400 })
       }
       affiliateRows.push({ platform: 'tiktok', link: affiliateTiktokLink, accountId: affiliateTiktokAccountId })
     }

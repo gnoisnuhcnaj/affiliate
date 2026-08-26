@@ -32,3 +32,6 @@ tabel berbeda.
   dengan pesan jelas (tidak ada fallback plaintext senyap).
 - Endpoint `/api/social-accounts/*` dan `/api/affiliate-accounts/*` dihapus; konsumennya
   (Unggahan, Link Affiliate produk) pindah membaca registry Akun.
+- Catatan migrasi (2026-08, tiket 03): handle legacy yang bentrok dengan akun registry yang
+  sudah ada diganti suffix ` ·sosmed` / ` ·afiliasi`; kolom `notes` lama dipetakan ke `persona`
+  (field registry terdekat — bisa diedit setelahnya). Tidak ada kolom notes baru di registry.

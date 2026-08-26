@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { eq } from 'drizzle-orm'
 import { getDbOrThrow } from '@/db'
-import { photos, socialAccounts } from '@/db/schema'
+import { accounts, photos } from '@/db/schema'
 import { requireAuth } from '@/lib/api-auth-middleware'
 import { createUnggahan, listUnggahans, validateUnggahan } from '@/lib/api-unggahan'
 
@@ -45,9 +45,9 @@ export async function POST(request: Request) {
     const item = (await db.select({ id: photos.id }).from(photos).where(eq(photos.id, body!.photoId!)).limit(1))[0]
     if (!item) return NextResponse.json({ error: 'Item library tidak ditemukan' }, { status: 400 })
     const account = (
-      await db.select({ id: socialAccounts.id }).from(socialAccounts).where(eq(socialAccounts.id, body!.socialAccountId!)).limit(1)
+      await db.select({ id: accounts.id }).from(accounts).where(eq(accounts.id, body!.socialAccountId!)).limit(1)
     )[0]
-    if (!account) return NextResponse.json({ error: 'Akun sosmed tidak ditemukan' }, { status: 400 })
+    if (!account) return NextResponse.json({ error: 'Akun tidak ditemukan di Registry Akun' }, { status: 400 })
 
     const id = await createUnggahan(db, {
       photoId: body!.photoId!,

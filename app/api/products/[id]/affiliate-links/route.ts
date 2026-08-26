@@ -2,12 +2,12 @@ import { NextResponse } from 'next/server'
 import { and, eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { getDbOrThrow } from '@/db'
-import { AFFILIATE_PLATFORMS, affiliateAccounts, productAffiliateLinks, products } from '@/db/schema'
+import { AFFILIATE_PLATFORMS, accounts, productAffiliateLinks, products } from '@/db/schema'
 import { requireAuth } from '@/lib/api-auth-middleware'
 
 export const dynamic = 'force-dynamic'
 
-/** The affiliate links of one product, each with its owning account name. */
+/** The affiliate links of one product, each with its owning registry Akun. */
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params
@@ -17,12 +17,12 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
         platform: productAffiliateLinks.platform,
         link: productAffiliateLinks.link,
         createdAt: productAffiliateLinks.createdAt,
-        accountId: affiliateAccounts.id,
-        accountName: affiliateAccounts.name,
-        accountStatus: affiliateAccounts.status,
+        accountId: accounts.id,
+        accountName: accounts.username,
+        accountStatus: accounts.status,
       })
       .from(productAffiliateLinks)
-      .innerJoin(affiliateAccounts, eq(productAffiliateLinks.affiliateAccountId, affiliateAccounts.id))
+      .innerJoin(accounts, eq(productAffiliateLinks.affiliateAccountId, accounts.id))
       .where(eq(productAffiliateLinks.productId, id))
     return NextResponse.json({ links: rows })
   } catch (error) {
@@ -55,8 +55,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const db = await getDbOrThrow()
     const product = (await db.select().from(products).where(eq(products.id, id)))[0]
     if (!product) return NextResponse.json({ error: 'Produk tidak ditemukan' }, { status: 404 })
-    const account = (await db.select().from(affiliateAccounts).where(eq(affiliateAccounts.id, accountId)))[0]
-    if (!account) return NextResponse.json({ error: 'Akun affiliate tidak ditemukan' }, { status: 404 })
+    const account = (await db.select().from(accounts).where(eq(accounts.id, accountId)))[0]
+    if (!account) return NextResponse.json({ error: 'Akun pemilik link tidak ditemukan di Registry Akun' }, { status: 404 })
     if (account.platform !== platform) {
       return NextResponse.json(
         { error: `Akun ini terdaftar di program ${account.platform}, bukan ${platform}` },

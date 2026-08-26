@@ -1,7 +1,7 @@
 import { asc, desc, eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
-import { SOCIAL_PLATFORMS, photoProducts, photos, socialAccounts, unggahans } from '@/db/schema'
+import { SOCIAL_PLATFORMS, accounts, photoProducts, photos, unggahans } from '@/db/schema'
 import { libraryItemLabel } from './photos'
 
 /**
@@ -123,7 +123,7 @@ export interface UnggahanView {
 export async function listUnggahans(db: DbConnection): Promise<UnggahanView[]> {
   const rows = await db.select().from(unggahans).orderBy(desc(unggahans.uploadedAt), desc(unggahans.createdAt))
   const photoRows = await db.select().from(photos)
-  const accountRows = await db.select().from(socialAccounts)
+  const accountRows = await db.select().from(accounts)
   const productRows = await db.select().from(photoProducts).orderBy(asc(photoProducts.position))
   const photoById = new Map(photoRows.map((p) => [p.id, p]))
   const accountById = new Map(accountRows.map((a) => [a.id, a]))
@@ -146,7 +146,7 @@ export async function listUnggahans(db: DbConnection): Promise<UnggahanView[]> {
       itemType: item?.jenis ?? '',
       platform: u.platform,
       socialAccountId: u.socialAccountId,
-      accountName: accountById.get(u.socialAccountId)?.name ?? '(akun terhapus)',
+      accountName: accountById.get(u.socialAccountId)?.username ?? '(akun terhapus)',
       handledBy: accountById.get(u.socialAccountId)?.handledBy ?? 'staff',
       linkUpload: u.linkUpload,
       uploadedAt: u.uploadedAt,

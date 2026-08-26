@@ -51,8 +51,13 @@ import {
 import { JENIS_LABELS, libraryItemLabel } from '@/lib/photos'
 import { CommerceInputDialog } from './commerce-input-dialog'
 import { MetricsHistoryDialog } from './metrics-history-dialog'
-import { NewUnggahanDialog, type AccountOption, type ContentOption, type UnggahanData } from './new-unggahan-dialog'
-import { PLATFORM_LABELS } from './social-account-dialog'
+import {
+  NewUnggahanDialog,
+  PLATFORM_LABELS,
+  type AccountOption,
+  type ContentOption,
+  type UnggahanData,
+} from './new-unggahan-dialog'
 
 const PLATFORM_KEYS = Object.keys(PLATFORM_LABELS)
 
@@ -117,7 +122,8 @@ export function UnggahanPanel() {
       const [uRes, iRes, aRes] = await Promise.all([
         fetch('/api/unggahan'),
         fetch('/api/photos'),
-        fetch('/api/social-accounts'),
+        // Registry Akun (ADR-0009) — archived rows are not publishable.
+        fetch('/api/accounts'),
       ])
       const uData = await uRes.json()
       const iData = await iRes.json()
@@ -129,7 +135,12 @@ export function UnggahanPanel() {
           (p) => ({ id: p.id, name: libraryItemLabel(p), type: p.jenis ?? '' }),
         ),
       )
-      setAccounts((aData.accounts ?? []) as AccountOption[])
+      // Registry rows speak `username`; the picker option stays `name`.
+      setAccounts(
+        ((aData.accounts ?? []) as Array<{ id: string; username: string; platform: string; archivedAt: string | null }>)
+          .filter((a) => !a.archivedAt)
+          .map((a) => ({ id: a.id, name: a.username, platform: a.platform })),
+      )
       setError(false)
     } catch {
       setError(true)

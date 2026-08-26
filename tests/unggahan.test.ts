@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { nanoid } from 'nanoid'
 import { createTestDb } from './helpers/test-db'
-import { photoProducts, photos, socialAccounts, unggahans } from '@/db/schema'
+import { accounts, photoProducts, photos } from '@/db/schema'
 import { deleteLibraryItem } from '@/lib/api-library'
-import { deleteSocialAccount } from '@/lib/api-social-accounts'
 import {
   createUnggahan,
   deleteUnggahan,
@@ -46,11 +45,11 @@ async function seedItem(
 
 async function seedAccount(
   db: Awaited<ReturnType<typeof createTestDb>>,
-  name = '@livougroup',
+  username = '@livougroup',
   platform = 'tiktok',
 ) {
   const id = nanoid()
-  await db.insert(socialAccounts).values({ id, name, platform })
+  await db.insert(accounts).values({ id, username, platform })
   return id
 }
 
@@ -255,7 +254,6 @@ describe('deleteUnggahan', () => {
     }))!
     await deleteUnggahan(db, id)
     expect(await listUnggahans(db)).toHaveLength(0)
-    void unggahans
   })
 })
 
@@ -278,20 +276,5 @@ describe('delete guards', () => {
     await deleteUnggahan(db, uggId)
     const allowed = await deleteLibraryItem(db, itemId)
     expect(allowed.ok).toBe(true)
-  })
-
-  it('refuses deleting an Akun Sosmed still used by unggahan', async () => {
-    const db = await createTestDb()
-    const itemId = await seedItem(db)
-    const accountId = await seedAccount(db)
-    await createUnggahan(db, {
-      photoId: itemId,
-      platform: 'tiktok',
-      socialAccountId: accountId,
-      linkUpload: 'https://www.tiktok.com/@a/video/1',
-    })
-    const result = await deleteSocialAccount(db, accountId)
-    expect(result.ok).toBe(false)
-    expect(result.usedBy).toBe(1)
   })
 })
