@@ -40,14 +40,12 @@ const GALLERY_LINKED_PHOTOS = [
   { slug: 'dummy-tas-e', rgb: [20, 184, 166] as [number, number, number], productName: 'Tas Selempang Kanvas', picName: '🧪 PIC Demo' },
 ] as const
 
-// One gallery photo WITHOUT a product link — demonstrates the legacy fallback.
-const GALLERY_UNLINKED_PHOTO = {
-  slug: 'dummy-legacy',
+// One MULTI-product gallery photo (ADR-0008): features BOTH dummy products,
+// serum first so it stays the primary ({link}) product.
+const GALLERY_MULTI_PRODUCT_PHOTO = {
+  slug: 'dummy-multi',
   rgb: [245, 158, 11] as [number, number, number],
-  productName: '🧪 Foto Tanpa Produk',
-  brand: '🧪 Livou',
   picName: '🧪 PIC Demo',
-  affiliateLink: 'https://shopee.co.id/dummy/legacy',
 } as const
 
 const ACCOUNTS = [
@@ -285,16 +283,16 @@ async function main() {
     console.log(`  + ${product.brand} — ${product.name} (${bytes.length} bytes)`)
   }
 
-  // 3. Gallery photos: 10 linked to products (links snapshotted from the
-  // product) + 1 unlinked photo as the legacy-fallback example.
+  // 3. Gallery photos: 10 single-product photos (links snapshotted from the
+  // product) + 1 multi-product demo content (ADR-0008 — produk wajib ≥1).
   step('Gallery foto')
-  const existing = await api<{ photos: Array<{ id: string; productId: string | null; productName: string }> }>('GET', '/api/photos')
+  const existing = await api<{ photos: Array<{ id: string; products: Array<{ productId: string | null }> }> }>('GET', '/api/photos')
   const photoIds: string[] = []
-  const uploadOne = async (filename: string, bytes: Buffer, picName: string, productId: string | null, productName: string): Promise<string> => {
+  const uploadOne = async (filename: string, bytes: Buffer, picName: string, productIds: string[], productName: string): Promise<string> => {
     const form = new FormData()
     form.append('photos', new Blob([new Uint8Array(bytes)], { type: 'image/png' }), filename)
     form.append('pics', picName)
-    if (productId) form.append('productId', productId)
+    for (const pid of productIds) form.append('productIds', pid)
     const res = await fetch(`${BASE_URL}/api/photos`, { method: 'POST', body: form })
     const result = (await res.json()) as { added?: Array<{ id: string }>; errors?: string[] }
     if (!res.ok || !result.added?.length) {
@@ -304,10 +302,11 @@ async function main() {
     return result.added[0].id
   }
   // Idempotency: the server generates filenames, so dedupe by counting photos
-  // already linked to each product — upload only the missing ones.
+  // whose PRIMARY product (products[0]) is each one — upload only the missing.
   const seededPerProduct = new Map<string, number>()
   for (const photo of existing.photos) {
-    if (photo.productId) seededPerProduct.set(photo.productId, (seededPerProduct.get(photo.productId) ?? 0) + 1)
+    const primaryId = photo.products[0]?.productId
+    if (primaryId) seededPerProduct.set(primaryId, (seededPerProduct.get(primaryId) ?? 0) + 1)
   }
   const uploadedThisRun = new Map<string, number>()
   for (const source of GALLERY_LINKED_PHOTOS) {
@@ -319,29 +318,28 @@ async function main() {
       console.log(`  ~ ${source.productName} sudah cukup (${totalForProduct}), skip upload`)
       continue
     }
-    photoIds.push(await uploadOne(`${source.slug}.png`, solidPng(800, 800, source.rgb), source.picName, productId, source.productName))
+    photoIds.push(await uploadOne(`${source.slug}.png`, solidPng(800, 800, source.rgb), source.picName, [productId], source.productName))
     uploadedThisRun.set(productId, (uploadedThisRun.get(productId) ?? 0) + 1)
   }
-  // Unlinked fallback photo uses the legacy per-photo fields.
-  const unlinkedFound = existing.photos.find((p) => p.productName === GALLERY_UNLINKED_PHOTO.productName)
-  if (unlinkedFound) {
-    console.log(`  ~ ${GALLERY_UNLINKED_PHOTO.productName} sudah ada, skip upload`)
-    photoIds.push(unlinkedFound.id)
+  // Multi-product demo content: BOTH dummy products on one content, serum
+  // first so it is the primary ({link}) product. Detected by its >1 products.
+  const multiSerumId = productIdByName.get('Serum Glowing')
+  const multiTasId = productIdByName.get('Tas Selempang Kanvas')
+  if (!multiSerumId || !multiTasId) throw new Error('Produk dummy tidak ditemukan — seed produk dulu')
+  const multiFound = existing.photos.find((p) => p.products.length > 1)
+  if (multiFound) {
+    console.log('  ~ foto multi-produk sudah ada, skip upload')
+    photoIds.push(multiFound.id)
   } else {
-    const form = new FormData()
-    const bytes = solidPng(800, 800, GALLERY_UNLINKED_PHOTO.rgb)
-    form.append('photos', new Blob([new Uint8Array(bytes)], { type: 'image/png' }), `${GALLERY_UNLINKED_PHOTO.slug}.png`)
-    form.append('links', GALLERY_UNLINKED_PHOTO.affiliateLink)
-    form.append('productNames', GALLERY_UNLINKED_PHOTO.productName)
-    form.append('brands', GALLERY_UNLINKED_PHOTO.brand)
-    form.append('pics', GALLERY_UNLINKED_PHOTO.picName)
-    const res = await fetch(`${BASE_URL}/api/photos`, { method: 'POST', body: form })
-    const result = (await res.json()) as { added?: Array<{ id: string }>; errors?: string[] }
-    if (!res.ok || !result.added?.length) {
-      throw new Error(`Upload ${GALLERY_UNLINKED_PHOTO.slug} gagal -> ${res.status}: ${JSON.stringify(result.errors ?? result)}`)
-    }
-    photoIds.push(result.added[0].id)
-    console.log(`  + ${GALLERY_UNLINKED_PHOTO.productName} (${bytes.length} bytes)`)
+    const bytes = solidPng(800, 800, GALLERY_MULTI_PRODUCT_PHOTO.rgb)
+    const id = await uploadOne(
+      `${GALLERY_MULTI_PRODUCT_PHOTO.slug}.png`,
+      bytes,
+      GALLERY_MULTI_PRODUCT_PHOTO.picName,
+      [multiSerumId, multiTasId],
+      '🧪 Konten Multi-Produk',
+    )
+    photoIds.push(id)
   }
 
   // 4. Collections + attach photos. Collection 2 is paused immediately after

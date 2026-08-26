@@ -7,6 +7,7 @@ import { InView } from '@/components/core/in-view'
 import type { ProductForCarousel } from './product-carousel-modal'
 import { ProductCarouselMorph } from './product-carousel-morph'
 import { JENIS_LABELS, libraryItemLabel } from '@/lib/photos'
+import type { LibraryProductRef } from '@/lib/api-library'
 
 export interface GalleryPhoto {
   id: string
@@ -16,13 +17,9 @@ export interface GalleryPhoto {
   videoFilename?: string | null
   /** Carousel slides in playback order (cover excluded). */
   slideFilenames?: string[]
-  affiliateLink: string
-  productName: string
-  brand: string
+  /** Featured products in order (ADR-0008) — [0] is the PRIMARY ({link}). */
+  products: LibraryProductRef[]
   picName: string
-  productId: string | null
-  shopeeLink: string | null
-  tiktokLink: string | null
   comment: string | null
   uploadedAt: string
 }
@@ -36,6 +33,7 @@ const CARD_VARIANTS = {
 
 /** Bottom overlay shared by every card variant: label left, brand right. */
 function CardOverlay({ photo }: { photo: GalleryPhoto }) {
+  const primary = photo.products[0]
   const label = libraryItemLabel(photo)
   return (
     <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent px-4 pb-4">
@@ -43,9 +41,9 @@ function CardOverlay({ photo }: { photo: GalleryPhoto }) {
         <span className="text-white drop-shadow-md truncate max-w-[70%]" title={label}>
           {label}
         </span>
-        {photo.brand && (
+        {primary?.brand && (
           <span className="text-white/90 drop-shadow-md whitespace-nowrap">
-            {photo.brand}
+            {primary.brand}
           </span>
         )}
       </div>
@@ -61,7 +59,14 @@ export function GalleryGrid({ initialPhotos }: { initialPhotos: GalleryPhoto[] }
   const imageItems = useMemo(() => initialPhotos.filter((p) => p.jenis !== 'reel'), [initialPhotos])
   const reels = useMemo(() => initialPhotos.filter((p) => p.jenis === 'reel'), [initialPhotos])
   const carouselItems = useMemo<ProductForCarousel[]>(
-    () => imageItems.map((p) => ({ ...p, extraFilenames: p.slideFilenames ?? [] })),
+    () =>
+      imageItems.map((p) => ({
+        ...p,
+        // The modal displays the PRIMARY product's identity.
+        productName: p.products[0]?.productName ?? '',
+        brand: p.products[0]?.brand ?? '',
+        extraFilenames: p.slideFilenames ?? [],
+      })),
     [imageItems],
   )
 

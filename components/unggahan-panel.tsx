@@ -125,7 +125,7 @@ export function UnggahanPanel() {
       setRows((uData.unggahan ?? []) as UnggahanData[])
       // Library picker options keyed by ID (labels can duplicate).
       setLibraryItems(
-        ((iData.photos ?? []) as Array<{ id: string; judul?: string | null; brand?: string | null; productName?: string | null; jenis?: string }>).map(
+        ((iData.photos ?? []) as Array<{ id: string; judul?: string | null; products?: Array<{ brand: string; productName: string }>; jenis?: string }>).map(
           (p) => ({ id: p.id, name: libraryItemLabel(p), type: p.jenis ?? '' }),
         ),
       )

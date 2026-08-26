@@ -5,6 +5,7 @@ import {
   collectionPhotos,
   collections,
   hunts,
+  photoProducts,
   photos,
   postings,
   productAffiliateLinks,
@@ -14,7 +15,6 @@ import {
 } from '@/db/schema'
 import { isStaleAssigned, pickAccount, type AccountUsage } from './task-assignment'
 import { logActivity } from './activity-log'
-import { effectiveAffiliateLink } from './photos'
 import { photoPublicUrl } from './r2'
 import { startOfTodayIso as pinnedStartOfTodayIso } from './day-window'
 
@@ -144,46 +144,65 @@ async function buildPayload(
   if (!hunt || !collection || !account) {
     throw new Error(`task ${taskId} references missing hunt/collection/account`)
   }
+  // Featured-product rows ride along ordered AFTER the album position, so
+  // grouping by photo keeps the FIRST row per photo as its primary product
+  // (photo_products.position 1) — its links feed `{link}` and the top-level
+  // affiliateLink. Payload shape is unchanged from the single-product era.
   const albumRows = await db
     .select({
       filename: photos.filename,
-      affiliateLink: photos.affiliateLink,
-      productId: photos.productId,
-      // Direct catalog links snapshot on the photo (fallback for standalone
-      // photos); product-linked photos resolve live below.
-      shopeeLink: photos.shopeeLink,
-      tiktokLink: photos.tiktokLink,
-      productName: photos.productName,
-      brand: photos.brand,
-      position: collectionPhotos.position,
+      productId: photoProducts.productId,
+      shopeeLink: photoProducts.shopeeLink,
+      tiktokLink: photoProducts.tiktokLink,
+      productName: photoProducts.productName,
+      brand: photoProducts.brand,
+      albumPosition: collectionPhotos.position,
+      productPosition: photoProducts.position,
     })
     .from(collectionPhotos)
     .innerJoin(photos, eq(collectionPhotos.photoId, photos.id))
+    .leftJoin(photoProducts, eq(photoProducts.photoId, photos.id))
     .where(and(eq(collectionPhotos.collectionId, collectionId), eq(photos.jenis, 'single_photo')))
-    .orderBy(asc(collectionPhotos.position))
+    .orderBy(asc(collectionPhotos.position), asc(photoProducts.position))
 
-  const productIds = [...new Set(albumRows.map((p) => p.productId).filter((id): id is string => id !== null))]
+  const rowsByPhoto = new Map<string, Array<{
+    filename: string
+    productId: string | null
+    shopeeLink: string | null
+    tiktokLink: string | null
+    productName: string | null
+    brand: string | null
+  }>>()
+  for (const row of albumRows) {
+    const list = rowsByPhoto.get(row.filename) ?? []
+    list.push(row)
+    rowsByPhoto.set(row.filename, list)
+  }
+
+  const primaries = [...rowsByPhoto.values()].map((rows) => rows[0])
+  const productIds = [...new Set(primaries.map((p) => p.productId).filter((id): id is string => id !== null))]
   const liveLinks = await currentProductLinks(db, productIds)
 
-  const rowsWithLinks = albumRows.map((p) => {
+  const payloadPhotos = primaries.map((p) => {
     const live = p.productId ? liveLinks.get(p.productId) : undefined
-    const shopee = live?.shopee ?? effectiveAffiliateLink(p) // last resort: the photo's own legacy link
+    // Live registered links win; the link-time snapshot is the fallback.
+    const shopee = live?.shopee ?? p.shopeeLink ?? ''
     const tiktok = live ? live.tiktok : p.tiktokLink
-    return { ...p, shopeeEffective: shopee, tiktokEffective: tiktok }
+    return {
+      url: photoPublicUrl(p.filename),
+      affiliateLink: shopee,
+      tiktokAffiliateLink: tiktok,
+      productName: p.productName ?? '',
+      brand: p.brand ?? '',
+    }
   })
-  const firstLink = rowsWithLinks[0]?.shopeeEffective ?? ''
+  const firstLink = payloadPhotos[0]?.affiliateLink ?? ''
 
   return {
     taskId,
     postUrl: hunt.postUrl,
     authorUsername: hunt.authorUsername,
-    photos: rowsWithLinks.map((p) => ({
-      url: photoPublicUrl(p.filename),
-      affiliateLink: p.shopeeEffective,
-      tiktokAffiliateLink: p.tiktokEffective,
-      productName: p.productName,
-      brand: p.brand,
-    })),
+    photos: payloadPhotos,
     captionTemplate: collection.captionTemplate,
     caption: collection.captionTemplate.replaceAll('{link}', firstLink),
     affiliateLink: firstLink,

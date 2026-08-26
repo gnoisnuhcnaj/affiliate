@@ -18,7 +18,8 @@ import { Input } from '@/components/ui/input'
 export interface PickerPhoto {
   id: string
   filename: string
-  affiliateLink: string
+  /** Server-built haystack: judul + every featured product's brand & name. */
+  searchText: string
 }
 
 export function GalleryPicker({
@@ -39,7 +40,7 @@ export function GalleryPicker({
   const inAlbum = new Set(alreadyInAlbum)
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase()
-    return allPhotos.filter((p) => !inAlbum.has(p.id) && (q === '' || p.affiliateLink.toLowerCase().includes(q)))
+    return allPhotos.filter((p) => !inAlbum.has(p.id) && (q === '' || p.searchText.toLowerCase().includes(q)))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allPhotos, search, alreadyInAlbum])
 
@@ -82,7 +83,7 @@ export function GalleryPicker({
           <DialogTitle>Tambah dari Content</DialogTitle>
           <DialogDescription>Pilih foto yang sudah ada di gallery untuk masuk album ini.</DialogDescription>
         </DialogHeader>
-        <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari berdasarkan link..." />
+        <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari berdasarkan produk atau judul..." />
         {visible.length === 0 ? (
           <p className="py-8 text-center text-sm text-muted-foreground">
             Tidak ada foto yang cocok{inAlbum.size > 0 ? ' (foto yang sudah ada di album tidak ditampilkan)' : ''}.

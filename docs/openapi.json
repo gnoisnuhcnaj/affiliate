@@ -108,7 +108,7 @@
       },
       "Photo": {
         "type": "object",
-        "description": "Satu foto carousel beserta identitas dan link efektifnya. Link di-resolve LIVE dari kondisi produk terbaru saat task diambil (link affiliate terdaftar menang atas link katalog langsung; foto tanpa produk memakai link legacy-nya).",
+        "description": "Satu foto carousel beserta identitas dan link efektifnya. Link di-resolve LIVE dari kondisi produk terbaru saat task diambil (link affiliate terdaftar menang atas snapshot link katalog saat foto di-link).",
         "properties": {
           "url": {
             "type": "string",
@@ -119,21 +119,21 @@
           },
           "affiliateLink": {
             "type": "string",
-            "description": "Link efektif platform Shopee untuk foto ini: link affiliate Shopee terdaftar di produk, kalau tidak ada link produk langsung (katalog), kalau tidak link legacy foto standalone.",
+            "description": "Link efektif platform Shopee untuk foto ini: link affiliate Shopee terdaftar di produk utamanya, kalau tidak ada link produk langsung (katalog).",
             "examples": [
               "https://shopee.co.id/dummy/reg-serum-glowing"
             ]
           },
           "productName": {
             "type": "string",
-            "description": "Nama produk foto ini. Bisa string kosong untuk foto tanpa produk.",
+            "description": "Nama produk utama foto ini — snapshot saat produk di-link ke foto (tidak berubah meski nama di registry diganti).",
             "examples": [
               "Serum Glowing"
             ]
           },
           "brand": {
             "type": "string",
-            "description": "Brand produk foto ini.",
+            "description": "Brand produk utama foto ini — snapshot saat produk di-link ke foto.",
             "examples": [
               "Livou"
             ]

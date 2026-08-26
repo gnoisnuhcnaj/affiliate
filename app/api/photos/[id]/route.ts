@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server'
-import { eq } from 'drizzle-orm'
+import { eq, inArray } from 'drizzle-orm'
+import { nanoid } from 'nanoid'
 import { getDbOrThrow } from '@/db'
-import { photoSlides, photos, products } from '@/db/schema'
-import { productLinkSnapshot } from '@/lib/photos'
+import { photoProducts, photoSlides, photos, products } from '@/db/schema'
+import { productLinkRow } from '@/lib/photos'
 import { deleteLibraryItem, updateLibraryItem, validateLibraryMedia } from '@/lib/api-library'
 import { deletePhoto } from '@/lib/r2'
 import { requireAuth } from '@/lib/api-auth-middleware'
@@ -20,10 +21,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
     const { id } = await params
     const body = (await request.json().catch(() => null)) as {
-      productId?: string | null
-      affiliateLink?: string
-      productName?: string
-      brand?: string
+      productIds?: string[]
       picName?: string
       comment?: string | null
       judul?: string | null
@@ -40,9 +38,6 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const hasLibraryFields = LIBRARY_KEYS.some((k) => body[k] !== undefined)
 
     const updates: Partial<typeof photos.$inferInsert> = {}
-    if (body.affiliateLink !== undefined) updates.affiliateLink = body.affiliateLink.trim()
-    if (body.productName !== undefined) updates.productName = body.productName.trim()
-    if (body.brand !== undefined) updates.brand = body.brand.trim()
     // When library fields are present, picName/comment go through
     // updateLibraryItem instead (it owns their nullable semantics).
     if (!hasLibraryFields) {
@@ -51,17 +46,23 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       if (body.comment !== undefined) updates.comment = body.comment?.trim() || null
     }
 
-    // Relink to a registered product: copy its links, name and brand as snapshots.
-    if (body.productId !== undefined) {
-      if (body.productId === null) {
-        updates.productId = null
-        updates.shopeeLink = null
-        updates.tiktokLink = null
-      } else {
-        const product = (await db.select().from(products).where(eq(products.id, body.productId)))[0]
-        if (!product) return NextResponse.json({ error: 'Produk tidak ditemukan' }, { status: 404 })
-        Object.assign(updates, productLinkSnapshot(product))
+    // Featured products are replaced wholesale (ADR-0008): every listed id is
+    // re-snapshotted at positions 1..N; rows for dropped products disappear.
+    let replacementRows: Array<typeof photoProducts.$inferInsert> | null = null
+    if (body.productIds !== undefined) {
+      const productIds = body.productIds.map((v) => String(v).trim()).filter((v) => v.length > 0)
+      if (productIds.length === 0) {
+        return NextResponse.json({ error: 'Konten wajib punya minimal 1 produk' }, { status: 400 })
       }
+      if (new Set(productIds).size !== productIds.length) {
+        return NextResponse.json({ error: 'Produk tidak boleh dipilih dua kali' }, { status: 400 })
+      }
+      const found = await db.select().from(products).where(inArray(products.id, productIds))
+      if (found.length !== productIds.length) {
+        return NextResponse.json({ error: 'Produk tidak ditemukan' }, { status: 404 })
+      }
+      const byId = new Map(found.map((p) => [p.id, p]))
+      replacementRows = productIds.map((pid, i) => ({ id: nanoid(), photoId: id, ...productLinkRow(byId.get(pid)!, i + 1) }))
     }
 
     const hasEmpty = Object.values(updates).some((v) => typeof v === 'string' && v.length === 0)
@@ -93,6 +94,13 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       await db.update(photos).set(updates).where(eq(photos.id, id))
     }
 
+    // Applied after the scalar updates succeeded — the wholesale product
+    // replace is its own concern and must not be half-applied on a 400 above.
+    if (replacementRows) {
+      await db.delete(photoProducts).where(eq(photoProducts.photoId, id))
+      await db.insert(photoProducts).values(replacementRows)
+    }
+
     // Media sets are replaced wholesale; whatever keys the item no longer
     // references is deleted from storage after the DB write succeeded.
     if (hasLibraryFields) {
@@ -113,7 +121,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       }
     }
 
-    if (Object.keys(updates).length === 0 && !hasLibraryFields) {
+    if (Object.keys(updates).length === 0 && !hasLibraryFields && !replacementRows) {
       return NextResponse.json({ error: 'Tidak ada field untuk diubah' }, { status: 400 })
     }
     return NextResponse.json({ ok: true })

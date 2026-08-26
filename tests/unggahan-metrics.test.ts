@@ -20,7 +20,6 @@ async function seedUnggahan(db: Awaited<ReturnType<typeof createTestDb>>, platfo
     jenis: 'reel',
     judul: 'Poster',
     videoFilename: 'v.mp4',
-    affiliateLink: '',
   })
   const accountId = nanoid()
   await db.insert(socialAccounts).values({ id: accountId, name: '@a', platform })

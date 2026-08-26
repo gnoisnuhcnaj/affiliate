@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { createTestDb } from './helpers/test-db'
 import type { DbConnection } from '@/db'
-import { accounts, collections, collectionPhotos, hunts, photos, postings, socialAccounts, tasks, unggahans } from '@/db/schema'
+import { accounts, collections, collectionPhotos, hunts, photoProducts, photos, postings, products, socialAccounts, tasks, unggahans } from '@/db/schema'
 import { startOfTodayIso } from '@/lib/day-window'
 import { dispatchTool } from '@/lib/mcp-tools'
 import type { McpStorage } from '@/lib/mcp-tools'
@@ -29,6 +29,36 @@ async function seedAssignedTask(db: DbConnection) {
   const taskId = nanoid()
   await db.insert(tasks).values({ id: taskId, collectionId, huntId, status: 'assigned', accountId })
   return { collectionId, accountId, huntId, taskId }
+}
+
+/** Registers a product and links it to a photo as its PRIMARY featured row (ADR-0008). */
+async function seedPrimaryProduct(
+  db: DbConnection,
+  photoId: string,
+  opts: { name?: string; brand?: string; shopeeLink: string },
+): Promise<string> {
+  const productId = nanoid()
+  const productName = opts.name ?? 'Yellow Dress'
+  const brand = opts.brand ?? 'Livou'
+  await db.insert(products).values({
+    id: productId,
+    brand,
+    name: productName,
+    photoFilename: 'p.jpg',
+    shopeeLink: opts.shopeeLink,
+    picName: 'p',
+  })
+  await db.insert(photoProducts).values({
+    id: nanoid(),
+    photoId,
+    productId,
+    productName,
+    brand,
+    shopeeLink: opts.shopeeLink,
+    tiktokLink: null,
+    affiliateLink: opts.shopeeLink,
+  })
+  return productId
 }
 
 const fakeStorage: McpStorage & { uploads: Array<{ filename: string }> } = {
@@ -57,9 +87,11 @@ describe('dispatchTool — write cycle', () => {
     // fetchAndAssignTasks only picks PENDING tasks; flip the seeded assigned
     // one back so this test exercises the assignment path itself.
     await db.update(tasks).set({ status: 'pending', accountId: null, assignedAt: null }).where(eq(tasks.id, taskId))
-    // A fetchable task also needs at least one photo in its collection.
+    // A fetchable task also needs at least one postable (single_photo) content
+    // with a primary product in its collection.
     const photoId = nanoid()
-    await db.insert(photos).values({ id: photoId, filename: 'a.jpg', affiliateLink: 'https://s.shopee.co.id/x' })
+    await db.insert(photos).values({ id: photoId, filename: 'a.jpg' })
+    await seedPrimaryProduct(db, photoId, { shopeeLink: 'https://s.shopee.co.id/x' })
     await db.insert(collectionPhotos).values({ collectionId, photoId, position: 0 })
 
     const result = await dispatchTool(db, 'fetchTasks', {})
@@ -239,12 +271,27 @@ describe('dispatchTool — attachFailureScreenshot ordering', () => {
 })
 
 describe('dispatchTool — read tools', () => {
-  it('listContentPhotos returns photos with effective links and public urls', async () => {
+  it('listContentPhotos returns primary-product snapshots and filters by productId', async () => {
     const db = await createTestDb()
+    const one = nanoid()
+    const two = nanoid()
     await db.insert(photos).values([
-      { id: nanoid(), filename: 'one.jpg', affiliateLink: '', shopeeLink: 'https://s.shopee.co.id/live' },
-      { id: nanoid(), filename: 'two.jpg', affiliateLink: 'https://legacy.example/l' },
+      { id: one, filename: 'one.jpg' },
+      { id: two, filename: 'two.jpg' },
     ])
+    const serumId = await seedPrimaryProduct(db, one, { name: 'Serum', shopeeLink: 'https://s.shopee.co.id/live' })
+    await seedPrimaryProduct(db, two, { name: 'Tote', brand: 'BagCo', shopeeLink: 'https://s.shopee.co.id/tote' })
+    // two.jpg features a SECOND product — only the primary may surface.
+    await db.insert(photoProducts).values({
+      id: nanoid(),
+      photoId: two,
+      productId: null,
+      position: 2,
+      productName: 'Extra',
+      brand: 'X',
+      shopeeLink: 'https://x.example/e',
+      affiliateLink: 'https://x.example/e',
+    })
 
     const result = await dispatchTool(db, 'listContentPhotos', {})
     expect(result.isError).toBe(false)
@@ -252,7 +299,14 @@ describe('dispatchTool — read tools', () => {
     expect(list.length).toBe(2)
     const withSnapshot = list.find((p: { filename: string }) => p.filename === 'one.jpg')
     expect(withSnapshot.url).toBe('https://cdn.example.com/one.jpg') // from S3_PUBLIC_URL set in beforeAll
-    expect(withSnapshot.affiliateLink).toBe('https://s.shopee.co.id/live') // snapshot wins over legacy ''
+    expect(withSnapshot.affiliateLink).toBe('https://s.shopee.co.id/live') // primary snapshot
+    expect(withSnapshot.productName).toBe('Serum')
+    const multi = list.find((p: { filename: string }) => p.filename === 'two.jpg')
+    expect(multi.productName).toBe('Tote') // position 1 wins over the Extra row
+
+    // Filtering by a featured product keeps only contents featuring it.
+    const filtered = JSON.parse((await dispatchTool(db, 'listContentPhotos', { productId: serumId })).text)
+    expect(filtered.map((p: { filename: string }) => p.filename)).toEqual(['one.jpg'])
   })
 
   it('getTrackerSummary counts statuses and respects the WIB day window', async () => {
@@ -286,7 +340,7 @@ describe('dispatchTool — read tools', () => {
 describe('dispatchTool — unggahan metrics cycle', () => {
   async function seedUnggahan(db: DbConnection, platform = 'threads') {
     const itemId = nanoid()
-    await db.insert(photos).values({ id: itemId, filename: 'poster.jpg', affiliateLink: '', productName: 'Poster' })
+    await db.insert(photos).values({ id: itemId, filename: 'poster.jpg' })
     const accountId = nanoid()
     await db.insert(socialAccounts).values({ id: accountId, name: '@livougroup', platform })
     const id = nanoid()

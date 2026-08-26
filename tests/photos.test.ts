@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_PHOTO_BYTES, downloadPhotoFilename, effectiveAffiliateLink, extensionFor, productLinkSnapshot, safePhotoFilename, validatePhoto } from '@/lib/photos'
+import { MAX_PHOTO_BYTES, defaultComment, downloadPhotoFilename, extensionFor, productLinkRow, safePhotoFilename, validatePhoto } from '@/lib/photos'
 
 describe('validatePhoto', () => {
   it('accepts jpg, png, webp under the size limit', () => {
@@ -52,17 +52,14 @@ describe('downloadPhotoFilename', () => {
   })
 })
 
-describe('effectiveAffiliateLink', () => {
-  it('prefers the product-linked Shopee link', () => {
-    expect(effectiveAffiliateLink({ affiliateLink: 'https://old.link', shopeeLink: 'https://new.link' })).toBe('https://new.link')
-  })
-
-  it('falls back to the legacy link when the photo has no product link', () => {
-    expect(effectiveAffiliateLink({ affiliateLink: 'https://old.link', shopeeLink: null })).toBe('https://old.link')
-  })
-
-  it('falls back when the product link snapshot is an empty string', () => {
-    expect(effectiveAffiliateLink({ affiliateLink: 'https://old.link', shopeeLink: '' })).toBe('https://old.link')
+describe('defaultComment', () => {
+  it('seeds one catalog link per line, tiktok omitted when absent', () => {
+    expect(
+      defaultComment([
+        { shopeeLink: 'https://s1', tiktokLink: 'https://t1' },
+        { shopeeLink: 'https://s2', tiktokLink: null },
+      ]),
+    ).toBe('https://s1\nhttps://t1\nhttps://s2')
   })
 })
 
@@ -75,8 +72,8 @@ describe('extensionFor', () => {
   })
 })
 
-describe('productLinkSnapshot', () => {
-  it('copies both links plus display fields from a product', () => {
+describe('productLinkRow', () => {
+  it('snapshots identity + both catalog links at the given position (ADR-0008)', () => {
     const product = {
       id: 'p1',
       brand: 'Livou',
@@ -87,11 +84,12 @@ describe('productLinkSnapshot', () => {
       picName: 'Andi',
       createdAt: '2026-01-01T00:00:00.000Z',
     }
-    expect(productLinkSnapshot(product)).toEqual({
+    expect(productLinkRow(product, 2)).toEqual({
       productId: 'p1',
+      position: 2,
       shopeeLink: 'https://shopee.co.id/livou/dress',
       tiktokLink: 'https://www.tiktok.com/shop/dress',
-      affiliateLink: 'https://shopee.co.id/livou/dress', // legacy column kept in sync
+      affiliateLink: 'https://shopee.co.id/livou/dress', // mirror of shopee
       productName: 'Yellow Dress',
       brand: 'Livou',
     })
@@ -108,6 +106,6 @@ describe('productLinkSnapshot', () => {
       picName: 'Andi',
       createdAt: '2026-01-01T00:00:00.000Z',
     }
-    expect(productLinkSnapshot(product).tiktokLink).toBeNull()
+    expect(productLinkRow(product, 1).tiktokLink).toBeNull()
   })
 })

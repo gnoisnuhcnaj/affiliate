@@ -61,17 +61,14 @@ export function ProductDetailDrawer({
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [attempted, setAttempted] = useState(false)
 
-  // Form fields (edit mode)
-  const [productName, setProductName] = useState('')
-  const [brand, setBrand] = useState('')
+  // Form fields (edit mode). Name/brand are NOT editable here: they live on
+  // the featured-product rows (ADR-0008) and follow the product registry.
   const [picName, setPicName] = useState('')
   const [comment, setComment] = useState('')
 
   // Sync form state whenever the drawer opens for a product
   useEffect(() => {
     if (open && product) {
-      setProductName(product.productName ?? '')
-      setBrand(product.brand ?? '')
       setPicName(product.picName ?? '')
       setComment(product.comment ?? '')
       setEditing(false)
@@ -81,16 +78,9 @@ export function ProductDetailDrawer({
 
   if (!product) return null
 
-  // Linked photos inherit name/brand from the product registry (ADR-0001):
-  // editing them on the photo would be silently overridden by the registry,
-  // so they stay read-only. PIC lives only on the photo — always editable.
-  const linkedToProduct = product.productId !== null
-
   const picNameFilled = picName.trim().length > 0
 
   const startEdit = () => {
-    setProductName(product.productName ?? '')
-    setBrand(product.brand ?? '')
     setPicName(product.picName ?? '')
     setComment(product.comment ?? '')
     setAttempted(false)
@@ -106,7 +96,6 @@ export function ProductDetailDrawer({
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
-          ...(linkedToProduct ? {} : { productName: productName.trim(), brand: brand.trim() }),
           picName: picName.trim(),
           comment: comment.trim(),
         }),
@@ -173,39 +162,13 @@ export function ProductDetailDrawer({
           <div className="max-h-[60vh] overflow-y-auto px-4 pb-2">
             <FieldGroup>
               <Field>
-                <FieldLabel htmlFor="drawer-product-name">Nama Produk</FieldLabel>
-                {editing && !linkedToProduct ? (
-                  <>
-                    <Input
-                      id="drawer-product-name"
-                      value={productName}
-                      onChange={(e) => setProductName(e.target.value)}
-                      aria-invalid={attempted && !productName.trim()}
-                    />
-                    {attempted && !productName.trim() && (
-                      <FieldError>Nama produk wajib diisi</FieldError>
-                    )}
-                  </>
-                ) : (
-                  <span className="text-sm font-medium">{product.productName}</span>
-                )}
+                <FieldLabel>Nama Produk</FieldLabel>
+                <span className="text-sm font-medium">{product.productName}</span>
               </Field>
 
               <Field>
-                <FieldLabel htmlFor="drawer-brand">Brand</FieldLabel>
-                {editing && !linkedToProduct ? (
-                  <>
-                    <Input
-                      id="drawer-brand"
-                      value={brand}
-                      onChange={(e) => setBrand(e.target.value)}
-                      aria-invalid={attempted && !brand.trim()}
-                    />
-                    {attempted && !brand.trim() && <FieldError>Brand wajib diisi</FieldError>}
-                  </>
-                ) : (
-                  <span className="text-sm font-medium">{product.brand}</span>
-                )}
+                <FieldLabel>Brand</FieldLabel>
+                <span className="text-sm font-medium">{product.brand}</span>
               </Field>
 
               <Field data-invalid={editing && attempted && !picNameFilled ? '' : undefined}>
@@ -225,9 +188,9 @@ export function ProductDetailDrawer({
                 )}
               </Field>
 
-              {editing && linkedToProduct && (
+              {editing && (
                 <p className="text-xs text-muted-foreground">
-                  Nama produk, brand, dan link mengikuti produk terdaftar — ubah lewat halaman Produk.
+                  Nama produk dan brand mengikuti produk terdaftar — ubah lewat halaman Produk.
                 </p>
               )}
 

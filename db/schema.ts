@@ -61,8 +61,8 @@ export type JenisType = (typeof JENIS_TYPES)[number]
  *   live in photo_slides (same split as products.photoFilename/productPhotos).
  * - reel: a video; `videoFilename` holds the storage key and `filename` is ''
  *   (kept NOT NULL to avoid touching every existing consumer).
- * `judul` names carousel/reel items (single photos are identified by their
- * product).
+ * `judul` names carousel/reel items. Products live in photo_products (many
+ * per asset, see ADR-0008) — position 1 is the primary product.
  */
 export const photos = pgTable('photos', {
   id: text('id').primaryKey(),
@@ -70,16 +70,36 @@ export const photos = pgTable('photos', {
   jenis: text('jenis').notNull().default('single_photo'), // JENIS_TYPES
   judul: text('judul'), // required for carousel/reel, null for single photos
   videoFilename: text('video_filename'), // reel media key
-  affiliateLink: text('affiliate_link').notNull(), // legacy link; kept as fallback for photos without a product
-  productName: text('product_name').notNull().default(''),
-  brand: text('brand').notNull().default(''),
   picName: text('pic_name').notNull().default(''),
-  productId: text('product_id').references(() => products.id),
-  shopeeLink: text('shopee_link'), // snapshot of products.shopee_link at link time
-  tiktokLink: text('tiktok_link'), // snapshot of products.tiktok_link at link time
   comment: text('comment'), // free-form note for the creative team; nullable
   uploadedAt: text('uploaded_at').notNull().$defaultFn(nowIso),
 })
+
+/**
+ * Products featured by one library asset, in order (ADR-0008). Position 1 is
+ * the PRIMARY product: its links feed `{link}` and top-level affiliateLink in
+ * the agent payload. Each row snapshots identity + catalog links at link time
+ * (ADR-0001 semantics, moved off the photos columns); productId goes NULL via
+ * SET NULL when the product itself is deleted while the snapshot survives.
+ */
+export const photoProducts = pgTable(
+  'photo_products',
+  {
+    id: text('id').primaryKey(),
+    photoId: text('photo_id')
+      .notNull()
+      .references(() => photos.id, { onDelete: 'cascade' }),
+    productId: text('product_id').references(() => products.id, { onDelete: 'set null' }),
+    position: integer('position').notNull().default(1),
+    productName: text('product_name').notNull(),
+    brand: text('brand').notNull(),
+    shopeeLink: text('shopee_link').notNull(),
+    tiktokLink: text('tiktok_link'),
+    affiliateLink: text('affiliate_link').notNull(), // mirror of shopeeLink (legacy helper compat)
+    createdAt: text('created_at').notNull().$defaultFn(nowIso),
+  },
+  (table) => [index('photo_products_photo_position_idx').on(table.photoId, table.position)],
+)
 
 /** Carousel slides 2..N by position; single photos & reels never have rows here. */
 export const photoSlides = pgTable(

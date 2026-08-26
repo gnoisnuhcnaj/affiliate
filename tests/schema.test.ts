@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { asc, eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { createTestDb } from './helpers/test-db'
-import { collectionPhotos, collections, photoSlides, photos, productPhotos, products, socialAccounts, unggahans } from '@/db/schema'
+import { collectionPhotos, collections, photoProducts, photoSlides, photos, productPhotos, products, socialAccounts, unggahans } from '@/db/schema'
 
 describe('database schema', () => {
   it('insert & select collection with photos', async () => {
@@ -14,7 +14,7 @@ describe('database schema', () => {
       captionTemplate: 'Cute yellow outfit! Get it here: {link}',
     })
     const photoId = nanoid()
-    await db.insert(photos).values({ id: photoId, filename: 'a.jpg', affiliateLink: 'https://shopee.ee/abc' })
+    await db.insert(photos).values({ id: photoId, filename: 'a.jpg' })
     await db.insert(collectionPhotos).values({ collectionId: colId, photoId, position: 0 })
 
     const rows = await db.select().from(collections)
@@ -25,10 +25,10 @@ describe('database schema', () => {
     expect(photoRows).toHaveLength(1)
   })
 
-  it('supports the gallery model: affiliateLink, uploadedAt, multi-album join', async () => {
+  it('supports the gallery model: uploadedAt auto-fill, multi-album join', async () => {
     const db = await createTestDb()
     const photoId = nanoid()
-    await db.insert(photos).values({ id: photoId, filename: 'g.jpg', affiliateLink: 'https://shopee.ee/x' })
+    await db.insert(photos).values({ id: photoId, filename: 'g.jpg' })
     const colA = nanoid()
     const colB = nanoid()
     await db.insert(collections).values([
@@ -41,7 +41,6 @@ describe('database schema', () => {
     ])
     expect(await db.select().from(collectionPhotos)).toHaveLength(2)
     const photoRows = await db.select().from(photos)
-    expect(photoRows[0].affiliateLink).toBe('https://shopee.ee/x')
     expect(photoRows[0].uploadedAt).toBeTruthy()
   })
 
@@ -50,7 +49,7 @@ describe('database schema', () => {
     const colId = nanoid()
     const photoId = nanoid()
     await db.insert(collections).values({ id: colId, name: 'Album', captionTemplate: 't' })
-    await db.insert(photos).values({ id: photoId, filename: 'g.jpg', affiliateLink: 'https://shopee.ee/x' })
+    await db.insert(photos).values({ id: photoId, filename: 'g.jpg' })
     await db.insert(collectionPhotos).values({ collectionId: colId, photoId, position: 0 })
 
     await db.delete(collections).where(eq(collections.id, colId))
@@ -59,22 +58,15 @@ describe('database schema', () => {
     expect(await db.select().from(photos)).toHaveLength(1) // gallery photo survives
   })
 
-  it('photos carry product metadata (productName, brand, picName) with defaults', async () => {
+  it('photos carry picName with its default', async () => {
     const db = await createTestDb()
     const photoId = nanoid()
-    await db.insert(photos).values({ id: photoId, filename: 'm.jpg', affiliateLink: 'https://shopee.ee/m' })
+    await db.insert(photos).values({ id: photoId, filename: 'm.jpg' })
     const row = (await db.select().from(photos).where(eq(photos.id, photoId)))[0]
-    expect(row.productName).toBe('')
-    expect(row.brand).toBe('')
     expect(row.picName).toBe('')
 
-    await db
-      .update(photos)
-      .set({ productName: 'Yellow Dress', brand: 'Livou', picName: 'Andi' })
-      .where(eq(photos.id, photoId))
+    await db.update(photos).set({ picName: 'Andi' }).where(eq(photos.id, photoId))
     const updated = (await db.select().from(photos).where(eq(photos.id, photoId)))[0]
-    expect(updated.productName).toBe('Yellow Dress')
-    expect(updated.brand).toBe('Livou')
     expect(updated.picName).toBe('Andi')
   })
 })
@@ -115,19 +107,9 @@ describe('products registry', () => {
   })
 })
 
-describe('photo ↔ product linkage', () => {
-  it('defaults productId and both link snapshots to null', async () => {
-    const db = await createTestDb()
-    const photoId = nanoid()
-    await db.insert(photos).values({ id: photoId, filename: 'x.jpg', affiliateLink: 'https://shopee.ee/old' })
-    const row = (await db.select().from(photos).where(eq(photos.id, photoId)))[0]
-    expect(row.productId).toBeNull()
-    expect(row.shopeeLink).toBeNull()
-    expect(row.tiktokLink).toBeNull()
-  })
-
-  it('stores a product link with copied link snapshots', async () => {
-    const db = await createTestDb()
+describe('photo_products (featured products per content, ADR-0008)', () => {
+  /** One registered product + one library asset to attach it to. */
+  async function seedProductAndPhoto(db: Awaited<ReturnType<typeof createTestDb>>) {
     const productId = nanoid()
     await db.insert(products).values({
       id: productId,
@@ -139,52 +121,66 @@ describe('photo ↔ product linkage', () => {
       picName: 'Andi',
     })
     const photoId = nanoid()
-    await db.insert(photos).values({
-      id: photoId,
-      filename: 'x.jpg',
-      affiliateLink: 'https://shopee.co.id/livou/dress',
-      productId,
-      shopeeLink: 'https://shopee.co.id/livou/dress',
-      tiktokLink: 'https://www.tiktok.com/shop/livou-dress',
-    })
-    const row = (await db.select().from(photos).where(eq(photos.id, photoId)))[0]
-    expect(row.productId).toBe(productId)
-    expect(row.shopeeLink).toBe('https://shopee.co.id/livou/dress')
-    expect(row.tiktokLink).toBe('https://www.tiktok.com/shop/livou-dress')
-  })
+    await db.insert(photos).values({ id: photoId, filename: 'x.jpg' })
+    return { productId, photoId }
+  }
 
-  it('relinking a photo to another product updates the link snapshots', async () => {
+  it('stores ordered featured products with their snapshots; position defaults to 1', async () => {
     const db = await createTestDb()
-    const productA = nanoid()
-    const productB = nanoid()
-    await db.insert(products).values([
-      { id: productA, brand: 'Livou', name: 'A', photoFilename: 'a.jpg', shopeeLink: 'https://shopee.co.id/a', picName: 'p' },
-      { id: productB, brand: 'Livou', name: 'B', photoFilename: 'b.jpg', shopeeLink: 'https://shopee.co.id/b', tiktokLink: 'https://www.tiktok.com/b', picName: 'p' },
+    const { productId, photoId } = await seedProductAndPhoto(db)
+    await db.insert(photoProducts).values([
+      { id: nanoid(), photoId, productId, productName: 'Yellow Dress', brand: 'Livou', shopeeLink: 'https://shopee.co.id/livou/dress', tiktokLink: 'https://www.tiktok.com/shop/livou-dress', affiliateLink: 'https://shopee.co.id/livou/dress' },
+      { id: nanoid(), photoId, productId: null, position: 2, productName: 'Detached Product', brand: 'Livou', shopeeLink: 'https://shopee.co.id/old', affiliateLink: 'https://shopee.co.id/old' },
     ])
-    const photoId = nanoid()
-    await db.insert(photos).values({
-      id: photoId,
-      filename: 'x.jpg',
-      affiliateLink: 'https://shopee.co.id/a',
-      productId: productA,
-      shopeeLink: 'https://shopee.co.id/a',
-    })
 
-    await db
-      .update(photos)
-      .set({ productId: productB, shopeeLink: 'https://shopee.co.id/b', tiktokLink: 'https://www.tiktok.com/b' })
-      .where(eq(photos.id, photoId))
-
-    const row = (await db.select().from(photos).where(eq(photos.id, photoId)))[0]
-    expect(row.productId).toBe(productB)
-    expect(row.shopeeLink).toBe('https://shopee.co.id/b')
-    expect(row.tiktokLink).toBe('https://www.tiktok.com/b')
+    const rows = await db
+      .select()
+      .from(photoProducts)
+      .where(eq(photoProducts.photoId, photoId))
+      .orderBy(asc(photoProducts.position))
+    expect(rows.map((r) => r.position)).toEqual([1, 2])
+    expect(rows[0].productName).toBe('Yellow Dress')
+    expect(rows[0].affiliateLink).toBe('https://shopee.co.id/livou/dress') // mirror of shopee
+    expect(rows[0].createdAt).toBeTruthy()
+    // A row whose product was deleted (SET NULL) keeps its snapshot text.
+    expect(rows[1].productId).toBeNull()
+    expect(rows[1].productName).toBe('Detached Product')
   })
 
-  it('rejects linking to a product that does not exist', async () => {
+  it('cascades when the library asset is deleted', async () => {
+    const db = await createTestDb()
+    const { productId, photoId } = await seedProductAndPhoto(db)
+    await db.insert(photoProducts).values({ id: nanoid(), photoId, productId, productName: 'Yellow Dress', brand: 'Livou', shopeeLink: 'https://s', affiliateLink: 'https://s' })
+
+    await db.delete(photos).where(eq(photos.id, photoId))
+
+    expect(await db.select().from(photoProducts)).toHaveLength(0)
+  })
+
+  it('sets productId NULL when the product is deleted but keeps the snapshot row', async () => {
+    const db = await createTestDb()
+    const { productId, photoId } = await seedProductAndPhoto(db)
+    await db.insert(photoProducts).values({ id: nanoid(), photoId, productId, productName: 'Yellow Dress', brand: 'Livou', shopeeLink: 'https://s', affiliateLink: 'https://s' })
+
+    await db.delete(products).where(eq(products.id, productId))
+
+    const rows = await db.select().from(photoProducts)
+    expect(rows).toHaveLength(1) // snapshot survives the delete…
+    expect(rows[0].productId).toBeNull() // …with the live reference released
+  })
+
+  it('rejects rows whose product does not exist', async () => {
+    const db = await createTestDb()
+    const { photoId } = await seedProductAndPhoto(db)
+    await expect(
+      db.insert(photoProducts).values({ id: nanoid(), photoId, productId: 'no-such-product', productName: 'X', brand: 'Y', shopeeLink: 'https://s', affiliateLink: 'https://s' }),
+    ).rejects.toThrow()
+  })
+
+  it('rejects rows whose library asset does not exist', async () => {
     const db = await createTestDb()
     await expect(
-      db.insert(photos).values({ id: nanoid(), filename: 'x.jpg', affiliateLink: 'l', productId: 'no-such-product' }),
+      db.insert(photoProducts).values({ id: nanoid(), photoId: 'no-such-photo', productName: 'X', brand: 'Y', shopeeLink: 'https://s', affiliateLink: 'https://s' }),
     ).rejects.toThrow()
   })
 })
@@ -249,7 +245,7 @@ describe('library model (jenis / photo_slides / unggahan re-point)', () => {
   it('defaults jenis to single_photo on plain photo inserts', async () => {
     const db = await createTestDb()
     const id = nanoid()
-    await db.insert(photos).values({ id, filename: 'a.jpg', affiliateLink: 'l' })
+    await db.insert(photos).values({ id, filename: 'a.jpg' })
     const row = (await db.select().from(photos).where(eq(photos.id, id)))[0]
     expect(row.jenis).toBe('single_photo')
     expect(row.judul).toBeNull()
@@ -264,7 +260,6 @@ describe('library model (jenis / photo_slides / unggahan re-point)', () => {
       filename: 'cover.jpg', // slide 1
       jenis: 'carousel',
       judul: 'Katalog Lengkap',
-      affiliateLink: '',
     })
     await db.insert(photoSlides).values([
       { id: nanoid(), photoId, filename: 'slide-2.jpg', position: 2 },
@@ -300,7 +295,6 @@ describe('library model (jenis / photo_slides / unggahan re-point)', () => {
       jenis: 'reel',
       judul: 'Video Viral',
       videoFilename: 'reel.mp4',
-      affiliateLink: '',
     })
     await db.insert(unggahans).values({
       id: nanoid(),

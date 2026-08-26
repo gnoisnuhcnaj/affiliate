@@ -16,7 +16,6 @@ import { ContentAlbumView } from './content-album-view'
 import { ContentTableView } from './content-table-view'
 import { type GalleryPhoto } from './gallery-grid'
 import { type UploadableProduct } from './gallery-upload-sheet'
-import { libraryItemLabel } from '@/lib/photos'
 
 interface ContentViewSwitcherProps {
   photos: GalleryPhoto[]
@@ -34,8 +33,16 @@ export function ContentViewSwitcher({ photos, products }: ContentViewSwitcherPro
   const [brandFilter, setBrandFilter] = useState('all')
   const [picFilter, setPicFilter] = useState('all')
 
+  // Brand facet follows the displayed Brand column: the PRIMARY product only.
   const brandOptions = useMemo(
-    () => [...new Set(photos.map((p) => p.brand).filter(Boolean))].sort(),
+    () =>
+      [
+        ...new Set(
+          photos
+            .map((p) => p.products[0]?.brand)
+            .filter((b): b is string => Boolean(b)),
+        ),
+      ].sort(),
     [photos],
   )
   const picOptions = useMemo(
@@ -47,17 +54,23 @@ export function ContentViewSwitcher({ photos, products }: ContentViewSwitcherPro
     const productById = new Map(products.map((product) => [product.id, product]))
     const q = search.trim().toLowerCase()
     return photos
-      .map((photo) => {
-        const product = photo.productId ? productById.get(photo.productId) : undefined
-        return {
-          ...photo,
-          productName: product?.name ?? photo.productName,
-          brand: product?.brand ?? photo.brand,
-        }
-      })
+      .map((photo) => ({
+        ...photo,
+        // Registry names win over link-time snapshots (ADR-0001 display rule),
+        // resolved per featured-product row; [0] drives labels/badges.
+        products: photo.products.map((ref) => {
+          const live = ref.productId ? productById.get(ref.productId) : undefined
+          return live ? { ...ref, productName: live.name, brand: live.brand } : ref
+        }),
+      }))
       .filter((p) => {
-        const matchSearch = !q || libraryItemLabel(p).toLowerCase().includes(q)
-        const matchBrand = brandFilter === 'all' || p.brand === brandFilter
+        // Search covers the judul plus EVERY featured product's brand & name.
+        const haystack = [p.judul ?? '', ...p.products.flatMap((r) => [r.brand, r.productName])]
+          .join(' ')
+          .toLowerCase()
+        const matchSearch = !q || haystack.includes(q)
+        const primary = p.products[0]
+        const matchBrand = brandFilter === 'all' || primary?.brand === brandFilter
         const matchPic = picFilter === 'all' || p.picName === picFilter
         return matchSearch && matchBrand && matchPic
       })

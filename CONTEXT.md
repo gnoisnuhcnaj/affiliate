@@ -11,12 +11,16 @@ Produk brand yang terdaftar di registry, memegang Link Produk Langsung (Shopee w
 _Avoid_: item, barang
 
 **Foto**:
-Satu-satunya library aset di halaman Content — satu baris aset berjenis `single_photo` (satu gambar, bahan komentar posting), `carousel` (slide berurutan; Cover = slide 1 di kolom filename, slide 2..N di tabel photo_slides), atau `reel` (video; key-nya di video_filename). Satu foto terhubung ke paling banyak satu produk, atau berdiri sendiri (legacy). Hanya single_photo yang boleh masuk Koleksi dan payload task agent (lihat ADR-0007).
+Satu-satunya library aset di halaman Content — satu baris aset berjenis `single_photo` (satu gambar, bahan komentar posting), `carousel` (slide berurutan; Cover = slide 1 di kolom filename, slide 2..N di tabel photo_slides), atau `reel` (video; key-nya di video_filename). Satu foto menampilkan **daftar produk berurutan** (tabel `photo_products`, snapshot saat link — lihat ADR-0008); wajib minimal satu produk. Hanya single_photo yang boleh masuk Koleksi dan payload task agent (lihat ADR-0007).
 _Avoid_: image, gambar, asset
 
 **Judul**:
-Nama tampilan satu item library Foto; wajib untuk carousel dan reel. Label tampilan memakai Judul dulu, lalu fallback "brand · product".
+Nama tampilan satu item library Foto; wajib untuk carousel dan reel. Label tampilan memakai Judul dulu, lalu fallback "brand · product" dari Produk Utama.
 _Avoid_: nama konten (ambigu), title
+
+**Produk Utama**:
+Produk pada posisi pertama daftar produk sebuah Foto (baris position 1 di `photo_products`). Menyumbang fallback label "brand · product", badge brand di tampilan daftar, dan `{link}` Template Caption saat konten ikut Koleksi (foto pertama koleksinya yang menentukan).
+_Avoid_: produk andalan, main product, produk pertama (ambigu dengan urutan slide)
 
 **Foto Produk Tambahan**:
 Slide 2..N milik satu Produk yang didaftarkan bersamaan saat Register Produk (Cover = slide 1). Aset khusus halaman Brand Product; urutannya dikurasi lewat drag & drop di dialog registrasi maupun di strip carousel Brand Product. Slide carousel milik item library Foto adalah konsep terpisah (lihat ADR-0004 revisi 2026-08-25).
@@ -35,7 +39,7 @@ Registrasi seseorang pada satu program afiliasi (Shopee ATAU TikTok — satu bar
 _Avoid_: akun shopee/tiktok (ambigu dengan login), kreator, akun (itu Akun Threads)
 
 **Link Efektif**:
-Link yang benar-benar dipakai foto saat diposting, di-resolve LIVE dari kondisi produk terbaru saat task diambil: Link Affiliate platform itu bila ada, kalau tidak Link Produk Langsung. Foto tanpa produk memakai link legacy-nya sendiri. Perubahan link produk otomatis berlaku ke semua foto yang ter-link.
+Link yang benar-benar dipakai saat diposting, di-resolve LIVE dari kondisi produk terbaru saat task diambil: Link Affiliate platform itu bila ada, kalau tidak Link Produk Langsung. Di-resolve per produk unggulan konten; `{link}` dan link top-level payload memakai Produk Utama foto pertama Koleksi (lihat ADR-0008). Perubahan link produk otomatis berlaku ke semua konten yang menampilkannya.
 _Avoid_: link aktif, current link
 
 ### Distribusi

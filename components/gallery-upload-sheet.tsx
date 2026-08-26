@@ -1,12 +1,13 @@
 'use client'
 
-import { useMemo, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useTheme } from 'next-themes'
 import { Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Autocomplete } from '@/components/autocomplete-combobox'
+import { ContentProductsTable } from '@/components/content-products-table'
 import { GlowEffect } from '@/components/core/glow-effect'
 import { ProductPhotoPicker } from '@/components/product-photo-picker'
 import { ProductPhotoStrip } from '@/components/product-photo-strip'
@@ -55,9 +56,11 @@ export interface UploadableProduct {
 
 /**
  * "+ New Content" registration dialog. One library item per submit:
- * - single photo keeps the classic brand/product/PIC batch flow,
+ * - single photo keeps the classic PIC-per-file batch flow,
  * - carousel uploads ordered slides (first = cover),
  * - reel stages a video via presigned multipart then references its key.
+ * Every jenis features ≥1 registered product (ADR-0008) via the ordered
+ * ContentProductsTable — position 1 is the primary ({link}) product.
  */
 export function NewContentSheet({ products, picOptions }: { products: UploadableProduct[]; picOptions: string[] }) {
   const router = useRouter()
@@ -84,39 +87,30 @@ export function NewContentSheet({ products, picOptions }: { products: Uploadable
   // pick handlers, same ownership pattern as the single-photo previewUrl.
   const [videoUrl, setVideoUrl] = useState<string | null>(null)
 
+  // Featured products (every jenis, ADR-0008): ordered — primary first.
+  const [selectedProducts, setSelectedProducts] = useState<UploadableProduct[]>([])
+
   // Single-photo fields (classic flow)
-  const [brand, setBrand] = useState<string | null>(null)
-  const [productName, setProductName] = useState<string | null>(null)
   const [file, setFile] = useState<File | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
 
-  // Only brands that have at least one registered product can be picked.
-  const brandOptions = useMemo(() => [...new Set(products.map((p) => p.brand))].sort(), [products])
-  const productsOfBrand = useMemo(
-    () => (brand ? products.filter((p) => p.brand === brand) : []),
-    [products, brand],
-  )
-  const productOptions = useMemo(() => productsOfBrand.map((p) => p.name).sort(), [productsOfBrand])
-  const selectedProduct = productsOfBrand.find((p) => p.name === productName) ?? null
-
   // Required-field map per jenis — drives both gating and FieldErrors.
   const filled = {
-    brand: brand !== null,
-    product: selectedProduct !== null,
+    products: selectedProducts.length > 0,
     pic: picName !== null && picName.trim().length > 0,
     file: file !== null,
     judul: judul.trim().length > 0,
     slides: slides.length > 0,
     video: videoFile !== null || stagedKey !== null,
   }
-  // PIC is required for EVERY jenis (2026-08-26 decision); the other media
-  // fields stay jenis-specific.
+  // Produk ≥1 and PIC are required for EVERY jenis; judul/slides/video stay
+  // jenis-specific.
   const requiredFor = (j: Jenis) =>
     j === 'single_photo'
-      ? ['brand', 'product', 'pic', 'file'] as const
+      ? ['products', 'pic', 'file'] as const
       : j === 'carousel'
-        ? ['judul', 'pic', 'slides'] as const
-        : ['judul', 'pic', 'video'] as const
+        ? ['judul', 'products', 'pic', 'slides'] as const
+        : ['judul', 'products', 'pic', 'video'] as const
   const missingRequired = requiredFor(jenis).some((key) => !filled[key])
 
   /** Single-photo pick: a new pick replaces the previous one (Register Produk semantics). */
@@ -217,19 +211,13 @@ export function NewContentSheet({ products, picOptions }: { products: Uploadable
     setVideoProgress(null)
     setFile(null)
     setPreviewUrl(null)
-    setBrand(null)
-    setProductName(null)
+    setSelectedProducts([])
     setAttempted(false)
   }
 
   const handleOpenChange = (next: boolean) => {
     setOpen(next)
     if (!next) resetForm()
-  }
-
-  const handleBrandChange = (next: string | null) => {
-    setBrand(next)
-    setProductName(null) // cascade: a different brand invalidates the product
   }
 
   const handleSubmit = async () => {
@@ -245,11 +233,12 @@ export function NewContentSheet({ products, picOptions }: { products: Uploadable
         form.append('judul', judul.trim())
         if (picName?.trim()) form.append('pic', picName.trim())
       }
+      // Featured products in table order — repeated fields, position 1 first.
+      for (const p of selectedProducts) form.append('productIds', p.id)
 
       if (jenis === 'single_photo') {
-        if (!selectedProduct || !picName) return
-        form.append('productId', selectedProduct.id)
-        form.append('photos', file!)
+        if (!file || !picName) return
+        form.append('photos', file)
         form.append('pics', picName.trim())
       } else if (jenis === 'carousel') {
         for (const slide of slides) form.append('photos', slide.file)
@@ -372,7 +361,7 @@ export function NewContentSheet({ products, picOptions }: { products: Uploadable
                 <DialogTitle className="text-lg">+ New Content</DialogTitle>
                 <DialogDescription>
                   {jenis === 'single_photo'
-                    ? 'Pilih brand dan produk lalu unggah satu foto 9:16.'
+                    ? 'Pilih produk dan PIC lalu unggah satu foto 9:16.'
                     : jenis === 'carousel'
                       ? 'Unggah slide berurutan — foto pertama menjadi cover.'
                       : 'Unggah satu file video untuk reels.'}
@@ -392,103 +381,60 @@ export function NewContentSheet({ products, picOptions }: { products: Uploadable
               <FieldGroup>
                 <JenisField value={jenis} onChange={setJenis} />
 
-                {jenis === 'single_photo' ? (
-                  <>
-                    <Field data-invalid={(attempted && !filled.brand) || undefined}>
-                      <FieldLabel>Brand</FieldLabel>
-                      <Autocomplete
-                        options={brandOptions}
-                        value={brand}
-                        onChange={handleBrandChange}
-                        placeholder="Pilih brand"
-                        invalid={attempted && !filled.brand}
-                      />
-                      {brandOptions.length === 0 && (
-                        <p className="text-xs text-muted-foreground">
-                          Belum ada produk terdaftar.{' '}
-                          <Link href="/brand-product" className="text-primary underline-offset-2 hover:underline">
-                            Register produk dulu
-                          </Link>
-                          .
-                        </p>
-                      )}
-                      {attempted && !filled.brand && <FieldError>Pilih brand terlebih dahulu.</FieldError>}
-                    </Field>
+                {jenis !== 'single_photo' && (
+                  <Field data-invalid={attempted && !filled.judul ? true : undefined}>
+                    <FieldLabel htmlFor="new-content-judul">Judul</FieldLabel>
+                    <Input
+                      id="new-content-judul"
+                      value={judul}
+                      onChange={(e) => setJudul(e.target.value)}
+                      placeholder="Nama konten untuk identifikasi"
+                      aria-invalid={attempted && !filled.judul ? true : undefined}
+                    />
+                    {attempted && !filled.judul && <FieldError>Judul wajib diisi untuk carousel dan reel.</FieldError>}
+                  </Field>
+                )}
 
-                    <Field data-invalid={(attempted && !filled.product) || undefined}>
-                      <FieldLabel>Nama produk</FieldLabel>
-                      <Autocomplete
-                        options={productOptions}
-                        value={productName}
-                        onChange={setProductName}
-                        placeholder={brandOptions.length > 0 ? 'Pilih produk' : 'Pilih brand dulu'}
-                        invalid={attempted && !filled.product}
-                      />
-                      {attempted && !filled.product && <FieldError>Pilih produk terlebih dahulu.</FieldError>}
-                    </Field>
+                {/* Featured products — shared by every jenis (ADR-0008).
+                    Table order matters: row 1 is the primary ({link}). */}
+                <Field data-invalid={(attempted && !filled.products) || undefined}>
+                  <FieldLabel>Produk</FieldLabel>
+                  <ContentProductsTable
+                    products={products}
+                    selected={selectedProducts}
+                    onChange={setSelectedProducts}
+                  />
+                  {products.length === 0 && (
+                    <p className="text-xs text-muted-foreground">
+                      Belum ada produk terdaftar.{' '}
+                      <Link href="/brand-product" className="text-primary underline-offset-2 hover:underline">
+                        Register produk dulu
+                      </Link>
+                      .
+                    </p>
+                  )}
+                  {attempted && !filled.products && (
+                    <FieldError>Pilih minimal satu produk lewat “Tambah produk”.</FieldError>
+                  )}
+                </Field>
 
-                    <Field>
-                      <FieldLabel>Link katalog langsung</FieldLabel>
-                      {selectedProduct ? (
-                        <div className="flex flex-col gap-1 rounded-md border bg-muted/40 p-3 text-xs">
-                          <span className="truncate" title={selectedProduct.shopeeLink}>
-                            <span className="font-medium">Shopee:</span> {selectedProduct.shopeeLink}
-                          </span>
-                          <span className="truncate text-muted-foreground" title={selectedProduct.tiktokLink ?? ''}>
-                            <span className="font-medium">TikTok:</span> {selectedProduct.tiktokLink ?? '—'}
-                          </span>
-                        </div>
-                      ) : (
-                        <p className="text-xs text-muted-foreground">Pilih produk untuk melihat link-nya.</p>
-                      )}
-                    </Field>
+                <Field data-invalid={(attempted && !filled.pic) || undefined}>
+                  <FieldLabel>Nama PIC</FieldLabel>
+                  <Autocomplete
+                    options={picOptions}
+                    value={picName}
+                    onChange={setPicName}
+                    placeholder="Pilih PIC atau ketik yang baru"
+                    allowCreate
+                    invalid={attempted && !filled.pic}
+                  />
+                  {attempted && !filled.pic && (
+                    <FieldError>Pilih PIC dari daftar, atau ketik nama baru lalu pilih “Baru: …”.</FieldError>
+                  )}
+                </Field>
 
-                    <Field data-invalid={(attempted && !filled.pic) || undefined}>
-                      <FieldLabel>Nama PIC</FieldLabel>
-                      <Autocomplete
-                        options={picOptions}
-                        value={picName}
-                        onChange={setPicName}
-                        placeholder="Pilih PIC atau ketik yang baru"
-                        allowCreate
-                        invalid={attempted && !filled.pic}
-                      />
-                      {attempted && !filled.pic && (
-                        <FieldError>Pilih PIC dari daftar, atau ketik nama baru lalu pilih “Baru: …”.</FieldError>
-                      )}
-                    </Field>
-
-                    {attempted && !filled.file && <FieldError>Pilih foto terlebih dahulu.</FieldError>}
-                  </>
-                ) : (
-                  <>
-                    <Field data-invalid={attempted && !filled.judul ? true : undefined}>
-                      <FieldLabel htmlFor="new-content-judul">Judul</FieldLabel>
-                      <Input
-                        id="new-content-judul"
-                        value={judul}
-                        onChange={(e) => setJudul(e.target.value)}
-                        placeholder="Nama konten untuk identifikasi"
-                        aria-invalid={attempted && !filled.judul ? true : undefined}
-                      />
-                      {attempted && !filled.judul && <FieldError>Judul wajib diisi untuk carousel dan reel.</FieldError>}
-                    </Field>
-
-                    <Field data-invalid={(attempted && !filled.pic) || undefined}>
-                      <FieldLabel>Nama PIC</FieldLabel>
-                      <Autocomplete
-                        options={picOptions}
-                        value={picName}
-                        onChange={setPicName}
-                        placeholder="Pilih PIC atau ketik yang baru"
-                        allowCreate
-                        invalid={attempted && !filled.pic}
-                      />
-                      {attempted && !filled.pic && (
-                        <FieldError>Pilih PIC dari daftar, atau ketik nama baru lalu pilih “Baru: …”.</FieldError>
-                      )}
-                    </Field>
-                  </>
+                {jenis === 'single_photo' && attempted && !filled.file && (
+                  <FieldError>Pilih foto terlebih dahulu.</FieldError>
                 )}
               </FieldGroup>
             </div>

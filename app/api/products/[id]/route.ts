@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { getDbOrThrow } from '@/db'
-import { photos, productPhotos, products } from '@/db/schema'
+import { productPhotos, products } from '@/db/schema'
 import { requireAuth } from '@/lib/api-auth-middleware'
 import { deletePhoto } from '@/lib/r2'
 
@@ -99,8 +99,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 }
 
 /**
- * Delete the product and its storage object. Gallery photos survive — they
- * only lose their productId reference (FK is SET NULL by photos.productId).
+ * Delete the product and its storage object. Library assets survive — their
+ * photo_products rows lose the live reference via ON DELETE SET NULL while
+ * the link-time snapshots stay for display and payload fallbacks (ADR-0008).
  */
 export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -112,9 +113,6 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
     const product = (await db.select().from(products).where(eq(products.id, id)))[0]
     if (!product) return NextResponse.json({ error: 'Produk tidak ditemukan' }, { status: 404 })
 
-    // FK photos.product_id is ON DELETE no action: release the reference
-    // first so gallery photos survive as standalone photos (ADR-0003).
-    await db.update(photos).set({ productId: null }).where(eq(photos.productId, id))
     // Extra registration slides are product-ONLY: their rows cascade away with
     // the product, so grab their storage keys before deleting.
     const extraRows = await db

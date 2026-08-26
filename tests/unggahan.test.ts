@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { nanoid } from 'nanoid'
 import { createTestDb } from './helpers/test-db'
-import { photos, socialAccounts, unggahans } from '@/db/schema'
+import { photoProducts, photos, socialAccounts, unggahans } from '@/db/schema'
 import { deleteLibraryItem } from '@/lib/api-library'
 import { deleteSocialAccount } from '@/lib/api-social-accounts'
 import {
@@ -16,7 +16,11 @@ import {
 
 type Db = Awaited<ReturnType<typeof createTestDb>>
 
-/** Insert one library item (photos row) to attach Unggahan records to. */
+/**
+ * Insert one library item (photos row) to attach Unggahan records to. A
+ * detached PRIMARY product snapshot rides along so judul-less items still
+ * resolve their "brand · product" label like in production (ADR-0008).
+ */
 async function seedItem(
   db: Db,
   over: Partial<typeof photos.$inferInsert> = {},
@@ -25,10 +29,17 @@ async function seedItem(
   await db.insert(photos).values({
     id,
     filename: `pic-${id}.jpg`,
-    affiliateLink: '',
+    ...over,
+  })
+  await db.insert(photoProducts).values({
+    id: nanoid(),
+    photoId: id,
+    productId: null,
     productName: 'Poster Gajian',
     brand: 'Livou',
-    ...over,
+    shopeeLink: 'https://shopee.ee/poster',
+    tiktokLink: null,
+    affiliateLink: 'https://shopee.ee/poster',
   })
   return id
 }

@@ -1,7 +1,8 @@
-import { desc, eq } from 'drizzle-orm'
+import { asc, desc, eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
-import { SOCIAL_PLATFORMS, photos, socialAccounts, unggahans } from '@/db/schema'
+import { SOCIAL_PLATFORMS, photoProducts, photos, socialAccounts, unggahans } from '@/db/schema'
+import { libraryItemLabel } from './photos'
 
 /**
  * Platform detection from a post URL's host. Kept generous with subdomains
@@ -118,28 +119,30 @@ export interface UnggahanView {
   refreshStatus: string
 }
 
-/** Display label for a library item: judul first, then brand · product. */
-function libraryItemLabel(p: { judul: string | null; productName: string; brand: string } | undefined): string {
-  if (!p) return '(foto terhapus)'
-  if (p.judul?.trim()) return p.judul.trim()
-  const parts = [p.brand, p.productName].filter((s) => s.trim().length > 0)
-  return parts.length > 0 ? parts.join(' · ') : '(tanpa nama)'
-}
-
 /** All Unggahan rows, newest upload first — enriched for the tracking table. */
 export async function listUnggahans(db: DbConnection): Promise<UnggahanView[]> {
   const rows = await db.select().from(unggahans).orderBy(desc(unggahans.uploadedAt), desc(unggahans.createdAt))
   const photoRows = await db.select().from(photos)
   const accountRows = await db.select().from(socialAccounts)
+  const productRows = await db.select().from(photoProducts).orderBy(asc(photoProducts.position))
   const photoById = new Map(photoRows.map((p) => [p.id, p]))
   const accountById = new Map(accountRows.map((a) => [a.id, a]))
+  // Primary featured product per asset (position 1) feeds the brand · product
+  // part of the display label.
+  const primaryByPhoto = new Map<string, { brand: string; productName: string }>()
+  for (const r of productRows) {
+    if (!primaryByPhoto.has(r.photoId)) primaryByPhoto.set(r.photoId, r)
+  }
 
   return rows.map((u) => {
     const item = photoById.get(u.photoId)
+    const primary = primaryByPhoto.get(u.photoId)
     return {
       id: u.id,
       itemId: u.photoId,
-      itemName: libraryItemLabel(item),
+      itemName: libraryItemLabel(
+        item ? { judul: item.judul, brand: primary?.brand ?? null, productName: primary?.productName ?? null } : undefined,
+      ),
       itemType: item?.jenis ?? '',
       platform: u.platform,
       socialAccountId: u.socialAccountId,
