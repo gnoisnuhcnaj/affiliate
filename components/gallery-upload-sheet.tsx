@@ -229,10 +229,8 @@ export function NewContentSheet({ products, picOptions }: { products: Uploadable
     try {
       const form = new FormData()
       form.append('jenis', jenis)
-      if (jenis !== 'single_photo') {
-        form.append('judul', judul.trim())
-        if (picName?.trim()) form.append('pic', picName.trim())
-      }
+      if (judul.trim()) form.append('judul', judul.trim())
+      if (jenis !== 'single_photo' && picName?.trim()) form.append('pic', picName.trim())
       // Featured products in table order — repeated fields, position 1 first.
       for (const p of selectedProducts) form.append('productIds', p.id)
 
@@ -381,22 +379,39 @@ export function NewContentSheet({ products, picOptions }: { products: Uploadable
               <FieldGroup>
                 <JenisField value={jenis} onChange={setJenis} />
 
-                {jenis !== 'single_photo' && (
-                  <Field data-invalid={attempted && !filled.judul ? true : undefined}>
-                    <FieldLabel htmlFor="new-content-judul">Judul</FieldLabel>
-                    <Input
-                      id="new-content-judul"
-                      value={judul}
-                      onChange={(e) => setJudul(e.target.value)}
-                      placeholder="Nama konten untuk identifikasi"
-                      aria-invalid={attempted && !filled.judul ? true : undefined}
-                    />
-                    {attempted && !filled.judul && <FieldError>Judul wajib diisi untuk carousel dan reel.</FieldError>}
-                  </Field>
-                )}
+                {/* Judul for every jenis — required only for carousel/reel. */}
+                <Field data-invalid={attempted && jenis !== 'single_photo' && !filled.judul ? true : undefined}>
+                  <FieldLabel htmlFor="new-content-judul">Judul</FieldLabel>
+                  <Input
+                    id="new-content-judul"
+                    value={judul}
+                    onChange={(e) => setJudul(e.target.value)}
+                    placeholder="Nama konten untuk identifikasi"
+                    aria-invalid={attempted && jenis !== 'single_photo' && !filled.judul ? true : undefined}
+                  />
+                  {attempted && jenis !== 'single_photo' && !filled.judul && (
+                    <FieldError>Judul wajib diisi untuk carousel dan reel.</FieldError>
+                  )}
+                </Field>
 
-                {/* Featured products — shared by every jenis (ADR-0008).
-                    Table order matters: row 1 is the primary ({link}). */}
+                <Field data-invalid={(attempted && !filled.pic) || undefined}>
+                  <FieldLabel>Nama PIC</FieldLabel>
+                  <Autocomplete
+                    options={picOptions}
+                    value={picName}
+                    onChange={setPicName}
+                    placeholder="Pilih PIC atau ketik yang baru"
+                    allowCreate
+                    invalid={attempted && !filled.pic}
+                  />
+                  {attempted && !filled.pic && (
+                    <FieldError>Pilih PIC dari daftar, atau ketik nama baru lalu pilih “Baru: …”.</FieldError>
+                  )}
+                </Field>
+
+                {/* Featured products — shared by every jenis (ADR-0008), last
+                    field before submit. Table order matters: row 1 is the
+                    primary ({link}). */}
                 <Field data-invalid={(attempted && !filled.products) || undefined}>
                   <FieldLabel>Produk</FieldLabel>
                   <ContentProductsTable
@@ -415,21 +430,6 @@ export function NewContentSheet({ products, picOptions }: { products: Uploadable
                   )}
                   {attempted && !filled.products && (
                     <FieldError>Pilih minimal satu produk lewat “Tambah produk”.</FieldError>
-                  )}
-                </Field>
-
-                <Field data-invalid={(attempted && !filled.pic) || undefined}>
-                  <FieldLabel>Nama PIC</FieldLabel>
-                  <Autocomplete
-                    options={picOptions}
-                    value={picName}
-                    onChange={setPicName}
-                    placeholder="Pilih PIC atau ketik yang baru"
-                    allowCreate
-                    invalid={attempted && !filled.pic}
-                  />
-                  {attempted && !filled.pic && (
-                    <FieldError>Pilih PIC dari daftar, atau ketik nama baru lalu pilih “Baru: …”.</FieldError>
                   )}
                 </Field>
 

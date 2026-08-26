@@ -171,6 +171,8 @@ export async function POST(request: Request) {
 
     const files = form.getAll('photos').filter((f): f is File => f instanceof File)
     const pics = form.getAll('pics').map((v) => String(v).trim())
+    // Judul is optional for single photos (label fallback stays brand · product).
+    const judul = String(form.get('judul') ?? '').trim()
     if (files.length === 0) return NextResponse.json({ error: 'Tidak ada file foto' }, { status: 400 })
     if (pics.length !== files.length || pics.some((v) => v.length === 0)) {
       return NextResponse.json({ error: 'Setiap foto wajib punya nama PIC' }, { status: 400 })
@@ -192,7 +194,7 @@ export async function POST(request: Request) {
       const productRows = joinRowsFor(featured.products, id)
       // Seed the comment with the catalog links (team completes the text later).
       const comment = defaultComment(productRows)
-      await db.insert(photos).values({ id, filename, picName: pics[i], comment })
+      await db.insert(photos).values({ id, filename, picName: pics[i], comment, judul: judul || null })
       if (productRows.length > 0) {
         await db.insert(photoProducts).values(productRows)
       }

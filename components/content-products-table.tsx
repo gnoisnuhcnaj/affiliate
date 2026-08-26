@@ -69,28 +69,19 @@ export function ContentProductsTable({
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Produk</TableHead>
-                <TableHead>Link katalog</TableHead>
+                <TableHead>Brand</TableHead>
+                <TableHead>Product</TableHead>
                 <TableHead className="w-10" />
               </TableRow>
             </TableHeader>
             <TableBody>
               {selected.map((p, index) => (
                 <TableRow key={p.id}>
-                  <TableCell className="max-w-40">
-                    <span className="block truncate font-medium">{p.name}</span>
-                    <span className="block truncate text-xs text-muted-foreground">{p.brand}</span>
+                  <TableCell className="max-w-32">
+                    <span className="block truncate">{p.brand}</span>
                   </TableCell>
                   <TableCell className="max-w-44">
-                    <span className="block truncate text-xs" title={p.shopeeLink}>
-                      Shopee: {p.shopeeLink}
-                    </span>
-                    <span
-                      className="block truncate text-xs text-muted-foreground"
-                      title={p.tiktokLink ?? ''}
-                    >
-                      TikTok: {p.tiktokLink ?? '—'}
-                    </span>
+                    <span className="block truncate font-medium">{p.name}</span>
                   </TableCell>
                   <TableCell className="text-right">
                     <DropdownMenu>
