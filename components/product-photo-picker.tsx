@@ -117,10 +117,10 @@ export function ProductPhotoPicker({
           type="button"
           onClick={() => inputRef.current?.click()}
           aria-label={`Pilih ${label}`}
-          className="flex h-full w-full cursor-pointer flex-col items-center justify-center gap-2 text-white transition-colors hover:bg-white/10 dark:text-black dark:hover:bg-black/5"
+          className="flex h-full w-full cursor-pointer items-center justify-center text-white transition-colors hover:bg-white/10 dark:text-black dark:hover:bg-black/5"
         >
+          {/* Icon-only affordance — the card itself reads as clickable. */}
           <span className="text-3xl">＋</span>
-          <span className="text-sm font-medium">Pilih foto 9:16</span>
         </button>
       )}
       {invalid && (
