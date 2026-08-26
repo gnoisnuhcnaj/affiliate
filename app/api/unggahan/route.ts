@@ -54,7 +54,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Anggota tim tidak ditemukan atau tidak aktif' }, { status: 400 })
     }
     const item = (await db.select({ id: photos.id }).from(photos).where(eq(photos.id, body!.photoId!)).limit(1))[0]
-    if (!item) return NextResponse.json({ error: 'Item library tidak ditemukan' }, { status: 400 })
+    if (!item) return NextResponse.json({ error: 'Content tidak ditemukan' }, { status: 400 })
     const account = (
       await db.select({ id: socialAccounts.id }).from(socialAccounts).where(eq(socialAccounts.id, body!.socialAccountId!)).limit(1)
     )[0]

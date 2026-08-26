@@ -92,7 +92,7 @@ export function validateUnggahan(body: {
   productIds?: string[]
 }): string | null {
   if (!body.productIds || body.productIds.length === 0) return 'Pilih minimal satu produk'
-  if (!body.photoId?.trim()) return 'Item library wajib dipilih'
+  if (!body.photoId?.trim()) return 'Content wajib dipilih'
   if (!body.socialAccountId?.trim()) return 'Akun sosmed wajib dipilih'
   if (!(SOCIAL_PLATFORMS as readonly string[]).includes(body.platform ?? '')) {
     return 'Platform harus threads, facebook, instagram, tiktok, atau shopee'

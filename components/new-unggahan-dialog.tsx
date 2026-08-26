@@ -312,12 +312,12 @@ export function NewUnggahanDialog({
         <DialogHeader>
           <DialogTitle>{unggahan ? 'Edit Unggahan' : '+ New Upload'}</DialogTitle>
           <DialogDescription>
-            Catat satu publikasi item library ke satu platform oleh satu akun sosmed.
+            Catat satu publikasi content ke satu platform oleh satu akun sosmed.
           </DialogDescription>
         </DialogHeader>
         <FieldGroup>
           <Field data-invalid={attempted && !filled.content ? true : undefined}>
-            <FieldLabel>Item library</FieldLabel>
+            <FieldLabel>Content</FieldLabel>
             <Popover open={contentPickerOpen} onOpenChange={setContentPickerOpen}>
               <PopoverTrigger asChild>
                 <Button
@@ -327,13 +327,13 @@ export function NewUnggahanDialog({
                   className="w-full justify-between font-normal"
                   aria-invalid={attempted && !filled.content ? true : undefined}
                 >
-                  {chosenItem ? chosenItem.name : 'Pilih item library'}
+                  {chosenItem ? chosenItem.name : 'Pilih content...'}
                   <ChevronsUpDown className="ml-auto size-4 shrink-0 opacity-50" />
                 </Button>
               </PopoverTrigger>
               <PopoverContent className="w-[360px] p-0" align="start">
                 <Command>
-                  <CommandInput placeholder="Cari judul / produk..." />
+                  <CommandInput placeholder="Cari nama content..." />
                   <CommandList>
                     <CommandEmpty>Tidak ada item cocok.</CommandEmpty>
                     <CommandGroup>
@@ -357,7 +357,7 @@ export function NewUnggahanDialog({
                 </Command>
               </PopoverContent>
             </Popover>
-            {attempted && !filled.content && <FieldError>Item library wajib dipilih.</FieldError>}
+            {attempted && !filled.content && <FieldError>Content wajib dipilih.</FieldError>}
           </Field>
 
           {/* Auto-derived from the chosen item — display only, never picked. */}

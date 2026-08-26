@@ -104,7 +104,7 @@ describe('validateUnggahan', () => {
     expect(validateUnggahan({})).toBe('Pilih minimal satu produk')
     expect(
       validateUnggahan({ productIds: ['p1'], photoId: '', socialAccountId: 'a', linkUpload: 'https://x', platform: 'tiktok' }),
-    ).toBe('Item library wajib dipilih')
+    ).toBe('Content wajib dipilih')
     expect(
       validateUnggahan({ productIds: ['p1'], photoId: 'c', socialAccountId: '', linkUpload: 'https://x', platform: 'tiktok' }),
     ).toBe('Akun sosmed wajib dipilih')
