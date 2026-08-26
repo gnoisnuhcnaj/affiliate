@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import type { Transition, Variants } from 'motion/react';
 import {
   MorphingDialog,
@@ -41,6 +41,18 @@ function MorphBody({
 }
 
 /**
+ * Deep-link support (/content?item=…): opens the dialog right after mount so
+ * the composition morphs out of its own thumbnail exactly like a manual click.
+ */
+function AutoOpen({ enabled }: { enabled: boolean }) {
+  const { setIsOpen } = useMorphingDialog();
+  useEffect(() => {
+    if (enabled) setIsOpen(true);
+  }, [enabled, setIsOpen]);
+  return null;
+}
+
+/**
  * Photo-card surface of the carousel: `card` renders INSIDE the
  * MorphingDialogTrigger button, so clicking the thumbnail morphs it into the
  * full carousel composition (shared layoutId). Row-triggered surfaces keep
@@ -50,6 +62,7 @@ export function ProductCarouselMorph({
   card,
   cardClassName,
   cardVariants,
+  autoOpen = false,
   ...body
 }: {
   /** Card visuals rendered inside the trigger button. */
@@ -58,9 +71,12 @@ export function ProductCarouselMorph({
   cardClassName?: string;
   /** Entrance variants passed through (grid InView stagger). */
   cardVariants?: Variants;
+  /** Open programmatically on mount (deep-link ?item={id}). */
+  autoOpen?: boolean;
 } & Omit<ProductCarouselModalProps, 'onClose'> & { onClose?: () => void }) {
   return (
     <MorphingDialog transition={MORPH_TRANSITION}>
+      <AutoOpen enabled={autoOpen} />
       <MorphingDialogTrigger className={cardClassName} variants={cardVariants}>
         {card}
       </MorphingDialogTrigger>

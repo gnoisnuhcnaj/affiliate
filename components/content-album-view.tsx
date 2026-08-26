@@ -7,7 +7,14 @@ import { GalleryGrid, type GalleryPhoto } from './gallery-grid'
 // Gallery view on the Content page. Filtering and registry-name resolution
 // (ADR-0001) already happen in ContentViewSwitcher; this wrapper only adds
 // the motion entrance around GalleryGrid's thumbnail grid + carousel.
-export function ContentAlbumView({ photos }: { photos: GalleryPhoto[] }) {
+export function ContentAlbumView({
+  photos,
+  autoOpenItemId,
+}: {
+  photos: GalleryPhoto[]
+  /** Deep-linked item id passed straight through to the grid. */
+  autoOpenItemId?: string | null
+}) {
   return (
     <InView
       viewOptions={{ once: true, margin: '0px 0px -80px 0px' }}
@@ -19,7 +26,7 @@ export function ContentAlbumView({ photos }: { photos: GalleryPhoto[] }) {
       <motion.div
         variants={{ hidden: { opacity: 0, y: 8 }, visible: { opacity: 1, y: 0 } }}
       >
-        <GalleryGrid initialPhotos={photos} />
+        <GalleryGrid initialPhotos={photos} autoOpenItemId={autoOpenItemId} />
       </motion.div>
     </InView>
   )

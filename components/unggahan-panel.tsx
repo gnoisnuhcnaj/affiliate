@@ -476,7 +476,15 @@ export function UnggahanPanel() {
                       })()}
                     </TableCell>
                     <TableCell className="max-w-56 font-medium">
-                      <span className="block truncate">{u.itemName}</span>
+                      <a
+                        href={`/content?item=${u.itemId}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={`Preview ${u.itemName} di /content`}
+                        className="block truncate hover:underline"
+                      >
+                        {u.itemName}
+                      </a>
                       {u.notes && (
                         <p className="truncate text-xs font-normal text-muted-foreground">{u.notes}</p>
                       )}

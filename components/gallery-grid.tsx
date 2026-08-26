@@ -53,7 +53,14 @@ function CardOverlay({ photo }: { photo: GalleryPhoto }) {
   )
 }
 
-export function GalleryGrid({ initialPhotos }: { initialPhotos: GalleryPhoto[] }) {
+export function GalleryGrid({
+  initialPhotos,
+  autoOpenItemId,
+}: {
+  initialPhotos: GalleryPhoto[]
+  /** Deep-linked item whose preview opens on load (?item=…); ignored if absent. */
+  autoOpenItemId?: string | null
+}) {
   const router = useRouter()
 
   // Image-backed items go through the morph carousel; reels render as their
@@ -86,6 +93,7 @@ export function GalleryGrid({ initialPhotos }: { initialPhotos: GalleryPhoto[] }
             key={photo.id}
             products={carouselItems}
             initialIndex={index}
+            autoOpen={photo.id === autoOpenItemId}
             onPhotoDeleted={() => router.refresh()}
             cardVariants={CARD_VARIANTS}
             cardClassName="group relative overflow-hidden rounded-[20px] border bg-card text-left"

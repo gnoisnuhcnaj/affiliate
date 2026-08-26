@@ -21,6 +21,8 @@ import { libraryItemLabel } from '@/lib/photos'
 interface ContentViewSwitcherProps {
   photos: GalleryPhoto[]
   products: UploadableProduct[]
+  /** ?item= deep link — the album view auto-opens that item's preview. */
+  initialItemId?: string | null
 }
 
 // Same tab pattern as ProductViewSwitcher on the Brand Product page:
@@ -28,7 +30,7 @@ interface ContentViewSwitcherProps {
 // The filter bar shares the tab row (pinned right) so BOTH views consume
 // the same slice — filtering and registry-name resolution (ADR-0001)
 // happen once here, not inside each view.
-export function ContentViewSwitcher({ photos, products }: ContentViewSwitcherProps) {
+export function ContentViewSwitcher({ photos, products, initialItemId }: ContentViewSwitcherProps) {
   const [activeTab, setActiveTab] = useState<'album' | 'table'>('album')
   const [search, setSearch] = useState('')
   const [brandFilter, setBrandFilter] = useState('all')
@@ -145,7 +147,7 @@ export function ContentViewSwitcher({ photos, products }: ContentViewSwitcherPro
       </div>
 
       <TabsContent value="album" className="mt-4">
-        <ContentAlbumView photos={filtered} />
+        <ContentAlbumView photos={filtered} autoOpenItemId={initialItemId} />
       </TabsContent>
 
       <TabsContent value="table" className="mt-4">

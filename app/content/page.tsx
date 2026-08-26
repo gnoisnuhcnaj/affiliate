@@ -7,7 +7,8 @@ import { listLibraryItems } from '@/lib/api-library'
 
 export const dynamic = 'force-dynamic'
 
-export default async function ContentPage() {
+export default async function ContentPage({ searchParams }: { searchParams: Promise<{ item?: string }> }) {
+  const { item } = await searchParams
   const db = await getDb()
   if (!db) return <div className="text-destructive">Database not available</div>
   const typedDb = db as DbConnection
@@ -34,7 +35,8 @@ export default async function ContentPage() {
       {items.length === 0 ? (
         <p className="text-sm text-muted-foreground">Belum ada konten. Tambahkan lewat tombol + New Content di atas.</p>
       ) : (
-        <ContentViewSwitcher photos={items} products={allProducts} />
+        // Unknown ?item ids simply match no card — silently ignored.
+        <ContentViewSwitcher photos={items} products={allProducts} initialItemId={item ?? null} />
       )}
     </div>
   )
