@@ -46,7 +46,9 @@ async function ThreadsAccounts() {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         {all.map((a: typeof accounts.$inferSelect) => {
           const usedToday = today.get(a.id) ?? 0
-          const percent = Math.min(100, Math.round((usedToday / a.dailyLimit) * 100))
+          // Null dailyLimit = non-agent account; this legacy tab only shows agents.
+          const dailyLimit = a.dailyLimit ?? 0
+          const percent = Math.min(100, Math.round((usedToday / dailyLimit) * 100))
           return (
             <Card key={a.id}>
               <CardHeader>
@@ -56,17 +58,17 @@ async function ThreadsAccounts() {
                     {a.status === 'active' ? 'Aktif' : 'Paused'}
                   </Badge>
                 </div>
-                <CardDescription>Batas {formatCount(a.dailyLimit)} komentar/hari</CardDescription>
+                <CardDescription>Batas {formatCount(dailyLimit)} komentar/hari</CardDescription>
               </CardHeader>
               <CardContent>
                 <div className="mb-2 flex justify-between text-sm">
                   <span>Pemakaian hari ini</span>
                   <span className="font-medium">
-                    {formatCount(usedToday)}/{formatCount(a.dailyLimit)}
+                    {formatCount(usedToday)}/{formatCount(dailyLimit)}
                   </span>
                 </div>
                 <Progress value={percent} />
-                <AccountActions accountId={a.id} status={a.status} dailyLimit={a.dailyLimit} />
+                <AccountActions accountId={a.id} status={a.status} dailyLimit={dailyLimit} />
               </CardContent>
             </Card>
           )

@@ -34,9 +34,17 @@ _Avoid_: link organik, clean link, URL produk (ambigu)
 URL afiliasi terlacak yang tertanam di komentar, dimiliki satu Akun Affiliate. Terdaftar per produk per platform; maksimal satu aktif per platform per produk. Diganti langsung saat link lama tidak aktif lagi — tanpa riwayat link lama.
 _Avoid_: link, URL produk
 
+**Akun**:
+Satu login milik tim di platform mana pun, tercatat di registry terpadu halaman /accounts: platform, username, email, password (terenkripsi), persona, PIC (lihat ADR-0009). Peran lama bukan lagi entitas berbeda — hanya cara pemakaian: dailyLimit terisi berarti dipakai agent berkomentar, jadi penanda peran tinggal kolom operasional.
+_Avoid_: user, profil, credential
+
 **Akun Affiliate**:
-Registrasi seseorang pada satu program afiliasi (Shopee ATAU TikTok — satu baris per program) yang generate link dan menerima komisi. Bukan kredensial login; cuma atribusi pemilik link.
-_Avoid_: akun shopee/tiktok (ambigu dengan login), kreator, akun (itu Akun Threads)
+Peran sebuah Akun sebagai pemilik Link Affiliate — registrasi seseorang pada satu program afiliasi (Shopee ATAU TikTok) yang menerima komisi. Sekarang hanya sudut pandang di atas registry Akun, bukan tabel terpisah.
+_Avoid_: akun shopee/tiktok (ambigu dengan login), kreator
+
+**Akun Threads**:
+Peran sebuah Akun yang dipakai agent berkomentar dengan batas harian (`dailyLimit` terisi).
+_Avoid_: akun agent
 
 **Link Efektif**:
 Link yang benar-benar dipakai saat diposting, di-resolve LIVE dari kondisi produk terbaru saat task diambil: Link Affiliate platform itu bila ada, kalau tidak Link Produk Langsung. Di-resolve per produk unggulan konten; `{link}` dan link top-level payload memakai Produk Utama foto pertama Koleksi (lihat ADR-0008). Perubahan link produk otomatis berlaku ke semua konten yang menampilkannya.
@@ -78,12 +86,28 @@ Halaman `/content` — galeri tunggal berisi seluruh library aset: entitas **Fot
 _Avoid_: library content (tab lama), materi, aset, postingan
 
 **Unggahan**:
-Satu publikasi satu item library Foto ke satu platform oleh satu Akun Sosmed, dengan link unggahan dan riwayat metriknya. Metrik terdiri dari engagement publik (hasil scraping) dan metrik commerce (sales, klik etalase — dari dashboard platform).
+Satu publikasi satu item library Foto ke satu platform oleh satu Akun (peran publikasi organik; dulu "Akun Sosmed"), dengan link unggahan dan riwayat metriknya. Metrik terdiri dari engagement publik (hasil scraping) dan metrik commerce (sales, klik etalase — dari dashboard platform).
 _Avoid_: post, Posting (itu komentar agent), share, konten
 
-**Akun Sosmed**:
-Akun di platform sosial (Instagram, TikTok, Facebook, Threads, Shopee) yang dipakai memublikasikan konten organik, dengan penanda siapa yang menanganinya — agent atau staff. Berbeda dari Akun Threads (milik agent untuk komentar) dan Akun Affiliate (pemilik link).
-_Avoid_: Akun (itu Akun Threads), Akun Affiliate, profil
+**Persona**:
+Karakter yang dimainkan sebuah Akun di platform-nya (mis. "ibu rumah tangga 30-an, suka promo") agar gaya posting konsisten antar penanggung jawab.
+_Avoid_: karakter fiksi, bio
+
+**PIC**:
+Person in Charge — orang yang bertanggung jawab atas sebuah Akun. Bebas teks; bukan identitas login.
+_Avoid_: owner, admin
+
+**Arsip Akun**:
+Cara akun "dihapus": disembunyikan dari tampilan default dengan `archivedAt`, tapi baris + riwayatnya tetap bisa dilihat. Pengganti hard delete untuk kredensial.
+_Avoid_: hapus akun, soft delete (istilah teknis)
+
+**Riwayat Akun**:
+Catatan setiap perubahan nilai field sebuah Akun: nilai lama → baru + waktu, termasuk nilai password lama (terenkripsi). Tanpa atribusi pengubah karena auth dashboard bersama.
+_Avoid_: audit log (itu activity log), changelog
+
+**Buka Password**:
+Aksi menampilkan password terenkripsi sebuah Akun. Wajib lewat dialog konfirmasi: pengetik nama sendiri sebagai pernyataan sadar; nama itu dicatat ke activity log.
+_Avoid_: reveal (di UI), lihat password (tanpa jejak)
 
 ### Hunting
 
@@ -98,10 +122,6 @@ _Avoid_: live metrics, snapshot post
 **Engagement**:
 Likes, replies, reposts, quotes pada satu postingan Threads.
 _Avoid_: metrik, stats (tanpa konteks)
-
-**Akun**:
-Akun Threads milik agent yang dipakai berkomentar, dengan batas harian. Di UI berlabel "Akun Threads" untuk membedakan dari Akun Affiliate.
-_Avoid_: user, profil, akun affiliate
 
 ### Tim
 

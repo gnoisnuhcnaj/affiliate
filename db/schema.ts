@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm'
 import { pgTable, text, integer, primaryKey, index, jsonb, uniqueIndex } from 'drizzle-orm/pg-core'
 
 const nowIso = () => new Date().toISOString()
@@ -130,13 +131,56 @@ export const collectionPhotos = pgTable(
   (table) => [primaryKey({ columns: [table.collectionId, table.photoId] })],
 )
 
-export const accounts = pgTable('accounts', {
-  id: text('id').primaryKey(),
-  username: text('username').notNull().unique(),
-  dailyLimit: integer('daily_limit').notNull().default(50),
-  status: text('status').notNull().default('active'), // 'active' | 'paused'
-  createdAt: text('created_at').notNull().$defaultFn(nowIso),
-})
+/**
+ * The unified account registry (ADR-0009): one row = one login the team owns,
+ * with credentials. Old role tables were merged in — an account with
+ * `dailyLimit` is used by the agent to comment (Akun Threads), otherwise it
+ * serves organic publishing or affiliate-link ownership. Deleting = archiving
+ * via `archivedAt`; login uniqueness applies only to non-archived rows.
+ */
+export const accounts = pgTable(
+  'accounts',
+  {
+    id: text('id').primaryKey(),
+    platform: text('platform').notNull().default('threads'), // free text, suggestions in UI
+    username: text('username').notNull(),
+    email: text('email'),
+    passwordEncrypted: text('password_encrypted'), // AES-256-GCM, see lib/crypto
+    persona: text('persona'), // character played on the platform
+    pic: text('pic'), // person in charge
+    dailyLimit: integer('daily_limit'), // null = NOT an agent-commenting account (ADR-0009)
+    handledBy: text('handled_by'), // 'agent' | 'staff' — who operates it day to day
+    status: text('status').notNull().default('active'), // 'active' | 'paused'
+    archivedAt: text('archived_at'), // set = archived (soft delete)
+    createdAt: text('created_at').notNull().$defaultFn(nowIso),
+  },
+  (table) => [
+    uniqueIndex('accounts_platform_username_active_idx')
+      .on(table.platform, table.username)
+      .where(sql`archived_at IS NULL`),
+  ],
+)
+
+/**
+ * Riwayat Akun (ADR-0009): one row per changed field — old value → new value.
+ * Password changes store BOTH values encrypted (same protection level as the
+ * live column); every other field stores plaintext. No editor attribution:
+ * dashboard auth is one shared password.
+ */
+export const accountHistory = pgTable(
+  'account_history',
+  {
+    id: text('id').primaryKey(),
+    accountId: text('account_id')
+      .notNull()
+      .references(() => accounts.id, { onDelete: 'cascade' }),
+    field: text('field').notNull(), // column name, e.g. 'email', 'password', 'archivedAt'
+    oldValue: text('old_value'),
+    newValue: text('new_value'),
+    changedAt: text('changed_at').notNull().$defaultFn(nowIso),
+  },
+  (table) => [index('account_history_account_changed_idx').on(table.accountId, table.changedAt)],
+)
 
 export const hunts = pgTable('hunts', {
   id: text('id').primaryKey(),

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { asc, eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { createTestDb } from './helpers/test-db'
-import { collectionPhotos, collections, photoProducts, photoSlides, photos, productPhotos, products, socialAccounts, unggahans } from '@/db/schema'
+import { accountHistory, accounts, collectionPhotos, collections, photoProducts, photoSlides, photos, productPhotos, products, socialAccounts, unggahans } from '@/db/schema'
 
 describe('database schema', () => {
   it('insert & select collection with photos', async () => {
@@ -330,5 +330,52 @@ describe('library model (jenis / photo_slides / unggahan re-point)', () => {
         uploadedAt: '2026-08-06',
       }),
     ).rejects.toThrow()
+  })
+})
+
+describe('account registry (unified accounts, ADR-0009)', () => {
+  it('cascades Riwayat Akun rows when the account is deleted', async () => {
+    const db = await createTestDb()
+    const accountId = nanoid()
+    await db.insert(accounts).values({ id: accountId, username: 'cascade.me' })
+    await db.insert(accountHistory).values([
+      { id: nanoid(), accountId, field: 'email', oldValue: null, newValue: 'a@b.id' },
+      { id: nanoid(), accountId, field: 'pic', oldValue: null, newValue: 'Rina' },
+    ])
+    await db.delete(accounts).where(eq(accounts.id, accountId))
+    expect(await db.select().from(accountHistory)).toHaveLength(0)
+  })
+
+  it('enforces the partial unique (platform, username) only for active rows', async () => {
+    const db = await createTestDb()
+    await db.insert(accounts).values({ id: nanoid(), platform: 'instagram', username: 'same.name' })
+    // Same username on another platform is fine.
+    await db.insert(accounts).values({ id: nanoid(), platform: 'tiktok', username: 'same.name' })
+    // Archived row may share the login...
+    const archivedId = nanoid()
+    await db.insert(accounts).values({
+      id: archivedId,
+      platform: 'instagram',
+      username: 'SAME.NAME',
+      archivedAt: '2026-08-26T00:00:00.000Z',
+    })
+    // ...but a second ACTIVE row with the same login is rejected. (Case
+    // variants are refused by the application layer's ilike check, not here.)
+    await expect(
+      db.insert(accounts).values({ id: nanoid(), platform: 'instagram', username: 'same.name' }),
+    ).rejects.toThrow()
+    await db.delete(accounts).where(eq(accounts.id, archivedId))
+  })
+
+  it('keeps legacy rows agent-commentable and new rows roleless by default', async () => {
+    const db = await createTestDb()
+    const legacy = { id: nanoid(), username: 'legacy.agent', dailyLimit: 25 }
+    await db.insert(accounts).values(legacy)
+    await db.insert(accounts).values({ id: nanoid(), platform: 'gmail', username: 'team@livou.id' })
+    const rows = await db.select().from(accounts).orderBy(asc(accounts.createdAt))
+    const byUser = Object.fromEntries(rows.map((r) => [r.username, r]))
+    expect(byUser['legacy.agent'].dailyLimit).toBe(25)
+    expect(byUser['legacy.agent'].platform).toBe('threads') // default from migration
+    expect(byUser['team@livou.id'].dailyLimit).toBeNull()
   })
 })

@@ -22,7 +22,7 @@ export function AccountActions({
   const patch = async (body: Record<string, unknown>, successMessage: string) => {
     setSaving(true)
     try {
-      const res = await fetch(`/api/accounts/${accountId}`, {
+      const res = await fetch(`/api/threads-accounts/${accountId}`, {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(body),

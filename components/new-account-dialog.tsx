@@ -26,7 +26,7 @@ export function NewAccountDialog() {
   const handleSubmit = async () => {
     setSaving(true)
     try {
-      const res = await fetch('/api/accounts', {
+      const res = await fetch('/api/threads-accounts', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ username, dailyLimit: Number(dailyLimit) || 50 }),

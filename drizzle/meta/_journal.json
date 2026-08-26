@@ -120,6 +120,13 @@
       "when": 1787721012684,
       "tag": "0016_tiny_power_man",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1787733656233,
+      "tag": "0017_long_nightmare",
+      "breakpoints": true
     }
   ]
 }

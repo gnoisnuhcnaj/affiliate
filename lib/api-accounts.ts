@@ -1,0 +1,259 @@
+import { and, desc, eq, ilike, isNull, ne } from 'drizzle-orm'
+import { nanoid } from 'nanoid'
+import type { DbConnection } from '@/db'
+import { accountHistory, accounts } from '@/db/schema'
+import { logActivity } from './activity-log'
+import { decryptSecret, encryptSecret } from './crypto'
+
+/**
+ * The unified account registry (ADR-0009). All credential handling lives
+ * here: passwords are stored/kept encrypted, every real field change writes
+ * one Riwayat Akun row, and password reveals are attributed through the
+ * activity log. No DELETE — archiving replaces it.
+ */
+
+/** Logical history fields; 'password' rows always store ENCRYPTED values. */
+const TEXT_FIELDS = ['platform', 'username', 'email', 'persona', 'pic', 'handledBy', 'status'] as const
+
+export interface AccountView {
+  id: string
+  platform: string
+  username: string
+  email: string | null
+  persona: string | null
+  pic: string | null
+  /** Password presence only — the value itself never leaves the lib. */
+  hasPassword: boolean
+  dailyLimit: number | null
+  handledBy: string | null
+  status: string
+  archivedAt: string | null
+  createdAt: string
+}
+
+export interface AccountInput {
+  platform?: string
+  username?: string
+  email?: string | null
+  persona?: string | null
+  pic?: string | null
+  /** undefined = unchanged; null = clear; non-empty = set (encrypted). */
+  password?: string | null
+  dailyLimit?: number | null
+  handledBy?: string | null
+  status?: string
+}
+
+function trimmed(value: string | null | undefined): string | null {
+  const t = value?.trim()
+  return t ? t : null
+}
+
+/**
+ * Indonesian error message, or null when the input is valid. With
+ * requireIdentity=false (PATCH), platform/username may be omitted entirely.
+ */
+export function validateAccount(body: AccountInput, requireIdentity = true): string | null {
+  if (requireIdentity) {
+    if (!trimmed(body.platform)) return 'Platform wajib diisi'
+    if (!trimmed(body.username)) return 'Username wajib diisi'
+  }
+  if (body.status !== undefined && !['active', 'paused'].includes(body.status)) {
+    return 'Status harus active atau paused'
+  }
+  if (body.handledBy != null && !['agent', 'staff'].includes(body.handledBy)) {
+    return 'handledBy harus agent atau staff'
+  }
+  if (body.dailyLimit != null && (!Number.isInteger(body.dailyLimit) || body.dailyLimit < 0)) {
+    return 'dailyLimit harus angka bulat >= 0'
+  }
+  return null
+}
+
+function toView(row: typeof accounts.$inferSelect): AccountView {
+  return {
+    id: row.id,
+    platform: row.platform,
+    username: row.username,
+    email: row.email,
+    persona: row.persona,
+    pic: row.pic,
+    hasPassword: Boolean(row.passwordEncrypted),
+    dailyLimit: row.dailyLimit,
+    handledBy: row.handledBy,
+    status: row.status,
+    archivedAt: row.archivedAt,
+    createdAt: row.createdAt,
+  }
+}
+
+/** All accounts, newest first. Archived ones included — UI filters them. */
+export async function listAccounts(db: DbConnection): Promise<AccountView[]> {
+  const all = await db.select().from(accounts).orderBy(desc(accounts.createdAt))
+  return all.map(toView)
+}
+
+/** True when an ACTIVE (non-archived) account other than excludeId owns platform+username. */
+async function activeDuplicate(
+  db: DbConnection,
+  platform: string,
+  username: string,
+  excludeId?: string,
+): Promise<boolean> {
+  const row = (
+    await db
+      .select({ id: accounts.id })
+      .from(accounts)
+      .where(
+        and(
+          ilike(accounts.platform, platform),
+          ilike(accounts.username, username),
+          isNull(accounts.archivedAt),
+          excludeId ? ne(accounts.id, excludeId) : undefined,
+        ),
+      )
+      .limit(1)
+  )[0]
+  return Boolean(row)
+}
+
+/**
+ * Create a registry account. Returns the new id, or 'duplicate' when an
+ * active account with the same platform + username exists.
+ */
+export async function createAccount(db: DbConnection, body: AccountInput): Promise<string | 'duplicate'> {
+  const platform = body.platform!.trim()
+  const username = body.username!.trim()
+  if (await activeDuplicate(db, platform, username)) return 'duplicate'
+
+  const id = nanoid()
+  await db.insert(accounts).values({
+    id,
+    platform,
+    username,
+    email: trimmed(body.email),
+    persona: trimmed(body.persona),
+    pic: trimmed(body.pic),
+    passwordEncrypted: body.password ? encryptSecret(body.password) : null,
+    dailyLimit: body.dailyLimit ?? null,
+    handledBy: trimmed(body.handledBy),
+    status: body.status ?? 'active',
+  })
+  return id
+}
+
+async function writeHistory(
+  db: DbConnection,
+  accountId: string,
+  field: string,
+  oldValue: string | null,
+  newValue: string | null,
+): Promise<void> {
+  await db.insert(accountHistory).values({ id: nanoid(), accountId, field, oldValue, newValue })
+}
+
+async function getRow(db: DbConnection, id: string): Promise<typeof accounts.$inferSelect | undefined> {
+  return (await db.select().from(accounts).where(eq(accounts.id, id)).limit(1))[0]
+}
+
+/**
+ * Update editable fields. Server-side diff against the current row: exactly
+ * one history row per REAL change (identical values write nothing).
+ * Returns 'ok' | 'not_found' | 'duplicate'.
+ */
+export async function updateAccount(
+  db: DbConnection,
+  id: string,
+  body: AccountInput,
+): Promise<'ok' | 'not_found' | 'duplicate'> {
+  const row = await getRow(db, id)
+  if (!row) return 'not_found'
+
+  const nextUsername = body.username !== undefined ? body.username.trim() : row.username
+  const nextPlatform = body.platform !== undefined ? body.platform.trim() : row.platform
+  if (
+    nextUsername.toLowerCase() !== row.username.toLowerCase() ||
+    nextPlatform.toLowerCase() !== row.platform.toLowerCase()
+  ) {
+    if (await activeDuplicate(db, nextPlatform, nextUsername, id)) return 'duplicate'
+  }
+
+  for (const field of TEXT_FIELDS) {
+    const incoming = body[field]
+    if (incoming === undefined) continue
+    const newValue = trimmed(incoming)
+    if ((row[field] ?? null) === newValue) continue
+    await db
+      .update(accounts)
+      .set({ [field]: newValue })
+      .where(eq(accounts.id, id))
+    await writeHistory(db, id, field, row[field] ?? null, newValue)
+  }
+
+  if (body.password !== undefined) {
+    const newEncrypted = body.password ? encryptSecret(body.password) : null
+    if (row.passwordEncrypted !== newEncrypted) {
+      await db.update(accounts).set({ passwordEncrypted: newEncrypted }).where(eq(accounts.id, id))
+      // History keeps BOTH ends encrypted so old passwords stay recoverable.
+      await writeHistory(db, id, 'password', row.passwordEncrypted, newEncrypted)
+    }
+  }
+
+  if (body.dailyLimit !== undefined && row.dailyLimit !== body.dailyLimit) {
+    await db.update(accounts).set({ dailyLimit: body.dailyLimit }).where(eq(accounts.id, id))
+    await writeHistory(db, id, 'dailyLimit', row.dailyLimit === null ? null : String(row.dailyLimit), body.dailyLimit === null ? null : String(body.dailyLimit))
+  }
+
+  return 'ok'
+}
+
+/** Archive (soft delete) — records the archivedAt change in the history. */
+export async function archiveAccount(db: DbConnection, id: string): Promise<'ok' | 'not_found'> {
+  const row = await getRow(db, id)
+  if (!row) return 'not_found'
+  if (row.archivedAt) return 'ok'
+  const archivedAt = new Date().toISOString()
+  await db.update(accounts).set({ archivedAt }).where(eq(accounts.id, id))
+  await writeHistory(db, id, 'archivedAt', null, archivedAt)
+  return 'ok'
+}
+
+/** Un-archive; refused when another active account owns the same login. */
+export async function restoreAccount(db: DbConnection, id: string): Promise<'ok' | 'conflict' | 'not_found'> {
+  const row = await getRow(db, id)
+  if (!row) return 'not_found'
+  if (!row.archivedAt) return 'ok'
+  if (await activeDuplicate(db, row.platform, row.username, id)) return 'conflict'
+  await db.update(accounts).set({ archivedAt: null }).where(eq(accounts.id, id))
+  await writeHistory(db, id, 'archivedAt', row.archivedAt, null)
+  return 'ok'
+}
+
+/**
+ * Decrypt and reveal the live password — ALWAYS attributed: revealedBy goes
+ * to the activity log so access has a name attached (ADR-0009).
+ * Returns null when the account has no stored password.
+ */
+export async function revealAccountPassword(db: DbConnection, id: string, revealedBy: string): Promise<string | null> {
+  const row = await getRow(db, id)
+  if (!row?.passwordEncrypted) return null
+  const password = decryptSecret(row.passwordEncrypted)
+  await logActivity(db, 'account_password_revealed', { accountId: id, username: row.username, platform: row.platform, revealedBy })
+  return password
+}
+
+/** Decrypt one historical password pair (same audit trail as live reveals). */
+export async function revealHistoryValue(
+  db: DbConnection,
+  historyId: string,
+  revealedBy: string,
+): Promise<{ oldValue: string | null; newValue: string | null } | null> {
+  const row = (await db.select().from(accountHistory).where(eq(accountHistory.id, historyId)).limit(1))[0]
+  if (!row || row.field !== 'password') return null
+  const result = {
+    oldValue: row.oldValue ? decryptSecret(row.oldValue) : null,
+    newValue: row.newValue ? decryptSecret(row.newValue) : null,
+  }
+  await logActivity(db, 'account_history_password_revealed', { accountId: row.accountId, historyId, revealedBy })
+  return result
+}

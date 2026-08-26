@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray, sql } from 'drizzle-orm'
+import { and, asc, eq, gte, inArray, isNotNull, sql } from 'drizzle-orm'
 import type { DbConnection } from '@/db'
 import {
   accounts,
@@ -64,8 +64,11 @@ export async function fetchAndAssignTasks(db: DbConnection, limit: number): Prom
       }
     }
 
-    // 2. Active accounts only
-    const activeAccounts = await tx.select().from(accounts).where(eq(accounts.status, 'active'))
+    // 2. Active agent-commenting accounts only (dailyLimit set = Akun Threads, ADR-0009)
+    const activeAccounts = await tx
+      .select()
+      .from(accounts)
+      .where(and(eq(accounts.status, 'active'), isNotNull(accounts.dailyLimit)))
     if (activeAccounts.length === 0) return []
 
     // 3. Usage today per account (atomic read-modify-write)
@@ -77,7 +80,7 @@ export async function fetchAndAssignTasks(db: DbConnection, limit: number): Prom
     const usedToday = new Map<string, number>(usageRows.map((r) => [r.accountId, Number(r.count)]))
     const usage: AccountUsage[] = activeAccounts.map((a) => ({
       id: a.id,
-      dailyLimit: a.dailyLimit,
+      dailyLimit: a.dailyLimit ?? 0, // where-clause guarantees non-null; 0 = never assign
       usedToday: usedToday.get(a.id) ?? 0,
     }))
 

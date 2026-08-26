@@ -1,4 +1,4 @@
-import { asc, desc, eq, gte, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gte, isNotNull, sql } from 'drizzle-orm'
 import type { DbConnection } from '@/db'
 import { accounts, hunts, photoProducts, photos, postings, tasks } from '@/db/schema'
 import { photoPublicUrl } from './r2'
@@ -102,7 +102,7 @@ export interface TrackerSummary {
 export async function getTrackerSummary(db: DbConnection): Promise<TrackerSummary> {
   const [taskCounts, activeAccounts, usedRows, newHuntCount, recent] = await Promise.all([
     db.select({ status: tasks.status, count: sql<number>`count(*)` }).from(tasks).groupBy(tasks.status),
-    db.select().from(accounts).where(eq(accounts.status, 'active')),
+    db.select().from(accounts).where(and(eq(accounts.status, 'active'), isNotNull(accounts.dailyLimit))),
     db
       .select({ accountId: postings.accountId, count: sql<number>`count(*)` })
       .from(postings)
@@ -124,9 +124,9 @@ export async function getTrackerSummary(db: DbConnection): Promise<TrackerSummar
     },
     accounts: activeAccounts.map((a) => ({
       username: a.username,
-      dailyLimit: a.dailyLimit,
+      dailyLimit: a.dailyLimit ?? 0, // where-clause guarantees non-null
       usedToday: usedToday.get(a.id) ?? 0,
-      remainingToday: Math.max(0, a.dailyLimit - (usedToday.get(a.id) ?? 0)),
+      remainingToday: Math.max(0, (a.dailyLimit ?? 0) - (usedToday.get(a.id) ?? 0)),
     })),
     newHunts: Number(newHuntCount[0]?.count ?? 0),
     recentPostings: recent.map((p) => ({

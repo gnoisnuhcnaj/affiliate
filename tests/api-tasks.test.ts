@@ -234,7 +234,7 @@ describe('fetchAndAssignTasks', () => {
     await db.insert(photos).values({ id: nanoid(), filename: 'x.jpg' })
     // Photo exists but is NOT attached to the collection album.
     const accountId = nanoid()
-    await db.insert(accounts).values({ id: accountId, username: 'agent.one' })
+    await db.insert(accounts).values({ id: accountId, username: 'agent.one', dailyLimit: 50 })
     const huntId = nanoid()
     await db.insert(hunts).values({ id: huntId, postUrl: 'https://threads.net/@x/post/1', authorUsername: 'x' })
     const taskId = nanoid()
@@ -285,7 +285,7 @@ describe('fetchAndAssignTasks', () => {
     })
     await db.insert(collectionPhotos).values({ collectionId, photoId: carouselCover, position: 0 })
     const accountId = nanoid()
-    await db.insert(accounts).values({ id: accountId, username: 'agent.one' })
+    await db.insert(accounts).values({ id: accountId, username: 'agent.one', dailyLimit: 50 })
     const huntId = nanoid()
     await db.insert(hunts).values({ id: huntId, postUrl: 'https://threads.net/@x/post/1', authorUsername: 'x' })
     const taskId = nanoid()
@@ -428,5 +428,21 @@ describe('attachFailureScreenshot', () => {
     expect(task?.status).toBe('failed')
     expect(task?.failureReason).toBe('rate limited')
     expect(task?.failureScreenshot).toBe('screenshot-abc.jpg')
+  })
+})
+
+describe('fetchAndAssignTasks — registry marker (ADR-0009)', () => {
+  it('never assigns an active account without dailyLimit (non-commenting account)', async () => {
+    const db = await createTestDb()
+    const base = await seedBase(db)
+    // The seeded agent gets its dailyLimit removed: it stops being an Akun
+    // Threads commenting identity, so nothing may be assigned to it.
+    await db.update(accounts).set({ dailyLimit: null }).where(eq(accounts.id, base.accountId))
+
+    const result = await fetchAndAssignTasks(db, 5)
+    expect(result).toHaveLength(0)
+    const task = (await db.select().from(tasks).where(eq(tasks.id, base.taskId)))[0]
+    expect(task?.status).toBe('pending')
+    expect(task?.accountId).toBeNull()
   })
 })

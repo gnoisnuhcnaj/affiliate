@@ -1,0 +1,31 @@
+import { NextResponse } from 'next/server'
+import { getDbOrThrow } from '@/db'
+import { requireAuth } from '@/lib/api-auth-middleware'
+import { restoreAccount } from '@/lib/api-accounts'
+
+export const dynamic = 'force-dynamic'
+
+/** POST /api/accounts/:id/restore — un-archive; refused when the login clashes. */
+export async function POST(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    const denied = await requireAuth()
+    if (denied) return denied
+
+    const { id } = await params
+    const db = await getDbOrThrow()
+    if (!db) throw new Error('Database not available')
+
+    const result = await restoreAccount(db, id)
+    if (result === 'not_found') return NextResponse.json({ error: 'Akun tidak ditemukan' }, { status: 404 })
+    if (result === 'conflict') {
+      return NextResponse.json(
+        { error: 'Username sudah dipakai akun aktif lain di platform itu' },
+        { status: 409 },
+      )
+    }
+    return NextResponse.json({ ok: true })
+  } catch (error) {
+    console.error('POST accounts/restore failed:', error)
+    return NextResponse.json({ error: 'Failed to restore account' }, { status: 500 })
+  }
+}
