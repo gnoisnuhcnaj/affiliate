@@ -164,10 +164,20 @@ export function UnggahanPanel() {
         ),
       )
       setProductOptions(
-        ((pData.products ?? []) as Array<{ id: string; brand: string; name: string }>).map((p) => ({
+        (
+          (pData.products ?? []) as Array<{
+            id: string
+            brand: string
+            name: string
+            effectiveShopeeLink?: string | null
+            effectiveTiktokLink?: string | null
+          }>
+        ).map((p) => ({
           id: p.id,
           name: p.name,
           brand: p.brand,
+          effectiveShopeeLink: p.effectiveShopeeLink ?? null,
+          effectiveTiktokLink: p.effectiveTiktokLink ?? null,
         })),
       )
       setAccounts((aData.accounts ?? []) as AccountOption[])

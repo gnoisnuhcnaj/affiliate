@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { Check, ChevronsUpDown, X } from 'lucide-react'
+import { Check, ChevronsUpDown, Sparkles, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   Command,
@@ -27,6 +27,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Textarea } from '@/components/ui/textarea'
 import { PLATFORM_LABELS } from './social-account-dialog'
 import { detectPlatform, selectableProductIds, suggestSocialAccountHandle } from '@/lib/api-unggahan'
+import { generateUnggahanCaption } from '@/lib/products'
 
 /** A library item offered by the picker — keyed by id (labels can duplicate). */
 export interface ContentOption {
@@ -40,6 +41,9 @@ export interface ProductOption {
   id: string
   name: string
   brand: string
+  /** Live effective links (affiliate active ?? direct) for caption generation. */
+  effectiveShopeeLink?: string | null
+  effectiveTiktokLink?: string | null
 }
 
 /** An active team member offered as PIC (staff and agent both qualify). */
@@ -182,6 +186,24 @@ export function NewUnggahanDialog({
 
   const toggleProduct = (id: string) => {
     setSelectedProductIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+  }
+
+  /** Fill the caption from the selected products' live links; stays editable. */
+  const generateCaption = () => {
+    const result = generateUnggahanCaption(
+      selectedProducts.map((p) => ({
+        name: p.name,
+        brand: p.brand,
+        shopeeLink: p.effectiveShopeeLink ?? null,
+        tiktokLink: p.effectiveTiktokLink ?? null,
+      })),
+    )
+    setCaption(result.text)
+    if (result.missingLinkProducts.length > 0) {
+      toast.warning(`Link belum ada untuk: ${result.missingLinkProducts.join(', ')}`)
+    } else {
+      toast.success('Caption dibuat — silakan sesuaikan gaya bahasanya')
+    }
   }
 
   // TikTok brand-lock: options outside the locked brand render disabled.
@@ -486,7 +508,21 @@ export function NewUnggahanDialog({
           </Field>
 
           <Field>
-            <FieldLabel htmlFor="unggah-caption">Caption (opsional)</FieldLabel>
+            <div className="flex items-center justify-between">
+              <FieldLabel htmlFor="unggah-caption">Caption (opsional)</FieldLabel>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 text-xs"
+                disabled={selectedProductIds.length === 0 || saving}
+                title={selectedProductIds.length === 0 ? 'Pilih produk dulu' : 'Buat caption dari produk terpilih'}
+                onClick={generateCaption}
+              >
+                <Sparkles />
+                Generate
+              </Button>
+            </div>
             <Textarea
               id="unggah-caption"
               value={caption}

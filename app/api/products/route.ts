@@ -10,6 +10,7 @@ import {
   type AffiliatePlatform,
 } from '@/db/schema'
 import { extensionFor, validatePhoto } from '@/lib/photos'
+import { effectiveProductLinks } from '@/lib/products'
 import { photoPublicUrl, r2Configured, uploadPhoto } from '@/lib/r2'
 import { requireAuth } from '@/lib/api-auth-middleware'
 
@@ -18,8 +19,33 @@ export const dynamic = 'force-dynamic'
 export async function GET() {
   try {
     const db = await getDbOrThrow()
-    const all = await db.select().from(products).orderBy(desc(products.createdAt))
-    return NextResponse.json({ products: all })
+    const [all, linkRows] = await Promise.all([
+      db.select().from(products).orderBy(desc(products.createdAt)),
+      db
+        .select({
+          productId: productAffiliateLinks.productId,
+          platform: productAffiliateLinks.platform,
+          link: productAffiliateLinks.link,
+        })
+        .from(productAffiliateLinks),
+    ])
+    // Live effective links per product so consumers (e.g. caption generation)
+    // never need a second request per row.
+    const affiliateByProduct = new Map<string, Array<{ platform: AffiliatePlatform; link: string }>>()
+    for (const row of linkRows) {
+      const list = affiliateByProduct.get(row.productId) ?? []
+      list.push({ platform: row.platform as AffiliatePlatform, link: row.link })
+      affiliateByProduct.set(row.productId, list)
+    }
+    const enriched = all.map((p) => {
+      const effective = effectiveProductLinks({
+        directShopeeLink: p.shopeeLink,
+        directTiktokLink: p.tiktokLink,
+        affiliateLinks: affiliateByProduct.get(p.id) ?? [],
+      })
+      return { ...p, effectiveShopeeLink: effective.shopee, effectiveTiktokLink: effective.tiktok }
+    })
+    return NextResponse.json({ products: enriched })
   } catch (error) {
     console.error('GET products failed:', error)
     return NextResponse.json({ error: 'Failed to fetch products' }, { status: 500 })
