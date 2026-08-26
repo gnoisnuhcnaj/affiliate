@@ -46,6 +46,9 @@ export function ContentProductsTable({
   onChange: (next: UploadableProduct[]) => void
 }) {
   const [pickerOpen, setPickerOpen] = useState(false)
+  // Search-as-you-type: the suggestion list stays hidden until something is
+  // actually typed — opening the picker alone shows only the hint below.
+  const [search, setSearch] = useState('')
 
   const available = useMemo(() => {
     const chosen = new Set(selected.map((p) => p.id))
@@ -119,9 +122,16 @@ export function ContentProductsTable({
         <p className="text-xs text-muted-foreground">Belum ada produk dipilih.</p>
       )}
 
-      {/* Searchable picker — already-selected products stay hidden; picking
-          several in a row keeps the list open. */}
-      <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
+      {/* Searchable picker — opens empty (hint only); suggestions appear once
+          the user types. Picking one closes the picker; already-selected
+          products stay hidden. */}
+      <Popover
+        open={pickerOpen}
+        onOpenChange={(next) => {
+          setPickerOpen(next)
+          if (!next) setSearch('')
+        }}
+      >
         <PopoverTrigger asChild>
           <Button variant="outline" size="sm" className="w-fit">
             <Plus />
@@ -129,17 +139,33 @@ export function ContentProductsTable({
           </Button>
         </PopoverTrigger>
         <PopoverContent className="w-[320px] p-0" align="start">
-          <Command>
+          <Command value={search} onValueChange={setSearch}>
             <CommandInput placeholder="Cari brand atau produk..." />
             <CommandList>
-              <CommandEmpty>Tidak ada produk cocok.</CommandEmpty>
-              <CommandGroup>
-                {available.map((p) => (
-                  <CommandItem key={p.id} value={`${p.brand} ${p.name}`} onSelect={() => add(p)}>
-                    <span className="text-muted-foreground">{p.brand}</span>&nbsp;{p.name}
-                  </CommandItem>
-                ))}
-              </CommandGroup>
+              {search.trim().length === 0 ? (
+                <p className="px-3 py-6 text-center text-sm text-muted-foreground">
+                  Ketik brand atau nama produk untuk mencari…
+                </p>
+              ) : (
+                <>
+                  <CommandEmpty>Tidak ada produk cocok.</CommandEmpty>
+                  <CommandGroup>
+                    {available.map((p) => (
+                      <CommandItem
+                        key={p.id}
+                        value={`${p.brand} ${p.name}`}
+                        onSelect={() => {
+                          add(p)
+                          setPickerOpen(false)
+                          setSearch('')
+                        }}
+                      >
+                        <span className="text-muted-foreground">{p.brand}</span>&nbsp;{p.name}
+                      </CommandItem>
+                    ))}
+                  </CommandGroup>
+                </>
+              )}
             </CommandList>
           </Command>
         </PopoverContent>
