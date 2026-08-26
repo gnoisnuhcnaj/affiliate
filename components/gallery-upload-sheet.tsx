@@ -317,13 +317,10 @@ export function NewContentSheet({ products, picOptions }: { products: Uploadable
         showCloseButton={false}
         className="w-fit max-w-none gap-0 border-0 bg-transparent p-0 ring-0 shadow-none sm:max-w-none [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent"
       >
-        <div
-          className={`flex max-h-[calc(100dvh-2rem)] flex-col gap-6 overflow-y-auto lg:max-h-[min(calc(100dvh-120px),853px)] lg:flex-row lg:items-stretch lg:overflow-visible ${
-            // Reserve the floating strip's footprint inside the dialog box,
-            // same recipe as Register Produk (w-36 column + mr-5 gap).
-            jenis === 'carousel' ? 'lg:pl-[10.25rem]' : ''
-          }`}
-        >
+        {/* No jenis-specific padding: the carousel strip floats ABSOLUTE at
+            lg+ (out of layout flow), so all three jenis keep the exact same
+            card/form position — switching jenis never shifts the dialog. */}
+        <div className="flex max-h-[calc(100dvh-2rem)] flex-col gap-6 overflow-y-auto lg:max-h-[min(calc(100dvh-120px),853px)] lg:flex-row lg:items-stretch lg:overflow-visible">
           {/* Left: preview pane per jenis */}
           {jenis === 'single_photo' && (
             <ProductPhotoPicker
