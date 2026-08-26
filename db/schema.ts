@@ -276,6 +276,27 @@ export const unggahans = pgTable(
 )
 
 /**
+ * Products marketed by one Unggahan — many-to-many, stored in selection order
+ * (position). Every Unggahan carries at least one product; TikTok publications
+ * may only carry one brand (see CONTEXT.md, Unggahan). Deleting a product that
+ * is still referenced is refused (no ON DELETE on productId).
+ */
+export const unggahanProducts = pgTable(
+  'unggahan_products',
+  {
+    id: text('id').primaryKey(),
+    unggahanId: text('unggahan_id')
+      .notNull()
+      .references(() => unggahans.id, { onDelete: 'cascade' }),
+    productId: text('product_id')
+      .notNull()
+      .references(() => products.id),
+    position: integer('position').notNull().default(0),
+  },
+  (table) => [index('unggahan_products_unggahan_position_idx').on(table.unggahanId, table.position)],
+)
+
+/**
  * Immutable metric snapshots per Unggahan — engagement (agent-scraped) and
  * commerce (manual input) share one flexible jsonb shape so new platform
  * metrics never need a migration. Latest + delta live denormalized above.

@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server'
-import { eq } from 'drizzle-orm'
+import { eq, inArray } from 'drizzle-orm'
 import { getDbOrThrow } from '@/db'
-import { socialAccounts, unggahans } from '@/db/schema'
+import { products, socialAccounts, unggahans } from '@/db/schema'
 import { requireAuth } from '@/lib/api-auth-middleware'
-import { deleteUnggahan, updateUnggahan, validateUnggahan } from '@/lib/api-unggahan'
+import { deleteUnggahan, getUnggahanProductIds, updateUnggahan, validateUnggahan } from '@/lib/api-unggahan'
 
 export const dynamic = 'force-dynamic'
 
@@ -15,6 +15,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const { id } = await params
     const body = (await request.json().catch(() => null)) as
       | {
+          productIds?: string[]
           platform?: string
           socialAccountId?: string
           linkUpload?: string
@@ -31,7 +32,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (!row) return NextResponse.json({ error: 'Unggahan tidak ditemukan' }, { status: 404 })
 
     // Validate the merged result so a partial patch can't break invariants.
+    const mergedProductIds = body.productIds ?? (await getUnggahanProductIds(db, id))
     const mergedError = validateUnggahan({
+      productIds: mergedProductIds,
       photoId: row.photoId,
       platform: body.platform ?? row.platform,
       socialAccountId: body.socialAccountId ?? row.socialAccountId,
@@ -39,6 +42,13 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       uploadedAt: body.uploadedAt ?? row.uploadedAt,
     })
     if (mergedError) return NextResponse.json({ error: mergedError }, { status: 400 })
+
+    if (body.productIds !== undefined) {
+      const found = await db.select({ id: products.id }).from(products).where(inArray(products.id, body.productIds))
+      if (found.length !== new Set(body.productIds).size) {
+        return NextResponse.json({ error: 'Ada produk yang tidak ditemukan' }, { status: 400 })
+      }
+    }
 
     if (body.socialAccountId !== undefined && body.socialAccountId !== row.socialAccountId) {
       const account = (
@@ -55,6 +65,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       caption: body.caption ?? undefined,
       music: body.music ?? undefined,
       notes: body.notes ?? undefined,
+      productIds: body.productIds,
     })
     return NextResponse.json({ ok: true })
   } catch (error) {

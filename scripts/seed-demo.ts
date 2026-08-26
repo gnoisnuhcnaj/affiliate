@@ -102,12 +102,15 @@ const SOCIAL_ACCOUNTS = [
 
 // Unggahan dummy: link host HARUS cocok dengan platform (detectPlatform).
 // daysAgo menyebarkan tanggal upload supaya urutan tabel realistis.
+// productNames merujuk REGISTERED_PRODUCTS by name — TikTok sengaja satu
+// produk (kasus satu-brand), platform lain mendemokan multi-produk.
 const UNGGAHANS = [
   {
     accountName: '@livou.dummy',
     platform: 'threads',
     linkUpload: 'https://www.threads.net/@livou.dummy/post/CdgDummySeed01',
     daysAgo: 6,
+    productNames: ['Serum Glowing', 'Tas Selempang Kanvas'],
     caption: '🧪 Glow yang bikin nyesel kalau skip! Serum andalan, cek keranjang kuning 🧺✨ #racuntiktok',
     music: 'Slow Dancing in the Dark — Joji (sped up)',
     notes: '🧪 Data demo — performa paling kuat',
@@ -117,6 +120,7 @@ const UNGGAHANS = [
     platform: 'tiktok',
     linkUpload: 'https://www.tiktok.com/@livoudummy/video/7412345678901234567',
     daysAgo: 4,
+    productNames: ['Serum Glowing'],
     caption: '🧪 POV: nemu tas kanvas yang muat laptop + dompet + masa depan 😭👜 #TikTokShop',
     music: 'Original sound — livoudummy',
     notes: '🧪 Data demo — FYP, banyak save',
@@ -126,6 +130,7 @@ const UNGGAHANS = [
     platform: 'instagram',
     linkUpload: 'https://www.instagram.com/p/CdgDummySeed02',
     daysAgo: 2,
+    productNames: ['Tas Selempang Kanvas'],
     caption: '🧪 Skincare rutin yang bikin checkout tanpa mikir 🛒✨ Link di bio!',
     music: null,
     notes: null,
@@ -135,6 +140,7 @@ const UNGGAHANS = [
     platform: 'threads',
     linkUpload: 'https://www.threads.net/@livou.dummy/post/CdgDummySeed03',
     daysAgo: 0,
+    productNames: ['Serum Glowing'],
     caption: null,
     music: null,
     notes: null,
@@ -551,6 +557,12 @@ async function main() {
     }
     const account = socialAccounts.accounts.find((a) => a.name === row.accountName && a.platform === row.platform)
     if (!account) throw new Error(`Akun sosmed "${row.accountName}" (${row.platform}) tidak ditemukan`)
+    const productIds = row.productNames
+      .map((name) => productIdByName.get(name))
+      .filter((id): id is string => id !== undefined)
+    if (productIds.length !== row.productNames.length) {
+      throw new Error(`Produk dummy belum terdaftar untuk ${row.linkUpload} — jalankan seed dari awal`)
+    }
     // Rotate through library photos so each dummy post gets a different item.
     const photoId = allPhotos.photos[i % allPhotos.photos.length].id
     const uploadedAt = new Date(Date.now() - row.daysAgo * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
@@ -559,6 +571,7 @@ async function main() {
       platform: row.platform,
       socialAccountId: account.id,
       linkUpload: row.linkUpload,
+      productIds,
       uploadedAt,
       caption: row.caption ?? undefined,
       music: row.music ?? undefined,

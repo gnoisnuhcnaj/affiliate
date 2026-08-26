@@ -1,7 +1,7 @@
-import { desc, eq } from 'drizzle-orm'
+import { asc, desc, eq, inArray } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
-import { SOCIAL_PLATFORMS, photos, socialAccounts, unggahans } from '@/db/schema'
+import { SOCIAL_PLATFORMS, photos, products, socialAccounts, unggahanProducts, unggahans } from '@/db/schema'
 
 /**
  * Platform detection from a post URL's host. Kept generous with subdomains
@@ -71,7 +71,9 @@ export function validateUnggahan(body: {
   uploadedAt?: string
   caption?: string
   music?: string
+  productIds?: string[]
 }): string | null {
+  if (!body.productIds || body.productIds.length === 0) return 'Pilih minimal satu produk'
   if (!body.photoId?.trim()) return 'Item library wajib dipilih'
   if (!body.socialAccountId?.trim()) return 'Akun sosmed wajib dipilih'
   if (!body.linkUpload?.trim()) return 'Link upload wajib diisi'
@@ -110,6 +112,8 @@ export interface UnggahanView {
   socialAccountId: string
   accountName: string
   handledBy: string
+  /** Products marketed by this publication, in selection order. */
+  products: { id: string; name: string }[]
   linkUpload: string
   uploadedAt: string
   caption: string | null
@@ -135,8 +139,19 @@ export async function listUnggahans(db: DbConnection): Promise<UnggahanView[]> {
   const rows = await db.select().from(unggahans).orderBy(desc(unggahans.uploadedAt), desc(unggahans.createdAt))
   const photoRows = await db.select().from(photos)
   const accountRows = await db.select().from(socialAccounts)
+  const productRows = await db
+    .select({ unggahanId: unggahanProducts.unggahanId, id: products.id, name: products.name })
+    .from(unggahanProducts)
+    .innerJoin(products, eq(products.id, unggahanProducts.productId))
+    .orderBy(asc(unggahanProducts.position))
   const photoById = new Map(photoRows.map((p) => [p.id, p]))
   const accountById = new Map(accountRows.map((a) => [a.id, a]))
+  const productsByUnggahan = new Map<string, { id: string; name: string }[]>()
+  for (const row of productRows) {
+    const list = productsByUnggahan.get(row.unggahanId) ?? []
+    list.push({ id: row.id, name: row.name })
+    productsByUnggahan.set(row.unggahanId, list)
+  }
 
   return rows.map((u) => {
     const item = photoById.get(u.photoId)
@@ -149,6 +164,7 @@ export async function listUnggahans(db: DbConnection): Promise<UnggahanView[]> {
       socialAccountId: u.socialAccountId,
       accountName: accountById.get(u.socialAccountId)?.name ?? '(akun terhapus)',
       handledBy: accountById.get(u.socialAccountId)?.handledBy ?? 'staff',
+      products: productsByUnggahan.get(u.id) ?? [],
       linkUpload: u.linkUpload,
       uploadedAt: u.uploadedAt,
       caption: u.caption,
@@ -171,6 +187,17 @@ export interface UnggahanInput {
   caption?: string
   music?: string
   notes?: string
+  /** Products marketed by this publication, in selection order. */
+  productIds: string[]
+}
+
+/** Replace the product selection of one Unggahan, keeping the given order. */
+async function setUnggahanProducts(db: DbConnection, unggahanId: string, productIds: string[]): Promise<void> {
+  await db.delete(unggahanProducts).where(eq(unggahanProducts.unggahanId, unggahanId))
+  if (productIds.length === 0) return
+  await db.insert(unggahanProducts).values(
+    productIds.map((productId, position) => ({ id: nanoid(), unggahanId, productId, position })),
+  )
 }
 
 /** Register one publication. uploadedAt defaults to today (YYYY-MM-DD). */
@@ -188,6 +215,7 @@ export async function createUnggahan(db: DbConnection, input: UnggahanInput): Pr
     music: input.music?.trim() || null,
     notes: input.notes?.trim() || null,
   })
+  await setUnggahanProducts(db, id, input.productIds)
   return id
 }
 
@@ -204,6 +232,26 @@ export async function updateUnggahan(db: DbConnection, id: string, updates: Part
   if (Object.keys(set).length > 0) {
     await db.update(unggahans).set(set).where(eq(unggahans.id, id))
   }
+  if (updates.productIds !== undefined) {
+    await setUnggahanProducts(db, id, updates.productIds)
+  }
+}
+
+/** Current product ids of one Unggahan, in selection order — for PATCH merge validation. */
+export async function getUnggahanProductIds(db: DbConnection, id: string): Promise<string[]> {
+  const rows = await db
+    .select({ productId: unggahanProducts.productId })
+    .from(unggahanProducts)
+    .where(eq(unggahanProducts.unggahanId, id))
+    .orderBy(asc(unggahanProducts.position))
+  return rows.map((r) => r.productId)
+}
+
+/** True when every id exists in the products registry. */
+export async function allProductsExist(db: DbConnection, productIds: string[]): Promise<boolean> {
+  if (productIds.length === 0) return false
+  const rows = await db.select({ id: products.id }).from(products).where(inArray(products.id, productIds))
+  return rows.length === new Set(productIds).size
 }
 
 /** Delete one Unggahan — always allowed; guards live on the library item/Akun Sosmed. */

@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm'
 import { getDbOrThrow } from '@/db'
 import { photos, socialAccounts } from '@/db/schema'
 import { requireAuth } from '@/lib/api-auth-middleware'
-import { createUnggahan, listUnggahans, validateUnggahan } from '@/lib/api-unggahan'
+import { allProductsExist, createUnggahan, listUnggahans, validateUnggahan } from '@/lib/api-unggahan'
 
 export const dynamic = 'force-dynamic'
 
@@ -28,6 +28,7 @@ export async function POST(request: Request) {
 
     const body = (await request.json().catch(() => null)) as
       | {
+          productIds?: string[]
           photoId?: string
           platform?: string
           socialAccountId?: string
@@ -44,6 +45,9 @@ export async function POST(request: Request) {
     if (validationError) return NextResponse.json({ error: validationError }, { status: 400 })
 
     const db = await getDbOrThrow()
+    if (!(await allProductsExist(db, body!.productIds!))) {
+      return NextResponse.json({ error: 'Ada produk yang tidak ditemukan' }, { status: 400 })
+    }
     const item = (await db.select({ id: photos.id }).from(photos).where(eq(photos.id, body!.photoId!)).limit(1))[0]
     if (!item) return NextResponse.json({ error: 'Item library tidak ditemukan' }, { status: 400 })
     const account = (
@@ -60,6 +64,7 @@ export async function POST(request: Request) {
       caption: body?.caption,
       music: body?.music,
       notes: body?.notes,
+      productIds: body!.productIds!,
     })
     return NextResponse.json({ id }, { status: 201 })
   } catch (error) {

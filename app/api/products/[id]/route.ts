@@ -4,6 +4,7 @@ import { nanoid } from 'nanoid'
 import { getDbOrThrow } from '@/db'
 import { photos, productPhotos, products } from '@/db/schema'
 import { requireAuth } from '@/lib/api-auth-middleware'
+import { countUnggahanReferences } from '@/lib/api-products'
 import { deletePhoto } from '@/lib/r2'
 
 export const dynamic = 'force-dynamic'
@@ -111,6 +112,16 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
     const db = await getDbOrThrow()
     const product = (await db.select().from(products).where(eq(products.id, id)))[0]
     if (!product) return NextResponse.json({ error: 'Produk tidak ditemukan' }, { status: 404 })
+
+    // Unggahan rows are historical marketing facts — a referenced product
+    // cannot be deleted; remove it from the unggahan selection first.
+    const usedBy = await countUnggahanReferences(db, id)
+    if (usedBy > 0) {
+      return NextResponse.json(
+        { error: 'Produk masih dipakai di halaman Uploaded — hapus dari daftar produk unggahannya dulu' },
+        { status: 409 },
+      )
+    }
 
     // FK photos.product_id is ON DELETE no action: release the reference
     // first so gallery photos survive as standalone photos (ADR-0003).

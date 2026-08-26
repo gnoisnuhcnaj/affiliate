@@ -50,7 +50,13 @@ import {
 import { JENIS_LABELS, libraryItemLabel } from '@/lib/photos'
 import { CommerceInputDialog } from './commerce-input-dialog'
 import { MetricsHistoryDialog } from './metrics-history-dialog'
-import { NewUnggahanDialog, type AccountOption, type ContentOption, type UnggahanData } from './new-unggahan-dialog'
+import {
+  NewUnggahanDialog,
+  type AccountOption,
+  type ContentOption,
+  type ProductOption,
+  type UnggahanData,
+} from './new-unggahan-dialog'
 import { PLATFORM_LABELS } from './social-account-dialog'
 
 const PLATFORM_KEYS = Object.keys(PLATFORM_LABELS)
@@ -116,6 +122,7 @@ function unggahanStatus(u: UnggahanData): { label: string; variant: 'default' | 
 export function UnggahanPanel() {
   const [rows, setRows] = useState<UnggahanData[] | null>(null)
   const [libraryItems, setLibraryItems] = useState<ContentOption[]>([])
+  const [productOptions, setProductOptions] = useState<ProductOption[]>([])
   const [accounts, setAccounts] = useState<AccountOption[]>([])
   const [error, setError] = useState(false)
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -135,20 +142,29 @@ export function UnggahanPanel() {
 
   const load = useCallback(async () => {
     try {
-      const [uRes, iRes, aRes] = await Promise.all([
+      const [uRes, iRes, aRes, pRes] = await Promise.all([
         fetch('/api/unggahan'),
         fetch('/api/photos'),
         fetch('/api/social-accounts'),
+        fetch('/api/products'),
       ])
       const uData = await uRes.json()
       const iData = await iRes.json()
       const aData = await aRes.json()
+      const pData = await pRes.json()
       setRows((uData.unggahan ?? []) as UnggahanData[])
       // Library picker options keyed by ID (labels can duplicate).
       setLibraryItems(
         ((iData.photos ?? []) as Array<{ id: string; judul?: string | null; brand?: string | null; productName?: string | null; jenis?: string }>).map(
           (p) => ({ id: p.id, name: libraryItemLabel(p), type: p.jenis ?? '' }),
         ),
+      )
+      setProductOptions(
+        ((pData.products ?? []) as Array<{ id: string; brand: string; name: string }>).map((p) => ({
+          id: p.id,
+          name: p.name,
+          brand: p.brand,
+        })),
       )
       setAccounts((aData.accounts ?? []) as AccountOption[])
       setError(false)
@@ -381,7 +397,7 @@ export function UnggahanPanel() {
 
       {filtered.length > 0 && (
         <div className="overflow-x-auto rounded-lg border">
-          <Table className="min-w-[2050px]">
+          <Table className="min-w-[2150px]">
             <TableHeader>
               <TableRow>
                 <TableHead className="w-10">
@@ -393,6 +409,7 @@ export function UnggahanPanel() {
                 </TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead>Content</TableHead>
+                <TableHead>Product</TableHead>
                 <TableHead>Jenis</TableHead>
                 <TableHead>Platform</TableHead>
                 <TableHead>Akun Sosmed</TableHead>
@@ -441,6 +458,18 @@ export function UnggahanPanel() {
                       <span className="block truncate">{u.itemName}</span>
                       {u.notes && (
                         <p className="truncate text-xs font-normal text-muted-foreground">{u.notes}</p>
+                      )}
+                    </TableCell>
+                    <TableCell className="max-w-44">
+                      {u.products && u.products.length > 0 ? (
+                        <span
+                          className="block truncate text-sm"
+                          title={u.products.map((p) => p.name).join(', ')}
+                        >
+                          {u.products.map((p) => p.name).join(', ')}
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
                       )}
                     </TableCell>
                     <TableCell>
@@ -575,6 +604,7 @@ export function UnggahanPanel() {
 
       <NewUnggahanDialog
         unggahan={editing}
+        products={productOptions}
         contents={libraryItems}
         accounts={accounts}
         open={dialogOpen}

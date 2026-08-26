@@ -1,8 +1,8 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { Check, ChevronsUpDown } from 'lucide-react'
+import { Check, ChevronsUpDown, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   Command,
@@ -35,6 +35,13 @@ export interface ContentOption {
   type: string
 }
 
+/** A registered product offered by the multi-select picker, grouped by brand. */
+export interface ProductOption {
+  id: string
+  name: string
+  brand: string
+}
+
 export interface AccountOption {
   id: string
   name: string
@@ -56,6 +63,8 @@ export interface UnggahanData {
   caption?: string | null
   music?: string | null
   notes: string | null
+  /** Products being marketed (list API); ids prefill the picker when editing. */
+  products?: { id: string; name: string }[]
   /** Enriched by the list API for the dashboard table; unused by this dialog. */
   latestMetrics?: Record<string, number> | null
   latestDelta?: Record<string, number> | null
@@ -77,6 +86,7 @@ function todayIso(): string {
  */
 export function NewUnggahanDialog({
   unggahan,
+  products,
   contents,
   accounts,
   open,
@@ -84,6 +94,7 @@ export function NewUnggahanDialog({
   onChanged,
 }: {
   unggahan: UnggahanData | null
+  products: ProductOption[]
   contents: ContentOption[]
   accounts: AccountOption[]
   open: boolean
@@ -92,6 +103,7 @@ export function NewUnggahanDialog({
 }) {
   const [saving, setSaving] = useState(false)
   const [attempted, setAttempted] = useState(false)
+  const [selectedProductIds, setSelectedProductIds] = useState<string[]>([])
   const [itemId, setItemId] = useState('')
   const [platform, setPlatform] = useState('')
   const [socialAccountId, setSocialAccountId] = useState('')
@@ -100,11 +112,13 @@ export function NewUnggahanDialog({
   const [caption, setCaption] = useState('')
   const [music, setMusic] = useState('')
   const [notes, setNotes] = useState('')
+  const [productPickerOpen, setProductPickerOpen] = useState(false)
   const [contentPickerOpen, setContentPickerOpen] = useState(false)
 
   // Reseed whenever the dialog opens for a different target.
   useEffect(() => {
     if (!open) return
+    setSelectedProductIds(unggahan?.products?.map((p) => p.id) ?? [])
     setItemId(unggahan?.itemId ?? '')
     setPlatform(unggahan?.platform ?? '')
     setSocialAccountId(unggahan?.socialAccountId ?? '')
@@ -115,6 +129,26 @@ export function NewUnggahanDialog({
     setNotes(unggahan?.notes ?? '')
     setAttempted(false)
   }, [open, unggahan])
+
+  // Combobox groups: brand → its products, both sides alphabetical.
+  const productsByBrand = useMemo(() => {
+    const groups = new Map<string, { id: string; name: string }[]>()
+    for (const p of [...products].sort((a, b) => a.name.localeCompare(b.name))) {
+      const list = groups.get(p.brand) ?? []
+      list.push(p)
+      groups.set(p.brand, list)
+    }
+    return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b))
+  }, [products])
+
+  const productById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products])
+  const selectedProducts = selectedProductIds
+    .map((id) => productById.get(id))
+    .filter((p): p is NonNullable<typeof p> => p !== undefined)
+
+  const toggleProduct = (id: string) => {
+    setSelectedProductIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+  }
 
   const chosenItem = contents.find((c) => c.id === itemId)
   const matchingAccounts = accounts.filter((a) => a.platform === platform)
@@ -133,6 +167,7 @@ export function NewUnggahanDialog({
   }
 
   const filled = {
+    products: selectedProductIds.length > 0,
     content: itemId !== '',
     platform: platform !== '',
     account: socialAccountId !== '',
@@ -141,13 +176,14 @@ export function NewUnggahanDialog({
   }
 
   const handleSubmit = async () => {
-    if (!filled.content || !filled.platform || !filled.account || !filled.link || !filled.date) {
+    if (!filled.products || !filled.content || !filled.platform || !filled.account || !filled.link || !filled.date) {
       setAttempted(true)
       return
     }
     setSaving(true)
     try {
       const payload = {
+        productIds: selectedProductIds,
         photoId: itemId,
         platform,
         socialAccountId,
@@ -193,6 +229,62 @@ export function NewUnggahanDialog({
           </DialogDescription>
         </DialogHeader>
         <FieldGroup>
+          <Field data-invalid={attempted && !filled.products ? true : undefined}>
+            <FieldLabel>Product</FieldLabel>
+            <Popover open={productPickerOpen} onOpenChange={setProductPickerOpen}>
+              <PopoverTrigger asChild>
+                <Button
+                  variant="outline"
+                  role="combobox"
+                  aria-expanded={productPickerOpen}
+                  className="w-full justify-between font-normal"
+                  aria-invalid={attempted && !filled.products ? true : undefined}
+                >
+                  {selectedProductIds.length > 0 ? `${selectedProductIds.length} produk dipilih` : 'Pilih produk...'}
+                  <ChevronsUpDown className="ml-auto size-4 shrink-0 opacity-50" />
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent className="w-[360px] p-0" align="start">
+                <Command>
+                  <CommandInput placeholder="Cari nama / brand produk..." />
+                  <CommandList>
+                    <CommandEmpty>Tidak ada produk cocok.</CommandEmpty>
+                    {productsByBrand.map(([brand, items]) => (
+                      <CommandGroup key={brand} heading={brand}>
+                        {items.map((p) => (
+                          <CommandItem key={p.id} value={`${brand} ${p.name}`} onSelect={() => toggleProduct(p.id)}>
+                            <Check
+                              className={`mr-2 size-4 ${selectedProductIds.includes(p.id) ? 'opacity-100' : 'opacity-0'}`}
+                            />
+                            {p.name}
+                          </CommandItem>
+                        ))}
+                      </CommandGroup>
+                    ))}
+                  </CommandList>
+                </Command>
+              </PopoverContent>
+            </Popover>
+            {selectedProducts.length > 0 && (
+              <div className="flex flex-wrap gap-1.5" aria-label="Produk terpilih">
+                {selectedProducts.map((p) => (
+                  <Button
+                    key={p.id}
+                    variant="secondary"
+                    size="sm"
+                    title={`Hapus ${p.name}`}
+                    onClick={() => toggleProduct(p.id)}
+                    className="h-7 rounded-full pr-2 text-xs font-normal"
+                  >
+                    {p.name}
+                    <X />
+                  </Button>
+                ))}
+              </div>
+            )}
+            {attempted && !filled.products && <FieldError>Pilih minimal satu produk.</FieldError>}
+          </Field>
+
           <Field data-invalid={attempted && !filled.content ? true : undefined}>
             <FieldLabel>Item library</FieldLabel>
             <Popover open={contentPickerOpen} onOpenChange={setContentPickerOpen}>

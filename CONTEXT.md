@@ -4,18 +4,18 @@ Konteks domain dashboard kampanye affiliate Threads: dari foto produk dan link a
 
 ## Language
 
-### Produk & Foto
+### Produk & Content
 
 **Produk**:
 Produk brand yang terdaftar di registry, memegang Link Produk Langsung (Shopee wajib, TikTok opsional) dan maksimal satu Link Affiliate aktif per platform.
 _Avoid_: item, barang
 
-**Foto**:
-Satu-satunya library aset di halaman Content — satu baris aset berjenis `single_photo` (satu gambar, bahan komentar posting), `carousel` (slide berurutan; Cover = slide 1 di kolom filename, slide 2..N di tabel photo_slides), atau `reel` (video; key-nya di video_filename). Satu foto terhubung ke paling banyak satu produk, atau berdiri sendiri (legacy). Hanya single_photo yang boleh masuk Koleksi dan payload task agent (lihat ADR-0007).
-_Avoid_: image, gambar, asset
+**Content**:
+Satu item aset di galeri tunggal halaman /Content — berjenis `single_photo` (satu gambar, bahan komentar posting), `carousel` (slide berurutan; Cover = slide 1 di kolom filename, slide 2..N di tabel photo_slides), atau `reel` (video; key-nya di video_filename). Satu Content terhubung ke paling banyak satu produk, atau berdiri sendiri (legacy). Hanya single_photo yang boleh masuk Koleksi dan payload task agent (lihat ADR-0007).
+_Avoid_: image, gambar, asset, foto
 
 **Judul**:
-Nama tampilan satu item library Foto; wajib untuk carousel dan reel. Label tampilan memakai Judul dulu, lalu fallback "brand · product".
+Nama tampilan satu item Content; wajib untuk carousel dan reel. Label tampilan memakai Judul dulu, lalu fallback "brand · product".
 _Avoid_: nama konten (ambigu), title
 
 **Foto Produk Tambahan**:
@@ -35,7 +35,7 @@ Registrasi seseorang pada satu program afiliasi (Shopee ATAU TikTok — satu bar
 _Avoid_: akun shopee/tiktok (ambigu dengan login), kreator, akun (itu Akun Threads)
 
 **Link Efektif**:
-Link yang benar-benar dipakai foto saat diposting, di-resolve LIVE dari kondisi produk terbaru saat task diambil: Link Affiliate platform itu bila ada, kalau tidak Link Produk Langsung. Foto tanpa produk memakai link legacy-nya sendiri. Perubahan link produk otomatis berlaku ke semua foto yang ter-link.
+Link yang benar-benar dipakai Content saat diposting, di-resolve LIVE dari kondisi produk terbaru saat task diambil: Link Affiliate platform itu bila ada, kalau tidak Link Produk Langsung. Content tanpa produk memakai link legacy-nya sendiri. Perubahan link produk otomatis berlaku ke semua Content yang ter-link.
 _Avoid_: link aktif, current link
 
 ### Distribusi
@@ -69,12 +69,12 @@ Riwayat seluruh posting berhasil, ditampilkan kanban per akun.
 
 ### Publikasi Organik
 
-**Content**:
-Halaman `/content` — galeri tunggal berisi seluruh library aset: entitas **Foto** dengan jenis single_photo/carousel/reel (lihat ADR-0007). Tidak ada registrasi terpisah; tambah aset lewat "+ New Content" (satu form pane bersama; field kondisional per jenis — Jenis, Judul untuk carousel/reel).
+**Halaman Content**:
+Halaman `/content` — galeri tunggal berisi seluruh item **Content** (single_photo/carousel/reel, lihat ADR-0007). Tidak ada registrasi terpisah; tambah aset lewat "+ New Content" (satu form pane bersama; field kondisional per jenis — Jenis, Judul untuk carousel/reel).
 _Avoid_: library content (tab lama), materi, aset, postingan
 
 **Unggahan**:
-Satu publikasi satu item library Foto ke satu platform oleh satu Akun Sosmed, dengan link unggahan dan riwayat metriknya. Metrik terdiri dari engagement publik (hasil scraping) dan metrik commerce (sales, klik etalase — dari dashboard platform).
+Satu publikasi satu Content ke satu platform oleh satu Akun Sosmed, dengan link unggahan, riwayat metriknya, dan minimal satu Produk yang dipasarkan. Aturan brand: unggahan ke TikTok hanya boleh memasarkan produk dari satu brand; platform lain bebas mencampur brand. Metrik terdiri dari engagement publik (hasil scraping) dan metrik commerce (sales, klik etalase — dari dashboard platform).
 _Avoid_: post, Posting (itu komentar agent), share, konten
 
 **Akun Sosmed**:
