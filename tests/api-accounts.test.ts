@@ -39,7 +39,11 @@ describe('validateAccount', () => {
     )
     expect(
       validateAccount({ platform: 'threads', username: 'a', email: 'a@livou.id', password: 'p', handledBy: 'robot' }),
-    ).toMatch(/handledBy/)
+    ).toMatch(/Tipe/)
+    expect(
+      validateAccount({ platform: 'threads', username: 'a', email: 'a@livou.id', password: 'p', handledBy: 'staff' }),
+    ).toMatch(/Tipe/) // legacy value retired in favor of 'human'
+    expect(validateAccount({ platform: 'threads', username: 'a', email: 'a@livou.id', password: 'p', handledBy: 'human' })).toBeNull()
     expect(validateAccount({ platform: 'threads', username: 'a', email: 'a@livou.id', password: 'p', dailyLimit: -1 })).toMatch(
       /dailyLimit/,
     )

@@ -176,7 +176,7 @@ describe('createUnggahan + listUnggahans', () => {
     expect(view?.itemName).toBe('Poster Gajian') // judul wins as label
     expect(view?.itemType).toBe('single_photo')
     expect(view?.accountName).toBe('@livougroup')
-    expect(view?.handledBy).toBe('staff')
+    expect(view?.handledBy).toBe('human') // default Team Type
     expect(view?.platform).toBe('tiktok')
     expect(view?.uploadedAt).toBeTruthy() // defaulted to today
   })

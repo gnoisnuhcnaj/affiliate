@@ -408,7 +408,7 @@ export function UnggahanPanel() {
                       <div className="flex items-center gap-2">
                         <span>{u.accountName}</span>
                         <Badge variant={u.handledBy === 'agent' ? 'default' : 'outline'} className="shrink-0">
-                          {u.handledBy === 'agent' ? 'Agent' : 'Staff'}
+                          {u.handledBy === 'agent' ? 'Agent' : 'Human'}
                         </Badge>
                       </div>
                     </TableCell>

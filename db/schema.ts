@@ -132,7 +132,7 @@ export const accounts = pgTable(
     persona: text('persona'), // character played on the platform
     pic: text('pic'), // person in charge
     dailyLimit: integer('daily_limit'), // null = NOT an agent-commenting account (ADR-0009)
-    handledBy: text('handled_by'), // 'agent' | 'staff' — who operates it day to day
+    handledBy: text('handled_by').notNull().default('human'), // Team Type (ADR-0009): 'agent' = Hermes bot, 'human' = orang
     status: text('status').notNull().default('active'), // 'active' | 'paused'
     archivedAt: text('archived_at'), // set = archived (soft delete)
     createdAt: text('created_at').notNull().$defaultFn(nowIso),

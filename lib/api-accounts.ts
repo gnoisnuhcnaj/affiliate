@@ -70,8 +70,8 @@ export function validateAccount(body: AccountInput, requireIdentity = true): str
   if (body.status !== undefined && !['active', 'paused'].includes(body.status)) {
     return 'Status harus active atau paused'
   }
-  if (body.handledBy != null && !['agent', 'staff'].includes(body.handledBy)) {
-    return 'handledBy harus agent atau staff'
+  if (body.handledBy != null && !['agent', 'human'].includes(body.handledBy)) {
+    return 'Tipe harus agent atau human'
   }
   if (body.dailyLimit != null && (!Number.isInteger(body.dailyLimit) || body.dailyLimit < 0)) {
     return 'dailyLimit harus angka bulat >= 0'
@@ -145,7 +145,7 @@ export async function createAccount(db: DbConnection, body: AccountInput): Promi
     pic: trimmed(body.pic),
     passwordEncrypted: body.password ? encryptSecret(body.password) : null,
     dailyLimit: body.dailyLimit ?? null,
-    handledBy: trimmed(body.handledBy),
+    handledBy: trimmed(body.handledBy) ?? 'human',
     status: body.status ?? 'active',
   })
   return id

@@ -46,6 +46,10 @@ _Avoid_: akun shopee/tiktok (ambigu dengan login), kreator
 Peran sebuah Akun yang dipakai agent berkomentar dengan batas harian (`dailyLimit` terisi).
 _Avoid_: akun agent
 
+**Tipe**:
+Pembeda pengoperasian sebuah Akun: `agent` (dijalankan Hermes) atau `human` (dioperasikan orang). Default `human`; dipilih saat Edit, bukan saat daftar. Berbeda dari peran Akun Threads — dailyLimit menentukan pemakaian berkomentar, Tipe hanya klasifikasi kepemilikan (lihat ADR-0009).
+_Avoid_: staff (nilai lama), Ditangani
+
 **Link Efektif**:
 Link yang benar-benar dipakai saat diposting, di-resolve LIVE dari kondisi produk terbaru saat task diambil: Link Affiliate platform itu bila ada, kalau tidak Link Produk Langsung. Di-resolve per produk unggulan konten; `{link}` dan link top-level payload memakai Produk Utama foto pertama Koleksi (lihat ADR-0008). Perubahan link produk otomatis berlaku ke semua konten yang menampilkannya.
 _Avoid_: link aktif, current link
@@ -126,7 +130,7 @@ _Avoid_: metrik, stats (tanpa konteks)
 ### Tim
 
 **Anggota Tim**:
-Orang yang terdaftar sebagai pelaku operasional — tipe `staff` (eksekutor produksi & upload konten) atau `agent` (identitas Hermes). Sejak ADR-0007, PIC pada item library/produk adalah teks bebas — tidak lagi FK wajib ke anggota bertipe staff.
+Orang yang terdaftar sebagai pelaku operasional — tipe `human` (eksekutor produksi & upload konten; dulu `staff`) atau `agent` (identitas Hermes). Sejak ADR-0007, PIC pada item library/produk adalah teks bebas — tidak lagi FK wajib ke anggota bertipe human.
 _Avoid_: user, karyawan, PIC (itu peran pemakaian Anggota Tim, bukan entitas)
 
 ### Agent

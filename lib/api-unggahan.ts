@@ -147,7 +147,7 @@ export async function listUnggahans(db: DbConnection): Promise<UnggahanView[]> {
       platform: u.platform,
       socialAccountId: u.socialAccountId,
       accountName: accountById.get(u.socialAccountId)?.username ?? '(akun terhapus)',
-      handledBy: accountById.get(u.socialAccountId)?.handledBy ?? 'staff',
+      handledBy: accountById.get(u.socialAccountId)?.handledBy ?? 'human',
       linkUpload: u.linkUpload,
       uploadedAt: u.uploadedAt,
       notes: u.notes,
