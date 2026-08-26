@@ -89,6 +89,29 @@ function DeltaChip({ value }: { value: number }) {
   return <span className="text-xs text-muted-foreground">±0</span>
 }
 
+/**
+ * Display status derived from the row's own dates/state — never stored:
+ * future upload date means scheduled, a queued measurement overrides, then
+ * engagement presence separates live from awaiting-metrics.
+ */
+function unggahanStatus(u: UnggahanData): { label: string; variant: 'default' | 'secondary' | 'outline'; className?: string } {
+  const today = new Date().toISOString().slice(0, 10)
+  if (u.uploadedAt.slice(0, 10) > today) {
+    return { label: 'Terjadwal', variant: 'outline' }
+  }
+  if (u.refreshStatus === 'queued') {
+    return {
+      label: 'Antre Ukur',
+      variant: 'outline',
+      className: 'border-amber-500/50 text-amber-600 dark:text-amber-400',
+    }
+  }
+  if (!u.latestMetrics || Object.keys(u.latestMetrics).length === 0) {
+    return { label: 'Menunggu Metrik', variant: 'secondary' }
+  }
+  return { label: 'Live', variant: 'default' }
+}
+
 /** Client-side panel so the table refetches after add/edit/delete without a page reload. */
 export function UnggahanPanel() {
   const [rows, setRows] = useState<UnggahanData[] | null>(null)
@@ -358,7 +381,7 @@ export function UnggahanPanel() {
 
       {filtered.length > 0 && (
         <div className="overflow-x-auto rounded-lg border">
-          <Table className="min-w-[1750px]">
+          <Table className="min-w-[1850px]">
             <TableHeader>
               <TableRow>
                 <TableHead className="w-10">
@@ -368,10 +391,12 @@ export function UnggahanPanel() {
                     onCheckedChange={toggleSelectAll}
                   />
                 </TableHead>
+                <TableHead>Status</TableHead>
                 <TableHead>Content</TableHead>
                 <TableHead>Jenis</TableHead>
                 <TableHead>Platform</TableHead>
                 <TableHead>Akun Sosmed</TableHead>
+                <TableHead>PIC</TableHead>
                 <TableHead>Tanggal Upload</TableHead>
                 <TableHead>Link Upload</TableHead>
                 {METRIC_COLUMNS.map((key) => (
@@ -400,6 +425,16 @@ export function UnggahanPanel() {
                         onCheckedChange={() => toggleSelectOne(u.id)}
                       />
                     </TableCell>
+                    <TableCell>
+                      {(() => {
+                        const status = unggahanStatus(u)
+                        return (
+                          <Badge variant={status.variant} className={status.className}>
+                            {status.label}
+                          </Badge>
+                        )
+                      })()}
+                    </TableCell>
                     <TableCell className="max-w-56 font-medium">
                       <span className="block truncate">{u.itemName}</span>
                       {u.notes && (
@@ -416,13 +451,11 @@ export function UnggahanPanel() {
                     <TableCell>
                       <Badge variant="secondary">{PLATFORM_LABELS[u.platform] ?? u.platform}</Badge>
                     </TableCell>
+                    <TableCell className="whitespace-nowrap">{u.accountName}</TableCell>
                     <TableCell>
-                      <div className="flex items-center gap-2">
-                        <span>{u.accountName}</span>
-                        <Badge variant={u.handledBy === 'agent' ? 'default' : 'outline'} className="shrink-0">
-                          {u.handledBy === 'agent' ? 'Agent' : 'Staff'}
-                        </Badge>
-                      </div>
+                      <Badge variant={u.handledBy === 'agent' ? 'default' : 'outline'}>
+                        {u.handledBy === 'agent' ? 'Agent' : 'Staff'}
+                      </Badge>
                     </TableCell>
                     <TableCell className="whitespace-nowrap">{formatDay(u.uploadedAt)}</TableCell>
                     <TableCell className="max-w-44">
@@ -461,11 +494,6 @@ export function UnggahanPanel() {
                         <span className="text-sm text-muted-foreground">
                           {u.latestMeasuredAt ? formatRelativeTime(u.latestMeasuredAt) : '—'}
                         </span>
-                        {queued && (
-                          <Badge variant="outline" className="border-amber-500/50 text-amber-600 dark:text-amber-400">
-                            Antre
-                          </Badge>
-                        )}
                         <Button
                           variant="ghost"
                           size="icon-sm"
