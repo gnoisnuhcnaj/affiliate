@@ -4,6 +4,7 @@ import { useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useTheme } from 'next-themes'
+import { Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Autocomplete } from '@/components/autocomplete-combobox'
 import { GlowEffect } from '@/components/core/glow-effect'
@@ -108,12 +109,14 @@ export function NewContentSheet({ products, picOptions }: { products: Uploadable
     slides: slides.length > 0,
     video: videoFile !== null || stagedKey !== null,
   }
+  // PIC is required for EVERY jenis (2026-08-26 decision); the other media
+  // fields stay jenis-specific.
   const requiredFor = (j: Jenis) =>
     j === 'single_photo'
       ? ['brand', 'product', 'pic', 'file'] as const
       : j === 'carousel'
-        ? ['judul', 'slides'] as const
-        : ['judul', 'video'] as const
+        ? ['judul', 'pic', 'slides'] as const
+        : ['judul', 'pic', 'video'] as const
   const missingRequired = requiredFor(jenis).some((key) => !filled[key])
 
   /** Single-photo pick: a new pick replaces the previous one (Register Produk semantics). */
@@ -127,6 +130,14 @@ export function NewContentSheet({ products, picOptions }: { products: Uploadable
     if (previewUrl) URL.revokeObjectURL(previewUrl)
     setFile(pickedFile)
     setPreviewUrl(URL.createObjectURL(pickedFile))
+  }
+
+  // Single-photo delete: back to the empty state; replacement = pick again.
+  const deleteSelectedFile = () => {
+    if (!file) return
+    if (previewUrl) URL.revokeObjectURL(previewUrl)
+    setFile(null)
+    setPreviewUrl(null)
   }
 
   const handlePickSlides = (picked: FileList | null) => {
@@ -178,6 +189,17 @@ export function NewContentSheet({ products, picOptions }: { products: Uploadable
     if (videoUrl) URL.revokeObjectURL(videoUrl)
     setVideoFile(pickedFile)
     setVideoUrl(URL.createObjectURL(pickedFile))
+  }
+
+  // Reel delete: clear the pick AND any staged key — a deleted video must not
+  // be submitted via its old storage reference.
+  const deleteVideo = () => {
+    if (!videoFile) return
+    if (videoUrl) URL.revokeObjectURL(videoUrl)
+    setVideoFile(null)
+    setVideoUrl(null)
+    setStagedKey(null)
+    setVideoProgress(null)
   }
 
   const resetForm = () => {
@@ -309,6 +331,7 @@ export function NewContentSheet({ products, picOptions }: { products: Uploadable
               onPickFiles={handlePickFiles}
               invalid={attempted && !filled.file}
               label="foto"
+              onDelete={file ? deleteSelectedFile : undefined}
             />
           )}
           {jenis === 'carousel' && (
@@ -340,6 +363,7 @@ export function NewContentSheet({ products, picOptions }: { products: Uploadable
               progress={videoProgress}
               invalid={attempted && !filled.video}
               onPick={handlePickVideo}
+              onDelete={videoFile ? deleteVideo : undefined}
             />
           )}
 
@@ -453,15 +477,19 @@ export function NewContentSheet({ products, picOptions }: { products: Uploadable
                       {attempted && !filled.judul && <FieldError>Judul wajib diisi untuk carousel dan reel.</FieldError>}
                     </Field>
 
-                    <Field>
-                      <FieldLabel>PIC (opsional)</FieldLabel>
+                    <Field data-invalid={(attempted && !filled.pic) || undefined}>
+                      <FieldLabel>Nama PIC</FieldLabel>
                       <Autocomplete
                         options={picOptions}
                         value={picName}
                         onChange={setPicName}
                         placeholder="Pilih PIC atau ketik yang baru"
                         allowCreate
+                        invalid={attempted && !filled.pic}
                       />
+                      {attempted && !filled.pic && (
+                        <FieldError>Pilih PIC dari daftar, atau ketik nama baru lalu pilih “Baru: …”.</FieldError>
+                      )}
                     </Field>
                   </>
                 )}
@@ -503,8 +531,9 @@ function JenisField({ value, onChange }: { value: Jenis; onChange: (j: Jenis) =>
 /**
  * Reel preview pane — the same 9:16 card language as ProductPhotoPicker but
  * playing the picked video instead of an image. Empty state is a click-to-
- * pick surface; once filled it shows the local playback URL with a glass
- * "Ganti video" pill, the file caption and the upload progress overlay.
+ * pick surface; once filled it shows the local playback URL with a trash
+ * icon top-right (same corner/metrics as the photo pickers), the file caption
+ * and the upload progress overlay. Replacement = delete then pick again.
  */
 function ReelPreviewCard({
   file,
@@ -512,12 +541,14 @@ function ReelPreviewCard({
   progress,
   invalid,
   onPick,
+  onDelete,
 }: {
   file: File | null
   url: string | null
   progress: number | null
   invalid?: boolean
   onPick: (files: FileList | null) => void
+  onDelete?: () => void
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
   // Same theme-driven glass pair as ProductPhotoPicker's iOS controls.
@@ -554,13 +585,19 @@ function ReelPreviewCard({
               <Progress value={progress} aria-label="Progres unggah video" />
             </div>
           )}
-          <Button
-            variant="ghost"
-            className={`absolute right-6 bottom-6 z-20 h-auto rounded-full border px-4 py-2 text-sm font-medium shadow-lg backdrop-blur-md backdrop-saturate-150 transition-colors ${glass}`}
-            onClick={() => inputRef.current?.click()}
-          >
-            Ganti video
-          </Button>
+          {/* Top-right: delete the picked video — same corner, inset and
+              icon-button metrics as the photo pickers' Hapus control. */}
+          {onDelete && (
+            <Button
+              variant="ghost"
+              size="icon-lg"
+              aria-label="Hapus video"
+              className={`absolute top-6 right-6 z-20 rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 transition-colors ${glass}`}
+              onClick={onDelete}
+            >
+              <Trash2 className="text-destructive" />
+            </Button>
+          )}
         </>
       ) : (
         <button

@@ -11,7 +11,8 @@ import { Button } from '@/components/ui/button'
  * letterbox backdrop flipping per theme, contained image) so the preview
  * looks exactly like the final card in Content.
  *
- * Single-file mode (Upload Foto): one preview, "Ganti foto" swaps it.
+ * Single-file mode (Upload Foto): one preview; with onDelete the filled state
+ * shows ONLY the trash icon top-right — replacement = delete then pick again.
  * Queue mode (Register Produk): pass multiple + onDelete to get the iOS-glass
  * controls of the registered carousel pane — trash icon top-right ("Hapus"),
  * "+ Tambah" stadium bottom-right (24px inset, same material pair); the
@@ -88,14 +89,17 @@ export function ProductPhotoPicker({
                     color without fighting its utility classes. */}
                 <Trash2 className="text-destructive" />
               </Button>
-              {/* Bottom-right: append more photos to the queue. */}
-              <Button
-                variant="ghost"
-                className={`absolute right-6 bottom-6 z-20 h-auto rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 px-4 py-2 text-sm font-medium transition-colors ${glass}`}
-                onClick={() => inputRef.current?.click()}
-              >
-                + Tambah{fileCount > 0 ? ` (${fileCount})` : ''}
-              </Button>
+              {/* Bottom-right: append more photos to the queue (queue mode only —
+                  single-file mode replaces via delete + fresh pick). */}
+              {multiple && (
+                <Button
+                  variant="ghost"
+                  className={`absolute right-6 bottom-6 z-20 h-auto rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 px-4 py-2 text-sm font-medium transition-colors ${glass}`}
+                  onClick={() => inputRef.current?.click()}
+                >
+                  + Tambah{fileCount > 0 ? ` (${fileCount})` : ''}
+                </Button>
+              )}
             </>
           ) : (
             <Button
