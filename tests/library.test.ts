@@ -101,11 +101,10 @@ describe('replacePhotoSlides', () => {
 describe('updateLibraryItem', () => {
   it('updates editable fields and keeps media untouched', async () => {
     const db = await createTestDb()
-    await seedItem(db, { id: 'p1', judul: 'Draft', gdriveLink: 'https://drive.google.com/a', picName: '' })
+    await seedItem(db, { id: 'p1', judul: 'Draft', picName: '' })
 
     const removed = await updateLibraryItem(db, 'p1', {
       judul: 'Final',
-      gdriveLink: null, // clearable
       picName: 'Rina',
       comment: 'approved',
     })
@@ -113,7 +112,6 @@ describe('updateLibraryItem', () => {
 
     const view = (await listLibraryItems(db)).find((i) => i.id === 'p1')
     expect(view?.judul).toBe('Final')
-    expect(view?.gdriveLink).toBeNull()
     expect(view?.picName).toBe('Rina')
     expect(view?.comment).toBe('approved')
   })

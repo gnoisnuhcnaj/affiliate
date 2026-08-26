@@ -10,7 +10,7 @@ import { requireAuth } from '@/lib/api-auth-middleware'
 export const dynamic = 'force-dynamic'
 
 /** Fields owned by the library media model — routed through updateLibraryItem. */
-const LIBRARY_KEYS = ['judul', 'gdriveLink', 'picName', 'comment', 'videoFilename', 'coverFilename', 'slideFilenames'] as const
+const LIBRARY_KEYS = ['judul', 'picName', 'comment', 'videoFilename', 'coverFilename', 'slideFilenames'] as const
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -27,7 +27,6 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       picName?: string
       comment?: string | null
       judul?: string | null
-      gdriveLink?: string | null
       videoFilename?: string
       coverFilename?: string
       slideFilenames?: string[]
@@ -99,7 +98,6 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (hasLibraryFields) {
       const removedKeys = await updateLibraryItem(db, id, {
         judul: body.judul,
-        gdriveLink: body.gdriveLink,
         picName: body.picName,
         comment: body.comment,
         videoFilename: body.videoFilename,

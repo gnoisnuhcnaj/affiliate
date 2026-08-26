@@ -24,7 +24,6 @@ Fakta yang membuat unify jadi murah dibanding saat ADR-0006 ditulis:
 1. **`photos` menjadi satu-satunya library aset** (tabel + halaman `/content`). Kolom baru:
    - `jenis`: `single_photo` (default) | `carousel` | `reel`
    - `judul`: nama tampilan, wajib untuk carousel/reel; single photo tetap dikenali dari produknya
-   - `gdrive_link`: arsip file mentahan/editan, informasional
    - `video_filename`: storage key video reel; kolom lama `filename` tetap NOT NULL, reel menyimpan `''`
 2. **Semantik carousel mengikuti pola produk (ADR-0004)**: cover = `photos.filename` (slide 1),
    slide 2..N di tabel baru `photo_slides` (`position`, cascade delete).
@@ -33,13 +32,17 @@ Fakta yang membuat unify jadi murah dibanding saat ADR-0006 ditulis:
    migrasi sehingga tak ada remap.
 4. **Guard pipa agent**: hanya `jenis = 'single_photo'` yang boleh masuk koleksi, payload task,
    dan tool MCP `listContentPhotos`. Carousel/reel tidak punya representasi komentar Threads.
-5. **Registrasi lewat "+ New Content"**: field jenis + link GDrive pindah ke dialog galeri.
+5. **Registrasi lewat "+ New Content"**: field jenis pindah ke dialog galeri — satu form pane
+   bersama dengan field kondisional per jenis.
    Upload tetap staging-first (objek masuk bucket sebelum row DB ditulis) via `/api/uploads/photo`
    dan trio multipart `/api/videos/{initiate,complete,abort}` (pindah dari `/api/contents/*`).
 6. Tabel `contents`, `content_photos`, `content_products`, `lib/api-contents.ts`, dan route CRUD
    `/api/contents*` **dihapus**. Migrasi `0014` memetakan konten lama: single→filename,
    carousel→cover+slides, reel→video_filename; produk pertama (min product_id) menjadi snapshot
    produk foto, sisanya di-append ke `comment` ("Juga menampilkan produk: …").
+7. **Revisi hari yang sama**: kolom `gdrive_link` (arsip file mentahan/editan, informasional)
+   ikut dibuang lewat migrasi `0015` — ternyata tak pernah dipakai pipa mana pun dan hanya jadi
+   beban form. Datanya hilang permanen.
 
 ## Konsekuensi yang diterima
 

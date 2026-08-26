@@ -10,7 +10,6 @@ export interface LibraryItemView {
   jenis: string
   judul: string | null
   videoFilename: string | null
-  gdriveLink: string | null
   affiliateLink: string
   productName: string
   brand: string
@@ -89,7 +88,6 @@ export async function replacePhotoSlides(
 
 export interface LibraryUpdateInput {
   judul?: string | null
-  gdriveLink?: string | null
   picName?: string
   comment?: string | null
   /** Reel media replacement (storage key staged via /api/videos). */
@@ -116,7 +114,6 @@ export async function updateLibraryItem(
 
   const set: Record<string, unknown> = {}
   if (updates.judul !== undefined) set.judul = updates.judul?.trim() || null
-  if (updates.gdriveLink !== undefined) set.gdriveLink = updates.gdriveLink?.trim() || null
   if (updates.picName !== undefined) set.picName = updates.picName.trim()
   if (updates.comment !== undefined) set.comment = updates.comment?.trim() || null
   if (updates.videoFilename !== undefined) set.videoFilename = updates.videoFilename.trim() || null

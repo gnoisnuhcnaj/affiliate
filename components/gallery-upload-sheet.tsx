@@ -67,7 +67,6 @@ export function NewContentSheet({ products, picOptions }: { products: Uploadable
   // Shared fields
   const [jenis, setJenis] = useState<Jenis>('single_photo')
   const [judul, setJudul] = useState('')
-  const [gdriveLink, setGdriveLink] = useState('')
   const [picName, setPicName] = useState<string | null>(null)
 
   // Carousel media: ordered drafts, first entry becomes the cover.
@@ -186,7 +185,6 @@ export function NewContentSheet({ products, picOptions }: { products: Uploadable
     for (const s of slides) URL.revokeObjectURL(s.url)
     setJenis('single_photo')
     setJudul('')
-    setGdriveLink('')
     setPicName(null)
     setSlides([])
     setPreviewIndex(0)
@@ -223,7 +221,6 @@ export function NewContentSheet({ products, picOptions }: { products: Uploadable
       form.append('jenis', jenis)
       if (jenis !== 'single_photo') {
         form.append('judul', judul.trim())
-        if (gdriveLink.trim()) form.append('gdriveLink', gdriveLink.trim())
         if (picName?.trim()) form.append('pic', picName.trim())
       }
 
@@ -290,57 +287,194 @@ export function NewContentSheet({ products, picOptions }: { products: Uploadable
         </span>
       </DialogTrigger>
 
-      {jenis === 'single_photo' ? (
-        <SinglePhotoContent
-          open={open}
-          saving={saving}
-          attempted={attempted}
-          filled={filled}
-          brandOptions={brandOptions}
-          productOptions={productOptions}
-          selectedProduct={selectedProduct}
-          picOptions={picOptions}
-          previewUrl={previewUrl}
-          brand={brand}
-          productName={productName}
-          picName={picName}
-          jenis={jenis}
-          onJenisChange={setJenis}
-          onClose={() => setOpen(false)}
-          onSubmit={handleSubmit}
-          onPickFiles={handlePickFiles}
-          onBrandChange={handleBrandChange}
-          onProductNameChange={setProductName}
-          onPicChange={setPicName}
-        />
-      ) : (
-        <MediaItemContent
-          jenis={jenis}
-          saving={saving}
-          attempted={attempted}
-          filled={filled}
-          judul={judul}
-          gdriveLink={gdriveLink}
-          picOptions={picOptions}
-          picName={picName}
-          slides={slides}
-          previewIndex={previewIndex}
-          videoFile={videoFile}
-          videoUrl={videoUrl}
-          videoProgress={videoProgress}
-          onJenisChange={setJenis}
-          onJudulChange={setJudul}
-          onGdriveChange={setGdriveLink}
-          onPicChange={setPicName}
-          onPickSlides={handlePickSlides}
-          onSelectSlide={setPreviewIndex}
-          onReorderSlides={reorderSlides}
-          onDeleteSlide={deleteSelectedSlide}
-          onPickVideo={handlePickVideo}
-          onClose={() => setOpen(false)}
-          onSubmit={handleSubmit}
-        />
-      )}
+      {/* ONE dialog for all three jenis: the left preview pane switches per
+          jenis (single picker / picker + strip / reel card), while the form
+          pane on the right is a single shared composition with conditional
+          fields — same inline pattern as new-product-dialog.tsx. */}
+      <DialogContent
+        showCloseButton={false}
+        className="w-fit max-w-none gap-0 border-0 bg-transparent p-0 ring-0 shadow-none sm:max-w-none [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent"
+      >
+        <div
+          className={`flex max-h-[calc(100dvh-2rem)] flex-col gap-6 overflow-y-auto lg:max-h-[min(calc(100dvh-120px),853px)] lg:flex-row lg:items-stretch lg:overflow-visible ${
+            // Reserve the floating strip's footprint inside the dialog box,
+            // same recipe as Register Produk (w-36 column + mr-5 gap).
+            jenis === 'carousel' ? 'lg:pl-[10.25rem]' : ''
+          }`}
+        >
+          {/* Left: preview pane per jenis */}
+          {jenis === 'single_photo' && (
+            <ProductPhotoPicker
+              previewUrl={previewUrl}
+              onPickFiles={handlePickFiles}
+              invalid={attempted && !filled.file}
+              label="foto"
+            />
+          )}
+          {jenis === 'carousel' && (
+            /* Strip anchors to THIS wrapper (right-full = the picker card's
+                left edge); below lg it degrades to an inline row under the
+                card — see ProductPhotoStrip. */
+            <div className="relative flex w-full max-w-[340px] shrink-0 flex-col items-center gap-3 self-center lg:h-[min(calc(100dvh-120px),853px)] lg:w-auto lg:max-w-none lg:self-auto">
+              <ProductPhotoPicker
+                previewUrl={slides[previewIndex]?.url ?? null}
+                onPickFiles={handlePickSlides}
+                invalid={attempted && !filled.slides}
+                label="slide"
+                multiple
+                fileCount={slides.length}
+                onDelete={slides.length > 0 ? deleteSelectedSlide : undefined}
+              />
+              <ProductPhotoStrip
+                items={slides}
+                selectedIndex={previewIndex}
+                onSelect={setPreviewIndex}
+                onReorder={reorderSlides}
+              />
+            </div>
+          )}
+          {jenis === 'reel' && (
+            <ReelPreviewCard
+              file={videoFile}
+              url={videoUrl}
+              progress={videoProgress}
+              invalid={attempted && !filled.video}
+              onPick={handlePickVideo}
+            />
+          )}
+
+          {/* Right: THE one form pane — shell identical across jenis, fields
+              switch conditionally below. */}
+          <div className="flex min-w-0 shrink-0 flex-col self-center overflow-hidden rounded-xl bg-popover text-popover-foreground ring-1 ring-foreground/10 shadow-lg sm:w-md lg:self-stretch">
+            <div className="flex items-start justify-between gap-3 border-b p-6 pb-4">
+              <div className="min-w-0">
+                <DialogTitle className="text-lg">+ New Content</DialogTitle>
+                <DialogDescription>
+                  {jenis === 'single_photo'
+                    ? 'Pilih brand dan produk lalu unggah satu foto 9:16.'
+                    : jenis === 'carousel'
+                      ? 'Unggah slide berurutan — foto pertama menjadi cover.'
+                      : 'Unggah satu file video untuk reels.'}
+                </DialogDescription>
+              </div>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Tutup"
+                className="mt-0.5 shrink-0 text-muted-foreground hover:text-foreground"
+                onClick={() => setOpen(false)}
+              >
+                ✕
+              </Button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto p-6">
+              <FieldGroup>
+                <JenisField value={jenis} onChange={setJenis} />
+
+                {jenis === 'single_photo' ? (
+                  <>
+                    <Field data-invalid={(attempted && !filled.brand) || undefined}>
+                      <FieldLabel>Brand</FieldLabel>
+                      <Autocomplete
+                        options={brandOptions}
+                        value={brand}
+                        onChange={handleBrandChange}
+                        placeholder="Pilih brand"
+                        invalid={attempted && !filled.brand}
+                      />
+                      {brandOptions.length === 0 && (
+                        <p className="text-xs text-muted-foreground">
+                          Belum ada produk terdaftar.{' '}
+                          <Link href="/brand-product" className="text-primary underline-offset-2 hover:underline">
+                            Register produk dulu
+                          </Link>
+                          .
+                        </p>
+                      )}
+                      {attempted && !filled.brand && <FieldError>Pilih brand terlebih dahulu.</FieldError>}
+                    </Field>
+
+                    <Field data-invalid={(attempted && !filled.product) || undefined}>
+                      <FieldLabel>Nama produk</FieldLabel>
+                      <Autocomplete
+                        options={productOptions}
+                        value={productName}
+                        onChange={setProductName}
+                        placeholder={brandOptions.length > 0 ? 'Pilih produk' : 'Pilih brand dulu'}
+                        invalid={attempted && !filled.product}
+                      />
+                      {attempted && !filled.product && <FieldError>Pilih produk terlebih dahulu.</FieldError>}
+                    </Field>
+
+                    <Field>
+                      <FieldLabel>Link katalog langsung</FieldLabel>
+                      {selectedProduct ? (
+                        <div className="flex flex-col gap-1 rounded-md border bg-muted/40 p-3 text-xs">
+                          <span className="truncate" title={selectedProduct.shopeeLink}>
+                            <span className="font-medium">Shopee:</span> {selectedProduct.shopeeLink}
+                          </span>
+                          <span className="truncate text-muted-foreground" title={selectedProduct.tiktokLink ?? ''}>
+                            <span className="font-medium">TikTok:</span> {selectedProduct.tiktokLink ?? '—'}
+                          </span>
+                        </div>
+                      ) : (
+                        <p className="text-xs text-muted-foreground">Pilih produk untuk melihat link-nya.</p>
+                      )}
+                    </Field>
+
+                    <Field data-invalid={(attempted && !filled.pic) || undefined}>
+                      <FieldLabel>Nama PIC</FieldLabel>
+                      <Autocomplete
+                        options={picOptions}
+                        value={picName}
+                        onChange={setPicName}
+                        placeholder="Pilih PIC atau ketik yang baru"
+                        allowCreate
+                        invalid={attempted && !filled.pic}
+                      />
+                      {attempted && !filled.pic && (
+                        <FieldError>Pilih PIC dari daftar, atau ketik nama baru lalu pilih “Baru: …”.</FieldError>
+                      )}
+                    </Field>
+
+                    {attempted && !filled.file && <FieldError>Pilih foto terlebih dahulu.</FieldError>}
+                  </>
+                ) : (
+                  <>
+                    <Field data-invalid={attempted && !filled.judul ? true : undefined}>
+                      <FieldLabel htmlFor="new-content-judul">Judul</FieldLabel>
+                      <Input
+                        id="new-content-judul"
+                        value={judul}
+                        onChange={(e) => setJudul(e.target.value)}
+                        placeholder="Nama konten untuk identifikasi"
+                        aria-invalid={attempted && !filled.judul ? true : undefined}
+                      />
+                      {attempted && !filled.judul && <FieldError>Judul wajib diisi untuk carousel dan reel.</FieldError>}
+                    </Field>
+
+                    <Field>
+                      <FieldLabel>PIC (opsional)</FieldLabel>
+                      <Autocomplete
+                        options={picOptions}
+                        value={picName}
+                        onChange={setPicName}
+                        placeholder="Pilih PIC atau ketik yang baru"
+                        allowCreate
+                      />
+                    </Field>
+                  </>
+                )}
+              </FieldGroup>
+            </div>
+            <DialogFooter className="border-t p-6 pt-4">
+              <Button onClick={handleSubmit} disabled={saving}>
+                {saving ? 'Mengunggah...' : 'Upload'}
+              </Button>
+            </DialogFooter>
+          </div>
+        </div>
+      </DialogContent>
     </Dialog>
   )
 }
@@ -363,300 +497,6 @@ function JenisField({ value, onChange }: { value: Jenis; onChange: (j: Jenis) =>
         </SelectContent>
       </Select>
     </Field>
-  )
-}
-
-interface CommonProps {
-  open: boolean
-  saving: boolean
-  attempted: boolean
-  jenis: Jenis
-  filled: Record<string, boolean>
-  onJenisChange: (j: Jenis) => void
-  onClose: () => void
-  onSubmit: () => void
-}
-
-/** Classic single-photo layout: split composition with the 9:16 picker card. */
-function SinglePhotoContent(
-  props: CommonProps & {
-    brandOptions: string[]
-    productOptions: string[]
-    selectedProduct: UploadableProduct | null
-    picOptions: string[]
-    previewUrl: string | null
-    brand: string | null
-    productName: string | null
-    picName: string | null
-    onPickFiles: (files: FileList | null) => void
-    onBrandChange: (b: string | null) => void
-    onProductNameChange: (p: string | null) => void
-    onPicChange: (p: string | null) => void
-  },
-) {
-  const { attempted, filled, brandOptions, productOptions, selectedProduct, picOptions, previewUrl } = props
-  return (
-    <DialogContent
-      showCloseButton={false}
-      className="w-fit max-w-none gap-0 border-0 bg-transparent p-0 ring-0 shadow-none sm:max-w-none [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent"
-    >
-      {/* Same split composition as Register Produk: the standalone 9:16
-          picker card outside the form card, stacked below lg. */}
-      <div className="flex max-h-[calc(100dvh-2rem)] flex-col gap-6 overflow-y-auto lg:max-h-[min(calc(100dvh-120px),853px)] lg:flex-row lg:items-stretch lg:overflow-visible">
-        <ProductPhotoPicker
-          previewUrl={previewUrl}
-          onPickFiles={props.onPickFiles}
-          invalid={attempted && !filled.file}
-          label="foto"
-        />
-
-      {/* Right: the form card, stretched to match the photo card's height.
-          Header lives INSIDE the form pane: title row with the close
-          button, then the description. */}
-      {/* shrink-0: in the stacked (<lg) column the flex algorithm would
-          otherwise crush this card to its header (overflow-hidden then
-          swallows every field) to satisfy the wrapper's max-h. */}
-      <div className="flex min-w-0 shrink-0 flex-col self-center overflow-hidden rounded-xl bg-popover text-popover-foreground ring-1 ring-foreground/10 shadow-lg sm:w-md lg:self-stretch">
-        <div className="flex items-start justify-between gap-3 border-b p-6 pb-4">
-          <div className="min-w-0">
-            <DialogTitle className="text-lg">+ New Content</DialogTitle>
-            <DialogDescription>
-              Pilih brand dan produk lalu unggah satu foto 9:16.
-            </DialogDescription>
-          </div>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Tutup"
-            className="mt-0.5 shrink-0 text-muted-foreground hover:text-foreground"
-            onClick={props.onClose}
-          >
-            ✕
-          </Button>
-        </div>
-        <div className="min-h-0 flex-1 overflow-y-auto p-6">
-        <FieldGroup>
-          <JenisField value={props.jenis} onChange={props.onJenisChange} />
-
-          <Field data-invalid={(attempted && !filled.brand) || undefined}>
-            <FieldLabel>Brand</FieldLabel>
-            <Autocomplete
-              options={brandOptions}
-              value={props.brand}
-              onChange={props.onBrandChange}
-              placeholder="Pilih brand"
-              invalid={attempted && !filled.brand}
-            />
-            {brandOptions.length === 0 && (
-              <p className="text-xs text-muted-foreground">
-                Belum ada produk terdaftar.{' '}
-                <Link href="/brand-product" className="text-primary underline-offset-2 hover:underline">
-                  Register produk dulu
-                </Link>
-                .
-              </p>
-            )}
-            {attempted && !filled.brand && <FieldError>Pilih brand terlebih dahulu.</FieldError>}
-          </Field>
-
-          <Field data-invalid={(attempted && !filled.product) || undefined}>
-            <FieldLabel>Nama produk</FieldLabel>
-            <Autocomplete
-              options={productOptions}
-              value={props.productName}
-              onChange={props.onProductNameChange}
-              placeholder={brandOptions.length > 0 ? 'Pilih produk' : 'Pilih brand dulu'}
-              invalid={attempted && !filled.product}
-            />
-            {attempted && !filled.product && <FieldError>Pilih produk terlebih dahulu.</FieldError>}
-          </Field>
-
-          <Field>
-            <FieldLabel>Link katalog langsung</FieldLabel>
-            {selectedProduct ? (
-              <div className="flex flex-col gap-1 rounded-md border bg-muted/40 p-3 text-xs">
-                <span className="truncate" title={selectedProduct.shopeeLink}>
-                  <span className="font-medium">Shopee:</span> {selectedProduct.shopeeLink}
-                </span>
-                <span className="truncate text-muted-foreground" title={selectedProduct.tiktokLink ?? ''}>
-                  <span className="font-medium">TikTok:</span> {selectedProduct.tiktokLink ?? '—'}
-                </span>
-              </div>
-            ) : (
-              <p className="text-xs text-muted-foreground">Pilih produk untuk melihat link-nya.</p>
-            )}
-          </Field>
-
-          <Field data-invalid={(attempted && !filled.pic) || undefined}>
-            <FieldLabel>Nama PIC</FieldLabel>
-            <Autocomplete
-              options={picOptions}
-              value={props.picName}
-              onChange={props.onPicChange}
-              placeholder="Pilih PIC atau ketik yang baru"
-              allowCreate
-              invalid={attempted && !filled.pic}
-            />
-            {attempted && !filled.pic && (
-              <FieldError>Pilih PIC dari daftar, atau ketik nama baru lalu pilih “Baru: …”.</FieldError>
-            )}
-          </Field>
-
-          {attempted && !filled.file && <FieldError>Pilih foto terlebih dahulu.</FieldError>}
-        </FieldGroup>
-        </div>
-        <DialogFooter className="border-t p-6 pt-4">
-          <Button onClick={props.onSubmit} disabled={props.saving}>
-            {props.saving ? 'Mengunggah...' : 'Upload'}
-          </Button>
-        </DialogFooter>
-      </div>
-      </div>
-    </DialogContent>
-  )
-}
-
-/**
- * Carousel/reel layout: the SAME split composition as Register Produk /
- * Single Photo — preview card left, form card right. Carousel adds the
- * ProductPhotoStrip (identical design to /brand-product registration)
- * hanging beside the card and owns selection/reorder via the strip; reel
- * gets a plain video preview pane with no strip.
- */
-function MediaItemContent(
-  props: Omit<CommonProps, 'open'> & {
-    judul: string
-    gdriveLink: string
-    picOptions: string[]
-    picName: string | null
-    slides: SlideDraft[]
-    previewIndex: number
-    videoFile: File | null
-    videoUrl: string | null
-    videoProgress: number | null
-    onJudulChange: (v: string) => void
-    onGdriveChange: (v: string) => void
-    onPicChange: (p: string | null) => void
-    onPickSlides: (files: FileList | null) => void
-    onSelectSlide: (index: number) => void
-    onReorderSlides: (next: SlideDraft[]) => void
-    onDeleteSlide: () => void
-    onPickVideo: (files: FileList | null) => void
-  },
-) {
-  const { jenis, attempted, filled } = props
-  const isCarousel = jenis === 'carousel'
-
-  return (
-    <DialogContent
-      showCloseButton={false}
-      className="w-fit max-w-none gap-0 border-0 bg-transparent p-0 ring-0 shadow-none sm:max-w-none [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent"
-    >
-      <div
-        className={`flex max-h-[calc(100dvh-2rem)] flex-col gap-6 overflow-y-auto lg:max-h-[min(calc(100dvh-120px),853px)] lg:flex-row lg:items-stretch lg:overflow-visible ${
-          // Reserve the floating strip's footprint inside the dialog box,
-          // same recipe as Register Produk (w-36 column + mr-5 gap).
-          isCarousel ? 'lg:pl-[10.25rem]' : ''
-        }`}
-      >
-        {isCarousel ? (
-          /* Strip anchors to THIS wrapper (right-full = the picker card's
-              left edge); below lg it degrades to an inline row under the
-              card — see ProductPhotoStrip. */
-          <div className="relative flex w-full max-w-[340px] shrink-0 flex-col items-center gap-3 self-center lg:h-[min(calc(100dvh-120px),853px)] lg:w-auto lg:max-w-none lg:self-auto">
-            <ProductPhotoPicker
-              previewUrl={props.slides[props.previewIndex]?.url ?? null}
-              onPickFiles={props.onPickSlides}
-              invalid={attempted && !filled.slides}
-              label="slide"
-              multiple
-              fileCount={props.slides.length}
-              onDelete={props.slides.length > 0 ? props.onDeleteSlide : undefined}
-            />
-            <ProductPhotoStrip
-              items={props.slides}
-              selectedIndex={props.previewIndex}
-              onSelect={props.onSelectSlide}
-              onReorder={props.onReorderSlides}
-            />
-          </div>
-        ) : (
-          <ReelPreviewCard
-            file={props.videoFile}
-            url={props.videoUrl}
-            progress={props.videoProgress}
-            invalid={attempted && !filled.video}
-            onPick={props.onPickVideo}
-          />
-        )}
-
-        {/* Right: the form card — same shell as SinglePhotoContent. */}
-        <div className="flex min-w-0 shrink-0 flex-col self-center overflow-hidden rounded-xl bg-popover text-popover-foreground ring-1 ring-foreground/10 shadow-lg sm:w-md lg:self-stretch">
-          <div className="flex items-start justify-between gap-3 border-b p-6 pb-4">
-            <div className="min-w-0">
-              <DialogTitle className="text-lg">+ New Content</DialogTitle>
-              <DialogDescription>
-                {isCarousel
-                  ? 'Unggah slide berurutan — foto pertama menjadi cover.'
-                  : 'Unggah satu file video untuk reels.'}
-              </DialogDescription>
-            </div>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Tutup"
-              className="mt-0.5 shrink-0 text-muted-foreground hover:text-foreground"
-              onClick={props.onClose}
-            >
-              ✕
-            </Button>
-          </div>
-          <div className="min-h-0 flex-1 overflow-y-auto p-6">
-            <FieldGroup>
-              <JenisField value={jenis} onChange={props.onJenisChange} />
-
-              <Field data-invalid={attempted && !filled.judul ? true : undefined}>
-                <FieldLabel htmlFor="new-content-judul">Judul</FieldLabel>
-                <Input
-                  id="new-content-judul"
-                  value={props.judul}
-                  onChange={(e) => props.onJudulChange(e.target.value)}
-                  placeholder="Nama konten untuk identifikasi"
-                  aria-invalid={attempted && !filled.judul ? true : undefined}
-                />
-                {attempted && !filled.judul && <FieldError>Judul wajib diisi untuk carousel dan reel.</FieldError>}
-              </Field>
-
-              <Field>
-                <FieldLabel htmlFor="new-content-gdrive">Link GDrive (opsional)</FieldLabel>
-                <Input
-                  id="new-content-gdrive"
-                  value={props.gdriveLink}
-                  onChange={(e) => props.onGdriveChange(e.target.value)}
-                  placeholder="Arsip mentahan / file editan"
-                />
-              </Field>
-
-              <Field>
-                <FieldLabel>PIC (opsional)</FieldLabel>
-                <Autocomplete
-                  options={props.picOptions}
-                  value={props.picName}
-                  onChange={props.onPicChange}
-                  placeholder="Pilih PIC atau ketik yang baru"
-                  allowCreate
-                />
-              </Field>
-            </FieldGroup>
-          </div>
-          <DialogFooter className="border-t p-6 pt-4">
-            <Button onClick={props.onSubmit} disabled={props.saving}>
-              {props.saving ? 'Menyimpan...' : 'Simpan'}
-            </Button>
-          </DialogFooter>
-        </div>
-      </div>
-    </DialogContent>
   )
 }
 

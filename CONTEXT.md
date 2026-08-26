@@ -18,10 +18,6 @@ _Avoid_: image, gambar, asset
 Nama tampilan satu item library Foto; wajib untuk carousel dan reel. Label tampilan memakai Judul dulu, lalu fallback "brand · product".
 _Avoid_: nama konten (ambigu), title
 
-**Link GDrive**:
-Link arsip file mentahan/hasil editing sebuah item library, bersifat informasional — tidak dipakai pipa agent maupun Unggahan.
-_Avoid_: link drive, arsip
-
 **Foto Produk Tambahan**:
 Slide 2..N milik satu Produk yang didaftarkan bersamaan saat Register Produk (Cover = slide 1). Aset khusus halaman Brand Product; urutannya dikurasi lewat drag & drop di dialog registrasi maupun di strip carousel Brand Product. Slide carousel milik item library Foto adalah konsep terpisah (lihat ADR-0004 revisi 2026-08-25).
 _Avoid_: foto varian produk (bentrok dengan varian carousel), foto gallery
@@ -74,7 +70,7 @@ Riwayat seluruh posting berhasil, ditampilkan kanban per akun.
 ### Publikasi Organik
 
 **Content**:
-Halaman `/content` — galeri tunggal berisi seluruh library aset: entitas **Foto** dengan jenis single_photo/carousel/reel (lihat ADR-0007). Tidak ada registrasi terpisah; tambah aset lewat "+ New Content" (Jenis, Judul, Link GDrive).
+Halaman `/content` — galeri tunggal berisi seluruh library aset: entitas **Foto** dengan jenis single_photo/carousel/reel (lihat ADR-0007). Tidak ada registrasi terpisah; tambah aset lewat "+ New Content" (satu form pane bersama; field kondisional per jenis — Jenis, Judul untuk carousel/reel).
 _Avoid_: library content (tab lama), materi, aset, postingan
 
 **Unggahan**:

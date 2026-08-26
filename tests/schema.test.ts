@@ -254,7 +254,6 @@ describe('library model (jenis / photo_slides / unggahan re-point)', () => {
     expect(row.jenis).toBe('single_photo')
     expect(row.judul).toBeNull()
     expect(row.videoFilename).toBeNull()
-    expect(row.gdriveLink).toBeNull()
   })
 
   it('stores carousel slides 2..N ordered by position and cascades on photo delete', async () => {

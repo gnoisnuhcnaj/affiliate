@@ -62,7 +62,7 @@ export type JenisType = (typeof JENIS_TYPES)[number]
  * - reel: a video; `videoFilename` holds the storage key and `filename` is ''
  *   (kept NOT NULL to avoid touching every existing consumer).
  * `judul` names carousel/reel items (single photos are identified by their
- * product); `gdriveLink` archives the raw/editing files.
+ * product).
  */
 export const photos = pgTable('photos', {
   id: text('id').primaryKey(),
@@ -70,7 +70,6 @@ export const photos = pgTable('photos', {
   jenis: text('jenis').notNull().default('single_photo'), // JENIS_TYPES
   judul: text('judul'), // required for carousel/reel, null for single photos
   videoFilename: text('video_filename'), // reel media key
-  gdriveLink: text('gdrive_link'), // raw/editing archive link, informational only
   affiliateLink: text('affiliate_link').notNull(), // legacy link; kept as fallback for photos without a product
   productName: text('product_name').notNull().default(''),
   brand: text('brand').notNull().default(''),

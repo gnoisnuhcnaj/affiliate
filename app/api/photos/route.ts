@@ -29,7 +29,6 @@ export async function GET() {
  */
 async function createMediaItem(form: FormData, jenis: string) {
   const judul = String(form.get('judul') ?? '').trim()
-  const gdriveLink = String(form.get('gdriveLink') ?? '').trim() || null
   const picName = String(form.get('pic') ?? '').trim()
 
   const filenames: string[] = []
@@ -72,7 +71,6 @@ async function createMediaItem(form: FormData, jenis: string) {
       filename: filenames[0] ?? '', // reel keeps an empty key; cover is slide 1
       jenis,
       judul: judul || null,
-      gdriveLink,
       videoFilename,
       picName,
       affiliateLink: '',
