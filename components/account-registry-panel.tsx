@@ -1,0 +1,254 @@
+'use client'
+
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { toast } from 'sonner'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { Skeleton } from '@/components/ui/skeleton'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { AccountFormDialog, ACCOUNT_VIEW, type AccountData } from './account-form-dialog'
+import { AccountHistoryDialog } from './account-history-dialog'
+import { RevealPasswordDialog } from './reveal-password-dialog'
+
+/**
+ * Registry Akun (ADR-0009) — one flat table replacing the three legacy tabs.
+ * Archived rows hide behind the "Tampilkan arsip" toggle; every destructive
+ * or sensitive action goes through a confirmation dialog.
+ */
+export function AccountRegistryPanel() {
+  const [accounts, setAccounts] = useState<AccountData[] | null>(null)
+  const [failed, setFailed] = useState(false)
+  const [showArchived, setShowArchived] = useState(false)
+  const [dialogOpen, setDialogOpen] = useState(false)
+  const [editing, setEditing] = useState<AccountData | null>(null)
+  const [historyFor, setHistoryFor] = useState<AccountData | null>(null)
+  const [pendingArchive, setPendingArchive] = useState<AccountData | null>(null)
+  const [revealing, setRevealing] = useState<AccountData | null>(null)
+
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch(ACCOUNT_VIEW)
+      if (!res.ok) throw new Error()
+      const data = await res.json()
+      setAccounts(data.accounts as AccountData[])
+      setFailed(false)
+    } catch {
+      setFailed(true)
+    }
+  }, [])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  const visible = useMemo(() => (accounts ?? []).filter((a) => showArchived || !a.archivedAt), [accounts, showArchived])
+
+  const archiveConfirmed = async () => {
+    const target = pendingArchive
+    setPendingArchive(null)
+    if (!target) return
+    try {
+      const res = await fetch(`${ACCOUNT_VIEW}/${target.id}/archive`, { method: 'POST' })
+      const data = await res.json()
+      if (!res.ok) {
+        toast.error(data.error ?? 'Gagal mengarsipkan akun')
+        return
+      }
+      toast.success('Akun diarsipkan — riwayatnya tetap bisa dilihat')
+      void load()
+    } catch {
+      toast.error('Gagal mengarsipkan akun')
+    }
+  }
+
+  const restore = async (account: AccountData) => {
+    try {
+      const res = await fetch(`${ACCOUNT_VIEW}/${account.id}/restore`, { method: 'POST' })
+      const data = await res.json()
+      if (!res.ok) {
+        toast.error(data.error ?? 'Gagal memulihkan akun')
+        return
+      }
+      toast.success('Akun dipulihkan')
+      void load()
+    } catch {
+      toast.error('Gagal memulihkan akun')
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex items-center justify-between gap-4">
+        <label className="flex cursor-pointer items-center gap-2 text-sm">
+          <Checkbox checked={showArchived} onCheckedChange={(v) => setShowArchived(v === true)} />
+          Tampilkan arsip
+        </label>
+        <Button
+          onClick={() => {
+            setEditing(null)
+            setDialogOpen(true)
+          }}
+        >
+          + Akun
+        </Button>
+      </div>
+
+      {failed && <p className="text-sm text-destructive">Gagal memuat daftar akun.</p>}
+      {!failed && accounts === null && (
+        <div className="space-y-2">
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-10 w-full" />
+        </div>
+      )}
+      {accounts !== null && visible.length === 0 && (
+        <p className="text-sm text-muted-foreground">
+          {showArchived ? 'Belum ada akun sama sekali.' : 'Belum ada akun aktif. Tambahkan lewat tombol + Akun.'}
+        </p>
+      )}
+      {visible.length > 0 && (
+        <div className="overflow-x-auto rounded-lg border">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Platform</TableHead>
+                <TableHead>Login</TableHead>
+                <TableHead>Password</TableHead>
+                <TableHead>Persona</TableHead>
+                <TableHead>PIC</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead className="text-right">Aksi</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {visible.map((a) => (
+                <TableRow key={a.id}>
+                  <TableCell className="font-medium capitalize">{a.platform}</TableCell>
+                  <TableCell>
+                    <div className="flex flex-col">
+                      <span>{a.username}</span>
+                      {a.email && <span className="text-xs text-muted-foreground">{a.email}</span>}
+                    </div>
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex items-center gap-1">
+                      <span className="font-mono text-xs tracking-widest">{a.hasPassword ? '••••••••' : '—'}</span>
+                      {a.hasPassword && (
+                        <Button variant="ghost" size="icon-xs" onClick={() => setRevealing(a)} aria-label="Buka password">
+                          👁
+                        </Button>
+                      )}
+                    </div>
+                  </TableCell>
+                  <TableCell className="max-w-48 truncate text-muted-foreground">{a.persona ?? '—'}</TableCell>
+                  <TableCell>{a.pic ?? '—'}</TableCell>
+                  <TableCell>
+                    <div className="flex flex-col gap-1">
+                      {a.archivedAt ? (
+                        <Badge variant="outline">Arsip</Badge>
+                      ) : (
+                        <Badge variant={a.status === 'active' ? 'default' : 'secondary'}>
+                          {a.status === 'active' ? 'Aktif' : 'Paused'}
+                        </Badge>
+                      )}
+                      {a.dailyLimit !== null && (
+                        <span className="text-xs text-muted-foreground">limit {a.dailyLimit}/hari · agent</span>
+                      )}
+                    </div>
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button variant="ghost" size="icon-xs" aria-label="Aksi akun">
+                          ⋯
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        {!a.archivedAt && (
+                          <DropdownMenuItem
+                            onClick={() => {
+                              setEditing(a)
+                              setDialogOpen(true)
+                            }}
+                          >
+                            Edit
+                          </DropdownMenuItem>
+                        )}
+                        <DropdownMenuItem onClick={() => setHistoryFor(a)}>Riwayat</DropdownMenuItem>
+                        {!a.archivedAt ? (
+                          <DropdownMenuItem variant="destructive" onClick={() => setPendingArchive(a)}>
+                            Arsipkan
+                          </DropdownMenuItem>
+                        ) : (
+                          <DropdownMenuItem onClick={() => void restore(a)}>Pulihkan</DropdownMenuItem>
+                        )}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+
+      <AccountFormDialog account={editing} open={dialogOpen} onOpenChange={setDialogOpen} onChanged={() => void load()} />
+      <AccountHistoryDialog account={historyFor} open={historyFor !== null} onOpenChange={(o) => !o && setHistoryFor(null)} />
+
+      <RevealPasswordDialog
+        open={revealing !== null}
+        onOpenChange={(o) => !o && setRevealing(null)}
+        title={`Buka password ${revealing?.username ?? ''}`}
+        description="Akses ini tercatat di activity log atas namamu. Lanjutkan bila memang perlu."
+        resolveValue={async (revealedBy) => {
+          if (!revealing) return { error: 'Gagal membuka password' }
+          try {
+            const res = await fetch(`${ACCOUNT_VIEW}/${revealing.id}/reveal`, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ revealedBy }),
+            })
+            const data = await res.json()
+            if (!res.ok) return { error: data.error ?? 'Gagal membuka password' }
+            return { value: data.password as string }
+          } catch {
+            return { error: 'Gagal membuka password' }
+          }
+        }}
+      />
+
+      <AlertDialog open={!!pendingArchive} onOpenChange={(open) => !open && setPendingArchive(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Arsipkan akun ini?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {pendingArchive?.username} disembunyikan dari daftar tapi Riwayat Akunnya tetap bisa dibuka. Akun arsip
+              tidak dipakai agent maupun publikasi.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Batal</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void archiveConfirmed()}>Arsipkan</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  )
+}

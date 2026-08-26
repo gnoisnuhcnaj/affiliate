@@ -13,18 +13,18 @@ tiket kontrak).
 
 **Status:** ready-for-agent
 
-- [ ] Halaman /accounts me-render tabel tunggal (shadcn Table) dari GET /api/accounts; tanpa
+- [x] Halaman /accounts me-render tabel tunggal (shadcn Table) dari GET /api/accounts; tanpa
       Tabs; badge status (Aktif/Paused/Arsip) + ringkas dailyLimit bila ada
-- [ ] Password selalu tersamar (••••); tombol salin bekerja tanpa membuka nilai; tombol mata
+- [x] Password selalu tersamar (••••); tombol salin bekerja tanpa membuka nilai; tombol mata
       membuka alur konfirmasi
-- [ ] Dialog "+ Akun"/Edit: platform teks bebas + saran lima platform; username wajib; email/
+- [x] Dialog "+ Akun"/Edit: platform teks bebas + saran lima platform; username wajib; email/
       password/persona/PIC/dailyLimit/handledBy/status opsional sesuai konteks; submit tetap
       bisa diklik saat kosong → FieldError per field kurang (bukan disabled)
-- [ ] Buka Password: AlertDialog + Input nama; tombol konfirm hanya aktif saat nama terisi;
+- [x] Buka Password: AlertDialog + Input nama; tombol konfirm hanya aktif saat nama terisi;
       sukses menampilkan nilai & toast; ditolak/env kosong → pesan jelas
-- [ ] Riwayat Akun dialog: daftar per-field lama → baru + waktu; entri password tampil
+- [x] Riwayat Akun dialog: daftar per-field lama → baru + waktu; entri password tampil
       tersamar dengan cara buka yang sama (alur konfirmasi nama)
-- [ ] Arsip: AlertDialog konfirmasi → baris hilang dari default view; toggle "Tampilkan arsip"
+- [x] Arsip: AlertDialog konfirmasi → baris hilang dari default view; toggle "Tampilkan arsip"
       memunculkannya kembali + aksi Pulihkan; restore bentrok menampilkan pesan 409
-- [ ] Komponen 3 tab lama tidak lagi diimpor halaman; QC browser (task space Affiliate-QC)
-      untuk tambah → edit → riwayat → arsip → pulihkan; tsc/lint/suite hijau
+- [x] Komponen 3 tab lama tidak lagi diimpor halaman; tsc/lint/suite hijau (QC browser
+      di-skip sesi ini atas kesepakatan; jalankan saat dev server di-host user)
