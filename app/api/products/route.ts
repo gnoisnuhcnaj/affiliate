@@ -9,7 +9,7 @@ import {
   products,
   type AffiliatePlatform,
 } from '@/db/schema'
-import { extensionFor, validatePhoto } from '@/lib/photos'
+import { extensionFor, productObjectKey, validatePhoto } from '@/lib/photos'
 import { photoPublicUrl, r2Configured, uploadPhoto } from '@/lib/r2'
 import { requireAuth } from '@/lib/api-auth-middleware'
 
@@ -87,7 +87,7 @@ export async function POST(request: Request) {
     }
 
     const buffer = new Uint8Array(await file.arrayBuffer())
-    const filename = `${nanoid()}.${extensionFor(file.type)}`
+    const filename = productObjectKey(nanoid(), extensionFor(file.type), { brand, name })
 
     const id = nanoid()
     // Validate affiliate accounts BEFORE uploading so a bad account id cannot
@@ -120,7 +120,7 @@ export async function POST(request: Request) {
     for (let i = 0; i < extraFiles.length; i++) {
       const extraFile = extraFiles[i]
       const key = {
-        filename: `${nanoid()}.${extensionFor(extraFile.type)}`,
+        filename: productObjectKey(nanoid(), extensionFor(extraFile.type), { brand, name }),
         buffer: new Uint8Array(await extraFile.arrayBuffer()),
         type: extraFile.type,
         position: i + 1,

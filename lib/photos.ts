@@ -68,11 +68,54 @@ export function safePhotoFilename(filename: string): boolean {
 export function downloadPhotoFilename(filename: string, label: { brand?: string; name?: string } | null): string {
   const dot = filename.lastIndexOf('.')
   const extension = dot > 0 ? filename.slice(dot + 1) : 'jpg'
-  const base = [label?.brand, label?.name]
-    .map((part) => part?.trim().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, ''))
-    .filter(Boolean)
-    .join('-')
+  const base = [label?.brand, label?.name].map(labelSlug).filter(Boolean).join('-')
   return base ? `${base}.${extension}` : filename
+}
+
+/** Label → URL-safe slug: unicode letters kept, every other run becomes one dash. */
+function labelSlug(part: string | null | undefined): string {
+  return part?.trim().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '') ?? ''
+}
+
+/** Calendar date in WIB as YYYYMMDD — bakes the create date into object keys. */
+export function storageDatePart(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(now).replace(/-/g, '')
+}
+
+/** Content media kind — the only two formats the agent-facing pipeline has. */
+export type ContentMediaKind = 'photo' | 'video'
+
+/**
+ * Object key for CONTENT media (library photos, carousel slides, reel videos):
+ * `affiliate_content_<photo|video>_<YYYYMMDD>_<unique>.<ext>` — flat,
+ * underscore-separated, slash-free so it passes safePhotoFilename and the
+ * single-segment proxy route. The trailing extension keeps extension-derived
+ * behavior working (local-dev Content-Type sniffing, download names).
+ */
+export function contentObjectKey(
+  uniqueId: string,
+  kind: ContentMediaKind,
+  extension: string,
+  now: Date = new Date(),
+): string {
+  return `affiliate_content_${kind}_${storageDatePart(now)}_${uniqueId}.${extension}`
+}
+
+/**
+ * Object key for BRAND PRODUCT media (registration cover + extra slides):
+ * `affiliate_brandproduct_<brand>_<nama>_<YYYYMMDD>_<unique>.<ext>`.
+ */
+export function productObjectKey(
+  uniqueId: string,
+  extension: string,
+  label: { brand?: string | null; name?: string | null },
+  now: Date = new Date(),
+): string {
+  const base = [labelSlug(label.brand), labelSlug(label.name)]
+    .map((slug) => slug.replace(/-/g, '_'))
+    .filter(Boolean)
+    .join('_') || 'tanpa_nama'
+  return `affiliate_brandproduct_${base}_${storageDatePart(now)}_${uniqueId}.${extension}`
 }
 
 /**

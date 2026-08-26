@@ -3,7 +3,7 @@ import { inArray } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { getDbOrThrow } from '@/db'
 import { JENIS_TYPES, photoProducts, photoSlides, photos, products } from '@/db/schema'
-import { defaultComment, extensionFor, productLinkRow, validatePhoto } from '@/lib/photos'
+import { contentObjectKey, defaultComment, extensionFor, productLinkRow, validatePhoto } from '@/lib/photos'
 import { listLibraryItems, validateLibraryMedia, type LibraryProductRef } from '@/lib/api-library'
 import { photoPublicUrl, r2Configured, uploadPhoto } from '@/lib/r2'
 import { requireAuth } from '@/lib/api-auth-middleware'
@@ -101,7 +101,7 @@ async function createMediaItem(
     // + slides are written only after every upload succeeded.
     for (const file of files) {
       const buffer = new Uint8Array(await file.arrayBuffer())
-      const filename = `${nanoid()}.${extensionFor(file.type)}`
+      const filename = contentObjectKey(nanoid(), 'photo', extensionFor(file.type))
       await uploadPhoto(filename, buffer, file.type)
       filenames.push(filename)
     }
@@ -188,7 +188,7 @@ export async function POST(request: Request) {
         continue
       }
       const buffer = new Uint8Array(await file.arrayBuffer())
-      const filename = `${nanoid()}.${extensionFor(file.type)}`
+      const filename = contentObjectKey(nanoid(), 'photo', extensionFor(file.type))
       await uploadPhoto(filename, buffer, file.type)
       const id = nanoid()
       const productRows = joinRowsFor(featured.products, id)

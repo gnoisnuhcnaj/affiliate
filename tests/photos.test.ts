@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_PHOTO_BYTES, defaultComment, downloadPhotoFilename, extensionFor, productLinkRow, safePhotoFilename, validatePhoto } from '@/lib/photos'
+import { MAX_PHOTO_BYTES, contentObjectKey, defaultComment, downloadPhotoFilename, extensionFor, productLinkRow, productObjectKey, safePhotoFilename, storageDatePart, validatePhoto } from '@/lib/photos'
 
 describe('validatePhoto', () => {
   it('accepts jpg, png, webp under the size limit', () => {
@@ -69,6 +69,36 @@ describe('extensionFor', () => {
     expect(extensionFor('image/png')).toBe('png')
     expect(extensionFor('image/webp')).toBe('webp')
     expect(extensionFor('application/octet-stream')).toBe('bin')
+  })
+})
+
+describe('storage object keys', () => {
+  const noonWib = new Date('2026-08-26T12:00:00+07:00')
+
+  it('storageDatePart renders the WIB calendar date compactly', () => {
+    expect(storageDatePart(noonWib)).toBe('20260826')
+    // A 23:59 WIB moment stays on its own calendar day, not the next UTC one.
+    expect(storageDatePart(new Date('2026-08-26T23:59:00+07:00'))).toBe('20260826')
+  })
+
+  it('contentObjectKey prefixes content media with photo/video kind + create date', () => {
+    expect(contentObjectKey('aB3xY9', 'photo', 'jpg', noonWib)).toBe('affiliate_content_photo_20260826_aB3xY9.jpg')
+    expect(contentObjectKey('Rt9Lc4', 'video', 'mp4', noonWib)).toBe('affiliate_content_video_20260826_Rt9Lc4.mp4')
+  })
+
+  it('productObjectKey slugs brand and product name into the key', () => {
+    expect(productObjectKey('Bw7Np2', 'webp', { brand: 'A&B', name: 'Dress (v2)' }, noonWib)).toBe(
+      'affiliate_brandproduct_A_B_Dress_v2_20260826_Bw7Np2.webp',
+    )
+    // Missing labels collapse instead of producing dangling separators.
+    expect(productObjectKey('x', 'jpg', { brand: ' ', name: '' }, noonWib)).toBe(
+      'affiliate_brandproduct_tanpa_nama_20260826_x.jpg',
+    )
+  })
+
+  it('generated keys pass safePhotoFilename (flat, slash-free)', () => {
+    expect(safePhotoFilename(contentObjectKey('aB3xY9', 'photo', 'png', noonWib))).toBe(true)
+    expect(safePhotoFilename(productObjectKey('x', 'jpg', { brand: 'Livou', name: 'Serum' }, noonWib))).toBe(true)
   })
 })
 
