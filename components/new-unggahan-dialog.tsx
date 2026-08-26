@@ -26,7 +26,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { PLATFORM_LABELS } from './social-account-dialog'
-import { detectPlatform, suggestSocialAccountHandle } from '@/lib/api-unggahan'
+import { detectPlatform, selectableProductIds, suggestSocialAccountHandle } from '@/lib/api-unggahan'
 
 /** A library item offered by the picker — keyed by id (labels can duplicate). */
 export interface ContentOption {
@@ -150,6 +150,24 @@ export function NewUnggahanDialog({
     setSelectedProductIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
   }
 
+  // TikTok brand-lock: options outside the locked brand render disabled.
+  const selectable = useMemo(
+    () => selectableProductIds(products, platform, selectedProductIds),
+    [products, platform, selectedProductIds],
+  )
+
+  // A mixed selection can survive a platform switch (picked elsewhere first) —
+  // trim it back to the first pick's brand the moment TikTok is active.
+  useEffect(() => {
+    if (!open || platform !== 'tiktok') return
+    setSelectedProductIds((prev) => {
+      const lockedBrand = productById.get(prev[0])?.brand
+      if (!lockedBrand) return prev
+      const kept = prev.filter((id) => productById.get(id)?.brand === lockedBrand)
+      return kept.length === prev.length ? prev : kept
+    })
+  }, [open, platform, productById])
+
   const chosenItem = contents.find((c) => c.id === itemId)
   const matchingAccounts = accounts.filter((a) => a.platform === platform)
 
@@ -252,7 +270,12 @@ export function NewUnggahanDialog({
                     {productsByBrand.map(([brand, items]) => (
                       <CommandGroup key={brand} heading={brand}>
                         {items.map((p) => (
-                          <CommandItem key={p.id} value={`${brand} ${p.name}`} onSelect={() => toggleProduct(p.id)}>
+                          <CommandItem
+                            key={p.id}
+                            value={`${brand} ${p.name}`}
+                            disabled={!selectable.has(p.id)}
+                            onSelect={() => toggleProduct(p.id)}
+                          >
                             <Check
                               className={`mr-2 size-4 ${selectedProductIds.includes(p.id) ? 'opacity-100' : 'opacity-0'}`}
                             />
@@ -265,6 +288,11 @@ export function NewUnggahanDialog({
                 </Command>
               </PopoverContent>
             </Popover>
+            {platform === 'tiktok' && selectedProducts.length > 0 && (
+              <p className="text-xs text-muted-foreground">
+                Aturan TikTok: satu unggahan satu brand — pilihan dikunci ke {selectedProducts[0].brand}.
+              </p>
+            )}
             {selectedProducts.length > 0 && (
               <div className="flex flex-wrap gap-1.5" aria-label="Produk terpilih">
                 {selectedProducts.map((p) => (

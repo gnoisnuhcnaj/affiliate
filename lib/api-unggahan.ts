@@ -62,6 +62,24 @@ export function suggestSocialAccountHandle(rawUrl: string): string | null {
   }
 }
 
+/**
+ * Brand-lock (TikTok only): the FIRST picked product locks its brand, and only
+ * same-brand products stay selectable. Other platforms mix brands freely. The
+ * first pick itself always stays selectable so removing it releases the lock.
+ */
+export function selectableProductIds(
+  products: Array<{ id: string; brand: string }>,
+  platform: string,
+  selectedIds: string[],
+): Set<string> {
+  if (platform !== 'tiktok' || selectedIds.length === 0) {
+    return new Set(products.map((p) => p.id))
+  }
+  const lockedBrand = products.find((p) => p.id === selectedIds[0])?.brand
+  if (!lockedBrand) return new Set(products.map((p) => p.id))
+  return new Set(products.filter((p) => p.brand === lockedBrand).map((p) => p.id))
+}
+
 /** Indonesian error message, or null when the input is valid. Pure — no DB access. */
 export function validateUnggahan(body: {
   photoId?: string
