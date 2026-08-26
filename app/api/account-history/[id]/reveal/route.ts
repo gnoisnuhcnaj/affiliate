@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
 import { requireAuth } from '@/lib/api-auth-middleware'
-import { revealHistoryValue } from '@/lib/api-accounts'
+import { credentialsUnavailableResponse, revealHistoryValue } from '@/lib/api-accounts'
 import { credentialsSecretConfigured } from '@/lib/crypto'
 
 export const dynamic = 'force-dynamic'
@@ -17,12 +17,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (!revealedBy) {
       return NextResponse.json({ error: 'Ketik namamu untuk konfirmasi membuka password' }, { status: 400 })
     }
-    if (!credentialsSecretConfigured()) {
-      return NextResponse.json(
-        { error: 'CREDENTIALS_SECRET belum dikonfigurasi di server' },
-        { status: 503 },
-      )
-    }
+    if (!credentialsSecretConfigured()) return credentialsUnavailableResponse()
 
     const { id } = await params
     const db = await getDbOrThrow()

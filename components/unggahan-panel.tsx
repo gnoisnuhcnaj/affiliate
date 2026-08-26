@@ -49,6 +49,8 @@ import {
   orderedMetricKeys,
 } from '@/lib/metrics-format'
 import { JENIS_LABELS, libraryItemLabel } from '@/lib/photos'
+import { toAccountOptions } from '@/lib/account-options'
+import { ACCOUNTS_API } from '@/lib/api-paths'
 import { CommerceInputDialog } from './commerce-input-dialog'
 import { MetricsHistoryDialog } from './metrics-history-dialog'
 import {
@@ -123,7 +125,7 @@ export function UnggahanPanel() {
         fetch('/api/unggahan'),
         fetch('/api/photos'),
         // Registry Akun (ADR-0009) — archived rows are not publishable.
-        fetch('/api/accounts'),
+        fetch(ACCOUNTS_API),
       ])
       const uData = await uRes.json()
       const iData = await iRes.json()
@@ -136,11 +138,7 @@ export function UnggahanPanel() {
         ),
       )
       // Registry rows speak `username`; the picker option stays `name`.
-      setAccounts(
-        ((aData.accounts ?? []) as Array<{ id: string; username: string; platform: string; archivedAt: string | null }>)
-          .filter((a) => !a.archivedAt)
-          .map((a) => ({ id: a.id, name: a.username, platform: a.platform })),
-      )
+      setAccounts(toAccountOptions(aData.accounts ?? []))
       setError(false)
     } catch {
       setError(true)

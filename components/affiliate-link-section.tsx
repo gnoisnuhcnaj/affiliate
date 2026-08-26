@@ -19,6 +19,9 @@ import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
+import { toAccountOptions, type PickerAccountOption } from '@/lib/account-options'
+import { ACCOUNTS_API } from '@/lib/api-paths'
+import { AFFILIATE_PLATFORMS } from '@/db/schema'
 
 const PLATFORM_LABELS: Record<string, string> = { shopee: 'Shopee', tiktok: 'TikTok' }
 
@@ -29,12 +32,6 @@ interface AffiliateLinkRow {
   accountName: string
 }
 
-interface AffiliateAccountOption {
-  id: string
-  name: string
-  platform: string
-}
-
 /**
  * Per-platform affiliate links of one product. One active link per platform:
  * saving overwrites the existing row (no history), deleting falls back to the
@@ -43,7 +40,7 @@ interface AffiliateAccountOption {
 export function AffiliateLinkSection({ productId }: { productId: string }) {
   const router = useRouter()
   const [links, setLinks] = useState<AffiliateLinkRow[] | null>(null)
-  const [accounts, setAccounts] = useState<AffiliateAccountOption[]>([])
+  const [accounts, setAccounts] = useState<PickerAccountOption[]>([])
   const [editingPlatform, setEditingPlatform] = useState<string | null>(null)
   const [linkDraft, setLinkDraft] = useState('')
   const [accountDraft, setAccountDraft] = useState<string | null>(null)
@@ -56,16 +53,12 @@ export function AffiliateLinkSection({ productId }: { productId: string }) {
       const [linksRes, accountsRes] = await Promise.all([
         fetch(`/api/products/${productId}/affiliate-links`),
         // Link owners live in the registry now (ADR-0009): active shopee/tiktok Akun.
-        fetch('/api/accounts'),
+        fetch(ACCOUNTS_API),
       ])
       const linksData = await linksRes.json()
       const accountsData = await accountsRes.json()
       setLinks(linksData.links as AffiliateLinkRow[])
-      setAccounts(
-        ((accountsData.accounts ?? []) as Array<{ id: string; username: string; platform: string; archivedAt: string | null }>)
-          .filter((a) => !a.archivedAt && (a.platform === 'shopee' || a.platform === 'tiktok'))
-          .map((a) => ({ id: a.id, name: a.username, platform: a.platform })),
-      )
+      setAccounts(toAccountOptions(accountsData.accounts ?? [], AFFILIATE_PLATFORMS))
     } catch {
       toast.error('Gagal memuat link afiliasi')
     }

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
 import { requireAuth } from '@/lib/api-auth-middleware'
-import { updateAccount, validateAccount, type AccountInput } from '@/lib/api-accounts'
+import { credentialsUnavailableResponse, updateAccount, validateAccount, type AccountInput } from '@/lib/api-accounts'
 import { credentialsSecretConfigured } from '@/lib/crypto'
 
 export const dynamic = 'force-dynamic'
@@ -24,12 +24,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const validationError = validateAccount(body, false)
     if (validationError) return NextResponse.json({ error: validationError }, { status: 400 })
 
-    if (body.password !== undefined && !credentialsSecretConfigured()) {
-      return NextResponse.json(
-        { error: 'CREDENTIALS_SECRET belum dikonfigurasi di server' },
-        { status: 503 },
-      )
-    }
+    if (body.password !== undefined && !credentialsSecretConfigured()) return credentialsUnavailableResponse()
 
     const db = await getDbOrThrow()
     if (!db) throw new Error('Database not available')

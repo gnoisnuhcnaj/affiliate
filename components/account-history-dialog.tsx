@@ -10,7 +10,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
-import { ACCOUNT_VIEW, type AccountData } from './account-form-dialog'
+import type { AccountView } from '@/lib/api-accounts'
+import { ACCOUNTS_API } from '@/lib/api-paths'
 import { RevealPasswordDialog } from './reveal-password-dialog'
 
 /** History rows come masked for password fields; each side may be revealed. */
@@ -61,7 +62,7 @@ export function AccountHistoryDialog({
   open,
   onOpenChange,
 }: {
-  account: AccountData | null
+  account: AccountView | null
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
@@ -74,7 +75,7 @@ export function AccountHistoryDialog({
     setEntries(null)
     setFailed(false)
     try {
-      const res = await fetch(`${ACCOUNT_VIEW}/${account.id}/history`)
+      const res = await fetch(`${ACCOUNTS_API}/${account.id}/history`)
       if (!res.ok) throw new Error()
       const data = await res.json()
       setEntries(data.history as HistoryEntry[])

@@ -24,7 +24,9 @@ import {
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { AccountFormDialog, ACCOUNT_VIEW, type AccountData } from './account-form-dialog'
+import type { AccountView } from '@/lib/api-accounts'
+import { ACCOUNTS_API } from '@/lib/api-paths'
+import { AccountFormDialog } from './account-form-dialog'
 import { AccountHistoryDialog } from './account-history-dialog'
 import { RevealPasswordDialog } from './reveal-password-dialog'
 
@@ -34,22 +36,22 @@ import { RevealPasswordDialog } from './reveal-password-dialog'
  * or sensitive action goes through a confirmation dialog.
  */
 export function AccountRegistryPanel() {
-  const [accounts, setAccounts] = useState<AccountData[] | null>(null)
+  const [accounts, setAccounts] = useState<AccountView[] | null>(null)
   const [failed, setFailed] = useState(false)
   const [showArchived, setShowArchived] = useState(false)
   const [dialogOpen, setDialogOpen] = useState(false)
-  const [editing, setEditing] = useState<AccountData | null>(null)
-  const [historyFor, setHistoryFor] = useState<AccountData | null>(null)
-  const [pendingArchive, setPendingArchive] = useState<AccountData | null>(null)
-  const [revealing, setRevealing] = useState<AccountData | null>(null)
+  const [editing, setEditing] = useState<AccountView | null>(null)
+  const [historyFor, setHistoryFor] = useState<AccountView | null>(null)
+  const [pendingArchive, setPendingArchive] = useState<AccountView | null>(null)
+  const [revealing, setRevealing] = useState<AccountView | null>(null)
   const [revealMode, setRevealMode] = useState<'show' | 'copy'>('show')
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch(ACCOUNT_VIEW)
+      const res = await fetch(ACCOUNTS_API)
       if (!res.ok) throw new Error()
       const data = await res.json()
-      setAccounts(data.accounts as AccountData[])
+      setAccounts(data.accounts as AccountView[])
       setFailed(false)
     } catch {
       setFailed(true)
@@ -67,7 +69,7 @@ export function AccountRegistryPanel() {
     setPendingArchive(null)
     if (!target) return
     try {
-      const res = await fetch(`${ACCOUNT_VIEW}/${target.id}/archive`, { method: 'POST' })
+      const res = await fetch(`${ACCOUNTS_API}/${target.id}/archive`, { method: 'POST' })
       const data = await res.json()
       if (!res.ok) {
         toast.error(data.error ?? 'Gagal mengarsipkan akun')
@@ -80,9 +82,9 @@ export function AccountRegistryPanel() {
     }
   }
 
-  const restore = async (account: AccountData) => {
+  const restore = async (account: AccountView) => {
     try {
-      const res = await fetch(`${ACCOUNT_VIEW}/${account.id}/restore`, { method: 'POST' })
+      const res = await fetch(`${ACCOUNTS_API}/${account.id}/restore`, { method: 'POST' })
       const data = await res.json()
       if (!res.ok) {
         toast.error(data.error ?? 'Gagal memulihkan akun')
@@ -250,7 +252,7 @@ export function AccountRegistryPanel() {
         resolveValue={async (revealedBy) => {
           if (!revealing) return { error: 'Gagal membuka password' }
           try {
-            const res = await fetch(`${ACCOUNT_VIEW}/${revealing.id}/reveal`, {
+            const res = await fetch(`${ACCOUNTS_API}/${revealing.id}/reveal`, {
               method: 'POST',
               headers: { 'content-type': 'application/json' },
               body: JSON.stringify({ revealedBy }),

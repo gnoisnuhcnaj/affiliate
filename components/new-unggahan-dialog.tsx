@@ -25,6 +25,7 @@ import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { detectPlatform, suggestSocialAccountHandle } from '@/lib/api-unggahan'
+import type { PickerAccountOption } from '@/lib/account-options'
 
 /** UI labels for the five publication platforms (SOCIAL_PLATFORMS). */
 export const PLATFORM_LABELS: Record<string, string> = {
@@ -42,11 +43,8 @@ export interface ContentOption {
   type: string
 }
 
-export interface AccountOption {
-  id: string
-  name: string
-  platform: string
-}
+/** Registry-derived picker option — one shared shape for all account pickers. */
+export type AccountOption = PickerAccountOption
 
 export interface UnggahanData {
   id: string

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
 import { requireAuth } from '@/lib/api-auth-middleware'
-import { createAccount, listAccounts, validateAccount, type AccountInput } from '@/lib/api-accounts'
+import { createAccount, credentialsUnavailableResponse, listAccounts, validateAccount, type AccountInput } from '@/lib/api-accounts'
 import { credentialsSecretConfigured } from '@/lib/crypto'
 
 export const dynamic = 'force-dynamic'
@@ -31,12 +31,7 @@ export async function POST(request: Request) {
     if (validationError) return NextResponse.json({ error: validationError }, { status: 400 })
 
     // Storing a credential is pointless without the key that reads it back.
-    if (body!.password && !credentialsSecretConfigured()) {
-      return NextResponse.json(
-        { error: 'CREDENTIALS_SECRET belum dikonfigurasi di server' },
-        { status: 503 },
-      )
-    }
+    if (body!.password && !credentialsSecretConfigured()) return credentialsUnavailableResponse()
 
     const db = await getDbOrThrow()
     if (!db) throw new Error('Database not available')

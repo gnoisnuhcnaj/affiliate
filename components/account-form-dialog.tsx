@@ -15,23 +15,8 @@ import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
-
-export const ACCOUNT_VIEW = '/api/accounts'
-
-export interface AccountData {
-  id: string
-  platform: string
-  username: string
-  email: string | null
-  persona: string | null
-  pic: string | null
-  hasPassword: boolean
-  dailyLimit: number | null
-  handledBy: string | null
-  status: string
-  archivedAt: string | null
-  createdAt: string
-}
+import type { AccountView } from '@/lib/api-accounts'
+import { ACCOUNTS_API } from '@/lib/api-paths'
 
 const PLATFORM_SUGGESTIONS = ['threads', 'facebook', 'instagram', 'tiktok', 'shopee']
 
@@ -42,7 +27,7 @@ export function AccountFormDialog({
   onOpenChange,
   onChanged,
 }: {
-  account: AccountData | null
+  account: AccountView | null
   open: boolean
   onOpenChange: (open: boolean) => void
   onChanged?: () => void
@@ -101,12 +86,12 @@ export function AccountFormDialog({
       }
 
       const res = account
-        ? await fetch(`${ACCOUNT_VIEW}/${account.id}`, {
+        ? await fetch(`${ACCOUNTS_API}/${account.id}`, {
             method: 'PATCH',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify(payload),
           })
-        : await fetch(ACCOUNT_VIEW, {
+        : await fetch(ACCOUNTS_API, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify(payload),

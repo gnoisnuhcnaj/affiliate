@@ -1,3 +1,4 @@
+import { NextResponse } from 'next/server'
 import { and, desc, eq, ilike, isNull, ne } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
@@ -47,6 +48,11 @@ export interface AccountInput {
 function trimmed(value: string | null | undefined): string | null {
   const t = value?.trim()
   return t ? t : null
+}
+
+/** The shared 503 every set/reveal endpoint returns without the credentials key. */
+export function credentialsUnavailableResponse(): NextResponse {
+  return NextResponse.json({ error: 'CREDENTIALS_SECRET belum dikonfigurasi di server' }, { status: 503 })
 }
 
 /**
