@@ -20,7 +20,12 @@ import { ACCOUNTS_API } from '@/lib/api-paths'
 
 const PLATFORM_SUGGESTIONS = ['threads', 'facebook', 'instagram', 'tiktok', 'shopee']
 
-/** Controlled create/edit dialog for one registry Akun. `account === null` = create mode. */
+/**
+ * Controlled create/edit dialog for one registry Akun. `account === null` =
+ * create mode, which stays a pure identity form (platform, username, email,
+ * password — all required). Persona/PIC/status are completed later through
+ * Edit, so they only render in edit mode.
+ */
 export function AccountFormDialog({
   account,
   open,
@@ -40,8 +45,6 @@ export function AccountFormDialog({
   const [password, setPassword] = useState('')
   const [persona, setPersona] = useState('')
   const [pic, setPic] = useState('')
-  const [dailyLimit, setDailyLimit] = useState('')
-  const [handledBy, setHandledBy] = useState<string>('none')
   const [status, setStatus] = useState('active')
 
   useEffect(() => {
@@ -52,18 +55,20 @@ export function AccountFormDialog({
     setPassword('') // edit: blank = keep the stored password (never echoed back)
     setPersona(account?.persona ?? '')
     setPic(account?.pic ?? '')
-    setDailyLimit(account?.dailyLimit === null ? '' : String(account?.dailyLimit ?? ''))
-    setHandledBy(account?.handledBy ?? 'none')
     setStatus(account?.status ?? 'active')
     setAttempted(false)
   }, [open, account])
 
   const platformFilled = platform.trim().length > 0
   const usernameFilled = username.trim().length > 0
-  const limitInvalid = dailyLimit.trim() !== '' && (!Number.isInteger(Number(dailyLimit)) || Number(dailyLimit) < 0)
+  const emailFilled = email.trim().length > 0
+  // Create requires a password; editing keeps blank = unchanged.
+  const passwordRequired = !account
+  const missingRequired =
+    !platformFilled || !usernameFilled || !emailFilled || (passwordRequired && password.length === 0)
 
   const handleSubmit = async () => {
-    if (!platformFilled || !usernameFilled || limitInvalid) {
+    if (missingRequired) {
       setAttempted(true)
       return
     }
@@ -73,16 +78,12 @@ export function AccountFormDialog({
         platform: platform.trim(),
         username: username.trim(),
         email: email.trim() || null,
-        persona: persona.trim() || null,
-        pic: pic.trim() || null,
-        handledBy: handledBy === 'none' ? null : handledBy,
-        status,
       }
       if (password) payload.password = password
-      if (dailyLimit.trim()) {
-        payload.dailyLimit = Number(dailyLimit)
-      } else {
-        payload.dailyLimit = null
+      if (account) {
+        payload.persona = persona.trim() || null
+        payload.pic = pic.trim() || null
+        payload.status = status
       }
 
       const res = account
@@ -151,86 +152,65 @@ export function AccountFormDialog({
               />
               {attempted && !usernameFilled && <FieldError>Username wajib diisi.</FieldError>}
             </Field>
-            <Field>
-              <FieldLabel htmlFor="account-email">Email (opsional)</FieldLabel>
+            <Field data-invalid={(attempted && !emailFilled) || undefined}>
+              <FieldLabel htmlFor="account-email">Email</FieldLabel>
               <Input
                 id="account-email"
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="akun@email.com"
+                aria-invalid={attempted && !emailFilled ? true : undefined}
               />
+              {attempted && !emailFilled && <FieldError>Email wajib diisi.</FieldError>}
             </Field>
           </div>
-          <Field>
-            <FieldLabel htmlFor="account-password">Password {account ? '(biarkan kosong untuk tetap)' : '(opsional)'}</FieldLabel>
+          <Field data-invalid={(attempted && passwordRequired && password.length === 0) || undefined}>
+            <FieldLabel htmlFor="account-password">Password {account ? '(biarkan kosong untuk tetap)' : ''}</FieldLabel>
             <Input
               id="account-password"
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder={account ? '••••••••' : 'Kosongkan bila belum ada'}
+              placeholder={account ? '••••••••' : ''}
               autoComplete="new-password"
+              aria-invalid={attempted && passwordRequired && password.length === 0 ? true : undefined}
             />
+            {attempted && passwordRequired && password.length === 0 && <FieldError>Password wajib diisi.</FieldError>}
             {account && hasPasswordNote(account.hasPassword)}
           </Field>
-          <Field>
-            <FieldLabel htmlFor="account-persona">Persona (opsional)</FieldLabel>
-            <Textarea
-              id="account-persona"
-              rows={2}
-              value={persona}
-              onChange={(e) => setPersona(e.target.value)}
-              placeholder="Mis. ibu muda 30-an, suka promo & review jujur"
-            />
-          </Field>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field>
-              <FieldLabel htmlFor="account-pic">PIC (opsional)</FieldLabel>
-              <Input id="account-pic" value={pic} onChange={(e) => setPic(e.target.value)} placeholder="Mis. Rina" />
-            </Field>
-            <Field data-invalid={(attempted && limitInvalid) || undefined}>
-              <FieldLabel htmlFor="account-limit">Batas harian (opsional)</FieldLabel>
-              <Input
-                id="account-limit"
-                type="number"
-                min={1}
-                max={250}
-                value={dailyLimit}
-                onChange={(e) => setDailyLimit(e.target.value)}
-                placeholder="Kosong = bukan akun komentar agent"
-                aria-invalid={attempted && limitInvalid ? true : undefined}
-              />
-              {attempted && limitInvalid && <FieldError>Batas harian harus angka bulat ≥ 0.</FieldError>}
-            </Field>
-          </div>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field>
-              <FieldLabel>Ditangani</FieldLabel>
-              <Select value={handledBy} onValueChange={setHandledBy}>
-                <SelectTrigger className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">—</SelectItem>
-                  <SelectItem value="agent">Agent</SelectItem>
-                  <SelectItem value="staff">Staff</SelectItem>
-                </SelectContent>
-              </Select>
-            </Field>
-            <Field>
-              <FieldLabel>Status</FieldLabel>
-              <Select value={status} onValueChange={setStatus}>
-                <SelectTrigger className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="active">Aktif</SelectItem>
-                  <SelectItem value="paused">Paused</SelectItem>
-                </SelectContent>
-              </Select>
-            </Field>
-          </div>
+          {account && (
+            <>
+              <Field>
+                <FieldLabel htmlFor="account-persona">Persona (opsional)</FieldLabel>
+                <Textarea
+                  id="account-persona"
+                  rows={2}
+                  value={persona}
+                  onChange={(e) => setPersona(e.target.value)}
+                  placeholder="Mis. ibu muda 30-an, suka promo & review jujur"
+                />
+              </Field>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Field>
+                  <FieldLabel htmlFor="account-pic">PIC (opsional)</FieldLabel>
+                  <Input id="account-pic" value={pic} onChange={(e) => setPic(e.target.value)} placeholder="Mis. Rina" />
+                </Field>
+                <Field>
+                  <FieldLabel>Status</FieldLabel>
+                  <Select value={status} onValueChange={setStatus}>
+                    <SelectTrigger className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="active">Aktif</SelectItem>
+                      <SelectItem value="paused">Paused</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </Field>
+              </div>
+            </>
+          )}
         </FieldGroup>
         <DialogFooter>
           <Button onClick={handleSubmit} disabled={saving}>

@@ -29,14 +29,27 @@ async function historyFor(db: DbConnection, accountId: string) {
 }
 
 describe('validateAccount', () => {
-  it('requires platform and username, checks enums', () => {
+  it('demands the full identity on create (incl. email + password), checks enums', () => {
     expect(validateAccount({ platform: '', username: 'a' })).toMatch(/Platform/)
     expect(validateAccount({ platform: 'threads', username: ' ' })).toMatch(/Username/)
-    expect(validateAccount({ platform: 'threads', username: 'a', status: 'maybe' })).toMatch(/Status/)
-    expect(validateAccount({ platform: 'threads', username: 'a', handledBy: 'robot' })).toMatch(/handledBy/)
-    expect(validateAccount({ platform: 'threads', username: 'a', dailyLimit: -1 })).toMatch(/dailyLimit/)
-    expect(validateAccount({ platform: 'Gmail', username: 'a' })).toBeNull()
-    expect(validateAccount({ platform: 'threads', username: 'a', dailyLimit: 50 })).toBeNull()
+    expect(validateAccount({ platform: 'threads', username: 'a' })).toMatch(/Email/)
+    expect(validateAccount({ platform: 'threads', username: 'a', email: 'a@livou.id' })).toMatch(/Password/)
+    expect(validateAccount({ platform: 'threads', username: 'a', status: 'maybe', email: 'a@livou.id', password: 'p' })).toMatch(
+      /Status/,
+    )
+    expect(
+      validateAccount({ platform: 'threads', username: 'a', email: 'a@livou.id', password: 'p', handledBy: 'robot' }),
+    ).toMatch(/handledBy/)
+    expect(validateAccount({ platform: 'threads', username: 'a', email: 'a@livou.id', password: 'p', dailyLimit: -1 })).toMatch(
+      /dailyLimit/,
+    )
+    expect(validateAccount({ platform: 'Gmail', username: 'a', email: 'a@b.co', password: 'p' })).toBeNull()
+    expect(validateAccount({ platform: 'threads', username: 'a', email: 'a@b.co', password: 'p', dailyLimit: 50 })).toBeNull()
+  })
+
+  it('stays partial for PATCH (requireIdentity=false)', () => {
+    expect(validateAccount({}, false)).toBeNull()
+    expect(validateAccount({ dailyLimit: 5 }, false)).toBeNull()
   })
 })
 
@@ -68,7 +81,7 @@ describe('createAccount', () => {
     expect(await createAccount(db, { platform: 'instagram', username: 'LIVOU.beauty' })).not.toBe('duplicate')
   })
 
-  it('allows an account without a password', async () => {
+  it('allows an account without a password at the lib level (route validation enforces it)', async () => {
     const db = await createTestDb()
     await createAccount(db, { platform: 'threads', username: 'no-pass' })
     expect((await listAccounts(db)).find((a) => a.username === 'no-pass')?.hasPassword).toBe(false)

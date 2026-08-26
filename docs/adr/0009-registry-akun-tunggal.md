@@ -23,6 +23,13 @@ tabel berbeda.
 - **Hapus = arsip** (`archivedAt`, soft delete). Riwayat tetap bisa dilihat dari akun arsip.
 - **Penanda peran**: `dailyLimit` nullable (hanya akun komentar agent; mesin assignment
   melewati baris tanpa `dailyLimit`), `handledBy`, `status` aktif/paused.
+- **Form = identitas murni; operasional lewat tabel** (revisi 2026-08-26). Tambah Akun hanya
+  menanyakan platform, username, email, password — semuanya wajib. Persona/PIC/status
+  dilengkapi belakangan via Edit; `dailyLimit` dikelola per-baris lewat aksi "Set batas
+  harian…" di tabel (kosong = bukan akun komentar agent); kolom `handledBy` ("Ditangani")
+  tidak lagi ada di UI karena redundan dengan PIC (data lama tetap tersimpan dan dipakai
+  fallback label /uploaded). Tabel menampilkan username dan email sebagai kolom terpisah
+  plus tanggal dibuat.
 - **Migrasi masuk**: baris ketiga tabel lama di-backfill ke `accounts` dengan id asli
   dipertahankan sehingga FK `tasks`/`postings`/`unggahans`/`product_affiliate_links` tidak
   perlu remap data; dua tabel lama lalu di-drop.

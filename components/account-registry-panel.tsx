@@ -28,7 +28,10 @@ import type { AccountView } from '@/lib/api-accounts'
 import { ACCOUNTS_API } from '@/lib/api-paths'
 import { AccountFormDialog } from './account-form-dialog'
 import { AccountHistoryDialog } from './account-history-dialog'
+import { AccountLimitDialog } from './account-limit-dialog'
 import { RevealPasswordDialog } from './reveal-password-dialog'
+
+const dateFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium' })
 
 /**
  * Registry Akun (ADR-0009) — one flat table replacing the three legacy tabs.
@@ -42,6 +45,7 @@ export function AccountRegistryPanel() {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<AccountView | null>(null)
   const [historyFor, setHistoryFor] = useState<AccountView | null>(null)
+  const [limitFor, setLimitFor] = useState<AccountView | null>(null)
   const [pendingArchive, setPendingArchive] = useState<AccountView | null>(null)
   const [revealing, setRevealing] = useState<AccountView | null>(null)
   const [revealMode, setRevealMode] = useState<'show' | 'copy'>('show')
@@ -133,11 +137,13 @@ export function AccountRegistryPanel() {
             <TableHeader>
               <TableRow>
                 <TableHead>Platform</TableHead>
-                <TableHead>Login</TableHead>
+                <TableHead>Username</TableHead>
+                <TableHead>Email</TableHead>
                 <TableHead>Password</TableHead>
                 <TableHead>Persona</TableHead>
                 <TableHead>PIC</TableHead>
                 <TableHead>Status</TableHead>
+                <TableHead>Dibuat</TableHead>
                 <TableHead className="text-right">Aksi</TableHead>
               </TableRow>
             </TableHeader>
@@ -145,12 +151,8 @@ export function AccountRegistryPanel() {
               {visible.map((a) => (
                 <TableRow key={a.id}>
                   <TableCell className="font-medium capitalize">{a.platform}</TableCell>
-                  <TableCell>
-                    <div className="flex flex-col">
-                      <span>{a.username}</span>
-                      {a.email && <span className="text-xs text-muted-foreground">{a.email}</span>}
-                    </div>
-                  </TableCell>
+                  <TableCell className="font-medium">{a.username}</TableCell>
+                  <TableCell className="max-w-56 truncate text-muted-foreground">{a.email ?? '—'}</TableCell>
                   <TableCell>
                     <div className="flex items-center gap-1">
                       <span className="font-mono text-xs tracking-widest">{a.hasPassword ? '••••••••' : '—'}</span>
@@ -200,6 +202,9 @@ export function AccountRegistryPanel() {
                       )}
                     </div>
                   </TableCell>
+                  <TableCell className="whitespace-nowrap text-muted-foreground">
+                    {dateFormat.format(new Date(a.createdAt))}
+                  </TableCell>
                   <TableCell className="text-right">
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
@@ -219,6 +224,9 @@ export function AccountRegistryPanel() {
                           </DropdownMenuItem>
                         )}
                         <DropdownMenuItem onClick={() => setHistoryFor(a)}>Riwayat</DropdownMenuItem>
+                        {!a.archivedAt && (
+                          <DropdownMenuItem onClick={() => setLimitFor(a)}>Set batas harian…</DropdownMenuItem>
+                        )}
                         {!a.archivedAt ? (
                           <DropdownMenuItem variant="destructive" onClick={() => setPendingArchive(a)}>
                             Arsipkan
@@ -238,6 +246,7 @@ export function AccountRegistryPanel() {
 
       <AccountFormDialog account={editing} open={dialogOpen} onOpenChange={setDialogOpen} onChanged={() => void load()} />
       <AccountHistoryDialog account={historyFor} open={historyFor !== null} onOpenChange={(o) => !o && setHistoryFor(null)} />
+      <AccountLimitDialog account={limitFor} open={limitFor !== null} onOpenChange={(o) => !o && setLimitFor(null)} onChanged={() => void load()} />
 
       <RevealPasswordDialog
         open={revealing !== null}

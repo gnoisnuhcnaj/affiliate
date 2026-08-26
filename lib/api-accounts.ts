@@ -56,13 +56,16 @@ export function credentialsUnavailableResponse(): NextResponse {
 }
 
 /**
- * Indonesian error message, or null when the input is valid. With
- * requireIdentity=false (PATCH), platform/username may be omitted entirely.
+ * Indonesian error message, or null when the input is valid. requireIdentity
+ * (create) demands the full identity — platform, username, email, password;
+ * without it (PATCH) everything is optional/partial.
  */
 export function validateAccount(body: AccountInput, requireIdentity = true): string | null {
   if (requireIdentity) {
     if (!trimmed(body.platform)) return 'Platform wajib diisi'
     if (!trimmed(body.username)) return 'Username wajib diisi'
+    if (!trimmed(body.email)) return 'Email wajib diisi'
+    if (!body.password?.trim()) return 'Password wajib diisi'
   }
   if (body.status !== undefined && !['active', 'paused'].includes(body.status)) {
     return 'Status harus active atau paused'
