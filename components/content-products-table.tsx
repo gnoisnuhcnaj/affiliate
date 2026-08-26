@@ -46,14 +46,25 @@ export function ContentProductsTable({
   onChange: (next: UploadableProduct[]) => void
 }) {
   const [pickerOpen, setPickerOpen] = useState(false)
-  // Search-as-you-type: the suggestion list stays hidden until something is
-  // actually typed — opening the picker alone shows only the hint below.
+  // Controlled so a fresh open always starts from an unfiltered list.
   const [search, setSearch] = useState('')
 
   const available = useMemo(() => {
     const chosen = new Set(selected.map((p) => p.id))
     return products.filter((p) => !chosen.has(p.id))
   }, [products, selected])
+
+  /** Suggestions grouped by brand (alphabetical), one CommandGroup each. */
+  const brandGroups = useMemo(() => {
+    const map = new Map<string, UploadableProduct[]>()
+    for (const p of available) {
+      const brand = p.brand.trim() || 'Tanpa brand'
+      const rows = map.get(brand)
+      if (rows) rows.push(p)
+      else map.set(brand, [p])
+    }
+    return [...map.entries()].sort(([a], [b]) => a.localeCompare(b))
+  }, [available])
 
   const add = (product: UploadableProduct) => onChange([...selected, product])
   const removeAt = (index: number) => onChange(selected.filter((_, i) => i !== index))
@@ -122,14 +133,14 @@ export function ContentProductsTable({
         <p className="text-xs text-muted-foreground">Belum ada produk dipilih.</p>
       )}
 
-      {/* Searchable picker — opens empty (hint only); suggestions appear once
-          the user types. Picking one closes the picker; already-selected
-          products stay hidden. */}
+      {/* Combobox picker — opens straight into the full catalog grouped by
+          brand (heading per brand); typing filters across groups. Picking one
+          closes the picker; already-selected products stay hidden. */}
       <Popover
         open={pickerOpen}
         onOpenChange={(next) => {
           setPickerOpen(next)
-          if (!next) setSearch('')
+          setSearch('')
         }}
       >
         <PopoverTrigger asChild>
@@ -142,30 +153,26 @@ export function ContentProductsTable({
           <Command value={search} onValueChange={setSearch}>
             <CommandInput placeholder="Cari brand atau produk..." />
             <CommandList>
-              {search.trim().length === 0 ? (
-                <p className="px-3 py-6 text-center text-sm text-muted-foreground">
-                  Ketik brand atau nama produk untuk mencari…
-                </p>
-              ) : (
-                <>
-                  <CommandEmpty>Tidak ada produk cocok.</CommandEmpty>
-                  <CommandGroup>
-                    {available.map((p) => (
-                      <CommandItem
-                        key={p.id}
-                        value={`${p.brand} ${p.name}`}
-                        onSelect={() => {
-                          add(p)
-                          setPickerOpen(false)
-                          setSearch('')
-                        }}
-                      >
-                        <span className="text-muted-foreground">{p.brand}</span>&nbsp;{p.name}
-                      </CommandItem>
-                    ))}
-                  </CommandGroup>
-                </>
-              )}
+              <CommandEmpty>Tidak ada produk cocok.</CommandEmpty>
+              {brandGroups.map(([brand, items]) => (
+                <CommandGroup key={brand} heading={brand}>
+                  {items.map((p) => (
+                    <CommandItem
+                      key={p.id}
+                      // Brand stays in the search value even though the label
+                      // omits it — the group heading already names it.
+                      value={`${p.brand} ${p.name}`}
+                      onSelect={() => {
+                        add(p)
+                        setPickerOpen(false)
+                        setSearch('')
+                      }}
+                    >
+                      {p.name}
+                    </CommandItem>
+                  ))}
+                </CommandGroup>
+              ))}
             </CommandList>
           </Command>
         </PopoverContent>
