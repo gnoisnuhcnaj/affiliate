@@ -159,8 +159,8 @@ export function UnggahanPanel() {
       setRows((uData.unggahan ?? []) as UnggahanData[])
       // Library picker options keyed by ID (labels can duplicate).
       setLibraryItems(
-        ((iData.photos ?? []) as Array<{ id: string; judul?: string | null; brand?: string | null; productName?: string | null; jenis?: string }>).map(
-          (p) => ({ id: p.id, name: libraryItemLabel(p), type: p.jenis ?? '' }),
+        ((iData.photos ?? []) as Array<{ id: string; judul?: string | null; brand?: string | null; productName?: string | null; jenis?: string; productId?: string | null }>).map(
+          (p) => ({ id: p.id, name: libraryItemLabel(p), type: p.jenis ?? '', productId: p.productId ?? null }),
         ),
       )
       setProductOptions(
@@ -394,7 +394,7 @@ export function UnggahanPanel() {
             }}
           >
             <Plus />
-            Unggahan Baru
+            New Upload
           </Button>
         </div>
       </div>
@@ -409,7 +409,7 @@ export function UnggahanPanel() {
       )}
       {rows !== null && rows.length === 0 && (
         <p className="text-sm text-muted-foreground">
-          Belum ada unggahan tercatat. Klik “Unggahan Baru” untuk mencatat publikasi pertama.
+          Belum ada unggahan tercatat. Klik “+ New Upload” untuk mencatat publikasi pertama.
         </p>
       )}
       {rows !== null && rows.length > 0 && filtered.length === 0 && (

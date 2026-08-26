@@ -94,23 +94,26 @@ export function validateUnggahan(body: {
   if (!body.productIds || body.productIds.length === 0) return 'Pilih minimal satu produk'
   if (!body.photoId?.trim()) return 'Item library wajib dipilih'
   if (!body.socialAccountId?.trim()) return 'Akun sosmed wajib dipilih'
-  if (!body.linkUpload?.trim()) return 'Link upload wajib diisi'
   if (!(SOCIAL_PLATFORMS as readonly string[]).includes(body.platform ?? '')) {
     return 'Platform harus threads, facebook, instagram, tiktok, atau shopee'
   }
-  let parsed: URL
-  try {
-    parsed = new URL(body.linkUpload.trim())
-    if (!/^https?:$/.test(parsed.protocol)) throw new Error('scheme')
-  } catch {
-    return 'Link upload harus URL postingan yang valid'
-  }
-  // Detection is a UX assist, never a gate: reject ONLY when the host clearly
-  // belongs to another known platform. Unrecognized hosts (shorteners like
-  // shp.ee/bit.ly) pass so staff's manual platform choice stands.
-  const detected = detectPlatform(parsed.toString())
-  if (detected !== null && detected !== body.platform) {
-    return 'Link bukan berasal dari platform yang dipilih'
+  // The post link belongs to the completion step (added via edit after
+  // posting) — its format is enforced when present, never its presence.
+  if (body.linkUpload !== undefined && body.linkUpload.trim() !== '') {
+    let parsed: URL
+    try {
+      parsed = new URL(body.linkUpload.trim())
+      if (!/^https?:$/.test(parsed.protocol)) throw new Error('scheme')
+    } catch {
+      return 'Link upload harus URL postingan yang valid'
+    }
+    // Detection is a UX assist, never a gate: reject ONLY when the host clearly
+    // belongs to another known platform. Unrecognized hosts (shorteners like
+    // shp.ee/bit.ly) pass so staff's manual platform choice stands.
+    const detected = detectPlatform(parsed.toString())
+    if (detected !== null && detected !== body.platform) {
+      return 'Link bukan berasal dari platform yang dipilih'
+    }
   }
   if (body.uploadedAt !== undefined && body.uploadedAt.trim() !== '') {
     const date = body.uploadedAt.trim()
@@ -207,7 +210,8 @@ export interface UnggahanInput {
   photoId: string
   platform: string
   socialAccountId: string
-  linkUpload: string
+  /** Public post URL; empty at creation, filled in via edit after posting. */
+  linkUpload?: string
   uploadedAt?: string
   caption?: string
   music?: string
@@ -236,7 +240,7 @@ export async function createUnggahan(db: DbConnection, input: UnggahanInput): Pr
     photoId: input.photoId.trim(),
     platform: input.platform.trim(),
     socialAccountId: input.socialAccountId.trim(),
-    linkUpload: input.linkUpload.trim(),
+    linkUpload: input.linkUpload?.trim() ?? '',
     uploadedAt:
       input.uploadedAt && input.uploadedAt.trim() !== '' ? input.uploadedAt.trim() : new Date().toISOString().slice(0, 10),
     caption: input.caption?.trim() || null,

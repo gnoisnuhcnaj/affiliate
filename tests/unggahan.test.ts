@@ -100,7 +100,7 @@ describe('suggestSocialAccountHandle', () => {
 })
 
 describe('validateUnggahan', () => {
-  it('requires products first, then library item, account, link, and platform', () => {
+  it('requires products first, then library item, account, and platform — link stays optional', () => {
     expect(validateUnggahan({})).toBe('Pilih minimal satu produk')
     expect(
       validateUnggahan({ productIds: ['p1'], photoId: '', socialAccountId: 'a', linkUpload: 'https://x', platform: 'tiktok' }),
@@ -108,9 +108,8 @@ describe('validateUnggahan', () => {
     expect(
       validateUnggahan({ productIds: ['p1'], photoId: 'c', socialAccountId: '', linkUpload: 'https://x', platform: 'tiktok' }),
     ).toBe('Akun sosmed wajib dipilih')
-    expect(
-      validateUnggahan({ productIds: ['p1'], photoId: 'c', socialAccountId: 'a', linkUpload: '', platform: 'tiktok' }),
-    ).toBe('Link upload wajib diisi')
+    // Link diisi belakangan lewat edit — creation tanpa link tetap valid.
+    expect(validateUnggahan({ productIds: ['p1'], photoId: 'c', socialAccountId: 'a', platform: 'tiktok' })).toBeNull()
     expect(
       validateUnggahan({ productIds: ['p1'], photoId: 'c', socialAccountId: 'a', linkUpload: 'https://x', platform: 'myspace' }),
     ).toBe('Platform harus threads, facebook, instagram, tiktok, atau shopee')

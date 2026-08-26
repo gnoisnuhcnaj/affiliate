@@ -64,7 +64,7 @@ export async function POST(request: Request) {
       photoId: body!.photoId!,
       platform: body!.platform!,
       socialAccountId: body!.socialAccountId!,
-      linkUpload: body!.linkUpload!,
+      linkUpload: body?.linkUpload,
       uploadedAt: body?.uploadedAt,
       caption: body?.caption,
       music: body?.music,

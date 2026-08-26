@@ -28,12 +28,15 @@ import { Textarea } from '@/components/ui/textarea'
 import { PLATFORM_LABELS } from './social-account-dialog'
 import { detectPlatform, selectableProductIds, suggestSocialAccountHandle } from '@/lib/api-unggahan'
 import { generateUnggahanCaption } from '@/lib/products'
+import { JENIS_LABELS } from '@/lib/photos'
 
 /** A library item offered by the picker — keyed by id (labels can duplicate). */
 export interface ContentOption {
   id: string
   name: string
   type: string
+  /** Product the item is registered with; the Product field cascades from it. */
+  productId?: string | null
 }
 
 /** A registered product offered by the multi-select picker, grouped by brand. */
@@ -168,16 +171,25 @@ export function NewUnggahanDialog({
     }
   }, [open, unggahan])
 
+  const chosenItem = contents.find((c) => c.id === itemId)
+
+  // Products cascade from the chosen Content item: only what that item is
+  // registered with can be marketed by its publications.
+  const contentProducts = useMemo(() => {
+    const pid = chosenItem?.productId
+    return pid ? products.filter((p) => p.id === pid) : []
+  }, [chosenItem, products])
+
   // Combobox groups: brand → its products, both sides alphabetical.
   const productsByBrand = useMemo(() => {
     const groups = new Map<string, { id: string; name: string }[]>()
-    for (const p of [...products].sort((a, b) => a.name.localeCompare(b.name))) {
+    for (const p of [...contentProducts].sort((a, b) => a.name.localeCompare(b.name))) {
       const list = groups.get(p.brand) ?? []
       list.push(p)
       groups.set(p.brand, list)
     }
     return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b))
-  }, [products])
+  }, [contentProducts])
 
   const productById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products])
   const selectedProducts = selectedProductIds
@@ -208,8 +220,8 @@ export function NewUnggahanDialog({
 
   // TikTok brand-lock: options outside the locked brand render disabled.
   const selectable = useMemo(
-    () => selectableProductIds(products, platform, selectedProductIds),
-    [products, platform, selectedProductIds],
+    () => selectableProductIds(contentProducts, platform, selectedProductIds),
+    [contentProducts, platform, selectedProductIds],
   )
 
   // A mixed selection can survive a platform switch (picked elsewhere first) —
@@ -224,7 +236,6 @@ export function NewUnggahanDialog({
     })
   }, [open, platform, productById])
 
-  const chosenItem = contents.find((c) => c.id === itemId)
   const matchingAccounts = accounts.filter((a) => a.platform === platform)
 
   /** Host → platform, plus handle → suggested account. Both remain editable. */
@@ -245,7 +256,8 @@ export function NewUnggahanDialog({
     content: itemId !== '',
     platform: platform !== '',
     account: socialAccountId !== '',
-    link: linkUpload.trim().length > 0,
+    // Link hanya wajib saat melengkapi baris lama (edit); creation boleh kosong.
+    link: !unggahan || linkUpload.trim().length > 0,
     date: uploadedAt.trim().length > 0,
   }
 
@@ -261,12 +273,12 @@ export function NewUnggahanDialog({
         photoId: itemId,
         platform,
         socialAccountId,
-        linkUpload: linkUpload.trim(),
         uploadedAt,
         caption: caption.trim(),
         music: music.trim(),
-        notes: notes.trim(),
         ...(picMemberId ? { picMemberId } : {}),
+        // Link upload & catatan adalah langkah pelengkap — dikirim saat edit saja.
+        ...(unggahan ? { linkUpload: linkUpload.trim(), notes: notes.trim() } : {}),
       }
       const res = unggahan
         ? await fetch(`/api/unggahan/${unggahan.id}`, {
@@ -298,78 +310,12 @@ export function NewUnggahanDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>{unggahan ? 'Edit Unggahan' : '+ Unggahan Baru'}</DialogTitle>
+          <DialogTitle>{unggahan ? 'Edit Unggahan' : '+ New Upload'}</DialogTitle>
           <DialogDescription>
             Catat satu publikasi item library ke satu platform oleh satu akun sosmed.
           </DialogDescription>
         </DialogHeader>
         <FieldGroup>
-          <Field data-invalid={attempted && !filled.products ? true : undefined}>
-            <FieldLabel>Product</FieldLabel>
-            <Popover open={productPickerOpen} onOpenChange={setProductPickerOpen}>
-              <PopoverTrigger asChild>
-                <Button
-                  variant="outline"
-                  role="combobox"
-                  aria-expanded={productPickerOpen}
-                  className="w-full justify-between font-normal"
-                  aria-invalid={attempted && !filled.products ? true : undefined}
-                >
-                  {selectedProductIds.length > 0 ? `${selectedProductIds.length} produk dipilih` : 'Pilih produk...'}
-                  <ChevronsUpDown className="ml-auto size-4 shrink-0 opacity-50" />
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent className="w-[360px] p-0" align="start">
-                <Command>
-                  <CommandInput placeholder="Cari nama / brand produk..." />
-                  <CommandList>
-                    <CommandEmpty>Tidak ada produk cocok.</CommandEmpty>
-                    {productsByBrand.map(([brand, items]) => (
-                      <CommandGroup key={brand} heading={brand}>
-                        {items.map((p) => (
-                          <CommandItem
-                            key={p.id}
-                            value={`${brand} ${p.name}`}
-                            disabled={!selectable.has(p.id)}
-                            onSelect={() => toggleProduct(p.id)}
-                          >
-                            <Check
-                              className={`mr-2 size-4 ${selectedProductIds.includes(p.id) ? 'opacity-100' : 'opacity-0'}`}
-                            />
-                            {p.name}
-                          </CommandItem>
-                        ))}
-                      </CommandGroup>
-                    ))}
-                  </CommandList>
-                </Command>
-              </PopoverContent>
-            </Popover>
-            {platform === 'tiktok' && selectedProducts.length > 0 && (
-              <p className="text-xs text-muted-foreground">
-                Aturan TikTok: satu unggahan satu brand — pilihan dikunci ke {selectedProducts[0].brand}.
-              </p>
-            )}
-            {selectedProducts.length > 0 && (
-              <div className="flex flex-wrap gap-1.5" aria-label="Produk terpilih">
-                {selectedProducts.map((p) => (
-                  <Button
-                    key={p.id}
-                    variant="secondary"
-                    size="sm"
-                    title={`Hapus ${p.name}`}
-                    onClick={() => toggleProduct(p.id)}
-                    className="h-7 rounded-full pr-2 text-xs font-normal"
-                  >
-                    {p.name}
-                    <X />
-                  </Button>
-                ))}
-              </div>
-            )}
-            {attempted && !filled.products && <FieldError>Pilih minimal satu produk.</FieldError>}
-          </Field>
-
           <Field data-invalid={attempted && !filled.content ? true : undefined}>
             <FieldLabel>Item library</FieldLabel>
             <Popover open={contentPickerOpen} onOpenChange={setContentPickerOpen}>
@@ -396,6 +342,8 @@ export function NewUnggahanDialog({
                           key={c.id}
                           value={c.name}
                           onSelect={() => {
+                            // Products cascade from the item — a new item resets the pick.
+                            if (c.id !== itemId) setSelectedProductIds([])
                             setItemId(c.id)
                             setContentPickerOpen(false)
                           }}
@@ -412,24 +360,16 @@ export function NewUnggahanDialog({
             {attempted && !filled.content && <FieldError>Item library wajib dipilih.</FieldError>}
           </Field>
 
-          <Field data-invalid={(attempted && !filled.link) || undefined}>
-            <FieldLabel htmlFor="unggah-link">Link upload</FieldLabel>
+          {/* Auto-derived from the chosen item — display only, never picked. */}
+          <Field>
+            <FieldLabel htmlFor="unggah-jenis">Jenis Format</FieldLabel>
             <Input
-              id="unggah-link"
-              value={linkUpload}
-              onChange={(e) => setLinkUpload(e.target.value)}
-              onBlur={() => applyLinkDetection(linkUpload)}
-              placeholder="Tempel URL postingan..."
-              aria-invalid={attempted && !filled.link ? true : undefined}
+              id="unggah-jenis"
+              value={chosenItem ? (JENIS_LABELS[chosenItem.type] ?? chosenItem.type) : ''}
+              placeholder="Pilih content dulu"
+              readOnly
+              disabled
             />
-            {!linkUpload.trim() ? null : detectPlatform(linkUpload) ? (
-              <p className="text-xs text-muted-foreground">
-                Platform terdeteksi dari URL: {PLATFORM_LABELS[detectPlatform(linkUpload)!]}
-              </p>
-            ) : (
-              <p className="text-xs text-destructive">URL belum dikenali sebagai salah satu dari 5 platform.</p>
-            )}
-            {attempted && !filled.link && <FieldError>Link upload wajib diisi.</FieldError>}
           </Field>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -462,6 +402,82 @@ export function NewUnggahanDialog({
               {attempted && !filled.date && <FieldError>Tanggal wajib diisi.</FieldError>}
             </Field>
           </div>
+
+          <Field data-invalid={attempted && !filled.products ? true : undefined}>
+            <FieldLabel>Product</FieldLabel>
+            <Popover open={productPickerOpen} onOpenChange={setProductPickerOpen}>
+              <PopoverTrigger asChild>
+                <Button
+                  variant="outline"
+                  role="combobox"
+                  aria-expanded={productPickerOpen}
+                  disabled={!itemId}
+                  className="w-full justify-between font-normal"
+                  aria-invalid={attempted && !filled.products ? true : undefined}
+                >
+                  {selectedProductIds.length > 0
+                    ? `${selectedProductIds.length} produk dipilih`
+                    : !itemId
+                      ? 'Pilih content dulu'
+                      : 'Pilih produk...'}
+                  <ChevronsUpDown className="ml-auto size-4 shrink-0 opacity-50" />
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent className="w-[360px] p-0" align="start">
+                <Command>
+                  <CommandInput placeholder="Cari nama / brand produk..." />
+                  <CommandList>
+                    <CommandEmpty>Tidak ada produk cocok.</CommandEmpty>
+                    {productsByBrand.map(([brand, items]) => (
+                      <CommandGroup key={brand} heading={brand}>
+                        {items.map((p) => (
+                          <CommandItem
+                            key={p.id}
+                            value={`${brand} ${p.name}`}
+                            disabled={!selectable.has(p.id)}
+                            onSelect={() => toggleProduct(p.id)}
+                          >
+                            <Check
+                              className={`mr-2 size-4 ${selectedProductIds.includes(p.id) ? 'opacity-100' : 'opacity-0'}`}
+                            />
+                            {p.name}
+                          </CommandItem>
+                        ))}
+                      </CommandGroup>
+                    ))}
+                  </CommandList>
+                </Command>
+              </PopoverContent>
+            </Popover>
+            {itemId && contentProducts.length === 0 && (
+              <p className="text-xs text-muted-foreground">
+                Content ini belum terhubung ke produk — hubungkan dulu lewat /content.
+              </p>
+            )}
+            {platform === 'tiktok' && selectedProducts.length > 0 && (
+              <p className="text-xs text-muted-foreground">
+                Aturan TikTok: satu unggahan satu brand — pilihan dikunci ke {selectedProducts[0].brand}.
+              </p>
+            )}
+            {selectedProducts.length > 0 && (
+              <div className="flex flex-wrap gap-1.5" aria-label="Produk terpilih">
+                {selectedProducts.map((p) => (
+                  <Button
+                    key={p.id}
+                    variant="secondary"
+                    size="sm"
+                    title={`Hapus ${p.name}`}
+                    onClick={() => toggleProduct(p.id)}
+                    className="h-7 rounded-full pr-2 text-xs font-normal"
+                  >
+                    {p.name}
+                    <X />
+                  </Button>
+                ))}
+              </div>
+            )}
+            {attempted && !filled.products && <FieldError>Pilih minimal satu produk.</FieldError>}
+          </Field>
 
           <Field data-invalid={attempted && !filled.account ? true : undefined}>
             <FieldLabel>Akun Sosmed</FieldLabel>
@@ -537,22 +553,45 @@ export function NewUnggahanDialog({
             />
           </Field>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field>
-              <FieldLabel htmlFor="unggah-music">Musik (opsional)</FieldLabel>
-              <Input
-                id="unggah-music"
-                value={music}
-                onChange={(e) => setMusic(e.target.value)}
-                placeholder="Judul sound / link..."
-              />
-            </Field>
+          <Field>
+            <FieldLabel htmlFor="unggah-music">Musik (opsional)</FieldLabel>
+            <Input
+              id="unggah-music"
+              value={music}
+              onChange={(e) => setMusic(e.target.value)}
+              placeholder="Judul sound / link..."
+            />
+          </Field>
 
-            <Field>
-              <FieldLabel htmlFor="unggah-notes">Catatan (opsional)</FieldLabel>
-              <Input id="unggah-notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
-            </Field>
-          </div>
+          {/* Link upload & catatan diisi belakangan, saat melengkapi baris lewat edit. */}
+          {unggahan && (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field>
+                <FieldLabel htmlFor="unggah-notes">Catatan (opsional)</FieldLabel>
+                <Input id="unggah-notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
+              </Field>
+
+              <Field data-invalid={(attempted && !filled.link) || undefined}>
+                <FieldLabel htmlFor="unggah-link">Link upload</FieldLabel>
+                <Input
+                  id="unggah-link"
+                  value={linkUpload}
+                  onChange={(e) => setLinkUpload(e.target.value)}
+                  onBlur={() => applyLinkDetection(linkUpload)}
+                  placeholder="Tempel URL postingan..."
+                  aria-invalid={attempted && !filled.link ? true : undefined}
+                />
+                {!linkUpload.trim() ? null : detectPlatform(linkUpload) ? (
+                  <p className="text-xs text-muted-foreground">
+                    Platform terdeteksi dari URL: {PLATFORM_LABELS[detectPlatform(linkUpload)!]}
+                  </p>
+                ) : (
+                  <p className="text-xs text-destructive">URL belum dikenali sebagai salah satu dari 5 platform.</p>
+                )}
+                {attempted && !filled.link && <FieldError>Link upload wajib diisi.</FieldError>}
+              </Field>
+            </div>
+          )}
         </FieldGroup>
         <DialogFooter>
           <Button onClick={handleSubmit} disabled={saving}>
