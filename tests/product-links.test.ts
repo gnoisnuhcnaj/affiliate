@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { nanoid } from 'nanoid'
 import { createTestDb } from './helpers/test-db'
-import { affiliateAccounts, productAffiliateLinks, products } from '@/db/schema'
+import { accounts, productAffiliateLinks, products } from '@/db/schema'
 import { effectiveProductLinks } from '@/lib/products'
 
 describe('effectiveProductLinks', () => {
@@ -43,7 +43,7 @@ describe('product_affiliate_links schema', () => {
   it('allows one link per platform per product and rejects duplicates', async () => {
     const db = await createTestDb()
     const accountId = nanoid()
-    await db.insert(affiliateAccounts).values({ id: accountId, name: 'Rina', platform: 'shopee' })
+    await db.insert(accounts).values({ id: accountId, username: 'Rina', platform: 'shopee' })
     const productId = nanoid()
     await db.insert(products).values({
       id: productId,
@@ -72,7 +72,7 @@ describe('product_affiliate_links schema', () => {
 
     // Same product, different platform is allowed; another product is allowed too.
     const accountIdTiktok = nanoid()
-    await db.insert(affiliateAccounts).values({ id: accountIdTiktok, name: 'Rina', platform: 'tiktok' })
+    await db.insert(accounts).values({ id: accountIdTiktok, username: 'Rina', platform: 'tiktok' })
     await db.insert(productAffiliateLinks).values({
       id: nanoid(),
       productId,
@@ -86,7 +86,7 @@ describe('product_affiliate_links schema', () => {
   it('deletes a member links when the affiliate account is deleted (cascade)', async () => {
     const db = await createTestDb()
     const accountId = nanoid()
-    await db.insert(affiliateAccounts).values({ id: accountId, name: 'Default', platform: 'shopee' })
+    await db.insert(accounts).values({ id: accountId, username: 'Default', platform: 'shopee' })
     const productId = nanoid()
     await db.insert(products).values({
       id: productId,
@@ -103,7 +103,7 @@ describe('product_affiliate_links schema', () => {
       platform: 'shopee',
       link: 'https://s.shopee.co.id/x',
     })
-    await db.delete(affiliateAccounts)
+    await db.delete(accounts)
     expect(await db.select().from(productAffiliateLinks)).toHaveLength(0)
     expect((await db.select().from(products)).map((p) => p.id)).toEqual([productId])
   })

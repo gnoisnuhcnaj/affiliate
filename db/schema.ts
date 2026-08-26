@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm'
 import { pgTable, text, integer, primaryKey, index, jsonb, uniqueIndex } from 'drizzle-orm/pg-core'
 
 const nowIso = () => new Date().toISOString()
@@ -21,23 +22,6 @@ export const teamMembers = pgTable('team_members', {
 
 export const SOCIAL_PLATFORMS = ['threads', 'facebook', 'instagram', 'tiktok', 'shopee'] as const
 export type SocialPlatform = (typeof SOCIAL_PLATFORMS)[number]
-export const HANDLED_BY = ['agent', 'staff'] as const
-
-/**
- * Social media accounts used to publish Content organically — NOT Akun Threads
- * (agent commenting identities) and NOT Akun Affiliate (link owners). The
- * handledBy marking says who operates the account day to day.
- */
-export const socialAccounts = pgTable('social_accounts', {
-  id: text('id').primaryKey(),
-  name: text('name').notNull(), // handle/nama akun, e.g. "@livougroup"
-  platform: text('platform').notNull(), // SOCIAL_PLATFORMS
-  handledBy: text('handled_by').notNull().default('staff'), // HANDLED_BY
-  status: text('status').notNull().default('active'), // 'active' | 'paused'
-  notes: text('notes'),
-  createdAt: text('created_at').notNull().$defaultFn(nowIso),
-})
-
 
 export const collections = pgTable('collections', {
   id: text('id').primaryKey(),
@@ -61,8 +45,8 @@ export type JenisType = (typeof JENIS_TYPES)[number]
  *   live in photo_slides (same split as products.photoFilename/productPhotos).
  * - reel: a video; `videoFilename` holds the storage key and `filename` is ''
  *   (kept NOT NULL to avoid touching every existing consumer).
- * `judul` names carousel/reel items (single photos are identified by their
- * product).
+ * `judul` names carousel/reel items. Products live in photo_products (many
+ * per asset, see ADR-0008) — position 1 is the primary product.
  */
 export const photos = pgTable('photos', {
   id: text('id').primaryKey(),
@@ -70,16 +54,36 @@ export const photos = pgTable('photos', {
   jenis: text('jenis').notNull().default('single_photo'), // JENIS_TYPES
   judul: text('judul'), // required for carousel/reel, null for single photos
   videoFilename: text('video_filename'), // reel media key
-  affiliateLink: text('affiliate_link').notNull(), // legacy link; kept as fallback for photos without a product
-  productName: text('product_name').notNull().default(''),
-  brand: text('brand').notNull().default(''),
   picName: text('pic_name').notNull().default(''),
-  productId: text('product_id').references(() => products.id),
-  shopeeLink: text('shopee_link'), // snapshot of products.shopee_link at link time
-  tiktokLink: text('tiktok_link'), // snapshot of products.tiktok_link at link time
   comment: text('comment'), // free-form note for the creative team; nullable
   uploadedAt: text('uploaded_at').notNull().$defaultFn(nowIso),
 })
+
+/**
+ * Products featured by one library asset, in order (ADR-0008). Position 1 is
+ * the PRIMARY product: its links feed `{link}` and top-level affiliateLink in
+ * the agent payload. Each row snapshots identity + catalog links at link time
+ * (ADR-0001 semantics, moved off the photos columns); productId goes NULL via
+ * SET NULL when the product itself is deleted while the snapshot survives.
+ */
+export const photoProducts = pgTable(
+  'photo_products',
+  {
+    id: text('id').primaryKey(),
+    photoId: text('photo_id')
+      .notNull()
+      .references(() => photos.id, { onDelete: 'cascade' }),
+    productId: text('product_id').references(() => products.id, { onDelete: 'set null' }),
+    position: integer('position').notNull().default(1),
+    productName: text('product_name').notNull(),
+    brand: text('brand').notNull(),
+    shopeeLink: text('shopee_link').notNull(),
+    tiktokLink: text('tiktok_link'),
+    affiliateLink: text('affiliate_link').notNull(), // mirror of shopeeLink (legacy helper compat)
+    createdAt: text('created_at').notNull().$defaultFn(nowIso),
+  },
+  (table) => [index('photo_products_photo_position_idx').on(table.photoId, table.position)],
+)
 
 /** Carousel slides 2..N by position; single photos & reels never have rows here. */
 export const photoSlides = pgTable(
@@ -110,13 +114,56 @@ export const collectionPhotos = pgTable(
   (table) => [primaryKey({ columns: [table.collectionId, table.photoId] })],
 )
 
-export const accounts = pgTable('accounts', {
-  id: text('id').primaryKey(),
-  username: text('username').notNull().unique(),
-  dailyLimit: integer('daily_limit').notNull().default(50),
-  status: text('status').notNull().default('active'), // 'active' | 'paused'
-  createdAt: text('created_at').notNull().$defaultFn(nowIso),
-})
+/**
+ * The unified account registry (ADR-0009): one row = one login the team owns,
+ * with credentials. Old role tables were merged in — an account with
+ * `dailyLimit` is used by the agent to comment (Akun Threads), otherwise it
+ * serves organic publishing or affiliate-link ownership. Deleting = archiving
+ * via `archivedAt`; login uniqueness applies only to non-archived rows.
+ */
+export const accounts = pgTable(
+  'accounts',
+  {
+    id: text('id').primaryKey(),
+    platform: text('platform').notNull().default('threads'), // free text, suggestions in UI
+    username: text('username').notNull(),
+    email: text('email'),
+    passwordEncrypted: text('password_encrypted'), // AES-256-GCM, see lib/crypto
+    persona: text('persona'), // character played on the platform
+    pic: text('pic'), // person in charge
+    dailyLimit: integer('daily_limit'), // null = NOT an agent-commenting account (ADR-0009)
+    handledBy: text('handled_by'), // 'agent' | 'staff' — who operates it day to day
+    status: text('status').notNull().default('active'), // 'active' | 'paused'
+    archivedAt: text('archived_at'), // set = archived (soft delete)
+    createdAt: text('created_at').notNull().$defaultFn(nowIso),
+  },
+  (table) => [
+    uniqueIndex('accounts_platform_username_active_idx')
+      .on(table.platform, table.username)
+      .where(sql`archived_at IS NULL`),
+  ],
+)
+
+/**
+ * Riwayat Akun (ADR-0009): one row per changed field — old value → new value.
+ * Password changes store BOTH values encrypted (same protection level as the
+ * live column); every other field stores plaintext. No editor attribution:
+ * dashboard auth is one shared password.
+ */
+export const accountHistory = pgTable(
+  'account_history',
+  {
+    id: text('id').primaryKey(),
+    accountId: text('account_id')
+      .notNull()
+      .references(() => accounts.id, { onDelete: 'cascade' }),
+    field: text('field').notNull(), // column name, e.g. 'email', 'password', 'archivedAt'
+    oldValue: text('old_value'),
+    newValue: text('new_value'),
+    changedAt: text('changed_at').notNull().$defaultFn(nowIso),
+  },
+  (table) => [index('account_history_account_changed_idx').on(table.accountId, table.changedAt)],
+)
 
 export const hunts = pgTable('hunts', {
   id: text('id').primaryKey(),
@@ -204,26 +251,9 @@ export const AFFILIATE_PLATFORMS = ['shopee', 'tiktok'] as const
 export type AffiliatePlatform = (typeof AFFILIATE_PLATFORMS)[number]
 
 /**
- * Registration of one person in one affiliate program (Shopee OR TikTok —
- * one row per program). Not a login credential: it attributes who generated
- * the links and therefore who receives the commission.
- */
-export const affiliateAccounts = pgTable(
-  'affiliate_accounts',
-  {
-    id: text('id').primaryKey(),
-    name: text('name').notNull(),
-    platform: text('platform').notNull(), // 'shopee' | 'tiktok'
-    status: text('status').notNull().default('active'), // 'active' | 'paused'; informational only
-    notes: text('notes'),
-    createdAt: text('created_at').notNull().$defaultFn(nowIso),
-  },
-  (table) => [uniqueIndex('affiliate_accounts_name_platform_idx').on(table.name, table.platform)],
-)
-
-/**
  * The single active affiliate link for one product on one platform, owned by
- * an affiliate account. Replacing a link overwrites this row — no history.
+ * a registry Akun (ADR-0009 — the link owner is whoever receives commission).
+ * Replacing a link overwrites this row — no history.
  */
 export const productAffiliateLinks = pgTable(
   'product_affiliate_links',
@@ -234,7 +264,7 @@ export const productAffiliateLinks = pgTable(
       .references(() => products.id, { onDelete: 'cascade' }),
     affiliateAccountId: text('affiliate_account_id')
       .notNull()
-      .references(() => affiliateAccounts.id, { onDelete: 'cascade' }),
+      .references(() => accounts.id, { onDelete: 'cascade' }),
     platform: text('platform').notNull(), // 'shopee' | 'tiktok'
     link: text('link').notNull(),
     createdAt: text('created_at').notNull().$defaultFn(nowIso),
@@ -243,10 +273,10 @@ export const productAffiliateLinks = pgTable(
 )
 
 /**
- * One publication of one library asset to one platform by one Akun Sosmed.
- * Reposting the same asset to the same platform again is ALLOWED (new row) —
- * no dedupe. Deleting a referenced library item or Akun Sosmed is refused
- * (restrict).
+ * One publication of one library asset to one platform by one registry Akun
+ * (ADR-0009). Reposting the same asset to the same platform again is ALLOWED
+ * (new row) — no dedupe. Deleting a referenced library item or Akun is
+ * refused (restrict).
  */
 export const unggahans = pgTable(
   'unggahans',
@@ -258,7 +288,7 @@ export const unggahans = pgTable(
     platform: text('platform').notNull(), // SOCIAL_PLATFORMS
     socialAccountId: text('social_account_id')
       .notNull()
-      .references(() => socialAccounts.id, { onDelete: 'restrict' }),
+      .references(() => accounts.id, { onDelete: 'restrict' }),
     linkUpload: text('link_upload').notNull(), // public URL of the post
     uploadedAt: text('uploaded_at').notNull(), // ISO date, default today
     caption: text('caption'), // caption actually posted on this publication

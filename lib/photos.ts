@@ -1,4 +1,4 @@
-import type { products } from '@/db/schema'
+import type { photoProducts, products } from '@/db/schema'
 
 export const ALLOWED_PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const
 export const MAX_PHOTO_BYTES = 10 * 1024 * 1024 // 10MB
@@ -15,11 +15,25 @@ export const JENIS_LABELS: Record<string, string> = {
  * else a placeholder. Shared by the /content grid and the Unggahan picker —
  * judul can duplicate, so consumers must key by id, never by label.
  */
-export function libraryItemLabel(item: { judul?: string | null; brand?: string | null; productName?: string | null } | undefined): string {
+export function libraryItemLabel(
+  item:
+    | {
+        judul?: string | null
+        /** Legacy flat snapshot (pre-ADR-0008 callers); ignored when products[] is present. */
+        brand?: string | null
+        productName?: string | null
+        /** Featured products of the item (ADR-0008) — [0] is the primary. */
+        products?: Array<{ brand?: string | null; productName?: string | null }>
+      }
+    | undefined,
+): string {
   if (!item) return '(foto terhapus)'
   const judul = item.judul?.trim()
   if (judul) return judul
-  const parts = [item.brand, item.productName].map((s) => s?.trim() ?? '').filter((s) => s.length > 0)
+  const primary = item.products?.[0]
+  const parts = [primary?.brand ?? item.brand, primary?.productName ?? item.productName]
+    .map((s) => s?.trim() ?? '')
+    .filter((s) => s.length > 0)
   return parts.length > 0 ? parts.join(' · ') : '(tanpa nama)'
 }
 
@@ -54,34 +68,76 @@ export function safePhotoFilename(filename: string): boolean {
 export function downloadPhotoFilename(filename: string, label: { brand?: string; name?: string } | null): string {
   const dot = filename.lastIndexOf('.')
   const extension = dot > 0 ? filename.slice(dot + 1) : 'jpg'
-  const base = [label?.brand, label?.name]
-    .map((part) => part?.trim().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, ''))
-    .filter(Boolean)
-    .join('-')
+  const base = [label?.brand, label?.name].map(labelSlug).filter(Boolean).join('-')
   return base ? `${base}.${extension}` : filename
 }
 
-/** The affiliate link a photo posts with: product-linked Shopee link, else the legacy column. */
-export function effectiveAffiliateLink(photo: { affiliateLink: string; shopeeLink: string | null }): string {
-  return photo.shopeeLink && photo.shopeeLink.length > 0 ? photo.shopeeLink : photo.affiliateLink
+/** Label → URL-safe slug: unicode letters kept, every other run becomes one dash. */
+function labelSlug(part: string | null | undefined): string {
+  return part?.trim().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '') ?? ''
 }
 
-/** Default comment seeded from a photo's effective links (team completes the text). */
-export function defaultComment(links: { shopeeLink: string | null; tiktokLink: string | null }): string {
-  return [links.shopeeLink, links.tiktokLink].filter(Boolean).join('\n')
+/** Calendar date in WIB as YYYYMMDD — bakes the create date into object keys. */
+export function storageDatePart(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(now).replace(/-/g, '')
+}
+
+/** Content media kind — the only two formats the agent-facing pipeline has. */
+export type ContentMediaKind = 'photo' | 'video'
+
+/**
+ * Object key for CONTENT media (library photos, carousel slides, reel videos):
+ * `affiliate_content_<photo|video>_<YYYYMMDD>_<unique>.<ext>` — flat,
+ * underscore-separated, slash-free so it passes safePhotoFilename and the
+ * single-segment proxy route. The trailing extension keeps extension-derived
+ * behavior working (local-dev Content-Type sniffing, download names).
+ */
+export function contentObjectKey(
+  uniqueId: string,
+  kind: ContentMediaKind,
+  extension: string,
+  now: Date = new Date(),
+): string {
+  return `affiliate_content_${kind}_${storageDatePart(now)}_${uniqueId}.${extension}`
 }
 
 /**
- * The photo fields a registered product snapshots onto a photo it is linked to:
- * both links, display name, brand, and the legacy affiliate link (kept in sync).
+ * Object key for BRAND PRODUCT media (registration cover + extra slides):
+ * `affiliate_brandproduct_<brand>_<nama>_<YYYYMMDD>_<unique>.<ext>` — `_` only
+ * separates fields; spaces INSIDE a label become `-` ("Serum Glowing" →
+ * "Serum-Glowing").
  */
-export function productLinkSnapshot(product: typeof products.$inferSelect) {
+export function productObjectKey(
+  uniqueId: string,
+  extension: string,
+  label: { brand?: string | null; name?: string | null },
+  now: Date = new Date(),
+): string {
+  const base = [labelSlug(label.brand), labelSlug(label.name)].filter(Boolean).join('_') || 'tanpa-nama'
+  return `affiliate_brandproduct_${base}_${storageDatePart(now)}_${uniqueId}.${extension}`
+}
+
+/**
+ * Snapshot values ONE photo_products row captures when content features a
+ * product (ADR-0008): identity + catalog links frozen at link time. The
+ * affiliateLink mirror keeps the legacy helper contract intact.
+ */
+export function productLinkRow(
+  product: typeof products.$inferSelect,
+  position: number,
+): Omit<typeof photoProducts.$inferInsert, 'id' | 'photoId' | 'createdAt'> {
   return {
     productId: product.id,
+    position,
+    productName: product.name,
+    brand: product.brand,
     shopeeLink: product.shopeeLink,
     tiktokLink: product.tiktokLink,
     affiliateLink: product.shopeeLink,
-    productName: product.name,
-    brand: product.brand,
   }
+}
+
+/** Default comment seeded from the featured products' catalog links (team completes the text). */
+export function defaultComment(rows: Array<{ shopeeLink: string; tiktokLink?: string | null }>): string {
+  return rows.flatMap((r) => [r.shopeeLink, r.tiktokLink].filter(Boolean)).join('\n')
 }

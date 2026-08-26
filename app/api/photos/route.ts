@@ -1,10 +1,10 @@
 import { NextResponse } from 'next/server'
-import { eq } from 'drizzle-orm'
+import { inArray } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { getDbOrThrow } from '@/db'
-import { JENIS_TYPES, photoSlides, photos, products } from '@/db/schema'
-import { defaultComment, extensionFor, productLinkSnapshot, validatePhoto } from '@/lib/photos'
-import { listLibraryItems, validateLibraryMedia } from '@/lib/api-library'
+import { JENIS_TYPES, photoProducts, photoSlides, photos, products } from '@/db/schema'
+import { contentObjectKey, defaultComment, extensionFor, productLinkRow, validatePhoto } from '@/lib/photos'
+import { listLibraryItems, validateLibraryMedia, type LibraryProductRef } from '@/lib/api-library'
 import { photoPublicUrl, r2Configured, uploadPhoto } from '@/lib/r2'
 import { requireAuth } from '@/lib/api-auth-middleware'
 
@@ -21,13 +21,66 @@ export async function GET() {
   }
 }
 
+/** Snapshot refs echoed back to clients after a successful registration. */
+function productRefRows(rows: Array<typeof photoProducts.$inferSelect>): LibraryProductRef[] {
+  return rows.map((r) => ({
+    productId: r.productId,
+    productName: r.productName,
+    brand: r.brand,
+    shopeeLink: r.shopeeLink,
+    tiktokLink: r.tiktokLink,
+    affiliateLink: r.affiliateLink,
+  }))
+}
+
+/**
+ * Parse + validate the ordered featured-product list shared by EVERY jenis
+ * (ADR-0008): repeated `productIds` form fields, at least one, no duplicates,
+ * each pointing at a registered product. Returns either an error response or
+ * the loaded products in request order.
+ */
+async function resolveFeaturedProducts(
+  form: FormData,
+  db: Awaited<ReturnType<typeof getDbOrThrow>>,
+): Promise<{ error: NextResponse } | { products: Array<typeof products.$inferSelect> }> {
+  const productIds = form
+    .getAll('productIds')
+    .map((v) => String(v).trim())
+    .filter((v) => v.length > 0)
+  if (productIds.length === 0) {
+    return { error: NextResponse.json({ error: 'Konten wajib punya minimal 1 produk' }, { status: 400 }) }
+  }
+  if (new Set(productIds).size !== productIds.length) {
+    return { error: NextResponse.json({ error: 'Produk tidak boleh dipilih dua kali' }, { status: 400 }) }
+  }
+  const found = await db.select().from(products).where(inArray(products.id, productIds))
+  if (found.length !== productIds.length) {
+    return { error: NextResponse.json({ error: 'Produk tidak ditemukan' }, { status: 404 }) }
+  }
+  const byId = new Map(found.map((p) => [p.id, p]))
+  return { products: productIds.map((id) => byId.get(id)!) }
+}
+
+/** Join-table rows for the loaded products, in request order (position 1..N). */
+function joinRowsFor(
+  loaded: Array<typeof products.$inferSelect>,
+  photoId: string,
+): Array<typeof photoProducts.$inferInsert> {
+  return loaded.map((p, i) => ({ id: nanoid(), photoId, ...productLinkRow(p, i + 1) }))
+}
+
 /**
  * Register ONE library item of a rich jenis (carousel/reel). Media files were
  * validated then uploaded to storage before any DB write; the item row plus
- * its slides are inserted atomically. Returns in the same `{added, errors}`
- * envelope as the single-photo batch below.
+ * its slides and featured products are inserted atomically. Returns in the
+ * same `{added, errors}` envelope as the single-photo batch below.
  */
-async function createMediaItem(form: FormData, jenis: string) {
+async function createMediaItem(
+  form: FormData,
+  jenis: string,
+  db: Awaited<ReturnType<typeof getDbOrThrow>>,
+  featured: Array<typeof products.$inferSelect>,
+) {
   const judul = String(form.get('judul') ?? '').trim()
   const picName = String(form.get('pic') ?? '').trim()
 
@@ -48,7 +101,7 @@ async function createMediaItem(form: FormData, jenis: string) {
     // + slides are written only after every upload succeeded.
     for (const file of files) {
       const buffer = new Uint8Array(await file.arrayBuffer())
-      const filename = `${nanoid()}.${extensionFor(file.type)}`
+      const filename = contentObjectKey(nanoid(), 'photo', extensionFor(file.type))
       await uploadPhoto(filename, buffer, file.type)
       filenames.push(filename)
     }
@@ -63,8 +116,8 @@ async function createMediaItem(form: FormData, jenis: string) {
   })
   if (mediaError) return NextResponse.json({ error: mediaError }, { status: 400 })
 
-  const db = await getDbOrThrow()
   const id = nanoid()
+  const productRows = joinRowsFor(featured, id)
   await db.transaction(async (tx) => {
     await tx.insert(photos).values({
       id,
@@ -73,18 +126,19 @@ async function createMediaItem(form: FormData, jenis: string) {
       judul: judul || null,
       videoFilename,
       picName,
-      affiliateLink: '',
     })
     if (filenames.length > 1) {
       await tx.insert(photoSlides).values(
         filenames.slice(1).map((filename, i) => ({ id: nanoid(), photoId: id, filename, position: i + 2 })),
       )
     }
+    await tx.insert(photoProducts).values(productRows)
   })
 
   const cover = filenames[0] ?? ''
+  const refs = productRefRows(productRows as Array<typeof photoProducts.$inferSelect>)
   return NextResponse.json(
-    { added: [{ id, filename: cover, url: cover ? photoPublicUrl(cover) : '', jenis, judul: judul || null }], errors: [] },
+    { added: [{ id, filename: cover, url: cover ? photoPublicUrl(cover) : '', jenis, judul: judul || null, products: refs }], errors: [] },
     { status: 201 },
   )
 }
@@ -106,42 +160,25 @@ export async function POST(request: Request) {
     if (!(JENIS_TYPES as readonly string[]).includes(jenis)) {
       return NextResponse.json({ error: 'Jenis harus single_photo, carousel, atau reel' }, { status: 400 })
     }
-    if (jenis !== 'single_photo') return createMediaItem(form, jenis)
+
+    const db = await getDbOrThrow()
+    // Featured products are required for EVERY jenis now (ADR-0008) — the
+    // legacy standalone mode (manual per-photo link/name/brand) is gone.
+    const featured = await resolveFeaturedProducts(form, db)
+    if ('error' in featured) return featured.error
+
+    if (jenis !== 'single_photo') return createMediaItem(form, jenis, db, featured.products)
 
     const files = form.getAll('photos').filter((f): f is File => f instanceof File)
     const pics = form.getAll('pics').map((v) => String(v).trim())
+    // Judul is optional for single photos (label fallback stays brand · product).
+    const judul = String(form.get('judul') ?? '').trim()
     if (files.length === 0) return NextResponse.json({ error: 'Tidak ada file foto' }, { status: 400 })
     if (pics.length !== files.length || pics.some((v) => v.length === 0)) {
       return NextResponse.json({ error: 'Setiap foto wajib punya nama PIC' }, { status: 400 })
     }
 
-    // Linked mode: one registered product for all files of this session — links,
-    // product name and brand are copied from the product as snapshots.
-    const productId = String(form.get('productId') ?? '').trim() || null
-    const db = await getDbOrThrow()
-    let product: (typeof products.$inferSelect) | null = null
-    if (productId) {
-      product = (await db.select().from(products).where(eq(products.id, productId)))[0]
-      if (!product) return NextResponse.json({ error: 'Produk tidak ditemukan' }, { status: 404 })
-    }
-
-    // Legacy mode: per-photo link, name and brand come with the request.
-    const links = form.getAll('links').map((v) => String(v).trim())
-    const productNames = form.getAll('productNames').map((v) => String(v).trim())
-    const brands = form.getAll('brands').map((v) => String(v).trim())
-    if (!product) {
-      if (links.length !== files.length || links.some((l) => l.length === 0)) {
-        return NextResponse.json({ error: 'Setiap foto wajib punya affiliate link' }, { status: 400 })
-      }
-      if (productNames.length !== files.length || productNames.some((v) => v.length === 0)) {
-        return NextResponse.json({ error: 'Setiap foto wajib punya nama produk' }, { status: 400 })
-      }
-      if (brands.length !== files.length || brands.some((v) => v.length === 0)) {
-        return NextResponse.json({ error: 'Setiap foto wajib punya brand' }, { status: 400 })
-      }
-    }
-
-    const added: Array<{ id: string; filename: string; url: string; affiliateLink: string; productName: string; brand: string; picName: string; productId: string | null; comment: string | null }> = []
+    const added: Array<{ id: string; filename: string; url: string; picName: string; comment: string | null; products: LibraryProductRef[] }> = []
     const errors: string[] = []
     for (let i = 0; i < files.length; i++) {
       const file = files[i]
@@ -150,19 +187,25 @@ export async function POST(request: Request) {
         errors.push(`${file.name}: ${validationError}`)
         continue
       }
-      // Resolve once per photo: product snapshot, or the per-photo legacy fields.
-      const resolved = product
-        ? productLinkSnapshot(product)
-        : { productId: null, shopeeLink: null, tiktokLink: null, affiliateLink: links[i], productName: productNames[i], brand: brands[i] }
-      // Seed the comment with the effective links (team completes the text later).
-      const comment = defaultComment(resolved)
-
       const buffer = new Uint8Array(await file.arrayBuffer())
-      const filename = `${nanoid()}.${extensionFor(file.type)}`
+      const filename = contentObjectKey(nanoid(), 'photo', extensionFor(file.type))
       await uploadPhoto(filename, buffer, file.type)
       const id = nanoid()
-      await db.insert(photos).values({ id, filename, picName: pics[i], comment, ...resolved })
-      added.push({ id, filename, url: photoPublicUrl(filename), picName: pics[i], comment, ...resolved })
+      const productRows = joinRowsFor(featured.products, id)
+      // Seed the comment with the catalog links (team completes the text later).
+      const comment = defaultComment(productRows)
+      await db.insert(photos).values({ id, filename, picName: pics[i], comment, judul: judul || null })
+      if (productRows.length > 0) {
+        await db.insert(photoProducts).values(productRows)
+      }
+      added.push({
+        id,
+        filename,
+        url: photoPublicUrl(filename),
+        picName: pics[i],
+        comment,
+        products: productRefRows(productRows as Array<typeof photoProducts.$inferSelect>),
+      })
     }
     return NextResponse.json({ added, errors })
   } catch (error) {

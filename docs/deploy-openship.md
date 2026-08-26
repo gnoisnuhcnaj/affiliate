@@ -21,6 +21,7 @@ Panduan deploy dashboard Affiliate LivouGroup ke VPS via [openship](https://gith
 | `S3_BUCKET` | `affiliate-product` | Nama bucket. |
 | `S3_PUBLIC_URL` | URL publik bucket | Dipakai payload agent untuk URL foto. ⚠️ domain `pub-*.r2.dev` diblokir jaringan Indonesia — pakai domain VPS/CDN sendiri bila memungkinkan. |
 | `S3_REGION` | `auto` (R2) / region MinIO | Opsional; default `auto`. |
+| `CREDENTIALS_SECRET` | string acak panjang (misal `openssl rand -hex 32`) | Wajib sejak Registry Akun (ADR-0009, 2026-08). Kunci enkripsi password akun (AES-256-GCM). **Simpan terpisah dari backup DB** — tanpa env ini password tersimpan tak bisa dibuka/diisi, dan endpoint set/reveal menolak 503. |
 
 Cara praktis: **Configuration → Object storage** di dashboard openship → pilih provider (Cloudflare R2 eksternal atau MinIO) → **Test & connect** memvalidasi kredensial dengan objek uji. Pastikan nama env yang ditulis sesuai `S3_*` di atas (connector menulis env standar openship; sesuaikan bila beda), dan `S3_PUBLIC_URL` tetap perlu ditambahkan manual di Environment variables karena connector tidak membuatnya.
 
@@ -62,6 +63,13 @@ Playback video tidak butuh CORS — video distream lewat proxy app `/videos/<fil
 ## Lokal (tanpa DATABASE_URL)
 
 Tanpa `DATABASE_URL`, app memakai Postgres embedded (PGlite) di `data/pg` — cocok untuk pengembangan lokal; data lama SQLite sudah pernah di-port sekali via skrip one-shot (lihat history git `scripts/port-sqlite-to-pglite.ts`).
+
+## Migration 0018 — penyatuan akun (ADR-0009, 2026-08)
+
+Migration ini berjalan otomatis saat app start: isi tabel lama `social_accounts` & `affiliate_accounts` pindah ke registry `accounts` **dengan id asli dipertahankan** (relasi Unggahan & link affiliate produk ikut valid), lalu kedua tabel lama dihapus. Dua hal yang perlu diketahui operator:
+
+- Handle yang bentrok dgn akun yang sudah ada di registry (platform + username sama) otomatis diganti suffix ` ·sosmed` / ` ·afiliasi` — edit manual setelahnya bila perlu.
+- Set `CREDENTIALS_SECRET` **sebelum** deploy: baris hasil migrasi tidak punya password tersimpan (kolom kosong), tapi env ini wajib agar fitur set/buka password aktif sejak awal.
 
 ## Pindah dari laptop ke VPS
 

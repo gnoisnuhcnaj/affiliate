@@ -25,18 +25,27 @@ import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
-import { PLATFORM_LABELS } from './social-account-dialog'
+import type { PickerAccountOption } from '@/lib/account-options'
 import { detectPlatform, selectableProductIds, suggestSocialAccountHandle } from '@/lib/api-unggahan'
 import { generateUnggahanCaption } from '@/lib/products'
 import { JENIS_LABELS } from '@/lib/photos'
+
+/** UI labels for the five publication platforms (SOCIAL_PLATFORMS). */
+export const PLATFORM_LABELS: Record<string, string> = {
+  threads: 'Threads',
+  facebook: 'Facebook',
+  instagram: 'Instagram',
+  tiktok: 'TikTok',
+  shopee: 'Shopee',
+}
 
 /** A library item offered by the picker — keyed by id (labels can duplicate). */
 export interface ContentOption {
   id: string
   name: string
   type: string
-  /** Product the item is registered with; the Product field cascades from it. */
-  productId?: string | null
+  /** Featured products of the item (ADR-0008); the Product field cascades from it. */
+  productIds?: string[]
 }
 
 /** A registered product offered by the multi-select picker, grouped by brand. */
@@ -56,11 +65,8 @@ export interface MemberOption {
   type: string
 }
 
-export interface AccountOption {
-  id: string
-  name: string
-  platform: string
-}
+/** Registry-derived picker option — one shared shape for all account pickers. */
+export type AccountOption = PickerAccountOption
 
 export interface UnggahanData {
   id: string
@@ -174,10 +180,10 @@ export function NewUnggahanDialog({
   const chosenItem = contents.find((c) => c.id === itemId)
 
   // Products cascade from the chosen Content item: only what that item is
-  // registered with can be marketed by its publications.
+  // registered with (ADR-0008 featured products) can be marketed by its publications.
   const contentProducts = useMemo(() => {
-    const pid = chosenItem?.productId
-    return pid ? products.filter((p) => p.id === pid) : []
+    const allowed = chosenItem?.productIds
+    return allowed && allowed.length > 0 ? products.filter((p) => allowed.includes(p.id)) : []
   }, [chosenItem, products])
 
   // Combobox groups: brand → its products, both sides alphabetical.

@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { nanoid } from 'nanoid'
 import { createTestDb } from './helpers/test-db'
-import { photos, products, socialAccounts, unggahans } from '@/db/schema'
+import { accounts, photoProducts, photos, products, unggahans } from '@/db/schema'
 import { deleteLibraryItem } from '@/lib/api-library'
-import { deleteSocialAccount } from '@/lib/api-social-accounts'
 import {
   createUnggahan,
   deleteUnggahan,
@@ -16,7 +15,11 @@ import {
 
 type Db = Awaited<ReturnType<typeof createTestDb>>
 
-/** Insert one library item (photos row) to attach Unggahan records to. */
+/**
+ * Insert one library item (photos row) to attach Unggahan records to. A
+ * detached PRIMARY product snapshot rides along so judul-less items still
+ * resolve their "brand · product" label like in production (ADR-0008).
+ */
 async function seedItem(
   db: Db,
   over: Partial<typeof photos.$inferInsert> = {},
@@ -25,21 +28,28 @@ async function seedItem(
   await db.insert(photos).values({
     id,
     filename: `pic-${id}.jpg`,
-    affiliateLink: '',
+    ...over,
+  })
+  await db.insert(photoProducts).values({
+    id: nanoid(),
+    photoId: id,
+    productId: null,
     productName: 'Poster Gajian',
     brand: 'Livou',
-    ...over,
+    shopeeLink: 'https://shopee.ee/poster',
+    tiktokLink: null,
+    affiliateLink: 'https://shopee.ee/poster',
   })
   return id
 }
 
 async function seedAccount(
   db: Awaited<ReturnType<typeof createTestDb>>,
-  name = '@livougroup',
+  username = '@livougroup',
   platform = 'tiktok',
 ) {
   const id = nanoid()
-  await db.insert(socialAccounts).values({ id, name, platform })
+  await db.insert(accounts).values({ id, username, platform })
   return id
 }
 
@@ -281,7 +291,6 @@ describe('deleteUnggahan', () => {
     }))!
     await deleteUnggahan(db, id)
     expect(await listUnggahans(db)).toHaveLength(0)
-    void unggahans
   })
 })
 
@@ -306,22 +315,5 @@ describe('delete guards', () => {
     await deleteUnggahan(db, uggId)
     const allowed = await deleteLibraryItem(db, itemId)
     expect(allowed.ok).toBe(true)
-  })
-
-  it('refuses deleting an Akun Sosmed still used by unggahan', async () => {
-    const db = await createTestDb()
-    const itemId = await seedItem(db)
-    const accountId = await seedAccount(db)
-    const productId = await seedProduct(db)
-    await createUnggahan(db, {
-      photoId: itemId,
-      platform: 'tiktok',
-      socialAccountId: accountId,
-      linkUpload: 'https://www.tiktok.com/@a/video/1',
-      productIds: [productId],
-    })
-    const result = await deleteSocialAccount(db, accountId)
-    expect(result.ok).toBe(false)
-    expect(result.usedBy).toBe(1)
   })
 })

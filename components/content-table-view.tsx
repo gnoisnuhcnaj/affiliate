@@ -23,7 +23,13 @@ export function ContentTableView({ photos }: { photos: GalleryPhoto[] }) {
 
   // The image modal only plays single photos & carousels.
   const imageItems = photos.filter((p) => p.jenis !== 'reel')
-  const modalItems = imageItems.map((p) => ({ ...p, extraFilenames: p.slideFilenames ?? [] }))
+  const modalItems = imageItems.map((p) => ({
+    ...p,
+    // The modal displays the PRIMARY product's identity.
+    productName: p.products[0]?.productName ?? '',
+    brand: p.products[0]?.brand ?? '',
+    extraFilenames: p.slideFilenames ?? [],
+  }))
 
   const openCarousel = (photo: GalleryPhoto) => {
     if (photo.jenis === 'reel') return // reels play inline in the thumbnail
@@ -88,8 +94,10 @@ export function ContentTableView({ photos }: { photos: GalleryPhoto[] }) {
                   <Badge variant="outline">{JENIS_LABELS[photo.jenis] ?? photo.jenis}</Badge>
                 </TableCell>
 
-                {/* Brand */}
-                <TableCell>{photo.brand ? <Badge variant="secondary">{photo.brand}</Badge> : '—'}</TableCell>
+                {/* Brand of the PRIMARY product */}
+                <TableCell>
+                  {photo.products[0] ? <Badge variant="secondary">{photo.products[0].brand}</Badge> : '—'}
+                </TableCell>
 
                 {/* PIC */}
                 <TableCell>

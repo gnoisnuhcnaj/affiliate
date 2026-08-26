@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { asc, eq } from 'drizzle-orm'
 import { type DbConnection, getDbOrThrow } from '@/db'
-import { collectionPhotos, collections, photos, postings, tasks } from '@/db/schema'
+import { collectionPhotos, collections, photoProducts, photos, postings, tasks } from '@/db/schema'
 import { generateTasks } from '@/lib/task-generation'
 import { requireAuth } from '@/lib/api-auth-middleware'
 
@@ -21,17 +21,31 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const typedDb = db as DbConnection
   const collection = (await typedDb.select().from(collections).where(eq(collections.id, id)))[0]
   if (!collection) return NextResponse.json({ error: 'Koleksi tidak ditemukan' }, { status: 404 })
-  const albumRows = await db
+  const joinedRows = await db
     .select({
       photoId: collectionPhotos.photoId,
       position: collectionPhotos.position,
       filename: photos.filename,
-      affiliateLink: photos.affiliateLink,
+      // Featured products ride along ordered; the FIRST row per photo below
+      // is its primary product whose snapshot becomes the album's link.
+      shopeeLink: photoProducts.shopeeLink,
+      productPosition: photoProducts.position,
     })
     .from(collectionPhotos)
     .innerJoin(photos, eq(collectionPhotos.photoId, photos.id))
+    .leftJoin(photoProducts, eq(photoProducts.photoId, photos.id))
     .where(eq(collectionPhotos.collectionId, id))
-    .orderBy(asc(collectionPhotos.position))
+    .orderBy(asc(collectionPhotos.position), asc(photoProducts.position))
+
+  // Collapse to one row per photo keeping the primary product's link.
+  const seen = new Set<string>()
+  const albumRows = joinedRows
+    .filter((r) => {
+      if (seen.has(r.photoId)) return false
+      seen.add(r.photoId)
+      return true
+    })
+    .map(({ shopeeLink, ...r }) => ({ ...r, affiliateLink: shopeeLink ?? '' }))
   return NextResponse.json({ collection, photos: albumRows })
 }
 

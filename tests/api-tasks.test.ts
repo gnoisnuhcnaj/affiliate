@@ -4,10 +4,10 @@ import { nanoid } from 'nanoid'
 import { createTestDb } from './helpers/test-db'
 import {
   accounts,
-  affiliateAccounts,
   collectionPhotos,
   collections,
   hunts,
+  photoProducts,
   photos,
   postings,
   productAffiliateLinks,
@@ -22,6 +22,55 @@ beforeAll(() => {
 
 type TestDb = Awaited<ReturnType<typeof createTestDb>>
 
+interface LinkOptions {
+  name?: string
+  brand?: string
+  /** Registry catalog links — the LIVE source (ADR-0003). */
+  shopeeLink: string
+  tiktokLink?: string | null
+  /** Snapshot override for the join row; defaults to the registry links. */
+  snapshotShopee?: string
+  snapshotTiktok?: string | null
+}
+
+/**
+ * Registers a product and links it to a photo as its PRIMARY featured row
+ * (position 1, ADR-0008), snapshotting identity + links at link time.
+ */
+async function seedPrimaryProduct(db: TestDb, photoId: string, opts: LinkOptions): Promise<string> {
+  const productId = nanoid()
+  const name = opts.name ?? 'Yellow Dress'
+  const brand = opts.brand ?? 'Livou'
+  const snapshotShopee = opts.snapshotShopee ?? opts.shopeeLink
+  const snapshotTiktok = opts.snapshotTiktok !== undefined ? opts.snapshotTiktok : (opts.tiktokLink ?? null)
+  await db.insert(products).values({
+    id: productId,
+    brand,
+    name,
+    photoFilename: 'p.jpg',
+    shopeeLink: opts.shopeeLink,
+    tiktokLink: opts.tiktokLink ?? null,
+    picName: 'p',
+  })
+  await db.insert(photoProducts).values({
+    id: nanoid(),
+    photoId,
+    productId,
+    productName: name,
+    brand,
+    shopeeLink: snapshotShopee,
+    tiktokLink: snapshotTiktok,
+    affiliateLink: snapshotShopee,
+  })
+  return productId
+}
+
+/** Swaps which product is a photo's primary (tests that override seedBase). */
+async function relinkPrimary(db: TestDb, photoId: string, opts: LinkOptions): Promise<string> {
+  await db.delete(photoProducts).where(eq(photoProducts.photoId, photoId))
+  return seedPrimaryProduct(db, photoId, opts)
+}
+
 async function seedBase(db: TestDb) {
   const collectionId = nanoid()
   await db.insert(collections).values({
@@ -32,9 +81,11 @@ async function seedBase(db: TestDb) {
   const photoA = nanoid()
   const photoB = nanoid()
   await db.insert(photos).values([
-    { id: photoB, filename: 'b.jpg', affiliateLink: 'https://shopee.ee/b', productName: 'White Blouse', brand: 'Livou' },
-    { id: photoA, filename: 'a.jpg', affiliateLink: 'https://shopee.ee/a', productName: 'Yellow Dress', brand: 'Livou' },
+    { id: photoB, filename: 'b.jpg' },
+    { id: photoA, filename: 'a.jpg' },
   ])
+  await seedPrimaryProduct(db, photoB, { name: 'White Blouse', shopeeLink: 'https://shopee.ee/b' })
+  await seedPrimaryProduct(db, photoA, { name: 'Yellow Dress', shopeeLink: 'https://shopee.ee/a' })
   await db.insert(collectionPhotos).values([
     { collectionId, photoId: photoA, position: 0 },
     { collectionId, photoId: photoB, position: 1 },
@@ -45,7 +96,7 @@ async function seedBase(db: TestDb) {
   await db.insert(hunts).values({ id: huntId, postUrl: 'https://threads.net/@x/post/1', authorUsername: 'x' })
   const taskId = nanoid()
   await db.insert(tasks).values({ id: taskId, collectionId, huntId })
-  return { collectionId, accountId, huntId, taskId }
+  return { collectionId, accountId, huntId, taskId, photoA, photoB }
 }
 
 describe('fetchAndAssignTasks', () => {
@@ -71,33 +122,28 @@ describe('fetchAndAssignTasks', () => {
     expect(task?.accountId).toBe(accountId)
   })
 
-  it('prefers the live product links over legacy snapshots in the payload (ADR-0003)', async () => {
+  it('prefers the live product links over stale join-row snapshots (ADR-0003)', async () => {
     const db = await createTestDb()
-    await seedBase(db)
-    // Photo a.jpg is linked to a product whose columns are now DIRECT catalog
-    // links; the affiliate link lives in product_affiliate_links.
-    const productId = nanoid()
+    const { photoA } = await seedBase(db)
+    // Photo a.jpg's primary product now has DIRECT catalog links; the
+    // affiliate link lives in product_affiliate_links.
     const accountIdShopee = nanoid()
     const accountIdTiktok = nanoid()
-    await db.insert(affiliateAccounts).values([
-      { id: accountIdShopee, name: 'Rina', platform: 'shopee' },
-      { id: accountIdTiktok, name: 'Rina', platform: 'tiktok' },
+    await db.insert(accounts).values([
+      { id: accountIdShopee, username: 'Rina', platform: 'shopee' },
+      { id: accountIdTiktok, username: 'Rina', platform: 'tiktok' },
     ])
-    await db.insert(products).values({
-      id: productId,
-      brand: 'Livou',
-      name: 'Yellow Dress',
-      photoFilename: 'p.jpg',
+    const productId = await relinkPrimary(db, photoA, {
       shopeeLink: 'https://shopee.co.id/direct-a',
       tiktokLink: 'https://www.tiktok.com/shop/direct-a',
-      picName: 'p',
+      // Stale snapshot from link time — must NOT win anymore.
+      snapshotShopee: 'https://stale.example/old',
+      snapshotTiktok: 'https://stale.example/tiktok-old',
     })
     await db.insert(productAffiliateLinks).values([
       { id: nanoid(), productId, affiliateAccountId: accountIdShopee, platform: 'shopee', link: 'https://s.shopee.co.id/aff-a' },
       { id: nanoid(), productId, affiliateAccountId: accountIdTiktok, platform: 'tiktok', link: 'https://vt.tiktok.com/aff-a' },
     ])
-    // Stale snapshot on the photo from link time — must NOT win anymore.
-    await db.update(photos).set({ productId, shopeeLink: 'https://stale.example/old', tiktokLink: 'https://stale.example/tiktok-old' }).where(eq(photos.filename, 'a.jpg'))
 
     const result = await fetchAndAssignTasks(db, 5)
     expect(result).toHaveLength(1)
@@ -110,7 +156,7 @@ describe('fetchAndAssignTasks', () => {
     })
     expect(result[0].affiliateLink).toBe('https://s.shopee.co.id/aff-a')
     expect(result[0].caption).toBe('Nice! https://s.shopee.co.id/aff-a')
-    // The unlinked photo keeps falling back to its legacy link, no TikTok.
+    // The other photo keeps falling back to its snapshot, no TikTok.
     expect(result[0].photos[1]).toEqual({
       url: 'https://r2.example.com/b.jpg',
       affiliateLink: 'https://shopee.ee/b',
@@ -122,18 +168,12 @@ describe('fetchAndAssignTasks', () => {
 
   it('falls back to direct catalog links when no affiliate link is registered', async () => {
     const db = await createTestDb()
-    await seedBase(db)
-    const productId = nanoid()
-    await db.insert(products).values({
-      id: productId,
-      brand: 'Livou',
+    const { photoA } = await seedBase(db)
+    await relinkPrimary(db, photoA, {
       name: 'Serum',
-      photoFilename: 'p.jpg',
       shopeeLink: 'https://shopee.co.id/direct-s',
       tiktokLink: null,
-      picName: 'p',
     })
-    await db.update(photos).set({ productId }).where(eq(photos.filename, 'a.jpg'))
 
     const result = await fetchAndAssignTasks(db, 5)
     expect(result[0].photos[0].affiliateLink).toBe('https://shopee.co.id/direct-s')
@@ -142,17 +182,12 @@ describe('fetchAndAssignTasks', () => {
 
   it('picks up an affiliate link change live on the next fetch (no relink)', async () => {
     const db = await createTestDb()
-    await seedBase(db)
-    const productId = nanoid()
+    const { photoA } = await seedBase(db)
     const accountIdShopee = nanoid()
-    await db.insert(affiliateAccounts).values({ id: accountIdShopee, name: 'Default', platform: 'shopee' })
-    await db.insert(products).values({
-      id: productId,
-      brand: 'Livou',
+    await db.insert(accounts).values({ id: accountIdShopee, username: 'Default', platform: 'shopee' })
+    const productId = await relinkPrimary(db, photoA, {
       name: 'Dress',
-      photoFilename: 'p.jpg',
       shopeeLink: '',
-      picName: 'p',
     })
     const linkId = nanoid()
     await db.insert(productAffiliateLinks).values({
@@ -162,7 +197,6 @@ describe('fetchAndAssignTasks', () => {
       platform: 'shopee',
       link: 'https://s.shopee.co.id/v1',
     })
-    await db.update(photos).set({ productId }).where(eq(photos.filename, 'a.jpg'))
     const taskId = (await db.select().from(tasks))[0].id
 
     const first = await fetchAndAssignTasks(db, 5)
@@ -196,10 +230,10 @@ describe('fetchAndAssignTasks', () => {
     const db = await createTestDb()
     const collectionId = nanoid()
     await db.insert(collections).values({ id: collectionId, name: 'Kosong', captionTemplate: 'Cek {link}' })
-    await db.insert(photos).values({ id: nanoid(), filename: 'x.jpg', affiliateLink: 'https://shopee.ee/x' })
+    await db.insert(photos).values({ id: nanoid(), filename: 'x.jpg' })
     // Photo exists but is NOT attached to the collection album.
     const accountId = nanoid()
-    await db.insert(accounts).values({ id: accountId, username: 'agent.one' })
+    await db.insert(accounts).values({ id: accountId, username: 'agent.one', dailyLimit: 50 })
     const huntId = nanoid()
     await db.insert(hunts).values({ id: huntId, postUrl: 'https://threads.net/@x/post/1', authorUsername: 'x' })
     const taskId = nanoid()
@@ -224,7 +258,6 @@ describe('fetchAndAssignTasks', () => {
       jenis: 'reel',
       judul: 'Video Promo',
       videoFilename: 'promo.mp4',
-      affiliateLink: '',
     })
     await db.insert(collectionPhotos).values({ collectionId, photoId: reelId, position: 2 })
 
@@ -248,11 +281,10 @@ describe('fetchAndAssignTasks', () => {
       filename: 'cover.jpg',
       jenis: 'carousel',
       judul: 'Katalog',
-      affiliateLink: '',
     })
     await db.insert(collectionPhotos).values({ collectionId, photoId: carouselCover, position: 0 })
     const accountId = nanoid()
-    await db.insert(accounts).values({ id: accountId, username: 'agent.one' })
+    await db.insert(accounts).values({ id: accountId, username: 'agent.one', dailyLimit: 50 })
     const huntId = nanoid()
     await db.insert(hunts).values({ id: huntId, postUrl: 'https://threads.net/@x/post/1', authorUsername: 'x' })
     const taskId = nanoid()
@@ -395,5 +427,21 @@ describe('attachFailureScreenshot', () => {
     expect(task?.status).toBe('failed')
     expect(task?.failureReason).toBe('rate limited')
     expect(task?.failureScreenshot).toBe('screenshot-abc.jpg')
+  })
+})
+
+describe('fetchAndAssignTasks — registry marker (ADR-0009)', () => {
+  it('never assigns an active account without dailyLimit (non-commenting account)', async () => {
+    const db = await createTestDb()
+    const base = await seedBase(db)
+    // The seeded agent gets its dailyLimit removed: it stops being an Akun
+    // Threads commenting identity, so nothing may be assigned to it.
+    await db.update(accounts).set({ dailyLimit: null }).where(eq(accounts.id, base.accountId))
+
+    const result = await fetchAndAssignTasks(db, 5)
+    expect(result).toHaveLength(0)
+    const task = (await db.select().from(tasks).where(eq(tasks.id, base.taskId)))[0]
+    expect(task?.status).toBe('pending')
+    expect(task?.accountId).toBeNull()
   })
 })

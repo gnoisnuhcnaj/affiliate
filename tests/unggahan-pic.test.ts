@@ -1,20 +1,20 @@
 import { describe, expect, it } from 'vitest'
 import { nanoid } from 'nanoid'
 import { createTestDb } from './helpers/test-db'
-import { photos, products, socialAccounts, teamMembers, unggahans } from '@/db/schema'
+import { accounts, photos, products, teamMembers, unggahans } from '@/db/schema'
 import { createUnggahan, listUnggahans, updateUnggahan, type UnggahanInput } from '@/lib/api-unggahan'
 
 type Db = Awaited<ReturnType<typeof createTestDb>>
 
 async function seedItem(db: Db): Promise<string> {
   const id = nanoid()
-  await db.insert(photos).values({ id, filename: `pic-${id}.jpg`, affiliateLink: '' })
+  await db.insert(photos).values({ id, filename: `pic-${id}.jpg` })
   return id
 }
 
 async function seedAccount(db: Db): Promise<string> {
   const id = nanoid()
-  await db.insert(socialAccounts).values({ id, name: '@livou', platform: 'tiktok' })
+  await db.insert(accounts).values({ id, username: '@livou', platform: 'tiktok' })
   return id
 }
 

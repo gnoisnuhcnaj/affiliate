@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { nanoid } from 'nanoid'
 import { createTestDb } from './helpers/test-db'
-import { photos, products, socialAccounts, unggahans } from '@/db/schema'
+import { accounts, photos, products, unggahans } from '@/db/schema'
 import { countUnggahanReferences } from '@/lib/api-products'
 import { createUnggahan, listUnggahans, updateUnggahan, validateUnggahan, type UnggahanInput } from '@/lib/api-unggahan'
 
@@ -9,13 +9,13 @@ type Db = Awaited<ReturnType<typeof createTestDb>>
 
 async function seedItem(db: Db): Promise<string> {
   const id = nanoid()
-  await db.insert(photos).values({ id, filename: `pic-${id}.jpg`, affiliateLink: '' })
+  await db.insert(photos).values({ id, filename: `pic-${id}.jpg` })
   return id
 }
 
 async function seedAccount(db: Db): Promise<string> {
   const id = nanoid()
-  await db.insert(socialAccounts).values({ id, name: '@livou', platform: 'tiktok' })
+  await db.insert(accounts).values({ id, username: '@livou', platform: 'tiktok' })
   return id
 }
 
@@ -99,13 +99,13 @@ describe('unggahan ↔ produk relation', () => {
   it('keeps rows without products listed as an empty selection (legacy)', async () => {
     const db = await createTestDb()
     const id = nanoid()
-    await db.insert(photos).values({ id: nanoid(), filename: 'x.jpg', affiliateLink: '' })
-    await db.insert(socialAccounts).values({ id: nanoid(), name: '@x', platform: 'tiktok' })
+    await db.insert(photos).values({ id: nanoid(), filename: 'x.jpg' })
+    await db.insert(accounts).values({ id: nanoid(), username: '@x', platform: 'tiktok' })
     await db.insert(unggahans).values({
       id,
       photoId: (await db.select().from(photos))[0].id,
       platform: 'tiktok',
-      socialAccountId: (await db.select().from(socialAccounts))[0].id,
+      socialAccountId: (await db.select().from(accounts))[0].id,
       linkUpload: 'https://www.tiktok.com/@livou/video/2',
       uploadedAt: '2026-08-20',
     })

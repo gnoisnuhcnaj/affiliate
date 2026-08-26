@@ -19,6 +19,9 @@ import {
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { toAccountOptions, type PickerAccountOption } from '@/lib/account-options'
+import { ACCOUNTS_API } from '@/lib/api-paths'
+import { AFFILIATE_PLATFORMS } from '@/db/schema'
 
 const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 
@@ -37,20 +40,21 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
   const [shopeeLink, setShopeeLink] = useState('')
   const [tiktokLink, setTiktokLink] = useState('')
   const [picName, setPicName] = useState<string | null>(null)
-  const [affiliateOptions, setAffiliateOptions] = useState<Array<{ id: string; name: string; platform: string }>>([])
+  const [affiliateOptions, setAffiliateOptions] = useState<PickerAccountOption[]>([])
   const [affiliateShopeeLink, setAffiliateShopeeLink] = useState('')
   const [affiliateShopeeAccountId, setAffiliateShopeeAccountId] = useState<string | null>(null)
   const [affiliateTiktokLink, setAffiliateTiktokLink] = useState('')
   const [affiliateTiktokAccountId, setAffiliateTiktokAccountId] = useState<string | null>(null)
 
-  // Load Akun Affiliate options while the dialog is open.
+  // Load registry Akun (shopee/tiktok owners, ADR-0009) while the dialog is open.
   useEffect(() => {
     if (!open) return
     let cancelled = false
-    fetch('/api/affiliate-accounts')
+    fetch(ACCOUNTS_API)
       .then((res) => res.json())
       .then((data) => {
-        if (!cancelled) setAffiliateOptions((data.accounts as Array<{ id: string; name: string; platform: string }>) ?? [])
+        if (cancelled) return
+        setAffiliateOptions(toAccountOptions(data.accounts ?? [], AFFILIATE_PLATFORMS))
       })
       .catch(() => {})
     return () => {

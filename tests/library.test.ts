@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { nanoid } from 'nanoid'
 import { createTestDb } from './helpers/test-db'
-import { photoSlides, photos, socialAccounts, unggahans } from '@/db/schema'
+import { accounts, photoProducts, photoSlides, photos, products, unggahans } from '@/db/schema'
 import {
   deleteLibraryItem,
   listLibraryItems,
@@ -21,7 +21,6 @@ async function seedItem(
   await db.insert(photos).values({
     id,
     filename: `pic-${id}.jpg`,
-    affiliateLink: '',
     ...over,
   })
   return id
@@ -72,6 +71,28 @@ describe('listLibraryItems', () => {
     expect(items.map((i) => i.id)).toEqual(['baru', 'lama'])
     expect(items[0].slideFilenames).toEqual(['slide-b.jpg', 'slide-a.jpg']) // position order
     expect(items[1].slideFilenames).toEqual([])
+  })
+
+  it('aggregates featured products ordered by position (ADR-0008, primary first)', async () => {
+    const db = await createTestDb()
+    await seedItem(db, { id: 'multi' })
+    await db.insert(products).values({
+      id: 'p1',
+      brand: 'A',
+      name: 'Primary',
+      photoFilename: 'p.jpg',
+      shopeeLink: 'https://s1',
+      picName: 'x',
+    })
+    await db.insert(photoProducts).values([
+      { id: nanoid(), photoId: 'multi', productId: null, position: 2, productName: 'Second', brand: 'B', shopeeLink: 'https://s2', affiliateLink: 'https://s2' },
+      { id: nanoid(), photoId: 'multi', productId: 'p1', productName: 'Primary', brand: 'A', shopeeLink: 'https://s1', affiliateLink: 'https://s1' },
+    ])
+
+    const view = (await listLibraryItems(db)).find((i) => i.id === 'multi')
+    // Insert order is scrambled on purpose — position must win.
+    expect(view?.products.map((p) => p.productName)).toEqual(['Primary', 'Second'])
+    expect(view?.products[0]).toMatchObject({ productId: 'p1', brand: 'A', affiliateLink: 'https://s1' })
   })
 })
 
@@ -153,7 +174,7 @@ describe('deleteLibraryItem', () => {
     const db = await createTestDb()
     await seedItem(db, { id: 'used' })
     const accountId = nanoid()
-    await db.insert(socialAccounts).values({ id: accountId, name: '@livou', platform: 'threads', handledBy: 'staff' })
+    await db.insert(accounts).values({ id: accountId, username: '@livou', platform: 'threads', handledBy: 'staff' })
     await db.insert(unggahans).values({
       id: nanoid(),
       photoId: 'used',

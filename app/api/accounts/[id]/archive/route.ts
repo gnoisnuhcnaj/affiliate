@@ -1,0 +1,25 @@
+import { NextResponse } from 'next/server'
+import { getDbOrThrow } from '@/db'
+import { requireAuth } from '@/lib/api-auth-middleware'
+import { archiveAccount } from '@/lib/api-accounts'
+
+export const dynamic = 'force-dynamic'
+
+/** POST /api/accounts/:id/archive — soft delete; history stays viewable. */
+export async function POST(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    const denied = await requireAuth()
+    if (denied) return denied
+
+    const { id } = await params
+    const db = await getDbOrThrow()
+    if (!db) throw new Error('Database not available')
+
+    const result = await archiveAccount(db, id)
+    if (result === 'not_found') return NextResponse.json({ error: 'Akun tidak ditemukan' }, { status: 404 })
+    return NextResponse.json({ ok: true })
+  } catch (error) {
+    console.error('POST accounts/archive failed:', error)
+    return NextResponse.json({ error: 'Failed to archive account' }, { status: 500 })
+  }
+}

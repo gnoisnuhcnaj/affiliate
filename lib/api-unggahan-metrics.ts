@@ -1,7 +1,7 @@
 import { desc, eq, inArray } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
-import { socialAccounts, unggahanMetrics, unggahans } from '@/db/schema'
+import { accounts, unggahanMetrics, unggahans } from '@/db/schema'
 
 export type MetricSource = 'agent' | 'manual'
 type Metrics = Record<string, number>
@@ -74,10 +74,10 @@ export async function listQueuedRefresh(db: DbConnection): Promise<QueuedUnggaha
       id: unggahans.id,
       platform: unggahans.platform,
       linkUpload: unggahans.linkUpload,
-      accountName: socialAccounts.name,
+      accountName: accounts.username,
     })
     .from(unggahans)
-    .leftJoin(socialAccounts, eq(socialAccounts.id, unggahans.socialAccountId))
+    .leftJoin(accounts, eq(accounts.id, unggahans.socialAccountId))
     .where(eq(unggahans.refreshStatus, 'queued'))
     .orderBy(desc(unggahans.createdAt))
 }

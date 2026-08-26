@@ -36,7 +36,7 @@ async function seedAssignedTask(db: Awaited<ReturnType<typeof createTestDb>>) {
   const collectionId = nanoid()
   await db.insert(collections).values({ id: collectionId, name: 'Outfit A', captionTemplate: 'Nice! {link}' })
   const accountId = nanoid()
-  await db.insert(accounts).values({ id: accountId, username: 'agent.one' })
+  await db.insert(accounts).values({ id: accountId, username: 'agent.one', dailyLimit: 50 })
   const huntId = nanoid()
   await db.insert(hunts).values({ id: huntId, postUrl: 'https://threads.net/@x/post/1', authorUsername: 'x' })
   const taskId = nanoid()

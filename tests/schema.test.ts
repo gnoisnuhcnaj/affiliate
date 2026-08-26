@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { asc, eq } from 'drizzle-orm'
+import { readFileSync } from 'node:fs'
 import { nanoid } from 'nanoid'
+import { PGlite } from '@electric-sql/pglite'
+import { drizzle } from 'drizzle-orm/pglite'
 import { createTestDb } from './helpers/test-db'
-import { collectionPhotos, collections, photoSlides, photos, productPhotos, products, socialAccounts, unggahans } from '@/db/schema'
+import * as schema from '@/db/schema'
+import { accountHistory, accounts, collectionPhotos, collections, photoProducts, photoSlides, photos, productAffiliateLinks, productPhotos, products, unggahans } from '@/db/schema'
 
 describe('database schema', () => {
   it('insert & select collection with photos', async () => {
@@ -14,7 +18,7 @@ describe('database schema', () => {
       captionTemplate: 'Cute yellow outfit! Get it here: {link}',
     })
     const photoId = nanoid()
-    await db.insert(photos).values({ id: photoId, filename: 'a.jpg', affiliateLink: 'https://shopee.ee/abc' })
+    await db.insert(photos).values({ id: photoId, filename: 'a.jpg' })
     await db.insert(collectionPhotos).values({ collectionId: colId, photoId, position: 0 })
 
     const rows = await db.select().from(collections)
@@ -25,10 +29,10 @@ describe('database schema', () => {
     expect(photoRows).toHaveLength(1)
   })
 
-  it('supports the gallery model: affiliateLink, uploadedAt, multi-album join', async () => {
+  it('supports the gallery model: uploadedAt auto-fill, multi-album join', async () => {
     const db = await createTestDb()
     const photoId = nanoid()
-    await db.insert(photos).values({ id: photoId, filename: 'g.jpg', affiliateLink: 'https://shopee.ee/x' })
+    await db.insert(photos).values({ id: photoId, filename: 'g.jpg' })
     const colA = nanoid()
     const colB = nanoid()
     await db.insert(collections).values([
@@ -41,7 +45,6 @@ describe('database schema', () => {
     ])
     expect(await db.select().from(collectionPhotos)).toHaveLength(2)
     const photoRows = await db.select().from(photos)
-    expect(photoRows[0].affiliateLink).toBe('https://shopee.ee/x')
     expect(photoRows[0].uploadedAt).toBeTruthy()
   })
 
@@ -50,7 +53,7 @@ describe('database schema', () => {
     const colId = nanoid()
     const photoId = nanoid()
     await db.insert(collections).values({ id: colId, name: 'Album', captionTemplate: 't' })
-    await db.insert(photos).values({ id: photoId, filename: 'g.jpg', affiliateLink: 'https://shopee.ee/x' })
+    await db.insert(photos).values({ id: photoId, filename: 'g.jpg' })
     await db.insert(collectionPhotos).values({ collectionId: colId, photoId, position: 0 })
 
     await db.delete(collections).where(eq(collections.id, colId))
@@ -59,22 +62,15 @@ describe('database schema', () => {
     expect(await db.select().from(photos)).toHaveLength(1) // gallery photo survives
   })
 
-  it('photos carry product metadata (productName, brand, picName) with defaults', async () => {
+  it('photos carry picName with its default', async () => {
     const db = await createTestDb()
     const photoId = nanoid()
-    await db.insert(photos).values({ id: photoId, filename: 'm.jpg', affiliateLink: 'https://shopee.ee/m' })
+    await db.insert(photos).values({ id: photoId, filename: 'm.jpg' })
     const row = (await db.select().from(photos).where(eq(photos.id, photoId)))[0]
-    expect(row.productName).toBe('')
-    expect(row.brand).toBe('')
     expect(row.picName).toBe('')
 
-    await db
-      .update(photos)
-      .set({ productName: 'Yellow Dress', brand: 'Livou', picName: 'Andi' })
-      .where(eq(photos.id, photoId))
+    await db.update(photos).set({ picName: 'Andi' }).where(eq(photos.id, photoId))
     const updated = (await db.select().from(photos).where(eq(photos.id, photoId)))[0]
-    expect(updated.productName).toBe('Yellow Dress')
-    expect(updated.brand).toBe('Livou')
     expect(updated.picName).toBe('Andi')
   })
 })
@@ -115,19 +111,9 @@ describe('products registry', () => {
   })
 })
 
-describe('photo ↔ product linkage', () => {
-  it('defaults productId and both link snapshots to null', async () => {
-    const db = await createTestDb()
-    const photoId = nanoid()
-    await db.insert(photos).values({ id: photoId, filename: 'x.jpg', affiliateLink: 'https://shopee.ee/old' })
-    const row = (await db.select().from(photos).where(eq(photos.id, photoId)))[0]
-    expect(row.productId).toBeNull()
-    expect(row.shopeeLink).toBeNull()
-    expect(row.tiktokLink).toBeNull()
-  })
-
-  it('stores a product link with copied link snapshots', async () => {
-    const db = await createTestDb()
+describe('photo_products (featured products per content, ADR-0008)', () => {
+  /** One registered product + one library asset to attach it to. */
+  async function seedProductAndPhoto(db: Awaited<ReturnType<typeof createTestDb>>) {
     const productId = nanoid()
     await db.insert(products).values({
       id: productId,
@@ -139,52 +125,66 @@ describe('photo ↔ product linkage', () => {
       picName: 'Andi',
     })
     const photoId = nanoid()
-    await db.insert(photos).values({
-      id: photoId,
-      filename: 'x.jpg',
-      affiliateLink: 'https://shopee.co.id/livou/dress',
-      productId,
-      shopeeLink: 'https://shopee.co.id/livou/dress',
-      tiktokLink: 'https://www.tiktok.com/shop/livou-dress',
-    })
-    const row = (await db.select().from(photos).where(eq(photos.id, photoId)))[0]
-    expect(row.productId).toBe(productId)
-    expect(row.shopeeLink).toBe('https://shopee.co.id/livou/dress')
-    expect(row.tiktokLink).toBe('https://www.tiktok.com/shop/livou-dress')
-  })
+    await db.insert(photos).values({ id: photoId, filename: 'x.jpg' })
+    return { productId, photoId }
+  }
 
-  it('relinking a photo to another product updates the link snapshots', async () => {
+  it('stores ordered featured products with their snapshots; position defaults to 1', async () => {
     const db = await createTestDb()
-    const productA = nanoid()
-    const productB = nanoid()
-    await db.insert(products).values([
-      { id: productA, brand: 'Livou', name: 'A', photoFilename: 'a.jpg', shopeeLink: 'https://shopee.co.id/a', picName: 'p' },
-      { id: productB, brand: 'Livou', name: 'B', photoFilename: 'b.jpg', shopeeLink: 'https://shopee.co.id/b', tiktokLink: 'https://www.tiktok.com/b', picName: 'p' },
+    const { productId, photoId } = await seedProductAndPhoto(db)
+    await db.insert(photoProducts).values([
+      { id: nanoid(), photoId, productId, productName: 'Yellow Dress', brand: 'Livou', shopeeLink: 'https://shopee.co.id/livou/dress', tiktokLink: 'https://www.tiktok.com/shop/livou-dress', affiliateLink: 'https://shopee.co.id/livou/dress' },
+      { id: nanoid(), photoId, productId: null, position: 2, productName: 'Detached Product', brand: 'Livou', shopeeLink: 'https://shopee.co.id/old', affiliateLink: 'https://shopee.co.id/old' },
     ])
-    const photoId = nanoid()
-    await db.insert(photos).values({
-      id: photoId,
-      filename: 'x.jpg',
-      affiliateLink: 'https://shopee.co.id/a',
-      productId: productA,
-      shopeeLink: 'https://shopee.co.id/a',
-    })
 
-    await db
-      .update(photos)
-      .set({ productId: productB, shopeeLink: 'https://shopee.co.id/b', tiktokLink: 'https://www.tiktok.com/b' })
-      .where(eq(photos.id, photoId))
-
-    const row = (await db.select().from(photos).where(eq(photos.id, photoId)))[0]
-    expect(row.productId).toBe(productB)
-    expect(row.shopeeLink).toBe('https://shopee.co.id/b')
-    expect(row.tiktokLink).toBe('https://www.tiktok.com/b')
+    const rows = await db
+      .select()
+      .from(photoProducts)
+      .where(eq(photoProducts.photoId, photoId))
+      .orderBy(asc(photoProducts.position))
+    expect(rows.map((r) => r.position)).toEqual([1, 2])
+    expect(rows[0].productName).toBe('Yellow Dress')
+    expect(rows[0].affiliateLink).toBe('https://shopee.co.id/livou/dress') // mirror of shopee
+    expect(rows[0].createdAt).toBeTruthy()
+    // A row whose product was deleted (SET NULL) keeps its snapshot text.
+    expect(rows[1].productId).toBeNull()
+    expect(rows[1].productName).toBe('Detached Product')
   })
 
-  it('rejects linking to a product that does not exist', async () => {
+  it('cascades when the library asset is deleted', async () => {
+    const db = await createTestDb()
+    const { productId, photoId } = await seedProductAndPhoto(db)
+    await db.insert(photoProducts).values({ id: nanoid(), photoId, productId, productName: 'Yellow Dress', brand: 'Livou', shopeeLink: 'https://s', affiliateLink: 'https://s' })
+
+    await db.delete(photos).where(eq(photos.id, photoId))
+
+    expect(await db.select().from(photoProducts)).toHaveLength(0)
+  })
+
+  it('sets productId NULL when the product is deleted but keeps the snapshot row', async () => {
+    const db = await createTestDb()
+    const { productId, photoId } = await seedProductAndPhoto(db)
+    await db.insert(photoProducts).values({ id: nanoid(), photoId, productId, productName: 'Yellow Dress', brand: 'Livou', shopeeLink: 'https://s', affiliateLink: 'https://s' })
+
+    await db.delete(products).where(eq(products.id, productId))
+
+    const rows = await db.select().from(photoProducts)
+    expect(rows).toHaveLength(1) // snapshot survives the delete…
+    expect(rows[0].productId).toBeNull() // …with the live reference released
+  })
+
+  it('rejects rows whose product does not exist', async () => {
+    const db = await createTestDb()
+    const { photoId } = await seedProductAndPhoto(db)
+    await expect(
+      db.insert(photoProducts).values({ id: nanoid(), photoId, productId: 'no-such-product', productName: 'X', brand: 'Y', shopeeLink: 'https://s', affiliateLink: 'https://s' }),
+    ).rejects.toThrow()
+  })
+
+  it('rejects rows whose library asset does not exist', async () => {
     const db = await createTestDb()
     await expect(
-      db.insert(photos).values({ id: nanoid(), filename: 'x.jpg', affiliateLink: 'l', productId: 'no-such-product' }),
+      db.insert(photoProducts).values({ id: nanoid(), photoId: 'no-such-photo', productName: 'X', brand: 'Y', shopeeLink: 'https://s', affiliateLink: 'https://s' }),
     ).rejects.toThrow()
   })
 })
@@ -249,7 +249,7 @@ describe('library model (jenis / photo_slides / unggahan re-point)', () => {
   it('defaults jenis to single_photo on plain photo inserts', async () => {
     const db = await createTestDb()
     const id = nanoid()
-    await db.insert(photos).values({ id, filename: 'a.jpg', affiliateLink: 'l' })
+    await db.insert(photos).values({ id, filename: 'a.jpg' })
     const row = (await db.select().from(photos).where(eq(photos.id, id)))[0]
     expect(row.jenis).toBe('single_photo')
     expect(row.judul).toBeNull()
@@ -264,7 +264,6 @@ describe('library model (jenis / photo_slides / unggahan re-point)', () => {
       filename: 'cover.jpg', // slide 1
       jenis: 'carousel',
       judul: 'Katalog Lengkap',
-      affiliateLink: '',
     })
     await db.insert(photoSlides).values([
       { id: nanoid(), photoId, filename: 'slide-2.jpg', position: 2 },
@@ -292,7 +291,7 @@ describe('library model (jenis / photo_slides / unggahan re-point)', () => {
   it('refuses deleting a photo still referenced by an unggahan (restrict)', async () => {
     const db = await createTestDb()
     const accountId = nanoid()
-    await db.insert(socialAccounts).values({ id: accountId, name: '@livou', platform: 'threads' })
+    await db.insert(accounts).values({ id: accountId, username: '@livou', platform: 'threads' })
     const photoId = nanoid()
     await db.insert(photos).values({
       id: photoId,
@@ -300,7 +299,6 @@ describe('library model (jenis / photo_slides / unggahan re-point)', () => {
       jenis: 'reel',
       judul: 'Video Viral',
       videoFilename: 'reel.mp4',
-      affiliateLink: '',
     })
     await db.insert(unggahans).values({
       id: nanoid(),
@@ -334,6 +332,174 @@ describe('library model (jenis / photo_slides / unggahan re-point)', () => {
         socialAccountId: 'no-such-account',
         linkUpload: 'https://vt.tiktok.com/xyz',
         uploadedAt: '2026-08-06',
+      }),
+    ).rejects.toThrow()
+  })
+})
+
+describe('account registry (unified accounts, ADR-0009)', () => {
+  it('cascades Riwayat Akun rows when the account is deleted', async () => {
+    const db = await createTestDb()
+    const accountId = nanoid()
+    await db.insert(accounts).values({ id: accountId, username: 'cascade.me' })
+    await db.insert(accountHistory).values([
+      { id: nanoid(), accountId, field: 'email', oldValue: null, newValue: 'a@b.id' },
+      { id: nanoid(), accountId, field: 'pic', oldValue: null, newValue: 'Rina' },
+    ])
+    await db.delete(accounts).where(eq(accounts.id, accountId))
+    expect(await db.select().from(accountHistory)).toHaveLength(0)
+  })
+
+  it('enforces the partial unique (platform, username) only for active rows', async () => {
+    const db = await createTestDb()
+    await db.insert(accounts).values({ id: nanoid(), platform: 'instagram', username: 'same.name' })
+    // Same username on another platform is fine.
+    await db.insert(accounts).values({ id: nanoid(), platform: 'tiktok', username: 'same.name' })
+    // Archived row may share the login...
+    const archivedId = nanoid()
+    await db.insert(accounts).values({
+      id: archivedId,
+      platform: 'instagram',
+      username: 'SAME.NAME',
+      archivedAt: '2026-08-26T00:00:00.000Z',
+    })
+    // ...but a second ACTIVE row with the same login is rejected. (Case
+    // variants are refused by the application layer's ilike check, not here.)
+    await expect(
+      db.insert(accounts).values({ id: nanoid(), platform: 'instagram', username: 'same.name' }),
+    ).rejects.toThrow()
+    await db.delete(accounts).where(eq(accounts.id, archivedId))
+  })
+
+  it('keeps legacy rows agent-commentable and new rows roleless by default', async () => {
+    const db = await createTestDb()
+    const legacy = { id: nanoid(), username: 'legacy.agent', dailyLimit: 25 }
+    await db.insert(accounts).values(legacy)
+    await db.insert(accounts).values({ id: nanoid(), platform: 'gmail', username: 'team@livou.id' })
+    const rows = await db.select().from(accounts).orderBy(asc(accounts.createdAt))
+    const byUser = Object.fromEntries(rows.map((r) => [r.username, r]))
+    expect(byUser['legacy.agent'].dailyLimit).toBe(25)
+    expect(byUser['legacy.agent'].platform).toBe('threads') // default from migration
+    expect(byUser['team@livou.id'].dailyLimit).toBeNull()
+  })
+})
+
+/**
+ * Ticket 03 contract (ADR-0009): the registry migration (sad_tinkerer) folds
+ * the two legacy account tables into the registry. Verified against a REAL
+ * pre-state DB — the chain runs up to the entry right before it, legacy rows
+ * are seeded, then it executes by hand. (Numbered 0021 after the merge
+ * renumbered main's 0016–0018 behind this branch's own 0016–0018.)
+ */
+describe('migration sad_tinkerer — legacy account backfill (ADR-0009 contract)', () => {
+  const BREAKPOINT = '--> statement-breakpoint'
+
+  async function applyMigrationByTag(client: InstanceType<typeof PGlite>, tag: string) {
+    const sql = readFileSync(`./drizzle/${tag}.sql`, 'utf8')
+    for (const stmt of sql.split(BREAKPOINT)) {
+      if (stmt.trim()) await client.exec(stmt)
+    }
+  }
+
+  async function createPreStateDb() {
+    const client = new PGlite()
+    const journal = JSON.parse(readFileSync('./drizzle/meta/_journal.json', 'utf8')) as {
+      entries: Array<{ tag: string }>
+    }
+    const idx = journal.entries.findIndex((e) => e.tag.endsWith('sad_tinkerer'))
+    expect(idx).toBeGreaterThan(0)
+    for (const { tag } of journal.entries.slice(0, idx)) await applyMigrationByTag(client, tag)
+    return client
+  }
+
+  it('moves both legacy tables into accounts keeping ids, then repoints FKs', async () => {
+    const client = await createPreStateDb()
+    // Existing registry row whose handle WILL collide with a social row.
+    // (created_at is explicit: its default lives in the app layer.)
+    await client.exec(
+      `INSERT INTO "accounts" ("id", "platform", "username", "created_at")
+       VALUES ('reg1', 'threads', '@livougroup', '2026-08-01T00:00:00.000Z')`,
+    )
+    await client.exec(`
+      INSERT INTO "social_accounts" ("id", "name", "platform", "handled_by", "notes", "created_at") VALUES
+        ('soc1', '@livougroup', 'threads', 'staff', 'catatan lama', '2026-08-02T00:00:00.000Z'),
+        ('soc2', '@rina', 'tiktok', 'agent', NULL, '2026-08-03T00:00:00.000Z'),
+        ('soc3', 'dupe.akun', 'facebook', 'staff', NULL, '2026-08-03T01:00:00.000Z'),
+        ('soc4', 'dupe.akun', 'facebook', 'staff', NULL, '2026-08-03T02:00:00.000Z');
+      INSERT INTO "affiliate_accounts" ("id", "name", "platform", "status", "created_at") VALUES
+        ('aff1', 'Rian Store', 'shopee', 'active', '2026-08-04T00:00:00.000Z'),
+        ('aff2', '@rina', 'tiktok', 'active', '2026-08-05T00:00:00.000Z');
+    `)
+
+    const journal = JSON.parse(readFileSync('./drizzle/meta/_journal.json', 'utf8')) as {
+      entries: Array<{ tag: string }>
+    }
+    const mRegistry = journal.entries.find((e) => e.tag.endsWith('sad_tinkerer'))!
+    await applyMigrationByTag(client, mRegistry.tag)
+
+    // Legacy tables are gone.
+    await expect(client.exec(`SELECT * FROM "social_accounts"`)).rejects.toThrow()
+    await expect(client.exec(`SELECT * FROM "affiliate_accounts"`)).rejects.toThrow()
+
+    const db = drizzle(client, { schema })
+    const rows = await db.select().from(accounts)
+    // reg1 + soc1..soc4 + aff1 + aff2 + the two rows migration 0007 seeded
+    // into affiliate_accounts (they ride the same backfill).
+    expect(rows).toHaveLength(9)
+    const byId = Object.fromEntries(rows.map((r) => [r.id, r]))
+    // Ids preserved; names/platform/flags carried over.
+    expect(byId['reg1'].username).toBe('@livougroup') // untouched
+    expect(byId['soc1'].username).toBe('@livougroup ·sosmed') // collision disambiguated
+    expect(byId['soc1'].persona).toBe('catatan lama') // legacy notes land in persona
+    expect(byId['soc2'].username).toBe('@rina')
+    expect(byId['soc2'].handledBy).toBe('agent')
+    expect(byId['soc2'].persona).toBeNull()
+    expect(byId['aff1'].username).toBe('Rian Store')
+    expect(byId['affiliate_livougroup_default_shopee']?.username).toBe('LivouGroup Default') // 0007 seed migrated too
+    expect(byId['aff2'].username).toBe('@rina ·afiliasi') // cross-table collision
+    expect(byId['aff2'].handledBy).toBeNull() // affiliate rows have no operator marking
+    // Legacy social table allowed exact duplicates (no unique constraint):
+    // earliest keeps the handle, later ones get the suffix.
+    expect(byId['soc3'].username).toBe('dupe.akun')
+    expect(byId['soc4'].username).toBe('dupe.akun ·sosmed')
+    for (const id of ['soc1', 'soc2', 'aff1', 'aff2']) {
+      expect(byId[id].dailyLimit).toBeNull()
+      expect(byId[id].archivedAt).toBeNull()
+      expect(byId[id].passwordEncrypted).toBeNull()
+    }
+
+    // The repointed FKs accept migrated ids and still enforce integrity.
+    await db.insert(photos).values({ id: 'ph1', filename: 'p.jpg' })
+    await db.insert(unggahans).values({
+      id: 'ug1',
+      photoId: 'ph1',
+      platform: 'tiktok',
+      socialAccountId: 'soc2',
+      linkUpload: 'https://www.tiktok.com/@rina/video/1',
+      uploadedAt: '2026-08-26',
+    })
+    await db.insert(products).values({
+      id: 'pr1',
+      brand: 'Livou',
+      name: 'Serum',
+      photoFilename: 'p.jpg',
+      shopeeLink: 'https://shopee.co.id/x',
+      picName: 'Rian', // NOT NULL without a DB default
+    })
+    await db.insert(productAffiliateLinks).values({
+      id: 'pl1',
+      productId: 'pr1',
+      affiliateAccountId: 'aff1',
+      platform: 'shopee',
+      link: 'https://s.shopee.co.id/x',
+    })
+    await expect(
+      db.insert(productAffiliateLinks).values({
+        id: 'pl2',
+        productId: 'pr1',
+        affiliateAccountId: 'no-such-account',
+        platform: 'tiktok',
+        link: 'https://vt.tiktok.com/x',
       }),
     ).rejects.toThrow()
   })

@@ -1,0 +1,224 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { eq } from 'drizzle-orm'
+import { nanoid } from 'nanoid'
+import { createTestDb } from './helpers/test-db'
+import { accountHistory, activityLog } from '@/db/schema'
+import type { DbConnection } from '@/db'
+import {
+  archiveAccount,
+  createAccount,
+  listAccounts,
+  restoreAccount,
+  revealAccountPassword,
+  revealHistoryValue,
+  updateAccount,
+  validateAccount,
+} from '@/lib/api-accounts'
+
+beforeEach(() => {
+  process.env.CREDENTIALS_SECRET = 'suite-secret'
+})
+afterEach(() => {
+  delete process.env.CREDENTIALS_SECRET
+})
+
+type TestDb = Awaited<ReturnType<typeof createTestDb>>
+
+async function historyFor(db: DbConnection, accountId: string) {
+  return db.select().from(accountHistory).where(eq(accountHistory.accountId, accountId))
+}
+
+describe('validateAccount', () => {
+  it('demands the full identity on create (incl. email + password), checks enums', () => {
+    expect(validateAccount({ platform: '', username: 'a' })).toMatch(/Platform/)
+    expect(validateAccount({ platform: 'threads', username: ' ' })).toMatch(/Username/)
+    expect(validateAccount({ platform: 'threads', username: 'a' })).toMatch(/Email/)
+    expect(validateAccount({ platform: 'threads', username: 'a', email: 'a@livou.id' })).toMatch(/Password/)
+    expect(validateAccount({ platform: 'threads', username: 'a', status: 'maybe', email: 'a@livou.id', password: 'p' })).toMatch(
+      /Status/,
+    )
+    expect(
+      validateAccount({ platform: 'threads', username: 'a', email: 'a@livou.id', password: 'p', handledBy: 'robot' }),
+    ).toMatch(/handledBy/)
+    expect(validateAccount({ platform: 'threads', username: 'a', email: 'a@livou.id', password: 'p', dailyLimit: -1 })).toMatch(
+      /dailyLimit/,
+    )
+    expect(validateAccount({ platform: 'Gmail', username: 'a', email: 'a@b.co', password: 'p' })).toBeNull()
+    expect(validateAccount({ platform: 'threads', username: 'a', email: 'a@b.co', password: 'p', dailyLimit: 50 })).toBeNull()
+  })
+
+  it('stays partial for PATCH (requireIdentity=false)', () => {
+    expect(validateAccount({}, false)).toBeNull()
+    expect(validateAccount({ dailyLimit: 5 }, false)).toBeNull()
+  })
+})
+
+describe('createAccount', () => {
+  it('creates a row and never stores the password in the clear', async () => {
+    const db = await createTestDb()
+    const id = await createAccount(db, {
+      platform: 'instagram',
+      username: '@livou.beauty',
+      email: 'beauty@livou.id',
+      persona: 'Ibu muda suka promo',
+      pic: 'Rina',
+      password: 'Sandi!234',
+    })
+    expect(typeof id).toBe('string')
+    const row = (await listAccounts(db)).find((a) => a.username === '@livou.beauty')
+    expect(row).toMatchObject({ platform: 'instagram', email: 'beauty@livou.id', persona: 'Ibu muda suka promo', pic: 'Rina' })
+    expect(row?.hasPassword).toBe(true)
+  })
+
+  it('rejects a duplicate case-insensitively on platform + active username only', async () => {
+    const db = await createTestDb()
+    await createAccount(db, { platform: 'instagram', username: 'Livou.Beauty' })
+    expect(await createAccount(db, { platform: 'instagram', username: 'livou.BEAUTY' })).toBe('duplicate')
+    // Different platform or archived original both allow recreation.
+    expect(await createAccount(db, { platform: 'tiktok', username: 'livou.beauty' })).not.toBe('duplicate')
+    const firstId = (await listAccounts(db)).find((a) => a.platform === 'instagram')!.id
+    await archiveAccount(db, firstId)
+    expect(await createAccount(db, { platform: 'instagram', username: 'LIVOU.beauty' })).not.toBe('duplicate')
+  })
+
+  it('allows an account without a password at the lib level (route validation enforces it)', async () => {
+    const db = await createTestDb()
+    await createAccount(db, { platform: 'threads', username: 'no-pass' })
+    expect((await listAccounts(db)).find((a) => a.username === 'no-pass')?.hasPassword).toBe(false)
+  })
+})
+
+describe('updateAccount writes Riwayat Akun per changed field', () => {
+  async function seedOne(db: TestDb) {
+    return createAccount(db, {
+      platform: 'threads',
+      username: 'agent01',
+      email: 'old@livou.id',
+      pic: 'Andi',
+      password: 'OldPass!1',
+    }) as Promise<string>
+  }
+
+  it('writes one history row per real change with plaintext old→new', async () => {
+    const db = await createTestDb()
+    const id = await seedOne(db)
+    await updateAccount(db, id, { email: 'old@livou.id', pic: 'Budi' })
+    const rows = await historyFor(db, id)
+    const byField = Object.fromEntries(rows.map((r) => [r.field, r]))
+    expect(rows.map((r) => r.field).sort()).toEqual(['pic'])
+    expect(byField['pic']).toMatchObject({ oldValue: 'Andi', newValue: 'Budi' })
+  })
+
+  it('stores old AND new passwords encrypted for a password change', async () => {
+    const db = await createTestDb()
+    const id = await seedOne(db)
+    await updateAccount(db, id, { password: 'NewPass!2' })
+    const rows = await historyFor(db, id)
+    expect(rows.map((r) => r.field)).toEqual(['password'])
+    expect(rows[0].oldValue).toMatch(/^v1:/)
+    expect(rows[0].newValue).toMatch(/^v1:/)
+    expect(rows[0].oldValue).not.toContain('OldPass')
+    expect(rows[0].newValue).not.toContain('NewPass')
+  })
+
+  it('records clearing a password as encrypted old → null', async () => {
+    const db = await createTestDb()
+    const id = await seedOne(db)
+    await updateAccount(db, id, { password: null })
+    const rows = await historyFor(db, id)
+    expect(rows.map((r) => r.field)).toEqual(['password'])
+    expect(rows[0].oldValue).toMatch(/^v1:/)
+    expect(rows[0].newValue).toBeNull()
+  })
+
+  it('does not write a fake password row when resaving the SAME password', async () => {
+    // AES-GCM randomizes the IV, so ciphertext comparison would always differ.
+    const db = await createTestDb()
+    const id = await seedOne(db)
+    await updateAccount(db, id, { password: 'OldPass!1', pic: 'Rina' })
+    const rows = await historyFor(db, id)
+    expect(rows.map((r) => r.field)).toEqual(['pic'])
+  })
+
+  it('returns not_found for a missing account and duplicate for clashing rename', async () => {
+    const db = await createTestDb()
+    expect(await updateAccount(db, nanoid(), { pic: 'x' })).toBe('not_found')
+    const id = await seedOne(db)
+    await createAccount(db, { platform: 'threads', username: 'agent02' })
+    expect(await updateAccount(db, id, { username: 'AGENT02' })).toBe('duplicate')
+    // Renaming to itself (same value) is a no-op, not a clash.
+    expect(await updateAccount(db, id, { username: 'agent01' })).toBe('ok')
+    expect(await historyFor(db, id)).toHaveLength(0)
+  })
+
+  it('updates dailyLimit nullability when leaving the agent role', async () => {
+    const db = await createTestDb()
+    const id = await seedOne(db)
+    await updateAccount(db, id, { dailyLimit: null })
+    expect((await listAccounts(db)).find((a) => a.id === id)?.dailyLimit).toBeNull()
+    await updateAccount(db, id, { dailyLimit: 30 })
+    expect((await listAccounts(db)).find((a) => a.id === id)?.dailyLimit).toBe(30)
+  })
+})
+
+describe('archive & restore', () => {
+  it('archives with an archivedAt history entry and hides from dedupe', async () => {
+    const db = await createTestDb()
+    const id = await createAccount(db, { platform: 'shopee', username: 'komisi' })
+    await archiveAccount(db, id)
+    const view = (await listAccounts(db)).find((a) => a.id === id)
+    expect(view?.archivedAt).toBeTruthy()
+    const rows = await historyFor(db, id)
+    expect(rows.at(-1)?.field).toBe('archivedAt')
+    expect(rows.at(-1)?.oldValue).toBeNull()
+    expect(rows.at(-1)?.newValue).toBe(view?.archivedAt ?? null)
+    expect(await createAccount(db, { platform: 'shopee', username: 'KOMISI' })).not.toBe('duplicate')
+  })
+
+  it('restore clears archivedAt (with history) unless the login clashes', async () => {
+    const db = await createTestDb()
+    const id = await createAccount(db, { platform: 'shopee', username: 'komisi' })
+    await archiveAccount(db, id)
+    expect(await restoreAccount(db, id)).toBe('ok')
+
+    await archiveAccount(db, id)
+    await createAccount(db, { platform: 'shopee', username: 'komisi' })
+    expect(await restoreAccount(db, id)).toBe('conflict')
+  })
+
+  it('returns not_found for unknown ids', async () => {
+    const db = await createTestDb()
+    expect(await archiveAccount(db, nanoid())).toBe('not_found')
+    expect(await restoreAccount(db, nanoid())).toBe('not_found')
+  })
+})
+
+describe('reveal flows log who opened what', () => {
+  it('reveals the live password decrypted and logs revealedBy', async () => {
+    const db = await createTestDb()
+    const id = await createAccount(db, { platform: 'threads', username: 'agent01', password: 'Secret!9' })
+    expect(await revealAccountPassword(db, id, 'Rina')).toBe('Secret!9')
+    const events = await db.select().from(activityLog)
+    const event = events.find((e) => e.event === 'account_password_revealed')
+    expect(event).toBeTruthy()
+    const detail = JSON.parse(event!.detail!)
+    expect(detail).toMatchObject({ accountId: id, revealedBy: 'Rina' })
+  })
+
+  it('refuses revealing when there is no stored password', async () => {
+    const db = await createTestDb()
+    const id = await createAccount(db, { platform: 'threads', username: 'bare' })
+    expect(await revealAccountPassword(db, id, 'Rina')).toBeNull()
+  })
+
+  it('decrypts a historical password pair through the same audit trail', async () => {
+    const db = await createTestDb()
+    const id = await createAccount(db, { platform: 'threads', username: 'agent01', password: 'First!1' })
+    await updateAccount(db, id, { password: 'Second!2' })
+    const historyRow = (await historyFor(db, id)).find((r) => r.field === 'password')!
+    const revealed = await revealHistoryValue(db, historyRow.id, 'Budi')
+    expect(revealed).toEqual({ oldValue: 'First!1', newValue: 'Second!2' })
+    const events = await db.select().from(activityLog)
+    expect(events.some((e) => e.event === 'account_history_password_revealed')).toBe(true)
+  })
+})

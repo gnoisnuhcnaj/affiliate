@@ -1,24 +1,30 @@
 import { asc, desc, eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
-import { JENIS_TYPES, photoSlides, photos, unggahans } from '@/db/schema'
+import { JENIS_TYPES, photoProducts, photoSlides, photos, unggahans } from '@/db/schema'
 
-/** A library asset with its carousel slides aggregated in playback order. */
+/** One featured product of a library asset — a snapshot row of photo_products (ADR-0008). */
+export interface LibraryProductRef {
+  productId: string | null // null once the product itself was deleted (SET NULL)
+  productName: string
+  brand: string
+  shopeeLink: string
+  tiktokLink: string | null
+  affiliateLink: string
+}
+
+/** A library asset with its featured products and carousel slides aggregated in order. */
 export interface LibraryItemView {
   id: string
   filename: string
   jenis: string
   judul: string | null
   videoFilename: string | null
-  affiliateLink: string
-  productName: string
-  brand: string
   picName: string
-  productId: string | null
-  shopeeLink: string | null
-  tiktokLink: string | null
   comment: string | null
   uploadedAt: string
+  /** Featured products in order; [0] is the PRIMARY product ({link}, labels). */
+  products: LibraryProductRef[]
   /** Carousel slides in playback order (cover excluded). */
   slideFilenames: string[]
 }
@@ -27,6 +33,7 @@ export interface LibraryItemView {
 export async function listLibraryItems(db: DbConnection): Promise<LibraryItemView[]> {
   const rows = await db.select().from(photos).orderBy(desc(photos.uploadedAt))
   const slides = await db.select().from(photoSlides).orderBy(asc(photoSlides.position))
+  const productRows = await db.select().from(photoProducts).orderBy(asc(photoProducts.position))
 
   const slidesByPhoto = new Map<string, string[]>()
   for (const s of slides) {
@@ -34,8 +41,32 @@ export async function listLibraryItems(db: DbConnection): Promise<LibraryItemVie
     list.push(s.filename)
     slidesByPhoto.set(s.photoId, list)
   }
+  const productsByPhoto = new Map<string, LibraryProductRef[]>()
+  for (const r of productRows) {
+    const list = productsByPhoto.get(r.photoId) ?? []
+    list.push({
+      productId: r.productId,
+      productName: r.productName,
+      brand: r.brand,
+      shopeeLink: r.shopeeLink,
+      tiktokLink: r.tiktokLink,
+      affiliateLink: r.affiliateLink,
+    })
+    productsByPhoto.set(r.photoId, list)
+  }
 
-  return rows.map((p) => ({ ...p, slideFilenames: slidesByPhoto.get(p.id) ?? [] }))
+  return rows.map((p) => ({
+    id: p.id,
+    filename: p.filename,
+    jenis: p.jenis,
+    judul: p.judul,
+    videoFilename: p.videoFilename,
+    picName: p.picName,
+    comment: p.comment,
+    uploadedAt: p.uploadedAt,
+    products: productsByPhoto.get(p.id) ?? [],
+    slideFilenames: slidesByPhoto.get(p.id) ?? [],
+  }))
 }
 
 /**

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
-import { eq } from 'drizzle-orm'
+import { and, eq, isNull } from 'drizzle-orm'
 import { getDbOrThrow } from '@/db'
-import { socialAccounts, unggahans } from '@/db/schema'
+import { accounts, unggahans } from '@/db/schema'
 import { requireAuth } from '@/lib/api-auth-middleware'
 import { resolveActiveMember } from '@/lib/identity'
 import {
@@ -56,10 +56,15 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     }
 
     if (body.socialAccountId !== undefined && body.socialAccountId !== row.socialAccountId) {
+      // Archived registry rows are not publishable (ADR-0009).
       const account = (
-        await db.select({ id: socialAccounts.id }).from(socialAccounts).where(eq(socialAccounts.id, body.socialAccountId)).limit(1)
+        await db
+          .select({ id: accounts.id })
+          .from(accounts)
+          .where(and(eq(accounts.id, body.socialAccountId), isNull(accounts.archivedAt)))
+          .limit(1)
       )[0]
-      if (!account) return NextResponse.json({ error: 'Akun sosmed tidak ditemukan' }, { status: 400 })
+      if (!account) return NextResponse.json({ error: 'Akun tidak ditemukan di Registry Akun' }, { status: 400 })
     }
 
     // null clears the PIC; an id must point at an active member.

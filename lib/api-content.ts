@@ -1,7 +1,6 @@
-import { desc, eq, gte, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gte, isNotNull, sql } from 'drizzle-orm'
 import type { DbConnection } from '@/db'
-import { accounts, hunts, photos, postings, tasks } from '@/db/schema'
-import { effectiveAffiliateLink } from './photos'
+import { accounts, hunts, photoProducts, photos, postings, tasks } from '@/db/schema'
 import { photoPublicUrl } from './r2'
 import { startOfTodayIso } from './day-window'
 
@@ -22,7 +21,7 @@ export interface ContentPhoto {
   brand: string
   picName: string
   comment: string | null
-  /** Effective Shopee link (product-linked snapshot wins over legacy column). */
+  /** Snapshot Shopee link of the primary product (position 1). */
   affiliateLink: string | null
 }
 
@@ -39,20 +38,14 @@ export async function listContentPhotos(
 ): Promise<ContentPhoto[]> {
   const limit = clamp(opts.limit, 20, 1, 50)
 
-  // Same shape as the /content page query: newest first, product name joined
-  // for display. Only single photos are exposed — agents embed url as an IMAGE
-  // on Threads; carousel/reel assets have no place in a task payload. The
-  // effective link follows the house rule (lib/photos.ts#effectiveAffiliateLink)
-  // instead of reading columns directly.
+  // Same shape as the single-product era: newest first, ONE product per item
+  // in the response — the PRIMARY featured product (photo_products position 1).
+  // Only single photos are exposed — agents embed url as an IMAGE on Threads;
+  // carousel/reel assets have no place in a task payload.
   const rows = await db
     .select({
       id: photos.id,
       filename: photos.filename,
-      affiliateLink: photos.affiliateLink,
-      shopeeLink: photos.shopeeLink,
-      productId: photos.productId,
-      productName: photos.productName,
-      brand: photos.brand,
       picName: photos.picName,
       comment: photos.comment,
     })
@@ -60,8 +53,17 @@ export async function listContentPhotos(
     .where(eq(photos.jenis, 'single_photo'))
     .orderBy(desc(photos.uploadedAt))
     .limit(limit + (opts.productId ? 200 : 0)) // overfetch when filtering downstream
+  const productRows = await db.select().from(photoProducts).orderBy(asc(photoProducts.position))
+  const productsByPhoto = new Map<string, typeof productRows>()
+  for (const r of productRows) {
+    const list = productsByPhoto.get(r.photoId) ?? []
+    list.push(r)
+    productsByPhoto.set(r.photoId, list)
+  }
 
-  const filtered = opts.productId ? rows.filter((p) => p.productId === opts.productId) : rows
+  const filtered = opts.productId
+    ? rows.filter((p) => productsByPhoto.get(p.id)?.some((r) => r.productId === opts.productId))
+    : rows
 
   return filtered.slice(0, limit).map((p) => {
     let url: string | null = null
@@ -70,16 +72,17 @@ export async function listContentPhotos(
     } catch {
       url = null // S3_PUBLIC_URL unconfigured — surface null rather than crash
     }
+    const primary = productsByPhoto.get(p.id)?.[0]
     return {
       id: p.id,
       filename: p.filename,
       url,
-      productId: p.productId,
-      productName: p.productName,
-      brand: p.brand,
+      productId: primary?.productId ?? null,
+      productName: primary?.productName ?? '',
+      brand: primary?.brand ?? '',
       picName: p.picName,
       comment: p.comment,
-      affiliateLink: effectiveAffiliateLink(p) || null,
+      affiliateLink: primary?.shopeeLink ?? null,
     }
   })
 }
@@ -99,7 +102,7 @@ export interface TrackerSummary {
 export async function getTrackerSummary(db: DbConnection): Promise<TrackerSummary> {
   const [taskCounts, activeAccounts, usedRows, newHuntCount, recent] = await Promise.all([
     db.select({ status: tasks.status, count: sql<number>`count(*)` }).from(tasks).groupBy(tasks.status),
-    db.select().from(accounts).where(eq(accounts.status, 'active')),
+    db.select().from(accounts).where(and(eq(accounts.status, 'active'), isNotNull(accounts.dailyLimit))),
     db
       .select({ accountId: postings.accountId, count: sql<number>`count(*)` })
       .from(postings)
@@ -121,9 +124,9 @@ export async function getTrackerSummary(db: DbConnection): Promise<TrackerSummar
     },
     accounts: activeAccounts.map((a) => ({
       username: a.username,
-      dailyLimit: a.dailyLimit,
+      dailyLimit: a.dailyLimit ?? 0, // where-clause guarantees non-null
       usedToday: usedToday.get(a.id) ?? 0,
-      remainingToday: Math.max(0, a.dailyLimit - (usedToday.get(a.id) ?? 0)),
+      remainingToday: Math.max(0, (a.dailyLimit ?? 0) - (usedToday.get(a.id) ?? 0)),
     })),
     newHunts: Number(newHuntCount[0]?.count ?? 0),
     recentPostings: recent.map((p) => ({

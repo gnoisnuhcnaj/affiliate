@@ -48,17 +48,19 @@ import {
   orderedMetricKeys,
 } from '@/lib/metrics-format'
 import { JENIS_LABELS, libraryItemLabel } from '@/lib/photos'
+import { toAccountOptions } from '@/lib/account-options'
+import { ACCOUNTS_API } from '@/lib/api-paths'
 import { CommerceInputDialog } from './commerce-input-dialog'
 import { MetricsHistoryDialog } from './metrics-history-dialog'
 import {
   NewUnggahanDialog,
+  PLATFORM_LABELS,
   type AccountOption,
   type ContentOption,
   type MemberOption,
   type ProductOption,
   type UnggahanData,
 } from './new-unggahan-dialog'
-import { PLATFORM_LABELS } from './social-account-dialog'
 
 const PLATFORM_KEYS = Object.keys(PLATFORM_LABELS)
 
@@ -147,7 +149,8 @@ export function UnggahanPanel() {
       const [uRes, iRes, aRes, pRes, tRes] = await Promise.all([
         fetch('/api/unggahan'),
         fetch('/api/photos'),
-        fetch('/api/social-accounts'),
+        // Registry Akun (ADR-0009) — archived rows are not publishable.
+        fetch(ACCOUNTS_API),
         fetch('/api/products'),
         fetch('/api/team'),
       ])
@@ -157,10 +160,16 @@ export function UnggahanPanel() {
       const pData = await pRes.json()
       const tData = await tRes.json()
       setRows((uData.unggahan ?? []) as UnggahanData[])
-      // Library picker options keyed by ID (labels can duplicate).
+      // Library picker options keyed by ID (labels can duplicate). The item's
+      // featured product ids (ADR-0008) drive the Product field's cascade.
       setLibraryItems(
-        ((iData.photos ?? []) as Array<{ id: string; judul?: string | null; brand?: string | null; productName?: string | null; jenis?: string; productId?: string | null }>).map(
-          (p) => ({ id: p.id, name: libraryItemLabel(p), type: p.jenis ?? '', productId: p.productId ?? null }),
+        ((iData.photos ?? []) as Array<{ id: string; judul?: string | null; products?: Array<{ productId?: string | null; brand?: string | null; productName?: string | null }>; jenis?: string }>).map(
+          (p) => ({
+            id: p.id,
+            name: libraryItemLabel(p),
+            type: p.jenis ?? '',
+            productIds: (p.products ?? []).map((x) => x.productId).filter((id): id is string => !!id),
+          }),
         ),
       )
       setProductOptions(
@@ -180,7 +189,8 @@ export function UnggahanPanel() {
           effectiveTiktokLink: p.effectiveTiktokLink ?? null,
         })),
       )
-      setAccounts((aData.accounts ?? []) as AccountOption[])
+      // Registry rows speak `username`; the picker option stays `name`.
+      setAccounts(toAccountOptions(aData.accounts ?? []))
       // Only active members can be picked as PIC; deactivated ones stay
       // resolvable in existing rows via the list API's picName enrichment.
       setActiveMembers(

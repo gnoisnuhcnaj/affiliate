@@ -49,17 +49,24 @@ export function ProductGallery({
           id: p.id,
           filename: p.photoFilename as string,
           extraFilenames: extraFilenames[p.id] ?? [],
-          jenis: 'single_photo',
+          jenis: 'single_photo' as const,
           judul: null,
-          affiliateLink: p.shopeeLink,
-          productName: p.name,
-          brand: p.brand,
           picName: p.picName ?? '',
-          productId: p.id,
-          shopeeLink: p.shopeeLink,
-          tiktokLink: p.tiktokLink ?? null,
           comment: null,
           uploadedAt: p.createdAt,
+          // A registry item IS one (primary) product — snapshot mirrors it.
+          productName: p.name,
+          brand: p.brand,
+          products: [
+            {
+              productId: p.id,
+              productName: p.name,
+              brand: p.brand,
+              shopeeLink: p.shopeeLink,
+              tiktokLink: p.tiktokLink ?? null,
+              affiliateLink: p.shopeeLink,
+            },
+          ],
         })),
     [products, extraFilenames],
   )
@@ -123,9 +130,10 @@ export function ProductGallery({
                       productName: product.productName,
                       brand: product.brand,
                       picName: product.picName,
-                      affiliateLink: product.shopeeLink || product.affiliateLink,
-                      shopeeLink: product.shopeeLink,
-                      tiktokLink: product.tiktokLink,
+                      // The registry item IS the primary product row.
+                      affiliateLink: product.products[0]?.affiliateLink ?? '',
+                      shopeeLink: product.products[0]?.shopeeLink ?? '',
+                      tiktokLink: product.products[0]?.tiktokLink ?? null,
                       uploadedAt: product.uploadedAt,
                     }}
                     open={open}

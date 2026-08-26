@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { nanoid } from 'nanoid'
 import { requireAuth } from '@/lib/api-auth-middleware'
 import { r2Configured, createVideoUpload, presignVideoParts } from '@/lib/r2'
+import { contentObjectKey } from '@/lib/photos'
 import { PART_SIZE_BYTES, planParts, validateVideoDeclaration, videoExtensionFor } from '@/lib/video-upload'
 
 export const dynamic = 'force-dynamic'
@@ -28,7 +29,7 @@ export async function POST(request: Request) {
     const validationError = validateVideoDeclaration(contentType, size)
     if (validationError) return NextResponse.json({ error: validationError }, { status: 400 })
 
-    const key = `${nanoid()}.${videoExtensionFor(contentType)}`
+    const key = contentObjectKey(nanoid(), 'video', videoExtensionFor(contentType))
     const uploadId = await createVideoUpload(key, contentType)
     const parts = planParts(size)
     const urls = await presignVideoParts(

@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { nanoid } from 'nanoid'
-import { extensionFor, validatePhoto } from '@/lib/photos'
+import { contentObjectKey, extensionFor, validatePhoto } from '@/lib/photos'
 import { r2Configured, uploadPhoto } from '@/lib/r2'
 import { requireAuth } from '@/lib/api-auth-middleware'
 
@@ -29,7 +29,7 @@ export async function POST(request: Request) {
     if (validationError) return NextResponse.json({ error: validationError }, { status: 400 })
 
     const buffer = new Uint8Array(await file.arrayBuffer())
-    const filename = `${nanoid()}.${extensionFor(file.type)}`
+    const filename = contentObjectKey(nanoid(), 'photo', extensionFor(file.type))
     await uploadPhoto(filename, buffer, file.type)
     return NextResponse.json({ filename }, { status: 201 })
   } catch (error) {
