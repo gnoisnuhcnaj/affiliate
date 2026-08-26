@@ -1,10 +1,16 @@
 import { NextResponse } from 'next/server'
-import { eq, inArray } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import { getDbOrThrow } from '@/db'
-import { products, socialAccounts, unggahans } from '@/db/schema'
+import { socialAccounts, unggahans } from '@/db/schema'
 import { requireAuth } from '@/lib/api-auth-middleware'
 import { resolveActiveMember } from '@/lib/identity'
-import { deleteUnggahan, getUnggahanProductIds, updateUnggahan, validateUnggahan } from '@/lib/api-unggahan'
+import {
+  allProductsExist,
+  deleteUnggahan,
+  getUnggahanProductIds,
+  updateUnggahan,
+  validateUnggahan,
+} from '@/lib/api-unggahan'
 
 export const dynamic = 'force-dynamic'
 
@@ -45,11 +51,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     })
     if (mergedError) return NextResponse.json({ error: mergedError }, { status: 400 })
 
-    if (body.productIds !== undefined) {
-      const found = await db.select({ id: products.id }).from(products).where(inArray(products.id, body.productIds))
-      if (found.length !== new Set(body.productIds).size) {
-        return NextResponse.json({ error: 'Ada produk yang tidak ditemukan' }, { status: 400 })
-      }
+    if (body.productIds !== undefined && !(await allProductsExist(db, body.productIds))) {
+      return NextResponse.json({ error: 'Ada produk yang tidak ditemukan' }, { status: 400 })
     }
 
     if (body.socialAccountId !== undefined && body.socialAccountId !== row.socialAccountId) {

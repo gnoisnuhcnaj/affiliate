@@ -220,10 +220,11 @@ export interface UnggahanInput {
 
 /** Replace the product selection of one Unggahan, keeping the given order. */
 async function setUnggahanProducts(db: DbConnection, unggahanId: string, productIds: string[]): Promise<void> {
+  const uniqueIds = [...new Set(productIds)]
   await db.delete(unggahanProducts).where(eq(unggahanProducts.unggahanId, unggahanId))
-  if (productIds.length === 0) return
+  if (uniqueIds.length === 0) return
   await db.insert(unggahanProducts).values(
-    productIds.map((productId, position) => ({ id: nanoid(), unggahanId, productId, position })),
+    uniqueIds.map((productId, position) => ({ id: nanoid(), unggahanId, productId, position })),
   )
 }
 

@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { Images } from 'lucide-react'
 import { InView } from '@/components/core/in-view'
@@ -72,6 +72,14 @@ export function GalleryGrid({
     [imageItems],
   )
 
+  // Reels have no modal (inline players), so their deep link scrolls the
+  // card into view instead — the media is already "previewed" in place.
+  const reelRef = useRef<HTMLDivElement | null>(null)
+  const deepLinkedReel = autoOpenItemId !== undefined && autoOpenItemId !== null && reels.some((r) => r.id === autoOpenItemId)
+  useEffect(() => {
+    if (deepLinkedReel) reelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, [deepLinkedReel])
+
   if (initialPhotos.length === 0) {
     return <p className="py-8 text-center text-sm text-muted-foreground">Tidak ada konten yang cocok dengan filter.</p>
   }
@@ -123,6 +131,7 @@ export function GalleryGrid({
         {reels.map((photo) => (
           <div
             key={photo.id}
+            ref={photo.id === autoOpenItemId ? reelRef : undefined}
             className="group relative overflow-hidden rounded-[20px] border bg-card text-left"
           >
             <video

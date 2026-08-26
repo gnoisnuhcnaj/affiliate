@@ -500,6 +500,11 @@ export function NewUnggahanDialog({
                     {m.type === 'agent' ? ' · Agent' : ''}
                   </SelectItem>
                 ))}
+                {/* Editing a row whose stored PIC has since been deactivated:
+                    keep them selectable so a save never re-attributes the row. */}
+                {unggahan?.picMemberId && unggahan.picName && !members.some((m) => m.id === unggahan.picMemberId) && (
+                  <SelectItem value={unggahan.picMemberId}>{unggahan.picName} (nonaktif)</SelectItem>
+                )}
               </SelectContent>
             </Select>
             {members.length === 0 && (

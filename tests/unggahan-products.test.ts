@@ -86,6 +86,16 @@ describe('unggahan ↔ produk relation', () => {
     expect(row.products.map((p) => p.id)).toEqual([p3])
   })
 
+  it('collapses duplicate picks into one relation row', async () => {
+    const db = await createTestDb()
+    const p1 = await seedProduct(db, 'Serum A')
+    const id = await seedUnggahan(db, { productIds: [p1, p1] })
+
+    expect(await countUnggahanReferences(db, p1)).toBe(1)
+    const row = (await listUnggahans(db)).find((r) => r.id === id)!
+    expect(row.products).toHaveLength(1)
+  })
+
   it('keeps rows without products listed as an empty selection (legacy)', async () => {
     const db = await createTestDb()
     const id = nanoid()

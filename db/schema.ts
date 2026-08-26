@@ -282,8 +282,9 @@ export const unggahans = pgTable(
 /**
  * Products marketed by one Unggahan — many-to-many, stored in selection order
  * (position). Every Unggahan carries at least one product; TikTok publications
- * may only carry one brand (see CONTEXT.md, Unggahan). Deleting a product that
- * is still referenced is refused (no ON DELETE on productId).
+ * may only carry one brand — a rule enforced in the picker UI (client-side),
+ * not by the database (see CONTEXT.md, Unggahan). Deleting a product that is
+ * still referenced is refused (no ON DELETE on productId).
  */
 export const unggahanProducts = pgTable(
   'unggahan_products',
