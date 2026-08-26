@@ -92,6 +92,57 @@ const COLLECTIONS = [
   },
 ] as const
 
+// Akun Sosmed untuk halaman /uploaded (dedupe per platform → nama sama di
+// platform beda tetap dua baris).
+const SOCIAL_ACCOUNTS = [
+  { name: '@livou.dummy', platform: 'threads', handledBy: 'agent' },
+  { name: '@livoudummy', platform: 'tiktok', handledBy: 'staff' },
+  { name: '@livou.dummy', platform: 'instagram', handledBy: 'staff' },
+] as const
+
+// Unggahan dummy: link host HARUS cocok dengan platform (detectPlatform).
+// daysAgo menyebarkan tanggal upload supaya urutan tabel realistis.
+const UNGGAHANS = [
+  {
+    accountName: '@livou.dummy',
+    platform: 'threads',
+    linkUpload: 'https://www.threads.net/@livou.dummy/post/CdgDummySeed01',
+    daysAgo: 6,
+    notes: '🧪 Data demo — performa paling kuat',
+  },
+  {
+    accountName: '@livoudummy',
+    platform: 'tiktok',
+    linkUpload: 'https://www.tiktok.com/@livoudummy/video/7412345678901234567',
+    daysAgo: 4,
+    notes: '🧪 Data demo — FYP, banyak save',
+  },
+  {
+    accountName: '@livou.dummy',
+    platform: 'instagram',
+    linkUpload: 'https://www.instagram.com/p/CdgDummySeed02',
+    daysAgo: 2,
+    notes: null,
+  },
+  {
+    accountName: '@livou.dummy',
+    platform: 'threads',
+    linkUpload: 'https://www.threads.net/@livou.dummy/post/CdgDummySeed03',
+    daysAgo: 0,
+    notes: null,
+  },
+] as const
+
+// Dua snapshot metrik per unggahan (48h lalu vs sekarang) supaya kolom delta
+// terisi. Kunci mengikuti METRIC_LABELS di lib/metrics-format.ts. Baris terakhir
+// sengaja tanpa commerce supaya kolom Sales/Revenue juga mendemokan nilai kosong.
+const UNGGAHAN_METRICS = [
+  { views: 12400, likes: 861, comments: 64, shares: 41, klikEtalase: 318, sales: 12, revenue: 1_250_000 },
+  { views: 45200, likes: 3210, comments: 182, shares: 95, saves: 214, klikEtalase: 964, sales: 45, revenue: 4_680_000 },
+  { views: 8210, likes: 405, comments: 33, shares: 12, klikEtalase: 207, sales: 8, revenue: 840_000 },
+  { views: 2630, likes: 151, comments: 9, shares: 4 },
+] as const
+
 const HUNTS = [
   {
     slug: 'A1dummyhunt',
@@ -167,10 +218,36 @@ if (target === 'prod') {
 
 // ---------- HTTP helpers ----------
 
+/**
+ * Dashboard routes sit behind a session cookie when DASHBOARD_PASSWORD is set
+ * (prod, or local .env that copied it). Without it (auth disabled) no login is
+ * needed. Returns the raw Cookie header value or null.
+ */
+async function loginSession(): Promise<string | null> {
+  const password = envVars.DASHBOARD_PASSWORD ?? process.env.DASHBOARD_PASSWORD
+  if (!password) return null
+  const res = await fetch(`${BASE_URL}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ password }),
+  })
+  const result = (await res.json()) as { error?: string }
+  if (!res.ok) throw new Error(`Login dashboard gagal -> ${res.status}: ${result.error}`)
+  const raw = res.headers.getSetCookie().find((c) => c.startsWith('dash_session='))
+  if (!raw) throw new Error('Cookie dash_session tidak ada pada respons login')
+  console.log('Login dashboard OK — pakai sesi cookie untuk API')
+  return raw.split(';')[0]
+}
+
+let sessionCookie: string | null = null
+
 async function api<T>(method: string, urlPath: string, body?: unknown): Promise<T> {
   const res = await fetch(`${BASE_URL}${urlPath}`, {
     method,
-    headers: { 'content-type': 'application/json' },
+    headers: {
+      'content-type': 'application/json',
+      ...(sessionCookie ? { cookie: sessionCookie } : {}),
+    },
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   const text = await res.text()
@@ -236,7 +313,8 @@ function solidPng(width: number, height: number, [r, g, b]: [number, number, num
 // ---------- main flow ----------
 
 async function main() {
-  // 0. Sanity check + agent heartbeat
+  // 0. Session login (skip saat auth disabled) + sanity check + agent heartbeat
+  sessionCookie = await loginSession()
   const health = await api<{ photos: unknown[] }>('GET', '/api/photos')
   console.log(`Target ${BASE_URL} hidup. Foto saat ini: ${health.photos.length}`)
   await agentApi('POST', '/api/agent/heartbeat', {})
@@ -276,7 +354,11 @@ async function main() {
     form.append('shopeeLink', product.shopeeLink)
     form.append('tiktokLink', product.tiktokLink)
     form.append('picName', product.picName)
-    const res = await fetch(`${BASE_URL}/api/products`, { method: 'POST', body: form })
+    const res = await fetch(`${BASE_URL}/api/products`, {
+      method: 'POST',
+      body: form,
+      headers: sessionCookie ? { cookie: sessionCookie } : {},
+    })
     const result = (await res.json()) as { product?: { id: string }; error?: string }
     if (!res.ok || !result.product) {
       throw new Error(`Register ${product.slug} gagal -> ${res.status}: ${result.error}`)
@@ -295,7 +377,11 @@ async function main() {
     form.append('photos', new Blob([new Uint8Array(bytes)], { type: 'image/png' }), filename)
     form.append('pics', picName)
     if (productId) form.append('productId', productId)
-    const res = await fetch(`${BASE_URL}/api/photos`, { method: 'POST', body: form })
+    const res = await fetch(`${BASE_URL}/api/photos`, {
+      method: 'POST',
+      body: form,
+      headers: sessionCookie ? { cookie: sessionCookie } : {},
+    })
     const result = (await res.json()) as { added?: Array<{ id: string }>; errors?: string[] }
     if (!res.ok || !result.added?.length) {
       throw new Error(`Upload ${filename} gagal -> ${res.status}: ${JSON.stringify(result.errors ?? result)}`)
@@ -335,7 +421,11 @@ async function main() {
     form.append('productNames', GALLERY_UNLINKED_PHOTO.productName)
     form.append('brands', GALLERY_UNLINKED_PHOTO.brand)
     form.append('pics', GALLERY_UNLINKED_PHOTO.picName)
-    const res = await fetch(`${BASE_URL}/api/photos`, { method: 'POST', body: form })
+    const res = await fetch(`${BASE_URL}/api/photos`, {
+      method: 'POST',
+      body: form,
+      headers: sessionCookie ? { cookie: sessionCookie } : {},
+    })
     const result = (await res.json()) as { added?: Array<{ id: string }>; errors?: string[] }
     if (!res.ok || !result.added?.length) {
       throw new Error(`Upload ${GALLERY_UNLINKED_PHOTO.slug} gagal -> ${res.status}: ${JSON.stringify(result.errors ?? result)}`)
@@ -421,16 +511,87 @@ async function main() {
     console.log(`  + task @${failedTask.accountUsername} gagal untuk ${failedTask.postUrl} (bisa di-reset dari Tracker)`)
   }
 
-  // 8. Summary
+  // 8. Akun Sosmed untuk /uploaded (idempotent: 409 on duplicate name+platform)
+  step('Akun Sosmed')
+  for (const account of SOCIAL_ACCOUNTS) {
+    try {
+      await api('POST', '/api/social-accounts', { ...account, notes: '🧪 Data demo' })
+      console.log(`  + ${account.name} (${account.platform}, ${account.handledBy})`)
+    } catch (error) {
+      if (String(error).includes('409')) {
+        console.log(`  ~ ${account.name} @${account.platform} sudah ada, skip`)
+      } else {
+        throw error
+      }
+    }
+  }
+  const socialAccounts = await api<{
+    accounts: Array<{ id: string; name: string; platform: string }>
+  }>('GET', '/api/social-accounts')
+
+  // 9. Unggahan: foto library × akun sosmed, dedupe by linkUpload.
+  step('Unggahan (/uploaded)')
+  const allPhotos = await api<{ photos: Array<{ id: string }> }>('GET', '/api/photos')
+  if (allPhotos.photos.length === 0) throw new Error('Tidak ada foto library — seed galeri dulu')
+  const existingUnggahan = await api<{ unggahan: Array<{ linkUpload: string }> }>('GET', '/api/unggahan')
+  const knownLinks = new Set(existingUnggahan.unggahan.map((u) => u.linkUpload))
+  for (let i = 0; i < UNGGAHANS.length; i++) {
+    const row = UNGGAHANS[i]
+    if (knownLinks.has(row.linkUpload)) {
+      console.log(`  ~ unggahan ${row.platform} sudah ada, skip`)
+      continue
+    }
+    const account = socialAccounts.accounts.find((a) => a.name === row.accountName && a.platform === row.platform)
+    if (!account) throw new Error(`Akun sosmed "${row.accountName}" (${row.platform}) tidak ditemukan`)
+    // Rotate through library photos so each dummy post gets a different item.
+    const photoId = allPhotos.photos[i % allPhotos.photos.length].id
+    const uploadedAt = new Date(Date.now() - row.daysAgo * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+    await api('POST', '/api/unggahan', {
+      photoId,
+      platform: row.platform,
+      socialAccountId: account.id,
+      linkUpload: row.linkUpload,
+      uploadedAt,
+      ...(row.notes ? { notes: row.notes } : {}),
+    })
+    console.log(`  + ${row.platform} oleh ${row.accountName} (${uploadedAt})`)
+  }
+
+  // 10. Metrik engagement: dua snapshot per unggahan tanpa pengukuran (48h lalu
+  // vs sekarang) supaya kolom delta terisi. Yang sudah terukur tidak diulang —
+  // rerun tidak menumpuk snapshot.
+  step('Metrik unggahan')
+  const unggahanNow = await api<{
+    unggahan: Array<{ id: string; linkUpload: string; latestMetrics: Record<string, number> | null }>
+  }>('GET', '/api/unggahan')
+  const metricsByLink = new Map<string, Record<string, number>>(
+    UNGGAHANS.map((u, i) => [u.linkUpload, UNGGAHAN_METRICS[i] as Record<string, number>]),
+  )
+  let measured = 0
+  for (const u of unggahanNow.unggahan) {
+    const base = metricsByLink.get(u.linkUpload)
+    if (!base || u.latestMetrics) continue
+    const at48hAgo = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString()
+    const earlier = Object.fromEntries(Object.entries(base).map(([k, v]) => [k, Math.round(v * 0.7)]))
+    await agentApi('POST', '/api/agent/unggahan-metrics/report', { id: u.id, metrics: earlier, measuredAt: at48hAgo })
+    await agentApi('POST', '/api/agent/unggahan-metrics/report', { id: u.id, metrics: base })
+    measured++
+    console.log(`  + 2 snapshot metrik untuk ${u.linkUpload}`)
+  }
+  if (measured === 0) console.log('  ~ semua unggahan dummy sudah punya metrik, skip')
+
+  // 11. Summary
   step('Ringkasan')
   const after = await api<{ photos: unknown[] }>('GET', '/api/photos')
   const afterCollections = await api<{ collections: unknown[] }>('GET', '/api/collections')
   const afterAccounts = await api<{ accounts: unknown[] }>('GET', '/api/accounts')
   const afterProducts = await api<{ products: unknown[] }>('GET', '/api/products')
+  const afterUnggahan = await api<{ unggahan: unknown[] }>('GET', '/api/unggahan')
+  const afterSocial = await api<{ accounts: unknown[] }>('GET', '/api/social-accounts')
   console.log(
-    `  foto: ${after.photos.length} | produk: ${afterProducts.products.length} | koleksi: ${afterCollections.collections.length} | akun: ${afterAccounts.accounts.length} | hunts: ${huntIds.length + 1}`,
+    `  foto: ${after.photos.length} | produk: ${afterProducts.products.length} | koleksi: ${afterCollections.collections.length} | akun Hermes: ${afterAccounts.accounts.length} | hunts: ${huntIds.length + 1} | akun sosmed: ${afterSocial.accounts.length} | unggahan: ${afterUnggahan.unggahan.length}`,
   )
-  console.log(`\nSelesai ✅ Cek halaman Overview, Gallery, Produk, Koleksi, Hunting, Tracker, dan Akun di ${BASE_URL}`)
+  console.log(`\nSelesai ✅ Cek halaman Overview, Gallery, Produk, Koleksi, Uploaded, Hunting, Tracker, dan Akun di ${BASE_URL}`)
 }
 
 main().catch((error) => {
