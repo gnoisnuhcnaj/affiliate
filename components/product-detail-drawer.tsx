@@ -23,7 +23,6 @@ import {
   DrawerTitle,
 } from '@/components/ui/drawer'
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
-import { Input } from '@/components/ui/input'
 import { Separator } from '@/components/ui/separator'
 import type { GalleryPhoto } from './gallery-grid'
 import { ContentProductsTable } from '@/components/content-products-table'
@@ -71,7 +70,6 @@ export function ProductDetailDrawer({
   // Registered catalog for the picker, fetched once when the drawer opens.
   const [catalog, setCatalog] = useState<UploadableProduct[]>([])
   const catalogFetched = useRef(false)
-  const [picName, setPicName] = useState('')
 
   const primaryRef = product?.products[0]
 
@@ -89,7 +87,6 @@ export function ProductDetailDrawer({
           tiktokLink: ref.tiktokLink,
         })),
       )
-      setPicName(product.picName ?? '')
       setEditing(true)
       setAttempted(false)
     }
@@ -119,20 +116,18 @@ export function ProductDetailDrawer({
 
   if (!product) return null
 
-  const picNameFilled = picName.trim().length > 0
+  // PIC is fixed at register/+ New Content time (picked from the staff list) —
+  // it is display-only here, never part of the PATCH payload.
   const productsFilled = selectedProducts.length > 0
 
   const handleSave = async () => {
-    setAttempted(true)
-    if (!picNameFilled) return
-    if (primaryRef && !productsFilled) return
+    setSaving(true)
     setSaving(true)
     try {
       const res = await fetch(`/api/photos/${product.id}`, {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
-          picName: picName.trim(),
           ...(primaryRef ? { productIds: selectedProducts.map((p) => p.id).filter(Boolean) } : {}),
         }),
       })
@@ -222,21 +217,9 @@ export function ProductDetailDrawer({
                 )}
               </Field>
 
-              <Field data-invalid={editing && attempted && !picNameFilled ? '' : undefined}>
-                <FieldLabel htmlFor="drawer-pic">PIC</FieldLabel>
-                {editing ? (
-                  <>
-                    <Input
-                      id="drawer-pic"
-                      value={picName}
-                      onChange={(e) => setPicName(e.target.value)}
-                      aria-invalid={attempted && !picNameFilled}
-                    />
-                    {attempted && !picNameFilled && <FieldError>PIC wajib diisi</FieldError>}
-                  </>
-                ) : (
-                  <span className="text-sm">{product.picName || '—'}</span>
-                )}
+              <Field>
+                <FieldLabel>PIC</FieldLabel>
+                <span className="text-sm">{product.picName || '—'}</span>
               </Field>
 
               {!primaryRef && (
