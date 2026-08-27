@@ -76,7 +76,8 @@ export function ProductDetailDrawer({
 
   const primaryRef = product?.products[0]
 
-  // Sync form state whenever the drawer opens for a product
+  // Sync form state whenever the drawer opens for a product. Opening the
+  // drawer IS entering edit mode — there is no separate edit toggle.
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     if (open && product) {
@@ -84,38 +85,33 @@ export function ProductDetailDrawer({
       setBrand(primaryRef?.brand || null)
       setPicName(product.picName ?? '')
       setComment(product.comment ?? '')
-      setEditing(false)
+      setEditing(true)
       setAttempted(false)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, product])
   /* eslint-enable react-hooks/set-state-in-effect */
 
+  // Brand suggestions come from the registered catalog, fetched once per
+  // session when the drawer first opens (same widget as + New Product).
+  useEffect(() => {
+    if (!open || catalogFetched.current) return
+    catalogFetched.current = true
+    fetch('/api/products')
+      .then((res) => res.json())
+      .then((data) => {
+        const brands = [...new Set(((data.products ?? []) as Array<{ brand?: string }>).map((p) => (p.brand ?? '').trim()).filter(Boolean))]
+        brands.sort((a, b) => a.localeCompare(b))
+        setBrandOptions(brands)
+      })
+      .catch(() => {})
+  }, [open])
+
   if (!product) return null
 
   const picNameFilled = picName.trim().length > 0
   const productNameFilled = productName.trim().length > 0
   const brandFilled = brand !== null && brand.trim().length > 0
-
-  const startEdit = () => {
-    setProductName(primaryRef?.productName ?? product.productName ?? '')
-    setBrand(primaryRef?.brand || null)
-    setPicName(product.picName ?? '')
-    setComment(product.comment ?? '')
-    setAttempted(false)
-    setEditing(true)
-    if (!catalogFetched.current) {
-      catalogFetched.current = true
-      fetch('/api/products')
-        .then((res) => res.json())
-        .then((data) => {
-          const brands = [...new Set(((data.products ?? []) as Array<{ brand?: string }>).map((p) => (p.brand ?? '').trim()).filter(Boolean))]
-          brands.sort((a, b) => a.localeCompare(b))
-          setBrandOptions(brands)
-        })
-        .catch(() => {})
-    }
-  }
 
   const handleSave = async () => {
     setAttempted(true)
@@ -190,7 +186,6 @@ export function ProductDetailDrawer({
               {editing ? 'Ubah informasi foto produk' : 'Informasi lengkap foto dan link affiliate'}
             </DrawerDescription>
           </DrawerHeader>
-
           <div className="max-h-[60vh] overflow-y-auto px-4 pb-2">
             <FieldGroup>
               {/* Same field widgets as the + New Product form: free-text name
@@ -306,7 +301,6 @@ export function ProductDetailDrawer({
                 <Button variant="destructive" onClick={() => setConfirmOpen(true)}>
                   Hapus
                 </Button>
-                <Button onClick={startEdit}>Edit</Button>
               </>
             )}
           </DrawerFooter>
