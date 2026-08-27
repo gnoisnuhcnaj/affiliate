@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
-import { Autocomplete } from '@/components/autocomplete-combobox'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -28,6 +27,8 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Separator } from '@/components/ui/separator'
 import type { GalleryPhoto } from './gallery-grid'
+import { ContentProductsTable } from '@/components/content-products-table'
+import type { UploadableProduct } from '@/components/gallery-upload-sheet'
 
 // The 9:16 carousel card is sized by viewport height, so its rendered width is
 // dynamic. The drawer mirrors that with the same formula (9/16 of the card's
@@ -62,14 +63,14 @@ export function ProductDetailDrawer({
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [attempted, setAttempted] = useState(false)
 
-  // Form fields (edit mode). Name/brand edit the PRIMARY row's snapshot text
-  // (ADR-0008) — the registry row itself is untouched; the registry keeps its
-  // own name and a later re-snapshot resets this label.
-  const [productName, setProductName] = useState('')
-  const [brand, setBrand] = useState<string | null>(null)
-  // Brand suggestions come from the registered catalog, fetched once when the
-  // drawer first enters edit mode (same widget as + New Product).
-  const [brandOptions, setBrandOptions] = useState<string[]>([])
+  // Form state (edit mode). Featured products are EDITED as a whole table via
+  // ContentProductsTable (same widget as + New Content) and saved through
+  // PATCH productIds — a wholesale snapshot replace per ADR-0008. Labels
+  // therefore come from the registry; free-text renaming of a single snapshot
+  // row was retired in favor of picking real products.
+  const [selectedProducts, setSelectedProducts] = useState<UploadableProduct[]>([])
+  // Registered catalog for the picker, fetched once when the drawer opens.
+  const [catalog, setCatalog] = useState<UploadableProduct[]>([])
   const catalogFetched = useRef(false)
   const [picName, setPicName] = useState('')
   const [comment, setComment] = useState('')
@@ -81,28 +82,40 @@ export function ProductDetailDrawer({
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     if (open && product) {
-      setProductName(primaryRef?.productName ?? product.productName ?? '')
-      setBrand(primaryRef?.brand || null)
+      setSelectedProducts(
+        product.products.map((ref) => ({
+          id: ref.productId ?? '',
+          brand: ref.brand,
+          name: ref.productName,
+          shopeeLink: ref.shopeeLink,
+          tiktokLink: ref.tiktokLink,
+        })),
+      )
       setPicName(product.picName ?? '')
       setComment(product.comment ?? '')
       setEditing(true)
       setAttempted(false)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, product])
   /* eslint-enable react-hooks/set-state-in-effect */
 
-  // Brand suggestions come from the registered catalog, fetched once per
-  // session when the drawer first opens (same widget as + New Product).
+  // The picker needs the full registered catalog, fetched once per session
+  // when the drawer first opens (same widget as + New Content).
   useEffect(() => {
     if (!open || catalogFetched.current) return
     catalogFetched.current = true
     fetch('/api/products')
       .then((res) => res.json())
       .then((data) => {
-        const brands = [...new Set(((data.products ?? []) as Array<{ brand?: string }>).map((p) => (p.brand ?? '').trim()).filter(Boolean))]
-        brands.sort((a, b) => a.localeCompare(b))
-        setBrandOptions(brands)
+        setCatalog(
+          ((data.products ?? []) as Array<{ id: string; brand?: string; name?: string; shopeeLink?: string; tiktokLink?: string | null }>).map((p) => ({
+            id: p.id,
+            brand: p.brand ?? '',
+            name: p.name ?? '',
+            shopeeLink: p.shopeeLink ?? '',
+            tiktokLink: p.tiktokLink ?? null,
+          })),
+        )
       })
       .catch(() => {})
   }, [open])
@@ -110,13 +123,12 @@ export function ProductDetailDrawer({
   if (!product) return null
 
   const picNameFilled = picName.trim().length > 0
-  const productNameFilled = productName.trim().length > 0
-  const brandFilled = brand !== null && brand.trim().length > 0
+  const productsFilled = selectedProducts.length > 0
 
   const handleSave = async () => {
     setAttempted(true)
     if (!picNameFilled) return
-    if (primaryRef && (!productNameFilled || !brandFilled)) return
+    if (primaryRef && !productsFilled) return
     setSaving(true)
     try {
       const res = await fetch(`/api/photos/${product.id}`, {
@@ -125,7 +137,7 @@ export function ProductDetailDrawer({
         body: JSON.stringify({
           picName: picName.trim(),
           comment: comment.trim(),
-          ...(primaryRef ? { productName: productName.trim(), brand: brand!.trim() } : {}),
+          ...(primaryRef ? { productIds: selectedProducts.map((p) => p.id).filter(Boolean) } : {}),
         }),
       })
       if (!res.ok) {
@@ -188,44 +200,29 @@ export function ProductDetailDrawer({
           </DrawerHeader>
           <div className="max-h-[60vh] overflow-y-auto px-4 pb-2">
             <FieldGroup>
-              {/* Same field widgets as the + New Product form: free-text name
-                  input, brand Autocomplete over registered brands. Editing
-                  writes the PRIMARY row snapshot only — registry untouched. */}
-              <Field data-invalid={editing && attempted && !productNameFilled ? '' : undefined}>
-                <FieldLabel htmlFor="drawer-product-name">Nama Produk</FieldLabel>
+              {/* Same field widget as the + New Content form: the ordered
+                  products mini-table with its brand-grouped picker. Editing
+                  saves a wholesale snapshot replace (PATCH productIds) —
+                  labels come from the registry per ADR-0008. */}
+              <Field data-invalid={editing && attempted && primaryRef && !productsFilled ? '' : undefined}>
+                <FieldLabel>Produk</FieldLabel>
                 {editing && primaryRef ? (
                   <>
-                    <Input
-                      id="drawer-product-name"
-                      value={productName}
-                      onChange={(e) => setProductName(e.target.value)}
-                      aria-invalid={attempted && !productNameFilled}
+                    <ContentProductsTable
+                      products={catalog}
+                      selected={selectedProducts}
+                      onChange={setSelectedProducts}
                     />
-                    {attempted && !productNameFilled && <FieldError>Nama produk wajib diisi.</FieldError>}
-                  </>
-                ) : (
-                  <span className="text-sm font-medium">{product.productName || '—'}</span>
-                )}
-              </Field>
-
-              <Field data-invalid={editing && attempted && !brandFilled ? '' : undefined}>
-                <FieldLabel>Brand</FieldLabel>
-                {editing && primaryRef ? (
-                  <>
-                    <Autocomplete
-                      options={brandOptions}
-                      value={brand}
-                      onChange={setBrand}
-                      placeholder="Pilih brand atau ketik yang baru"
-                      allowCreate
-                      invalid={attempted && !brandFilled}
-                    />
-                    {attempted && !brandFilled && (
-                      <FieldError>Pilih brand dari daftar, atau ketik nama baru lalu pilih “Baru: …”.</FieldError>
+                    {attempted && !productsFilled && (
+                      <FieldError>Minimal satu produk harus dipilih.</FieldError>
                     )}
                   </>
                 ) : (
-                  <span className="text-sm font-medium">{product.brand}</span>
+                  <ContentProductsTable
+                    products={[]}
+                    selected={selectedProducts}
+                    readOnly
+                  />
                 )}
               </Field>
 
