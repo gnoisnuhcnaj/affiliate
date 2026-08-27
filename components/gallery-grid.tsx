@@ -34,37 +34,33 @@ const CARD_VARIANTS = {
 }
 
 /**
- * Bottom overlay shared by every card variant, two columns of two lines:
- * left = primary product name over its brand, right = ID Content over jenis.
+ * Bottom overlay shared by every card variant, laid out as two full-width
+ * baseline-aligned rows: product name | ID Content, then brand | jenis.
  */
 function CardOverlay({ photo }: { photo: GalleryPhoto }) {
   const primary = photo.products[0]
   return (
     <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent px-4 pb-4">
-      <div className="flex items-end justify-between gap-3">
-        <div className="min-w-0">
-          {primary ? (
-            <>
-              <span className="block truncate text-sm font-medium text-white drop-shadow-md" title={primary.productName}>
-                {primary.productName}
-              </span>
-              <span className="block truncate text-xs text-white/75 drop-shadow-md" title={primary.brand}>
-                {primary.brand || '—'}
-              </span>
-            </>
-          ) : (
-            // Legacy item without featured products falls back to its display label.
-            <span className="block truncate text-sm font-medium text-white drop-shadow-md" title={libraryItemLabel(photo)}>
-              {libraryItemLabel(photo)}
-            </span>
-          )}
-        </div>
-        <div className="shrink-0 text-right">
-          <span className="block font-mono text-xs font-medium text-white drop-shadow-md">
-            {photo.contentCode ?? '—'}
+      <div className="flex items-baseline justify-between gap-3">
+        {primary ? (
+          <span className="min-w-0 truncate text-sm font-medium text-white drop-shadow-md" title={primary.productName}>
+            {primary.productName}
           </span>
-          <span className="block text-xs text-white/75 drop-shadow-md">{JENIS_LABELS[photo.jenis] ?? photo.jenis}</span>
-        </div>
+        ) : (
+          // Legacy item without featured products falls back to its display label.
+          <span className="min-w-0 truncate text-sm font-medium text-white drop-shadow-md" title={libraryItemLabel(photo)}>
+            {libraryItemLabel(photo)}
+          </span>
+        )}
+        <span className="shrink-0 font-mono text-xs font-medium text-white drop-shadow-md">
+          {photo.contentCode ?? '—'}
+        </span>
+      </div>
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="min-w-0 truncate text-xs text-white/75 drop-shadow-md" title={primary?.brand}>
+          {primary?.brand || '—'}
+        </span>
+        <span className="shrink-0 text-xs text-white/75 drop-shadow-md">{JENIS_LABELS[photo.jenis] ?? photo.jenis}</span>
       </div>
     </div>
   )
