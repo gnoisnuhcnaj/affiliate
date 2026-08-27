@@ -174,7 +174,7 @@ describe('deleteLibraryItem', () => {
     const db = await createTestDb()
     await seedItem(db, { id: 'used' })
     const accountId = nanoid()
-    await db.insert(accounts).values({ id: accountId, username: '@livou', platform: 'threads', handledBy: 'staff' })
+    await db.insert(accounts).values({ id: accountId, username: '@livou', platform: 'threads', handledBy: 'human' })
     await db.insert(unggahans).values({
       id: nanoid(),
       photoId: 'used',

@@ -26,10 +26,14 @@ tabel berbeda.
 - **Form = identitas murni; operasional lewat tabel** (revisi 2026-08-26). Tambah Akun hanya
   menanyakan platform, username, email, password — semuanya wajib. Persona/PIC/status
   dilengkapi belakangan via Edit; `dailyLimit` dikelola per-baris lewat aksi "Set batas
-  harian…" di tabel (kosong = bukan akun komentar agent); kolom `handledBy` ("Ditangani")
-  tidak lagi ada di UI karena redundan dengan PIC (data lama tetap tersimpan dan dipakai
-  fallback label /uploaded). Tabel menampilkan username dan email sebagai kolom terpisah
-  plus tanggal dibuat.
+  harian…" di tabel (kosong = bukan akun komentar agent). Tabel menampilkan username dan
+  email sebagai kolom terpisah plus tanggal dibuat.
+- **Tipe (Team Type)** — revisi lanjutan hari yang sama: label "Ditangani" ternyata redundan
+  dengan PIC, tapi pembedanya tetap perlu, jadi `handledBy` dipresentasikan ulang sebagai
+  **Tipe**: `agent` (dijalankan Hermes) atau `human` (dioperasikan orang). Kolom kini NOT NULL
+  default `human` (migration 0019 meremaps nilai lama `staff`/NULL → `human`); dipilih saat
+  Edit, tidak di form daftar. Tipe berbeda dari peran Akun Threads: dailyLimit menentukan
+  pemakaian berkomentar agent, Tipe hanya klasifikasi kepemilikan.
 - **Migrasi masuk**: baris ketiga tabel lama di-backfill ke `accounts` dengan id asli
   dipertahankan sehingga FK `tasks`/`postings`/`unggahans`/`product_affiliate_links` tidak
   perlu remap data; dua tabel lama lalu di-drop.

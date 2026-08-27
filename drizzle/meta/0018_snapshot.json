@@ -1,9 +1,94 @@
 {
-  "id": "327a29fd-3db9-42d6-abdc-5a47ded2f46a",
-  "prevId": "41cb254c-972d-4eeb-88e1-b549f8cbb36e",
+  "id": "a6977c0d-8178-4305-b9f9-ec04d34737e0",
+  "prevId": "05aa29ed-b5c2-4935-96f5-9007e18e925d",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
+    "public.account_history": {
+      "name": "account_history",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "account_id": {
+          "name": "account_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "field": {
+          "name": "field",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "old_value": {
+          "name": "old_value",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "new_value": {
+          "name": "new_value",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "changed_at": {
+          "name": "changed_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "account_history_account_changed_idx": {
+          "name": "account_history_account_changed_idx",
+          "columns": [
+            {
+              "expression": "account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "changed_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "account_history_account_id_accounts_id_fk": {
+          "name": "account_history_account_id_accounts_id_fk",
+          "tableFrom": "account_history",
+          "tableTo": "accounts",
+          "columnsFrom": [
+            "account_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.accounts": {
       "name": "accounts",
       "schema": "",
@@ -14,18 +99,54 @@
           "primaryKey": true,
           "notNull": true
         },
+        "platform": {
+          "name": "platform",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'threads'"
+        },
         "username": {
           "name": "username",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "password_encrypted": {
+          "name": "password_encrypted",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "persona": {
+          "name": "persona",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pic": {
+          "name": "pic",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "daily_limit": {
           "name": "daily_limit",
           "type": "integer",
           "primaryKey": false,
-          "notNull": true,
-          "default": 50
+          "notNull": false
+        },
+        "handled_by": {
+          "name": "handled_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "status": {
           "name": "status",
@@ -34,6 +155,12 @@
           "notNull": true,
           "default": "'active'"
         },
+        "archived_at": {
+          "name": "archived_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "text",
@@ -41,18 +168,33 @@
           "notNull": true
         }
       },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "accounts_username_unique": {
-          "name": "accounts_username_unique",
-          "nullsNotDistinct": false,
+      "indexes": {
+        "accounts_platform_username_active_idx": {
+          "name": "accounts_platform_username_active_idx",
           "columns": [
-            "username"
-          ]
+            {
+              "expression": "platform",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "username",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "archived_at IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -87,78 +229,6 @@
         }
       },
       "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.affiliate_accounts": {
-      "name": "affiliate_accounts",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "platform": {
-          "name": "platform",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'active'"
-        },
-        "notes": {
-          "name": "notes",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "affiliate_accounts_name_platform_idx": {
-          "name": "affiliate_accounts_name_platform_idx",
-          "columns": [
-            {
-              "expression": "name",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "platform",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
@@ -425,6 +495,129 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.photo_products": {
+      "name": "photo_products",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "photo_id": {
+          "name": "photo_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "product_id": {
+          "name": "product_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "product_name": {
+          "name": "product_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "brand": {
+          "name": "brand",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "shopee_link": {
+          "name": "shopee_link",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tiktok_link": {
+          "name": "tiktok_link",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "affiliate_link": {
+          "name": "affiliate_link",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "photo_products_photo_position_idx": {
+          "name": "photo_products_photo_position_idx",
+          "columns": [
+            {
+              "expression": "photo_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "position",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "photo_products_photo_id_photos_id_fk": {
+          "name": "photo_products_photo_id_photos_id_fk",
+          "tableFrom": "photo_products",
+          "tableTo": "photos",
+          "columnsFrom": [
+            "photo_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "photo_products_product_id_products_id_fk": {
+          "name": "photo_products_product_id_products_id_fk",
+          "tableFrom": "photo_products",
+          "tableTo": "products",
+          "columnsFrom": [
+            "product_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.photo_slides": {
       "name": "photo_slides",
       "schema": "",
@@ -539,50 +732,12 @@
           "primaryKey": false,
           "notNull": false
         },
-        "affiliate_link": {
-          "name": "affiliate_link",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "product_name": {
-          "name": "product_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "brand": {
-          "name": "brand",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
         "pic_name": {
           "name": "pic_name",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
           "default": "''"
-        },
-        "product_id": {
-          "name": "product_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "shopee_link": {
-          "name": "shopee_link",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "tiktok_link": {
-          "name": "tiktok_link",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         },
         "comment": {
           "name": "comment",
@@ -598,21 +753,7 @@
         }
       },
       "indexes": {},
-      "foreignKeys": {
-        "photos_product_id_products_id_fk": {
-          "name": "photos_product_id_products_id_fk",
-          "tableFrom": "photos",
-          "tableTo": "products",
-          "columnsFrom": [
-            "product_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
+      "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
@@ -812,10 +953,10 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "product_affiliate_links_affiliate_account_id_affiliate_accounts_id_fk": {
-          "name": "product_affiliate_links_affiliate_account_id_affiliate_accounts_id_fk",
+        "product_affiliate_links_affiliate_account_id_accounts_id_fk": {
+          "name": "product_affiliate_links_affiliate_account_id_accounts_id_fk",
           "tableFrom": "product_affiliate_links",
-          "tableTo": "affiliate_accounts",
+          "tableTo": "accounts",
           "columnsFrom": [
             "affiliate_account_id"
           ],
@@ -956,63 +1097,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.social_accounts": {
-      "name": "social_accounts",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "platform": {
-          "name": "platform",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "handled_by": {
-          "name": "handled_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'staff'"
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'active'"
-        },
-        "notes": {
-          "name": "notes",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         },
         "created_at": {
           "name": "created_at",
@@ -1289,93 +1373,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.unggahan_products": {
-      "name": "unggahan_products",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "unggahan_id": {
-          "name": "unggahan_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "product_id": {
-          "name": "product_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "position": {
-          "name": "position",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        }
-      },
-      "indexes": {
-        "unggahan_products_unggahan_position_idx": {
-          "name": "unggahan_products_unggahan_position_idx",
-          "columns": [
-            {
-              "expression": "unggahan_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "position",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "unggahan_products_unggahan_id_unggahans_id_fk": {
-          "name": "unggahan_products_unggahan_id_unggahans_id_fk",
-          "tableFrom": "unggahan_products",
-          "tableTo": "unggahans",
-          "columnsFrom": [
-            "unggahan_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "unggahan_products_product_id_products_id_fk": {
-          "name": "unggahan_products_product_id_products_id_fk",
-          "tableFrom": "unggahan_products",
-          "tableTo": "products",
-          "columnsFrom": [
-            "product_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.unggahans": {
       "name": "unggahans",
       "schema": "",
@@ -1416,26 +1413,8 @@
           "primaryKey": false,
           "notNull": true
         },
-        "caption": {
-          "name": "caption",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "music": {
-          "name": "music",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "notes": {
           "name": "notes",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "pic_member_id": {
-          "name": "pic_member_id",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -1503,10 +1482,10 @@
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
-        "unggahans_social_account_id_social_accounts_id_fk": {
-          "name": "unggahans_social_account_id_social_accounts_id_fk",
+        "unggahans_social_account_id_accounts_id_fk": {
+          "name": "unggahans_social_account_id_accounts_id_fk",
           "tableFrom": "unggahans",
-          "tableTo": "social_accounts",
+          "tableTo": "accounts",
           "columnsFrom": [
             "social_account_id"
           ],
@@ -1514,19 +1493,6 @@
             "id"
           ],
           "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "unggahans_pic_member_id_team_members_id_fk": {
-          "name": "unggahans_pic_member_id_team_members_id_fk",
-          "tableFrom": "unggahans",
-          "tableTo": "team_members",
-          "columnsFrom": [
-            "pic_member_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
           "onUpdate": "no action"
         }
       },

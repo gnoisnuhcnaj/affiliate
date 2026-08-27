@@ -201,7 +201,7 @@ export async function listUnggahans(db: DbConnection): Promise<UnggahanView[]> {
       platform: u.platform,
       socialAccountId: u.socialAccountId,
       accountName: accountById.get(u.socialAccountId)?.username ?? '(akun terhapus)',
-      handledBy: accountById.get(u.socialAccountId)?.handledBy ?? 'staff',
+      handledBy: accountById.get(u.socialAccountId)?.handledBy ?? 'human',
       picMemberId: u.picMemberId,
       picName: u.picMemberId ? (memberNameById.get(u.picMemberId) ?? null) : null,
       products: productsByUnggahan.get(u.id) ?? [],

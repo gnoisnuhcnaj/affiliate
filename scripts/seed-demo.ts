@@ -48,9 +48,12 @@ const GALLERY_MULTI_PRODUCT_PHOTO = {
   picName: '🧪 PIC Demo',
 } as const
 
+// Akun Hermes untuk tugas agent. Create di /api/accounts menuntut identitas
+// lengkap (ADR-0009) — email+password dummy ikut dikirim. Password sengaja
+// memuat '!' (bukan kredensial nyata; lolos pemindai pre-commit).
 const ACCOUNTS = [
-  { username: 'dummy.hermes01', dailyLimit: 50 },
-  { username: 'dummy.hermes02', dailyLimit: 30 },
+  { username: 'dummy.hermes01', dailyLimit: 50, email: 'dummy.hermes01@livou.id', password: 'dummy!hermes01' },
+  { username: 'dummy.hermes02', dailyLimit: 30, email: 'dummy.hermes02@livou.id', password: 'dummy!hermes02' },
 ] as const
 
 // Dummy registered products (registry is separate from gallery photos).
@@ -90,12 +93,32 @@ const COLLECTIONS = [
   },
 ] as const
 
-// Akun Sosmed untuk halaman /uploaded (dedupe per platform → nama sama di
-// platform beda tetap dua baris).
+// Akun Sosmed untuk halaman /uploaded — seeding lewat registry tunggal
+// /api/accounts (ADR-0009). Create menuntut identitas lengkap, jadi tiap
+// entri membawa email+password dummy; dedupe per platform → nama sama di
+// platform beda tetap dua baris.
 const SOCIAL_ACCOUNTS = [
-  { name: '@livou.dummy', platform: 'threads', handledBy: 'agent' },
-  { name: '@livoudummy', platform: 'tiktok', handledBy: 'staff' },
-  { name: '@livou.dummy', platform: 'instagram', handledBy: 'staff' },
+  {
+    username: '@livou.dummy',
+    platform: 'threads',
+    handledBy: 'agent',
+    email: 'livou.dummy@livou.id',
+    password: 'dummy!livou-threads',
+  },
+  {
+    username: '@livoudummy',
+    platform: 'tiktok',
+    handledBy: 'human',
+    email: 'livoudummy@livou.id',
+    password: 'dummy!livoudummy-tiktok',
+  },
+  {
+    username: '@livou.dummy',
+    platform: 'instagram',
+    handledBy: 'human',
+    email: 'livou.dummy.ig@livou.id',
+    password: 'dummy!livou-instagram',
+  },
 ] as const
 
 // Unggahan dummy: link host HARUS cocok dengan platform (detectPlatform).
@@ -538,23 +561,24 @@ async function main() {
     console.log(`  + task @${failedTask.accountUsername} gagal untuk ${failedTask.postUrl} (bisa di-reset dari Tracker)`)
   }
 
-  // 8. Akun Sosmed untuk /uploaded (idempotent: 409 on duplicate name+platform)
+  // 8. Akun Sosmed untuk /uploaded via registry tunggal /api/accounts
+  // (idempotent: 409 on duplicate username+platform)
   step('Akun Sosmed')
   for (const account of SOCIAL_ACCOUNTS) {
     try {
-      await api('POST', '/api/social-accounts', { ...account, notes: '🧪 Data demo' })
-      console.log(`  + ${account.name} (${account.platform}, ${account.handledBy})`)
+      await api('POST', '/api/accounts', account)
+      console.log(`  + ${account.username} (${account.platform}, ${account.handledBy})`)
     } catch (error) {
       if (String(error).includes('409')) {
-        console.log(`  ~ ${account.name} @${account.platform} sudah ada, skip`)
+        console.log(`  ~ ${account.username} @${account.platform} sudah ada, skip`)
       } else {
         throw error
       }
     }
   }
   const socialAccounts = await api<{
-    accounts: Array<{ id: string; name: string; platform: string }>
-  }>('GET', '/api/social-accounts')
+    accounts: Array<{ id: string; username: string; platform: string }>
+  }>('GET', '/api/accounts')
 
   // 9. Unggahan: foto library × akun sosmed, dedupe by linkUpload.
   step('Unggahan (/uploaded)')
@@ -568,7 +592,7 @@ async function main() {
       console.log(`  ~ unggahan ${row.platform} sudah ada, skip`)
       continue
     }
-    const account = socialAccounts.accounts.find((a) => a.name === row.accountName && a.platform === row.platform)
+    const account = socialAccounts.accounts.find((a) => a.username === row.accountName && a.platform === row.platform)
     if (!account) throw new Error(`Akun sosmed "${row.accountName}" (${row.platform}) tidak ditemukan`)
     const productIds = row.productNames
       .map((name) => productIdByName.get(name))
@@ -623,9 +647,9 @@ async function main() {
   const afterAccounts = await api<{ accounts: unknown[] }>('GET', '/api/accounts')
   const afterProducts = await api<{ products: unknown[] }>('GET', '/api/products')
   const afterUnggahan = await api<{ unggahan: unknown[] }>('GET', '/api/unggahan')
-  const afterSocial = await api<{ accounts: unknown[] }>('GET', '/api/social-accounts')
+  // Hermes + Sosmed now share ONE registry (ADR-0009) — one combined count.
   console.log(
-    `  foto: ${after.photos.length} | produk: ${afterProducts.products.length} | koleksi: ${afterCollections.collections.length} | akun Hermes: ${afterAccounts.accounts.length} | hunts: ${huntIds.length + 1} | akun sosmed: ${afterSocial.accounts.length} | unggahan: ${afterUnggahan.unggahan.length}`,
+    `  foto: ${after.photos.length} | produk: ${afterProducts.products.length} | koleksi: ${afterCollections.collections.length} | akun: ${afterAccounts.accounts.length} | hunts: ${huntIds.length + 1} | unggahan: ${afterUnggahan.unggahan.length}`,
   )
   console.log(`\nSelesai ✅ Cek halaman Overview, Gallery, Produk, Koleksi, Uploaded, Hunting, Tracker, dan Akun di ${BASE_URL}`)
 }

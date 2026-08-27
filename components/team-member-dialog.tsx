@@ -15,7 +15,7 @@ import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 
-const TYPE_LABELS = { staff: 'Staff', agent: 'Agent' } as const
+const TYPE_LABELS = { human: 'Human', agent: 'Agent' } as const
 
 export interface TeamMemberData {
   id: string
@@ -99,7 +99,7 @@ export function TeamMemberDialog({
           <DialogDescription>
             {member
               ? 'Perbarui data anggota. Menonaktifkan dilakukan lewat aksi baris di tabel.'
-              : 'Daftarkan pelaku operasional — staff eksekutor konten atau identitas agent.'}
+              : 'Daftarkan pelaku operasional — human eksekutor konten atau identitas agent.'}
           </DialogDescription>
         </DialogHeader>
         <FieldGroup>

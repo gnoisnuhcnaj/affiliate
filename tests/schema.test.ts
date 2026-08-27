@@ -468,6 +468,11 @@ describe('migration sad_tinkerer — legacy account backfill (ADR-0009 contract)
       expect(byId[id].passwordEncrypted).toBeNull()
     }
 
+    // Migrations after sad_tinkerer are additive to this contract — apply them
+    // so the app-layer inserts below match the full current schema.
+    const idxRegistry = journal.entries.findIndex((e) => e.tag.endsWith('sad_tinkerer'))
+    for (const { tag } of journal.entries.slice(idxRegistry + 1)) await applyMigrationByTag(client, tag)
+
     // The repointed FKs accept migrated ids and still enforce integrity.
     await db.insert(photos).values({ id: 'ph1', filename: 'p.jpg' })
     await db.insert(unggahans).values({

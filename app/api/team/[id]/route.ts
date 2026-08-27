@@ -27,7 +27,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     }
     if (body.type !== undefined) {
       if (!(TEAM_MEMBER_TYPES as readonly string[]).includes(body.type.trim())) {
-        return NextResponse.json({ error: 'Tipe harus staff atau agent' }, { status: 400 })
+        return NextResponse.json({ error: 'Tipe harus human atau agent' }, { status: 400 })
       }
       updates.type = body.type.trim() as TeamMemberType
     }

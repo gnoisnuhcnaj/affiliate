@@ -1,5 +1,5 @@
 {
-  "id": "4a17aa30-707b-4eec-a600-69f190d408ab",
+  "id": "67fddf5d-d705-4209-8a6c-43b6663e6003",
   "prevId": "a2d203ea-72ad-4846-bc25-f8de8d5bbe31",
   "version": "7",
   "dialect": "postgresql",
@@ -425,6 +425,129 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.photo_products": {
+      "name": "photo_products",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "photo_id": {
+          "name": "photo_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "product_id": {
+          "name": "product_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "product_name": {
+          "name": "product_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "brand": {
+          "name": "brand",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "shopee_link": {
+          "name": "shopee_link",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tiktok_link": {
+          "name": "tiktok_link",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "affiliate_link": {
+          "name": "affiliate_link",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "photo_products_photo_position_idx": {
+          "name": "photo_products_photo_position_idx",
+          "columns": [
+            {
+              "expression": "photo_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "position",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "photo_products_photo_id_photos_id_fk": {
+          "name": "photo_products_photo_id_photos_id_fk",
+          "tableFrom": "photo_products",
+          "tableTo": "photos",
+          "columnsFrom": [
+            "photo_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "photo_products_product_id_products_id_fk": {
+          "name": "photo_products_product_id_products_id_fk",
+          "tableFrom": "photo_products",
+          "tableTo": "products",
+          "columnsFrom": [
+            "product_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.photo_slides": {
       "name": "photo_slides",
       "schema": "",
@@ -539,50 +662,12 @@
           "primaryKey": false,
           "notNull": false
         },
-        "affiliate_link": {
-          "name": "affiliate_link",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "product_name": {
-          "name": "product_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "brand": {
-          "name": "brand",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
         "pic_name": {
           "name": "pic_name",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
           "default": "''"
-        },
-        "product_id": {
-          "name": "product_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "shopee_link": {
-          "name": "shopee_link",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "tiktok_link": {
-          "name": "tiktok_link",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         },
         "comment": {
           "name": "comment",
@@ -598,21 +683,7 @@
         }
       },
       "indexes": {},
-      "foreignKeys": {
-        "photos_product_id_products_id_fk": {
-          "name": "photos_product_id_products_id_fk",
-          "tableFrom": "photos",
-          "tableTo": "products",
-          "columnsFrom": [
-            "product_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
+      "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
@@ -1328,18 +1399,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
-        },
-        "caption": {
-          "name": "caption",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "music": {
-          "name": "music",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         },
         "notes": {
           "name": "notes",

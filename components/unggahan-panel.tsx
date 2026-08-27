@@ -525,7 +525,7 @@ export function UnggahanPanel() {
                     <TableCell className="whitespace-nowrap">
                       {u.picName ?? (
                         <Badge variant={u.handledBy === 'agent' ? 'default' : 'outline'}>
-                          {u.handledBy === 'agent' ? 'Agent' : 'Staff'}
+                          {u.handledBy === 'agent' ? 'Agent' : 'Human'}
                         </Badge>
                       )}
                     </TableCell>

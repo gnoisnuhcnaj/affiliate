@@ -45,6 +45,7 @@ export function AccountFormDialog({
   const [password, setPassword] = useState('')
   const [persona, setPersona] = useState('')
   const [pic, setPic] = useState('')
+  const [handledBy, setHandledBy] = useState('human')
   const [status, setStatus] = useState('active')
 
   useEffect(() => {
@@ -55,6 +56,7 @@ export function AccountFormDialog({
     setPassword('') // edit: blank = keep the stored password (never echoed back)
     setPersona(account?.persona ?? '')
     setPic(account?.pic ?? '')
+    setHandledBy(account?.handledBy ?? 'human')
     setStatus(account?.status ?? 'active')
     setAttempted(false)
   }, [open, account])
@@ -83,6 +85,7 @@ export function AccountFormDialog({
       if (account) {
         payload.persona = persona.trim() || null
         payload.pic = pic.trim() || null
+        payload.handledBy = handledBy
         payload.status = status
       }
 
@@ -191,10 +194,22 @@ export function AccountFormDialog({
                   placeholder="Mis. ibu muda 30-an, suka promo & review jujur"
                 />
               </Field>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 <Field>
                   <FieldLabel htmlFor="account-pic">PIC (opsional)</FieldLabel>
                   <Input id="account-pic" value={pic} onChange={(e) => setPic(e.target.value)} placeholder="Mis. Rina" />
+                </Field>
+                <Field>
+                  <FieldLabel>Tipe</FieldLabel>
+                  <Select value={handledBy} onValueChange={setHandledBy}>
+                    <SelectTrigger className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="human">Human</SelectItem>
+                      <SelectItem value="agent">Agent</SelectItem>
+                    </SelectContent>
+                  </Select>
                 </Field>
                 <Field>
                   <FieldLabel>Status</FieldLabel>

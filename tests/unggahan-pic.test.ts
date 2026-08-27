@@ -33,7 +33,7 @@ async function seedProduct(db: Db): Promise<string> {
 
 async function seedMember(db: Db, name: string, over: Partial<typeof teamMembers.$inferInsert> = {}): Promise<string> {
   const id = nanoid()
-  await db.insert(teamMembers).values({ id, name, type: 'staff', ...over })
+  await db.insert(teamMembers).values({ id, name, type: 'human', ...over })
   return id
 }
 

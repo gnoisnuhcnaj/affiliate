@@ -36,7 +36,7 @@ const FIELD_LABELS: Record<string, string> = {
   [PASSWORD_FIELD]: 'Password',
   persona: 'Persona',
   pic: 'PIC',
-  handledBy: 'Ditangani',
+  handledBy: 'Tipe',
   status: 'Status',
   dailyLimit: 'Batas harian',
   archivedAt: 'Arsip',
@@ -46,7 +46,7 @@ function formatValue(field: string, value: string | null): string {
   if (value === null) return '—'
   if (field === 'archivedAt') return value === '' ? '—' : 'diarsipkan'
   if (field === 'status') return value === 'active' ? 'Aktif' : 'Paused'
-  if (field === 'handledBy') return value === 'agent' ? 'Agent' : value === 'staff' ? 'Staff' : value
+  if (field === 'handledBy') return value === 'agent' ? 'Agent' : value === 'staff' || value === 'human' ? 'Human' : value
   return value
 }
 

@@ -143,6 +143,7 @@ export function AccountRegistryPanel() {
                 <TableHead>Persona</TableHead>
                 <TableHead>PIC</TableHead>
                 <TableHead>Status</TableHead>
+                <TableHead>Tipe</TableHead>
                 <TableHead>Dibuat</TableHead>
                 <TableHead className="text-right">Aksi</TableHead>
               </TableRow>
@@ -201,6 +202,9 @@ export function AccountRegistryPanel() {
                         <span className="text-xs text-muted-foreground">limit {a.dailyLimit}/hari · agent</span>
                       )}
                     </div>
+                  </TableCell>
+                  <TableCell>
+                    {a.handledBy === 'agent' ? <Badge>Agent</Badge> : <Badge variant="secondary">Human</Badge>}
                   </TableCell>
                   <TableCell className="whitespace-nowrap text-muted-foreground">
                     {dateFormat.format(new Date(a.createdAt))}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { nanoid } from 'nanoid'
 import { createTestDb } from './helpers/test-db'
-import { accounts, photoProducts, photos, products, unggahans } from '@/db/schema'
+import { accounts, photoProducts, photos, products } from '@/db/schema'
 import { deleteLibraryItem } from '@/lib/api-library'
 import {
   createUnggahan,
@@ -205,7 +205,7 @@ describe('createUnggahan + listUnggahans', () => {
     expect(view?.itemName).toBe('Poster Gajian') // judul wins as label
     expect(view?.itemType).toBe('single_photo')
     expect(view?.accountName).toBe('@livougroup')
-    expect(view?.handledBy).toBe('staff')
+    expect(view?.handledBy).toBe('human') // default Team Type
     expect(view?.platform).toBe('tiktok')
     expect(view?.uploadedAt).toBeTruthy() // defaulted to today
   })
