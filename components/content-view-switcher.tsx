@@ -66,8 +66,12 @@ export function ContentViewSwitcher({ photos, products, initialItemId }: Content
         }),
       }))
       .filter((p) => {
-        // Search covers the judul plus EVERY featured product's brand & name.
-        const haystack = [p.judul ?? '', ...p.products.flatMap((r) => [r.brand, r.productName])]
+        // Search covers ID Content, judul, plus EVERY product's brand & name.
+        const haystack = [
+          p.contentCode ?? '',
+          p.judul ?? '',
+          ...p.products.flatMap((r) => [r.brand, r.productName]),
+        ]
           .join(' ')
           .toLowerCase()
         const matchSearch = !q || haystack.includes(q)
@@ -118,7 +122,7 @@ export function ContentViewSwitcher({ photos, products, initialItemId }: Content
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari judul atau produk..."
+              placeholder="Cari ID Content, produk..."
               className="w-48 pl-9"
             />
           </div>

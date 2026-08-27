@@ -5,6 +5,7 @@ import { accounts, photoProducts, photoSlides, photos, products, unggahans } fro
 import {
   deleteLibraryItem,
   listLibraryItems,
+  nextContentCodeNumber,
   replacePhotoSlides,
   updateLibraryItem,
   validateLibraryMedia,
@@ -31,25 +32,21 @@ describe('validateLibraryMedia', () => {
     expect(validateLibraryMedia({ jenis: 'story' })).toBe('Jenis harus single_photo, carousel, atau reel')
   })
 
-  it('single_photo requires exactly its cover; judul stays optional', () => {
+  it('single_photo requires exactly its cover', () => {
     expect(validateLibraryMedia({ jenis: 'single_photo', hasCover: false })).toBe('Single photo wajib punya 1 foto')
     expect(validateLibraryMedia({ jenis: 'single_photo', hasCover: true })).toBeNull()
   })
 
-  it('carousel requires at least one slide and a judul', () => {
-    expect(validateLibraryMedia({ jenis: 'carousel', slideTotal: 0, judul: 'X' })).toBe(
+  it('carousel requires at least one slide — ID Content replaced judul as identity', () => {
+    expect(validateLibraryMedia({ jenis: 'carousel', slideTotal: 0 })).toBe(
       'Carousel wajib punya minimal 1 slide',
     )
-    expect(validateLibraryMedia({ jenis: 'carousel', slideTotal: 2 })).toBe('Judul wajib diisi untuk carousel dan reel')
-    expect(validateLibraryMedia({ jenis: 'carousel', slideTotal: 2, judul: 'Katalog' })).toBeNull()
+    expect(validateLibraryMedia({ jenis: 'carousel', slideTotal: 2 })).toBeNull()
   })
 
-  it('reel requires a video and a judul', () => {
+  it('reel requires a video', () => {
     expect(validateLibraryMedia({ jenis: 'reel' })).toBe('Reel wajib punya file video')
-    expect(validateLibraryMedia({ jenis: 'reel', videoFilename: 'v.mp4' })).toBe(
-      'Judul wajib diisi untuk carousel dan reel',
-    )
-    expect(validateLibraryMedia({ jenis: 'reel', videoFilename: 'v.mp4', judul: 'Promo' })).toBeNull()
+    expect(validateLibraryMedia({ jenis: 'reel', videoFilename: 'v.mp4' })).toBeNull()
   })
 })
 
@@ -93,6 +90,27 @@ describe('listLibraryItems', () => {
     // Insert order is scrambled on purpose — position must win.
     expect(view?.products.map((p) => p.productName)).toEqual(['Primary', 'Second'])
     expect(view?.products[0]).toMatchObject({ productId: 'p1', brand: 'A', affiliateLink: 'https://s1' })
+  })
+
+  it('exposes the server-assigned ID Content; legacy rows stay nullable', async () => {
+    const db = await createTestDb()
+    await seedItem(db, { id: 'coded', contentCode: '001-S' })
+    await seedItem(db, { id: 'legacy', contentCode: null })
+
+    const items = await listLibraryItems(db)
+    expect(items.find((i) => i.id === 'coded')?.contentCode).toBe('001-S')
+    expect(items.find((i) => i.id === 'legacy')?.contentCode).toBeNull()
+  })
+})
+
+describe('nextContentCodeNumber', () => {
+  it('returns max numeric prefix + 1 globally across jenis; legacy NULLs are ignored', async () => {
+    const db = await createTestDb()
+    expect(await nextContentCodeNumber(db)).toBe(1) // empty table starts at 001
+    await seedItem(db, { id: 'a', contentCode: '003-C' })
+    await seedItem(db, { id: 'b', contentCode: '012-R' })
+    await seedItem(db, { id: 'c', contentCode: null })
+    expect(await nextContentCodeNumber(db)).toBe(13)
   })
 })
 

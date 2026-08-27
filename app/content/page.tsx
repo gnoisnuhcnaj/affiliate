@@ -21,6 +21,11 @@ export default async function ContentPage({ searchParams }: { searchParams: Prom
   }
   const picOptions = Array.from(picOptionsMap.keys()).sort()
 
+  // Next ID Content number for the "+ New Content" readonly preview — global
+  // max numeric prefix of "NNN-S/C/R" + 1 (server assigns the final number).
+  const nextNumber =
+    items.reduce((max, i) => Math.max(max, Number.parseInt(i.contentCode ?? '', 10) || 0), 0) + 1
+
   return (
     <div className="flex flex-col gap-6">
       <div className="flex items-center justify-between">
@@ -30,7 +35,7 @@ export default async function ContentPage({ searchParams }: { searchParams: Prom
             Satu library aset — single photo, carousel, dan reel siap dipakai ulang.
           </p>
         </div>
-        <NewContentSheet products={allProducts} picOptions={picOptions} />
+        <NewContentSheet products={allProducts} picOptions={picOptions} nextNumber={nextNumber} />
       </div>
       {items.length === 0 ? (
         <p className="text-sm text-muted-foreground">Belum ada konten. Tambahkan lewat tombol + New Content di atas.</p>

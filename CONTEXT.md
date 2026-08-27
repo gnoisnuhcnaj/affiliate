@@ -10,21 +10,17 @@ Konteks domain dashboard kampanye affiliate Threads: dari foto produk dan link a
 Produk brand yang terdaftar di registry, memegang Link Produk Langsung (Shopee wajib, TikTok opsional) dan maksimal satu Link Affiliate aktif per platform.
 _Avoid_: item, barang
 
-<<<<<<< HEAD
 **Content**:
-Satu item aset di galeri tunggal halaman /Content — berjenis `single_photo` (satu gambar, bahan komentar posting), `carousel` (slide berurutan; Cover = slide 1 di kolom filename, slide 2..N di tabel photo_slides), atau `reel` (video; key-nya di video_filename). Satu Content terhubung ke paling banyak satu produk, atau berdiri sendiri (legacy). Hanya single_photo yang boleh masuk Koleksi dan payload task agent (lihat ADR-0007).
+Satu-satunya item aset library di halaman /Content — berjenis `single_photo` (satu gambar, bahan komentar posting), `carousel` (slide berurutan; Cover = slide 1 di kolom filename, slide 2..N di tabel photo_slides), atau `reel` (video; key-nya di video_filename). Satu Content menampilkan **daftar produk berurutan** (tabel photo_products, snapshot saat link — lihat ADR-0008); wajib minimal satu produk. Hanya single_photo yang boleh masuk Koleksi dan payload task agent (lihat ADR-0007).
 _Avoid_: image, gambar, asset, foto
 
-**Judul**:
-Nama tampilan satu item Content; wajib untuk carousel dan reel. Label tampilan memakai Judul dulu, lalu fallback "brand · product".
-=======
-**Foto**:
-Satu-satunya library aset di halaman Content — satu baris aset berjenis `single_photo` (satu gambar, bahan komentar posting), `carousel` (slide berurutan; Cover = slide 1 di kolom filename, slide 2..N di tabel photo_slides), atau `reel` (video; key-nya di video_filename). Satu foto menampilkan **daftar produk berurutan** (tabel `photo_products`, snapshot saat link — lihat ADR-0008); wajib minimal satu produk. Hanya single_photo yang boleh masuk Koleksi dan payload task agent (lihat ADR-0007).
-_Avoid_: image, gambar, asset
+**ID Content**:
+Identitas tunggal satu Content yang ditetapkan server saat upload: nomor urut global semua jenis di belakang huruf jenis — `NNN-S/C/R` (S = single_photo, C = carousel, R = reel). Huruf mengikuti pilihan Jenis di form "+ New Content"; nomor tidak pernah dipakai ulang dan tidak bisa diedit. Menggantikan Judul sebagai identitas form.
+_Avoid_: kode konten, prefix ID (ambigu dengan huruf jenis)
 
 **Judul**:
-Nama tampilan satu item library Foto; wajib untuk carousel dan reel. Label tampilan memakai Judul dulu, lalu fallback "brand · product" dari Produk Utama.
->>>>>>> main
+Nama tampilan opsional satu item Content (legacy — tidak lagi wajib dan sudah tidak ada di form). Label tampilan memakai Judul bila ada, lalu fallback "brand · product" dari Produk Utama, terakhir ID Content.
+_Avoid_: nama konten (ambigu), title
 _Avoid_: nama konten (ambigu), title
 
 **Produk Utama**:
@@ -60,11 +56,7 @@ Pembeda pengoperasian sebuah Akun: `agent` (dijalankan Hermes) atau `human` (dio
 _Avoid_: staff (nilai lama), Ditangani
 
 **Link Efektif**:
-<<<<<<< HEAD
-Link yang benar-benar dipakai Content saat diposting, di-resolve LIVE dari kondisi produk terbaru saat task diambil: Link Affiliate platform itu bila ada, kalau tidak Link Produk Langsung. Content tanpa produk memakai link legacy-nya sendiri. Perubahan link produk otomatis berlaku ke semua Content yang ter-link.
-=======
-Link yang benar-benar dipakai saat diposting, di-resolve LIVE dari kondisi produk terbaru saat task diambil: Link Affiliate platform itu bila ada, kalau tidak Link Produk Langsung. Di-resolve per produk unggulan konten; `{link}` dan link top-level payload memakai Produk Utama foto pertama Koleksi (lihat ADR-0008). Perubahan link produk otomatis berlaku ke semua konten yang menampilkannya.
->>>>>>> main
+Link yang benar-benar dipakai saat diposting, di-resolve LIVE dari kondisi produk terbaru saat task diambil: Link Affiliate platform itu bila ada, kalau tidak Link Produk Langsung. Di-resolve per produk unggulan konten; `{link}` dan link top-level payload memakai Produk Utama Content pertama Koleksi (lihat ADR-0008). Perubahan link produk otomatis berlaku ke semua konten yang menampilkannya.
 _Avoid_: link aktif, current link
 
 ### Distribusi
@@ -99,15 +91,11 @@ Riwayat seluruh posting berhasil, ditampilkan kanban per akun.
 ### Publikasi Organik
 
 **Halaman Content**:
-Halaman `/content` — galeri tunggal berisi seluruh item **Content** (single_photo/carousel/reel, lihat ADR-0007). Tidak ada registrasi terpisah; tambah aset lewat "+ New Content" (satu form pane bersama; field kondisional per jenis — Jenis, Judul untuk carousel/reel).
+Halaman `/content` — galeri tunggal berisi seluruh item **Content** (single_photo/carousel/reel, lihat ADR-0007). Tidak ada registrasi terpisah; tambah aset lewat "+ New Content" (satu form pane bersama; ID Content readonly preview di atas, field kondisional per jenis — Jenis, file/slide/video).
 _Avoid_: library content (tab lama), materi, aset, postingan
 
 **Unggahan**:
-<<<<<<< HEAD
-Satu publikasi satu Content ke satu platform oleh satu Akun Sosmed, dengan link unggahan, riwayat metriknya, dan minimal satu Produk yang dipasarkan. Aturan brand: unggahan ke TikTok hanya boleh memasarkan produk dari satu brand; platform lain bebas mencampur brand. Metrik terdiri dari engagement publik (hasil scraping) dan metrik commerce (sales, klik etalase — dari dashboard platform).
-=======
-Satu publikasi satu item library Foto ke satu platform oleh satu Akun (peran publikasi organik; dulu "Akun Sosmed"), dengan link unggahan dan riwayat metriknya. Metrik terdiri dari engagement publik (hasil scraping) dan metrik commerce (sales, klik etalase — dari dashboard platform).
->>>>>>> main
+Satu publikasi satu Content ke satu platform oleh satu Akun (peran publikasi organik; dulu "Akun Sosmed"), dengan link unggahan, riwayat metriknya, dan minimal satu Produk yang dipasarkan. Aturan brand: unggahan ke TikTok hanya boleh memasarkan produk dari satu brand; platform lain bebas mencampur brand. Metrik terdiri dari engagement publik (hasil scraping) dan metrik commerce (sales, klik etalase — dari dashboard platform).
 _Avoid_: post, Posting (itu komentar agent), share, konten
 
 **Persona**:

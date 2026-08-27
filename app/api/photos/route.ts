@@ -3,8 +3,8 @@ import { inArray } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { getDbOrThrow } from '@/db'
 import { JENIS_TYPES, photoProducts, photoSlides, photos, products } from '@/db/schema'
-import { contentObjectKey, defaultComment, extensionFor, productLinkRow, validatePhoto } from '@/lib/photos'
-import { listLibraryItems, validateLibraryMedia, type LibraryProductRef } from '@/lib/api-library'
+import { contentObjectKey, defaultComment, extensionFor, formatContentCode, productLinkRow, validatePhoto } from '@/lib/photos'
+import { listLibraryItems, nextContentCodeNumber, validateLibraryMedia, type LibraryProductRef } from '@/lib/api-library'
 import { photoPublicUrl, r2Configured, uploadPhoto } from '@/lib/r2'
 import { requireAuth } from '@/lib/api-auth-middleware'
 
@@ -72,7 +72,8 @@ function joinRowsFor(
 /**
  * Register ONE library item of a rich jenis (carousel/reel). Media files were
  * validated then uploaded to storage before any DB write; the item row plus
- * its slides and featured products are inserted atomically. Returns in the
+ * its slides and featured products are inserted atomically. `contentNumber`
+ * is this request's slot in the global ID Content sequence. Returns in the
  * same `{added, errors}` envelope as the single-photo batch below.
  */
 async function createMediaItem(
@@ -80,8 +81,8 @@ async function createMediaItem(
   jenis: string,
   db: Awaited<ReturnType<typeof getDbOrThrow>>,
   featured: Array<typeof products.$inferSelect>,
+  contentNumber: number,
 ) {
-  const judul = String(form.get('judul') ?? '').trim()
   const picName = String(form.get('pic') ?? '').trim()
 
   const filenames: string[] = []
@@ -109,13 +110,13 @@ async function createMediaItem(
 
   const mediaError = validateLibraryMedia({
     jenis,
-    judul,
     hasCover: filenames.length > 0,
     slideTotal: filenames.length,
     videoFilename,
   })
   if (mediaError) return NextResponse.json({ error: mediaError }, { status: 400 })
 
+  const contentCode = formatContentCode(contentNumber, jenis)
   const id = nanoid()
   const productRows = joinRowsFor(featured, id)
   await db.transaction(async (tx) => {
@@ -123,7 +124,7 @@ async function createMediaItem(
       id,
       filename: filenames[0] ?? '', // reel keeps an empty key; cover is slide 1
       jenis,
-      judul: judul || null,
+      contentCode,
       videoFilename,
       picName,
     })
@@ -138,7 +139,7 @@ async function createMediaItem(
   const cover = filenames[0] ?? ''
   const refs = productRefRows(productRows as Array<typeof photoProducts.$inferSelect>)
   return NextResponse.json(
-    { added: [{ id, filename: cover, url: cover ? photoPublicUrl(cover) : '', jenis, judul: judul || null, products: refs }], errors: [] },
+    { added: [{ id, filename: cover, url: cover ? photoPublicUrl(cover) : '', jenis, contentCode, products: refs }], errors: [] },
     { status: 201 },
   )
 }
@@ -167,18 +168,20 @@ export async function POST(request: Request) {
     const featured = await resolveFeaturedProducts(form, db)
     if ('error' in featured) return featured.error
 
-    if (jenis !== 'single_photo') return createMediaItem(form, jenis, db, featured.products)
+    // ID Content numbers come from the server (race-safe enough at this team
+    // size; the UNIQUE index rejects the rare concurrent collision).
+    const firstContentNumber = await nextContentCodeNumber(db)
+
+    if (jenis !== 'single_photo') return createMediaItem(form, jenis, db, featured.products, firstContentNumber)
 
     const files = form.getAll('photos').filter((f): f is File => f instanceof File)
     const pics = form.getAll('pics').map((v) => String(v).trim())
-    // Judul is optional for single photos (label fallback stays brand · product).
-    const judul = String(form.get('judul') ?? '').trim()
     if (files.length === 0) return NextResponse.json({ error: 'Tidak ada file foto' }, { status: 400 })
     if (pics.length !== files.length || pics.some((v) => v.length === 0)) {
       return NextResponse.json({ error: 'Setiap foto wajib punya nama PIC' }, { status: 400 })
     }
 
-    const added: Array<{ id: string; filename: string; url: string; picName: string; comment: string | null; products: LibraryProductRef[] }> = []
+    const added: Array<{ id: string; filename: string; url: string; contentCode: string; picName: string; comment: string | null; products: LibraryProductRef[] }> = []
     const errors: string[] = []
     for (let i = 0; i < files.length; i++) {
       const file = files[i]
@@ -191,10 +194,11 @@ export async function POST(request: Request) {
       const filename = contentObjectKey(nanoid(), 'photo', extensionFor(file.type))
       await uploadPhoto(filename, buffer, file.type)
       const id = nanoid()
+      const contentCode = formatContentCode(firstContentNumber + i, jenis)
       const productRows = joinRowsFor(featured.products, id)
       // Seed the comment with the catalog links (team completes the text later).
       const comment = defaultComment(productRows)
-      await db.insert(photos).values({ id, filename, picName: pics[i], comment, judul: judul || null })
+      await db.insert(photos).values({ id, filename, contentCode, picName: pics[i], comment })
       if (productRows.length > 0) {
         await db.insert(photoProducts).values(productRows)
       }
@@ -202,6 +206,7 @@ export async function POST(request: Request) {
         id,
         filename,
         url: photoPublicUrl(filename),
+        contentCode,
         picName: pics[i],
         comment,
         products: productRefRows(productRows as Array<typeof photoProducts.$inferSelect>),

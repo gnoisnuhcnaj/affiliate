@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_PHOTO_BYTES, contentObjectKey, defaultComment, downloadPhotoFilename, extensionFor, productLinkRow, productObjectKey, safePhotoFilename, storageDatePart, validatePhoto } from '@/lib/photos'
+import { MAX_PHOTO_BYTES, contentObjectKey, defaultComment, downloadPhotoFilename, extensionFor, formatContentCode, libraryItemLabel, productLinkRow, productObjectKey, safePhotoFilename, storageDatePart, validatePhoto } from '@/lib/photos'
 
 describe('validatePhoto', () => {
   it('accepts jpg, png, webp under the size limit', () => {
@@ -104,6 +104,30 @@ describe('storage object keys', () => {
   it('generated keys pass safePhotoFilename (flat, slash-free)', () => {
     expect(safePhotoFilename(contentObjectKey('aB3xY9', 'photo', 'png', noonWib))).toBe(true)
     expect(safePhotoFilename(productObjectKey('x', 'jpg', { brand: 'Livou', name: 'Serum' }, noonWib))).toBe(true)
+  })
+})
+
+describe('formatContentCode', () => {
+  it('pads the sequence number and suffixes the jenis letter (S/C/R)', () => {
+    expect(formatContentCode(1, 'single_photo')).toBe('001-S')
+    expect(formatContentCode(12, 'carousel')).toBe('012-C')
+    expect(formatContentCode(123, 'reel')).toBe('123-R')
+  })
+
+  it('clamps below 1 and falls back to S for unknown jenis', () => {
+    expect(formatContentCode(0, 'reel')).toBe('001-R')
+    expect(formatContentCode(-5, 'whatever')).toBe('001-S')
+  })
+})
+
+describe('libraryItemLabel', () => {
+  it('falls back to the ID Content last, before the bare placeholder', () => {
+    expect(libraryItemLabel({ judul: null, brand: 'Livou', productName: 'Dress' })).toBe('Livou · Dress')
+    expect(libraryItemLabel({ judul: null, products: [{ brand: 'A', productName: 'B' }], contentCode: '007-C' })).toBe(
+      'A · B',
+    )
+    expect(libraryItemLabel({ judul: null, contentCode: '007-C' })).toBe('007-C')
+    expect(libraryItemLabel({ judul: null })).toBe('(tanpa nama)')
   })
 })
 

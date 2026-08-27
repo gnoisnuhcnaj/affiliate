@@ -1,4 +1,4 @@
-import { asc, desc, eq } from 'drizzle-orm'
+import { asc, desc, eq, sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
 import { JENIS_TYPES, photoProducts, photoSlides, photos, unggahans } from '@/db/schema'
@@ -19,6 +19,8 @@ export interface LibraryItemView {
   filename: string
   jenis: string
   judul: string | null
+  /** ID Content "NNN-S/C/R" (CONTEXT.md) — server-assigned, unique, nullable on legacy rows. */
+  contentCode: string | null
   videoFilename: string | null
   picName: string
   comment: string | null
@@ -60,6 +62,7 @@ export async function listLibraryItems(db: DbConnection): Promise<LibraryItemVie
     filename: p.filename,
     jenis: p.jenis,
     judul: p.judul,
+    contentCode: p.contentCode,
     videoFilename: p.videoFilename,
     picName: p.picName,
     comment: p.comment,
@@ -76,7 +79,6 @@ export async function listLibraryItems(db: DbConnection): Promise<LibraryItemVie
  */
 export function validateLibraryMedia(input: {
   jenis: string
-  judul?: string | null
   hasCover?: boolean // single/carousel: cover present
   slideTotal?: number // carousel: total slides including cover
   videoFilename?: string | null // reel: storage key of the video
@@ -87,8 +89,18 @@ export function validateLibraryMedia(input: {
   if (input.jenis === 'single_photo' && !input.hasCover) return 'Single photo wajib punya 1 foto'
   if (input.jenis === 'carousel' && (input.slideTotal ?? 0) < 1) return 'Carousel wajib punya minimal 1 slide'
   if (input.jenis === 'reel' && !input.videoFilename?.trim()) return 'Reel wajib punya file video'
-  if (input.jenis !== 'single_photo' && !input.judul?.trim()) return 'Judul wajib diisi untuk carousel dan reel'
   return null
+}
+
+/**
+ * Next free ID Content sequence number = max numeric prefix + 1. Global across
+ * all jenis — the letter suffix is a type marker, not a separate counter.
+ */
+export async function nextContentCodeNumber(db: DbConnection): Promise<number> {
+  const rows = await db
+    .select({ max: sql<number>`coalesce(max(cast(split_part(${photos.contentCode}, '-', 1) as integer)), 0)` })
+    .from(photos)
+  return (rows[0]?.max ?? 0) + 1
 }
 
 /**

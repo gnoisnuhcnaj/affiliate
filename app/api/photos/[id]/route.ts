@@ -69,12 +69,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (hasEmpty) return NextResponse.json({ error: 'Field tidak boleh kosong' }, { status: 400 })
 
     // Media rules are checked against the merged FINAL state (create-or-edit
-    // semantics), e.g. clearing the judul of a carousel must be rejected.
+    // semantics) — e.g. a carousel must never drop its last slide.
     if (hasLibraryFields) {
       if (photo.jenis !== 'carousel' && body.slideFilenames !== undefined) {
         return NextResponse.json({ error: 'Hanya carousel yang punya slides' }, { status: 400 })
       }
-      const finalJudul = body.judul !== undefined ? body.judul : photo.judul
       let slideTotal: number | undefined
       if (photo.jenis === 'carousel') {
         const currentCount = (await db.select().from(photoSlides).where(eq(photoSlides.photoId, id))).length
@@ -82,7 +81,6 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       }
       const mediaError = validateLibraryMedia({
         jenis: photo.jenis,
-        judul: finalJudul,
         hasCover: photo.filename.length > 0,
         slideTotal,
         videoFilename: photo.jenis === 'reel' ? (body.videoFilename !== undefined ? body.videoFilename : photo.videoFilename) : undefined,

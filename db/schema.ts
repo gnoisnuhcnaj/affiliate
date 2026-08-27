@@ -45,14 +45,17 @@ export type JenisType = (typeof JENIS_TYPES)[number]
  *   live in photo_slides (same split as products.photoFilename/productPhotos).
  * - reel: a video; `videoFilename` holds the storage key and `filename` is ''
  *   (kept NOT NULL to avoid touching every existing consumer).
- * `judul` names carousel/reel items. Products live in photo_products (many
+ * `judul` is a legacy free-text name (pre-ID Content forms) — new items rely
+ * on `contentCode` for identity. Products live in photo_products (many
  * per asset, see ADR-0008) — position 1 is the primary product.
  */
 export const photos = pgTable('photos', {
   id: text('id').primaryKey(),
   filename: text('filename').notNull(),
   jenis: text('jenis').notNull().default('single_photo'), // JENIS_TYPES
-  judul: text('judul'), // required for carousel/reel, null for single photos
+  judul: text('judul'), // legacy display name; new items leave it null
+  /** ID Content — "NNN-S/C/R", global counter, suffix per jenis. Server-assigned. */
+  contentCode: text('content_code').unique(),
   videoFilename: text('video_filename'), // reel media key
   picName: text('pic_name').notNull().default(''),
   comment: text('comment'), // free-form note for the creative team; nullable

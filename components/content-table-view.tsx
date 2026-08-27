@@ -44,9 +44,11 @@ export function ContentTableView({ photos }: { photos: GalleryPhoto[] }) {
         <Table>
           <TableHeader>
             <TableRow>
+              <TableHead>ID Content</TableHead>
               <TableHead>Konten</TableHead>
               <TableHead>Jenis</TableHead>
-              <TableHead>Brand</TableHead>
+              <TableHead>Produk</TableHead>
+              <TableHead>Katalog</TableHead>
               <TableHead>PIC</TableHead>
               <TableHead>Diunggah</TableHead>
             </TableRow>
@@ -58,6 +60,11 @@ export function ContentTableView({ photos }: { photos: GalleryPhoto[] }) {
                 onClick={() => openCarousel(photo)}
                 className={`${photo.jenis === 'reel' ? '' : 'cursor-pointer'} hover:bg-accent/50`}
               >
+                {/* ID Content — server-assigned identity ("NNN-S/C/R") */}
+                <TableCell className="font-mono text-sm whitespace-nowrap">
+                  {photo.contentCode ?? '—'}
+                </TableCell>
+
                 {/* Thumbnail + display label */}
                 <TableCell className="font-medium">
                   <div className="flex items-center gap-3">
@@ -94,9 +101,39 @@ export function ContentTableView({ photos }: { photos: GalleryPhoto[] }) {
                   <Badge variant="outline">{JENIS_LABELS[photo.jenis] ?? photo.jenis}</Badge>
                 </TableCell>
 
-                {/* Brand of the PRIMARY product */}
+                {/* PRIMARY product identity + extra featured count */}
+                <TableCell className="max-w-56">
+                  {photo.products[0] ? (
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate">
+                        {[photo.products[0].brand, photo.products[0].productName]
+                          .map((s) => s.trim())
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </span>
+                      {photo.products.length > 1 && (
+                        <Badge variant="secondary" className="shrink-0">
+                          +{photo.products.length - 1}
+                        </Badge>
+                      )}
+                    </div>
+                  ) : (
+                    <span className="text-muted-foreground text-sm">—</span>
+                  )}
+                </TableCell>
+
+                {/* Catalog link availability of the PRIMARY product */}
                 <TableCell>
-                  {photo.products[0] ? <Badge variant="secondary">{photo.products[0].brand}</Badge> : '—'}
+                  {photo.products[0]?.tiktokLink ? (
+                    <div className="flex gap-1.5">
+                      <Badge variant="outline">Shopee</Badge>
+                      <Badge variant="outline">TikTok</Badge>
+                    </div>
+                  ) : photo.products[0] ? (
+                    <Badge variant="outline">Shopee</Badge>
+                  ) : (
+                    <span className="text-muted-foreground text-sm">—</span>
+                  )}
                 </TableCell>
 
                 {/* PIC */}
@@ -115,7 +152,7 @@ export function ContentTableView({ photos }: { photos: GalleryPhoto[] }) {
 
             {photos.length === 0 && (
               <TableRow>
-                <TableCell colSpan={5} className="text-center py-8">
+                <TableCell colSpan={7} className="text-center py-8">
                   <p className="text-muted-foreground">Tidak ada konten yang cocok.</p>
                 </TableCell>
               </TableRow>

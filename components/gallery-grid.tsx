@@ -14,6 +14,8 @@ export interface GalleryPhoto {
   filename: string
   jenis: string
   judul: string | null
+  /** ID Content "NNN-S/C/R" — absent on legacy snapshot callers. */
+  contentCode?: string | null
   videoFilename?: string | null
   /** Carousel slides in playback order (cover excluded). */
   slideFilenames?: string[]

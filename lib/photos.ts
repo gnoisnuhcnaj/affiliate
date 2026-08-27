@@ -12,13 +12,16 @@ export const JENIS_LABELS: Record<string, string> = {
 
 /**
  * Display name of a library item: judul first, then "brand · product",
- * else a placeholder. Shared by the /content grid and the Unggahan picker —
- * judul can duplicate, so consumers must key by id, never by label.
+ * then its ID Content, else a placeholder. Shared by the /content grid and
+ * the Unggahan picker — judul can duplicate, so consumers must key by id,
+ * never by label.
  */
 export function libraryItemLabel(
   item:
     | {
         judul?: string | null
+        /** ID Content ("001-R") — shown when no name is available. */
+        contentCode?: string | null
         /** Legacy flat snapshot (pre-ADR-0008 callers); ignored when products[] is present. */
         brand?: string | null
         productName?: string | null
@@ -34,7 +37,20 @@ export function libraryItemLabel(
   const parts = [primary?.brand ?? item.brand, primary?.productName ?? item.productName]
     .map((s) => s?.trim() ?? '')
     .filter((s) => s.length > 0)
-  return parts.length > 0 ? parts.join(' · ') : '(tanpa nama)'
+  if (parts.length > 0) return parts.join(' · ')
+  return item.contentCode ?? '(tanpa nama)'
+}
+
+/** Per-jenis letter suffix of an ID Content ("NNN-S/C/R"). */
+export const JENIS_SUFFIX: Record<string, string> = {
+  single_photo: 'S',
+  carousel: 'C',
+  reel: 'R',
+}
+
+/** Formats one sequence number + jenis into an ID Content, e.g. (12, 'reel') → "012-R". */
+export function formatContentCode(number: number, jenis: string): string {
+  return `${String(Math.max(1, number)).padStart(3, '0')}-${JENIS_SUFFIX[jenis] ?? 'S'}`
 }
 
 const EXT_BY_TYPE: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }

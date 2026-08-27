@@ -52,7 +52,7 @@ export default async function CollectionDetailPage({ params }: { params: Promise
     .where(eq(photos.jenis, 'single_photo'))
     .orderBy(desc(photos.uploadedAt))
 
-  // Picker search text per photo: judul + every featured product's brand·name.
+  // Picker search text per photo: ID Content + judul + every product's brand·name.
   const pickerProductRows = await db.select().from(photoProducts).orderBy(asc(photoProducts.position))
   const searchPartsByPhoto = new Map<string, string[]>()
   for (const r of pickerProductRows) {
@@ -63,7 +63,7 @@ export default async function CollectionDetailPage({ params }: { params: Promise
   const pickerPhotos = galleryPhotos.map((p) => ({
     id: p.id,
     filename: p.filename,
-    searchText: [p.judul ?? '', ...(searchPartsByPhoto.get(p.id) ?? [])]
+    searchText: [p.contentCode ?? '', p.judul ?? '', ...(searchPartsByPhoto.get(p.id) ?? [])]
       .map((s) => s.trim())
       .filter(Boolean)
       .join(' '),

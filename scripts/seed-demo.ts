@@ -413,13 +413,10 @@ async function main() {
     picName: string,
     productIds: string[],
     productName: string,
-    judul: string,
   ): Promise<string> => {
     const form = new FormData()
     form.append('photos', new Blob([new Uint8Array(bytes)], { type: 'image/png' }), filename)
     form.append('pics', picName)
-    // Nama content tampil di picker New Upload dan label gallery (judul dulu).
-    if (judul) form.append('judul', judul)
     for (const pid of productIds) form.append('productIds', pid)
     const res = await fetch(`${BASE_URL}/api/photos`, {
       method: 'POST',
@@ -457,7 +454,6 @@ async function main() {
         source.picName,
         [productId],
         source.productName,
-        `Konten ${source.productName}`,
       ),
     )
     uploadedThisRun.set(productId, (uploadedThisRun.get(productId) ?? 0) + 1)
@@ -478,7 +474,6 @@ async function main() {
       bytes,
       GALLERY_MULTI_PRODUCT_PHOTO.picName,
       [multiSerumId, multiTasId],
-      '🧪 Konten Multi-Produk',
       '🧪 Konten Multi-Produk',
     )
     photoIds.push(id)

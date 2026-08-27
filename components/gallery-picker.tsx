@@ -83,7 +83,7 @@ export function GalleryPicker({
           <DialogTitle>Tambah dari Content</DialogTitle>
           <DialogDescription>Pilih foto yang sudah ada di gallery untuk masuk album ini.</DialogDescription>
         </DialogHeader>
-        <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari berdasarkan produk atau judul..." />
+        <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari ID Content atau produk..." />
         {visible.length === 0 ? (
           <p className="py-8 text-center text-sm text-muted-foreground">
             Tidak ada foto yang cocok{inAlbum.size > 0 ? ' (foto yang sudah ada di album tidak ditampilkan)' : ''}.

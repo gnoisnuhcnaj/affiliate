@@ -24,7 +24,7 @@ import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field
 import { Input } from '@/components/ui/input'
 import { Progress } from '@/components/ui/progress'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { JENIS_LABELS } from '@/lib/photos'
+import { formatContentCode, JENIS_LABELS } from '@/lib/photos'
 import { MAX_VIDEO_BYTES } from '@/lib/video-upload'
 import { uploadVideoMultipart, type VideoUploadEndpoints } from '@/components/video-upload-client'
 
@@ -62,7 +62,16 @@ export interface UploadableProduct {
  * Every jenis features ≥1 registered product (ADR-0008) via the ordered
  * ContentProductsTable — position 1 is the primary ({link}) product.
  */
-export function NewContentSheet({ products, picOptions }: { products: UploadableProduct[]; picOptions: string[] }) {
+export function NewContentSheet({
+  products,
+  picOptions,
+  nextNumber = 1,
+}: {
+  products: UploadableProduct[]
+  picOptions: string[]
+  /** Next free ID Content sequence number (server-computed) for the readonly preview. */
+  nextNumber?: number
+}) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -70,7 +79,6 @@ export function NewContentSheet({ products, picOptions }: { products: Uploadable
 
   // Shared fields
   const [jenis, setJenis] = useState<Jenis>('single_photo')
-  const [judul, setJudul] = useState('')
   const [picName, setPicName] = useState<string | null>(null)
 
   // Carousel media: ordered drafts, first entry becomes the cover.
@@ -99,18 +107,16 @@ export function NewContentSheet({ products, picOptions }: { products: Uploadable
     products: selectedProducts.length > 0,
     pic: picName !== null && picName.trim().length > 0,
     file: file !== null,
-    judul: judul.trim().length > 0,
     slides: slides.length > 0,
     video: videoFile !== null || stagedKey !== null,
   }
-  // Produk ≥1 and PIC are required for EVERY jenis; judul/slides/video stay
-  // jenis-specific.
+  // Produk ≥1 and PIC are required for EVERY jenis; media stays jenis-specific.
   const requiredFor = (j: Jenis) =>
     j === 'single_photo'
       ? ['products', 'pic', 'file'] as const
       : j === 'carousel'
-        ? ['judul', 'products', 'pic', 'slides'] as const
-        : ['judul', 'products', 'pic', 'video'] as const
+        ? ['products', 'pic', 'slides'] as const
+        : ['products', 'pic', 'video'] as const
   const missingRequired = requiredFor(jenis).some((key) => !filled[key])
 
   /** Single-photo pick: a new pick replaces the previous one (Register Produk semantics). */
@@ -200,7 +206,6 @@ export function NewContentSheet({ products, picOptions }: { products: Uploadable
     if (previewUrl) URL.revokeObjectURL(previewUrl)
     for (const s of slides) URL.revokeObjectURL(s.url)
     setJenis('single_photo')
-    setJudul('')
     setPicName(null)
     setSlides([])
     setPreviewIndex(0)
@@ -229,7 +234,6 @@ export function NewContentSheet({ products, picOptions }: { products: Uploadable
     try {
       const form = new FormData()
       form.append('jenis', jenis)
-      if (judul.trim()) form.append('judul', judul.trim())
       if (jenis !== 'single_photo' && picName?.trim()) form.append('pic', picName.trim())
       // Featured products in table order — repeated fields, position 1 first.
       for (const p of selectedProducts) form.append('productIds', p.id)
@@ -377,22 +381,23 @@ export function NewContentSheet({ products, picOptions }: { products: Uploadable
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto p-6">
               <FieldGroup>
-                <JenisField value={jenis} onChange={setJenis} />
-
-                {/* Judul for every jenis — required only for carousel/reel. */}
-                <Field data-invalid={attempted && jenis !== 'single_photo' && !filled.judul ? true : undefined}>
-                  <FieldLabel htmlFor="new-content-judul">Judul</FieldLabel>
+                {/* ID Content first: readonly preview whose letter follows the
+                    chosen jenis; the real number is assigned server-side on
+                    submit (form here only previews this request's slot). */}
+                <Field>
+                  <FieldLabel htmlFor="new-content-code">ID Content</FieldLabel>
                   <Input
-                    id="new-content-judul"
-                    value={judul}
-                    onChange={(e) => setJudul(e.target.value)}
-                    placeholder="Nama konten untuk identifikasi"
-                    aria-invalid={attempted && jenis !== 'single_photo' && !filled.judul ? true : undefined}
+                    id="new-content-code"
+                    value={formatContentCode(nextNumber, jenis)}
+                    readOnly
+                    className="bg-muted font-mono"
                   />
-                  {attempted && jenis !== 'single_photo' && !filled.judul && (
-                    <FieldError>Judul wajib diisi untuk carousel dan reel.</FieldError>
-                  )}
+                  <p className="text-xs text-muted-foreground">
+                    Nomor final ditetapkan otomatis saat upload — huruf mengikuti jenis konten.
+                  </p>
                 </Field>
+
+                <JenisField value={jenis} onChange={setJenis} />
 
                 <Field data-invalid={(attempted && !filled.pic) || undefined}>
                   <FieldLabel>Nama PIC</FieldLabel>

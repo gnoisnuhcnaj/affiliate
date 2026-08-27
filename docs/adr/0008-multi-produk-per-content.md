@@ -21,7 +21,7 @@ Kebutuhan nyata konten affiliate: satu konten sering menampilkan lebih dari satu
    | `affiliate_link` | mirror `shopee_link` (helper kompatibilitas) |
 
 2. **Snapshot pindah lokasi, bukan berubah prinsip.** ADR-0001 (identitas & link produk dibekukan saat momen link) tetap berlaku — snapshot-nya kini hidup di baris relasi, bukan kolom foto. Enam kolom lama di-backfill (masing-masing jadi satu baris position 1) lalu di-drop; migrasi 0016.
-3. **Produk wajib ≥1 untuk semua jenis konten.** Mode legacy foto-tanpa-produk dihapus dari alur upload; konten lama yang tak punya produk dibiarkan tanpa baris join (label fallback Judul).
+3. **Produk wajib ≥1 untuk semua jenis konten.** Mode legacy foto-tanpa-produk dihapus dari alur upload; konten lama yang tak punya produk dibiarkan tanpa baris join (label fallback Judul → ID Content).
 4. **Payload agent TIDAK berubah bentuk.** `{link}` pada Template Caption dan field top-level `affiliateLink` tetap milik Produk Utama (position 1) foto pertama Koleksi; `photos[]` per slide tetap membawa snapshot produknya masing-masing. Pemindahan caption ke domain /upload adalah fase terpisah.
 5. **UI:** field Produk berupa tabel mini (kolom Produk / Link Katalog / Aksi ⋯ naik-turun-hapus) + tombol "＋ Tambah produk" berupa pencari searchable "brand · nama". Semua jenis konten memakai field yang sama.
 
