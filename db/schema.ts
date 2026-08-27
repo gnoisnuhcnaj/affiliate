@@ -3,18 +3,18 @@ import { pgTable, text, integer, primaryKey, index, jsonb, uniqueIndex } from 'd
 
 const nowIso = () => new Date().toISOString()
 
-export const TEAM_MEMBER_TYPES = ['staff', 'agent'] as const
+export const TEAM_MEMBER_TYPES = ['human', 'agent'] as const
 export type TeamMemberType = (typeof TEAM_MEMBER_TYPES)[number]
 
 /**
- * People who run operations — staff execute content production & uploads;
+ * People who run operations — humans execute content production & uploads;
  * agents are named automation identities (e.g. Hermes). Agents exist here so
- * "handled by agent" markings can point at a real name.
+ * "operated by agent" markings can point at a real name.
  */
 export const teamMembers = pgTable('team_members', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),
-  type: text('type').notNull().default('staff'), // 'staff' | 'agent'
+  type: text('type').notNull().default('human'), // 'human' | 'agent' (was 'staff' — 2026-08-26 rename)
   status: text('status').notNull().default('active'), // 'active' | 'inactive'
   notes: text('notes'),
   createdAt: text('created_at').notNull().$defaultFn(nowIso),

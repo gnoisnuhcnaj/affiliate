@@ -17,12 +17,12 @@ export async function listTeamMembers(db: DbConnection): Promise<TeamMemberView[
   return db.select().from(teamMembers).orderBy(desc(teamMembers.createdAt))
 }
 
-/** Active staff only — the candidate pool for Content PIC. Agents never qualify. */
-export async function listStaffMembers(db: DbConnection): Promise<TeamMemberView[]> {
+/** Active humans only — the candidate pool for Content PIC. Agents never qualify. */
+export async function listHumanMembers(db: DbConnection): Promise<TeamMemberView[]> {
   return db
     .select()
     .from(teamMembers)
-    .where(and(eq(teamMembers.type, 'staff'), eq(teamMembers.status, 'active')))
+    .where(and(eq(teamMembers.type, 'human'), eq(teamMembers.status, 'active')))
     .orderBy(desc(teamMembers.createdAt))
 }
 
@@ -30,7 +30,7 @@ export async function listStaffMembers(db: DbConnection): Promise<TeamMemberView
 export function validateTeamMember(body: { name?: string; type?: string }): string | null {
   if (!body.name?.trim()) return 'Nama wajib diisi'
   if (!(TEAM_MEMBER_TYPES as readonly string[]).includes(body.type?.trim() ?? '')) {
-    return 'Tipe harus staff atau agent'
+    return 'Tipe harus human atau agent'
   }
   return null
 }

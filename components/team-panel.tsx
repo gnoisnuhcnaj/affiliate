@@ -89,7 +89,7 @@ export function TeamPanel() {
     <div className="flex flex-col gap-6">
       <div className="flex items-center justify-between gap-4">
         <p className="text-sm text-muted-foreground">
-          Pelaku operasional — staff eksekutor konten dan identitas agent. PIC Content dipilih dari staff aktif.
+          Pelaku operasional — human eksekutor konten dan identitas agent. PIC Content dipilih dari human aktif.
         </p>
         <Button
           onClick={() => {
@@ -110,7 +110,7 @@ export function TeamPanel() {
         </div>
       )}
       {members !== null && members.length === 0 && (
-        <p className="text-sm text-muted-foreground">Belum ada anggota tim. Daftarkan staff atau agent pertama.</p>
+        <p className="text-sm text-muted-foreground">Belum ada anggota tim. Daftarkan human atau agent pertama.</p>
       )}
       {members !== null && members.length > 0 && (
         <div className="overflow-hidden rounded-lg border">
@@ -129,7 +129,7 @@ export function TeamPanel() {
                 <TableRow key={m.id}>
                   <TableCell className="font-medium">{m.name}</TableCell>
                   <TableCell>
-                    <Badge variant="outline">{m.type === 'agent' ? 'Agent' : 'Staff'}</Badge>
+                    <Badge variant="outline">{m.type === 'agent' ? 'Agent' : 'Human'}</Badge>
                   </TableCell>
                   <TableCell>
                     <Badge variant={m.status === 'active' ? 'default' : 'secondary'}>

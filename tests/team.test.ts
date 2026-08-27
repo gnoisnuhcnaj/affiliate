@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { nanoid } from 'nanoid'
 import { createTestDb } from './helpers/test-db'
 import {
   createTeamMember,
   deleteTeamMember,
-  listStaffMembers,
+  listHumanMembers,
   listTeamMembers,
   updateTeamMember,
   validateTeamMember,
@@ -12,10 +11,11 @@ import {
 
 describe('validateTeamMember', () => {
   it('requires a name and a known type', () => {
-    expect(validateTeamMember({ name: '', type: 'staff' })).toBe('Nama wajib diisi')
-    expect(validateTeamMember({ name: '   ', type: 'staff' })).toBe('Nama wajib diisi')
-    expect(validateTeamMember({ name: 'Janu', type: 'manager' })).toBe('Tipe harus staff atau agent')
-    expect(validateTeamMember({ name: 'Janu', type: 'staff' })).toBeNull()
+    expect(validateTeamMember({ name: '', type: 'human' })).toBe('Nama wajib diisi')
+    expect(validateTeamMember({ name: '   ', type: 'human' })).toBe('Nama wajib diisi')
+    expect(validateTeamMember({ name: 'Janu', type: 'manager' })).toBe('Tipe harus human atau agent')
+    expect(validateTeamMember({ name: 'Janu', type: 'staff' })).toMatch(/Tipe/) // retired value (dulu staff)
+    expect(validateTeamMember({ name: 'Janu', type: 'human' })).toBeNull()
     expect(validateTeamMember({ name: 'Hermes', type: 'agent' })).toBeNull()
   })
 })
@@ -23,21 +23,21 @@ describe('validateTeamMember', () => {
 describe('createTeamMember', () => {
   it('creates an active member; notes optional', async () => {
     const db = await createTestDb()
-    const id = await createTeamMember(db, { name: '  Janu  ', type: 'staff' })
+    const id = await createTeamMember(db, { name: '  Janu  ', type: 'human' })
     expect(id).toBeTruthy()
 
     const rows = await listTeamMembers(db)
     expect(rows).toHaveLength(1)
     expect(rows[0].name).toBe('Janu') // trimmed
-    expect(rows[0].type).toBe('staff')
+    expect(rows[0].type).toBe('human')
     expect(rows[0].status).toBe('active') // default applied
     expect(rows[0].notes).toBeNull()
   })
 
   it('keeps duplicate names — attribution is by id, real people share names', async () => {
     const db = await createTestDb()
-    const a = await createTeamMember(db, { name: 'Budi', type: 'staff' })
-    const b = await createTeamMember(db, { name: 'budi', type: 'staff' })
+    const a = await createTeamMember(db, { name: 'Budi', type: 'human' })
+    const b = await createTeamMember(db, { name: 'budi', type: 'human' })
     expect(a).toBeTruthy()
     expect(b).toBeTruthy()
     expect(a).not.toBe(b)
@@ -45,16 +45,16 @@ describe('createTeamMember', () => {
   })
 })
 
-describe('listStaffMembers', () => {
-  it('returns only active staff — agents and inactive members are excluded', async () => {
+describe('listHumanMembers', () => {
+  it('returns only active humans — agents and inactive members are excluded', async () => {
     const db = await createTestDb()
-    const staffActive = await createTeamMember(db, { name: 'Rina', type: 'staff' })
-    const staffInactive = await createTeamMember(db, { name: 'Sari', type: 'staff' })
+    const humanActive = await createTeamMember(db, { name: 'Rina', type: 'human' })
+    const humanInactive = await createTeamMember(db, { name: 'Sari', type: 'human' })
     const agent = await createTeamMember(db, { name: 'Hermes', type: 'agent' })
-    await updateTeamMember(db, staffInactive!, { status: 'inactive' })
+    await updateTeamMember(db, humanInactive!, { status: 'inactive' })
 
-    const staff = await listStaffMembers(db)
-    expect(staff.map((m) => m.id)).toEqual([staffActive]) // agent & inactive excluded
+    const humans = await listHumanMembers(db)
+    expect(humans.map((m) => m.id)).toEqual([humanActive]) // agent & inactive excluded
     void agent
   })
 })
@@ -62,7 +62,7 @@ describe('listStaffMembers', () => {
 describe('updateTeamMember', () => {
   it('deactivates without deleting the row — history stays attributable', async () => {
     const db = await createTestDb()
-    const id = await createTeamMember(db, { name: 'Sari', type: 'staff' })
+    const id = await createTeamMember(db, { name: 'Sari', type: 'human' })
     await updateTeamMember(db, id!, { status: 'inactive' })
 
     const rows = await listTeamMembers(db)
@@ -72,7 +72,7 @@ describe('updateTeamMember', () => {
 
   it('renames, re-types, and edits notes', async () => {
     const db = await createTestDb()
-    const id = await createTeamMember(db, { name: 'Budi', type: 'staff' })
+    const id = await createTeamMember(db, { name: 'Budi', type: 'human' })
     await updateTeamMember(db, id!, { name: 'Budi Santoso', type: 'agent', notes: 'handle IG utama' })
 
     const row = (await listTeamMembers(db))[0]
@@ -85,7 +85,7 @@ describe('updateTeamMember', () => {
 describe('deleteTeamMember', () => {
   it('removes the member outright when unused', async () => {
     const db = await createTestDb()
-    const id = await createTeamMember(db, { name: 'Temp', type: 'staff' })
+    const id = await createTeamMember(db, { name: 'Temp', type: 'human' })
     expect((await listTeamMembers(db)).map((m) => m.id)).toContain(id)
 
     await deleteTeamMember(db, id!)

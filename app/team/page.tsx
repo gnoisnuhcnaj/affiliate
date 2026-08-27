@@ -8,7 +8,7 @@ export default function TeamPage() {
       <div>
         <h2 className="text-2xl font-semibold tracking-tight">Tim</h2>
         <p className="text-sm text-muted-foreground">
-          Master pelaku operasional: staff yang memproduksi & mengunggah konten, plus nama agent.
+          Master pelaku operasional: human yang memproduksi & mengunggah konten, plus nama agent.
         </p>
       </div>
       <TeamPanel />
