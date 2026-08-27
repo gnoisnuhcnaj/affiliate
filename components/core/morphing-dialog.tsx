@@ -57,15 +57,29 @@ export function useMorphingDialog() {
   return context;
 }
 
-// Inlined from upstream hooks/useClickOutside.ts (file 404s at that path).
+// Inlined from upstream hooks/useClickOutside.ts (file 404s at that path),
+// with one deviation: the composition nests PORTALED children (vaul detail
+// drawer, Radix dropdown/popover pickers, confirm AlertDialog) that mount to
+// <body> — OUTSIDE containerRef. Upstream's plain !contains(target) test reads
+// every click inside them as "outside" and slams the whole carousel shut the
+// moment the user fills a drawer field (repro'd 2026-08-27). Overlay markers
+// below identify those legit portal surfaces so their clicks don't dismiss.
+const PORTAL_OVERLAY_SELECTOR =
+  '[data-vaul-drawer], [data-radix-popper-content-wrapper], [role="alertdialog"]'
+
 function useClickOutside(
   ref: React.RefObject<HTMLDivElement | null>,
   onClickOutside: () => void,
 ) {
   useEffect(() => {
     const handleClick = (event: MouseEvent | TouchEvent) => {
-      if (ref.current && !ref.current.contains(event.target as Node)) {
-        onClickOutside();
+      const target = event.target as Node | null
+      if (
+        ref.current &&
+        !ref.current.contains(target) &&
+        !(target instanceof Element && target.closest(PORTAL_OVERLAY_SELECTOR))
+      ) {
+        onClickOutside()
       }
     };
     document.addEventListener('mousedown', handleClick);
