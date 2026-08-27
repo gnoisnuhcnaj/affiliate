@@ -48,7 +48,6 @@ export function ContentTableView({ photos }: { photos: GalleryPhoto[] }) {
               <TableHead>Konten</TableHead>
               <TableHead>Jenis</TableHead>
               <TableHead>Produk</TableHead>
-              <TableHead>Katalog</TableHead>
               <TableHead>PIC</TableHead>
               <TableHead>Diunggah</TableHead>
             </TableRow>
@@ -119,20 +118,6 @@ export function ContentTableView({ photos }: { photos: GalleryPhoto[] }) {
                   )}
                 </TableCell>
 
-                {/* Catalog link availability of the PRIMARY product */}
-                <TableCell>
-                  {photo.products[0]?.tiktokLink ? (
-                    <div className="flex gap-1.5">
-                      <Badge variant="outline">Shopee</Badge>
-                      <Badge variant="outline">TikTok</Badge>
-                    </div>
-                  ) : photo.products[0] ? (
-                    <Badge variant="outline">Shopee</Badge>
-                  ) : (
-                    <span className="text-muted-foreground text-sm">—</span>
-                  )}
-                </TableCell>
-
                 {/* PIC */}
                 <TableCell>
                   {photo.picName ? <Badge variant="outline">{photo.picName}</Badge> : <span className="text-muted-foreground text-sm">—</span>}
@@ -149,7 +134,7 @@ export function ContentTableView({ photos }: { photos: GalleryPhoto[] }) {
 
             {photos.length === 0 && (
               <TableRow>
-                <TableCell colSpan={7} className="text-center py-8">
+                <TableCell colSpan={6} className="text-center py-8">
                   <p className="text-muted-foreground">Tidak ada konten yang cocok.</p>
                 </TableCell>
               </TableRow>
