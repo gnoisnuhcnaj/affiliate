@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { eq, inArray } from 'drizzle-orm'
+import { and, eq, inArray } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { getDbOrThrow } from '@/db'
 import { photoProducts, photoSlides, photos, products } from '@/db/schema'
@@ -22,6 +22,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const { id } = await params
     const body = (await request.json().catch(() => null)) as {
       productIds?: string[]
+      productName?: string
+      brand?: string
       picName?: string
       comment?: string | null
       judul?: string | null
@@ -50,6 +52,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     // re-snapshotted at positions 1..N; rows for dropped products disappear.
     let replacementRows: Array<typeof photoProducts.$inferInsert> | null = null
     if (body.productIds !== undefined) {
+      if (body.productName !== undefined || body.brand !== undefined) {
+        return NextResponse.json(
+          { error: 'Ganti produk dan ubah teks nama/brand tidak boleh sekaligus' },
+          { status: 400 },
+        )
+      }
       const productIds = body.productIds.map((v) => String(v).trim()).filter((v) => v.length > 0)
       if (productIds.length === 0) {
         return NextResponse.json({ error: 'Konten wajib punya minimal 1 produk' }, { status: 400 })
@@ -63,6 +71,19 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       }
       const byId = new Map(found.map((p) => [p.id, p]))
       replacementRows = productIds.map((pid, i) => ({ id: nanoid(), photoId: id, ...productLinkRow(byId.get(pid)!, i + 1) }))
+    }
+
+    // Primary-row label edits ("seperti + New Product"): rename the snapshot
+    // text of the position-1 row without touching the registry product — the
+    // registry keeps its own name and any later re-snapshot resets this text.
+    let primaryText: { productName?: string; brand?: string } | null = null
+    if (body.productName !== undefined || body.brand !== undefined) {
+      const productName = body.productName?.trim()
+      const brand = body.brand?.trim()
+      if (!productName || !brand) {
+        return NextResponse.json({ error: 'Nama produk dan brand tidak boleh kosong' }, { status: 400 })
+      }
+      primaryText = { productName, brand }
     }
 
     const hasEmpty = Object.values(updates).some((v) => typeof v === 'string' && v.length === 0)
@@ -92,6 +113,21 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       await db.update(photos).set(updates).where(eq(photos.id, id))
     }
 
+    // Primary-row text edit: find the position-1 row first so a legacy item
+    // without join rows fails cleanly instead of silently updating nothing.
+    if (primaryText) {
+      const primaryRow = (
+        await db
+          .select()
+          .from(photoProducts)
+          .where(and(eq(photoProducts.photoId, id), eq(photoProducts.position, 1)))
+      )[0]
+      if (!primaryRow) {
+        return NextResponse.json({ error: 'Konten belum terhubung ke produk terdaftar' }, { status: 400 })
+      }
+      await db.update(photoProducts).set(primaryText).where(eq(photoProducts.id, primaryRow.id))
+    }
+
     // Applied after the scalar updates succeeded — the wholesale product
     // replace is its own concern and must not be half-applied on a 400 above.
     if (replacementRows) {
@@ -119,7 +155,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       }
     }
 
-    if (Object.keys(updates).length === 0 && !hasLibraryFields && !replacementRows) {
+    if (Object.keys(updates).length === 0 && !hasLibraryFields && !replacementRows && !primaryText) {
       return NextResponse.json({ error: 'Tidak ada field untuk diubah' }, { status: 400 })
     }
     return NextResponse.json({ ok: true })

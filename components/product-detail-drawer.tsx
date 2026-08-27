@@ -1,8 +1,9 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
+import { Autocomplete } from '@/components/autocomplete-combobox'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -61,35 +62,65 @@ export function ProductDetailDrawer({
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [attempted, setAttempted] = useState(false)
 
-  // Form fields (edit mode). Name/brand are NOT editable here: they live on
-  // the featured-product rows (ADR-0008) and follow the product registry.
+  // Form fields (edit mode). Name/brand edit the PRIMARY row's snapshot text
+  // (ADR-0008) — the registry row itself is untouched; the registry keeps its
+  // own name and a later re-snapshot resets this label.
+  const [productName, setProductName] = useState('')
+  const [brand, setBrand] = useState<string | null>(null)
+  // Brand suggestions come from the registered catalog, fetched once when the
+  // drawer first enters edit mode (same widget as + New Product).
+  const [brandOptions, setBrandOptions] = useState<string[]>([])
+  const catalogFetched = useRef(false)
   const [picName, setPicName] = useState('')
   const [comment, setComment] = useState('')
 
+  const primaryRef = product?.products[0]
+
   // Sync form state whenever the drawer opens for a product
+  /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     if (open && product) {
+      setProductName(primaryRef?.productName ?? product.productName ?? '')
+      setBrand(primaryRef?.brand || null)
       setPicName(product.picName ?? '')
       setComment(product.comment ?? '')
       setEditing(false)
       setAttempted(false)
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, product])
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   if (!product) return null
 
   const picNameFilled = picName.trim().length > 0
+  const productNameFilled = productName.trim().length > 0
+  const brandFilled = brand !== null && brand.trim().length > 0
 
   const startEdit = () => {
+    setProductName(primaryRef?.productName ?? product.productName ?? '')
+    setBrand(primaryRef?.brand || null)
     setPicName(product.picName ?? '')
     setComment(product.comment ?? '')
     setAttempted(false)
     setEditing(true)
+    if (!catalogFetched.current) {
+      catalogFetched.current = true
+      fetch('/api/products')
+        .then((res) => res.json())
+        .then((data) => {
+          const brands = [...new Set(((data.products ?? []) as Array<{ brand?: string }>).map((p) => (p.brand ?? '').trim()).filter(Boolean))]
+          brands.sort((a, b) => a.localeCompare(b))
+          setBrandOptions(brands)
+        })
+        .catch(() => {})
+    }
   }
 
   const handleSave = async () => {
     setAttempted(true)
     if (!picNameFilled) return
+    if (primaryRef && (!productNameFilled || !brandFilled)) return
     setSaving(true)
     try {
       const res = await fetch(`/api/photos/${product.id}`, {
@@ -98,6 +129,7 @@ export function ProductDetailDrawer({
         body: JSON.stringify({
           picName: picName.trim(),
           comment: comment.trim(),
+          ...(primaryRef ? { productName: productName.trim(), brand: brand!.trim() } : {}),
         }),
       })
       if (!res.ok) {
@@ -161,14 +193,45 @@ export function ProductDetailDrawer({
 
           <div className="max-h-[60vh] overflow-y-auto px-4 pb-2">
             <FieldGroup>
-              <Field>
-                <FieldLabel>Nama Produk</FieldLabel>
-                <span className="text-sm font-medium">{product.productName}</span>
+              {/* Same field widgets as the + New Product form: free-text name
+                  input, brand Autocomplete over registered brands. Editing
+                  writes the PRIMARY row snapshot only — registry untouched. */}
+              <Field data-invalid={editing && attempted && !productNameFilled ? '' : undefined}>
+                <FieldLabel htmlFor="drawer-product-name">Nama Produk</FieldLabel>
+                {editing && primaryRef ? (
+                  <>
+                    <Input
+                      id="drawer-product-name"
+                      value={productName}
+                      onChange={(e) => setProductName(e.target.value)}
+                      aria-invalid={attempted && !productNameFilled}
+                    />
+                    {attempted && !productNameFilled && <FieldError>Nama produk wajib diisi.</FieldError>}
+                  </>
+                ) : (
+                  <span className="text-sm font-medium">{product.productName || '—'}</span>
+                )}
               </Field>
 
-              <Field>
+              <Field data-invalid={editing && attempted && !brandFilled ? '' : undefined}>
                 <FieldLabel>Brand</FieldLabel>
-                <span className="text-sm font-medium">{product.brand}</span>
+                {editing && primaryRef ? (
+                  <>
+                    <Autocomplete
+                      options={brandOptions}
+                      value={brand}
+                      onChange={setBrand}
+                      placeholder="Pilih brand atau ketik yang baru"
+                      allowCreate
+                      invalid={attempted && !brandFilled}
+                    />
+                    {attempted && !brandFilled && (
+                      <FieldError>Pilih brand dari daftar, atau ketik nama baru lalu pilih “Baru: …”.</FieldError>
+                    )}
+                  </>
+                ) : (
+                  <span className="text-sm font-medium">{product.brand}</span>
+                )}
               </Field>
 
               <Field data-invalid={editing && attempted && !picNameFilled ? '' : undefined}>
@@ -188,9 +251,9 @@ export function ProductDetailDrawer({
                 )}
               </Field>
 
-              {editing && (
+              {!primaryRef && (
                 <p className="text-xs text-muted-foreground">
-                  Nama produk dan brand mengikuti produk terdaftar — ubah lewat halaman Produk.
+                  Konten ini belum terhubung ke produk terdaftar — nama dan brand tidak bisa diubah.
                 </p>
               )}
 
