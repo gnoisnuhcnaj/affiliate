@@ -24,7 +24,6 @@ import {
 } from '@/components/ui/drawer'
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { Textarea } from '@/components/ui/textarea'
 import { Separator } from '@/components/ui/separator'
 import type { GalleryPhoto } from './gallery-grid'
 import { ContentProductsTable } from '@/components/content-products-table'
@@ -73,7 +72,6 @@ export function ProductDetailDrawer({
   const [catalog, setCatalog] = useState<UploadableProduct[]>([])
   const catalogFetched = useRef(false)
   const [picName, setPicName] = useState('')
-  const [comment, setComment] = useState('')
 
   const primaryRef = product?.products[0]
 
@@ -92,7 +90,6 @@ export function ProductDetailDrawer({
         })),
       )
       setPicName(product.picName ?? '')
-      setComment(product.comment ?? '')
       setEditing(true)
       setAttempted(false)
     }
@@ -136,7 +133,6 @@ export function ProductDetailDrawer({
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           picName: picName.trim(),
-          comment: comment.trim(),
           ...(primaryRef ? { productIds: selectedProducts.map((p) => p.id).filter(Boolean) } : {}),
         }),
       })
@@ -193,9 +189,9 @@ export function ProductDetailDrawer({
       <Drawer open={open} onOpenChange={(next) => !next && onClose()}>
         <DrawerContent className={`mx-auto ${CAROUSEL_DRAWER_WIDTH}`}>
           <DrawerHeader className="text-center">
-            <DrawerTitle>Detail Produk</DrawerTitle>
+            <DrawerTitle>Detail Content</DrawerTitle>
             <DrawerDescription>
-              {editing ? 'Ubah informasi foto produk' : 'Informasi lengkap foto dan link affiliate'}
+              {editing ? 'Ubah informasi content' : 'Informasi lengkap content dan link affiliate'}
             </DrawerDescription>
           </DrawerHeader>
           <div className="max-h-[60vh] overflow-y-auto px-4 pb-2">
@@ -248,26 +244,6 @@ export function ProductDetailDrawer({
                   Konten ini belum terhubung ke produk terdaftar — nama dan brand tidak bisa diubah.
                 </p>
               )}
-
-              <Separator />
-
-              {/* Comment replaces the old Shopee/TikTok link fields on this
-                  drawer — links live in Brand Product; here the team annotates
-                  the photo. Textarea is resizable (shadcn native). */}
-              <Field>
-                <FieldLabel htmlFor="drawer-comment">Comment</FieldLabel>
-                {editing ? (
-                  <Textarea
-                    id="drawer-comment"
-                    value={comment}
-                    onChange={(e) => setComment(e.target.value)}
-                    placeholder="Catatan untuk konten ini..."
-                    className="min-h-20 resize-y"
-                  />
-                ) : (
-                  <span className="whitespace-pre-wrap text-sm">{product.comment || '—'}</span>
-                )}
-              </Field>
 
               <Separator />
 
