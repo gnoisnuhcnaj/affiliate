@@ -65,35 +65,32 @@ export function ContentTableView({ photos }: { photos: GalleryPhoto[] }) {
                   {photo.contentCode ?? '—'}
                 </TableCell>
 
-                {/* Thumbnail + display label */}
-                <TableCell className="font-medium">
-                  <div className="flex items-center gap-3">
-                    {photo.jenis === 'reel' ? (
-                      <video
-                        src={`/videos/${photo.videoFilename ?? ''}`}
-                        controls
-                        preload="metadata"
-                        className="h-8 w-8 rounded bg-black object-cover"
+                {/* Media-only preview — the list identifies items via other columns */}
+                <TableCell>
+                  {photo.jenis === 'reel' ? (
+                    <video
+                      src={`/videos/${photo.videoFilename ?? ''}`}
+                      controls
+                      preload="metadata"
+                      className="h-8 w-8 rounded bg-black object-cover"
+                    />
+                  ) : (
+                    <span className="relative inline-block">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={`/photos/${photo.filename}`}
+                        alt={libraryItemLabel(photo)}
+                        loading="lazy"
+                        decoding="async"
+                        className="h-8 w-8 rounded object-cover"
                       />
-                    ) : (
-                      <span className="relative inline-block">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={`/photos/${photo.filename}`}
-                          alt={libraryItemLabel(photo)}
-                          loading="lazy"
-                          decoding="async"
-                          className="h-8 w-8 rounded object-cover"
-                        />
-                        {photo.jenis === 'carousel' && (
-                          <span className="absolute -right-1.5 -top-1.5 rounded-full bg-primary px-1 text-[10px] font-medium leading-4 text-primary-foreground">
-                            ×{1 + (photo.slideFilenames?.length ?? 0)}
-                          </span>
-                        )}
-                      </span>
-                    )}
-                    <span>{libraryItemLabel(photo)}</span>
-                  </div>
+                      {photo.jenis === 'carousel' && (
+                        <span className="absolute -right-1.5 -top-1.5 rounded-full bg-primary px-1 text-[10px] font-medium leading-4 text-primary-foreground">
+                          ×{1 + (photo.slideFilenames?.length ?? 0)}
+                        </span>
+                      )}
+                    </span>
+                  )}
                 </TableCell>
 
                 {/* Jenis */}

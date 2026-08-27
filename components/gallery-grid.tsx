@@ -33,21 +33,38 @@ const CARD_VARIANTS = {
   visible: { opacity: 1, scale: 1, filter: 'blur(0px)' },
 }
 
-/** Bottom overlay shared by every card variant: label left, brand right. */
+/**
+ * Bottom overlay shared by every card variant, two columns of two lines:
+ * left = primary product name over its brand, right = ID Content over jenis.
+ */
 function CardOverlay({ photo }: { photo: GalleryPhoto }) {
   const primary = photo.products[0]
-  const label = libraryItemLabel(photo)
   return (
     <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent px-4 pb-4">
-      <div className="flex items-end justify-between gap-2">
-        <span className="text-white drop-shadow-md truncate max-w-[70%]" title={label}>
-          {label}
-        </span>
-        {primary?.brand && (
-          <span className="text-white/90 drop-shadow-md whitespace-nowrap">
-            {primary.brand}
+      <div className="flex items-end justify-between gap-3">
+        <div className="min-w-0">
+          {primary ? (
+            <>
+              <span className="block truncate text-sm font-medium text-white drop-shadow-md" title={primary.productName}>
+                {primary.productName}
+              </span>
+              <span className="block truncate text-xs text-white/75 drop-shadow-md" title={primary.brand}>
+                {primary.brand || '—'}
+              </span>
+            </>
+          ) : (
+            // Legacy item without featured products falls back to its display label.
+            <span className="block truncate text-sm font-medium text-white drop-shadow-md" title={libraryItemLabel(photo)}>
+              {libraryItemLabel(photo)}
+            </span>
+          )}
+        </div>
+        <div className="shrink-0 text-right">
+          <span className="block font-mono text-xs font-medium text-white drop-shadow-md">
+            {photo.contentCode ?? '—'}
           </span>
-        )}
+          <span className="block text-xs text-white/75 drop-shadow-md">{JENIS_LABELS[photo.jenis] ?? photo.jenis}</span>
+        </div>
       </div>
     </div>
   )
@@ -147,9 +164,6 @@ export function GalleryGrid({
               preload="metadata"
               className="aspect-[4/5] w-full bg-black object-cover"
             />
-            <span className="pointer-events-none absolute left-2 top-2 rounded-full bg-black/60 px-2 py-0.5 text-xs font-medium text-white">
-              {JENIS_LABELS.reel}
-            </span>
             <CardOverlay photo={photo} />
           </div>
         ))}
