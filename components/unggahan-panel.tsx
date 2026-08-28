@@ -441,13 +441,13 @@ export function UnggahanPanel() {
                 </TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead>Content</TableHead>
-                <TableHead>Product</TableHead>
                 <TableHead>Jenis</TableHead>
                 <TableHead>Platform</TableHead>
                 <TableHead>Akun Sosmed</TableHead>
+                <TableHead>Product</TableHead>
                 <TableHead>PIC</TableHead>
-                <TableHead>Tanggal Upload</TableHead>
                 <TableHead>Link Upload</TableHead>
+                <TableHead>Tanggal Upload</TableHead>
                 <TableHead>Caption</TableHead>
                 <TableHead>Musik</TableHead>
                 {METRIC_COLUMNS.map((key) => (
@@ -487,29 +487,19 @@ export function UnggahanPanel() {
                       })()}
                     </TableCell>
                     <TableCell className="max-w-56 font-medium">
+                      {/* ID Content is the identity users see — falls back to
+                          the legacy product label when the item has no code. */}
                       <a
                         href={`/content?item=${u.itemId}`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        title={`Preview ${u.itemName} di /content`}
-                        className="block truncate hover:underline"
+                        title={`Preview ${u.contentCode ?? u.itemName} di /content`}
+                        className="block truncate font-mono hover:underline"
                       >
-                        {u.itemName}
+                        {u.contentCode ?? u.itemName}
                       </a>
                       {u.notes && (
                         <p className="truncate text-xs font-normal text-muted-foreground">{u.notes}</p>
-                      )}
-                    </TableCell>
-                    <TableCell className="max-w-44">
-                      {u.products && u.products.length > 0 ? (
-                        <span
-                          className="block truncate text-sm"
-                          title={u.products.map((p) => p.name).join(', ')}
-                        >
-                          {u.products.map((p) => p.name).join(', ')}
-                        </span>
-                      ) : (
-                        <span className="text-muted-foreground">—</span>
                       )}
                     </TableCell>
                     <TableCell>
@@ -523,6 +513,18 @@ export function UnggahanPanel() {
                       <Badge variant="secondary">{PLATFORM_LABELS[u.platform] ?? u.platform}</Badge>
                     </TableCell>
                     <TableCell className="whitespace-nowrap">{u.accountName}</TableCell>
+                    <TableCell className="max-w-44">
+                      {u.products && u.products.length > 0 ? (
+                        <span
+                          className="block truncate text-sm"
+                          title={u.products.map((p) => p.name).join(', ')}
+                        >
+                          {u.products.map((p) => p.name).join(', ')}
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
+                    </TableCell>
                     <TableCell className="whitespace-nowrap">
                       {u.picName ?? (
                         <Badge variant={u.handledBy === 'agent' ? 'default' : 'outline'}>
@@ -530,7 +532,6 @@ export function UnggahanPanel() {
                         </Badge>
                       )}
                     </TableCell>
-                    <TableCell className="whitespace-nowrap">{formatDay(u.uploadedAt)}</TableCell>
                     <TableCell className="max-w-44">
                       <div className="flex items-center gap-1">
                         <a
@@ -552,6 +553,7 @@ export function UnggahanPanel() {
                         </Button>
                       </div>
                     </TableCell>
+                    <TableCell className="whitespace-nowrap">{formatDay(u.uploadedAt)}</TableCell>
                     <TableCell className="max-w-52">
                       {u.caption ? (
                         <span className="line-clamp-2 text-sm" title={u.caption}>

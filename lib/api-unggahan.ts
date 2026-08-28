@@ -138,6 +138,8 @@ export interface UnggahanView {
   id: string
   itemId: string
   itemName: string
+  /** ID Content "NNN-S/C/R" (CONTEXT.md) — null on legacy rows without one. */
+  contentCode: string | null
   itemType: string
   platform: string
   socialAccountId: string
@@ -197,6 +199,7 @@ export async function listUnggahans(db: DbConnection): Promise<UnggahanView[]> {
       itemName: libraryItemLabel(
         item ? { judul: item.judul, brand: primary?.brand ?? null, productName: primary?.productName ?? null } : undefined,
       ),
+      contentCode: item?.contentCode ?? null,
       itemType: item?.jenis ?? '',
       platform: u.platform,
       socialAccountId: u.socialAccountId,

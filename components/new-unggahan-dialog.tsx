@@ -74,6 +74,8 @@ export interface UnggahanData {
   id: string
   itemId: string
   itemName: string
+  /** ID Content — the /uploaded table's Content column; null on legacy rows. */
+  contentCode?: string | null
   /** Enriched by the list API; unused by this dialog but kept for table reuse. */
   itemType?: string
   platform: string
