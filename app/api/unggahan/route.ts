@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { and, eq, isNull } from 'drizzle-orm'
 import { getDbOrThrow } from '@/db'
-import { accounts, photos } from '@/db/schema'
+import { accounts, contents } from '@/db/schema'
 import { requireAuth } from '@/lib/api-auth-middleware'
 import { resolveActiveMember } from '@/lib/identity'
 import { allProductsExist, createUnggahan, listUnggahans, validateUnggahan } from '@/lib/api-unggahan'
@@ -30,7 +30,7 @@ export async function POST(request: Request) {
     const body = (await request.json().catch(() => null)) as
       | {
           productIds?: string[]
-          photoId?: string
+          contentId?: string
           platform?: string
           socialAccountId?: string
           linkUpload?: string
@@ -53,7 +53,7 @@ export async function POST(request: Request) {
     if (body!.picMemberId && !(await resolveActiveMember(db, body!.picMemberId))) {
       return NextResponse.json({ error: 'Anggota tim tidak ditemukan atau tidak aktif' }, { status: 400 })
     }
-    const item = (await db.select({ id: photos.id }).from(photos).where(eq(photos.id, body!.photoId!)).limit(1))[0]
+    const item = (await db.select({ id: contents.id }).from(contents).where(eq(contents.id, body!.contentId!)).limit(1))[0]
     if (!item) return NextResponse.json({ error: 'Content tidak ditemukan' }, { status: 400 })
     const account = (
       await db
@@ -65,7 +65,7 @@ export async function POST(request: Request) {
     if (!account) return NextResponse.json({ error: 'Akun tidak ditemukan di Registry Akun' }, { status: 400 })
 
     const id = await createUnggahan(db, {
-      photoId: body!.photoId!,
+      contentId: body!.contentId!,
       platform: body!.platform!,
       socialAccountId: body!.socialAccountId!,
       linkUpload: body?.linkUpload,

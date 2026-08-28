@@ -1,7 +1,7 @@
 # Foto jadi satu-satunya library aset (unifikasi contents ke photos)
 
 Tanggal: 2026-08-26
-Status: diterima
+Status: diterima (direvisi 2026-08-28 — tabel `photos` di-rename menjadi `contents`)
 Menggantikan: [ADR-0006](0006-content-koeksis-dengan-foto-koleksi.md)
 
 ## Konteks
@@ -58,3 +58,22 @@ Fakta yang membuat unify jadi murah dibanding saat ADR-0006 ditulis:
 - **Pertahankan koeksi (status quo ADR-0006)**: dua tempat upload untuk aset yang sama;
   UX terus membingungkan dan biaya pemeliharaan dua model aset berjalan terus.
 - **Unify dengan tabel baru ketiga**: menambah entitas keempat justru memperparah masalah.
+
+## Revisi 2026-08-28: rename `photos` → `contents`
+
+Domain menyebut entitas ini "Content" sejak ADR-0006, tetapi implementasi sempat memakai nama
+tabel `photos` demi stabilitas kontrak. Nama dua-duanya lama jadi sumber kebingungan (istilah
+glosarium vs nama tabel/API tidak nyambung). Keputusan user (2026-08-28): **rename penuh** via
+migrasi `0023` (murni `ALTER ... RENAME` — data dipertahankan):
+
+- Tabel: `photos` → `contents`, `photo_products` → `content_products`, `photo_slides` →
+  `content_slides`, `collection_photos` → `collection_contents`; kolom FK `photo_id` →
+  `content_id` di empat tabel rujukan. Kolom legacy `comment` ikut dibuang (write-only sejak
+  produk ekstra jadi snapshot `content_products`).
+- CRUD internal ikut rename: route `/api/photos` → `/api/contents`, sub-route koleksi
+  `/api/collections/[id]/photos` → `/contents`, body `{photoIds}` → `{contentIds}`.
+- **Yang sengaja TIDAK berubah** (kontrak eksternal):
+  - Byte route `/photos/[filename]` — URL objek sudah tersebar di komentar Threads.
+  - Field `photos[]` di payload task agent + `docs/openapi.json` — Hermes membaca
+    key ini persis; rename key payload akan memutus kontraknya, jadi tetap `photos`
+    tanpa pemetaan (nama domain internal "Content" hanya hidup di tabel/CRUD).

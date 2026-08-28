@@ -240,15 +240,15 @@ export function NewContentSheet({
 
       if (jenis === 'single_photo') {
         if (!file || !picName) return
-        form.append('photos', file)
+        form.append('contents', file)
         form.append('pics', picName.trim())
       } else if (jenis === 'carousel') {
-        for (const slide of slides) form.append('photos', slide.file)
+        for (const slide of slides) form.append('contents', slide.file)
       } else {
         let key = stagedKey
         if (!key && videoFile) {
           // Stage first: presigned parts go straight client→bucket; only a
-          // completed key is referenced by POST /api/photos.
+          // completed key is referenced by POST /api/contents.
           key = await uploadVideoMultipart(videoFile, VIDEO_ENDPOINTS, setVideoProgress)
           setStagedKey(key)
         }
@@ -259,7 +259,7 @@ export function NewContentSheet({
         form.append('videoFilename', key)
       }
 
-      const res = await fetch('/api/photos', { method: 'POST', body: form })
+      const res = await fetch('/api/contents', { method: 'POST', body: form })
       let data: { added?: unknown[]; errors?: string[]; error?: string } | null = null
       try {
         data = await res.json()

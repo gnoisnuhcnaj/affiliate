@@ -41,7 +41,7 @@ export default async function ContentPage({ searchParams }: { searchParams: Prom
         <p className="text-sm text-muted-foreground">Belum ada konten. Tambahkan lewat tombol + New Content di atas.</p>
       ) : (
         // Unknown ?item ids simply match no card — silently ignored.
-        <ContentViewSwitcher photos={items} products={allProducts} initialItemId={item ?? null} />
+        <ContentViewSwitcher contents={items} products={allProducts} initialItemId={item ?? null} />
       )}
     </div>
   )

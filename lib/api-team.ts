@@ -67,7 +67,7 @@ export async function updateTeamMember(db: DbConnection, id: string, updates: Te
 }
 
 /**
- * Hard delete — always allowed. Library PIC is free text (photos.picName), so
+ * Hard delete — always allowed. Library PIC is free text (contents.picName), so
  * no FK-style reference can dangle; historical attribution lives in that
  * column. Deactivation remains the soft path for "handled by" markings.
  */

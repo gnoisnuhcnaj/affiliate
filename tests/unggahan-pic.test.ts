@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { nanoid } from 'nanoid'
 import { createTestDb } from './helpers/test-db'
-import { accounts, photos, products, teamMembers, unggahans } from '@/db/schema'
+import { accounts, contents, products, teamMembers, unggahans } from '@/db/schema'
 import { createUnggahan, listUnggahans, updateUnggahan, type UnggahanInput } from '@/lib/api-unggahan'
 
 type Db = Awaited<ReturnType<typeof createTestDb>>
 
 async function seedItem(db: Db): Promise<string> {
   const id = nanoid()
-  await db.insert(photos).values({ id, filename: `pic-${id}.jpg` })
+  await db.insert(contents).values({ id, filename: `pic-${id}.jpg` })
   return id
 }
 
@@ -39,7 +39,7 @@ async function seedMember(db: Db, name: string, over: Partial<typeof teamMembers
 
 async function seedUnggahan(db: Db, over: Partial<UnggahanInput> = {}): Promise<string> {
   return createUnggahan(db, {
-    photoId: await seedItem(db),
+    contentId: await seedItem(db),
     platform: 'tiktok',
     socialAccountId: await seedAccount(db),
     linkUpload: 'https://www.tiktok.com/@livou/video/1',
@@ -78,7 +78,7 @@ describe('PIC anggota tim pada Unggahan', () => {
     const db = await createTestDb()
     await db.insert(unggahans).values({
       id: nanoid(),
-      photoId: await seedItem(db),
+      contentId: await seedItem(db),
       platform: 'tiktok',
       socialAccountId: await seedAccount(db),
       linkUpload: 'https://www.tiktok.com/@livou/video/2',

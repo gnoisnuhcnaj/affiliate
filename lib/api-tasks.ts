@@ -2,11 +2,11 @@ import { and, asc, eq, gte, inArray, isNotNull, sql } from 'drizzle-orm'
 import type { DbConnection } from '@/db'
 import {
   accounts,
-  collectionPhotos,
+  collectionContents,
   collections,
   hunts,
-  photoProducts,
-  photos,
+  contentProducts,
+  contents,
   postings,
   productAffiliateLinks,
   products,
@@ -22,6 +22,10 @@ export interface AgentTaskPayload {
   taskId: string
   postUrl: string
   authorUsername: string
+  // Contract field name stays `photos` — the Hermes agent reads this exact
+  // key (docs/openapi.json AgentTask.photos, scripts/agent-mock.ts). The
+  // internal domain term is Content; renaming the payload key would break
+  // the agent (see ADR-0007 revision 2026-08-28).
   photos: Array<{
     url: string
     affiliateLink: string
@@ -99,9 +103,9 @@ export async function fetchAndAssignTasks(db: DbConnection, limit: number): Prom
           eq(collections.status, 'active'),
           eq(hunts.status, 'new'),
           sql`EXISTS (
-            SELECT 1 FROM ${collectionPhotos}
-            INNER JOIN ${photos} ON ${photos.id} = ${collectionPhotos.photoId}
-            WHERE ${collectionPhotos.collectionId} = ${tasks.collectionId} AND ${photos.jenis} = 'single_photo'
+            SELECT 1 FROM ${collectionContents}
+            INNER JOIN ${contents} ON ${contents.id} = ${collectionContents.contentId}
+            WHERE ${collectionContents.collectionId} = ${tasks.collectionId} AND ${contents.jenis} = 'single_photo'
           )`,
         ),
       )
@@ -153,20 +157,20 @@ async function buildPayload(
   // affiliateLink. Payload shape is unchanged from the single-product era.
   const albumRows = await db
     .select({
-      filename: photos.filename,
-      productId: photoProducts.productId,
-      shopeeLink: photoProducts.shopeeLink,
-      tiktokLink: photoProducts.tiktokLink,
-      productName: photoProducts.productName,
-      brand: photoProducts.brand,
-      albumPosition: collectionPhotos.position,
-      productPosition: photoProducts.position,
+      filename: contents.filename,
+      productId: contentProducts.productId,
+      shopeeLink: contentProducts.shopeeLink,
+      tiktokLink: contentProducts.tiktokLink,
+      productName: contentProducts.productName,
+      brand: contentProducts.brand,
+      albumPosition: collectionContents.position,
+      productPosition: contentProducts.position,
     })
-    .from(collectionPhotos)
-    .innerJoin(photos, eq(collectionPhotos.photoId, photos.id))
-    .leftJoin(photoProducts, eq(photoProducts.photoId, photos.id))
-    .where(and(eq(collectionPhotos.collectionId, collectionId), eq(photos.jenis, 'single_photo')))
-    .orderBy(asc(collectionPhotos.position), asc(photoProducts.position))
+    .from(collectionContents)
+    .innerJoin(contents, eq(collectionContents.contentId, contents.id))
+    .leftJoin(contentProducts, eq(contentProducts.contentId, contents.id))
+    .where(and(eq(collectionContents.collectionId, collectionId), eq(contents.jenis, 'single_photo')))
+    .orderBy(asc(collectionContents.position), asc(contentProducts.position))
 
   const rowsByPhoto = new Map<string, Array<{
     filename: string

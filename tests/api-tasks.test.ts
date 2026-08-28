@@ -4,11 +4,11 @@ import { nanoid } from 'nanoid'
 import { createTestDb } from './helpers/test-db'
 import {
   accounts,
-  collectionPhotos,
+  collectionContents,
   collections,
   hunts,
-  photoProducts,
-  photos,
+  contentProducts,
+  contents,
   postings,
   productAffiliateLinks,
   products,
@@ -37,7 +37,7 @@ interface LinkOptions {
  * Registers a product and links it to a photo as its PRIMARY featured row
  * (position 1, ADR-0008), snapshotting identity + links at link time.
  */
-async function seedPrimaryProduct(db: TestDb, photoId: string, opts: LinkOptions): Promise<string> {
+async function seedPrimaryProduct(db: TestDb, contentId: string, opts: LinkOptions): Promise<string> {
   const productId = nanoid()
   const name = opts.name ?? 'Yellow Dress'
   const brand = opts.brand ?? 'Livou'
@@ -52,9 +52,9 @@ async function seedPrimaryProduct(db: TestDb, photoId: string, opts: LinkOptions
     tiktokLink: opts.tiktokLink ?? null,
     picName: 'p',
   })
-  await db.insert(photoProducts).values({
+  await db.insert(contentProducts).values({
     id: nanoid(),
-    photoId,
+    contentId,
     productId,
     productName: name,
     brand,
@@ -66,9 +66,9 @@ async function seedPrimaryProduct(db: TestDb, photoId: string, opts: LinkOptions
 }
 
 /** Swaps which product is a photo's primary (tests that override seedBase). */
-async function relinkPrimary(db: TestDb, photoId: string, opts: LinkOptions): Promise<string> {
-  await db.delete(photoProducts).where(eq(photoProducts.photoId, photoId))
-  return seedPrimaryProduct(db, photoId, opts)
+async function relinkPrimary(db: TestDb, contentId: string, opts: LinkOptions): Promise<string> {
+  await db.delete(contentProducts).where(eq(contentProducts.contentId, contentId))
+  return seedPrimaryProduct(db, contentId, opts)
 }
 
 async function seedBase(db: TestDb) {
@@ -80,15 +80,15 @@ async function seedBase(db: TestDb) {
   })
   const photoA = nanoid()
   const photoB = nanoid()
-  await db.insert(photos).values([
+  await db.insert(contents).values([
     { id: photoB, filename: 'b.jpg' },
     { id: photoA, filename: 'a.jpg' },
   ])
   await seedPrimaryProduct(db, photoB, { name: 'White Blouse', shopeeLink: 'https://shopee.ee/b' })
   await seedPrimaryProduct(db, photoA, { name: 'Yellow Dress', shopeeLink: 'https://shopee.ee/a' })
-  await db.insert(collectionPhotos).values([
-    { collectionId, photoId: photoA, position: 0 },
-    { collectionId, photoId: photoB, position: 1 },
+  await db.insert(collectionContents).values([
+    { collectionId, contentId: photoA, position: 0 },
+    { collectionId, contentId: photoB, position: 1 },
   ])
   const accountId = nanoid()
   await db.insert(accounts).values({ id: accountId, username: 'agent.one', dailyLimit: 2 })
@@ -226,11 +226,11 @@ describe('fetchAndAssignTasks', () => {
     expect(second[0].caption).toBe('Racun! https://shopee.ee/a')
   })
 
-  it('skips assignment for a collection without photos (agent never gets an empty album)', async () => {
+  it('skips assignment for a collection without contents (agent never gets an empty album)', async () => {
     const db = await createTestDb()
     const collectionId = nanoid()
     await db.insert(collections).values({ id: collectionId, name: 'Kosong', captionTemplate: 'Cek {link}' })
-    await db.insert(photos).values({ id: nanoid(), filename: 'x.jpg' })
+    await db.insert(contents).values({ id: nanoid(), filename: 'x.jpg' })
     // Photo exists but is NOT attached to the collection album.
     const accountId = nanoid()
     await db.insert(accounts).values({ id: accountId, username: 'agent.one', dailyLimit: 50 })
@@ -252,19 +252,19 @@ describe('fetchAndAssignTasks', () => {
     const { collectionId, taskId } = await seedBase(db)
     // Attach a reel to the same album: it must never reach the agent payload.
     const reelId = nanoid()
-    await db.insert(photos).values({
+    await db.insert(contents).values({
       id: reelId,
       filename: '',
       jenis: 'reel',
       judul: 'Video Promo',
       videoFilename: 'promo.mp4',
     })
-    await db.insert(collectionPhotos).values({ collectionId, photoId: reelId, position: 2 })
+    await db.insert(collectionContents).values({ collectionId, contentId: reelId, position: 2 })
 
     const result = await fetchAndAssignTasks(db, 5)
     expect(result).toHaveLength(1)
     expect(result[0].taskId).toBe(taskId)
-    // Only the single photos ride along — the reel is filtered out.
+    // Only the single contents ride along — the reel is filtered out.
     expect(result[0].photos.map((p) => p.url)).toEqual([
       'https://r2.example.com/a.jpg',
       'https://r2.example.com/b.jpg',
@@ -276,13 +276,13 @@ describe('fetchAndAssignTasks', () => {
     const collectionId = nanoid()
     await db.insert(collections).values({ id: collectionId, name: 'Reels Only', captionTemplate: 'Cek {link}' })
     const carouselCover = nanoid()
-    await db.insert(photos).values({
+    await db.insert(contents).values({
       id: carouselCover,
       filename: 'cover.jpg',
       jenis: 'carousel',
       judul: 'Katalog',
     })
-    await db.insert(collectionPhotos).values({ collectionId, photoId: carouselCover, position: 0 })
+    await db.insert(collectionContents).values({ collectionId, contentId: carouselCover, position: 0 })
     const accountId = nanoid()
     await db.insert(accounts).values({ id: accountId, username: 'agent.one', dailyLimit: 50 })
     const huntId = nanoid()

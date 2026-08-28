@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { nanoid } from 'nanoid'
 import { desc, eq } from 'drizzle-orm'
 import { createTestDb } from './helpers/test-db'
-import { accounts, photos, unggahanMetrics, unggahans } from '@/db/schema'
+import { accounts, contents, unggahanMetrics, unggahans } from '@/db/schema'
 import {
   completeRefresh,
   listQueuedRefresh,
@@ -14,7 +14,7 @@ import { parseUnggahanMetricsQueueInput, parseUnggahanMetricsReport } from '@/li
 
 async function seedUnggahan(db: Awaited<ReturnType<typeof createTestDb>>, platform = 'tiktok') {
   const itemId = nanoid()
-  await db.insert(photos).values({
+  await db.insert(contents).values({
     id: itemId,
     filename: '',
     jenis: 'reel',
@@ -26,7 +26,7 @@ async function seedUnggahan(db: Awaited<ReturnType<typeof createTestDb>>, platfo
   const id = nanoid()
   await db.insert(unggahans).values({
     id,
-    photoId: itemId,
+    contentId: itemId,
     platform,
     socialAccountId: accountId,
     linkUpload: `https://www.${platform}.com/@a/video/1`,

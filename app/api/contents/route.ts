@@ -2,8 +2,8 @@ import { NextResponse } from 'next/server'
 import { inArray } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { getDbOrThrow } from '@/db'
-import { JENIS_TYPES, photoProducts, photoSlides, photos, products } from '@/db/schema'
-import { contentObjectKey, defaultComment, extensionFor, formatContentCode, productLinkRow, validatePhoto } from '@/lib/photos'
+import { JENIS_TYPES, contentProducts, contentSlides, contents, products } from '@/db/schema'
+import { contentObjectKey, extensionFor, formatContentCode, productLinkRow, validatePhoto } from '@/lib/photos'
 import { listLibraryItems, nextContentCodeNumber, validateLibraryMedia, type LibraryProductRef } from '@/lib/api-library'
 import { photoPublicUrl, r2Configured, uploadPhoto } from '@/lib/r2'
 import { requireAuth } from '@/lib/api-auth-middleware'
@@ -14,7 +14,7 @@ export async function GET() {
   try {
     const db = await getDbOrThrow()
     const items = await listLibraryItems(db)
-    return NextResponse.json({ photos: items })
+    return NextResponse.json({ contents: items })
   } catch (error) {
     console.error('GET photos failed:', error)
     return NextResponse.json({ error: 'Failed to fetch photos' }, { status: 500 })
@@ -22,7 +22,7 @@ export async function GET() {
 }
 
 /** Snapshot refs echoed back to clients after a successful registration. */
-function productRefRows(rows: Array<typeof photoProducts.$inferSelect>): LibraryProductRef[] {
+function productRefRows(rows: Array<typeof contentProducts.$inferSelect>): LibraryProductRef[] {
   return rows.map((r) => ({
     productId: r.productId,
     productName: r.productName,
@@ -64,9 +64,9 @@ async function resolveFeaturedProducts(
 /** Join-table rows for the loaded products, in request order (position 1..N). */
 function joinRowsFor(
   loaded: Array<typeof products.$inferSelect>,
-  photoId: string,
-): Array<typeof photoProducts.$inferInsert> {
-  return loaded.map((p, i) => ({ id: nanoid(), photoId, ...productLinkRow(p, i + 1) }))
+  contentId: string,
+): Array<typeof contentProducts.$inferInsert> {
+  return loaded.map((p, i) => ({ id: nanoid(), contentId, ...productLinkRow(p, i + 1) }))
 }
 
 /**
@@ -90,7 +90,7 @@ async function createMediaItem(
   if (jenis === 'reel') {
     videoFilename = String(form.get('videoFilename') ?? '').trim()
   } else {
-    const files = form.getAll('photos').filter((f): f is File => f instanceof File)
+    const files = form.getAll('contents').filter((f): f is File => f instanceof File)
     if (files.length === 0) return NextResponse.json({ error: 'Carousel wajib punya minimal 1 slide' }, { status: 400 })
     // Validate EVERYTHING before touching storage — one bad file must not
     // leave the earlier slides orphaned in the bucket.
@@ -120,7 +120,7 @@ async function createMediaItem(
   const id = nanoid()
   const productRows = joinRowsFor(featured, id)
   await db.transaction(async (tx) => {
-    await tx.insert(photos).values({
+    await tx.insert(contents).values({
       id,
       filename: filenames[0] ?? '', // reel keeps an empty key; cover is slide 1
       jenis,
@@ -129,15 +129,15 @@ async function createMediaItem(
       picName,
     })
     if (filenames.length > 1) {
-      await tx.insert(photoSlides).values(
-        filenames.slice(1).map((filename, i) => ({ id: nanoid(), photoId: id, filename, position: i + 2 })),
+      await tx.insert(contentSlides).values(
+        filenames.slice(1).map((filename, i) => ({ id: nanoid(), contentId: id, filename, position: i + 2 })),
       )
     }
-    await tx.insert(photoProducts).values(productRows)
+    await tx.insert(contentProducts).values(productRows)
   })
 
   const cover = filenames[0] ?? ''
-  const refs = productRefRows(productRows as Array<typeof photoProducts.$inferSelect>)
+  const refs = productRefRows(productRows as Array<typeof contentProducts.$inferSelect>)
   return NextResponse.json(
     { added: [{ id, filename: cover, url: cover ? photoPublicUrl(cover) : '', jenis, contentCode, products: refs }], errors: [] },
     { status: 201 },
@@ -174,14 +174,14 @@ export async function POST(request: Request) {
 
     if (jenis !== 'single_photo') return createMediaItem(form, jenis, db, featured.products, firstContentNumber)
 
-    const files = form.getAll('photos').filter((f): f is File => f instanceof File)
+    const files = form.getAll('contents').filter((f): f is File => f instanceof File)
     const pics = form.getAll('pics').map((v) => String(v).trim())
     if (files.length === 0) return NextResponse.json({ error: 'Tidak ada file foto' }, { status: 400 })
     if (pics.length !== files.length || pics.some((v) => v.length === 0)) {
       return NextResponse.json({ error: 'Setiap foto wajib punya nama PIC' }, { status: 400 })
     }
 
-    const added: Array<{ id: string; filename: string; url: string; contentCode: string; picName: string; comment: string | null; products: LibraryProductRef[] }> = []
+    const added: Array<{ id: string; filename: string; url: string; contentCode: string; picName: string; products: LibraryProductRef[] }> = []
     const errors: string[] = []
     for (let i = 0; i < files.length; i++) {
       const file = files[i]
@@ -196,11 +196,9 @@ export async function POST(request: Request) {
       const id = nanoid()
       const contentCode = formatContentCode(firstContentNumber + i, jenis)
       const productRows = joinRowsFor(featured.products, id)
-      // Seed the comment with the catalog links (team completes the text later).
-      const comment = defaultComment(productRows)
-      await db.insert(photos).values({ id, filename, contentCode, picName: pics[i], comment })
+      await db.insert(contents).values({ id, filename, contentCode, picName: pics[i] })
       if (productRows.length > 0) {
-        await db.insert(photoProducts).values(productRows)
+        await db.insert(contentProducts).values(productRows)
       }
       added.push({
         id,
@@ -208,8 +206,7 @@ export async function POST(request: Request) {
         url: photoPublicUrl(filename),
         contentCode,
         picName: pics[i],
-        comment,
-        products: productRefRows(productRows as Array<typeof photoProducts.$inferSelect>),
+        products: productRefRows(productRows as Array<typeof contentProducts.$inferSelect>),
       })
     }
     return NextResponse.json({ added, errors })

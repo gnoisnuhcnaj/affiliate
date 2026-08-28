@@ -43,7 +43,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const mergedProductIds = body.productIds ?? (await getUnggahanProductIds(db, id))
     const mergedError = validateUnggahan({
       productIds: mergedProductIds,
-      photoId: row.photoId,
+      contentId: row.contentId,
       platform: body.platform ?? row.platform,
       socialAccountId: body.socialAccountId ?? row.socialAccountId,
       linkUpload: body.linkUpload ?? row.linkUpload,

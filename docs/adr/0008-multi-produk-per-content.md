@@ -1,19 +1,19 @@
-# Satu konten menampilkan beberapa produk (join table `photo_products`)
+# Satu konten menampilkan beberapa produk (join table `content_products`)
 
 Tanggal: 2026-08-26
 Status: Diterima. **Menggantikan bagian pemetaan satu-foto-satu-produk** dari [ADR-0001](0001-foto-snapshot-produk.md); prinsip snapshot identitas produknya tetap berlaku.
 
 ## Konteks
 
-Kebutuhan nyata konten affiliate: satu konten sering menampilkan lebih dari satu produk sekaligus (carousel mix & match, reel haul, single photo bundling). Model lama hanya menampung paling banyak satu produk — disimpan sebagai enam kolom snapshot langsung di tabel `photos` (`product_id`, `product_name`, `brand`, `shopee_link`, `tiktok_link`, `affiliate_link`, lihat ADR-0001). Menambah kolom kedua/ketiga bukan solusi karena jumlah produk per konten tidak terbatas.
+Kebutuhan nyata konten affiliate: satu konten sering menampilkan lebih dari satu produk sekaligus (carousel mix & match, reel haul, single photo bundling). Model lama hanya menampung paling banyak satu produk — disimpan sebagai enam kolom snapshot langsung di tabel `contents` (dulu `photos`) (`product_id`, `product_name`, `brand`, `shopee_link`, `tiktok_link`, `affiliate_link`, lihat ADR-0001). Menambah kolom kedua/ketiga bukan solusi karena jumlah produk per konten tidak terbatas.
 
 ## Keputusan
 
-1. **Tabel relasi `photo_products`** menjadi satu-satunya sumber kebenaran produk yang ditampilkan sebuah item library:
+1. **Tabel relasi `content_products`** menjadi satu-satunya sumber kebenaran produk yang ditampilkan sebuah item library:
 
    | Kolom | Catatan |
    |---|---|
-   | `photo_id` | FK `photos.id` ON DELETE CASCADE — hapus konten ikut menghapus relasinya |
+   | `content_id` (dulu `photo_id`) | FK `contents.id` ON DELETE CASCADE — hapus konten ikut menghapus relasinya |
    | `product_id` | NULLABLE FK `products.id` ON DELETE SET NULL — produk registry terhapus, baris + snapshot selamat |
    | `position` | urutan tampil; **position 1 = Produk Utama** |
    | `product_name`, `brand` | snapshot identitas saat link |

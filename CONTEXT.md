@@ -11,7 +11,7 @@ Produk brand yang terdaftar di registry, memegang Link Produk Langsung (Shopee w
 _Avoid_: item, barang
 
 **Content**:
-Satu-satunya item aset library di halaman /Content — berjenis `single_photo` (satu gambar, bahan komentar posting), `carousel` (slide berurutan; Cover = slide 1 di kolom filename, slide 2..N di tabel photo_slides), atau `reel` (video; key-nya di video_filename). Satu Content menampilkan **daftar produk berurutan** (tabel photo_products, snapshot saat link — lihat ADR-0008); wajib minimal satu produk. Hanya single_photo yang boleh masuk Koleksi dan payload task agent (lihat ADR-0007).
+Satu-satunya item aset library di halaman /Content — berjenis `single_photo` (satu gambar, bahan komentar posting), `carousel` (slide berurutan; Cover = slide 1 di kolom filename, slide 2..N di tabel content_slides), atau `reel` (video; key-nya di video_filename). Satu Content menampilkan **daftar produk berurutan** (tabel content_products, snapshot saat link — lihat ADR-0008); wajib minimal satu produk. Hanya single_photo yang boleh masuk Koleksi dan payload task agent (lihat ADR-0007).
 _Avoid_: image, gambar, asset, foto
 
 **ID Content**:
@@ -24,7 +24,7 @@ _Avoid_: nama konten (ambigu), title
 _Avoid_: nama konten (ambigu), title
 
 **Produk Utama**:
-Produk pada posisi pertama daftar produk sebuah Foto (baris position 1 di `photo_products`). Menyumbang fallback label "brand · product", badge brand di tampilan daftar, dan `{link}` Template Caption saat konten ikut Koleksi (foto pertama koleksinya yang menentukan).
+Produk pada posisi pertama daftar produk sebuah Content (baris position 1 di `content_products`). Menyumbang fallback label "brand · product", badge brand di tampilan daftar, dan `{link}` Template Caption saat konten ikut Koleksi (Content pertama koleksinya yang menentukan).
 _Avoid_: produk andalan, main product, produk pertama (ambigu dengan urutan slide)
 
 **Foto Produk Tambahan**:
@@ -62,7 +62,7 @@ _Avoid_: link aktif, current link
 ### Distribusi
 
 **Koleksi**:
-Album berisi foto gallery + template caption — bahan yang dipakai agent untuk menyusun satu komentar.
+Album berisi item Content single_photo + template caption — bahan yang dipakai agent untuk menyusun satu komentar (join table `collection_contents`).
 _Avoid_: album, kampanye, bundle
 
 **Template Caption**:

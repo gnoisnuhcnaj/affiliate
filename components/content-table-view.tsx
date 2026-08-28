@@ -17,12 +17,12 @@ import { useState } from 'react'
 
 // List view on the Content page. Filtering happens in ContentViewSwitcher
 // (shared with Gallery view); clicking a row opens the same carousel modal.
-export function ContentTableView({ photos }: { photos: GalleryPhoto[] }) {
+export function ContentTableView({ contents }: { contents: GalleryPhoto[] }) {
   const [selectedSlideIndex, setSelectedSlideIndex] = useState<number>(0)
   const [showCarousel, setShowCarousel] = useState(false)
 
-  // The image modal only plays single photos & carousels.
-  const imageItems = photos.filter((p) => p.jenis !== 'reel')
+  // The image modal only plays single contents & carousels.
+  const imageItems = contents.filter((p) => p.jenis !== 'reel')
   const modalItems = imageItems.map((p) => ({
     ...p,
     // The modal displays the PRIMARY product's identity.
@@ -53,7 +53,7 @@ export function ContentTableView({ photos }: { photos: GalleryPhoto[] }) {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {photos.map((photo) => (
+            {contents.map((photo) => (
               <TableRow
                 key={photo.id}
                 onClick={() => openCarousel(photo)}
@@ -132,7 +132,7 @@ export function ContentTableView({ photos }: { photos: GalleryPhoto[] }) {
               </TableRow>
             ))}
 
-            {photos.length === 0 && (
+            {contents.length === 0 && (
               <TableRow>
                 <TableCell colSpan={6} className="text-center py-8">
                   <p className="text-muted-foreground">Tidak ada konten yang cocok.</p>

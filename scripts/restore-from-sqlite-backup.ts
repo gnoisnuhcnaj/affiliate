@@ -63,13 +63,13 @@ async function main() {
     }))
   const joins = (src.prepare('SELECT * FROM collection_photos').all() as Array<Record<string, unknown>>).map((r) => ({
       collectionId: r.collection_id as string,
-      photoId: r.photo_id as string,
+      contentId: r.photo_id as string,
       position: r.position as number,
     }))
 
   if (cols.length) await db.insert(schema.collections).values(cols)
-  if (phs.length) await db.insert(schema.photos).values(phs)
-  if (joins.length) await db.insert(schema.collectionPhotos).values(joins)
+  if (phs.length) await db.insert(schema.contents).values(phs)
+  if (joins.length) await db.insert(schema.collectionContents).values(joins)
 
   console.log(`Restored: ${cols.length} collections, ${phs.length} photos, ${joins.length} joins`)
   await client.close()

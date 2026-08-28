@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { nanoid } from 'nanoid'
 import { createTestDb } from './helpers/test-db'
-import { accounts, photoProducts, photoSlides, photos, products, unggahans } from '@/db/schema'
+import { accounts, contentProducts, contentSlides, contents, products, unggahans } from '@/db/schema'
 import {
   deleteLibraryItem,
   listLibraryItems,
@@ -13,13 +13,13 @@ import {
 
 type Db = Awaited<ReturnType<typeof createTestDb>>
 
-/** Insert one photos row with the NOT NULL baseline filled in. */
+/** Insert one contents row with the NOT NULL baseline filled in. */
 async function seedItem(
   db: Db,
-  over: Partial<typeof photos.$inferInsert> & { filename?: string },
+  over: Partial<typeof contents.$inferInsert> & { filename?: string },
 ): Promise<string> {
   const id = nanoid()
-  await db.insert(photos).values({
+  await db.insert(contents).values({
     id,
     filename: `pic-${id}.jpg`,
     ...over,
@@ -56,9 +56,9 @@ describe('listLibraryItems', () => {
     await seedItem(db, { id: 'lama', uploadedAt: '2026-01-01T00:00:00.000Z' })
     await seedItem(db, { id: 'baru', uploadedAt: '2026-02-01T00:00:00.000Z' })
     for (const [i, filename] of ['slide-b.jpg', 'slide-a.jpg'].entries()) {
-      await db.insert(photoSlides).values({
+      await db.insert(contentSlides).values({
         id: nanoid(),
-        photoId: 'baru',
+        contentId: 'baru',
         filename,
         position: i + 2,
       })
@@ -81,9 +81,9 @@ describe('listLibraryItems', () => {
       shopeeLink: 'https://s1',
       picName: 'x',
     })
-    await db.insert(photoProducts).values([
-      { id: nanoid(), photoId: 'multi', productId: null, position: 2, productName: 'Second', brand: 'B', shopeeLink: 'https://s2', affiliateLink: 'https://s2' },
-      { id: nanoid(), photoId: 'multi', productId: 'p1', productName: 'Primary', brand: 'A', shopeeLink: 'https://s1', affiliateLink: 'https://s1' },
+    await db.insert(contentProducts).values([
+      { id: nanoid(), contentId: 'multi', productId: null, position: 2, productName: 'Second', brand: 'B', shopeeLink: 'https://s2', affiliateLink: 'https://s2' },
+      { id: nanoid(), contentId: 'multi', productId: 'p1', productName: 'Primary', brand: 'A', shopeeLink: 'https://s1', affiliateLink: 'https://s1' },
     ])
 
     const view = (await listLibraryItems(db)).find((i) => i.id === 'multi')
@@ -118,22 +118,22 @@ describe('replacePhotoSlides', () => {
   it('writes slides at positions 2..N and reports dropped keys', async () => {
     const db = await createTestDb()
     await seedItem(db, { id: 'c1' })
-    await db.insert(photoSlides).values([
-      { id: nanoid(), photoId: 'c1', filename: 'old-2.jpg', position: 2 },
-      { id: nanoid(), photoId: 'c1', filename: 'old-3.jpg', position: 3 },
+    await db.insert(contentSlides).values([
+      { id: nanoid(), contentId: 'c1', filename: 'old-2.jpg', position: 2 },
+      { id: nanoid(), contentId: 'c1', filename: 'old-3.jpg', position: 3 },
     ])
 
     const dropped = await replacePhotoSlides(db, 'c1', ['new-2.jpg'])
     expect(dropped.sort()).toEqual(['old-2.jpg', 'old-3.jpg'])
 
-    const slides = await db.select().from(photoSlides)
+    const slides = await db.select().from(contentSlides)
     expect(slides).toHaveLength(1)
-    expect(slides[0]).toMatchObject({ photoId: 'c1', filename: 'new-2.jpg', position: 2 })
+    expect(slides[0]).toMatchObject({ contentId: 'c1', filename: 'new-2.jpg', position: 2 })
 
     // clearing everything is legal for a cover-only carousel
     const cleared = await replacePhotoSlides(db, 'c1', [])
     expect(cleared).toEqual(['new-2.jpg'])
-    expect(await db.select().from(photoSlides)).toHaveLength(0)
+    expect(await db.select().from(contentSlides)).toHaveLength(0)
   })
 })
 
@@ -145,20 +145,18 @@ describe('updateLibraryItem', () => {
     const removed = await updateLibraryItem(db, 'p1', {
       judul: 'Final',
       picName: 'Rina',
-      comment: 'approved',
     })
     expect(removed).toEqual([])
 
     const view = (await listLibraryItems(db)).find((i) => i.id === 'p1')
     expect(view?.judul).toBe('Final')
     expect(view?.picName).toBe('Rina')
-    expect(view?.comment).toBe('approved')
   })
 
   it('diffs the joint cover+slides set so reorders never drop referenced keys', async () => {
     const db = await createTestDb()
     await seedItem(db, { id: 'c1', filename: 'cover.jpg', jenis: 'carousel', judul: 'Katalog' })
-    await db.insert(photoSlides).values({ id: nanoid(), photoId: 'c1', filename: 's2.jpg', position: 2 })
+    await db.insert(contentSlides).values({ id: nanoid(), contentId: 'c1', filename: 's2.jpg', position: 2 })
 
     // Promote the old slide to cover, demote the old cover to slide 2 —
     // both keys stay referenced, so nothing may be reported removed.
@@ -195,7 +193,7 @@ describe('deleteLibraryItem', () => {
     await db.insert(accounts).values({ id: accountId, username: '@livou', platform: 'threads', handledBy: 'human' })
     await db.insert(unggahans).values({
       id: nanoid(),
-      photoId: 'used',
+      contentId: 'used',
       platform: 'threads',
       socialAccountId: accountId,
       linkUpload: 'https://threads.net/@x/post/1',
@@ -212,16 +210,16 @@ describe('deleteLibraryItem', () => {
   it('deletes item + slides and returns every owned storage key', async () => {
     const db = await createTestDb()
     await seedItem(db, { id: 'gone', filename: 'cover.jpg', jenis: 'carousel', judul: 'K', videoFilename: 'clip.mp4' })
-    await db.insert(photoSlides).values([
-      { id: nanoid(), photoId: 'gone', filename: 's2.jpg', position: 2 },
-      { id: nanoid(), photoId: 'gone', filename: 's3.jpg', position: 3 },
+    await db.insert(contentSlides).values([
+      { id: nanoid(), contentId: 'gone', filename: 's2.jpg', position: 2 },
+      { id: nanoid(), contentId: 'gone', filename: 's3.jpg', position: 3 },
     ])
 
     const result = await deleteLibraryItem(db, 'gone')
     expect(result.ok).toBe(true)
     expect(result.storageKeys.sort()).toEqual(['clip.mp4', 'cover.jpg', 's2.jpg', 's3.jpg'])
     expect(await listLibraryItems(db)).toHaveLength(0)
-    expect(await db.select().from(photoSlides)).toHaveLength(0) // cascade
+    expect(await db.select().from(contentSlides)).toHaveLength(0) // cascade
 
     // deleting an unknown id is a no-op success
     const missing = await deleteLibraryItem(db, 'nope')

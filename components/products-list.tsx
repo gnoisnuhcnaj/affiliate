@@ -48,7 +48,6 @@ export function ProductsList({
           jenis: 'single_photo' as const,
           judul: null,
           picName: p.picName ?? '',
-          comment: null,
           uploadedAt: p.createdAt,
           // A registry item IS one (primary) product — snapshot mirrors it.
           productName: p.name,

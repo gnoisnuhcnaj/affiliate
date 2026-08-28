@@ -1,7 +1,7 @@
 import { asc, desc, eq, sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
-import { JENIS_TYPES, photoProducts, photoSlides, photos, unggahans } from '@/db/schema'
+import { JENIS_TYPES, contentProducts, contentSlides, contents, unggahans } from '@/db/schema'
 
 /** One featured product of a library asset — a snapshot row of photo_products (ADR-0008). */
 export interface LibraryProductRef {
@@ -23,7 +23,6 @@ export interface LibraryItemView {
   contentCode: string | null
   videoFilename: string | null
   picName: string
-  comment: string | null
   uploadedAt: string
   /** Featured products in order; [0] is the PRIMARY product ({link}, labels). */
   products: LibraryProductRef[]
@@ -33,19 +32,19 @@ export interface LibraryItemView {
 
 /** Every library item, newest upload first. */
 export async function listLibraryItems(db: DbConnection): Promise<LibraryItemView[]> {
-  const rows = await db.select().from(photos).orderBy(desc(photos.uploadedAt))
-  const slides = await db.select().from(photoSlides).orderBy(asc(photoSlides.position))
-  const productRows = await db.select().from(photoProducts).orderBy(asc(photoProducts.position))
+  const rows = await db.select().from(contents).orderBy(desc(contents.uploadedAt))
+  const slides = await db.select().from(contentSlides).orderBy(asc(contentSlides.position))
+  const productRows = await db.select().from(contentProducts).orderBy(asc(contentProducts.position))
 
   const slidesByPhoto = new Map<string, string[]>()
   for (const s of slides) {
-    const list = slidesByPhoto.get(s.photoId) ?? []
+    const list = slidesByPhoto.get(s.contentId) ?? []
     list.push(s.filename)
-    slidesByPhoto.set(s.photoId, list)
+    slidesByPhoto.set(s.contentId, list)
   }
   const productsByPhoto = new Map<string, LibraryProductRef[]>()
   for (const r of productRows) {
-    const list = productsByPhoto.get(r.photoId) ?? []
+    const list = productsByPhoto.get(r.contentId) ?? []
     list.push({
       productId: r.productId,
       productName: r.productName,
@@ -54,7 +53,7 @@ export async function listLibraryItems(db: DbConnection): Promise<LibraryItemVie
       tiktokLink: r.tiktokLink,
       affiliateLink: r.affiliateLink,
     })
-    productsByPhoto.set(r.photoId, list)
+    productsByPhoto.set(r.contentId, list)
   }
 
   return rows.map((p) => ({
@@ -65,7 +64,6 @@ export async function listLibraryItems(db: DbConnection): Promise<LibraryItemVie
     contentCode: p.contentCode,
     videoFilename: p.videoFilename,
     picName: p.picName,
-    comment: p.comment,
     uploadedAt: p.uploadedAt,
     products: productsByPhoto.get(p.id) ?? [],
     slideFilenames: slidesByPhoto.get(p.id) ?? [],
@@ -98,28 +96,28 @@ export function validateLibraryMedia(input: {
  */
 export async function nextContentCodeNumber(db: DbConnection): Promise<number> {
   const rows = await db
-    .select({ max: sql<number>`coalesce(max(cast(split_part(${photos.contentCode}, '-', 1) as integer)), 0)` })
-    .from(photos)
+    .select({ max: sql<number>`coalesce(max(cast(split_part(${contents.contentCode}, '-', 1) as integer)), 0)` })
+    .from(contents)
   return (rows[0]?.max ?? 0) + 1
 }
 
 /**
  * Replace an item's carousel slides wholesale (registration-style editing).
- * `slideFilenames` holds slides 2..N — the cover lives in photos.filename and
+ * `slideFilenames` holds slides 2..N — the cover lives in contents.filename and
  * is untouched here. Returns dropped storage keys for bucket cleanup.
  */
 export async function replacePhotoSlides(
   db: DbConnection,
-  photoId: string,
+  contentId: string,
   slideFilenames: string[],
 ): Promise<string[]> {
-  const before = await db.select().from(photoSlides).where(eq(photoSlides.photoId, photoId))
-  await db.delete(photoSlides).where(eq(photoSlides.photoId, photoId))
+  const before = await db.select().from(contentSlides).where(eq(contentSlides.contentId, contentId))
+  await db.delete(contentSlides).where(eq(contentSlides.contentId, contentId))
   if (slideFilenames.length > 0) {
-    await db.insert(photoSlides).values(
+    await db.insert(contentSlides).values(
       slideFilenames.map((filename, i) => ({
         id: nanoid(),
-        photoId,
+        contentId,
         filename,
         position: i + 2, // cover is position 1
       })),
@@ -132,7 +130,6 @@ export async function replacePhotoSlides(
 export interface LibraryUpdateInput {
   judul?: string | null
   picName?: string
-  comment?: string | null
   /** Reel media replacement (storage key staged via /api/videos). */
   videoFilename?: string
   /** Carousel media replacement: cover + slides 2..N, wholesale. */
@@ -150,18 +147,17 @@ export async function updateLibraryItem(
   id: string,
   updates: LibraryUpdateInput,
 ): Promise<string[]> {
-  const before = (await db.select().from(photos).where(eq(photos.id, id)))[0]
+  const before = (await db.select().from(contents).where(eq(contents.id, id)))[0]
   const beforeSlides = (
-    await db.select().from(photoSlides).where(eq(photoSlides.photoId, id)).orderBy(asc(photoSlides.position))
+    await db.select().from(contentSlides).where(eq(contentSlides.contentId, id)).orderBy(asc(contentSlides.position))
   ).map((s) => s.filename)
 
   const set: Record<string, unknown> = {}
   if (updates.judul !== undefined) set.judul = updates.judul?.trim() || null
   if (updates.picName !== undefined) set.picName = updates.picName.trim()
-  if (updates.comment !== undefined) set.comment = updates.comment?.trim() || null
   if (updates.videoFilename !== undefined) set.videoFilename = updates.videoFilename.trim() || null
   if (Object.keys(set).length > 0) {
-    await db.update(photos).set(set).where(eq(photos.id, id))
+    await db.update(contents).set(set).where(eq(contents.id, id))
   }
 
   let removed: string[] = []
@@ -172,7 +168,7 @@ export async function updateLibraryItem(
     const nextCover = updates.coverFilename?.trim() || oldCover
 
     if (nextCover !== oldCover) {
-      await db.update(photos).set({ filename: nextCover }).where(eq(photos.id, id))
+      await db.update(contents).set({ filename: nextCover }).where(eq(contents.id, id))
       removed.push(oldCover)
     }
     const replaced = await replacePhotoSlides(db, id, updates.slideFilenames ?? beforeSlides)
@@ -198,13 +194,13 @@ export async function deleteLibraryItem(
   db: DbConnection,
   id: string,
 ): Promise<{ ok: boolean; usedBy: number; storageKeys: string[] }> {
-  const row = (await db.select().from(photos).where(eq(photos.id, id)))[0]
+  const row = (await db.select().from(contents).where(eq(contents.id, id)))[0]
   if (!row) return { ok: true, usedBy: 0, storageKeys: [] }
-  const usedBy = (await db.select({ id: unggahans.id }).from(unggahans).where(eq(unggahans.photoId, id))).length
+  const usedBy = (await db.select({ id: unggahans.id }).from(unggahans).where(eq(unggahans.contentId, id))).length
   if (usedBy > 0) return { ok: false, usedBy, storageKeys: [] }
 
-  const slides = await db.select().from(photoSlides).where(eq(photoSlides.photoId, id))
-  await db.delete(photos).where(eq(photos.id, id)) // slides cascade
+  const slides = await db.select().from(contentSlides).where(eq(contentSlides.contentId, id))
+  await db.delete(contents).where(eq(contents.id, id)) // slides cascade
 
   const storageKeys = slides.map((s) => s.filename)
   if (row.filename) storageKeys.push(row.filename)

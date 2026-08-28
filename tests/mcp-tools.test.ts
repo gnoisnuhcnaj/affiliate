@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { createTestDb } from './helpers/test-db'
 import type { DbConnection } from '@/db'
-import { accounts, collections, collectionPhotos, hunts, photoProducts, photos, postings, products, tasks, unggahans } from '@/db/schema'
+import { accounts, collections, collectionContents, hunts, contentProducts, contents, postings, products, tasks, unggahans } from '@/db/schema'
 import { startOfTodayIso } from '@/lib/day-window'
 import { dispatchTool } from '@/lib/mcp-tools'
 import type { McpStorage } from '@/lib/mcp-tools'
@@ -34,7 +34,7 @@ async function seedAssignedTask(db: DbConnection) {
 /** Registers a product and links it to a photo as its PRIMARY featured row (ADR-0008). */
 async function seedPrimaryProduct(
   db: DbConnection,
-  photoId: string,
+  contentId: string,
   opts: { name?: string; brand?: string; shopeeLink: string },
 ): Promise<string> {
   const productId = nanoid()
@@ -48,9 +48,9 @@ async function seedPrimaryProduct(
     shopeeLink: opts.shopeeLink,
     picName: 'p',
   })
-  await db.insert(photoProducts).values({
+  await db.insert(contentProducts).values({
     id: nanoid(),
-    photoId,
+    contentId,
     productId,
     productName,
     brand,
@@ -89,10 +89,10 @@ describe('dispatchTool — write cycle', () => {
     await db.update(tasks).set({ status: 'pending', accountId: null, assignedAt: null }).where(eq(tasks.id, taskId))
     // A fetchable task also needs at least one postable (single_photo) content
     // with a primary product in its collection.
-    const photoId = nanoid()
-    await db.insert(photos).values({ id: photoId, filename: 'a.jpg' })
-    await seedPrimaryProduct(db, photoId, { shopeeLink: 'https://s.shopee.co.id/x' })
-    await db.insert(collectionPhotos).values({ collectionId, photoId, position: 0 })
+    const contentId = nanoid()
+    await db.insert(contents).values({ id: contentId, filename: 'a.jpg' })
+    await seedPrimaryProduct(db, contentId, { shopeeLink: 'https://s.shopee.co.id/x' })
+    await db.insert(collectionContents).values({ collectionId, contentId, position: 0 })
 
     const result = await dispatchTool(db, 'fetchTasks', {})
     expect(result.isError).toBe(false)
@@ -275,16 +275,16 @@ describe('dispatchTool — read tools', () => {
     const db = await createTestDb()
     const one = nanoid()
     const two = nanoid()
-    await db.insert(photos).values([
+    await db.insert(contents).values([
       { id: one, filename: 'one.jpg' },
       { id: two, filename: 'two.jpg' },
     ])
     const serumId = await seedPrimaryProduct(db, one, { name: 'Serum', shopeeLink: 'https://s.shopee.co.id/live' })
     await seedPrimaryProduct(db, two, { name: 'Tote', brand: 'BagCo', shopeeLink: 'https://s.shopee.co.id/tote' })
     // two.jpg features a SECOND product — only the primary may surface.
-    await db.insert(photoProducts).values({
+    await db.insert(contentProducts).values({
       id: nanoid(),
-      photoId: two,
+      contentId: two,
       productId: null,
       position: 2,
       productName: 'Extra',
@@ -340,13 +340,13 @@ describe('dispatchTool — read tools', () => {
 describe('dispatchTool — unggahan metrics cycle', () => {
   async function seedUnggahan(db: DbConnection, platform = 'threads') {
     const itemId = nanoid()
-    await db.insert(photos).values({ id: itemId, filename: 'poster.jpg' })
+    await db.insert(contents).values({ id: itemId, filename: 'poster.jpg' })
     const accountId = nanoid()
     await db.insert(accounts).values({ id: accountId, username: '@livougroup', platform })
     const id = nanoid()
     await db.insert(unggahans).values({
       id,
-      photoId: itemId,
+      contentId: itemId,
       platform,
       socialAccountId: accountId,
       linkUpload: 'https://www.threads.net/@a/post/1',

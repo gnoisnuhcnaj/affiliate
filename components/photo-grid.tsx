@@ -5,7 +5,7 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 
 export interface AlbumPhoto {
-  photoId: string
+  contentId: string
   filename: string
   affiliateLink: string
   position: number
@@ -19,10 +19,10 @@ export function PhotoGrid({ collectionId, initialPhotos }: { collectionId: strin
   const persistOrder = async (ordered: AlbumPhoto[]) => {
     setSavingOrder(true)
     try {
-      const res = await fetch(`/api/collections/${collectionId}/photos`, {
+      const res = await fetch(`/api/collections/${collectionId}/contents`, {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ photos: ordered.map((p, i) => ({ photoId: p.photoId, position: i })) }),
+        body: JSON.stringify({ contents: ordered.map((p, i) => ({ contentId: p.contentId, position: i })) }),
       })
       if (!res.ok) toast.error('Gagal menyimpan urutan')
     } catch {
@@ -42,14 +42,14 @@ export function PhotoGrid({ collectionId, initialPhotos }: { collectionId: strin
     persistOrder(next)
   }
 
-  const removeFromAlbum = async (photoId: string) => {
+  const removeFromAlbum = async (contentId: string) => {
     try {
-      const res = await fetch(`/api/collections/${collectionId}/photos/${photoId}`, { method: 'DELETE' })
+      const res = await fetch(`/api/collections/${collectionId}/contents/${contentId}`, { method: 'DELETE' })
       if (!res.ok) {
         toast.error('Gagal mengeluarkan foto')
         return
       }
-      setItems((prev) => prev.filter((p) => p.photoId !== photoId))
+      setItems((prev) => prev.filter((p) => p.contentId !== contentId))
       toast.success('Foto dikeluarkan dari album')
     } catch {
       toast.error('Gagal mengeluarkan foto')
@@ -68,7 +68,7 @@ export function PhotoGrid({ collectionId, initialPhotos }: { collectionId: strin
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
         {items.map((photo, index) => (
           <div
-            key={photo.photoId}
+            key={photo.contentId}
             draggable
             onDragStart={() => setDragIndex(index)}
             onDragOver={(e) => e.preventDefault()}
@@ -82,7 +82,7 @@ export function PhotoGrid({ collectionId, initialPhotos }: { collectionId: strin
               variant="destructive"
               size="sm"
               className="absolute bottom-2 right-2 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
-              onClick={() => removeFromAlbum(photo.photoId)}
+              onClick={() => removeFromAlbum(photo.contentId)}
             >
               Keluarkan
             </Button>

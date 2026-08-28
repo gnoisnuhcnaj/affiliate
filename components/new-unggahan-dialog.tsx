@@ -276,7 +276,7 @@ export function NewUnggahanDialog({
     try {
       const payload = {
         productIds: selectedProductIds,
-        photoId: itemId,
+        contentId: itemId,
         platform,
         socialAccountId,
         uploadedAt,

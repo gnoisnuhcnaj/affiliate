@@ -22,7 +22,7 @@ Urutan slot carousel Brand Product menjadi:
 ## Alternatif yang ditolak
 
 - **Baris `photos` dengan productId** — bocor ke dua tempat sekaligus: halaman Content me-render semua baris `photos`, dan `app/brand-product/page.tsx` menjadikan semua `photos.productId` sebagai varian carousel (cover bakal dobel). Menambah penanda "khusus produk" berarti menyuntik logika filter baru ke semua konsumen tabel photos.
-- **Kolom JSON/array di products** — kehilangan integritas FK + cascade yang diandalkan alur hapus produk, dan tidak punya preseden ordering seperti `collection_photos.position`.
+- **Kolom JSON/array di products** — kehilangan integritas FK + cascade yang diandalkan alur hapus produk, dan tidak punya preseden ordering seperti `collection_contents.position`.
 
 ## Konsekuensi
 

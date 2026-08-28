@@ -124,7 +124,7 @@ export function ProductDetailDrawer({
     setSaving(true)
     setSaving(true)
     try {
-      const res = await fetch(`/api/photos/${product.id}`, {
+      const res = await fetch(`/api/contents/${product.id}`, {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
@@ -148,7 +148,7 @@ export function ProductDetailDrawer({
   const handleDelete = async () => {
     setDeleting(true)
     try {
-      const res = await fetch(`/api/photos/${product.id}`, { method: 'DELETE' })
+      const res = await fetch(`/api/contents/${product.id}`, { method: 'DELETE' })
       if (!res.ok) {
         toast.error('Gagal menghapus foto')
         return

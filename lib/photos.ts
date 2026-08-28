@@ -1,4 +1,4 @@
-import type { photoProducts, products } from '@/db/schema'
+import type { contentProducts, products } from '@/db/schema'
 
 export const ALLOWED_PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const
 export const MAX_PHOTO_BYTES = 10 * 1024 * 1024 // 10MB
@@ -102,7 +102,7 @@ export function storageDatePart(now: Date = new Date()): string {
 export type ContentMediaKind = 'photo' | 'video'
 
 /**
- * Object key for CONTENT media (library photos, carousel slides, reel videos):
+ * Object key for CONTENT media (library contents, carousel slides, reel videos):
  * `affiliate_content_<photo|video>_<YYYYMMDD>_<unique>.<ext>` — flat,
  * underscore-separated, slash-free so it passes safePhotoFilename and the
  * single-segment proxy route. The trailing extension keeps extension-derived
@@ -141,7 +141,7 @@ export function productObjectKey(
 export function productLinkRow(
   product: typeof products.$inferSelect,
   position: number,
-): Omit<typeof photoProducts.$inferInsert, 'id' | 'photoId' | 'createdAt'> {
+): Omit<typeof contentProducts.$inferInsert, 'id' | 'contentId' | 'createdAt'> {
   return {
     productId: product.id,
     position,

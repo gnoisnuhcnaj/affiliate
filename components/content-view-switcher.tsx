@@ -18,7 +18,7 @@ import { type GalleryPhoto } from './gallery-grid'
 import { type UploadableProduct } from './gallery-upload-sheet'
 
 interface ContentViewSwitcherProps {
-  photos: GalleryPhoto[]
+  contents: GalleryPhoto[]
   products: UploadableProduct[]
   /** ?item= deep link — the album view auto-opens that item's preview. */
   initialItemId?: string | null
@@ -29,7 +29,7 @@ interface ContentViewSwitcherProps {
 // The filter bar shares the tab row (pinned right) so BOTH views consume
 // the same slice — filtering and registry-name resolution (ADR-0001)
 // happen once here, not inside each view.
-export function ContentViewSwitcher({ photos, products, initialItemId }: ContentViewSwitcherProps) {
+export function ContentViewSwitcher({ contents, products, initialItemId }: ContentViewSwitcherProps) {
   const [activeTab, setActiveTab] = useState<'album' | 'table'>('album')
   const [search, setSearch] = useState('')
   const [brandFilter, setBrandFilter] = useState('all')
@@ -40,22 +40,22 @@ export function ContentViewSwitcher({ photos, products, initialItemId }: Content
     () =>
       [
         ...new Set(
-          photos
+          contents
             .map((p) => p.products[0]?.brand)
             .filter((b): b is string => Boolean(b)),
         ),
       ].sort(),
-    [photos],
+    [contents],
   )
   const picOptions = useMemo(
-    () => [...new Set(photos.map((p) => p.picName).filter(Boolean))].sort(),
-    [photos],
+    () => [...new Set(contents.map((p) => p.picName).filter(Boolean))].sort(),
+    [contents],
   )
 
   const filtered = useMemo(() => {
     const productById = new Map(products.map((product) => [product.id, product]))
     const q = search.trim().toLowerCase()
-    return photos
+    return contents
       .map((photo) => ({
         ...photo,
         // Registry names win over link-time snapshots (ADR-0001 display rule),
@@ -80,7 +80,7 @@ export function ContentViewSwitcher({ photos, products, initialItemId }: Content
         const matchPic = picFilter === 'all' || p.picName === picFilter
         return matchSearch && matchBrand && matchPic
       })
-  }, [photos, products, search, brandFilter, picFilter])
+  }, [contents, products, search, brandFilter, picFilter])
 
   const hasFilter = search.trim() !== '' || brandFilter !== 'all' || picFilter !== 'all'
 
@@ -158,7 +158,7 @@ export function ContentViewSwitcher({ photos, products, initialItemId }: Content
             </Button>
           )}
           <span className="ml-1 whitespace-nowrap text-sm text-muted-foreground">
-            {filtered.length} dari {photos.length} konten
+            {filtered.length} dari {contents.length} konten
           </span>
         </div>
       </div>
@@ -168,7 +168,7 @@ export function ContentViewSwitcher({ photos, products, initialItemId }: Content
       </TabsContent>
 
       <TabsContent value="table" className="mt-4">
-        <ContentTableView photos={filtered} />
+        <ContentTableView contents={filtered} />
       </TabsContent>
     </Tabs>
   )

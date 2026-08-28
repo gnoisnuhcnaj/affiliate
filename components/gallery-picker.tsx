@@ -51,10 +51,10 @@ export function GalleryPicker({
   const handleAdd = async () => {
     setSaving(true)
     try {
-      const res = await fetch(`/api/collections/${collectionId}/photos`, {
+      const res = await fetch(`/api/collections/${collectionId}/contents`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ photoIds: selected }),
+        body: JSON.stringify({ contentIds: selected }),
       })
       const data = await res.json()
       if (!res.ok) {

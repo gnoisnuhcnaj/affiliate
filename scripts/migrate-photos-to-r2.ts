@@ -7,7 +7,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { getDb } from '../db'
-import { photos } from '../db/schema'
+import { contents } from '../db/schema'
 import { photoPublicUrl, r2Configured, uploadPhoto } from '../lib/r2'
 
 // Load .env (tsx does not auto-load it like Next.js does)
@@ -33,7 +33,7 @@ async function main() {
   }
   const db = await getDb()
   if (!db) throw new Error('Database not available - ensure DATABASE_URL is configured')
-  const allPhotos = await db.select().from(photos)
+  const allPhotos = await db.select().from(contents)
   const dir = path.join(process.cwd(), 'photos')
   let uploaded = 0
   let alreadyRemote = 0

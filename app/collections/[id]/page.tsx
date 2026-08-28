@@ -8,7 +8,7 @@ import { CollectionSettings } from '@/components/collection-settings'
 import { GalleryPicker } from '@/components/gallery-picker'
 import { PhotoGrid } from '@/components/photo-grid'
 import { getDb } from '@/db'
-import { collectionPhotos, collections, photoProducts, photos } from '@/db/schema'
+import { collectionContents, collections, contentProducts, contents } from '@/db/schema'
 
 export const dynamic = 'force-dynamic'
 
@@ -24,41 +24,41 @@ export default async function CollectionDetailPage({ params }: { params: Promise
   // primary product whose snapshot becomes the album's affiliate link.
   const joinedAlbumRows = await db
     .select({
-      photoId: collectionPhotos.photoId,
-      position: collectionPhotos.position,
-      filename: photos.filename,
-      shopeeLink: photoProducts.shopeeLink,
-      productPosition: photoProducts.position,
+      contentId: collectionContents.contentId,
+      position: collectionContents.position,
+      filename: contents.filename,
+      shopeeLink: contentProducts.shopeeLink,
+      productPosition: contentProducts.position,
     })
-    .from(collectionPhotos)
-    .innerJoin(photos, eq(collectionPhotos.photoId, photos.id))
-    .leftJoin(photoProducts, eq(photoProducts.photoId, photos.id))
-    .where(eq(collectionPhotos.collectionId, id))
-    .orderBy(asc(collectionPhotos.position), asc(photoProducts.position))
+    .from(collectionContents)
+    .innerJoin(contents, eq(collectionContents.contentId, contents.id))
+    .leftJoin(contentProducts, eq(contentProducts.contentId, contents.id))
+    .where(eq(collectionContents.collectionId, id))
+    .orderBy(asc(collectionContents.position), asc(contentProducts.position))
 
   const seen = new Set<string>()
   const albumRows = joinedAlbumRows
     .filter((r) => {
-      if (seen.has(r.photoId)) return false
-      seen.add(r.photoId)
+      if (seen.has(r.contentId)) return false
+      seen.add(r.contentId)
       return true
     })
     .map(({ shopeeLink, ...r }) => ({ ...r, affiliateLink: shopeeLink ?? '' }))
 
-  // Albums feed the agent pipeline — only single photos are pickable here.
+  // Albums feed the agent pipeline — only single contents are pickable here.
   const galleryPhotos = await db
     .select()
-    .from(photos)
-    .where(eq(photos.jenis, 'single_photo'))
-    .orderBy(desc(photos.uploadedAt))
+    .from(contents)
+    .where(eq(contents.jenis, 'single_photo'))
+    .orderBy(desc(contents.uploadedAt))
 
   // Picker search text per photo: ID Content + judul + every product's brand·name.
-  const pickerProductRows = await db.select().from(photoProducts).orderBy(asc(photoProducts.position))
+  const pickerProductRows = await db.select().from(contentProducts).orderBy(asc(contentProducts.position))
   const searchPartsByPhoto = new Map<string, string[]>()
   for (const r of pickerProductRows) {
-    const parts = searchPartsByPhoto.get(r.photoId) ?? []
+    const parts = searchPartsByPhoto.get(r.contentId) ?? []
     parts.push(r.brand, r.productName)
-    searchPartsByPhoto.set(r.photoId, parts)
+    searchPartsByPhoto.set(r.contentId, parts)
   }
   const pickerPhotos = galleryPhotos.map((p) => ({
     id: p.id,
@@ -84,11 +84,11 @@ export default async function CollectionDetailPage({ params }: { params: Promise
         <GalleryPicker
           collectionId={collection.id}
           allPhotos={pickerPhotos}
-          alreadyInAlbum={albumRows.map((r: { photoId: string }) => r.photoId)}
+          alreadyInAlbum={albumRows.map((r: { contentId: string }) => r.contentId)}
         />
       </div>
 
-      <PhotoGrid key={albumRows.map((p: typeof albumRows[0]) => p.photoId).join(',')} collectionId={collection.id} initialPhotos={albumRows} />
+      <PhotoGrid key={albumRows.map((p: typeof albumRows[0]) => p.contentId).join(',')} collectionId={collection.id} initialPhotos={albumRows} />
 
       <Separator />
 

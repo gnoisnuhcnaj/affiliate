@@ -38,18 +38,19 @@ export type JenisType = (typeof JENIS_TYPES)[number]
 
 /**
  * One library asset on /content — the single source of assets for the whole
- * app (supersedes the separate `contents` entity, see ADR-0007):
+ * app (unified from the former separate `contents` entity, see ADR-0007;
+ * table renamed photos→contents 2026-08-28 to match the domain term):
  * - single_photo: one image in `filename` (the only kind allowed into
  *   collections / agent task payloads).
  * - carousel: ordered slides; `filename` is the cover (slide 1), slides 2..N
- *   live in photo_slides (same split as products.photoFilename/productPhotos).
+ *   live in content_slides (same split as products.photoFilename/productPhotos).
  * - reel: a video; `videoFilename` holds the storage key and `filename` is ''
  *   (kept NOT NULL to avoid touching every existing consumer).
  * `judul` is a legacy free-text name (pre-ID Content forms) — new items rely
- * on `contentCode` for identity. Products live in photo_products (many
+ * on `contentCode` for identity. Products live in content_products (many
  * per asset, see ADR-0008) — position 1 is the primary product.
  */
-export const photos = pgTable('photos', {
+export const contents = pgTable('contents', {
   id: text('id').primaryKey(),
   filename: text('filename').notNull(),
   jenis: text('jenis').notNull().default('single_photo'), // JENIS_TYPES
@@ -58,7 +59,6 @@ export const photos = pgTable('photos', {
   contentCode: text('content_code').unique(),
   videoFilename: text('video_filename'), // reel media key
   picName: text('pic_name').notNull().default(''),
-  comment: text('comment'), // free-form note for the creative team; nullable
   uploadedAt: text('uploaded_at').notNull().$defaultFn(nowIso),
 })
 
@@ -66,16 +66,16 @@ export const photos = pgTable('photos', {
  * Products featured by one library asset, in order (ADR-0008). Position 1 is
  * the PRIMARY product: its links feed `{link}` and top-level affiliateLink in
  * the agent payload. Each row snapshots identity + catalog links at link time
- * (ADR-0001 semantics, moved off the photos columns); productId goes NULL via
+ * (ADR-0001 semantics, moved off the contents columns); productId goes NULL via
  * SET NULL when the product itself is deleted while the snapshot survives.
  */
-export const photoProducts = pgTable(
-  'photo_products',
+export const contentProducts = pgTable(
+  'content_products',
   {
     id: text('id').primaryKey(),
-    photoId: text('photo_id')
+    contentId: text('content_id')
       .notNull()
-      .references(() => photos.id, { onDelete: 'cascade' }),
+      .references(() => contents.id, { onDelete: 'cascade' }),
     productId: text('product_id').references(() => products.id, { onDelete: 'set null' }),
     position: integer('position').notNull().default(1),
     productName: text('product_name').notNull(),
@@ -85,36 +85,36 @@ export const photoProducts = pgTable(
     affiliateLink: text('affiliate_link').notNull(), // mirror of shopeeLink (legacy helper compat)
     createdAt: text('created_at').notNull().$defaultFn(nowIso),
   },
-  (table) => [index('photo_products_photo_position_idx').on(table.photoId, table.position)],
+  (table) => [index('content_products_content_position_idx').on(table.contentId, table.position)],
 )
 
 /** Carousel slides 2..N by position; single photos & reels never have rows here. */
-export const photoSlides = pgTable(
-  'photo_slides',
+export const contentSlides = pgTable(
+  'content_slides',
   {
     id: text('id').primaryKey(),
-    photoId: text('photo_id')
+    contentId: text('content_id')
       .notNull()
-      .references(() => photos.id, { onDelete: 'cascade' }),
+      .references(() => contents.id, { onDelete: 'cascade' }),
     filename: text('filename').notNull(), // object storage key, nanoid.ext
-    position: integer('position').notNull(), // 2..N (cover = photos.filename)
+    position: integer('position').notNull(), // 2..N (cover = contents.filename)
     createdAt: text('created_at').notNull().$defaultFn(nowIso),
   },
-  (table) => [index('photo_slides_photo_position_idx').on(table.photoId, table.position)],
+  (table) => [index('content_slides_content_position_idx').on(table.contentId, table.position)],
 )
 
-export const collectionPhotos = pgTable(
-  'collection_photos',
+export const collectionContents = pgTable(
+  'collection_contents',
   {
     collectionId: text('collection_id')
       .notNull()
       .references(() => collections.id, { onDelete: 'cascade' }),
-    photoId: text('photo_id')
+    contentId: text('content_id')
       .notNull()
-      .references(() => photos.id, { onDelete: 'cascade' }),
+      .references(() => contents.id, { onDelete: 'cascade' }),
     position: integer('position').notNull(),
   },
-  (table) => [primaryKey({ columns: [table.collectionId, table.photoId] })],
+  (table) => [primaryKey({ columns: [table.collectionId, table.contentId] })],
 )
 
 /**
@@ -285,9 +285,9 @@ export const unggahans = pgTable(
   'unggahans',
   {
     id: text('id').primaryKey(),
-    photoId: text('photo_id')
+    contentId: text('content_id')
       .notNull()
-      .references(() => photos.id, { onDelete: 'restrict' }),
+      .references(() => contents.id, { onDelete: 'restrict' }),
     platform: text('platform').notNull(), // SOCIAL_PLATFORMS
     socialAccountId: text('social_account_id')
       .notNull()
@@ -369,7 +369,7 @@ export const products = pgTable('products', {
 /**
  * Extra product photos registered alongside the cover (products.photoFilename
  * = slide 1; these are slides 2..N by position). Product-ONLY assets — unlike
- * photos.productId rows they never appear in the Content gallery. Order is
+ * contents.productId rows they never appear in the Content gallery. Order is
  * curated at registration time via the dialog's drag-and-drop strip.
  */
 export const productPhotos = pgTable(

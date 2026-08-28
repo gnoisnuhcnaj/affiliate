@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { NewCollectionDialog } from '@/components/new-collection-dialog'
 import { getDb } from '@/db'
 import type { DbConnection } from '@/db'
-import { collectionPhotos, collections, photos, postings } from '@/db/schema'
+import { collectionContents, collections, contents, postings } from '@/db/schema'
 import { formatCount } from '@/lib/format'
 
 export const dynamic = 'force-dynamic'
@@ -17,14 +17,14 @@ export default async function CollectionsPage() {
 
   const typedDb = db as DbConnection
   const all = await typedDb.select().from(collections).orderBy(desc(collections.createdAt))
-  const joinRows = await typedDb.select().from(collectionPhotos).orderBy(asc(collectionPhotos.position))
-  const allPhotos = await typedDb.select().from(photos)
+  const joinRows = await typedDb.select().from(collectionContents).orderBy(asc(collectionContents.position))
+  const allPhotos = await typedDb.select().from(contents)
   const countRowsArray = await typedDb
     .select({ collectionId: postings.collectionId, count: sql<number>`count(*)` })
     .from(postings)
     .groupBy(postings.collectionId) as Array<{ collectionId: string; count: number }>
   const countByCollection = new Map(countRowsArray.map((r) => [r.collectionId, Number(r.count)]))
-  const photoById = new Map<string, typeof photos.$inferSelect>(allPhotos.map((p: typeof photos.$inferSelect) => [p.id, p]))
+  const photoById = new Map<string, typeof contents.$inferSelect>(allPhotos.map((p: typeof contents.$inferSelect) => [p.id, p]))
 
   return (
     <div className="flex flex-col gap-6">
@@ -41,9 +41,9 @@ export default async function CollectionsPage() {
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {all.map((c: typeof collections.$inferSelect) => {
-            const album = joinRows.filter((j: typeof collectionPhotos.$inferSelect) => j.collectionId === c.id)
-            const filenameArray: (string | null)[] = album.map((j: typeof collectionPhotos.$inferSelect) => {
-              const value = photoById.get(j.photoId)
+            const album = joinRows.filter((j: typeof collectionContents.$inferSelect) => j.collectionId === c.id)
+            const filenameArray: (string | null)[] = album.map((j: typeof collectionContents.$inferSelect) => {
+              const value = photoById.get(j.contentId)
               if (!value || !('filename' in value)) return null
               return value.filename
             })

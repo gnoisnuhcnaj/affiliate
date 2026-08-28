@@ -47,8 +47,8 @@ async function main() {
   // FK-safe order
   const jobs: Array<{ table: Table; rows: Record<string, unknown>[] }> = [
     { table: schema.collections, rows: sqlite.prepare('SELECT * FROM collections').all() },
-    { table: schema.photos, rows: sqlite.prepare('SELECT * FROM photos').all() },
-    { table: schema.collectionPhotos, rows: sqlite.prepare('SELECT * FROM collection_photos').all() },
+    { table: schema.contents, rows: sqlite.prepare('SELECT * FROM photos').all() },
+    { table: schema.collectionContents, rows: sqlite.prepare('SELECT * FROM collection_photos').all() },
     { table: schema.accounts, rows: sqlite.prepare('SELECT * FROM accounts').all() },
     { table: schema.hunts, rows: sqlite.prepare('SELECT * FROM hunts').all() },
     { table: schema.huntMetrics, rows: sqlite.prepare('SELECT * FROM hunt_metrics').all() },
@@ -65,8 +65,8 @@ async function main() {
 
   const counts = {
     collections: (await db.select().from(schema.collections)).length,
-    photos: (await db.select().from(schema.photos)).length,
-    collectionPhotos: (await db.select().from(schema.collectionPhotos)).length,
+    contents: (await db.select().from(schema.contents)).length,
+    collectionContents: (await db.select().from(schema.collectionContents)).length,
   }
   console.log('Port selesai:', JSON.stringify(counts))
   await client.close()

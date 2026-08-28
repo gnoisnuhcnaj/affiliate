@@ -162,6 +162,13 @@
       "when": 1787808907718,
       "tag": "0022_icy_rocket_raccoon",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1787851617561,
+      "tag": "0023_rename_photos_to_contents",
+      "breakpoints": true
     }
   ]
 }

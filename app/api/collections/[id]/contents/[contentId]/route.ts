@@ -1,22 +1,22 @@
 import { NextResponse } from 'next/server'
 import { and, eq } from 'drizzle-orm'
 import { getDbOrThrow } from '@/db'
-import { collectionPhotos } from '@/db/schema'
+import { collectionContents } from '@/db/schema'
 import { requireAuth } from '@/lib/api-auth-middleware'
 
 export const dynamic = 'force-dynamic'
 
-export async function DELETE(request: Request, { params }: { params: Promise<{ id: string; photoId: string }> }) {
+export async function DELETE(request: Request, { params }: { params: Promise<{ id: string; contentId: string }> }) {
   try {
     // Auth check
     const denied = await requireAuth()
     if (denied) return denied
 
-    const { id, photoId } = await params
+    const { id, contentId } = await params
     const db = await getDbOrThrow()
     if (!db) throw new Error('Database not available')
 
-    await db.delete(collectionPhotos).where(and(eq(collectionPhotos.collectionId, id), eq(collectionPhotos.photoId, photoId)))
+    await db.delete(collectionContents).where(and(eq(collectionContents.collectionId, id), eq(collectionContents.contentId, contentId)))
     return NextResponse.json({ ok: true })
   } catch (error) {
     console.error('Delete photo from collection failed:', error)

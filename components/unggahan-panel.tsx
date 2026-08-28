@@ -148,7 +148,7 @@ export function UnggahanPanel() {
     try {
       const [uRes, iRes, aRes, pRes, tRes] = await Promise.all([
         fetch('/api/unggahan'),
-        fetch('/api/photos'),
+        fetch('/api/contents'),
         // Registry Akun (ADR-0009) — archived rows are not publishable.
         fetch(ACCOUNTS_API),
         fetch('/api/products'),
@@ -163,7 +163,7 @@ export function UnggahanPanel() {
       // Library picker options keyed by ID (labels can duplicate). The item's
       // featured product ids (ADR-0008) drive the Product field's cascade.
       setLibraryItems(
-        ((iData.photos ?? []) as Array<{ id: string; judul?: string | null; products?: Array<{ productId?: string | null; brand?: string | null; productName?: string | null }>; jenis?: string }>).map(
+        ((iData.contents ?? []) as Array<{ id: string; judul?: string | null; products?: Array<{ productId?: string | null; brand?: string | null; productName?: string | null }>; jenis?: string }>).map(
           (p) => ({
             id: p.id,
             name: libraryItemLabel(p),

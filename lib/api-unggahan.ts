@@ -4,8 +4,8 @@ import type { DbConnection } from '@/db'
 import {
   SOCIAL_PLATFORMS,
   accounts,
-  photoProducts,
-  photos,
+  contentProducts,
+  contents,
   products,
   teamMembers,
   unggahanProducts,
@@ -92,7 +92,7 @@ export function selectableProductIds(
 
 /** Indonesian error message, or null when the input is valid. Pure — no DB access. */
 export function validateUnggahan(body: {
-  photoId?: string
+  contentId?: string
   socialAccountId?: string
   linkUpload?: string
   platform?: string
@@ -102,7 +102,7 @@ export function validateUnggahan(body: {
   productIds?: string[]
 }): string | null {
   if (!body.productIds || body.productIds.length === 0) return 'Pilih minimal satu produk'
-  if (!body.photoId?.trim()) return 'Content wajib dipilih'
+  if (!body.contentId?.trim()) return 'Content wajib dipilih'
   if (!body.socialAccountId?.trim()) return 'Akun sosmed wajib dipilih'
   if (!(SOCIAL_PLATFORMS as readonly string[]).includes(body.platform ?? '')) {
     return 'Platform harus threads, facebook, instagram, tiktok, atau shopee'
@@ -163,21 +163,21 @@ export interface UnggahanView {
 /** All Unggahan rows, newest upload first — enriched for the tracking table. */
 export async function listUnggahans(db: DbConnection): Promise<UnggahanView[]> {
   const rows = await db.select().from(unggahans).orderBy(desc(unggahans.uploadedAt), desc(unggahans.createdAt))
-  const photoRows = await db.select().from(photos)
+  const photoRows = await db.select().from(contents)
   const accountRows = await db.select().from(accounts)
   const productRows = await db
     .select({ unggahanId: unggahanProducts.unggahanId, id: products.id, name: products.name })
     .from(unggahanProducts)
     .innerJoin(products, eq(products.id, unggahanProducts.productId))
     .orderBy(asc(unggahanProducts.position))
-  const assetProductRows = await db.select().from(photoProducts).orderBy(asc(photoProducts.position))
+  const assetProductRows = await db.select().from(contentProducts).orderBy(asc(contentProducts.position))
   const photoById = new Map(photoRows.map((p) => [p.id, p]))
   const accountById = new Map(accountRows.map((a) => [a.id, a]))
   // Primary featured product per asset (position 1) feeds the brand · product
   // part of the display label.
   const primaryByPhoto = new Map<string, { brand: string | null; productName: string | null }>()
   for (const r of assetProductRows) {
-    if (!primaryByPhoto.has(r.photoId)) primaryByPhoto.set(r.photoId, { brand: r.brand, productName: r.productName })
+    if (!primaryByPhoto.has(r.contentId)) primaryByPhoto.set(r.contentId, { brand: r.brand, productName: r.productName })
   }
   const memberRows = await db.select({ id: teamMembers.id, name: teamMembers.name }).from(teamMembers)
   const memberNameById = new Map(memberRows.map((m) => [m.id, m.name]))
@@ -189,11 +189,11 @@ export async function listUnggahans(db: DbConnection): Promise<UnggahanView[]> {
   }
 
   return rows.map((u) => {
-    const item = photoById.get(u.photoId)
-    const primary = primaryByPhoto.get(u.photoId)
+    const item = photoById.get(u.contentId)
+    const primary = primaryByPhoto.get(u.contentId)
     return {
       id: u.id,
-      itemId: u.photoId,
+      itemId: u.contentId,
       itemName: libraryItemLabel(
         item ? { judul: item.judul, brand: primary?.brand ?? null, productName: primary?.productName ?? null } : undefined,
       ),
@@ -219,7 +219,7 @@ export async function listUnggahans(db: DbConnection): Promise<UnggahanView[]> {
 }
 
 export interface UnggahanInput {
-  photoId: string
+  contentId: string
   platform: string
   socialAccountId: string
   /** Public post URL; empty at creation, filled in via edit after posting. */
@@ -249,7 +249,7 @@ export async function createUnggahan(db: DbConnection, input: UnggahanInput): Pr
   const id = nanoid()
   await db.insert(unggahans).values({
     id,
-    photoId: input.photoId.trim(),
+    contentId: input.contentId.trim(),
     platform: input.platform.trim(),
     socialAccountId: input.socialAccountId.trim(),
     linkUpload: input.linkUpload?.trim() ?? '',

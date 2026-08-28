@@ -350,8 +350,8 @@ function solidPng(width: number, height: number, [r, g, b]: [number, number, num
 async function main() {
   // 0. Session login (skip saat auth disabled) + sanity check + agent heartbeat
   sessionCookie = await loginSession()
-  const health = await api<{ photos: unknown[] }>('GET', '/api/photos')
-  console.log(`Target ${BASE_URL} hidup. Foto saat ini: ${health.photos.length}`)
+  const health = await api<{ contents: unknown[] }>('GET', '/api/contents')
+  console.log(`Target ${BASE_URL} hidup. Foto saat ini: ${health.contents.length}`)
   await agentApi('POST', '/api/agent/heartbeat', {})
 
   // 1. Accounts (idempotent: 409 on duplicate username)
@@ -405,7 +405,7 @@ async function main() {
   // 3. Gallery photos: 10 single-product photos (links snapshotted from the
   // product) + 1 multi-product demo content (ADR-0008 — produk wajib ≥1).
   step('Gallery foto')
-  const existing = await api<{ photos: Array<{ id: string; products: Array<{ productId: string | null }> }> }>('GET', '/api/photos')
+  const existing = await api<{ contents: Array<{ id: string; products: Array<{ productId: string | null }> }> }>('GET', '/api/contents')
   const photoIds: string[] = []
   const uploadOne = async (
     filename: string,
@@ -415,10 +415,10 @@ async function main() {
     productName: string,
   ): Promise<string> => {
     const form = new FormData()
-    form.append('photos', new Blob([new Uint8Array(bytes)], { type: 'image/png' }), filename)
+    form.append('contents', new Blob([new Uint8Array(bytes)], { type: 'image/png' }), filename)
     form.append('pics', picName)
     for (const pid of productIds) form.append('productIds', pid)
-    const res = await fetch(`${BASE_URL}/api/photos`, {
+    const res = await fetch(`${BASE_URL}/api/contents`, {
       method: 'POST',
       body: form,
       headers: sessionCookie ? { cookie: sessionCookie } : {},
@@ -433,7 +433,7 @@ async function main() {
   // Idempotency: the server generates filenames, so dedupe by counting photos
   // whose PRIMARY product (products[0]) is each one — upload only the missing.
   const seededPerProduct = new Map<string, number>()
-  for (const photo of existing.photos) {
+  for (const photo of existing.contents) {
     const primaryId = photo.products[0]?.productId
     if (primaryId) seededPerProduct.set(primaryId, (seededPerProduct.get(primaryId) ?? 0) + 1)
   }
@@ -463,7 +463,7 @@ async function main() {
   const multiSerumId = productIdByName.get('Serum Glowing')
   const multiTasId = productIdByName.get('Tas Selempang Kanvas')
   if (!multiSerumId || !multiTasId) throw new Error('Produk dummy tidak ditemukan — seed produk dulu')
-  const multiFound = existing.photos.find((p) => p.products.length > 1)
+  const multiFound = existing.contents.find((p) => p.products.length > 1)
   if (multiFound) {
     console.log('  ~ foto multi-produk sudah ada, skip upload')
     photoIds.push(multiFound.id)
@@ -495,7 +495,7 @@ async function main() {
     } else {
       console.log(`  ~ ${collection.name} sudah ada, skip create`)
     }
-    const attach = await api<{ added: number; skipped: number }>('POST', `/api/collections/${id}/photos`, { photoIds })
+    const attach = await api<{ added: number; skipped: number }>('POST', `/api/collections/${id}/contents`, { contentIds: photoIds })
     console.log(`    foto di album: +${attach.added}, skip ${attach.skipped}`)
   }
 
@@ -577,8 +577,8 @@ async function main() {
 
   // 9. Unggahan: foto library × akun sosmed, dedupe by linkUpload.
   step('Unggahan (/uploaded)')
-  const allPhotos = await api<{ photos: Array<{ id: string }> }>('GET', '/api/photos')
-  if (allPhotos.photos.length === 0) throw new Error('Tidak ada foto library — seed galeri dulu')
+  const allPhotos = await api<{ contents: Array<{ id: string }> }>('GET', '/api/contents')
+  if (allPhotos.contents.length === 0) throw new Error('Tidak ada foto library — seed galeri dulu')
   const existingUnggahan = await api<{ unggahan: Array<{ linkUpload: string }> }>('GET', '/api/unggahan')
   const knownLinks = new Set(existingUnggahan.unggahan.map((u) => u.linkUpload))
   for (let i = 0; i < UNGGAHANS.length; i++) {
@@ -596,10 +596,10 @@ async function main() {
       throw new Error(`Produk dummy belum terdaftar untuk ${row.linkUpload} — jalankan seed dari awal`)
     }
     // Rotate through library photos so each dummy post gets a different item.
-    const photoId = allPhotos.photos[i % allPhotos.photos.length].id
+    const contentId = allPhotos.contents[i % allPhotos.contents.length].id
     const uploadedAt = new Date(Date.now() - row.daysAgo * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
     await api('POST', '/api/unggahan', {
-      photoId,
+      contentId,
       platform: row.platform,
       socialAccountId: account.id,
       linkUpload: row.linkUpload,
@@ -637,14 +637,14 @@ async function main() {
 
   // 11. Summary
   step('Ringkasan')
-  const after = await api<{ photos: unknown[] }>('GET', '/api/photos')
+  const after = await api<{ contents: unknown[] }>('GET', '/api/contents')
   const afterCollections = await api<{ collections: unknown[] }>('GET', '/api/collections')
   const afterAccounts = await api<{ accounts: unknown[] }>('GET', '/api/accounts')
   const afterProducts = await api<{ products: unknown[] }>('GET', '/api/products')
   const afterUnggahan = await api<{ unggahan: unknown[] }>('GET', '/api/unggahan')
   // Hermes + Sosmed now share ONE registry (ADR-0009) — one combined count.
   console.log(
-    `  foto: ${after.photos.length} | produk: ${afterProducts.products.length} | koleksi: ${afterCollections.collections.length} | akun: ${afterAccounts.accounts.length} | hunts: ${huntIds.length + 1} | unggahan: ${afterUnggahan.unggahan.length}`,
+    `  foto: ${after.contents.length} | produk: ${afterProducts.products.length} | koleksi: ${afterCollections.collections.length} | akun: ${afterAccounts.accounts.length} | hunts: ${huntIds.length + 1} | unggahan: ${afterUnggahan.unggahan.length}`,
   )
   console.log(`\nSelesai ✅ Cek halaman Overview, Gallery, Produk, Koleksi, Uploaded, Hunting, Tracker, dan Akun di ${BASE_URL}`)
 }

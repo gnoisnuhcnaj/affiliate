@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { and, eq, inArray } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { getDbOrThrow } from '@/db'
-import { photoProducts, photoSlides, photos, products } from '@/db/schema'
+import { contentProducts, contentSlides, contents, products } from '@/db/schema'
 import { productLinkRow } from '@/lib/photos'
 import { deleteLibraryItem, updateLibraryItem, validateLibraryMedia } from '@/lib/api-library'
 import { deletePhoto } from '@/lib/r2'
@@ -11,7 +11,7 @@ import { requireAuth } from '@/lib/api-auth-middleware'
 export const dynamic = 'force-dynamic'
 
 /** Fields owned by the library media model — routed through updateLibraryItem. */
-const LIBRARY_KEYS = ['judul', 'picName', 'comment', 'videoFilename', 'coverFilename', 'slideFilenames'] as const
+const LIBRARY_KEYS = ['judul', 'picName', 'videoFilename', 'coverFilename', 'slideFilenames'] as const
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -25,7 +25,6 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       productName?: string
       brand?: string
       picName?: string
-      comment?: string | null
       judul?: string | null
       videoFilename?: string
       coverFilename?: string
@@ -34,23 +33,21 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (!body) return NextResponse.json({ error: 'Body tidak valid' }, { status: 400 })
 
     const db = await getDbOrThrow()
-    const photo = (await db.select().from(photos).where(eq(photos.id, id)))[0]
+    const photo = (await db.select().from(contents).where(eq(contents.id, id)))[0]
     if (!photo) return NextResponse.json({ error: 'Foto tidak ditemukan' }, { status: 404 })
 
     const hasLibraryFields = LIBRARY_KEYS.some((k) => body[k] !== undefined)
 
-    const updates: Partial<typeof photos.$inferInsert> = {}
-    // When library fields are present, picName/comment go through
-    // updateLibraryItem instead (it owns their nullable semantics).
+    const updates: Partial<typeof contents.$inferInsert> = {}
+    // When library fields are present, picName goes through
+    // updateLibraryItem instead (it owns the nullable semantics).
     if (!hasLibraryFields) {
       if (body.picName !== undefined) updates.picName = body.picName.trim()
-      // Comment is free-form and clearable, so empty string is a valid value here.
-      if (body.comment !== undefined) updates.comment = body.comment?.trim() || null
     }
 
     // Featured products are replaced wholesale (ADR-0008): every listed id is
     // re-snapshotted at positions 1..N; rows for dropped products disappear.
-    let replacementRows: Array<typeof photoProducts.$inferInsert> | null = null
+    let replacementRows: Array<typeof contentProducts.$inferInsert> | null = null
     if (body.productIds !== undefined) {
       if (body.productName !== undefined || body.brand !== undefined) {
         return NextResponse.json(
@@ -70,7 +67,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         return NextResponse.json({ error: 'Produk tidak ditemukan' }, { status: 404 })
       }
       const byId = new Map(found.map((p) => [p.id, p]))
-      replacementRows = productIds.map((pid, i) => ({ id: nanoid(), photoId: id, ...productLinkRow(byId.get(pid)!, i + 1) }))
+      replacementRows = productIds.map((pid, i) => ({ id: nanoid(), contentId: id, ...productLinkRow(byId.get(pid)!, i + 1) }))
     }
 
     // Primary-row label edits ("seperti + New Product"): rename the snapshot
@@ -97,7 +94,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       }
       let slideTotal: number | undefined
       if (photo.jenis === 'carousel') {
-        const currentCount = (await db.select().from(photoSlides).where(eq(photoSlides.photoId, id))).length
+        const currentCount = (await db.select().from(contentSlides).where(eq(contentSlides.contentId, id))).length
         slideTotal = 1 + (body.slideFilenames !== undefined ? body.slideFilenames.length : currentCount)
       }
       const mediaError = validateLibraryMedia({
@@ -110,7 +107,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     }
 
     if (Object.keys(updates).length > 0) {
-      await db.update(photos).set(updates).where(eq(photos.id, id))
+      await db.update(contents).set(updates).where(eq(contents.id, id))
     }
 
     // Primary-row text edit: find the position-1 row first so a legacy item
@@ -119,20 +116,20 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       const primaryRow = (
         await db
           .select()
-          .from(photoProducts)
-          .where(and(eq(photoProducts.photoId, id), eq(photoProducts.position, 1)))
+          .from(contentProducts)
+          .where(and(eq(contentProducts.contentId, id), eq(contentProducts.position, 1)))
       )[0]
       if (!primaryRow) {
         return NextResponse.json({ error: 'Konten belum terhubung ke produk terdaftar' }, { status: 400 })
       }
-      await db.update(photoProducts).set(primaryText).where(eq(photoProducts.id, primaryRow.id))
+      await db.update(contentProducts).set(primaryText).where(eq(contentProducts.id, primaryRow.id))
     }
 
     // Applied after the scalar updates succeeded — the wholesale product
     // replace is its own concern and must not be half-applied on a 400 above.
     if (replacementRows) {
-      await db.delete(photoProducts).where(eq(photoProducts.photoId, id))
-      await db.insert(photoProducts).values(replacementRows)
+      await db.delete(contentProducts).where(eq(contentProducts.contentId, id))
+      await db.insert(contentProducts).values(replacementRows)
     }
 
     // Media sets are replaced wholesale; whatever keys the item no longer
@@ -141,7 +138,6 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       const removedKeys = await updateLibraryItem(db, id, {
         judul: body.judul,
         picName: body.picName,
-        comment: body.comment,
         videoFilename: body.videoFilename,
         coverFilename: body.coverFilename,
         slideFilenames: body.slideFilenames,
@@ -173,7 +169,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
 
     const { id } = await params
     const db = await getDbOrThrow()
-    const photo = (await db.select().from(photos).where(eq(photos.id, id)))[0]
+    const photo = (await db.select().from(contents).where(eq(contents.id, id)))[0]
     if (!photo) return NextResponse.json({ error: 'Foto tidak ditemukan' }, { status: 404 })
 
     // Refused while any Unggahan still references the item — publication

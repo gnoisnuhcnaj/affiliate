@@ -6,10 +6,10 @@ import { PGlite } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/pglite'
 import { createTestDb } from './helpers/test-db'
 import * as schema from '@/db/schema'
-import { accountHistory, accounts, collectionPhotos, collections, photoProducts, photoSlides, photos, productAffiliateLinks, productPhotos, products, unggahans } from '@/db/schema'
+import { accountHistory, accounts, collectionContents, collections, contentProducts, contentSlides, contents, productAffiliateLinks, productPhotos, products, unggahans } from '@/db/schema'
 
 describe('database schema', () => {
-  it('insert & select collection with photos', async () => {
+  it('insert & select collection with contents', async () => {
     const db = await createTestDb()
     const colId = nanoid()
     await db.insert(collections).values({
@@ -17,60 +17,60 @@ describe('database schema', () => {
       name: 'Yellow Butter Outfit',
       captionTemplate: 'Cute yellow outfit! Get it here: {link}',
     })
-    const photoId = nanoid()
-    await db.insert(photos).values({ id: photoId, filename: 'a.jpg' })
-    await db.insert(collectionPhotos).values({ collectionId: colId, photoId, position: 0 })
+    const contentId = nanoid()
+    await db.insert(contents).values({ id: contentId, filename: 'a.jpg' })
+    await db.insert(collectionContents).values({ collectionId: colId, contentId, position: 0 })
 
     const rows = await db.select().from(collections)
     expect(rows).toHaveLength(1)
     expect(rows[0].status).toBe('active') // default applied
 
-    const photoRows = await db.select().from(photos)
+    const photoRows = await db.select().from(contents)
     expect(photoRows).toHaveLength(1)
   })
 
   it('supports the gallery model: uploadedAt auto-fill, multi-album join', async () => {
     const db = await createTestDb()
-    const photoId = nanoid()
-    await db.insert(photos).values({ id: photoId, filename: 'g.jpg' })
+    const contentId = nanoid()
+    await db.insert(contents).values({ id: contentId, filename: 'g.jpg' })
     const colA = nanoid()
     const colB = nanoid()
     await db.insert(collections).values([
       { id: colA, name: 'Album A', captionTemplate: 't' },
       { id: colB, name: 'Album B', captionTemplate: 't' },
     ])
-    await db.insert(collectionPhotos).values([
-      { collectionId: colA, photoId, position: 0 },
-      { collectionId: colB, photoId, position: 0 },
+    await db.insert(collectionContents).values([
+      { collectionId: colA, contentId, position: 0 },
+      { collectionId: colB, contentId, position: 0 },
     ])
-    expect(await db.select().from(collectionPhotos)).toHaveLength(2)
-    const photoRows = await db.select().from(photos)
+    expect(await db.select().from(collectionContents)).toHaveLength(2)
+    const photoRows = await db.select().from(contents)
     expect(photoRows[0].uploadedAt).toBeTruthy()
   })
 
-  it('cascades album entries when a collection is deleted, keeping gallery photos', async () => {
+  it('cascades album entries when a collection is deleted, keeping gallery contents', async () => {
     const db = await createTestDb()
     const colId = nanoid()
-    const photoId = nanoid()
+    const contentId = nanoid()
     await db.insert(collections).values({ id: colId, name: 'Album', captionTemplate: 't' })
-    await db.insert(photos).values({ id: photoId, filename: 'g.jpg' })
-    await db.insert(collectionPhotos).values({ collectionId: colId, photoId, position: 0 })
+    await db.insert(contents).values({ id: contentId, filename: 'g.jpg' })
+    await db.insert(collectionContents).values({ collectionId: colId, contentId, position: 0 })
 
     await db.delete(collections).where(eq(collections.id, colId))
 
-    expect(await db.select().from(collectionPhotos)).toHaveLength(0)
-    expect(await db.select().from(photos)).toHaveLength(1) // gallery photo survives
+    expect(await db.select().from(collectionContents)).toHaveLength(0)
+    expect(await db.select().from(contents)).toHaveLength(1) // gallery photo survives
   })
 
-  it('photos carry picName with its default', async () => {
+  it('contents carry picName with its default', async () => {
     const db = await createTestDb()
-    const photoId = nanoid()
-    await db.insert(photos).values({ id: photoId, filename: 'm.jpg' })
-    const row = (await db.select().from(photos).where(eq(photos.id, photoId)))[0]
+    const contentId = nanoid()
+    await db.insert(contents).values({ id: contentId, filename: 'm.jpg' })
+    const row = (await db.select().from(contents).where(eq(contents.id, contentId)))[0]
     expect(row.picName).toBe('')
 
-    await db.update(photos).set({ picName: 'Andi' }).where(eq(photos.id, photoId))
-    const updated = (await db.select().from(photos).where(eq(photos.id, photoId)))[0]
+    await db.update(contents).set({ picName: 'Andi' }).where(eq(contents.id, contentId))
+    const updated = (await db.select().from(contents).where(eq(contents.id, contentId)))[0]
     expect(updated.picName).toBe('Andi')
   })
 })
@@ -124,24 +124,24 @@ describe('photo_products (featured products per content, ADR-0008)', () => {
       tiktokLink: 'https://www.tiktok.com/shop/livou-dress',
       picName: 'Andi',
     })
-    const photoId = nanoid()
-    await db.insert(photos).values({ id: photoId, filename: 'x.jpg' })
-    return { productId, photoId }
+    const contentId = nanoid()
+    await db.insert(contents).values({ id: contentId, filename: 'x.jpg' })
+    return { productId, contentId }
   }
 
   it('stores ordered featured products with their snapshots; position defaults to 1', async () => {
     const db = await createTestDb()
-    const { productId, photoId } = await seedProductAndPhoto(db)
-    await db.insert(photoProducts).values([
-      { id: nanoid(), photoId, productId, productName: 'Yellow Dress', brand: 'Livou', shopeeLink: 'https://shopee.co.id/livou/dress', tiktokLink: 'https://www.tiktok.com/shop/livou-dress', affiliateLink: 'https://shopee.co.id/livou/dress' },
-      { id: nanoid(), photoId, productId: null, position: 2, productName: 'Detached Product', brand: 'Livou', shopeeLink: 'https://shopee.co.id/old', affiliateLink: 'https://shopee.co.id/old' },
+    const { productId, contentId } = await seedProductAndPhoto(db)
+    await db.insert(contentProducts).values([
+      { id: nanoid(), contentId, productId, productName: 'Yellow Dress', brand: 'Livou', shopeeLink: 'https://shopee.co.id/livou/dress', tiktokLink: 'https://www.tiktok.com/shop/livou-dress', affiliateLink: 'https://shopee.co.id/livou/dress' },
+      { id: nanoid(), contentId, productId: null, position: 2, productName: 'Detached Product', brand: 'Livou', shopeeLink: 'https://shopee.co.id/old', affiliateLink: 'https://shopee.co.id/old' },
     ])
 
     const rows = await db
       .select()
-      .from(photoProducts)
-      .where(eq(photoProducts.photoId, photoId))
-      .orderBy(asc(photoProducts.position))
+      .from(contentProducts)
+      .where(eq(contentProducts.contentId, contentId))
+      .orderBy(asc(contentProducts.position))
     expect(rows.map((r) => r.position)).toEqual([1, 2])
     expect(rows[0].productName).toBe('Yellow Dress')
     expect(rows[0].affiliateLink).toBe('https://shopee.co.id/livou/dress') // mirror of shopee
@@ -153,44 +153,44 @@ describe('photo_products (featured products per content, ADR-0008)', () => {
 
   it('cascades when the library asset is deleted', async () => {
     const db = await createTestDb()
-    const { productId, photoId } = await seedProductAndPhoto(db)
-    await db.insert(photoProducts).values({ id: nanoid(), photoId, productId, productName: 'Yellow Dress', brand: 'Livou', shopeeLink: 'https://s', affiliateLink: 'https://s' })
+    const { productId, contentId } = await seedProductAndPhoto(db)
+    await db.insert(contentProducts).values({ id: nanoid(), contentId, productId, productName: 'Yellow Dress', brand: 'Livou', shopeeLink: 'https://s', affiliateLink: 'https://s' })
 
-    await db.delete(photos).where(eq(photos.id, photoId))
+    await db.delete(contents).where(eq(contents.id, contentId))
 
-    expect(await db.select().from(photoProducts)).toHaveLength(0)
+    expect(await db.select().from(contentProducts)).toHaveLength(0)
   })
 
   it('sets productId NULL when the product is deleted but keeps the snapshot row', async () => {
     const db = await createTestDb()
-    const { productId, photoId } = await seedProductAndPhoto(db)
-    await db.insert(photoProducts).values({ id: nanoid(), photoId, productId, productName: 'Yellow Dress', brand: 'Livou', shopeeLink: 'https://s', affiliateLink: 'https://s' })
+    const { productId, contentId } = await seedProductAndPhoto(db)
+    await db.insert(contentProducts).values({ id: nanoid(), contentId, productId, productName: 'Yellow Dress', brand: 'Livou', shopeeLink: 'https://s', affiliateLink: 'https://s' })
 
     await db.delete(products).where(eq(products.id, productId))
 
-    const rows = await db.select().from(photoProducts)
+    const rows = await db.select().from(contentProducts)
     expect(rows).toHaveLength(1) // snapshot survives the delete…
     expect(rows[0].productId).toBeNull() // …with the live reference released
   })
 
   it('rejects rows whose product does not exist', async () => {
     const db = await createTestDb()
-    const { photoId } = await seedProductAndPhoto(db)
+    const { contentId } = await seedProductAndPhoto(db)
     await expect(
-      db.insert(photoProducts).values({ id: nanoid(), photoId, productId: 'no-such-product', productName: 'X', brand: 'Y', shopeeLink: 'https://s', affiliateLink: 'https://s' }),
+      db.insert(contentProducts).values({ id: nanoid(), contentId, productId: 'no-such-product', productName: 'X', brand: 'Y', shopeeLink: 'https://s', affiliateLink: 'https://s' }),
     ).rejects.toThrow()
   })
 
   it('rejects rows whose library asset does not exist', async () => {
     const db = await createTestDb()
     await expect(
-      db.insert(photoProducts).values({ id: nanoid(), photoId: 'no-such-photo', productName: 'X', brand: 'Y', shopeeLink: 'https://s', affiliateLink: 'https://s' }),
+      db.insert(contentProducts).values({ id: nanoid(), contentId: 'no-such-photo', productName: 'X', brand: 'Y', shopeeLink: 'https://s', affiliateLink: 'https://s' }),
     ).rejects.toThrow()
   })
 })
 
 describe('product_photos (extra registration slides)', () => {
-  it('stores ordered extra photos and selects them back by position', async () => {
+  it('stores ordered extra contents and selects them back by position', async () => {
     const db = await createTestDb()
     const productId = nanoid()
     await db.insert(products).values({
@@ -249,8 +249,8 @@ describe('library model (jenis / photo_slides / unggahan re-point)', () => {
   it('defaults jenis to single_photo on plain photo inserts', async () => {
     const db = await createTestDb()
     const id = nanoid()
-    await db.insert(photos).values({ id, filename: 'a.jpg' })
-    const row = (await db.select().from(photos).where(eq(photos.id, id)))[0]
+    await db.insert(contents).values({ id, filename: 'a.jpg' })
+    const row = (await db.select().from(contents).where(eq(contents.id, id)))[0]
     expect(row.jenis).toBe('single_photo')
     expect(row.judul).toBeNull()
     expect(row.videoFilename).toBeNull()
@@ -258,33 +258,33 @@ describe('library model (jenis / photo_slides / unggahan re-point)', () => {
 
   it('stores carousel slides 2..N ordered by position and cascades on photo delete', async () => {
     const db = await createTestDb()
-    const photoId = nanoid()
-    await db.insert(photos).values({
-      id: photoId,
+    const contentId = nanoid()
+    await db.insert(contents).values({
+      id: contentId,
       filename: 'cover.jpg', // slide 1
       jenis: 'carousel',
       judul: 'Katalog Lengkap',
     })
-    await db.insert(photoSlides).values([
-      { id: nanoid(), photoId, filename: 'slide-2.jpg', position: 2 },
-      { id: nanoid(), photoId, filename: 'slide-3.jpg', position: 3 },
+    await db.insert(contentSlides).values([
+      { id: nanoid(), contentId, filename: 'slide-2.jpg', position: 2 },
+      { id: nanoid(), contentId, filename: 'slide-3.jpg', position: 3 },
     ])
 
     const rows = await db
       .select()
-      .from(photoSlides)
-      .where(eq(photoSlides.photoId, photoId))
-      .orderBy(asc(photoSlides.position))
+      .from(contentSlides)
+      .where(eq(contentSlides.contentId, contentId))
+      .orderBy(asc(contentSlides.position))
     expect(rows.map((r) => r.filename)).toEqual(['slide-2.jpg', 'slide-3.jpg'])
 
-    await db.delete(photos).where(eq(photos.id, photoId))
-    expect(await db.select().from(photoSlides)).toHaveLength(0)
+    await db.delete(contents).where(eq(contents.id, contentId))
+    expect(await db.select().from(contentSlides)).toHaveLength(0)
   })
 
   it('rejects slides whose photo does not exist', async () => {
     const db = await createTestDb()
     await expect(
-      db.insert(photoSlides).values({ id: nanoid(), photoId: 'no-such-photo', filename: 'x.jpg', position: 2 }),
+      db.insert(contentSlides).values({ id: nanoid(), contentId: 'no-such-photo', filename: 'x.jpg', position: 2 }),
     ).rejects.toThrow()
   })
 
@@ -292,9 +292,9 @@ describe('library model (jenis / photo_slides / unggahan re-point)', () => {
     const db = await createTestDb()
     const accountId = nanoid()
     await db.insert(accounts).values({ id: accountId, username: '@livou', platform: 'threads' })
-    const photoId = nanoid()
-    await db.insert(photos).values({
-      id: photoId,
+    const contentId = nanoid()
+    await db.insert(contents).values({
+      id: contentId,
       filename: '', // reel
       jenis: 'reel',
       judul: 'Video Viral',
@@ -302,7 +302,7 @@ describe('library model (jenis / photo_slides / unggahan re-point)', () => {
     })
     await db.insert(unggahans).values({
       id: nanoid(),
-      photoId,
+      contentId,
       platform: 'tiktok',
       socialAccountId: accountId,
       linkUpload: 'https://vt.tiktok.com/xyz',
@@ -311,15 +311,15 @@ describe('library model (jenis / photo_slides / unggahan re-point)', () => {
 
     let refused = false
     try {
-      await db.delete(photos).where(eq(photos.id, photoId))
+      await db.delete(contents).where(eq(contents.id, contentId))
     } catch {
       refused = true
     }
     expect(refused).toBe(true)
 
     await db.delete(unggahans)
-    await db.delete(photos).where(eq(photos.id, photoId)) // now allowed
-    expect(await db.select().from(photos)).toHaveLength(0)
+    await db.delete(contents).where(eq(contents.id, contentId)) // now allowed
+    expect(await db.select().from(contents)).toHaveLength(0)
   })
 
   it('rejects an unggahan pointing at a missing photo or social account', async () => {
@@ -327,7 +327,7 @@ describe('library model (jenis / photo_slides / unggahan re-point)', () => {
     await expect(
       db.insert(unggahans).values({
         id: nanoid(),
-        photoId: 'no-such-photo',
+        contentId: 'no-such-photo',
         platform: 'tiktok',
         socialAccountId: 'no-such-account',
         linkUpload: 'https://vt.tiktok.com/xyz',
@@ -474,10 +474,10 @@ describe('migration sad_tinkerer — legacy account backfill (ADR-0009 contract)
     for (const { tag } of journal.entries.slice(idxRegistry + 1)) await applyMigrationByTag(client, tag)
 
     // The repointed FKs accept migrated ids and still enforce integrity.
-    await db.insert(photos).values({ id: 'ph1', filename: 'p.jpg' })
+    await db.insert(contents).values({ id: 'ph1', filename: 'p.jpg' })
     await db.insert(unggahans).values({
       id: 'ug1',
-      photoId: 'ph1',
+      contentId: 'ph1',
       platform: 'tiktok',
       socialAccountId: 'soc2',
       linkUpload: 'https://www.tiktok.com/@rina/video/1',

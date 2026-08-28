@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, gte, isNotNull, sql } from 'drizzle-orm'
 import type { DbConnection } from '@/db'
-import { accounts, hunts, photoProducts, photos, postings, tasks } from '@/db/schema'
+import { accounts, hunts, contentProducts, contents, postings, tasks } from '@/db/schema'
 import { photoPublicUrl } from './r2'
 import { startOfTodayIso } from './day-window'
 
@@ -20,7 +20,6 @@ export interface ContentPhoto {
   productName: string
   brand: string
   picName: string
-  comment: string | null
   /** Snapshot Shopee link of the primary product (position 1). */
   affiliateLink: string | null
 }
@@ -40,25 +39,24 @@ export async function listContentPhotos(
 
   // Same shape as the single-product era: newest first, ONE product per item
   // in the response — the PRIMARY featured product (photo_products position 1).
-  // Only single photos are exposed — agents embed url as an IMAGE on Threads;
+  // Only single contents are exposed — agents embed url as an IMAGE on Threads;
   // carousel/reel assets have no place in a task payload.
   const rows = await db
     .select({
-      id: photos.id,
-      filename: photos.filename,
-      picName: photos.picName,
-      comment: photos.comment,
+      id: contents.id,
+      filename: contents.filename,
+      picName: contents.picName,
     })
-    .from(photos)
-    .where(eq(photos.jenis, 'single_photo'))
-    .orderBy(desc(photos.uploadedAt))
+    .from(contents)
+    .where(eq(contents.jenis, 'single_photo'))
+    .orderBy(desc(contents.uploadedAt))
     .limit(limit + (opts.productId ? 200 : 0)) // overfetch when filtering downstream
-  const productRows = await db.select().from(photoProducts).orderBy(asc(photoProducts.position))
+  const productRows = await db.select().from(contentProducts).orderBy(asc(contentProducts.position))
   const productsByPhoto = new Map<string, typeof productRows>()
   for (const r of productRows) {
-    const list = productsByPhoto.get(r.photoId) ?? []
+    const list = productsByPhoto.get(r.contentId) ?? []
     list.push(r)
-    productsByPhoto.set(r.photoId, list)
+    productsByPhoto.set(r.contentId, list)
   }
 
   const filtered = opts.productId
@@ -81,7 +79,6 @@ export async function listContentPhotos(
       productName: primary?.productName ?? '',
       brand: primary?.brand ?? '',
       picName: p.picName,
-      comment: p.comment,
       affiliateLink: primary?.shopeeLink ?? null,
     }
   })
