@@ -9,7 +9,9 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { ProductCarouselModal } from './product-carousel-modal'
+import { QuickReportDialog, type QuickReportContent } from './quick-report-dialog'
 import type { GalleryPhoto } from './gallery-grid'
 import { JENIS_LABELS, libraryItemLabel } from '@/lib/photos'
 import { formatDateTime } from '@/lib/format'
@@ -20,6 +22,8 @@ import { useState } from 'react'
 export function ContentTableView({ contents }: { contents: GalleryPhoto[] }) {
   const [selectedSlideIndex, setSelectedSlideIndex] = useState<number>(0)
   const [showCarousel, setShowCarousel] = useState(false)
+  // Quick Report target — a row's own report dialog.
+  const [quickReport, setQuickReport] = useState<QuickReportContent | null>(null)
 
   // The image modal only plays single contents & carousels.
   const imageItems = contents.filter((p) => p.jenis !== 'reel')
@@ -50,6 +54,7 @@ export function ContentTableView({ contents }: { contents: GalleryPhoto[] }) {
               <TableHead>Produk</TableHead>
               <TableHead>PIC</TableHead>
               <TableHead>Diunggah</TableHead>
+              <TableHead className="w-0"><span className="sr-only">Aksi</span></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -129,12 +134,27 @@ export function ContentTableView({ contents }: { contents: GalleryPhoto[] }) {
                     {formatDateTime(photo.uploadedAt)}
                   </span>
                 </TableCell>
+
+                {/* Quick Report — stopPropagation: the row itself opens the carousel */}
+                <TableCell className="w-0">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-8 whitespace-nowrap"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      setQuickReport(photo)
+                    }}
+                  >
+                    Quick Report
+                  </Button>
+                </TableCell>
               </TableRow>
             ))}
 
             {contents.length === 0 && (
               <TableRow>
-                <TableCell colSpan={6} className="text-center py-8">
+                <TableCell colSpan={7} className="text-center py-8">
                   <p className="text-muted-foreground">Tidak ada konten yang cocok.</p>
                 </TableCell>
               </TableRow>
@@ -151,6 +171,9 @@ export function ContentTableView({ contents }: { contents: GalleryPhoto[] }) {
           onClose={() => setShowCarousel(false)}
         />
       )}
+
+      {/* One-click report: prefilled from the content, row lands on /upload */}
+      <QuickReportDialog content={quickReport} open={quickReport !== null} onOpenChange={(open) => !open && setQuickReport(null)} />
     </div>
   )
 }

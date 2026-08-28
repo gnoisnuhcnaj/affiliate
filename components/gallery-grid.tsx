@@ -22,6 +22,8 @@ export interface GalleryPhoto {
   /** Featured products in order (ADR-0008) — [0] is the PRIMARY ({link}). */
   products: LibraryProductRef[]
   picName: string
+  /** Team-member FK behind picName (present from the library list API). */
+  picMemberId?: string | null
   uploadedAt: string
 }
 
