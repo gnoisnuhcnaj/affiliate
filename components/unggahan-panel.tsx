@@ -163,11 +163,12 @@ export function UnggahanPanel() {
       // Library picker options keyed by ID (labels can duplicate). The item's
       // featured product ids (ADR-0008) drive the Product field's cascade.
       setLibraryItems(
-        ((iData.contents ?? []) as Array<{ id: string; judul?: string | null; products?: Array<{ productId?: string | null; brand?: string | null; productName?: string | null }>; jenis?: string }>).map(
+        ((iData.contents ?? []) as Array<{ id: string; judul?: string | null; contentCode?: string | null; products?: Array<{ productId?: string | null; brand?: string | null; productName?: string | null }>; jenis?: string }>).map(
           (p) => ({
             id: p.id,
             name: libraryItemLabel(p),
             type: p.jenis ?? '',
+            contentCode: p.contentCode ?? null,
             productIds: (p.products ?? []).map((x) => x.productId).filter((id): id is string => !!id),
           }),
         ),

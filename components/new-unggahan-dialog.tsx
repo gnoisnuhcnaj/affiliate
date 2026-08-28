@@ -44,6 +44,8 @@ export interface ContentOption {
   id: string
   name: string
   type: string
+  /** ID Content "NNN-S/C/R" (CONTEXT.md) — the identity users see on /content. */
+  contentCode?: string | null
   /** Featured products of the item (ADR-0008); the Product field cascades from it. */
   productIds?: string[]
 }
@@ -333,7 +335,7 @@ export function NewUnggahanDialog({
                   className="w-full justify-between font-normal"
                   aria-invalid={attempted && !filled.content ? true : undefined}
                 >
-                  {chosenItem ? chosenItem.name : 'Pilih content...'}
+                  {chosenItem ? chosenItem.contentCode ?? chosenItem.name : 'Pilih content...'}
                   <ChevronsUpDown className="ml-auto size-4 shrink-0 opacity-50" />
                 </Button>
               </PopoverTrigger>
@@ -346,7 +348,7 @@ export function NewUnggahanDialog({
                       {contents.map((c) => (
                         <CommandItem
                           key={c.id}
-                          value={c.name}
+                          value={`${c.contentCode ?? ''} ${c.name}`}
                           onSelect={() => {
                             // Products cascade from the item — a new item resets the pick.
                             if (c.id !== itemId) setSelectedProductIds([])
@@ -355,7 +357,7 @@ export function NewUnggahanDialog({
                           }}
                         >
                           <Check className={`mr-2 size-4 ${c.id === itemId ? 'opacity-100' : 'opacity-0'}`} />
-                          {c.name}
+                          {c.contentCode ?? c.name}
                         </CommandItem>
                       ))}
                     </CommandGroup>
@@ -434,23 +436,21 @@ export function NewUnggahanDialog({
                   <CommandInput placeholder="Cari nama / brand produk..." />
                   <CommandList>
                     <CommandEmpty>Tidak ada produk cocok.</CommandEmpty>
-                    {productsByBrand.map(([brand, items]) => (
-                      <CommandGroup key={brand} heading={brand}>
-                        {items.map((p) => (
-                          <CommandItem
-                            key={p.id}
-                            value={`${brand} ${p.name}`}
-                            disabled={!selectable.has(p.id)}
-                            onSelect={() => toggleProduct(p.id)}
-                          >
-                            <Check
-                              className={`mr-2 size-4 ${selectedProductIds.includes(p.id) ? 'opacity-100' : 'opacity-0'}`}
-                            />
-                            {p.name}
-                          </CommandItem>
-                        ))}
-                      </CommandGroup>
-                    ))}
+                    {productsByBrand.map(([brand, items]) =>
+                      items.map((p) => (
+                        <CommandItem
+                          key={p.id}
+                          value={`${brand} ${p.name}`}
+                          disabled={!selectable.has(p.id)}
+                          onSelect={() => toggleProduct(p.id)}
+                        >
+                          <Check
+                            className={`mr-2 size-4 ${selectedProductIds.includes(p.id) ? 'opacity-100' : 'opacity-0'}`}
+                          />
+                          <span className="text-muted-foreground">{brand}</span>&nbsp;{p.name}
+                        </CommandItem>
+                      )),
+                    )}
                   </CommandList>
                 </Command>
               </PopoverContent>
