@@ -47,7 +47,6 @@ export function AccountFormDialog({
   const [persona, setPersona] = useState('')
   // PIC = a team member ('' = none, the field is optional on accounts).
   const [picMemberId, setPicMemberId] = useState('')
-  const [handledBy, setHandledBy] = useState('human')
   const [status, setStatus] = useState('active')
   // Active human members are the PIC pick pool — same contract as the
   // other PIC selects (listHumanMembers on the server).
@@ -82,7 +81,6 @@ export function AccountFormDialog({
     setPersona(account?.persona ?? '')
     // A legacy row (no FK) starts unselected — picking a member links it.
     setPicMemberId(account?.picMemberId ?? '')
-    setHandledBy(account?.handledBy ?? 'human')
     setStatus(account?.status ?? 'active')
     setAttempted(false)
   }, [open, account])
@@ -112,7 +110,6 @@ export function AccountFormDialog({
         payload.persona = persona.trim() || null
         // '' clears the PIC; the server snapshots the member name into `pic`.
         payload.picMemberId = picMemberId || null
-        payload.handledBy = handledBy
         payload.status = status
       }
 
@@ -234,18 +231,6 @@ export function AccountFormDialog({
                           {m.name}
                         </SelectItem>
                       ))}
-                    </SelectContent>
-                  </Select>
-                </Field>
-                <Field>
-                  <FieldLabel>Tipe</FieldLabel>
-                  <Select value={handledBy} onValueChange={setHandledBy}>
-                    <SelectTrigger className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="human">Human</SelectItem>
-                      <SelectItem value="agent">Agent</SelectItem>
                     </SelectContent>
                   </Select>
                 </Field>
