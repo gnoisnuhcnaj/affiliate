@@ -1,7 +1,8 @@
 import { asc, desc, eq, sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
-import { JENIS_TYPES, contentProducts, contentSlides, contents, unggahans } from '@/db/schema'
+import { JENIS_TYPES, contentProducts, contentSlides, contents, teamMembers, unggahans } from '@/db/schema'
+import { memberNameMap, picDisplayName } from './pic'
 
 /** One featured product of a library asset — a snapshot row of photo_products (ADR-0008). */
 export interface LibraryProductRef {
@@ -22,7 +23,10 @@ export interface LibraryItemView {
   /** ID Content "NNN-S/C/R" (CONTEXT.md) — server-assigned, unique, nullable on legacy rows. */
   contentCode: string | null
   videoFilename: string | null
+  /** Resolved PIC display name — live member name via picMemberId, legacy picName fallback. */
   picName: string
+  /** Team-member FK behind picName; null on legacy rows (and for the agent payload contract it stays optional). */
+  picMemberId: string | null
   uploadedAt: string
   /** Featured products in order; [0] is the PRIMARY product ({link}, labels). */
   products: LibraryProductRef[]
@@ -35,6 +39,7 @@ export async function listLibraryItems(db: DbConnection): Promise<LibraryItemVie
   const rows = await db.select().from(contents).orderBy(desc(contents.uploadedAt))
   const slides = await db.select().from(contentSlides).orderBy(asc(contentSlides.position))
   const productRows = await db.select().from(contentProducts).orderBy(asc(contentProducts.position))
+  const memberNames = await memberNameMap(db)
 
   const slidesByPhoto = new Map<string, string[]>()
   for (const s of slides) {
@@ -63,7 +68,8 @@ export async function listLibraryItems(db: DbConnection): Promise<LibraryItemVie
     judul: p.judul,
     contentCode: p.contentCode,
     videoFilename: p.videoFilename,
-    picName: p.picName,
+    picName: picDisplayName(p.picMemberId, p.picName, memberNames) ?? '',
+    picMemberId: p.picMemberId,
     uploadedAt: p.uploadedAt,
     products: productsByPhoto.get(p.id) ?? [],
     slideFilenames: slidesByPhoto.get(p.id) ?? [],
@@ -130,6 +136,8 @@ export async function replacePhotoSlides(
 export interface LibraryUpdateInput {
   judul?: string | null
   picName?: string
+  /** PIC as team member (takes precedence over picName). Caller validates it resolves. */
+  picMemberId?: string | null
   /** Reel media replacement (storage key staged via /api/videos). */
   videoFilename?: string
   /** Carousel media replacement: cover + slides 2..N, wholesale. */
@@ -155,6 +163,16 @@ export async function updateLibraryItem(
   const set: Record<string, unknown> = {}
   if (updates.judul !== undefined) set.judul = updates.judul?.trim() || null
   if (updates.picName !== undefined) set.picName = updates.picName.trim()
+  if (updates.picMemberId !== undefined) {
+    set.picMemberId = updates.picMemberId
+    // Keep the text column as a name fallback in sync with the FK.
+    if (updates.picMemberId) {
+      const member = (await db.select().from(teamMembers).where(eq(teamMembers.id, updates.picMemberId)).limit(1))[0]
+      set.picName = member?.name ?? ''
+    } else {
+      set.picName = ''
+    }
+  }
   if (updates.videoFilename !== undefined) set.videoFilename = updates.videoFilename.trim() || null
   if (Object.keys(set).length > 0) {
     await db.update(contents).set(set).where(eq(contents.id, id))

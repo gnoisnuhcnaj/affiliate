@@ -1,12 +1,13 @@
 import { and, eq } from 'drizzle-orm'
 import { teamMembers } from '@/db/schema'
 import type { DbConnection } from '@/db'
+import { memberColumns, memberToView } from './api-team'
 import type { TeamMemberView } from './api-team'
 
 /**
- * Lightweight identity: after the shared dashboard password, a person picks
- * WHO they are from the active team members — attribution only, no per-person
- * permissions. Stored in its own cookie next to dash_session.
+ * Legacy identity resolver — still used by PIC validation (unggahan routes).
+ * Since ADR-0010 the login itself identifies the member; this no longer reads
+ * a separate cookie.
  */
 export const MEMBER_COOKIE = 'dash_member'
 
@@ -15,18 +16,10 @@ export async function resolveActiveMember(db: DbConnection, memberId: string | u
   if (!memberId) return null
   const row = (
     await db
-      .select()
+      .select(memberColumns)
       .from(teamMembers)
       .where(and(eq(teamMembers.id, memberId), eq(teamMembers.status, 'active')))
       .limit(1)
   )[0]
-  if (!row) return null
-  return {
-    id: row.id,
-    name: row.name,
-    type: row.type,
-    status: row.status,
-    notes: row.notes ?? null,
-    createdAt: row.createdAt,
-  }
+  return row ? memberToView(row) : null
 }

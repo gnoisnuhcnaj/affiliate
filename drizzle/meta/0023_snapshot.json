@@ -702,7 +702,7 @@
         }
       },
       "foreignKeys": {
-        "product_contents_product_id_products_id_fk": {
+        "product_photos_product_id_products_id_fk": {
           "name": "product_photos_product_id_products_id_fk",
           "tableFrom": "product_photos",
           "tableTo": "products",
@@ -1141,7 +1141,7 @@
           "notNull": true
         },
         "content_id": {
-          "name": "photo_id",
+          "name": "content_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true
@@ -1245,7 +1245,7 @@
       },
       "foreignKeys": {
         "unggahans_content_id_contents_id_fk": {
-          "name": "unggahans_photo_id_photos_id_fk",
+          "name": "unggahans_content_id_contents_id_fk",
           "tableFrom": "unggahans",
           "tableTo": "contents",
           "columnsFrom": [
@@ -1291,7 +1291,7 @@
       "isRLSEnabled": false
     },
     "public.contents": {
-      "name": "photos",
+      "name": "contents",
       "schema": "",
       "columns": {
         "id": {
@@ -1350,7 +1350,7 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "contents_content_code_unique": {
-          "name": "photos_content_code_unique",
+          "name": "contents_content_code_unique",
           "nullsNotDistinct": false,
           "columns": [
             "content_code"
@@ -1362,7 +1362,7 @@
       "isRLSEnabled": false
     },
     "public.content_products": {
-      "name": "photo_products",
+      "name": "content_products",
       "schema": "",
       "columns": {
         "id": {
@@ -1372,7 +1372,7 @@
           "notNull": true
         },
         "content_id": {
-          "name": "photo_id",
+          "name": "content_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true
@@ -1429,10 +1429,10 @@
       },
       "indexes": {
         "content_products_content_position_idx": {
-          "name": "photo_products_photo_position_idx",
+          "name": "content_products_content_position_idx",
           "columns": [
             {
-              "expression": "photo_id",
+              "expression": "content_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -1452,8 +1452,8 @@
       },
       "foreignKeys": {
         "content_products_content_id_contents_id_fk": {
-          "name": "photo_products_photo_id_photos_id_fk",
-          "tableFrom": "photo_products",
+          "name": "content_products_content_id_contents_id_fk",
+          "tableFrom": "content_products",
           "tableTo": "contents",
           "columnsFrom": [
             "content_id"
@@ -1465,8 +1465,8 @@
           "onUpdate": "no action"
         },
         "content_products_product_id_products_id_fk": {
-          "name": "photo_products_product_id_products_id_fk",
-          "tableFrom": "photo_products",
+          "name": "content_products_product_id_products_id_fk",
+          "tableFrom": "content_products",
           "tableTo": "products",
           "columnsFrom": [
             "product_id"
@@ -1485,7 +1485,7 @@
       "isRLSEnabled": false
     },
     "public.content_slides": {
-      "name": "photo_slides",
+      "name": "content_slides",
       "schema": "",
       "columns": {
         "id": {
@@ -1495,7 +1495,7 @@
           "notNull": true
         },
         "content_id": {
-          "name": "photo_id",
+          "name": "content_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true
@@ -1521,10 +1521,10 @@
       },
       "indexes": {
         "content_slides_content_position_idx": {
-          "name": "photo_slides_photo_position_idx",
+          "name": "content_slides_content_position_idx",
           "columns": [
             {
-              "expression": "photo_id",
+              "expression": "content_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -1544,8 +1544,8 @@
       },
       "foreignKeys": {
         "content_slides_content_id_contents_id_fk": {
-          "name": "photo_slides_photo_id_photos_id_fk",
-          "tableFrom": "photo_slides",
+          "name": "content_slides_content_id_contents_id_fk",
+          "tableFrom": "content_slides",
           "tableTo": "contents",
           "columnsFrom": [
             "content_id"
@@ -1564,7 +1564,7 @@
       "isRLSEnabled": false
     },
     "public.collection_contents": {
-      "name": "collection_photos",
+      "name": "collection_contents",
       "schema": "",
       "columns": {
         "collection_id": {
@@ -1574,7 +1574,7 @@
           "notNull": true
         },
         "content_id": {
-          "name": "photo_id",
+          "name": "content_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true
@@ -1589,8 +1589,8 @@
       "indexes": {},
       "foreignKeys": {
         "collection_contents_collection_id_collections_id_fk": {
-          "name": "collection_photos_collection_id_collections_id_fk",
-          "tableFrom": "collection_photos",
+          "name": "collection_contents_collection_id_collections_id_fk",
+          "tableFrom": "collection_contents",
           "tableTo": "collections",
           "columnsFrom": [
             "collection_id"
@@ -1602,8 +1602,8 @@
           "onUpdate": "no action"
         },
         "collection_contents_content_id_contents_id_fk": {
-          "name": "collection_photos_photo_id_photos_id_fk",
-          "tableFrom": "collection_photos",
+          "name": "collection_contents_content_id_contents_id_fk",
+          "tableFrom": "collection_contents",
           "tableTo": "contents",
           "columnsFrom": [
             "content_id"
@@ -1617,7 +1617,7 @@
       },
       "compositePrimaryKeys": {
         "collection_contents_collection_id_content_id_pk": {
-          "name": "collection_photos_collection_id_photo_id_pk",
+          "name": "collection_contents_collection_id_content_id_pk",
           "columns": [
             "collection_id",
             "content_id"

@@ -34,6 +34,7 @@ pnpm lint           # eslint
 pnpm db:generate    # generate migration Drizzle (setelah ubah db/schema.ts)
 pnpm agent:mock     # simulasi satu siklus agent (butuh pnpm dev berjalan)
 pnpm seed:demo      # isi dummy data 🧪 via API (butuh pnpm dev berjalan); tambah `-- --env prod` untuk target produksi
+pnpm staff:create   # buat anggota tim + login (ADR-0010): --name --username --password --role [--member <id>] [--env prod]; dev server harus MATI kalau target lokal (PGlite single-process)
 ```
 
 ## Konvensi & Pola Penting
@@ -53,7 +54,12 @@ pnpm seed:demo      # isi dummy data 🧪 via API (butuh pnpm dev berjalan); tam
   - Pengecualian yang diizinkan (tidak ada padanan shadcn): (a) wrapper `<button>` untuk kartu foto interaktif di `gallery-grid.tsx`/`gallery-picker.tsx`, (b) drag & drop reorder (HTML5 drag events) di `photo-grid.tsx`, (c) `<input type="file">` tersembunyi yang di-trigger shadcn Button.
   - Kalau review menemukan elemen HTML mentah selain pengecualian di atas, ganti dengan komponen shadcn.
 - **Validasi form:** tombol submit tidak boleh disabled karena field belum lengkap — biarkan klik, set flag `attempted`, lalu tampilkan `FieldError` (komponen shadcn `Field` dengan `data-invalid` + `aria-invalid` di kontrol) di setiap field yang kurang. Tombol hanya disabled saat request in-flight (`saving`). Pola rujukan: `new-product-dialog.tsx`, `gallery-upload-sheet.tsx`.
-- **Env:** lihat `.env.example`. Kunci: `AGENT_API_KEY`, `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET`, `S3_PUBLIC_URL`, dan opsional `DATABASE_URL` (produksi).
+- **Auth dashboard (ADR-0010):** login per staff — tiap human punya username + password + **Peran** (`admin` > `editor` > `viewer`), dibuatkan admin lewat UI Tim atau `pnpm staff:create`; tanpa self-registration.
+  - Konvensi route: **GET** pakai `requireAuth()` (auth saja, tanpa hit DB); **mutasi** pakai `requireRole('editor')` atau `requireRole('admin')` (auth + role fresh dari DB, rank berjenjang). Agent/mcp/photos/videos/docs tidak memakai keduanya (gate `AGENT_API_KEY`/publik).
+  - Role TIDAK pernah disimpan di token — selalu dibaca dari DB per-request; demosi/arsip member langsung efektif.
+  - Secret session = `SESSION_SECRET ?? DASHBOARD_PASSWORD` (fallback kompat). Kalau dua-duanya kosong: mode terbuka (dev) dengan warning — semua request dianggap admin.
+  - Verifikasi token ada di 2 tempat yang wajib sinkron: `lib/dashboard-auth.ts` (node:crypto) & `proxy.ts` (WebCrypto) — ubah satu, ubah dua-duanya.
+- **Env:** lihat `.env.example`. Kunci: `AGENT_API_KEY`, `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET`, `S3_PUBLIC_URL`, `SESSION_SECRET` (login dashboard; fallback `DASHBOARD_PASSWORD`), dan opsional `DATABASE_URL` (produksi).
 - **`.env` tidak di-commit** (git-ignored).
 - **Dokumentasi API/tools itu WAJIB dan selalu sinkron dengan kode.** Setiap kali ada perubahan pada API agent (endpoint di `app/api/agent/`), ikuti aturan ini tanpa perlu diingatkan:
   - **Tools/endpoint baru** (termasuk hasil eksplorasi): tambahkan definisinya ke `docs/openapi.json` (OpenAPI 3.1 — single source of truth), update tabel tools di `docs/hermes-agent-brief.md`, dan halaman Documentation di website (`app/docs`, render langsung dari spec) akan ikut berubah otomatis.

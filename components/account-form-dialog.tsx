@@ -15,6 +15,7 @@ import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
+import { type PicMemberOption } from './gallery-upload-sheet'
 import type { AccountView } from '@/lib/api-accounts'
 import { ACCOUNTS_API } from '@/lib/api-paths'
 
@@ -44,9 +45,33 @@ export function AccountFormDialog({
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [persona, setPersona] = useState('')
-  const [pic, setPic] = useState('')
+  // PIC = a team member ('' = none, the field is optional on accounts).
+  const [picMemberId, setPicMemberId] = useState('')
   const [handledBy, setHandledBy] = useState('human')
   const [status, setStatus] = useState('active')
+  // Active human members are the PIC pick pool — same contract as the
+  // other PIC selects (listHumanMembers on the server).
+  const [picMembers, setPicMembers] = useState<PicMemberOption[]>([])
+
+  // Fetch the member pool once while the dialog is open.
+  useEffect(() => {
+    if (!open) return
+    let cancelled = false
+    fetch('/api/team')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (cancelled || !data?.members) return
+        setPicMembers(
+          (data.members as Array<{ id: string; name: string; type: string; status: string }>)
+            .filter((m) => m.type === 'human' && m.status === 'active')
+            .map((m) => ({ id: m.id, name: m.name })),
+        )
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [open])
 
   useEffect(() => {
     if (!open) return
@@ -55,7 +80,8 @@ export function AccountFormDialog({
     setEmail(account?.email ?? '')
     setPassword('') // edit: blank = keep the stored password (never echoed back)
     setPersona(account?.persona ?? '')
-    setPic(account?.pic ?? '')
+    // A legacy row (no FK) starts unselected — picking a member links it.
+    setPicMemberId(account?.picMemberId ?? '')
     setHandledBy(account?.handledBy ?? 'human')
     setStatus(account?.status ?? 'active')
     setAttempted(false)
@@ -84,7 +110,8 @@ export function AccountFormDialog({
       if (password) payload.password = password
       if (account) {
         payload.persona = persona.trim() || null
-        payload.pic = pic.trim() || null
+        // '' clears the PIC; the server snapshots the member name into `pic`.
+        payload.picMemberId = picMemberId || null
         payload.handledBy = handledBy
         payload.status = status
       }
@@ -196,8 +223,19 @@ export function AccountFormDialog({
               </Field>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 <Field>
-                  <FieldLabel htmlFor="account-pic">PIC (opsional)</FieldLabel>
-                  <Input id="account-pic" value={pic} onChange={(e) => setPic(e.target.value)} placeholder="Mis. Rina" />
+                  <FieldLabel>PIC (opsional)</FieldLabel>
+                  <Select value={picMemberId || undefined} onValueChange={setPicMemberId}>
+                    <SelectTrigger className="w-full">
+                      <SelectValue placeholder="Pilih anggota tim" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {picMembers.map((m) => (
+                        <SelectItem key={m.id} value={m.id}>
+                          {m.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </Field>
                 <Field>
                   <FieldLabel>Tipe</FieldLabel>

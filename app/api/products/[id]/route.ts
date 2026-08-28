@@ -2,9 +2,10 @@ import { NextResponse } from 'next/server'
 import { eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { getDbOrThrow } from '@/db'
-import { productPhotos, products } from '@/db/schema'
-import { requireAuth } from '@/lib/api-auth-middleware'
+import { productPhotos, products, teamMembers } from '@/db/schema'
+import { requireRole } from '@/lib/api-auth-middleware'
 import { countUnggahanReferences } from '@/lib/api-products'
+import { memberNameMap, picDisplayName } from '@/lib/pic'
 import { deletePhoto } from '@/lib/r2'
 
 export const dynamic = 'force-dynamic'
@@ -12,19 +13,21 @@ export const dynamic = 'force-dynamic'
 /** Edit registry fields: name, brand, PIC, and the direct catalog links. No photo replacement. */
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const denied = await requireAuth()
-    if (denied) return denied
+    const auth = await requireRole('editor')
+    if (!auth.ok) return auth.response
 
     const { id } = await params
     const body = (await request.json().catch(() => null)) as {
       name?: string
       brand?: string
-      picName?: string
+      picMemberId?: string
       shopeeLink?: string
       tiktokLink?: string | null
       photoOrder?: string[]
     } | null
     if (!body) return NextResponse.json({ error: 'Body tidak valid' }, { status: 400 })
+
+    const db = await getDbOrThrow()
 
     const updates: Record<string, unknown> = {}
     if (body.name !== undefined) {
@@ -35,17 +38,19 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       if (!body.brand.trim()) return NextResponse.json({ error: 'Nama brand wajib diisi' }, { status: 400 })
       updates.brand = body.brand.trim()
     }
-    if (body.picName !== undefined) {
-      if (!body.picName.trim()) return NextResponse.json({ error: 'PIC wajib diisi' }, { status: 400 })
-      updates.picName = body.picName.trim()
+    if (body.picMemberId !== undefined) {
+      const memberId = body.picMemberId.trim()
+      if (!memberId) return NextResponse.json({ error: 'PIC wajib dipilih' }, { status: 400 })
+      const member = (await db.select().from(teamMembers).where(eq(teamMembers.id, memberId)).limit(1))[0]
+      if (!member) return NextResponse.json({ error: 'PIC tidak ditemukan di anggota tim' }, { status: 400 })
+      updates.picMemberId = member.id
+      updates.picName = member.name // keep the fallback text in sync
     }
     if (body.shopeeLink !== undefined) {
       if (!body.shopeeLink.trim()) return NextResponse.json({ error: 'Link produk Shopee wajib diisi' }, { status: 400 })
       updates.shopeeLink = body.shopeeLink.trim()
     }
     if (body.tiktokLink !== undefined) updates.tiktokLink = body.tiktokLink?.trim() || null
-
-    const db = await getDbOrThrow()
 
     // Reorder the product's OWN photos (cover + extra registration slides).
     // photoOrder[0] becomes the new cover; the rest get positions 1..N in
@@ -106,8 +111,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
  */
 export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const denied = await requireAuth()
-    if (denied) return denied
+    const auth = await requireRole('editor')
+    if (!auth.ok) return auth.response
 
     const { id } = await params
     const db = await getDbOrThrow()

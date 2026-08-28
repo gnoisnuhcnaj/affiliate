@@ -12,6 +12,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { type PicMemberOption } from '@/components/gallery-upload-sheet'
 import { ProductGallery } from '@/components/product-gallery'
 import { ProductsList } from '@/components/products-list'
 
@@ -23,6 +24,7 @@ interface ProductForSwitcher {
   shopeeLink: string
   tiktokLink?: string | null
   picName?: string | null
+  picMemberId?: string | null
   createdAt: string
 }
 
@@ -31,6 +33,8 @@ interface ProductViewSwitcherProps {
   productsGallery: ProductForSwitcher[]
   /** Product-OWNED extra slides per product id (reorderable via PATCH photoOrder). */
   extraFilenames: Record<string, string[]>
+  /** Active human team members — fed to the edit drawer's PIC Select. */
+  picMembers: PicMemberOption[]
 }
 
 // Same layout as ContentViewSwitcher on the Content page: tab group left,
@@ -40,6 +44,7 @@ export default function ProductViewSwitcher({
   productsAll,
   productsGallery,
   extraFilenames,
+  picMembers,
 }: ProductViewSwitcherProps) {
   const [activeTab, setActiveTab] = useState<'gallery' | 'table'>('gallery')
   const [search, setSearch] = useState('')
@@ -169,11 +174,11 @@ export default function ProductViewSwitcher({
       </div>
 
       <TabsContent value="gallery" className="mt-4">
-        <ProductGallery products={filteredGallery} extraFilenames={extraFilenames} />
+        <ProductGallery products={filteredGallery} extraFilenames={extraFilenames} picMembers={picMembers} />
       </TabsContent>
 
       <TabsContent value="table" className="mt-4">
-        <ProductsList products={filteredAll} extraFilenames={extraFilenames} />
+        <ProductsList products={filteredAll} extraFilenames={extraFilenames} picMembers={picMembers} />
       </TabsContent>
     </Tabs>
   )

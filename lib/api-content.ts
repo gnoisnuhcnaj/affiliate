@@ -3,6 +3,7 @@ import type { DbConnection } from '@/db'
 import { accounts, hunts, contentProducts, contents, postings, tasks } from '@/db/schema'
 import { photoPublicUrl } from './r2'
 import { startOfTodayIso } from './day-window'
+import { memberNameMap, picDisplayName } from './pic'
 
 /**
  * Read-only content queries exposed to agents via the MCP tools
@@ -46,12 +47,14 @@ export async function listContentPhotos(
       id: contents.id,
       filename: contents.filename,
       picName: contents.picName,
+      picMemberId: contents.picMemberId,
     })
     .from(contents)
     .where(eq(contents.jenis, 'single_photo'))
     .orderBy(desc(contents.uploadedAt))
     .limit(limit + (opts.productId ? 200 : 0)) // overfetch when filtering downstream
   const productRows = await db.select().from(contentProducts).orderBy(asc(contentProducts.position))
+  const memberNames = await memberNameMap(db)
   const productsByPhoto = new Map<string, typeof productRows>()
   for (const r of productRows) {
     const list = productsByPhoto.get(r.contentId) ?? []
@@ -78,7 +81,7 @@ export async function listContentPhotos(
       productId: primary?.productId ?? null,
       productName: primary?.productName ?? '',
       brand: primary?.brand ?? '',
-      picName: p.picName,
+      picName: picDisplayName(p.picMemberId, p.picName, memberNames) ?? '',
       affiliateLink: primary?.shopeeLink ?? null,
     }
   })

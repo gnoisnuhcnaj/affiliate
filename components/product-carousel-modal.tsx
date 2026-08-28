@@ -26,6 +26,8 @@ export interface ProductForCarousel extends GalleryPhoto {
   productName: string
   brand: string
   picName: string
+  /** FK to team_members (null on legacy rows) — for the edit drawer's PIC Select. */
+  picMemberId?: string | null
   /** Product-OWNED extra slides after the cover (reorderable via PATCH photoOrder). */
   extraFilenames?: string[]
 }

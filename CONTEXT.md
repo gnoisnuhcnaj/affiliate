@@ -111,7 +111,7 @@ Cara akun "dihapus": disembunyikan dari tampilan default dengan `archivedAt`, ta
 _Avoid_: hapus akun, soft delete (istilah teknis)
 
 **Riwayat Akun**:
-Catatan setiap perubahan nilai field sebuah Akun: nilai lama → baru + waktu, termasuk nilai password lama (terenkripsi). Tanpa atribusi pengubah karena auth dashboard bersama.
+Catatan setiap perubahan nilai field sebuah Akun: nilai lama → baru + waktu, termasuk nilai password lama (terenkripsi). Belum mencatat siapa pengubahnya (auth per-user kini memungkinkan — menyusul bila perlu, lihat ADR-0010).
 _Avoid_: audit log (itu activity log), changelog
 
 **Buka Password**:
@@ -137,6 +137,14 @@ _Avoid_: metrik, stats (tanpa konteks)
 **Anggota Tim**:
 Orang yang terdaftar sebagai pelaku operasional — tipe `human` (eksekutor produksi & upload konten; dulu `staff`) atau `agent` (identitas Hermes). Sejak ADR-0007, PIC pada item library/produk adalah teks bebas — tidak lagi FK wajib ke anggota bertipe human.
 _Avoid_: user, karyawan, PIC (itu peran pemakaian Anggota Tim, bukan entitas)
+
+**Login**:
+Kredensial masuk dashboard milik satu Anggota Tim bertipe human — username + password dibuatkan admin (tanpa self-registration), disimpan di anggota itu sendiri (lihat ADR-0010). Login = identitas: session yang aktif menentukan nama di sidebar, bukan langkah "Kamu siapa?". Anggota tanpa Login (mis. legacy, atau kredensialnya dikosongkan) tidak bisa masuk. Agent tidak boleh punya Login.
+_Avoid_: akun (itu registry platform di /accounts), kredensial Akun, dash_member (atribusi lama)
+
+**Peran**:
+Level hak akses sebuah Anggota Tim human: `admin` (semua + kelola staff) > `editor` (semua CRUD data) > `viewer` (hanya baca). Dipilih admin saat membuat/mengedit anggota, dibaca dari database per-request — demosi/arsip langsung efektif. Berbeda dari Tipe (human/agent adalah klasifikasi kepemilikan, Peran adalah izin) dan dari dailyLimit Akun (itu peran pemakaian Akun, bukan orang).
+_Avoid_: role (di UI pakai Peran), level, jabatan, admin (sebagai istilah bebas — selalu berarti nilai Peran)
 
 ### Agent
 

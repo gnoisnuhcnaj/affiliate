@@ -2,15 +2,15 @@ import { NextResponse } from 'next/server'
 import { and, eq } from 'drizzle-orm'
 import { getDbOrThrow } from '@/db'
 import { collectionContents } from '@/db/schema'
-import { requireAuth } from '@/lib/api-auth-middleware'
+import { requireRole } from '@/lib/api-auth-middleware'
 
 export const dynamic = 'force-dynamic'
 
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string; contentId: string }> }) {
   try {
     // Auth check
-    const denied = await requireAuth()
-    if (denied) return denied
+    const auth = await requireRole('editor')
+    if (!auth.ok) return auth.response
 
     const { id, contentId } = await params
     const db = await getDbOrThrow()

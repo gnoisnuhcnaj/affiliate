@@ -1,19 +1,124 @@
 import { cookies } from 'next/headers'
 import { NextResponse } from 'next/server'
-import { verifySessionToken, warnAuthDisabled, SESSION_COOKIE } from './dashboard-auth'
+import { dashboardAuthEnabled, parseSessionToken, verifySessionToken, warnAuthDisabled, SESSION_COOKIE } from './dashboard-auth'
+import { getActiveStaffMember } from './api-team'
+import { getDbOrThrow } from '@/db'
+import type { StaffRole } from '@/db/schema'
+import type { TeamMemberView } from './api-team'
 
 /**
- * Server-side gate for dashboard API routes. Complements middleware:
- * - When DASHBOARD_PASSWORD is set, requires a valid session cookie.
- * - When unset (local dev), everything passes with a loud warning.
+ * Server-side gates for dashboard API routes. Complements the proxy:
+ * - requireAuth(): signature-only session check — GETs stay DB-free.
+ * - requireRole(): session + fresh DB role check for mutations (ADR-0010).
+ * - resolveSessionMember(): session member with current role, for /identity.
  *
- * Returns a 401 NextResponse to reject the request, or null to continue.
+ * When no secret is configured (local dev), everything passes with a loud
+ * warning; requireRole admits a synthetic admin so local flows keep working.
+ * The core logic lives in token-based functions (testable without mocking
+ * next/headers); the cookie-reading wrappers are thin.
  */
+
+export type RoleGate =
+  | { ok: true; member: TeamMemberView; role: StaffRole }
+  | { ok: false; response: NextResponse }
+
+/** Synthetic identity used only in fail-open dev mode (no secret configured). */
+export const DEV_MEMBER: TeamMemberView & { role: StaffRole } = {
+  id: 'dev',
+  name: 'Dev Mode',
+  type: 'human',
+  status: 'active',
+  notes: null,
+  createdAt: '',
+  username: null,
+  role: 'admin',
+}
+
+function unauthorized(): NextResponse {
+  return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+}
+
+function forbidden(): NextResponse {
+  return NextResponse.json({ error: 'Akses ditolak — peran Anda tidak mencukupi' }, { status: 403 })
+}
+
+const ROLE_RANK: Record<StaffRole, number> = { viewer: 0, editor: 1, admin: 2 }
+
+/**
+ * Core of requireRole against an explicit token + db — shared by the cookie
+ * wrapper and tests. Admin passes every gate (rank-based hierarchy); the
+ * member's role/status is read fresh so demotions/archives apply instantly.
+ */
+export async function requireRoleWithToken(
+  minimum: StaffRole,
+  token: string | undefined,
+  db: NonNullable<Awaited<ReturnType<typeof getDbOrThrow>>>,
+): Promise<RoleGate> {
+  const session = parseSessionToken(token)
+  if (!session) {
+    return { ok: false, response: unauthorized() }
+  }
+  const member = await getActiveStaffMember(db, session.memberId)
+  if (!member) {
+    return { ok: false, response: unauthorized() } // inactive or unknown member
+  }
+  if (ROLE_RANK[member.role] < ROLE_RANK[minimum]) {
+    return { ok: false, response: forbidden() }
+  }
+  return { ok: true, member, role: member.role }
+}
+
+/** Signature-only check — used by GET handlers (no DB roundtrip). */
 export async function requireAuth(): Promise<NextResponse | null> {
   warnAuthDisabled()
   const token = (await cookies()).get(SESSION_COOKIE)?.value
   if (!verifySessionToken(token)) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    return unauthorized()
   }
   return null
+}
+
+/** Authenticate + authorize a mutation via the request's session cookie. */
+export async function requireRole(minimum: StaffRole): Promise<RoleGate> {
+  // Fail-open dev mode: no secret configured — admit as synthetic admin.
+  if (!dashboardAuthEnabled()) {
+    warnAuthDisabled()
+    return { ok: true, member: DEV_MEMBER, role: 'admin' }
+  }
+
+  const token = (await cookies()).get(SESSION_COOKIE)?.value
+  const db = await getDbOrThrow()
+  if (!db) return { ok: false, response: unauthorized() }
+  return requireRoleWithToken(minimum, token, db)
+}
+
+/**
+ * The session member with its current role — powers GET /api/auth/identity.
+ * Returns a 401 response when auth is enabled and the session member is
+ * missing or archived: the sidebar treats that as "logged out" and redirects
+ * to /login, closing most of the read-revocation window (ADR-0010).
+ * In dev fail-open mode returns {member: null} like the pre-ADR-0010 behavior.
+ */
+export async function resolveSessionMember(): Promise<{
+  member: (TeamMemberView & { role: StaffRole }) | null
+  response: NextResponse | null
+}> {
+  if (!dashboardAuthEnabled()) {
+    warnAuthDisabled()
+    return { member: null, response: null } // dev fail-open: anonymous
+  }
+
+  const token = (await cookies()).get(SESSION_COOKIE)?.value
+  const session = parseSessionToken(token)
+  if (!session) {
+    return { member: null, response: unauthorized() }
+  }
+
+  const db = await getDbOrThrow()
+  if (!db) return { member: null, response: unauthorized() }
+  const member = await getActiveStaffMember(db, session.memberId)
+  if (!member) {
+    return { member: null, response: unauthorized() } // archived/unknown → force re-login
+  }
+  return { member, response: null }
 }

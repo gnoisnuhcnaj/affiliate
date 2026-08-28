@@ -141,6 +141,7 @@ describe('productLinkRow', () => {
       shopeeLink: 'https://shopee.co.id/livou/dress',
       tiktokLink: 'https://www.tiktok.com/shop/dress',
       picName: 'Andi',
+      picMemberId: null,
       createdAt: '2026-01-01T00:00:00.000Z',
     }
     expect(productLinkRow(product, 2)).toEqual({
@@ -163,6 +164,7 @@ describe('productLinkRow', () => {
       shopeeLink: 'https://shopee.co.id/livou/tote',
       tiktokLink: null,
       picName: 'Andi',
+      picMemberId: null,
       createdAt: '2026-01-01T00:00:00.000Z',
     }
     expect(productLinkRow(product, 1).tiktokLink).toBeNull()

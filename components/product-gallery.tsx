@@ -6,6 +6,7 @@ import { InView } from '@/components/core/in-view'
 import { type ProductForCarousel } from './product-carousel-modal'
 import { ProductCarouselMorph } from './product-carousel-morph'
 import { ProductRegistryDrawer } from './product-registry-drawer'
+import { type PicMemberOption } from './gallery-upload-sheet'
 
 export interface ProductForGallery {
   id: string
@@ -15,6 +16,7 @@ export interface ProductForGallery {
   shopeeLink: string
   tiktokLink?: string | null
   picName?: string | null
+  picMemberId?: string | null
   createdAt: string
 }
 
@@ -32,10 +34,13 @@ const CARD_VARIANTS = {
 export function ProductGallery({
   products,
   extraFilenames,
+  picMembers,
 }: {
   products: ProductForGallery[]
   /** Product-OWNED extra slides per product id (reorderable via PATCH photoOrder). */
   extraFilenames: Record<string, string[]>
+  /** Active human team members — fed to the edit drawer's PIC Select. */
+  picMembers: PicMemberOption[]
 }) {
   const [selectedProduct, setSelectedProduct] = useState<ProductForGallery | null>(null)
 
@@ -52,6 +57,7 @@ export function ProductGallery({
           jenis: 'single_photo' as const,
           judul: null,
           picName: p.picName ?? '',
+          picMemberId: p.picMemberId ?? null,
           uploadedAt: p.createdAt,
           // A registry item IS one (primary) product — snapshot mirrors it.
           productName: p.name,
@@ -129,6 +135,7 @@ export function ProductGallery({
                       productName: product.productName,
                       brand: product.brand,
                       picName: product.picName,
+                      picMemberId: product.picMemberId ?? null,
                       // The registry item IS the primary product row.
                       affiliateLink: product.products[0]?.affiliateLink ?? '',
                       shopeeLink: product.products[0]?.shopeeLink ?? '',
@@ -138,7 +145,7 @@ export function ProductGallery({
                     open={open}
                     onClose={onDrawerClose}
                     brandOptions={Array.from(new Set(products.map((p) => p.brand).filter(Boolean))).sort()}
-                    picOptions={Array.from(new Set(products.map((p) => p.picName ?? '').filter(Boolean))).sort()}
+                    picMembers={picMembers}
                   />
                 )}
               />
@@ -174,6 +181,7 @@ export function ProductGallery({
             productName: selectedProduct.name,
             brand: selectedProduct.brand,
             picName: selectedProduct.picName ?? '',
+            picMemberId: selectedProduct.picMemberId ?? null,
             affiliateLink: selectedProduct.shopeeLink,
             shopeeLink: selectedProduct.shopeeLink,
             tiktokLink: selectedProduct.tiktokLink ?? null,
@@ -182,7 +190,7 @@ export function ProductGallery({
           open
           onClose={() => setSelectedProduct(null)}
           brandOptions={Array.from(new Set(products.map((p) => p.brand).filter(Boolean))).sort()}
-          picOptions={Array.from(new Set(products.map((p) => p.picName ?? '').filter(Boolean))).sort()}
+          picMembers={picMembers}
         />
       )}
     </>

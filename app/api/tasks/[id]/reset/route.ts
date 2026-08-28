@@ -2,15 +2,15 @@ import { NextResponse } from 'next/server'
 import { eq } from 'drizzle-orm'
 import { getDbOrThrow } from '@/db'
 import { tasks } from '@/db/schema'
-import { requireAuth } from '@/lib/api-auth-middleware'
+import { requireRole } from '@/lib/api-auth-middleware'
 
 export const dynamic = 'force-dynamic'
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     // Auth check
-    const denied = await requireAuth()
-    if (denied) return denied
+    const auth = await requireRole('editor')
+    if (!auth.ok) return auth.response
 
     const { id } = await params
     const db = await getDbOrThrow()

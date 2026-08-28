@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
-import { requireAuth } from '@/lib/api-auth-middleware'
+import { requireRole } from '@/lib/api-auth-middleware'
 import { credentialsUnavailableResponse, updateAccount, validateAccount, type AccountInput } from '@/lib/api-accounts'
 import { credentialsSecretConfigured } from '@/lib/crypto'
 
@@ -13,8 +13,8 @@ export const dynamic = 'force-dynamic'
  */
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const denied = await requireAuth()
-    if (denied) return denied
+    const auth = await requireRole('editor')
+    if (!auth.ok) return auth.response
 
     const { id } = await params
     const body = (await request.json().catch(() => null)) as AccountInput | null
@@ -33,6 +33,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (result === 'not_found') return NextResponse.json({ error: 'Akun tidak ditemukan' }, { status: 404 })
     if (result === 'duplicate') {
       return NextResponse.json({ error: 'Username sudah dipakai akun aktif lain di platform itu' }, { status: 409 })
+    }
+    if (result === 'bad_pic') {
+      return NextResponse.json({ error: 'PIC tidak ditemukan di anggota tim' }, { status: 400 })
     }
     return NextResponse.json({ ok: true })
   } catch (error) {

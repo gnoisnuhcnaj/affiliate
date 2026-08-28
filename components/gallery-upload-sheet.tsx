@@ -1,12 +1,11 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useTheme } from 'next-themes'
 import { Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
-import { Autocomplete } from '@/components/autocomplete-combobox'
 import { ContentProductsTable } from '@/components/content-products-table'
 import { GlowEffect } from '@/components/core/glow-effect'
 import { ProductPhotoPicker } from '@/components/product-photo-picker'
@@ -54,6 +53,12 @@ export interface UploadableProduct {
   tiktokLink: string | null
 }
 
+/** A pickable PIC — active human team member (agents never carry content). */
+export interface PicMemberOption {
+  id: string
+  name: string
+}
+
 /**
  * "+ New Content" registration dialog. One library item per submit:
  * - single photo keeps the classic PIC-per-file batch flow,
@@ -61,14 +66,15 @@ export interface UploadableProduct {
  * - reel stages a video via presigned multipart then references its key.
  * Every jenis features ≥1 registered product (ADR-0008) via the ordered
  * ContentProductsTable — position 1 is the primary ({link}) product.
+ * PIC is a team member, pre-filled from the logged-in identity and editable.
  */
 export function NewContentSheet({
   products,
-  picOptions,
+  picMembers,
   nextNumber = 1,
 }: {
   products: UploadableProduct[]
-  picOptions: string[]
+  picMembers: PicMemberOption[]
   /** Next free ID Content sequence number (server-computed) for the readonly preview. */
   nextNumber?: number
 }) {
@@ -79,7 +85,24 @@ export function NewContentSheet({
 
   // Shared fields
   const [jenis, setJenis] = useState<Jenis>('single_photo')
-  const [picName, setPicName] = useState<string | null>(null)
+  const [picMemberId, setPicMemberId] = useState<string | null>(null)
+  // Default PIC = the logged-in identity (attribution only — editable).
+  const [identityMemberId, setIdentityMemberId] = useState<string | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    fetch('/api/auth/identity')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!cancelled && data?.member?.id && picMembers.some((m) => m.id === data.member.id)) {
+          setIdentityMemberId(data.member.id)
+          setPicMemberId((current) => current ?? data.member.id)
+        }
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [picMembers])
 
   // Carousel media: ordered drafts, first entry becomes the cover.
   const [slides, setSlides] = useState<SlideDraft[]>([])
@@ -105,7 +128,7 @@ export function NewContentSheet({
   // Required-field map per jenis — drives both gating and FieldErrors.
   const filled = {
     products: selectedProducts.length > 0,
-    pic: picName !== null && picName.trim().length > 0,
+    pic: picMemberId !== null,
     file: file !== null,
     slides: slides.length > 0,
     video: videoFile !== null || stagedKey !== null,
@@ -206,7 +229,8 @@ export function NewContentSheet({
     if (previewUrl) URL.revokeObjectURL(previewUrl)
     for (const s of slides) URL.revokeObjectURL(s.url)
     setJenis('single_photo')
-    setPicName(null)
+    // Re-default PIC to the identity (or clear it when none is known).
+    setPicMemberId(identityMemberId)
     setSlides([])
     setPreviewIndex(0)
     if (videoUrl) URL.revokeObjectURL(videoUrl)
@@ -234,14 +258,14 @@ export function NewContentSheet({
     try {
       const form = new FormData()
       form.append('jenis', jenis)
-      if (jenis !== 'single_photo' && picName?.trim()) form.append('pic', picName.trim())
+      if (jenis !== 'single_photo' && picMemberId) form.append('pic', picMemberId)
       // Featured products in table order — repeated fields, position 1 first.
       for (const p of selectedProducts) form.append('productIds', p.id)
 
       if (jenis === 'single_photo') {
-        if (!file || !picName) return
+        if (!file || !picMemberId) return
         form.append('contents', file)
-        form.append('pics', picName.trim())
+        form.append('pics', picMemberId)
       } else if (jenis === 'carousel') {
         for (const slide of slides) form.append('contents', slide.file)
       } else {
@@ -400,18 +424,20 @@ export function NewContentSheet({
                 <JenisField value={jenis} onChange={setJenis} />
 
                 <Field data-invalid={(attempted && !filled.pic) || undefined}>
-                  <FieldLabel>Nama PIC</FieldLabel>
-                  <Autocomplete
-                    options={picOptions}
-                    value={picName}
-                    onChange={setPicName}
-                    placeholder="Pilih PIC atau ketik yang baru"
-                    allowCreate
-                    invalid={attempted && !filled.pic}
-                  />
-                  {attempted && !filled.pic && (
-                    <FieldError>Pilih PIC dari daftar, atau ketik nama baru lalu pilih “Baru: …”.</FieldError>
-                  )}
+                  <FieldLabel>PIC</FieldLabel>
+                  <Select value={picMemberId ?? undefined} onValueChange={setPicMemberId}>
+                    <SelectTrigger aria-invalid={attempted && !filled.pic} className="w-full">
+                      <SelectValue placeholder="Pilih PIC" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {picMembers.map((m) => (
+                        <SelectItem key={m.id} value={m.id}>
+                          {m.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {attempted && !filled.pic && <FieldError>PIC wajib dipilih.</FieldError>}
                 </Field>
 
                 {/* Featured products — shared by every jenis (ADR-0008), last

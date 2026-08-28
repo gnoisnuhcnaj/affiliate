@@ -16,6 +16,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 
 const TYPE_LABELS = { human: 'Human', agent: 'Agent' } as const
+const ROLE_LABELS = { admin: 'Admin', editor: 'Editor', viewer: 'Viewer' } as const
 
 export interface TeamMemberData {
   id: string
@@ -23,11 +24,15 @@ export interface TeamMemberData {
   type: string
   status: string
   notes: string | null
+  username?: string | null
+  role?: 'admin' | 'editor' | 'viewer'
 }
 
 /**
  * Controlled create/edit dialog for one Anggota Tim. `member === null` means
- * create mode; pass an existing member to edit it.
+ * create mode; pass an existing member to edit it. Login credential fields
+ * (username, role, password) ride along — admin-only per ADR-0010 (the server
+ * rejects them from anyone else). Empty password in edit mode = keep current.
  */
 export function TeamMemberDialog({
   member,
@@ -45,6 +50,9 @@ export function TeamMemberDialog({
   const [name, setName] = useState('')
   const [type, setType] = useState<string | null>(null)
   const [notes, setNotes] = useState('')
+  const [username, setUsername] = useState('')
+  const [role, setRole] = useState<string | null>(null)
+  const [password, setPassword] = useState('')
 
   // Reseed the form each time the dialog opens for a different target.
   useEffect(() => {
@@ -52,29 +60,44 @@ export function TeamMemberDialog({
     setName(member?.name ?? '')
     setType(member?.type ?? null)
     setNotes(member?.notes ?? '')
+    setUsername(member?.username ?? '')
+    setRole(member?.role ?? 'viewer')
+    setPassword('')
     setAttempted(false)
   }, [open, member])
 
   const nameFilled = name.trim().length > 0
   const typeFilled = type !== null
+  const isAgent = type === 'agent'
+  const invalidUsername = username.trim() !== '' && !/^[a-z0-9._-]{3,20}$/.test(username.trim())
+  const invalidPassword = password !== '' && password.length < 8
 
   const handleSubmit = async () => {
-    if (!nameFilled || !typeFilled) {
+    if (!nameFilled || !typeFilled || invalidUsername || invalidPassword) {
       setAttempted(true)
       return
     }
     setSaving(true)
     try {
+      // Credential fields: only send when meaningful (agents never get login).
+      const credentials = isAgent
+        ? {}
+        : {
+            username: username.trim(),
+            role: role ?? 'viewer',
+            // edit mode: empty password = unchanged; create mode: may be absent
+            ...(password !== '' || !member ? { password: password || undefined } : {}),
+          }
       const res = member
         ? await fetch(`/api/team/${member.id}`, {
             method: 'PATCH',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ name: name.trim(), type, notes: notes.trim() }),
+            body: JSON.stringify({ name: name.trim(), type, notes: notes.trim(), ...credentials }),
           })
         : await fetch('/api/team', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ name: name.trim(), type, notes: notes.trim() }),
+            body: JSON.stringify({ name: name.trim(), type, notes: notes.trim(), ...credentials }),
           })
       const data = await res.json()
       if (!res.ok) {
@@ -130,6 +153,52 @@ export function TeamMemberDialog({
             </Select>
             {attempted && !typeFilled && <FieldError>Pilih tipe terlebih dahulu.</FieldError>}
           </Field>
+          {!isAgent && (
+            <>
+              <Field data-invalid={(attempted && invalidUsername) || undefined}>
+                <FieldLabel htmlFor="team-username">Username (login)</FieldLabel>
+                <Input
+                  id="team-username"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="rina"
+                  autoCapitalize="none"
+                  aria-invalid={attempted && invalidUsername ? true : undefined}
+                />
+                {attempted && invalidUsername && (
+                  <FieldError>Username 3-20 karakter: huruf kecil, angka, titik, garis bawah, atau strip.</FieldError>
+                )}
+              </Field>
+              <Field>
+                <FieldLabel>Peran</FieldLabel>
+                <Select value={role ?? undefined} onValueChange={setRole}>
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="Pilih peran" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {(Object.keys(ROLE_LABELS) as Array<keyof typeof ROLE_LABELS>).map((r) => (
+                      <SelectItem key={r} value={r}>
+                        {ROLE_LABELS[r]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field data-invalid={(attempted && invalidPassword) || undefined}>
+                <FieldLabel htmlFor="team-password">Password {member ? '(kosongkan = tidak diubah)' : ''}</FieldLabel>
+                <Input
+                  id="team-password"
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Minimal 8 karakter"
+                  autoComplete="new-password"
+                  aria-invalid={attempted && invalidPassword ? true : undefined}
+                />
+                {attempted && invalidPassword && <FieldError>Password minimal 8 karakter.</FieldError>}
+              </Field>
+            </>
+          )}
           <Field>
             <FieldLabel htmlFor="team-notes">Catatan (opsional)</FieldLabel>
             <Input

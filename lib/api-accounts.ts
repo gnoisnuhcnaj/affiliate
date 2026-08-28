@@ -2,9 +2,10 @@ import { NextResponse } from 'next/server'
 import { and, desc, eq, ilike, isNull, ne } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
-import { accountHistory, accounts } from '@/db/schema'
+import { accountHistory, accounts, teamMembers } from '@/db/schema'
 import { logActivity } from './activity-log'
 import { decryptSecret, encryptSecret } from './crypto'
+import { memberNameMap, picDisplayName } from './pic'
 
 /**
  * The unified account registry (ADR-0009). All credential handling lives
@@ -22,7 +23,9 @@ export interface AccountView {
   username: string
   email: string | null
   persona: string | null
+  /** Resolved PIC display name — live member name via picMemberId, legacy `pic` fallback. */
   pic: string | null
+  picMemberId: string | null
   /** Password presence only — the value itself never leaves the lib. */
   hasPassword: boolean
   dailyLimit: number | null
@@ -37,7 +40,9 @@ export interface AccountInput {
   username?: string
   email?: string | null
   persona?: string | null
+  /** Legacy free-text PIC — superseded by picMemberId, kept for history reads. */
   pic?: string | null
+  picMemberId?: string | null
   /** undefined = unchanged; null = clear; non-empty = set (encrypted). */
   password?: string | null
   dailyLimit?: number | null
@@ -79,14 +84,15 @@ export function validateAccount(body: AccountInput, requireIdentity = true): str
   return null
 }
 
-function toView(row: typeof accounts.$inferSelect): AccountView {
+function toView(row: typeof accounts.$inferSelect, memberNames?: Map<string, string>): AccountView {
   return {
     id: row.id,
     platform: row.platform,
     username: row.username,
     email: row.email,
     persona: row.persona,
-    pic: row.pic,
+    pic: memberNames ? picDisplayName(row.picMemberId, row.pic, memberNames) : row.pic,
+    picMemberId: row.picMemberId,
     hasPassword: Boolean(row.passwordEncrypted),
     dailyLimit: row.dailyLimit,
     handledBy: row.handledBy,
@@ -98,8 +104,8 @@ function toView(row: typeof accounts.$inferSelect): AccountView {
 
 /** All accounts, newest first. Archived ones included — UI filters them. */
 export async function listAccounts(db: DbConnection): Promise<AccountView[]> {
-  const all = await db.select().from(accounts).orderBy(desc(accounts.createdAt))
-  return all.map(toView)
+  const [all, memberNames] = await Promise.all([db.select().from(accounts).orderBy(desc(accounts.createdAt)), memberNameMap(db)])
+  return all.map((row) => toView(row, memberNames))
 }
 
 /** True when an ACTIVE (non-archived) account other than excludeId owns platform+username. */
@@ -130,10 +136,21 @@ async function activeDuplicate(
  * Create a registry account. Returns the new id, or 'duplicate' when an
  * active account with the same platform + username exists.
  */
-export async function createAccount(db: DbConnection, body: AccountInput): Promise<string | 'duplicate'> {
+export async function createAccount(db: DbConnection, body: AccountInput): Promise<string | 'duplicate' | 'bad_pic'> {
   const platform = body.platform!.trim()
   const username = body.username!.trim()
   if (await activeDuplicate(db, platform, username)) return 'duplicate'
+
+  // PIC = team member. Resolve the FK up front; the name is snapshotted into
+  // `pic` as the legacy fallback (same convention as contents/products).
+  let picMemberId: string | null = null
+  let picName: string | null = null
+  if (body.picMemberId) {
+    const member = (await db.select().from(teamMembers).where(eq(teamMembers.id, body.picMemberId)).limit(1))[0]
+    if (!member) return 'bad_pic'
+    picMemberId = member.id
+    picName = member.name
+  }
 
   const id = nanoid()
   await db.insert(accounts).values({
@@ -142,7 +159,8 @@ export async function createAccount(db: DbConnection, body: AccountInput): Promi
     username,
     email: trimmed(body.email),
     persona: trimmed(body.persona),
-    pic: trimmed(body.pic),
+    pic: picName,
+    picMemberId,
     passwordEncrypted: body.password ? encryptSecret(body.password) : null,
     dailyLimit: body.dailyLimit ?? null,
     handledBy: trimmed(body.handledBy) ?? 'human',
@@ -174,7 +192,7 @@ export async function updateAccount(
   db: DbConnection,
   id: string,
   body: AccountInput,
-): Promise<'ok' | 'not_found' | 'duplicate'> {
+): Promise<'ok' | 'not_found' | 'duplicate' | 'bad_pic'> {
   const row = await getRow(db, id)
   if (!row) return 'not_found'
 
@@ -185,6 +203,23 @@ export async function updateAccount(
     nextPlatform.toLowerCase() !== row.platform.toLowerCase()
   ) {
     if (await activeDuplicate(db, nextPlatform, nextUsername, id)) return 'duplicate'
+  }
+
+  // PIC change: body.picMemberId = '' clears; undefined = unchanged. The
+  // snapshot text + history follow the same pattern as other TEXT_FIELDS.
+  if (body.picMemberId !== undefined) {
+    const memberId = body.picMemberId?.trim() || null
+    if (memberId) {
+      const member = (await db.select().from(teamMembers).where(eq(teamMembers.id, memberId)).limit(1))[0]
+      if (!member) return 'bad_pic'
+      if (row.picMemberId !== member.id) {
+        await db.update(accounts).set({ picMemberId: member.id, pic: member.name }).where(eq(accounts.id, id))
+        await writeHistory(db, id, 'pic', row.pic, member.name)
+      }
+    } else if (row.picMemberId !== null) {
+      await db.update(accounts).set({ picMemberId: null, pic: null }).where(eq(accounts.id, id))
+      await writeHistory(db, id, 'pic', row.pic, null)
+    }
   }
 
   for (const field of TEXT_FIELDS) {

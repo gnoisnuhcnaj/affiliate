@@ -25,6 +25,7 @@ import {
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Separator } from '@/components/ui/separator'
+import { type PicMemberOption } from './gallery-upload-sheet'
 import { AffiliateLinkSection } from './affiliate-link-section'
 import { EditProductDialog } from './edit-product-dialog'
 import { CAROUSEL_DRAWER_WIDTH } from './product-detail-drawer'
@@ -38,7 +39,10 @@ export interface ProductRegistryDetail {
   id: string
   productName: string
   brand: string
+  /** Resolved display name — live member name, legacy text fallback. */
   picName: string
+  /** FK to team_members; null on legacy rows (display falls back to picName). */
+  picMemberId: string | null
   /** Effective Shopee link shown for reference (affiliate or direct catalog link). */
   affiliateLink: string
   shopeeLink: string | null
@@ -52,10 +56,11 @@ interface ProductRegistryDrawerProps {
   onClose: () => void
   /** Autocomplete options for the edit dialog. */
   brandOptions?: string[]
-  picOptions?: string[]
+  /** Active human team members for the PIC Select in the edit dialog. */
+  picMembers?: PicMemberOption[]
 }
 
-export function ProductRegistryDrawer({ product, open, onClose, brandOptions = [], picOptions = [] }: ProductRegistryDrawerProps) {
+export function ProductRegistryDrawer({ product, open, onClose, brandOptions = [], picMembers = [] }: ProductRegistryDrawerProps) {
   const router = useRouter()
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -195,13 +200,14 @@ export function ProductRegistryDrawer({ product, open, onClose, brandOptions = [
                 shopeeLink: product.shopeeLink ?? '',
                 tiktokLink: product.tiktokLink ?? null,
                 picName: product.picName,
+                picMemberId: product.picMemberId,
               }
             : null
         }
         open={editing}
         onClose={() => setEditing(false)}
         brandOptions={brandOptions}
-        picOptions={picOptions}
+        picMembers={picMembers}
       />
 
         <AlertDialog open={confirmDelete} onOpenChange={(open) => !open && setConfirmDelete(false)}>

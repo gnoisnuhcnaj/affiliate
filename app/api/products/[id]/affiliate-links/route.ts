@@ -3,7 +3,7 @@ import { and, eq, isNull } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { getDbOrThrow } from '@/db'
 import { AFFILIATE_PLATFORMS, accounts, productAffiliateLinks, products } from '@/db/schema'
-import { requireAuth } from '@/lib/api-auth-middleware'
+import { requireRole } from '@/lib/api-auth-middleware'
 
 export const dynamic = 'force-dynamic'
 
@@ -38,8 +38,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
  */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const denied = await requireAuth()
-    if (denied) return denied
+    const auth = await requireRole('editor')
+    if (!auth.ok) return auth.response
 
     const { id } = await params
     const body = (await request.json().catch(() => null)) as { platform?: string; link?: string; accountId?: string } | null
@@ -89,8 +89,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 /** Remove the product's affiliate link for one platform (?platform=shopee|tiktok). */
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const denied = await requireAuth()
-    if (denied) return denied
+    const auth = await requireRole('editor')
+    if (!auth.ok) return auth.response
 
     const { id } = await params
     const platform = new URL(request.url).searchParams.get('platform')

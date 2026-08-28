@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { and, eq, isNull } from 'drizzle-orm'
 import { getDbOrThrow } from '@/db'
 import { accounts, unggahans } from '@/db/schema'
-import { requireAuth } from '@/lib/api-auth-middleware'
+import { requireRole } from '@/lib/api-auth-middleware'
 import { resolveActiveMember } from '@/lib/identity'
 import {
   allProductsExist,
@@ -16,8 +16,8 @@ export const dynamic = 'force-dynamic'
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const denied = await requireAuth()
-    if (denied) return denied
+    const auth = await requireRole('editor')
+    if (!auth.ok) return auth.response
 
     const { id } = await params
     const body = (await request.json().catch(() => null)) as
@@ -92,8 +92,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
 export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const denied = await requireAuth()
-    if (denied) return denied
+    const auth = await requireRole('editor')
+    if (!auth.ok) return auth.response
 
     const db = await getDbOrThrow()
     const { id } = await params

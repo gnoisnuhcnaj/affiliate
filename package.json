@@ -10,7 +10,8 @@
     "db:generate": "drizzle-kit generate",
     "test": "vitest run",
     "agent:mock": "tsx scripts/agent-mock.ts",
-    "seed:demo": "tsx scripts/seed-demo.ts"
+    "seed:demo": "tsx scripts/seed-demo.ts",
+    "staff:create": "tsx scripts/create-staff.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1110.0",

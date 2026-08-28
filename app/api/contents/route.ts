@@ -2,11 +2,34 @@ import { NextResponse } from 'next/server'
 import { inArray } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { getDbOrThrow } from '@/db'
-import { JENIS_TYPES, contentProducts, contentSlides, contents, products } from '@/db/schema'
+import { JENIS_TYPES, contentProducts, contentSlides, contents, products, teamMembers } from '@/db/schema'
 import { contentObjectKey, extensionFor, formatContentCode, productLinkRow, validatePhoto } from '@/lib/photos'
 import { listLibraryItems, nextContentCodeNumber, validateLibraryMedia, type LibraryProductRef } from '@/lib/api-library'
 import { photoPublicUrl, r2Configured, uploadPhoto } from '@/lib/r2'
-import { requireAuth } from '@/lib/api-auth-middleware'
+import { requireRole } from '@/lib/api-auth-middleware'
+
+/**
+ * PIC form-field convention (shared with products API): `pic` / `pics` hold a
+ * team-member ID. The member's name is snapshotted into picName so legacy
+ * consumers and the fallback display keep working without a join.
+ */
+async function picValuesFor(
+  ids: string[],
+  db: Awaited<ReturnType<typeof getDbOrThrow>>,
+): Promise<Array<{ picMemberId: string | null; picName: string }>> {
+  const unique = [...new Set(ids.filter((v) => v.length > 0))]
+  if (unique.length !== ids.filter((v) => v.length > 0).length) {
+    throw new Error('__invalid_pic')
+  }
+  const found = unique.length > 0 ? await db.select().from(teamMembers).where(inArray(teamMembers.id, unique)) : []
+  const byId = new Map(found.map((m) => [m.id, m]))
+  return ids.map((mid) => {
+    if (!mid) return { picMemberId: null, picName: '' }
+    const member = byId.get(mid)
+    if (!member) throw new Error('__invalid_pic')
+    return { picMemberId: member.id, picName: member.name }
+  })
+}
 
 export const dynamic = 'force-dynamic'
 
@@ -82,9 +105,8 @@ async function createMediaItem(
   db: Awaited<ReturnType<typeof getDbOrThrow>>,
   featured: Array<typeof products.$inferSelect>,
   contentNumber: number,
+  pic: { picMemberId: string | null; picName: string },
 ) {
-  const picName = String(form.get('pic') ?? '').trim()
-
   const filenames: string[] = []
   let videoFilename: string | null = null
   if (jenis === 'reel') {
@@ -126,7 +148,8 @@ async function createMediaItem(
       jenis,
       contentCode,
       videoFilename,
-      picName,
+      picName: pic.picName,
+      picMemberId: pic.picMemberId,
     })
     if (filenames.length > 1) {
       await tx.insert(contentSlides).values(
@@ -147,8 +170,8 @@ async function createMediaItem(
 export async function POST(request: Request) {
   try {
     // Auth check for write operation
-    const denied = await requireAuth()
-    if (denied) return denied
+    const auth = await requireRole('editor')
+    if (!auth.ok) return auth.response
 
     if (!r2Configured()) {
       return NextResponse.json({ error: 'Object storage belum dikonfigurasi di server (env S3_*: endpoint, access key, secret, bucket, public URL)' }, { status: 503 })
@@ -172,13 +195,23 @@ export async function POST(request: Request) {
     // size; the UNIQUE index rejects the rare concurrent collision).
     const firstContentNumber = await nextContentCodeNumber(db)
 
-    if (jenis !== 'single_photo') return createMediaItem(form, jenis, db, featured.products, firstContentNumber)
+    if (jenis !== 'single_photo') {
+      const picList = await picValuesFor([String(form.get('pic') ?? '').trim()], db).catch(() => null)
+      if (!picList) {
+        return NextResponse.json({ error: 'PIC tidak ditemukan di anggota tim' }, { status: 400 })
+      }
+      return createMediaItem(form, jenis, db, featured.products, firstContentNumber, picList[0])
+    }
 
     const files = form.getAll('contents').filter((f): f is File => f instanceof File)
     const pics = form.getAll('pics').map((v) => String(v).trim())
     if (files.length === 0) return NextResponse.json({ error: 'Tidak ada file foto' }, { status: 400 })
     if (pics.length !== files.length || pics.some((v) => v.length === 0)) {
-      return NextResponse.json({ error: 'Setiap foto wajib punya nama PIC' }, { status: 400 })
+      return NextResponse.json({ error: 'Setiap foto wajib punya PIC' }, { status: 400 })
+    }
+    const picList = await picValuesFor(pics, db).catch(() => null)
+    if (!picList) {
+      return NextResponse.json({ error: 'PIC tidak ditemukan di anggota tim' }, { status: 400 })
     }
 
     const added: Array<{ id: string; filename: string; url: string; contentCode: string; picName: string; products: LibraryProductRef[] }> = []
@@ -196,7 +229,13 @@ export async function POST(request: Request) {
       const id = nanoid()
       const contentCode = formatContentCode(firstContentNumber + i, jenis)
       const productRows = joinRowsFor(featured.products, id)
-      await db.insert(contents).values({ id, filename, contentCode, picName: pics[i] })
+      await db.insert(contents).values({
+        id,
+        filename,
+        contentCode,
+        picName: picList[i].picName,
+        picMemberId: picList[i].picMemberId,
+      })
       if (productRows.length > 0) {
         await db.insert(contentProducts).values(productRows)
       }
@@ -205,7 +244,7 @@ export async function POST(request: Request) {
         filename,
         url: photoPublicUrl(filename),
         contentCode,
-        picName: pics[i],
+        picName: picList[i].picName,
         products: productRefRows(productRows as Array<typeof contentProducts.$inferSelect>),
       })
     }

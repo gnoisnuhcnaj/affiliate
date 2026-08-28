@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { nanoid } from 'nanoid'
 import { contentObjectKey, extensionFor, validatePhoto } from '@/lib/photos'
 import { r2Configured, uploadPhoto } from '@/lib/r2'
-import { requireAuth } from '@/lib/api-auth-middleware'
+import { requireRole } from '@/lib/api-auth-middleware'
 
 export const dynamic = 'force-dynamic'
 
@@ -14,8 +14,8 @@ export const dynamic = 'force-dynamic'
  */
 export async function POST(request: Request) {
   try {
-    const denied = await requireAuth()
-    if (denied) return denied
+    const auth = await requireRole('editor')
+    if (!auth.ok) return auth.response
 
     if (!r2Configured()) {
       return NextResponse.json({ error: 'Object storage belum dikonfigurasi di server' }, { status: 503 })

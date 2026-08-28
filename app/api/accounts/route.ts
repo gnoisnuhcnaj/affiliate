@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
-import { requireAuth } from '@/lib/api-auth-middleware'
+import { requireRole } from '@/lib/api-auth-middleware'
 import { createAccount, credentialsUnavailableResponse, listAccounts, validateAccount, type AccountInput } from '@/lib/api-accounts'
 import { credentialsSecretConfigured } from '@/lib/crypto'
 
@@ -9,8 +9,8 @@ export const dynamic = 'force-dynamic'
 /** GET /api/accounts — the full account registry; passwords never included. */
 export async function GET() {
   try {
-    const denied = await requireAuth()
-    if (denied) return denied
+    const auth = await requireRole('editor')
+    if (!auth.ok) return auth.response
 
     const db = await getDbOrThrow()
     if (!db) throw new Error('Database not available')
@@ -23,8 +23,8 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    const denied = await requireAuth()
-    if (denied) return denied
+    const auth = await requireRole('editor')
+    if (!auth.ok) return auth.response
 
     const body = (await request.json().catch(() => null)) as AccountInput | null
     const validationError = validateAccount(body ?? {})
@@ -42,6 +42,9 @@ export async function POST(request: Request) {
         { error: `Akun "${body!.username!.trim()}" sudah terdaftar di platform ${body!.platform!.trim()}` },
         { status: 409 },
       )
+    }
+    if (result === 'bad_pic') {
+      return NextResponse.json({ error: 'PIC tidak ditemukan di anggota tim' }, { status: 400 })
     }
     return NextResponse.json({ id: result }, { status: 201 })
   } catch (error) {

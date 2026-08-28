@@ -441,6 +441,12 @@ describe('migration sad_tinkerer — legacy account backfill (ADR-0009 contract)
     await expect(client.exec(`SELECT * FROM "social_accounts"`)).rejects.toThrow()
     await expect(client.exec(`SELECT * FROM "affiliate_accounts"`)).rejects.toThrow()
 
+    // Migrations after sad_tinkerer are additive to this contract — apply
+    // them BEFORE any full-schema read/insert so the Drizzle rows match the
+    // current table shape (e.g. 0024 adds accounts.pic_member_id).
+    const idxRegistry = journal.entries.findIndex((e) => e.tag.endsWith('sad_tinkerer'))
+    for (const { tag } of journal.entries.slice(idxRegistry + 1)) await applyMigrationByTag(client, tag)
+
     const db = drizzle(client, { schema })
     const rows = await db.select().from(accounts)
     // reg1 + soc1..soc4 + aff1 + aff2 + the two rows migration 0007 seeded
@@ -457,7 +463,8 @@ describe('migration sad_tinkerer — legacy account backfill (ADR-0009 contract)
     expect(byId['aff1'].username).toBe('Rian Store')
     expect(byId['affiliate_livougroup_default_shopee']?.username).toBe('LivouGroup Default') // 0007 seed migrated too
     expect(byId['aff2'].username).toBe('@rina ·afiliasi') // cross-table collision
-    expect(byId['aff2'].handledBy).toBeNull() // affiliate rows have no operator marking
+    // 0019 backfilled every legacy operator marking to 'human' (NOT NULL).
+    expect(byId['aff2'].handledBy).toBe('human')
     // Legacy social table allowed exact duplicates (no unique constraint):
     // earliest keeps the handle, later ones get the suffix.
     expect(byId['soc3'].username).toBe('dupe.akun')
@@ -467,11 +474,6 @@ describe('migration sad_tinkerer — legacy account backfill (ADR-0009 contract)
       expect(byId[id].archivedAt).toBeNull()
       expect(byId[id].passwordEncrypted).toBeNull()
     }
-
-    // Migrations after sad_tinkerer are additive to this contract — apply them
-    // so the app-layer inserts below match the full current schema.
-    const idxRegistry = journal.entries.findIndex((e) => e.tag.endsWith('sad_tinkerer'))
-    for (const { tag } of journal.entries.slice(idxRegistry + 1)) await applyMigrationByTag(client, tag)
 
     // The repointed FKs accept migrated ids and still enforce integrity.
     await db.insert(contents).values({ id: 'ph1', filename: 'p.jpg' })

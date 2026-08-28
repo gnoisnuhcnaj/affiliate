@@ -6,7 +6,7 @@ import { Images } from 'lucide-react'
 import { InView } from '@/components/core/in-view'
 import type { ProductForCarousel } from './product-carousel-modal'
 import { ProductCarouselMorph } from './product-carousel-morph'
-import { JENIS_LABELS, libraryItemLabel } from '@/lib/photos'
+import { JENIS_LABELS } from '@/lib/photos'
 import type { LibraryProductRef } from '@/lib/api-library'
 
 export interface GalleryPhoto {
@@ -33,34 +33,19 @@ const CARD_VARIANTS = {
 }
 
 /**
- * Bottom overlay shared by every card variant, laid out as two full-width
- * baseline-aligned rows: product name | ID Content, then brand | jenis.
+ * Bottom overlay shared by every card variant: ID Content on the first line,
+ * jenis below — both left-aligned. The media itself identifies the item;
+ * product identity lives in the detail modal.
  */
 function CardOverlay({ photo }: { photo: GalleryPhoto }) {
-  const primary = photo.products[0]
   return (
     <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent px-4 pb-4">
-      <div className="flex items-baseline justify-between gap-3">
-        {primary ? (
-          <span className="min-w-0 truncate text-sm font-medium text-white drop-shadow-md" title={primary.productName}>
-            {primary.productName}
-          </span>
-        ) : (
-          // Legacy item without featured products falls back to its display label.
-          <span className="min-w-0 truncate text-sm font-medium text-white drop-shadow-md" title={libraryItemLabel(photo)}>
-            {libraryItemLabel(photo)}
-          </span>
-        )}
-        <span className="shrink-0 font-mono text-xs font-medium text-white drop-shadow-md">
-          {photo.contentCode ?? '—'}
-        </span>
-      </div>
-      <div className="flex items-baseline justify-between gap-3">
-        <span className="min-w-0 truncate text-xs text-white/75 drop-shadow-md" title={primary?.brand}>
-          {primary?.brand || '—'}
-        </span>
-        <span className="shrink-0 text-xs text-white/75 drop-shadow-md">{JENIS_LABELS[photo.jenis] ?? photo.jenis}</span>
-      </div>
+      <span className="block truncate font-mono text-sm font-medium text-white drop-shadow-md">
+        {photo.contentCode ?? '—'}
+      </span>
+      <span className="block text-xs text-white/75 drop-shadow-md">
+        {JENIS_LABELS[photo.jenis] ?? photo.jenis}
+      </span>
     </div>
   )
 }

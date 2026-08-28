@@ -3,7 +3,7 @@ import { asc, eq } from 'drizzle-orm'
 import { type DbConnection, getDbOrThrow } from '@/db'
 import { collectionContents, collections, contentProducts, contents, postings, tasks } from '@/db/schema'
 import { generateTasks } from '@/lib/task-generation'
-import { requireAuth } from '@/lib/api-auth-middleware'
+import { requireRole } from '@/lib/api-auth-middleware'
 
 export const dynamic = 'force-dynamic'
 
@@ -52,8 +52,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     // Auth check
-    const denied = await requireAuth()
-    if (denied) return denied
+    const auth = await requireRole('editor')
+    if (!auth.ok) return auth.response
 
     const { id } = await params
     const body = (await request.json().catch(() => null)) as PatchBody | null
@@ -94,8 +94,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     // Auth check
-    const denied = await requireAuth()
-    if (denied) return denied
+    const auth = await requireRole('editor')
+    if (!auth.ok) return auth.response
 
     const { id } = await params
     const db = await getDbOrThrow()

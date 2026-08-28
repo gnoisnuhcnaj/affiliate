@@ -6,6 +6,10 @@ const nowIso = () => new Date().toISOString()
 export const TEAM_MEMBER_TYPES = ['human', 'agent'] as const
 export type TeamMemberType = (typeof TEAM_MEMBER_TYPES)[number]
 
+/** Permission axis for human members (distinct from `type`) — see ADR-0010. */
+export const STAFF_ROLES = ['admin', 'editor', 'viewer'] as const
+export type StaffRole = (typeof STAFF_ROLES)[number]
+
 /**
  * People who run operations — humans execute content production & uploads;
  * agents are named automation identities (e.g. Hermes). Agents exist here so
@@ -18,6 +22,11 @@ export const teamMembers = pgTable('team_members', {
   status: text('status').notNull().default('active'), // 'active' | 'inactive'
   notes: text('notes'),
   createdAt: text('created_at').notNull().$defaultFn(nowIso),
+  /** Login handle, normalized lowercase. NULL = no login (legacy rows, agents). */
+  username: text('username').unique(),
+  /** scrypt hash (lib/staff-auth.ts format). NULL = password login disabled. */
+  passwordHash: text('password_hash'),
+  role: text('role').notNull().default('viewer'), // STAFF_ROLES
 })
 
 export const SOCIAL_PLATFORMS = ['threads', 'facebook', 'instagram', 'tiktok', 'shopee'] as const
@@ -58,7 +67,11 @@ export const contents = pgTable('contents', {
   /** ID Content — "NNN-S/C/R", global counter, suffix per jenis. Server-assigned. */
   contentCode: text('content_code').unique(),
   videoFilename: text('video_filename'), // reel media key
-  picName: text('pic_name').notNull().default(''),
+  picName: text('pic_name').notNull().default(''), // fallback name for legacy rows; live rows resolve via picMemberId
+  // PIC as a real person (team member). Legacy rows keep FK null and display
+  // picName; the name is joined live so team renames propagate. Members are
+  // archived (status inactive), never deleted, so no onDelete rule is needed.
+  picMemberId: text('pic_member_id').references(() => teamMembers.id),
   uploadedAt: text('uploaded_at').notNull().$defaultFn(nowIso),
 })
 
@@ -133,7 +146,10 @@ export const accounts = pgTable(
     email: text('email'),
     passwordEncrypted: text('password_encrypted'), // AES-256-GCM, see lib/crypto
     persona: text('persona'), // character played on the platform
-    pic: text('pic'), // person in charge
+    pic: text('pic'), // fallback name for legacy rows; live rows resolve via picMemberId
+    // PIC as a real person (team member). Same convention as contents: name is
+    // joined live from team_members, legacy rows fall back to `pic`.
+    picMemberId: text('pic_member_id').references(() => teamMembers.id),
     dailyLimit: integer('daily_limit'), // null = NOT an agent-commenting account (ADR-0009)
     handledBy: text('handled_by').notNull().default('human'), // Team Type (ADR-0009): 'agent' = Hermes bot, 'human' = orang
     status: text('status').notNull().default('active'), // 'active' | 'paused'
@@ -362,7 +378,9 @@ export const products = pgTable('products', {
   // tiktokLink optional. Affiliate links live in product_affiliate_links.
   shopeeLink: text('shopee_link').notNull(),
   tiktokLink: text('tiktok_link'),
-  picName: text('pic_name').notNull(),
+  picName: text('pic_name').notNull(), // fallback name for legacy rows; live rows resolve via picMemberId
+  // PIC as a real person (team member). Same convention as contents/unggahans.
+  picMemberId: text('pic_member_id').references(() => teamMembers.id),
   createdAt: text('created_at').notNull().$defaultFn(nowIso),
 })
 

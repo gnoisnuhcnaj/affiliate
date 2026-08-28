@@ -2,15 +2,15 @@ import { NextResponse } from 'next/server'
 import { and, eq, inArray } from 'drizzle-orm'
 import { type DbConnection, getDbOrThrow } from '@/db'
 import { collectionContents, contents } from '@/db/schema'
-import { requireAuth } from '@/lib/api-auth-middleware'
+import { requireRole } from '@/lib/api-auth-middleware'
 
 export const dynamic = 'force-dynamic'
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     // Auth check
-    const denied = await requireAuth()
-    if (denied) return denied
+    const auth = await requireRole('editor')
+    if (!auth.ok) return auth.response
 
     const { id } = await params
     const body = (await request.json().catch(() => null)) as { contentIds?: string[] } | null
@@ -54,8 +54,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     // Auth check
-    const denied = await requireAuth()
-    if (denied) return denied
+    const auth = await requireRole('editor')
+    if (!auth.ok) return auth.response
 
     const { id } = await params
     const body = (await request.json().catch(() => null)) as { contents?: Array<{ contentId: string; position: number }> } | null

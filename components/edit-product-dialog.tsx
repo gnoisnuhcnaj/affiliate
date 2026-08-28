@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { Autocomplete } from '@/components/autocomplete-combobox'
+import { type PicMemberOption } from '@/components/gallery-upload-sheet'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -15,6 +16,7 @@ import {
 } from '@/components/ui/dialog'
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 
 export interface EditableProduct {
   id: string
@@ -22,7 +24,9 @@ export interface EditableProduct {
   name: string
   shopeeLink: string
   tiktokLink: string | null
+  /** Legacy text — display only; the editable value is picMemberId. */
   picName: string
+  picMemberId: string | null
 }
 
 export function EditProductDialog({
@@ -30,13 +34,13 @@ export function EditProductDialog({
   open,
   onClose,
   brandOptions,
-  picOptions,
+  picMembers,
 }: {
   product: EditableProduct | null
   open: boolean
   onClose: () => void
   brandOptions: string[]
-  picOptions: string[]
+  picMembers: PicMemberOption[]
 }) {
   const router = useRouter()
   const [saving, setSaving] = useState(false)
@@ -45,16 +49,17 @@ export function EditProductDialog({
   const [name, setName] = useState('')
   const [shopeeLink, setShopeeLink] = useState('')
   const [tiktokLink, setTiktokLink] = useState('')
-  const [picName, setPicName] = useState<string | null>(null)
+  const [picMemberId, setPicMemberId] = useState<string | null>(null)
 
-  // Re-seed the form each time a different product is opened.
+  // Re-seed the form each time a different product is opened. A legacy row
+  // (no FK) starts empty — picking a member on save creates the link.
   useEffect(() => {
     if (product && open) {
       setBrand(product.brand)
       setName(product.name)
       setShopeeLink(product.shopeeLink ?? '')
       setTiktokLink(product.tiktokLink ?? '')
-      setPicName(product.picName || null)
+      setPicMemberId(product.picMemberId)
       setAttempted(false)
     }
   }, [product, open])
@@ -62,7 +67,7 @@ export function EditProductDialog({
   const nameFilled = name.trim().length > 0
   const brandFilled = brand !== null && brand.trim().length > 0
   const shopeeFilled = shopeeLink.trim().length > 0
-  const picFilled = picName !== null && picName.trim().length > 0
+  const picFilled = picMemberId !== null
 
   const handleSubmit = async () => {
     if (!product) return
@@ -80,7 +85,7 @@ export function EditProductDialog({
           brand: brand!.trim(),
           shopeeLink: shopeeLink.trim(),
           tiktokLink: tiktokLink.trim(),
-          picName: picName!.trim(),
+          picMemberId,
         }),
       })
       const data = await res.json()
@@ -154,17 +159,19 @@ export function EditProductDialog({
           </Field>
           <Field data-invalid={attempted && !picFilled}>
             <FieldLabel>PIC yang meregister</FieldLabel>
-            <Autocomplete
-              options={picOptions}
-              value={picName}
-              onChange={setPicName}
-              placeholder="Pilih PIC atau ketik yang baru"
-              allowCreate
-              invalid={attempted && !picFilled}
-            />
-            {attempted && !picFilled && (
-              <FieldError>Pilih PIC dari daftar, atau ketik nama baru lalu pilih “Baru: …”.</FieldError>
-            )}
+            <Select value={picMemberId ?? undefined} onValueChange={setPicMemberId}>
+              <SelectTrigger className="w-full" aria-invalid={(attempted && !picFilled) || undefined}>
+                <SelectValue placeholder="Pilih PIC" />
+              </SelectTrigger>
+              <SelectContent>
+                {picMembers.map((m) => (
+                  <SelectItem key={m.id} value={m.id}>
+                    {m.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {attempted && !picFilled && <FieldError>PIC wajib dipilih.</FieldError>}
           </Field>
         </FieldGroup>
         <DialogFooter>

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { Autocomplete } from '@/components/autocomplete-combobox'
+import { type PicMemberOption } from '@/components/gallery-upload-sheet'
 import { GlowEffect } from '@/components/core/glow-effect'
 import { ProductPhotoPicker } from '@/components/product-photo-picker'
 import { ProductPhotoStrip } from '@/components/product-photo-strip'
@@ -25,7 +26,7 @@ import { AFFILIATE_PLATFORMS } from '@/db/schema'
 
 const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 
-export function NewProductDialog({ picOptions, brandOptions }: { picOptions: string[]; brandOptions: string[] }) {
+export function NewProductDialog({ picMembers, brandOptions }: { picMembers: PicMemberOption[]; brandOptions: string[] }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -39,12 +40,32 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
   const [name, setName] = useState('')
   const [shopeeLink, setShopeeLink] = useState('')
   const [tiktokLink, setTiktokLink] = useState('')
-  const [picName, setPicName] = useState<string | null>(null)
+  // PIC = a team member (not free text); pre-filled from the logged-in
+  // identity, still editable. Same pattern as NewContentSheet.
+  const [picMemberId, setPicMemberId] = useState<string | null>(null)
+  const [identityMemberId, setIdentityMemberId] = useState<string | null>(null)
   const [affiliateOptions, setAffiliateOptions] = useState<PickerAccountOption[]>([])
   const [affiliateShopeeLink, setAffiliateShopeeLink] = useState('')
   const [affiliateShopeeAccountId, setAffiliateShopeeAccountId] = useState<string | null>(null)
   const [affiliateTiktokLink, setAffiliateTiktokLink] = useState('')
   const [affiliateTiktokAccountId, setAffiliateTiktokAccountId] = useState<string | null>(null)
+
+  // Default PIC = the logged-in identity (attribution only — editable).
+  useEffect(() => {
+    let cancelled = false
+    fetch('/api/auth/identity')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!cancelled && data?.member?.id && picMembers.some((m) => m.id === data.member.id)) {
+          setIdentityMemberId(data.member.id)
+          setPicMemberId((current) => current ?? data.member.id)
+        }
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [picMembers])
 
   // Load registry Akun (shopee/tiktok owners, ADR-0009) while the dialog is open.
   useEffect(() => {
@@ -67,7 +88,7 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
   const brandFilled = brand !== null && brand.trim().length > 0
   const nameFilled = name.trim().length > 0
   const shopeeFilled = shopeeLink.trim().length > 0
-  const picFilled = picName !== null && picName.trim().length > 0
+  const picFilled = picMemberId !== null
   const requiredFilled = photoFilled && brandFilled && nameFilled && shopeeFilled && picFilled
   // Optional affiliate entries are pairwise: a link always needs its owner account.
   const shopeeAffiliateValid = Boolean(affiliateShopeeLink.trim()) === Boolean(affiliateShopeeAccountId)
@@ -134,7 +155,8 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
     setName('')
     setShopeeLink('')
     setTiktokLink('')
-    setPicName(null)
+    // Re-default PIC to the identity (or clear it when none is known).
+    setPicMemberId(identityMemberId)
     setAffiliateShopeeLink('')
     setAffiliateShopeeAccountId(null)
     setAffiliateTiktokLink('')
@@ -152,7 +174,7 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
       setAttempted(true)
       return
     }
-    if (photos.length === 0 || !brand || !picName) return
+    if (photos.length === 0 || !brand || !picMemberId) return
     setSaving(true)
     try {
       const form = new FormData()
@@ -164,7 +186,7 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
       form.append('name', name.trim())
       form.append('shopeeLink', shopeeLink.trim())
       form.append('tiktokLink', tiktokLink.trim())
-      form.append('picName', picName.trim())
+      form.append('picMemberId', picMemberId)
       if (affiliateShopeeLink.trim() && affiliateShopeeAccountId) {
         form.append('affiliateShopeeLink', affiliateShopeeLink.trim())
         form.append('affiliateShopeeAccountId', affiliateShopeeAccountId)
@@ -388,17 +410,19 @@ export function NewProductDialog({ picOptions, brandOptions }: { picOptions: str
           </Field>
           <Field data-invalid={attempted && !picFilled}>
             <FieldLabel>PIC yang meregister</FieldLabel>
-            <Autocomplete
-              options={picOptions}
-              value={picName}
-              onChange={setPicName}
-              placeholder="Pilih PIC atau ketik yang baru"
-              allowCreate
-              invalid={attempted && !picFilled}
-            />
-            {attempted && !picFilled && (
-              <FieldError>Pilih PIC dari daftar, atau ketik nama baru lalu pilih “Baru: …”.</FieldError>
-            )}
+            <Select value={picMemberId ?? undefined} onValueChange={setPicMemberId}>
+              <SelectTrigger className="w-full" aria-invalid={(attempted && !picFilled) || undefined}>
+                <SelectValue placeholder="Pilih PIC" />
+              </SelectTrigger>
+              <SelectContent>
+                {picMembers.map((m) => (
+                  <SelectItem key={m.id} value={m.id}>
+                    {m.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {attempted && !picFilled && <FieldError>PIC wajib dipilih.</FieldError>}
           </Field>
           </FieldGroup>
           </div>

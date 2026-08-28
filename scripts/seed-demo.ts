@@ -254,17 +254,24 @@ if (target === 'prod') {
 // ---------- HTTP helpers ----------
 
 /**
- * Dashboard routes sit behind a session cookie when DASHBOARD_PASSWORD is set
- * (prod, or local .env that copied it). Without it (auth disabled) no login is
- * needed. Returns the raw Cookie header value or null.
+ * Dashboard routes sit behind a session cookie when auth is enabled
+ * (SESSION_SECRET or the legacy DASHBOARD_PASSWORD fallback set). Login now
+ * uses per-staff credentials (ADR-0010): STAFF_USERNAME / STAFF_PASSWORD from
+ * the env file. Without them (auth disabled) no login is needed. Returns the
+ * raw Cookie header value or null.
  */
 async function loginSession(): Promise<string | null> {
-  const password = envVars.DASHBOARD_PASSWORD ?? process.env.DASHBOARD_PASSWORD
-  if (!password) return null
+  const authEnabled = !!(envVars.SESSION_SECRET ?? envVars.DASHBOARD_PASSWORD ?? process.env.SESSION_SECRET ?? process.env.DASHBOARD_PASSWORD)
+  const username = envVars.STAFF_USERNAME ?? process.env.STAFF_USERNAME
+  const password = envVars.STAFF_PASSWORD ?? process.env.STAFF_PASSWORD
+  if (!authEnabled) return null
+  if (!username || !password) {
+    throw new Error('Dashboard terkunci: set STAFF_USERNAME dan STAFF_PASSWORD di env file (kredensial staff admin) agar seed bisa login')
+  }
   const res = await fetch(`${BASE_URL}/api/auth/login`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ password }),
+    body: JSON.stringify({ username, password }),
   })
   const result = (await res.json()) as { error?: string }
   if (!res.ok) throw new Error(`Login dashboard gagal -> ${res.status}: ${result.error}`)

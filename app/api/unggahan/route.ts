@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { and, eq, isNull } from 'drizzle-orm'
 import { getDbOrThrow } from '@/db'
 import { accounts, contents } from '@/db/schema'
-import { requireAuth } from '@/lib/api-auth-middleware'
+import { requireAuth, requireRole } from '@/lib/api-auth-middleware'
 import { resolveActiveMember } from '@/lib/identity'
 import { allProductsExist, createUnggahan, listUnggahans, validateUnggahan } from '@/lib/api-unggahan'
 
@@ -24,8 +24,8 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    const denied = await requireAuth()
-    if (denied) return denied
+    const auth = await requireRole('editor')
+    if (!auth.ok) return auth.response
 
     const body = (await request.json().catch(() => null)) as
       | {

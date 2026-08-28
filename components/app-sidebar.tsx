@@ -1,13 +1,10 @@
 'use client'
 
 import Link from 'next/link'
-import { usePathname, useRouter } from 'next/navigation'
-import { useEffect, useState } from 'react'
-import { toast } from 'sonner'
+import { usePathname } from 'next/navigation'
+
 import {
   BookOpenText,
-  Check,
-  ChevronsUpDown,
   Flame,
   FolderKanban,
   GalleryVerticalEnd,
@@ -20,15 +17,7 @@ import {
   UsersRound,
 } from 'lucide-react'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
+import { useCurrentUser } from '@/hooks/use-current-user'
 import {
   Sidebar,
   SidebarContent,
@@ -41,7 +30,6 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRail,
-  useSidebar,
 } from '@/components/ui/sidebar'
 
 export interface NavItem {
@@ -105,13 +93,6 @@ function SidebarBrand() {
   )
 }
 
-interface MemberOption {
-  id: string
-  name: string
-  type: string
-  status?: string
-}
-
 const initialsOf = (name: string) =>
   name
     .split(/\s+/)
@@ -119,93 +100,31 @@ const initialsOf = (name: string) =>
     .map((part) => part[0]?.toUpperCase() ?? '')
     .join('') || '?'
 
+const ROLE_LABEL: Record<string, string> = { admin: 'Admin', editor: 'Editor', viewer: 'Viewer' }
+
 /**
- * Lightweight identity switcher: who is working right now. Attribution only —
- * there are no per-person permissions behind this menu.
+ * The logged-in staff member (ADR-0010): identity is established by the login
+ * itself — display only, no switching. Logout lives in the site header. A 401
+ * from /api/auth/identity (archived member / expired session) redirects to
+ * /login via useCurrentUser.
  */
-function NavUser({ isMobile }: { isMobile: boolean }) {
-  const router = useRouter()
-  const [current, setCurrent] = useState<MemberOption | null>(null)
-  const [members, setMembers] = useState<MemberOption[]>([])
-
-  useEffect(() => {
-    let alive = true
-    void (async () => {
-      try {
-        const [identityRes, teamRes] = await Promise.all([fetch('/api/auth/identity'), fetch('/api/team')])
-        const identity = (await identityRes.json().catch(() => null)) as { member?: MemberOption | null } | null
-        const team = (await teamRes.json().catch(() => null)) as { members?: MemberOption[] } | null
-        if (!alive) return
-        setCurrent(identity?.member ?? null)
-        setMembers((team?.members ?? []).filter((m) => m.status === 'active'))
-      } catch {
-        // Identity stays unset on failure — attribution is optional.
-      }
-    })()
-    return () => {
-      alive = false
-    }
-  }, [])
-
-  const pickMember = async (memberId: string) => {
-    try {
-      const res = await fetch('/api/auth/identity', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ memberId }),
-      })
-      if (!res.ok) {
-        toast.error('Gagal mengganti identitas')
-        return
-      }
-      const data = (await res.json().catch(() => null)) as { member?: MemberOption } | null
-      setCurrent(data?.member ?? null)
-      toast.success(`Identitas: ${data?.member?.name ?? ''}`)
-      router.refresh()
-    } catch {
-      toast.error('Gagal mengganti identitas')
-    }
-  }
+function NavUser() {
+  const { user } = useCurrentUser()
 
   return (
     <SidebarMenu>
       <SidebarMenuItem>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <SidebarMenuButton
-              size="lg"
-              className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
-            >
-              <Avatar className="size-8 rounded-lg">
-                <AvatarFallback className="rounded-lg">{initialsOf(current?.name ?? 'Livou')}</AvatarFallback>
-              </Avatar>
-              <div className="grid flex-1 text-left text-sm leading-tight">
-                <span className="truncate font-medium">{current?.name ?? 'Pilih identitas'}</span>
-                <span className="truncate text-xs">{current ? (current.type === 'agent' ? 'Agent' : 'Staff') : 'Siapa yang bekerja?'}</span>
-              </div>
-              <ChevronsUpDown className="ml-auto size-4" />
-            </SidebarMenuButton>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            className="w-fit min-w-56 rounded-lg"
-            side={isMobile ? 'bottom' : 'right'}
-            align="end"
-            sideOffset={4}
-          >
-            <DropdownMenuLabel>Ganti identitas</DropdownMenuLabel>
-            <DropdownMenuSeparator />
-            <DropdownMenuGroup>
-              {members.length === 0 && <DropdownMenuItem disabled>Belum ada anggota tim aktif</DropdownMenuItem>}
-              {members.map((m) => (
-                <DropdownMenuItem key={m.id} onSelect={() => void pickMember(m.id)}>
-                  {m.name}
-                  {m.type === 'agent' && <span className="text-muted-foreground ml-auto text-xs">Agent</span>}
-                  {current?.id === m.id && <Check className="ml-auto size-4" />}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <SidebarMenuButton size="lg" className="cursor-default">
+          <Avatar className="size-8 rounded-lg">
+            <AvatarFallback className="rounded-lg">{initialsOf(user?.name ?? 'Livou')}</AvatarFallback>
+          </Avatar>
+          <div className="grid flex-1 text-left text-sm leading-tight">
+            <span className="truncate font-medium">{user?.name ?? 'Tidak masuk'}</span>
+            <span className="truncate text-xs text-muted-foreground">
+              {user ? (ROLE_LABEL[user.role] ?? user.role) : 'Mode terbuka (dev)'}
+            </span>
+          </div>
+        </SidebarMenuButton>
       </SidebarMenuItem>
     </SidebarMenu>
   )
@@ -213,7 +132,6 @@ function NavUser({ isMobile }: { isMobile: boolean }) {
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const pathname = usePathname()
-  const { isMobile } = useSidebar()
 
   return (
     <Sidebar collapsible="icon" {...props}>
@@ -246,7 +164,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         ))}
       </SidebarContent>
       <SidebarFooter>
-        <NavUser isMobile={isMobile} />
+        <NavUser />
       </SidebarFooter>
       <SidebarRail />
     </Sidebar>

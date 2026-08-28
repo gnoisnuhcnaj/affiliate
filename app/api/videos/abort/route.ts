@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { requireAuth } from '@/lib/api-auth-middleware'
+import { requireRole } from '@/lib/api-auth-middleware'
 import { abortVideoUpload } from '@/lib/r2'
 import { safeVideoKey } from '@/lib/video-upload'
 
@@ -11,8 +11,8 @@ export const dynamic = 'force-dynamic'
  */
 export async function POST(request: Request) {
   try {
-    const denied = await requireAuth()
-    if (denied) return denied
+    const auth = await requireRole('editor')
+    if (!auth.ok) return auth.response
 
     const body = (await request.json().catch(() => null)) as { key?: string; uploadId?: string } | null
     if (!body?.key || !body.uploadId || !safeVideoKey(body.key)) {

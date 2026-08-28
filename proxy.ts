@@ -2,14 +2,16 @@ import { NextRequest, NextResponse } from 'next/server'
 
 /**
  * Dashboard lockdown (Next.js 16: the middleware convention is now `proxy`).
- * When DASHBOARD_PASSWORD is set:
+ * When SESSION_SECRET (or the legacy DASHBOARD_PASSWORD fallback) is set:
  * - every page and /api/* request must carry a valid session cookie
  *   (issued by POST /api/auth/login), except the public exemptions below.
  * - /api/agent/* (and /api/mcp) are exempted HERE — they authenticate
  *   themselves with the AGENT_API_KEY bearer check inside their handlers.
+ * - Authorization (role) is checked in-route via requireRole; this proxy only
+ *   authenticates the session cookie and never touches the DB.
  *
- * Without DASHBOARD_PASSWORD everything passes through (local dev mode);
- * the login page and lib/dashboard-auth warn loudly about it.
+ * Without any secret everything passes through (local dev mode); the login
+ * page and lib/dashboard-auth warn loudly about it.
  */
 
 const PUBLIC_PATHS = [
@@ -27,7 +29,7 @@ function isPublic(pathname: string): boolean {
 }
 
 export async function proxy(request: NextRequest) {
-  const enabled = !!process.env.DASHBOARD_PASSWORD
+  const enabled = !!process.env.SESSION_SECRET || !!process.env.DASHBOARD_PASSWORD
   if (!enabled || isPublic(request.nextUrl.pathname)) return NextResponse.next()
 
   const token = request.cookies.get('dash_session')?.value
@@ -44,27 +46,29 @@ export async function proxy(request: NextRequest) {
 }
 
 /**
- * Verify "<expiresAtMs>.<hexHmac>" against HMAC-SHA256(DASHBOARD_PASSWORD).
- * Same scheme as lib/dashboard-auth (node:crypto on the server side); here we
- * re-implement it with WebCrypto so it also runs outside the Node runtime.
+ * Verify "<memberId>.<expiresAtMs>.<hexHmac>" against HMAC-SHA256(secret) over
+ * "<memberId>.<expiresAtMs>". Same scheme as lib/dashboard-auth (node:crypto
+ * on the server side); here we re-implement it with WebCrypto so it also runs
+ * outside the Node runtime. Keep both implementations in sync.
  */
 async function isValidSession(token: string): Promise<boolean> {
-  const dot = token.lastIndexOf('.')
-  if (dot <= 0) return false
-  const payload = token.slice(0, dot)
-  const macHex = token.slice(dot + 1)
+  const parts = token.split('.')
+  if (parts.length !== 3) return false
+  const [memberId, expiresAtStr, macHex] = parts
+  if (!memberId || !/^\d+$/.test(expiresAtStr)) return false
 
-  const expiresAt = Number(payload)
+  const expiresAt = Number(expiresAtStr)
   if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) return false
 
-  const password = process.env.DASHBOARD_PASSWORD ?? ''
+  const secret = process.env.SESSION_SECRET ?? process.env.DASHBOARD_PASSWORD ?? ''
   const key = await crypto.subtle.importKey(
     'raw',
-    new TextEncoder().encode(password),
+    new TextEncoder().encode(secret),
     { name: 'HMAC', hash: 'SHA-256' },
     false,
     ['sign'],
   )
+  const payload = `${memberId}.${expiresAt}`
   const mac = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(payload))
   const expectedHex = [...new Uint8Array(mac)].map((b) => b.toString(16).padStart(2, '0')).join('')
 

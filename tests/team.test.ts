@@ -1,13 +1,18 @@
 import { describe, expect, it } from 'vitest'
+import { teamMembers } from '@/db/schema'
 import { createTestDb } from './helpers/test-db'
 import {
+  archiveTeamMember,
   createTeamMember,
-  deleteTeamMember,
+  getActiveStaffMember,
   listHumanMembers,
   listTeamMembers,
   updateTeamMember,
+  usernameTaken,
+  validateStaffCredentials,
   validateTeamMember,
 } from '@/lib/api-team'
+import { hashPassword } from '@/lib/staff-auth'
 
 describe('validateTeamMember', () => {
   it('requires a name and a known type', () => {
@@ -82,13 +87,127 @@ describe('updateTeamMember', () => {
   })
 })
 
-describe('deleteTeamMember', () => {
-  it('removes the member outright when unused', async () => {
+describe('archiveTeamMember', () => {
+  it('archives (status → inactive) instead of deleting — references keep resolving', async () => {
     const db = await createTestDb()
     const id = await createTeamMember(db, { name: 'Temp', type: 'human' })
-    expect((await listTeamMembers(db)).map((m) => m.id)).toContain(id)
 
-    await deleteTeamMember(db, id!)
-    expect(await listTeamMembers(db)).toHaveLength(0)
+    await archiveTeamMember(db, id!)
+
+    const rows = await listTeamMembers(db)
+    expect(rows).toHaveLength(1) // row survives
+    expect(rows[0].id).toBe(id)
+    expect(rows[0].status).toBe('inactive')
+    // An archived member drops out of the active-human PIC pool.
+    expect(await listHumanMembers(db)).toHaveLength(0)
+  })
+})
+
+describe('validateStaffCredentials', () => {
+  it('accepts valid username/password/role and rejects malformed ones', () => {
+    expect(validateStaffCredentials({ username: 'rina', password: 'password123', role: 'editor' })).toBeNull()
+    expect(validateStaffCredentials({})).toBeNull() // nothing touched
+    // username charset/length boundaries
+    expect(validateStaffCredentials({ username: 'ab' })).toMatch(/Username/)
+    expect(validateStaffCredentials({ username: 'a'.repeat(21) })).toMatch(/Username/)
+    expect(validateStaffCredentials({ username: 'Rina' })).toMatch(/Username/) // must be pre-normalized
+    expect(validateStaffCredentials({ username: 'ri na' })).toMatch(/Username/)
+    expect(validateStaffCredentials({ username: 'rin.a_-1' })).toBeNull()
+    // password
+    expect(validateStaffCredentials({ password: '1234567' })).toMatch(/Password/)
+    expect(validateStaffCredentials({ password: '12345678' })).toBeNull()
+    // role
+    expect(validateStaffCredentials({ role: 'manager' })).toMatch(/Peran/)
+    expect(validateStaffCredentials({ role: 'admin' })).toBeNull()
+  })
+
+  it('rejects credentials on agent members', () => {
+    expect(validateStaffCredentials({ type: 'agent', username: 'hermes' })).toMatch(/Agent/)
+    expect(validateStaffCredentials({ type: 'agent', password: 'password123' })).toMatch(/Agent/)
+    expect(validateStaffCredentials({ type: 'human', username: 'rina' })).toBeNull()
+  })
+})
+
+describe('usernameTaken', () => {
+  it('detects duplicates and honors excludeId', async () => {
+    const db = await createTestDb()
+    const a = await createTeamMember(db, { name: 'Rina', type: 'human', username: 'rina' })
+    await createTeamMember(db, { name: 'Sari', type: 'human', username: 'sari' })
+
+    expect(await usernameTaken(db, 'rina')).toBe(true)
+    expect(await usernameTaken(db, 'rina', a!)).toBe(false) // own username is fine
+    expect(await usernameTaken(db, 'budi')).toBe(false)
+  })
+
+  it('enforces uniqueness at the DB level — duplicate insert throws', async () => {
+    const db = await createTestDb()
+    await db.insert(teamMembers).values({ id: 'a', name: 'Rina', type: 'human', username: 'rina' })
+    // Migration 0025 applied — the unique constraint exists.
+    await expect(
+      db.insert(teamMembers).values({ id: 'b', name: 'Rina Dua', type: 'human', username: 'rina' }),
+    ).rejects.toThrow()
+  })
+
+  it('allows multiple NULL usernames (legacy rows, agents)', async () => {
+    const db = await createTestDb()
+    await db.insert(teamMembers).values({ id: 'a', name: 'Lama', type: 'human' })
+    await db.insert(teamMembers).values({ id: 'b', name: 'Hermes', type: 'agent' })
+    expect(await usernameTaken(db, 'lama')).toBe(false)
+  })
+})
+
+describe('staff member views', () => {
+  it('creates with username/passwordHash/role and defaults role to viewer', async () => {
+    const db = await createTestDb()
+    await createTeamMember(db, { name: 'Admin', type: 'human', username: 'admin', passwordHash: hashPassword('password123'), role: 'admin' })
+    await createTeamMember(db, { name: 'Plain', type: 'human' })
+
+    const rows = await listTeamMembers(db)
+    const admin = rows.find((r) => r.username === 'admin')
+    const plain = rows.find((r) => r.username === null)
+    expect(admin?.role).toBe('admin')
+    expect(plain?.role).toBe('viewer') // default applied
+  })
+
+  it('never exposes passwordHash in views', async () => {
+    const db = await createTestDb()
+    await createTeamMember(db, { name: 'Rina', type: 'human', username: 'rina', passwordHash: hashPassword('password123') })
+
+    const rows = await listTeamMembers(db)
+    expect(rows).toHaveLength(1)
+    expect(Object.keys(rows[0])).not.toContain('passwordHash')
+    const humans = await listHumanMembers(db)
+    expect(humans[0]).not.toHaveProperty('passwordHash')
+  })
+
+  it('getActiveStaffMember returns active member with role; null for inactive/unknown', async () => {
+    const db = await createTestDb()
+    const id = await createTeamMember(db, { name: 'Editor', type: 'human', username: 'editor', role: 'editor' })
+
+    const found = await getActiveStaffMember(db, id!)
+    expect(found?.name).toBe('Editor')
+    expect(found?.role).toBe('editor')
+    expect(found).not.toHaveProperty('passwordHash')
+
+    await updateTeamMember(db, id!, { status: 'inactive' })
+    expect(await getActiveStaffMember(db, id!)).toBeNull()
+    expect(await getActiveStaffMember(db, 'nope')).toBeNull()
+    expect(await getActiveStaffMember(db, '')).toBeNull()
+  })
+
+  it('updateTeamMember sets credential fields, including clearing', async () => {
+    const db = await createTestDb()
+    const id = await createTeamMember(db, { name: 'Rina', type: 'human', username: 'rina', passwordHash: hashPassword('password123'), role: 'editor' })
+
+    await updateTeamMember(db, id!, { role: 'admin', passwordHash: hashPassword('newpassword') })
+    let row = await getActiveStaffMember(db, id!)
+    expect(row?.role).toBe('admin')
+
+    // Clearing credentials: username null + passwordHash null
+    await updateTeamMember(db, id!, { username: null, passwordHash: null })
+    row = await getActiveStaffMember(db, id!)
+    expect(row?.role).toBe('admin') // role survives
+    // username now free again
+    expect(await usernameTaken(db, 'rina')).toBe(false)
   })
 })

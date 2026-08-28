@@ -1,7 +1,11 @@
 import { asc, desc } from 'drizzle-orm'
 import { NewProductDialog } from '@/components/new-product-dialog'
 import { getDb } from '@/db'
+import type { DbConnection } from '@/db'
 import { productPhotos, products } from '@/db/schema'
+import { memberNameMap, picDisplayName } from '@/lib/pic'
+import { listHumanMembers } from '@/lib/api-team'
+import { type PicMemberOption } from '@/components/gallery-upload-sheet'
 import ProductViewSwitcher from '@/components/product-view-switcher'
 
 export const dynamic = 'force-dynamic'
@@ -11,7 +15,14 @@ export default async function ProductsPage() {
 
   if (!db) return <div className="text-destructive">Database not available</div>
 
-  const allProducts = await db.select().from(products).orderBy(desc(products.createdAt))
+  const rows = await db.select().from(products).orderBy(desc(products.createdAt))
+  // PIC names join live from team_members so a rename propagates here too.
+  const typedDb = db as DbConnection
+  const memberNames = await memberNameMap(typedDb)
+  const allProducts = rows.map((p) => ({
+    ...p,
+    picName: picDisplayName(p.picMemberId, p.picName, memberNames) ?? '',
+  }))
   // Carousel slides = product-OWNED photos only (cover + extras registered at
   // creation, reorderable & persisted via PATCH photoOrder). Gallery photos
   // linked to a product (ADR-0001) stay Content assets — they feed identity &
@@ -28,7 +39,8 @@ export default async function ProductsPage() {
     ;(extraFilenames[pp.productId] ??= []).push(pp.filename)
   }
   const brandOptions = Array.from(new Set(allProducts.map(p => p.brand).filter(Boolean))).sort()
-  const picOptions = Array.from(new Set(allProducts.map(p => p.picName).filter(Boolean))).sort()
+  // PIC pick pool = active human team members (not a circular name list).
+  const picMembers: PicMemberOption[] = await listHumanMembers(typedDb)
 
   // Filter for gallery view - only products with name and brand
   const productsForGallery = allProducts.filter(p => p.name && p.brand)
@@ -43,7 +55,7 @@ export default async function ProductsPage() {
             Master data produk per brand — foto & link affiliate sebagai bahan AI generation dan Content.
           </p>
         </div>
-        <NewProductDialog picOptions={picOptions} brandOptions={brandOptions} />
+        <NewProductDialog picMembers={picMembers} brandOptions={brandOptions} />
       </div>
 
       {/* View Toggle using shadcn Tabs */}
@@ -51,6 +63,7 @@ export default async function ProductsPage() {
         productsAll={allProducts}
         productsGallery={productsForGallery}
         extraFilenames={extraFilenames}
+        picMembers={picMembers}
       />
     </div>
   )

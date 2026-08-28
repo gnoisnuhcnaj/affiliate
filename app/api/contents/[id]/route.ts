@@ -2,29 +2,29 @@ import { NextResponse } from 'next/server'
 import { and, eq, inArray } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { getDbOrThrow } from '@/db'
-import { contentProducts, contentSlides, contents, products } from '@/db/schema'
+import { contentProducts, contentSlides, contents, products, teamMembers } from '@/db/schema'
 import { productLinkRow } from '@/lib/photos'
 import { deleteLibraryItem, updateLibraryItem, validateLibraryMedia } from '@/lib/api-library'
 import { deletePhoto } from '@/lib/r2'
-import { requireAuth } from '@/lib/api-auth-middleware'
+import { requireRole } from '@/lib/api-auth-middleware'
 
 export const dynamic = 'force-dynamic'
 
 /** Fields owned by the library media model — routed through updateLibraryItem. */
-const LIBRARY_KEYS = ['judul', 'picName', 'videoFilename', 'coverFilename', 'slideFilenames'] as const
+const LIBRARY_KEYS = ['judul', 'picMemberId', 'videoFilename', 'coverFilename', 'slideFilenames'] as const
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     // Auth check
-    const denied = await requireAuth()
-    if (denied) return denied
+    const auth = await requireRole('editor')
+    if (!auth.ok) return auth.response
 
     const { id } = await params
     const body = (await request.json().catch(() => null)) as {
       productIds?: string[]
       productName?: string
       brand?: string
-      picName?: string
+      picMemberId?: string | null
       judul?: string | null
       videoFilename?: string
       coverFilename?: string
@@ -39,10 +39,15 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const hasLibraryFields = LIBRARY_KEYS.some((k) => body[k] !== undefined)
 
     const updates: Partial<typeof contents.$inferInsert> = {}
-    // When library fields are present, picName goes through
-    // updateLibraryItem instead (it owns the nullable semantics).
-    if (!hasLibraryFields) {
-      if (body.picName !== undefined) updates.picName = body.picName.trim()
+    // PIC goes through updateLibraryItem (it owns the name-snapshot sync).
+    let picUpdate: { picMemberId: string | null } | undefined
+    if (body.picMemberId !== undefined) {
+      const memberId = body.picMemberId?.trim() || null
+      if (memberId) {
+        const member = (await db.select().from(teamMembers).where(eq(teamMembers.id, memberId)).limit(1))[0]
+        if (!member) return NextResponse.json({ error: 'PIC tidak ditemukan di anggota tim' }, { status: 400 })
+      }
+      picUpdate = { picMemberId: memberId }
     }
 
     // Featured products are replaced wholesale (ADR-0008): every listed id is
@@ -137,7 +142,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (hasLibraryFields) {
       const removedKeys = await updateLibraryItem(db, id, {
         judul: body.judul,
-        picName: body.picName,
+        // picMemberId wins; updateLibraryItem syncs the picName fallback text.
+        ...(picUpdate !== undefined ? { picMemberId: picUpdate.picMemberId } : {}),
         videoFilename: body.videoFilename,
         coverFilename: body.coverFilename,
         slideFilenames: body.slideFilenames,
@@ -164,8 +170,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     // Auth check
-    const denied = await requireAuth()
-    if (denied) return denied
+    const auth = await requireRole('editor')
+    if (!auth.ok) return auth.response
 
     const { id } = await params
     const db = await getDbOrThrow()

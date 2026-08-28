@@ -7,12 +7,14 @@ import {
   productAffiliateLinks,
   productPhotos,
   products,
+  teamMembers,
   type AffiliatePlatform,
 } from '@/db/schema'
 import { extensionFor, productObjectKey, validatePhoto } from '@/lib/photos'
 import { effectiveProductLinks } from '@/lib/products'
+import { memberNameMap, picDisplayName } from '@/lib/pic'
 import { photoPublicUrl, r2Configured, uploadPhoto } from '@/lib/r2'
-import { requireAuth } from '@/lib/api-auth-middleware'
+import { requireRole } from '@/lib/api-auth-middleware'
 
 export const dynamic = 'force-dynamic'
 
@@ -37,13 +39,19 @@ export async function GET() {
       list.push({ platform: row.platform as AffiliatePlatform, link: row.link })
       affiliateByProduct.set(row.productId, list)
     }
+    const memberNames = await memberNameMap(db)
     const enriched = all.map((p) => {
       const effective = effectiveProductLinks({
         directShopeeLink: p.shopeeLink,
         directTiktokLink: p.tiktokLink,
         affiliateLinks: affiliateByProduct.get(p.id) ?? [],
       })
-      return { ...p, effectiveShopeeLink: effective.shopee, effectiveTiktokLink: effective.tiktok }
+      return {
+        ...p,
+        picName: picDisplayName(p.picMemberId, p.picName, memberNames) ?? '',
+        effectiveShopeeLink: effective.shopee,
+        effectiveTiktokLink: effective.tiktok,
+      }
     })
     return NextResponse.json({ products: enriched })
   } catch (error) {
@@ -55,8 +63,8 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     // Auth check for write operation
-    const denied = await requireAuth()
-    if (denied) return denied
+    const auth = await requireRole('editor')
+    if (!auth.ok) return auth.response
 
     if (!r2Configured()) {
       return NextResponse.json(
@@ -77,7 +85,7 @@ export async function POST(request: Request) {
     const brand = String(form.get('brand') ?? '').trim()
     const name = String(form.get('name') ?? '').trim()
     const shopeeLink = String(form.get('shopeeLink') ?? '').trim()
-    const picName = String(form.get('picName') ?? '').trim()
+    const picMemberId = String(form.get('picMemberId') ?? '').trim()
     const tiktokLink = String(form.get('tiktokLink') ?? '').trim()
 
     // Optional affiliate links, each paired with its owner account.
@@ -95,7 +103,7 @@ export async function POST(request: Request) {
     if (!brand) return NextResponse.json({ error: 'Nama brand wajib diisi' }, { status: 400 })
     if (!name) return NextResponse.json({ error: 'Nama produk wajib diisi' }, { status: 400 })
     if (!shopeeLink) return NextResponse.json({ error: 'Link produk Shopee wajib diisi' }, { status: 400 })
-    if (!picName) return NextResponse.json({ error: 'PIC wajib diisi' }, { status: 400 })
+    if (!picMemberId) return NextResponse.json({ error: 'PIC wajib dipilih' }, { status: 400 })
 
     const validationError = validatePhoto(file.type, file.size)
     if (validationError) return NextResponse.json({ error: validationError }, { status: 400 })
@@ -105,6 +113,12 @@ export async function POST(request: Request) {
     }
 
     const db = await getDbOrThrow()
+    // PIC must resolve to a real team member; their name is snapshotted into
+    // picName as the legacy fallback (same convention as contents).
+    const picMember = (await db.select().from(teamMembers).where(eq(teamMembers.id, picMemberId)).limit(1))[0]
+    if (!picMember) return NextResponse.json({ error: 'PIC tidak ditemukan di anggota tim' }, { status: 400 })
+    const picName = picMember.name
+
     const duplicate = (
       await db.select().from(products).where(and(ilike(products.brand, brand), ilike(products.name, name))).limit(1)
     )[0]
@@ -170,6 +184,7 @@ export async function POST(request: Request) {
         shopeeLink,
         tiktokLink: tiktokLink || null,
         picName,
+        picMemberId: picMember.id,
       })
       if (affiliateRows.length > 0) {
         await tx.insert(productAffiliateLinks).values(

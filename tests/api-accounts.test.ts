@@ -14,6 +14,7 @@ import {
   updateAccount,
   validateAccount,
 } from '@/lib/api-accounts'
+import { createTeamMember, updateTeamMember } from '@/lib/api-team'
 
 beforeEach(() => {
   process.env.CREDENTIALS_SECRET = 'suite-secret'
@@ -60,18 +61,32 @@ describe('validateAccount', () => {
 describe('createAccount', () => {
   it('creates a row and never stores the password in the clear', async () => {
     const db = await createTestDb()
+    const rina = await createTeamMember(db, { name: 'Rina', type: 'human' })
     const id = await createAccount(db, {
       platform: 'instagram',
       username: '@livou.beauty',
       email: 'beauty@livou.id',
       persona: 'Ibu muda suka promo',
-      pic: 'Rina',
+      picMemberId: rina,
       password: 'Sandi!234',
     })
     expect(typeof id).toBe('string')
     const row = (await listAccounts(db)).find((a) => a.username === '@livou.beauty')
-    expect(row).toMatchObject({ platform: 'instagram', email: 'beauty@livou.id', persona: 'Ibu muda suka promo', pic: 'Rina' })
+    // PIC = team member FK; the member name is resolved for display AND
+    // snapshotted into the legacy `pic` text.
+    expect(row).toMatchObject({
+      platform: 'instagram',
+      email: 'beauty@livou.id',
+      persona: 'Ibu muda suka promo',
+      picMemberId: rina,
+      pic: 'Rina',
+    })
     expect(row?.hasPassword).toBe(true)
+  })
+
+  it('rejects a PIC that is not a team member (bad_pic)', async () => {
+    const db = await createTestDb()
+    expect(await createAccount(db, { platform: 'threads', username: 'x1', picMemberId: 'ghost' })).toBe('bad_pic')
   })
 
   it('rejects a duplicate case-insensitively on platform + active username only', async () => {
@@ -93,24 +108,39 @@ describe('createAccount', () => {
 })
 
 describe('updateAccount writes Riwayat Akun per changed field', () => {
-  async function seedOne(db: TestDb) {
+  async function seedOne(db: TestDb, andi?: string) {
     return createAccount(db, {
       platform: 'threads',
       username: 'agent01',
       email: 'old@livou.id',
-      pic: 'Andi',
+      ...(andi ? { picMemberId: andi } : {}),
       password: 'OldPass!1',
     }) as Promise<string>
   }
 
   it('writes one history row per real change with plaintext old→new', async () => {
     const db = await createTestDb()
-    const id = await seedOne(db)
-    await updateAccount(db, id, { email: 'old@livou.id', pic: 'Budi' })
+    const andi = await createTeamMember(db, { name: 'Andi', type: 'human' })
+    const budi = await createTeamMember(db, { name: 'Budi', type: 'human' })
+    const id = await seedOne(db, andi)
+    await updateAccount(db, id, { email: 'old@livou.id', picMemberId: budi })
     const rows = await historyFor(db, id)
     const byField = Object.fromEntries(rows.map((r) => [r.field, r]))
     expect(rows.map((r) => r.field).sort()).toEqual(['pic'])
     expect(byField['pic']).toMatchObject({ oldValue: 'Andi', newValue: 'Budi' })
+    // Renaming the member propagates to the resolved display, FK untouched.
+    await updateTeamMember(db, budi, { name: 'Budi S.' })
+    expect((await listAccounts(db)).find((a) => a.id === id)?.pic).toBe('Budi S.')
+  })
+
+  it('clearing the PIC writes one history row to null', async () => {
+    const db = await createTestDb()
+    const andi = await createTeamMember(db, { name: 'Andi', type: 'human' })
+    const id = await seedOne(db, andi)
+    await updateAccount(db, id, { picMemberId: null })
+    const rows = await historyFor(db, id)
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ field: 'pic', oldValue: 'Andi', newValue: null })
   })
 
   it('stores old AND new passwords encrypted for a password change', async () => {
@@ -135,18 +165,18 @@ describe('updateAccount writes Riwayat Akun per changed field', () => {
     expect(rows[0].newValue).toBeNull()
   })
 
-  it('does not write a fake password row when resaving the SAME password', async () => {
+  it('does not write a fake row when resaving the SAME password + PIC', async () => {
     // AES-GCM randomizes the IV, so ciphertext comparison would always differ.
     const db = await createTestDb()
-    const id = await seedOne(db)
-    await updateAccount(db, id, { password: 'OldPass!1', pic: 'Rina' })
-    const rows = await historyFor(db, id)
-    expect(rows.map((r) => r.field)).toEqual(['pic'])
+    const andi = await createTeamMember(db, { name: 'Andi', type: 'human' })
+    const id = await seedOne(db, andi)
+    await updateAccount(db, id, { password: 'OldPass!1', picMemberId: andi })
+    expect(await historyFor(db, id)).toHaveLength(0)
   })
 
   it('returns not_found for a missing account and duplicate for clashing rename', async () => {
     const db = await createTestDb()
-    expect(await updateAccount(db, nanoid(), { pic: 'x' })).toBe('not_found')
+    expect(await updateAccount(db, nanoid(), { picMemberId: 'x' })).toBe('not_found')
     const id = await seedOne(db)
     await createAccount(db, { platform: 'threads', username: 'agent02' })
     expect(await updateAccount(db, id, { username: 'AGENT02' })).toBe('duplicate')

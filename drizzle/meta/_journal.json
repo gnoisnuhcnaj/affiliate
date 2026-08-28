@@ -169,6 +169,20 @@
       "when": 1787851617561,
       "tag": "0023_rename_photos_to_contents",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1787890774664,
+      "tag": "0024_nappy_moira_mactaggert",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1787913764345,
+      "tag": "0025_numerous_betty_ross",
+      "breakpoints": true
     }
   ]
 }

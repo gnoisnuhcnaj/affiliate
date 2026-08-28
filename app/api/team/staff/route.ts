@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
+import { requireAuth } from '@/lib/api-auth-middleware'
 import { listHumanMembers } from '@/lib/api-team'
 
 export const dynamic = 'force-dynamic'
@@ -10,6 +11,9 @@ export const dynamic = 'force-dynamic'
  */
 export async function GET() {
   try {
+    const denied = await requireAuth()
+    if (denied) return denied
+
     const db = await getDbOrThrow()
     const humans = await listHumanMembers(db)
     return NextResponse.json({ staff: humans })

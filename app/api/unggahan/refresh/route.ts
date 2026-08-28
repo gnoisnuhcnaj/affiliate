@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
-import { requireAuth } from '@/lib/api-auth-middleware'
+import { requireRole } from '@/lib/api-auth-middleware'
 import { parseUnggahanMetricsQueueInput } from '@/lib/api-inputs'
 import { queueRefresh } from '@/lib/api-unggahan-metrics'
 
@@ -9,8 +9,8 @@ export const dynamic = 'force-dynamic'
 /** Bulk staff trigger: queue several Unggahan for measurement in one click. */
 export async function POST(request: Request) {
   try {
-    const denied = await requireAuth()
-    if (denied) return denied
+    const auth = await requireRole('editor')
+    if (!auth.ok) return auth.response
 
     const body = await request.json().catch(() => null)
     const parsed = parseUnggahanMetricsQueueInput(body)
