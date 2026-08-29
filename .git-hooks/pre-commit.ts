@@ -71,10 +71,20 @@ try {
     allPassed = false
   }
 
-  // Check 3: Sensitive data patterns
+  // Check 3: Sensitive data patterns — scan only ADDED lines of the staged
+  // diff, not whole files: pre-existing (already reviewed) matches must not
+  // block every future commit touching the file.
+  const diffByFile: Record<string, string[]> = {}
+  let diffFile = ''
+  for (const l of execSync('git diff --cached -U0', { encoding: 'utf-8' }).split('\n')) {
+    if (l.startsWith('+++ b/')) diffFile = l.slice(6)
+    else if (l.startsWith('+') && !l.startsWith('+++')) (diffByFile[diffFile] ??= []).push(l.slice(1))
+  }
+
   for (const file of stagedFiles) {
     try {
-      const content = fs.readFileSync(file, 'utf-8')
+      const content = (diffByFile[file] ?? []).join('\n')
+      if (!content) continue
 
       // Skip binary files and node_modules
       if (file.includes('node_modules') || /\.(jpg|png|webp|gif)$/i.test(file)) continue
