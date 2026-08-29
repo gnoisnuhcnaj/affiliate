@@ -102,6 +102,7 @@ export function ProductGallery({
                 products={carouselItems}
                 initialIndex={slideIndexById.get(product.id) ?? 0}
                 overlay="product"
+                showReportActions={false}
                 cardVariants={CARD_VARIANTS}
                 cardClassName="group relative overflow-hidden rounded-[20px] border bg-card text-left"
                 card={

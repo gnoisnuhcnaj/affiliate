@@ -67,6 +67,12 @@ export interface ProductCarouselModalProps {
    * so its Edit shows Shopee/TikTok links instead of a comment.
    */
   renderDrawer?: (product: ProductForCarousel, open: boolean, onClose: () => void) => ReactNode
+  /**
+   * Quick Report / Auto Schedule are Content-page concepts (reporting an
+   * upload); the Brand Product registry's previews hide the action column
+   * entirely. Default true (Content page callers).
+   */
+  showReportActions?: boolean
 }
 
 /**
@@ -82,6 +88,7 @@ export function CarouselBody({
   onPhotoDeleted,
   overlay = 'code',
   renderDrawer,
+  showReportActions = true,
 }: ProductCarouselModalProps) {
   const [api, setApi] = useState<CarouselApi | null>(null)
   const [currentSlide, setCurrentSlide] = useState(initialIndex)
@@ -252,7 +259,7 @@ export function CarouselBody({
             inline (NOT a popover — Radix side would flip it left over the
             photo) with h-full so it stretches to the card's full height,
             facing right.  */}
-        {reportOpen && products[currentSlide] ? (
+        {showReportActions && (reportOpen && products[currentSlide] ? (
           <div
             // w clamp: 68px offset + panel must not pass the viewport's right
             // edge. Card right edge = (100vw - cardW)/2 + cardW = 50vw +
@@ -297,7 +304,7 @@ export function CarouselBody({
               <TooltipContent>Segera hadir</TooltipContent>
             </Tooltip>
           </div>
-        )}
+        ))}
 
         {/* Variant slots: a single column of thumbnails FLOATING left of the
             9:16 card — absolutely positioned so its presence never moves the
