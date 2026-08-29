@@ -27,7 +27,6 @@ import { Separator } from '@/components/ui/separator'
 import type { GalleryPhoto } from './gallery-grid'
 import { ContentProductsTable } from '@/components/content-products-table'
 import type { UploadableProduct } from '@/components/gallery-upload-sheet'
-import { QuickReportDialog } from './quick-report-dialog'
 
 // The 9:16 carousel card is sized by viewport height, so its rendered width is
 // dynamic. The drawer mirrors that with the same formula (9/16 of the card's
@@ -61,8 +60,6 @@ export function ProductDetailDrawer({
   const [deleting, setDeleting] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [attempted, setAttempted] = useState(false)
-  // Quick Report dialog for this content (gallery-view entry point).
-  const [quickReportOpen, setQuickReportOpen] = useState(false)
 
   // Form state (edit mode). Featured products are EDITED as a whole table via
   // ContentProductsTable (same widget as + New Content) and saved through
@@ -257,7 +254,6 @@ export function ProductDetailDrawer({
                 <Button variant="outline" onClick={onClose}>
                   Tutup
                 </Button>
-                <Button onClick={() => setQuickReportOpen(true)}>Quick Report</Button>
                 <Button variant="destructive" onClick={() => setConfirmOpen(true)}>
                   Hapus
                 </Button>
@@ -266,12 +262,6 @@ export function ProductDetailDrawer({
           </DrawerFooter>
         </DrawerContent>
       </Drawer>
-
-      <QuickReportDialog
-        content={product ?? null}
-        open={quickReportOpen}
-        onOpenChange={setQuickReportOpen}
-      />
 
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <AlertDialogContent>

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import { useTheme } from 'next-themes'
-import { X } from 'lucide-react'
+import { CalendarClock, ClipboardList, X } from 'lucide-react'
 import { Reorder } from 'motion/react'
 import { toast } from 'sonner'
 import { BorderTrail } from '@/components/core/border-trail'
@@ -17,6 +17,8 @@ import {
   type CarouselApi,
 } from '@/components/ui/carousel'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { QuickReportPopover } from './quick-report-popover'
 import { alignStripThumb } from '@/lib/strip-align'
 import { STRIP_SPRING, useStripSelectGuard } from '@/lib/strip-reorder'
 import { CAROUSEL_DRAWER_WIDTH, ProductDetailDrawer } from './product-detail-drawer'
@@ -73,6 +75,8 @@ export function CarouselBody({
   const [api, setApi] = useState<CarouselApi | null>(null)
   const [currentSlide, setCurrentSlide] = useState(initialIndex)
   const [drawerOpen, setDrawerOpen] = useState(false)
+  // Quick Report popover for the slide on screen (preview morph actions).
+  const [reportOpen, setReportOpen] = useState(false)
   // Which slot of the current product's photo strip is shown. Resets to the
   // main photo whenever the product slide changes.
   const [variantIndex, setVariantIndex] = useState(0)
@@ -374,21 +378,69 @@ export function CarouselBody({
                   {/* Bottom gradient only — keeps the letterbox area clear */}
                   <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-black/70 to-transparent" />
 
-                  {/* Close button stays pinned to the card's top-right corner
-                      (24px inset), independent of the text block. Pure-iOS
-                      glass pair, theme-driven (see isDarkTheme above). */}
-                  <Button
-                    variant="ghost"
-                    size="icon-lg"
-                    className={`absolute top-6 right-6 z-20 rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 opacity-0 group-hover:opacity-100 transition-colors ${
-                      isDarkTheme
-                        ? 'border-black/10 bg-black/25 text-white hover:bg-black/35 hover:text-white!'
-                        : 'border-white/60 bg-white/45 text-black hover:bg-white/55 hover:text-black!'
-                    }`}
-                    onClick={onClose}
-                  >
-                    <X />
-                  </Button>
+                  {/* Top-right action row (preview morph actions, spec tiket 03):
+                      Quick Report opens its popover anchored to this button, then
+                      the disabled Auto Schedule placeholder, then X closes — all
+                      sharing the 24px card inset. Same iOS glass pair as X. */}
+                  <div className="absolute top-6 right-6 z-20 flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <QuickReportPopover
+                      content={product}
+                      open={reportOpen && products[currentSlide]?.id === product.id}
+                      onOpenChange={setReportOpen}
+                    >
+                      <Button
+                        variant="ghost"
+                        size="icon-lg"
+                        aria-label="Quick Report"
+                        className={`rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 ${
+                          isDarkTheme
+                            ? 'border-black/10 bg-black/25 text-white hover:bg-black/35 hover:text-white!'
+                            : 'border-white/60 bg-white/45 text-black hover:bg-white/55 hover:text-black!'
+                        }`}
+                        onClick={() => setReportOpen(true)}
+                      >
+                        <ClipboardList />
+                      </Button>
+                    </QuickReportPopover>
+                    {/* The trigger wraps a SPAN, not the button: disabled
+                        buttons have pointer-events:none, so a direct asChild
+                        trigger would never receive the hover and the tooltip
+                        would never show. */}
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <span className="inline-flex">
+                          {/* Disabled placeholder — Auto Schedule is coming soon. */}
+                          <Button
+                            variant="ghost"
+                            size="icon-lg"
+                            disabled
+                            aria-label="Auto Schedule"
+                            className={`rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 ${
+                              isDarkTheme
+                                ? 'border-black/10 bg-black/25 text-white'
+                                : 'border-white/60 bg-white/45 text-black'
+                            }`}
+                          >
+                            <CalendarClock />
+                          </Button>
+                        </span>
+                      </TooltipTrigger>
+                      <TooltipContent>Segera hadir</TooltipContent>
+                    </Tooltip>
+                    <Button
+                      variant="ghost"
+                      size="icon-lg"
+                      aria-label="Tutup"
+                      className={`rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 ${
+                        isDarkTheme
+                          ? 'border-black/10 bg-black/25 text-white hover:bg-black/35 hover:text-white!'
+                          : 'border-white/60 bg-white/45 text-black hover:bg-white/55 hover:text-black!'
+                      }`}
+                      onClick={onClose}
+                    >
+                      <X />
+                    </Button>
+                  </div>
 
                   {/* Bottom group (see overlay spec above): name + brand take
                       over the old PIC slot at bottom-left; Edit stays

@@ -1,0 +1,537 @@
+'use client'
+
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { toast } from 'sonner'
+import { Check, ChevronsUpDown, Plus, X } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from '@/components/ui/command'
+import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Input } from '@/components/ui/input'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { ScrollArea } from '@/components/ui/scroll-area'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Separator } from '@/components/ui/separator'
+import { toAccountOptions } from '@/lib/account-options'
+import { ACCOUNTS_API } from '@/lib/api-paths'
+import { detectPlatform, selectableProductIds } from '@/lib/api-unggahan'
+import {
+  submitQuickReport,
+  validateQuickReportSections,
+  type QuickReportSection,
+} from '@/lib/quick-report'
+import { JENIS_LABELS } from '@/lib/photos'
+
+/** Shared with NewUnggahanDialog (single source lives there for now). */
+import { PLATFORM_LABELS } from './new-unggahan-dialog'
+
+const PLATFORM_KEYS = Object.keys(PLATFORM_LABELS)
+
+/** Minimal content shape the Quick Report needs (GalleryPhoto satisfies it). */
+export interface QuickReportContent {
+  id: string
+  contentCode?: string | null
+  judul?: string | null
+  jenis: string
+  /** Runtime field from the library view; absent on some legacy callers. */
+  picMemberId?: string | null
+  /** Featured products (ADR-0008); rows whose product was deleted carry null id. */
+  products: { productId: string | null; productName: string; brand: string }[]
+}
+
+interface AccountOption {
+  id: string
+  name: string
+  platform: string
+}
+
+interface MemberOption {
+  id: string
+  name: string
+  type: string
+}
+
+function todayIso(): string {
+  const now = new Date()
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+}
+
+let sectionSeq = 0
+function newSectionId(): string {
+  sectionSeq += 1
+  return `qr-${Date.now()}-${sectionSeq}`
+}
+
+function emptySection(): QuickReportSection {
+  return {
+    id: newSectionId(),
+    platform: '',
+    socialAccountId: '',
+    linkUpload: '',
+    uploadedAt: todayIso(),
+    productIds: [],
+  }
+}
+
+/**
+ * One-click Quick Report as a compact popover (spec: .scratch/quick-report-popover):
+ * one section per platform — pick the Akun inside the section (filtered to that
+ * platform), paste the post link (must match the platform), pick featured
+ * products (PRIMARY pre-selected; TikTok brand-lock per section), set the date
+ * (today by default, backdate allowed, future rejected — that is Auto
+ * Schedule's territory). One PIC is shared by all sections. Submission posts
+ * each section sequentially to the existing unggahan endpoint and reports
+ * per-line success/failure.
+ */
+export function QuickReportPopover({
+  content,
+  open,
+  onOpenChange,
+  children,
+}: {
+  content: QuickReportContent | null
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  /** Trigger element; the popover anchors to it. */
+  children: ReactNode
+}) {
+  const [saving, setSaving] = useState(false)
+  const [attempted, setAttempted] = useState(false)
+  const [accounts, setAccounts] = useState<AccountOption[]>([])
+  const [members, setMembers] = useState<MemberOption[]>([])
+  const [sections, setSections] = useState<QuickReportSection[]>([])
+  const [picMemberId, setPicMemberId] = useState('')
+
+  // Reseed from the content whenever the popover opens; accounts/members are
+  // fetched on demand — the /content page does not carry them.
+  /* eslint-disable react-hooks/set-state-in-effect */
+  useEffect(() => {
+    if (!open || !content) return
+    // The first section opens with the content's featured products —
+    // PRIMARY pre-selected (grilling Q12).
+    setSections([{ ...emptySection(), productIds: content.products.flatMap((p) => (p.productId ? [p.productId] : [])) }])
+    setPicMemberId(content.picMemberId ?? '')
+    setAttempted(false)
+    setSaving(false)
+
+    // Stale-response guard: the popover may close (or reseed for another
+    // content) before these fetches land — late answers must not win.
+    let alive = true
+    void (async () => {
+      try {
+        const [aRes, tRes] = await Promise.all([fetch(ACCOUNTS_API), fetch('/api/team')])
+        const aData = await aRes.json()
+        const tData = await tRes.json()
+        if (!alive) return
+        setAccounts(toAccountOptions(aData.accounts ?? []))
+        const memberList = ((tData.members ?? []) as Array<{ id: string; name: string; type: string; status: string }>)
+          .filter((m) => m.status === 'active')
+          .map((m) => ({ id: m.id, name: m.name, type: m.type }))
+        setMembers(memberList)
+        // A stale PIC (archived member, or a dev-mode identity like "dev" that
+        // is not a real row) would be rejected by the server on submit — drop
+        // it so the select shows its placeholder and the user picks a real one.
+        setPicMemberId((prev) => (prev && memberList.some((m) => m.id === prev) ? prev : ''))
+        // Content without a PIC falls back to whoever is logged in.
+        if (!content.picMemberId) {
+          try {
+            const res = await fetch('/api/auth/identity')
+            if (res.ok) {
+              const data = (await res.json()) as { member?: { id: string } | null }
+              const id = data.member?.id
+              // Only trust the fallback when it names a real, active member.
+              if (alive && id && memberList.some((m) => m.id === id)) setPicMemberId(id)
+            }
+          } catch {
+            // PIC stays empty and can be picked manually.
+          }
+        }
+      } catch {
+        // Pickers stay empty; submission still possible via retry after reload.
+      }
+    })()
+    return () => {
+      alive = false
+    }
+  }, [open, content])
+  /* eslint-enable react-hooks/set-state-in-effect */
+
+  // Only the content's own featured products can be marketed by its report
+  // (ADR-0008 cascade, same rule as the full New Upload dialog).
+  const productOptions = useMemo(
+    () =>
+      (content?.products ?? []).flatMap((p) =>
+        p.productId ? [{ id: p.productId, brand: p.brand, name: p.productName }] : [],
+      ),
+    [content],
+  )
+
+  const productsByBrand = useMemo(() => {
+    const groups = new Map<string, { id: string; name: string }[]>()
+    for (const p of [...productOptions].sort((a, b) => a.name.localeCompare(b.name))) {
+      const list = groups.get(p.brand) ?? []
+      list.push(p)
+      groups.set(p.brand, list)
+    }
+    return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b))
+  }, [productOptions])
+
+  const updateSection = (id: string, patch: Partial<QuickReportSection>) => {
+    setSections((prev) => prev.map((s) => (s.id === id ? { ...s, ...patch } : s)))
+  }
+
+  const addSection = () => {
+    setSections((prev) => [...prev, emptySection()])
+  }
+
+  const removeSection = (id: string) => {
+    setSections((prev) => (prev.length > 1 ? prev.filter((s) => s.id !== id) : prev))
+  }
+
+  // Platform-first sections: accounts offered are the section platform's own;
+  // an account already claimed by ANOTHER section is excluded from the list.
+  const availableAccounts = (section: QuickReportSection) =>
+    accounts.filter((a) => a.platform === section.platform && !sections.some((s) => s.id !== section.id && s.socialAccountId === a.id))
+
+  const usedPlatforms = new Set(sections.map((s) => s.platform).filter(Boolean))
+  const canAddSection = sections.length < PLATFORM_KEYS.length && usedPlatforms.size < PLATFORM_KEYS.length
+
+  const selectedProductNames = (section: QuickReportSection) =>
+    section.productIds
+      .map((id) => productOptions.find((p) => p.id === id)?.name)
+      .filter((n): n is string => Boolean(n))
+
+  // TikTok brand-lock per section — the SAME helper New Upload uses
+  // (lib/api-unggahan.ts#selectableProductIds), one source of the rule.
+  const selectableFor = (section: QuickReportSection) => {
+    const selectable = selectableProductIds(productOptions, section.platform, section.productIds)
+    return (p: { id: string; brand: string }) => selectable.has(p.id)
+  }
+
+  // After a submit attempt, validation rules drive every field error — not
+  // just emptiness. Derived at render time (sections are tiny) so edits clear
+  // each error the moment the field becomes valid.
+  const validation = useMemo(
+    () =>
+      attempted
+        ? validateQuickReportSections(sections, { todayIso: todayIso(), products: productOptions })
+        : null,
+    [attempted, sections, productOptions],
+  )
+
+  const handleSubmit = async () => {
+    if (!content || sections.length === 0) return
+    setAttempted(true)
+    const { valid } = validateQuickReportSections(sections, {
+      todayIso: todayIso(),
+      products: productOptions,
+    })
+    if (!valid) return
+    setSaving(true)
+    try {
+      const results = await submitQuickReport(sections, {
+        contentId: content.id,
+        ...(picMemberId ? { picMemberId } : {}),
+      })
+      const failed = results.filter((r) => r.status === 'failed')
+      const skipped = results.filter((r) => r.status === 'skipped')
+      const okCount = results.filter((r) => r.status === 'success').length
+      if (okCount > 0) toast.success(`${okCount} unggahan tercatat di /Upload`)
+      for (const line of failed) {
+        toast.error(`${PLATFORM_LABELS[line.platform] ?? line.platform}: ${'error' in line ? line.error : 'Gagal'}`)
+      }
+      if (skipped.length > 0) {
+        toast.info(`${skipped.length} section dilewati karena error sebelumnya`)
+      }
+      if (failed.length === 0) onOpenChange(false)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (!content) return null
+
+  const contentLabel = content.contentCode ?? content.judul ?? content.id
+
+  return (
+    <Popover open={open} onOpenChange={onOpenChange}>
+      <PopoverTrigger asChild>{children}</PopoverTrigger>
+      <PopoverContent className="w-96 p-0" align="end">
+        <div className="flex items-center justify-between gap-2 border-b px-4 py-3">
+          <div className="min-w-0">
+            <p className="text-sm font-semibold leading-none">Quick Report</p>
+            <p className="mt-1 truncate text-xs text-muted-foreground">{contentLabel}</p>
+          </div>
+          <span className="shrink-0 rounded-full bg-secondary px-2 py-0.5 text-xs text-secondary-foreground">
+            {JENIS_LABELS[content.jenis] ?? content.jenis}
+          </span>
+        </div>
+
+        <ScrollArea className="max-h-[min(60vh,480px)]">
+          <FieldGroup className="p-4">
+            {/* PIC is shared by every section — one reporter, one PIC. */}
+            <Field>
+              <FieldLabel>PIC</FieldLabel>
+              <Select value={picMemberId || undefined} onValueChange={setPicMemberId}>
+                <SelectTrigger className="w-full">
+                  <SelectValue placeholder="Pilih anggota tim" />
+                </SelectTrigger>
+                <SelectContent>
+                  {members.map((m) => (
+                    <SelectItem key={m.id} value={m.id}>
+                      {m.name}
+                      {m.type === 'agent' ? ' · Agent' : ''}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {members.length === 0 && (
+                <p className="text-xs text-muted-foreground">Belum ada anggota tim aktif — daftarkan di /Tim.</p>
+              )}
+            </Field>
+
+            {sections.map((section, index) => {
+              const sectionProducts = selectedProductNames(section)
+              const isSelectable = selectableFor(section)
+              const sectionErrors = validation?.sectionErrors[section.id]
+              return (
+                <div key={section.id}>
+                  {index > 0 && <Separator className="my-4" />}
+                  <div className="mb-3 flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      Platform {index + 1}
+                    </span>
+                    {sections.length > 1 && (
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={`Hapus section ${PLATFORM_LABELS[section.platform] || index + 1}`}
+                        onClick={() => removeSection(section.id)}
+                      >
+                        <X />
+                      </Button>
+                    )}
+                  </div>
+
+                  <FieldGroup className="gap-3">
+                    <Field data-invalid={sectionErrors?.platform ? true : undefined}>
+                      <FieldLabel>Platform</FieldLabel>
+                      <Select
+                        value={section.platform || undefined}
+                        onValueChange={(platform) => updateSection(section.id, { platform, socialAccountId: '' })}
+                      >
+                        <SelectTrigger
+                          className="w-full"
+                          aria-invalid={sectionErrors?.platform ? true : undefined}
+                        >
+                          <SelectValue placeholder="Pilih platform" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {PLATFORM_KEYS.filter((key) => key === section.platform || !usedPlatforms.has(key)).map(
+                            (key) => (
+                              <SelectItem key={key} value={key}>
+                                {PLATFORM_LABELS[key]}
+                              </SelectItem>
+                            ),
+                          )}
+                        </SelectContent>
+                      </Select>
+                      {sectionErrors?.platform && <FieldError>{sectionErrors.platform}</FieldError>}
+                    </Field>
+
+                    <Field data-invalid={sectionErrors?.socialAccountId ? true : undefined}>
+                      <FieldLabel>Akun Sosmed</FieldLabel>
+                      <Select
+                        value={section.socialAccountId || undefined}
+                        onValueChange={(socialAccountId) => updateSection(section.id, { socialAccountId })}
+                        disabled={!section.platform}
+                      >
+                        <SelectTrigger
+                          className="w-full"
+                          aria-invalid={sectionErrors?.socialAccountId ? true : undefined}
+                        >
+                          <SelectValue placeholder={section.platform ? 'Pilih akun' : 'Pilih platform dulu'} />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {availableAccounts(section).map((a) => (
+                            <SelectItem key={a.id} value={a.id}>
+                              {a.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      {section.platform && availableAccounts(section).length === 0 && (
+                        <p className="text-xs text-muted-foreground">
+                          {accounts.some((a) => a.id === section.socialAccountId)
+                            ? 'Akun ini sudah dipakai section lain.'
+                            : `Belum ada akun ${PLATFORM_LABELS[section.platform]} tersedia di /Akun.`}
+                        </p>
+                      )}
+                      {sectionErrors?.socialAccountId && (
+                        <FieldError>{sectionErrors.socialAccountId}</FieldError>
+                      )}
+                    </Field>
+
+                    <Field data-invalid={sectionErrors?.linkUpload ? true : undefined}>
+                      <FieldLabel htmlFor={`qr-link-${section.id}`}>Link upload</FieldLabel>
+                      <Input
+                        id={`qr-link-${section.id}`}
+                        value={section.linkUpload}
+                        onChange={(e) => updateSection(section.id, { linkUpload: e.target.value })}
+                        placeholder="Tempel URL postingan..."
+                        aria-invalid={sectionErrors?.linkUpload ? true : undefined}
+                      />
+                      {(() => {
+                        const detected = section.linkUpload.trim() ? detectPlatform(section.linkUpload) : null
+                        if (!detected || detected === section.platform) return null
+                        return (
+                          <p className="text-xs text-destructive">
+                            URL berasal dari {PLATFORM_LABELS[detected]} — beda dengan platform terpilih.
+                          </p>
+                        )
+                      })()}
+                      {sectionErrors?.linkUpload && <FieldError>{sectionErrors.linkUpload}</FieldError>}
+                    </Field>
+
+                    <Field data-invalid={sectionErrors?.products ? true : undefined}>
+                      <FieldLabel>Product</FieldLabel>
+                      <SectionProductPicker
+                        productsByBrand={productsByBrand}
+                        disabledIds={productOptions.filter((p) => !isSelectable(p)).map((p) => p.id)}
+                        selectedIds={section.productIds}
+                        onToggle={(id) =>
+                          updateSection(section.id, {
+                            productIds: section.productIds.includes(id)
+                              ? section.productIds.filter((x) => x !== id)
+                              : [...section.productIds, id],
+                          })
+                        }
+                      />
+                      {sectionProducts.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5" aria-label="Produk terpilih">
+                          {sectionProducts.map((name, i) => (
+                            <Button
+                              key={`${section.id}-${name}-${i}`}
+                              variant="secondary"
+                              size="sm"
+                              title={`Hapus ${name}`}
+                              onClick={() =>
+                                updateSection(section.id, {
+                                  productIds: section.productIds.filter((_, idx) => idx !== i),
+                                })
+                              }
+                              className="h-7 rounded-full pr-2 text-xs font-normal"
+                            >
+                              {name}
+                              <X />
+                            </Button>
+                          ))}
+                        </div>
+                      )}
+                      {section.platform === 'tiktok' && sectionProducts.length > 0 && (
+                        <p className="text-xs text-muted-foreground">
+                          Aturan TikTok: satu unggahan satu brand.
+                        </p>
+                      )}
+                      {sectionErrors?.products && <FieldError>{sectionErrors.products}</FieldError>}
+                    </Field>
+
+                    <Field data-invalid={sectionErrors?.uploadedAt ? true : undefined}>
+                      <FieldLabel htmlFor={`qr-date-${section.id}`}>Tanggal upload</FieldLabel>
+                      <Input
+                        id={`qr-date-${section.id}`}
+                        type="date"
+                        value={section.uploadedAt}
+                        onChange={(e) => updateSection(section.id, { uploadedAt: e.target.value })}
+                        aria-invalid={sectionErrors?.uploadedAt ? true : undefined}
+                      />
+                      {sectionErrors?.uploadedAt && <FieldError>{sectionErrors.uploadedAt}</FieldError>}
+                    </Field>
+                  </FieldGroup>
+                </div>
+              )
+            })}
+
+            {canAddSection && (
+              <Button variant="outline" size="sm" className="w-full" onClick={addSection}>
+                <Plus /> Tambah Platform
+              </Button>
+            )}
+          </FieldGroup>
+        </ScrollArea>
+
+        <div className="border-t p-3">
+          <Button onClick={handleSubmit} disabled={saving} className="w-full">
+            {saving ? 'Menyimpan...' : `Simpan ${sections.length > 1 ? `${sections.length} Unggahan` : 'Unggahan'}`}
+          </Button>
+        </div>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+/** Brand-grouped multi-select (Popover + Command), one instance per section. */
+function SectionProductPicker({
+  productsByBrand,
+  selectedIds,
+  disabledIds,
+  onToggle,
+}: {
+  productsByBrand: [string, { id: string; name: string }[]][]
+  selectedIds: string[]
+  disabledIds: string[]
+  onToggle: (id: string) => void
+}) {
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const disabled = new Set(disabledIds)
+
+  if (productsByBrand.length === 0) {
+    return (
+      <Button variant="outline" role="combobox" disabled className="w-full justify-between font-normal">
+        Content tidak terhubung ke produk
+      </Button>
+    )
+  }
+
+  return (
+    <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
+      <PopoverTrigger asChild>
+        <Button variant="outline" role="combobox" aria-expanded={pickerOpen} className="w-full justify-between font-normal">
+          {selectedIds.length > 0 ? `${selectedIds.length} produk dipilih` : 'Pilih produk...'}
+          <ChevronsUpDown className="ml-auto size-4 shrink-0 opacity-50" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-[320px] p-0" align="start">
+        <Command>
+          <CommandInput placeholder="Cari nama / brand produk..." />
+          <CommandList>
+            <CommandEmpty>Tidak ada produk cocok.</CommandEmpty>
+            {productsByBrand.map(([brand, items]) => (
+              <CommandGroup key={brand} heading={brand}>
+                {items.map((p) => (
+                  <CommandItem
+                    key={p.id}
+                    value={`${brand} ${p.name}`}
+                    disabled={disabled.has(p.id) && !selectedIds.includes(p.id)}
+                    onSelect={() => onToggle(p.id)}
+                  >
+                    <Check
+                      className={`mr-2 size-4 ${selectedIds.includes(p.id) ? 'opacity-100' : 'opacity-0'}`}
+                    />
+                    <span className="text-muted-foreground">{brand}</span>&nbsp;{p.name}
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+            ))}
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
+  )
+}

@@ -10,8 +10,16 @@ import {
 } from '@/components/ui/table'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { MoreHorizontal } from 'lucide-react'
 import { ProductCarouselModal } from './product-carousel-modal'
-import { QuickReportDialog, type QuickReportContent } from './quick-report-dialog'
+import { QuickReportPopover, type QuickReportContent } from './quick-report-popover'
 import type { GalleryPhoto } from './gallery-grid'
 import { JENIS_LABELS, libraryItemLabel } from '@/lib/photos'
 import { formatDateTime } from '@/lib/format'
@@ -22,8 +30,10 @@ import { useState } from 'react'
 export function ContentTableView({ contents }: { contents: GalleryPhoto[] }) {
   const [selectedSlideIndex, setSelectedSlideIndex] = useState<number>(0)
   const [showCarousel, setShowCarousel] = useState(false)
-  // Quick Report target — a row's own report dialog.
+  // Quick Report popover — a row's own report, anchored to its trigger button.
   const [quickReport, setQuickReport] = useState<QuickReportContent | null>(null)
+  // Which row's action menu is open — the Edit item opens the row's carousel.
+  const [menuRowId, setMenuRowId] = useState<string | null>(null)
 
   // The image modal only plays single contents & carousels.
   const imageItems = contents.filter((p) => p.jenis !== 'reel')
@@ -135,19 +145,60 @@ export function ContentTableView({ contents }: { contents: GalleryPhoto[] }) {
                   </span>
                 </TableCell>
 
-                {/* Quick Report — stopPropagation: the row itself opens the carousel */}
+                {/* Row actions — stopPropagation: the row itself opens the carousel.
+                    Edit opens the row's carousel (same morph surface as a click);
+                    Quick Report opens the popover anchored to this row. */}
                 <TableCell className="w-0">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-8 whitespace-nowrap"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      setQuickReport(photo)
-                    }}
+                  <DropdownMenu
+                    open={menuRowId === photo.id}
+                    onOpenChange={(open) => setMenuRowId(open ? photo.id : null)}
                   >
-                    Quick Report
-                  </Button>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`Aksi untuk ${photo.contentCode ?? 'konten'}`}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <MoreHorizontal />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
+                      <DropdownMenuItem
+                        onSelect={() => {
+                          setMenuRowId(null)
+                          openCarousel(photo)
+                        }}
+                      >
+                        Edit
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onSelect={(e) => {
+                          // Keep the menu's DOM event from closing the popover
+                          // we are about to open; the menu itself closes via state.
+                          e.preventDefault()
+                          setMenuRowId(null)
+                          setQuickReport(photo)
+                        }}
+                      >
+                        Quick Report
+                      </DropdownMenuItem>
+                      {/* The trigger wraps a SPAN: a disabled menu item has
+                          pointer-events:none, so a direct asChild trigger
+                          never receives the hover and the tooltip is dead. */}
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <span className="flex w-full">
+                            {/* Disabled placeholder — Auto Schedule is coming soon. */}
+                            <DropdownMenuItem disabled className="flex-1">
+                              Auto Schedule
+                            </DropdownMenuItem>
+                          </span>
+                        </TooltipTrigger>
+                        <TooltipContent>Segera hadir</TooltipContent>
+                      </Tooltip>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                 </TableCell>
               </TableRow>
             ))}
@@ -172,8 +223,18 @@ export function ContentTableView({ contents }: { contents: GalleryPhoto[] }) {
         />
       )}
 
-      {/* One-click report: prefilled from the content, row lands on /upload */}
-      <QuickReportDialog content={quickReport} open={quickReport !== null} onOpenChange={(open) => !open && setQuickReport(null)} />
+      {/* One-click report: prefilled from the content, one section per platform,
+          each section becomes one Unggahan row on /upload. Anchored off-screen
+          when opened from the row menu — the popover content still centers. */}
+      {quickReport && (
+        <QuickReportPopover
+          content={quickReport}
+          open={quickReport !== null}
+          onOpenChange={(open) => !open && setQuickReport(null)}
+        >
+          <span className="fixed -top-40 right-0" aria-hidden />
+        </QuickReportPopover>
+      )}
     </div>
   )
 }

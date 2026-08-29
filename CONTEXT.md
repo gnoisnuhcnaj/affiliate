@@ -94,9 +94,17 @@ Riwayat seluruh posting berhasil, ditampilkan kanban per akun.
 Halaman `/content` — galeri tunggal berisi seluruh item **Content** (single_photo/carousel/reel, lihat ADR-0007). Tidak ada registrasi terpisah; tambah aset lewat "+ New Content" (satu form pane bersama; ID Content readonly preview di atas, field kondisional per jenis — Jenis, file/slide/video).
 _Avoid_: library content (tab lama), materi, aset, postingan
 
+**Preview Morph**:
+Pratinjau besar satu Content yang terbuka saat kartu di halaman Content di-klik (morph dari kartu kecil menjadi panel besar). Tempat aksi tingkat Content: tombol Quick Report & Auto Schedule di kanan-atas, strip slide, dan kartu 9:16.
+_Avoid_: modal, dialog, lightbox, preview pane
+
 **Unggahan**:
 Satu publikasi satu Content ke satu platform oleh satu Akun (peran publikasi organik; dulu "Akun Sosmed"), dengan link unggahan, riwayat metriknya, dan minimal satu Produk yang dipasarkan. Aturan brand: unggahan ke TikTok hanya boleh memasarkan produk dari satu brand; platform lain bebas mencampur brand. Metrik terdiri dari engagement publik (hasil scraping) dan metrik commerce (sales, klik etalase — dari dashboard platform).
 _Avoid_: post, Posting (itu komentar agent), share, konten
+
+**Quick Report**:
+Aksi melaporkan Unggahan yang sudah tayang, langsung dari halaman Content: satu form membuat beberapa Unggahan sekaligus — satu section per platform berisi Akun, Link Upload, Produk, dan tanggal; satu PIC untuk semua section. Hanya untuk yang sudah tayang: tanggal masa depan bukan wilayahnya.
+_Avoid_: form unggahan (ambigu dengan New Unggahan), laporan
 
 **Persona**:
 Karakter yang dimainkan sebuah Akun di platform-nya (mis. "ibu rumah tangga 30-an, suka promo") agar gaya posting konsisten antar penanggung jawab.
