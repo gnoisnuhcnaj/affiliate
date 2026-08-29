@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import { useTheme } from 'next-themes'
-import { CalendarClock, ClipboardList, X } from 'lucide-react'
+import { X } from 'lucide-react'
 import { Reorder } from 'motion/react'
 import { toast } from 'sonner'
 import { BorderTrail } from '@/components/core/border-trail'
@@ -21,6 +21,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { QuickReportPopover } from './quick-report-popover'
 import { alignStripThumb } from '@/lib/strip-align'
 import { STRIP_SPRING, useStripSelectGuard } from '@/lib/strip-reorder'
+import { JENIS_LABELS } from '@/lib/photos'
 import { CAROUSEL_DRAWER_WIDTH, ProductDetailDrawer } from './product-detail-drawer'
 import type { GalleryPhoto } from './gallery-grid'
 
@@ -43,6 +44,9 @@ export interface ProductForCarousel extends GalleryPhoto {
  *   • Bottom-left group: product name, brand flows under it — occupying
  *     the old PIC slot.
  *   • Top-right: close button (also 24px). Bottom-right: Edit button.
+ *   • Floating RIGHT of the card (top-aligned, OUTSIDE the photo):
+ *     Quick Report + Auto Schedule text-only column (2026-08-29 revision) —
+ *     revealed with the card hover, hidden on phones (no hover there).
  * - Type scale: product name 24px bold, brand 16px regular (original
  *   casing); readability over photos comes from the drop-shadow.
  */
@@ -51,6 +55,12 @@ export interface ProductCarouselModalProps {
   initialIndex: number
   onClose: () => void
   onPhotoDeleted?: (photo: GalleryPhoto) => void
+  /**
+   * Bottom-left overlay identity: 'code' shows ID Content + jenis (Content
+   * page default); 'product' shows product name + brand (Brand Product
+   * registry, which has no content code).
+   */
+  overlay?: 'code' | 'product'
   /**
    * Drawer the Edit button opens for the current slide. Defaults to the
    * photo drawer (Content page); Brand Product injects the registry drawer
@@ -70,6 +80,7 @@ export function CarouselBody({
   initialIndex,
   onClose,
   onPhotoDeleted,
+  overlay = 'code',
   renderDrawer,
 }: ProductCarouselModalProps) {
   const [api, setApi] = useState<CarouselApi | null>(null)
@@ -217,18 +228,68 @@ export function CarouselBody({
 
   return (
     <>
-        {/* Variant thumbnails FLOAT left of the card instead of widening the
-            dialog (agreed 2026-08-24): the card keeps its original exact-center
-            position whether or not a product has variants — the strip hangs
-            absolutely off the composition and never shifts the card. */}
-        {/* One row: [floating strip | carousel]; the strip is absolute, so
-            this row's box is identical with or without variants. min-w-0:
+        {/* One row: [floating strip | carousel | floating actions]; the strip
+            and the action column are absolute, so this row's box is identical
+            with or without variants. min-w-0:
             this is a grid item of DialogContent and grid items default to
             min-width:auto — without this the row cannot shrink below the
             embla track's min-content (SUM of every product slide), so with
             2+ photo products the whole composition overflowed the dialog
             and the active card hung far outside it. */}
-        <div className="relative flex min-w-0 items-center">
+        {/* Outer named hover group: the card keeps its own `group` (used by
+            the in-card Edit button), while `group/actions` lights the floating
+            right column from the WHOLE row hover (card + strip). */}
+        <div className="group/actions relative flex min-w-0 items-center">
+        {/* Floating RIGHT column (spec revision 2026-08-29): Quick Report and
+            Auto Schedule live OUTSIDE the photo, top-aligned with the card —
+            mirrored from the variant strip that floats LEFT. Inside the row div
+            so `left-full` anchors to the row (== card box); ml-[4.25rem] is the
+            strip's 68px offset, clearing the carousel's next-arrow (48px).
+            Hidden on phones: touch has no hover, so the column would be
+            unreachable — the X close still works there. lg:flex: below ~1024px
+            the column (68px offset + ~130px width) would hang past the
+            viewport edge — the same physics as the variant strip, but this
+            column is ALWAYS present, so it gets the safer breakpoint. Stays
+            visible while the Quick Report popover is open (pointer has left
+            the row). */}
+        <div
+          className={`absolute top-0 left-full z-20 ml-[4.25rem] hidden flex-col items-start gap-3 opacity-0 transition-opacity lg:flex group-hover/actions:opacity-100 ${
+            reportOpen ? 'opacity-100' : ''
+          } ${isDarkTheme ? 'text-white' : 'text-black'}`}
+        >
+          <QuickReportPopover
+            content={products[currentSlide]}
+            open={reportOpen}
+            onOpenChange={setReportOpen}
+          >
+            <Button
+              variant="ghost"
+              className="rounded-full border px-4 py-2 text-sm font-medium shadow-lg backdrop-blur-md backdrop-saturate-150 hover:bg-white/55 hover:text-black! dark:hover:bg-black/35 dark:hover:text-white!"
+              onClick={() => setReportOpen(true)}
+            >
+              Quick Report
+            </Button>
+          </QuickReportPopover>
+          {/* The trigger wraps a SPAN, not the button: disabled buttons have
+              pointer-events:none, so a direct asChild trigger would never
+              receive the hover and the tooltip would never show. */}
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span className="inline-flex">
+                {/* Disabled placeholder — Auto Schedule is coming soon. */}
+                <Button
+                  variant="ghost"
+                  disabled
+                  className="rounded-full border px-4 py-2 text-sm font-medium shadow-lg backdrop-blur-md backdrop-saturate-150"
+                >
+                  Auto Schedule
+                </Button>
+              </span>
+            </TooltipTrigger>
+            <TooltipContent>Segera hadir</TooltipContent>
+          </Tooltip>
+        </div>
+
         {/* Variant slots: a single column of thumbnails FLOATING left of the
             9:16 card — absolutely positioned so its presence never moves the
             card from the dialog's exact center. Height capped at the card's;
@@ -378,82 +439,42 @@ export function CarouselBody({
                   {/* Bottom gradient only — keeps the letterbox area clear */}
                   <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-black/70 to-transparent" />
 
-                  {/* Top-right action row (preview morph actions, spec tiket 03):
-                      Quick Report opens its popover anchored to this button, then
-                      the disabled Auto Schedule placeholder, then X closes — all
-                      sharing the 24px card inset. Same iOS glass pair as X. */}
-                  <div className="absolute top-6 right-6 z-20 flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                    <QuickReportPopover
-                      content={product}
-                      open={reportOpen && products[currentSlide]?.id === product.id}
-                      onOpenChange={setReportOpen}
-                    >
-                      <Button
-                        variant="ghost"
-                        size="icon-lg"
-                        aria-label="Quick Report"
-                        className={`rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 ${
-                          isDarkTheme
-                            ? 'border-black/10 bg-black/25 text-white hover:bg-black/35 hover:text-white!'
-                            : 'border-white/60 bg-white/45 text-black hover:bg-white/55 hover:text-black!'
-                        }`}
-                        onClick={() => setReportOpen(true)}
-                      >
-                        <ClipboardList />
-                      </Button>
-                    </QuickReportPopover>
-                    {/* The trigger wraps a SPAN, not the button: disabled
-                        buttons have pointer-events:none, so a direct asChild
-                        trigger would never receive the hover and the tooltip
-                        would never show. */}
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <span className="inline-flex">
-                          {/* Disabled placeholder — Auto Schedule is coming soon. */}
-                          <Button
-                            variant="ghost"
-                            size="icon-lg"
-                            disabled
-                            aria-label="Auto Schedule"
-                            className={`rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 ${
-                              isDarkTheme
-                                ? 'border-black/10 bg-black/25 text-white'
-                                : 'border-white/60 bg-white/45 text-black'
-                            }`}
-                          >
-                            <CalendarClock />
-                          </Button>
-                        </span>
-                      </TooltipTrigger>
-                      <TooltipContent>Segera hadir</TooltipContent>
-                    </Tooltip>
-                    <Button
-                      variant="ghost"
-                      size="icon-lg"
-                      aria-label="Tutup"
-                      className={`rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 ${
-                        isDarkTheme
-                          ? 'border-black/10 bg-black/25 text-white hover:bg-black/35 hover:text-white!'
-                          : 'border-white/60 bg-white/45 text-black hover:bg-white/55 hover:text-black!'
-                      }`}
-                      onClick={onClose}
-                    >
-                      <X />
-                    </Button>
-                  </div>
+                  {/* Close button: 24px inset, top-right of the card (per the
+                      overlay spec). Quick Report / Auto Schedule moved OUT of
+                      the photo (2026-08-29 revision) — they float RIGHT of the
+                      card as a text-only column. */}
+                  <Button
+                    variant="ghost"
+                    size="icon-lg"
+                    aria-label="Tutup"
+                    className={`absolute top-6 right-6 z-20 rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 ${
+                      isDarkTheme
+                        ? 'border-black/10 bg-black/25 text-white hover:bg-black/35 hover:text-white!'
+                        : 'border-white/60 bg-white/45 text-black hover:bg-white/55 hover:text-black!'
+                    }`}
+                    onClick={onClose}
+                  >
+                    <X />
+                  </Button>
 
-                  {/* Bottom group (see overlay spec above): name + brand take
-                      over the old PIC slot at bottom-left; Edit stays
-                      right, baseline-aligned with brand so every bottom edge
-                      sits at the same 24px inset. Same iOS glass pair as X,
-                      with Edit's agreed stadium metrics (py-2/px-4, 14px). */}
+                  {/* Bottom group (see overlay spec above): 'code' matches the
+                      thumbnail's CardOverlay — ID Content over jenis, '—' when a
+                      row has no code; 'product' (registry) shows name + brand.
+                      Same classes either way. Edit stays right, baseline-aligned
+                      with brand so every bottom edge sits at the same 24px inset.
+                      Same iOS glass pair as X, with Edit's agreed stadium
+                      metrics (py-2/px-4, 14px). */}
                   <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 p-6 z-20">
                     <div>
                       <h3 className="text-2xl font-bold text-white drop-shadow-lg line-clamp-2 leading-snug">
-                        {product.productName}
+                        {overlay === 'product'
+                          ? product.productName
+                          : (product.contentCode ?? '—')}
                       </h3>
                       <span className="mt-1 block text-base text-white drop-shadow-md">
-                        {product.brand}
+                        {overlay === 'product'
+                          ? product.brand
+                          : (JENIS_LABELS[product.jenis] ?? product.jenis)}
                       </span>
                     </div>
                     <Button

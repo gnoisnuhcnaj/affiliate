@@ -195,6 +195,7 @@ export function ProductsList({
         <ProductCarouselModal
           products={carouselItems}
           initialIndex={selectedSlideIndex}
+          overlay="product"
           onClose={() => setShowCarousel(false)}
           renderDrawer={(product, open, onDrawerClose) => (
             <ProductRegistryDrawer
