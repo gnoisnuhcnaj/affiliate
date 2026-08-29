@@ -18,7 +18,7 @@ import {
 } from '@/components/ui/carousel'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { QuickReportPopover } from './quick-report-popover'
+import { QuickReportPanel } from './quick-report-popover'
 import { alignStripThumb } from '@/lib/strip-align'
 import { STRIP_SPRING, useStripSelectGuard } from '@/lib/strip-reorder'
 import { JENIS_LABELS } from '@/lib/photos'
@@ -247,14 +247,29 @@ export function CarouselBody({
             the column (68px offset + ~130px width) would hang past the
             viewport edge — the same physics as the variant strip, but this
             column is ALWAYS present, so it gets the safer breakpoint. The X
-            close still covers touch layouts. */}
-        <div
-          className={`absolute top-0 left-full z-20 ml-[4.25rem] hidden flex-col items-start gap-3 lg:flex ${isDarkTheme ? 'text-white' : 'text-black'}`}
-        >
-          <QuickReportPopover
-            content={products[currentSlide]}
-            open={reportOpen}
-            onOpenChange={setReportOpen}
+            close still covers touch layouts.
+            When reportOpen, the QuickReportPanel replaces the column: mounted
+            inline (NOT a popover — Radix side would flip it left over the
+            photo) with h-full so it stretches to the card's full height,
+            facing right.  */}
+        {reportOpen && products[currentSlide] ? (
+          <div
+            // w clamp: 68px offset + panel must not pass the viewport's right
+            // edge. Card right edge = (100vw - cardW)/2 + cardW = 50vw +
+            // 50dvh*9/16, so the available width is 50vw - 50dvh*9/16 -
+            // 4.25rem.
+            className={`absolute top-0 left-full z-20 ml-[4.25rem] hidden h-full lg:block w-[min(384px,calc(50vw-50dvh*9/16-4.25rem))] ${
+              isDarkTheme ? 'text-white' : 'text-black'
+            }`}
+          >
+            <QuickReportPanel
+              content={products[currentSlide]}
+              onClose={() => setReportOpen(false)}
+            />
+          </div>
+        ) : (
+          <div
+            className={`absolute top-0 left-full z-20 ml-[4.25rem] hidden flex-col items-start gap-3 lg:flex ${isDarkTheme ? 'text-white' : 'text-black'}`}
           >
             <Button
               variant="ghost"
@@ -263,26 +278,26 @@ export function CarouselBody({
             >
               Quick Report
             </Button>
-          </QuickReportPopover>
-          {/* The trigger wraps a SPAN, not the button: disabled buttons have
-              pointer-events:none, so a direct asChild trigger would never
-              receive the hover and the tooltip would never show. */}
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <span className="inline-flex">
-                {/* Disabled placeholder — Auto Schedule is coming soon. */}
-                <Button
-                  variant="ghost"
-                  disabled
-                  className="rounded-full border px-4 py-2 text-sm font-medium shadow-lg backdrop-blur-md backdrop-saturate-150"
-                >
-                  Auto Schedule
-                </Button>
-              </span>
-            </TooltipTrigger>
-            <TooltipContent>Segera hadir</TooltipContent>
-          </Tooltip>
-        </div>
+            {/* The trigger wraps a SPAN, not the button: disabled buttons have
+                pointer-events:none, so a direct asChild trigger would never
+                receive the hover and the tooltip would never show. */}
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span className="inline-flex">
+                  {/* Disabled placeholder — Auto Schedule is coming soon. */}
+                  <Button
+                    variant="ghost"
+                    disabled
+                    className="rounded-full border px-4 py-2 text-sm font-medium shadow-lg backdrop-blur-md backdrop-saturate-150"
+                  >
+                    Auto Schedule
+                  </Button>
+                </span>
+              </TooltipTrigger>
+              <TooltipContent>Segera hadir</TooltipContent>
+            </Tooltip>
+          </div>
+        )}
 
         {/* Variant slots: a single column of thumbnails FLOATING left of the
             9:16 card — absolutely positioned so its presence never moves the

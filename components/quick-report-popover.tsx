@@ -80,7 +80,7 @@ function emptySection(): QuickReportSection {
 }
 
 /**
- * One-click Quick Report as a compact popover (spec: .scratch/quick-report-popover):
+ * One-click Quick Report form (spec: .scratch/quick-report-popover):
  * one section per platform — pick the Akun inside the section (filtered to that
  * platform), paste the post link (must match the platform), pick featured
  * products (PRIMARY pre-selected; TikTok brand-lock per section), set the date
@@ -88,31 +88,32 @@ function emptySection(): QuickReportSection {
  * Schedule's territory). One PIC is shared by all sections. Submission posts
  * each section sequentially to the existing unggahan endpoint and reports
  * per-line success/failure.
+ *
+ * The panel FILLS its parent height (flex h-full): the preview morph hosts it
+ * inline at full card height; the popover variant (below) wraps it in a
+ * fixed-height PopoverContent for the list view.
  */
-export function QuickReportPopover({
+export function QuickReportPanel({
   content,
-  open,
-  onOpenChange,
-  children,
+  onClose,
 }: {
-  content: QuickReportContent | null
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  /** Trigger element; the popover anchors to it. */
-  children: ReactNode
+  content: QuickReportContent
+  /** Called after a fully successful submit (the host closes the panel). */
+  onClose: () => void
 }) {
-  const [saving, setSaving] = useState(false)
   const [attempted, setAttempted] = useState(false)
+  const [saving, setSaving] = useState(false)
   const [accounts, setAccounts] = useState<AccountOption[]>([])
   const [members, setMembers] = useState<MemberOption[]>([])
   const [sections, setSections] = useState<QuickReportSection[]>([])
   const [picMemberId, setPicMemberId] = useState('')
 
-  // Reseed from the content whenever the popover opens; accounts/members are
-  // fetched on demand — the /content page does not carry them.
+  // Reseed from the content on mount (the host mounts/unmounts the panel);
+  // accounts/members are fetched on demand — the /content page does not carry
+  // them.
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
-    if (!open || !content) return
+    if (!content) return
     // The first section opens with the content's featured products —
     // PRIMARY pre-selected (grilling Q12).
     setSections([{ ...emptySection(), productIds: content.products.flatMap((p) => (p.productId ? [p.productId] : [])) }])
@@ -159,7 +160,7 @@ export function QuickReportPopover({
     return () => {
       alive = false
     }
-  }, [open, content])
+  }, [content])
   /* eslint-enable react-hooks/set-state-in-effect */
 
   // Only the content's own featured products can be marketed by its report
@@ -249,7 +250,7 @@ export function QuickReportPopover({
       if (skipped.length > 0) {
         toast.info(`${skipped.length} section dilewati karena error sebelumnya`)
       }
-      if (failed.length === 0) onOpenChange(false)
+      if (failed.length === 0) onClose()
     } finally {
       setSaving(false)
     }
@@ -259,21 +260,23 @@ export function QuickReportPopover({
 
   const contentLabel = content.contentCode ?? content.judul ?? content.id
 
+  // Inline panel: fills the host's height AND width (flex h-full w-full) —
+  // the preview morph stretches it to the card's full height at a clamped
+  // width; the popover variant (bottom of this file) wraps it in a fixed-size
+  // PopoverContent.
   return (
-    <Popover open={open} onOpenChange={onOpenChange}>
-      <PopoverTrigger asChild>{children}</PopoverTrigger>
-      <PopoverContent className="w-96 p-0" align="end">
-        <div className="flex items-center justify-between gap-2 border-b px-4 py-3">
-          <div className="min-w-0">
-            <p className="text-sm font-semibold leading-none">Quick Report</p>
-            <p className="mt-1 truncate text-xs text-muted-foreground">{contentLabel}</p>
-          </div>
-          <span className="shrink-0 rounded-full bg-secondary px-2 py-0.5 text-xs text-secondary-foreground">
-            {JENIS_LABELS[content.jenis] ?? content.jenis}
-          </span>
+    <div className="flex h-full w-full flex-col overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-lg">
+      <div className="flex items-center justify-between gap-2 border-b px-4 py-3">
+        <div className="min-w-0">
+          <p className="text-sm font-semibold leading-none">Quick Report</p>
+          <p className="mt-1 truncate text-xs text-muted-foreground">{contentLabel}</p>
         </div>
+        <span className="shrink-0 rounded-full bg-secondary px-2 py-0.5 text-xs text-secondary-foreground">
+          {JENIS_LABELS[content.jenis] ?? content.jenis}
+        </span>
+      </div>
 
-        <ScrollArea className="max-h-[min(60vh,480px)]">
+      <ScrollArea className="min-h-0 flex-1">
           <FieldGroup className="p-4">
             {/* PIC is shared by every section — one reporter, one PIC. */}
             <Field>
@@ -466,11 +469,42 @@ export function QuickReportPopover({
           </FieldGroup>
         </ScrollArea>
 
-        <div className="border-t p-3">
-          <Button onClick={handleSubmit} disabled={saving} className="w-full">
-            {saving ? 'Menyimpan...' : `Simpan ${sections.length > 1 ? `${sections.length} Unggahan` : 'Unggahan'}`}
-          </Button>
-        </div>
+      <div className="border-t p-3">
+        <Button onClick={handleSubmit} disabled={saving} className="w-full">
+          {saving ? 'Menyimpan...' : `Simpan ${sections.length > 1 ? `${sections.length} Unggahan` : 'Unggahan'}`}
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Popover variant for surfaces where an inline full-height panel would not
+ * fit (list view row menu): the SAME QuickReportPanel inside a fixed-size
+ * PopoverContent, anchored to the trigger.
+ */
+export function QuickReportPopover({
+  content,
+  open,
+  onOpenChange,
+  children,
+}: {
+  content: QuickReportContent | null
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  /** Trigger element; the popover anchors to it. */
+  children: ReactNode
+}) {
+  return (
+    <Popover open={open} onOpenChange={onOpenChange}>
+      <PopoverTrigger asChild>{children}</PopoverTrigger>
+      <PopoverContent className="h-[min(80vh,640px)] w-96 p-0" align="end">
+        {content && (
+          <QuickReportPanel
+            content={content}
+            onClose={() => onOpenChange(false)}
+          />
+        )}
       </PopoverContent>
     </Popover>
   )
