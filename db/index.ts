@@ -1,5 +1,4 @@
 import path from 'node:path'
-import fs from 'node:fs'
 import { Pool } from 'pg'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { drizzle as drizzleNodePg } from 'drizzle-orm/node-postgres'
@@ -9,6 +8,7 @@ import type { PgliteDatabase } from 'drizzle-orm/pglite'
 import { drizzle as drizzlePglite } from 'drizzle-orm/pglite'
 import { migrate as migratePglite } from 'drizzle-orm/pglite/migrator'
 import * as schema from './schema'
+import { acquireDbLock, lockConflictMessage } from '@/lib/db-lock'
 
 const MIGRATIONS_DIR = path.join(process.cwd(), 'drizzle')
 
@@ -31,10 +31,18 @@ async function createDb(): Promise<Db> {
     return db
   }
 
-  // Local dev: embedded Postgres (PGlite), persisted under data/pg
+  // Local dev: embedded Postgres (PGlite), persisted under data/pg.
+  // PGlite is in-process: two processes on one data dir corrupt it. The
+  // globalThis singleton (below) only covers two instances in ONE process, so
+  // claim a cross-process lock before opening — refuse rather than corrupt.
   const dataDir = path.join(process.cwd(), 'data')
-  fs.mkdirSync(dataDir, { recursive: true })
-  const client = new PGlite(path.join(dataDir, 'pg'))
+  const pgDir = path.join(dataDir, 'pg')
+  const lock = acquireDbLock(pgDir, 'dev server / skrip')
+  if (!lock.acquired) {
+    throw new Error(lockConflictMessage(lock, pgDir))
+  }
+
+  const client = new PGlite(pgDir)
   const db = drizzlePglite(client, { schema })
   await migratePglite(db, { migrationsFolder: MIGRATIONS_DIR })
   return db

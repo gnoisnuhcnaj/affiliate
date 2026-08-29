@@ -124,13 +124,41 @@ pnpm staff:create   # buat anggota tim + login (ADR-0010): --name --username --p
 PGlite (database lokal di `data/pg`) bisa corrupt jika:
 - Ada **lebih dari satu proses** yang membuka `data/pg` bersamaan (misal 2 dev server)
 - Dev server dimatikan paksa (kill -9) saat sedang write
-- **`pnpm build` dijalankan saat dev server aktif** — build menyalakan server sendiri yang ikut membuka `data/pg` (dua instance → corrupt). Matikan dev server dulu, atau build dulu baru dev.
 
-Gejala: app error 500, log `RuntimeError: Aborted()`, PGlite tidak bisa dibuka.
+Gejala: app error 500, log `RuntimeError: Aborted()` / `Aborted()`, PGlite tidak bisa dibuka.
 
-**Pemulihan:** jalankan `pnpm tsx scripts/restore-from-sqlite-backup.ts` (lihat komentar di file script untuk langkah-langkahnya). Backup sumber: `data/app.db` (SQLite snapshot).
+**Aturan:** hanya SATU proses yang boleh membuka `data/pg`; matikan dev server dengan graceful (Ctrl+C, bukan kill -9).
 
-**Aturan:** hanya SATU proses yang boleh membuka data/pg; matikan dev server dengan graceful (Ctrl+C, bukan kill -9).
+### Guard otomatis (sejak 2026-08-30)
+
+Dua lapis pelindung, masing-masing menutupi celaka yang berbeda:
+
+- **Dua instance dalam satu proses** → `globalThis` singleton pemegang *promise* di `db/index.ts`
+  (Next 16 dev bisa mengevaluasi modul di lebih dari satu runtime: RSC vs route handler).
+- **Dua proses** → `lib/db-lock.ts`: lock advisory di `data/pg/.pglite.lock` berisi PID pemegang.
+  Proses kedua **ditolak dengan pesan yang menyebut PID & tujuan pemegang**, bukan ikut membuka.
+  Lock basi (pemilik mati) dideteksi lewat `isPidAlive` — termasuk penanganan zombie, supaya
+  restart cepat setelah kill tidak ikut terblokir.
+
+Keduanya gagal-aman di jalur yang benar: kalau lock tertolak, `createDb()` melempar error
+dan PGlite tidak pernah dibuka.
+
+Catatan: korupsi yang sudah terjadi **tidak bisa dicegah mundur** oleh guard — guard hanya
+mencegah kejadian berikutnya.
+
+### Pemulihan
+
+1. **Reset bersih (utama):** pindahkan `data/pg` → `data/pg.corrupt-<tanggal>` (jangan
+   dihapus), lalu start dev server — auto-migrate membuat ulang skema kosong. Data lokal
+   hilang, produksi tidak tersentuh.
+2. `pnpm tsx scripts/restore-from-sqlite-backup.ts` — **hati-hati**: backup `data/app.db`
+   berisi snapshot lama. Periksa isinya dulu; kalau backup lebih tua dari skema sekarang
+   (atau masih memuat tabel yang sudah dihapus seperti `collections`/`photos`), restore justru
+   membuat keadaan lebih buruk daripada reset bersih.
+
+⚠️ **Backup otomatis belum terpasang** (`crontab` kosong) meski
+`scripts/setup-backup-cron.sh` & `scripts/backup-postgres.sh` sudah ada. Detail forensik
+13 korupsi dalam 8 hari: `.scratch/dev-stale-render/pglite-corruption-forensik.md`.
 
 ## Agent skills
 
