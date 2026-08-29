@@ -26,7 +26,6 @@ import {
   validateQuickReportSections,
   type QuickReportSection,
 } from '@/lib/quick-report'
-import { JENIS_LABELS } from '@/lib/photos'
 
 /** Shared with NewUnggahanDialog (single source lives there for now). */
 import { PLATFORM_LABELS } from './new-unggahan-dialog'
@@ -258,8 +257,6 @@ export function QuickReportPanel({
 
   if (!content) return null
 
-  const contentLabel = content.contentCode ?? content.judul ?? content.id
-
   // Inline panel: fills the host's height AND width (flex h-full w-full) —
   // the preview morph stretches it to the card's full height at a clamped
   // width; the popover variant (bottom of this file) wraps it in a fixed-size
@@ -267,13 +264,15 @@ export function QuickReportPanel({
   return (
     <div className="flex h-full w-full flex-col overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-lg">
       <div className="flex items-center justify-between gap-2 border-b px-4 py-3">
-        <div className="min-w-0">
-          <p className="text-sm font-semibold leading-none">Quick Report</p>
-          <p className="mt-1 truncate text-xs text-muted-foreground">{contentLabel}</p>
-        </div>
-        <span className="shrink-0 rounded-full bg-secondary px-2 py-0.5 text-xs text-secondary-foreground">
-          {JENIS_LABELS[content.jenis] ?? content.jenis}
-        </span>
+        <p className="text-sm font-semibold leading-none">Quick Report</p>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Tutup panel"
+          onClick={onClose}
+        >
+          <X />
+        </Button>
       </div>
 
       <ScrollArea className="min-h-0 flex-1">
