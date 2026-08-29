@@ -236,26 +236,20 @@ export function CarouselBody({
             embla track's min-content (SUM of every product slide), so with
             2+ photo products the whole composition overflowed the dialog
             and the active card hung far outside it. */}
-        {/* Outer named hover group: the card keeps its own `group` (used by
-            the in-card Edit button), while `group/actions` lights the floating
-            right column from the WHOLE row hover (card + strip). */}
-        <div className="group/actions relative flex min-w-0 items-center">
+        <div className="relative flex min-w-0 items-center">
         {/* Floating RIGHT column (spec revision 2026-08-29): Quick Report and
             Auto Schedule live OUTSIDE the photo, top-aligned with the card —
             mirrored from the variant strip that floats LEFT. Inside the row div
             so `left-full` anchors to the row (== card box); ml-[4.25rem] is the
             strip's 68px offset, clearing the carousel's next-arrow (48px).
-            Hidden on phones: touch has no hover, so the column would be
-            unreachable — the X close still works there. lg:flex: below ~1024px
+            ALWAYS visible (2026-08-29 follow-up: no hover gating — the buttons
+            must be findable without hunting for them). lg:flex: below ~1024px
             the column (68px offset + ~130px width) would hang past the
             viewport edge — the same physics as the variant strip, but this
-            column is ALWAYS present, so it gets the safer breakpoint. Stays
-            visible while the Quick Report popover is open (pointer has left
-            the row). */}
+            column is ALWAYS present, so it gets the safer breakpoint. The X
+            close still covers touch layouts. */}
         <div
-          className={`absolute top-0 left-full z-20 ml-[4.25rem] hidden flex-col items-start gap-3 opacity-0 transition-opacity lg:flex group-hover/actions:opacity-100 ${
-            reportOpen ? 'opacity-100' : ''
-          } ${isDarkTheme ? 'text-white' : 'text-black'}`}
+          className={`absolute top-0 left-full z-20 ml-[4.25rem] hidden flex-col items-start gap-3 lg:flex ${isDarkTheme ? 'text-white' : 'text-black'}`}
         >
           <QuickReportPopover
             content={products[currentSlide]}
@@ -559,6 +553,7 @@ export function ProductCarouselModal({
   initialIndex,
   onClose,
   onPhotoDeleted,
+  overlay,
   renderDrawer,
 }: ProductCarouselModalProps) {
   return (
@@ -584,6 +579,7 @@ export function ProductCarouselModal({
           initialIndex={initialIndex}
           onClose={onClose}
           onPhotoDeleted={onPhotoDeleted}
+          overlay={overlay}
           renderDrawer={renderDrawer}
         />
       </DialogContent>
