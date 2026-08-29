@@ -71,7 +71,11 @@ export async function requireRoleWithToken(
 
 /** Signature-only check — used by GET handlers (no DB roundtrip). */
 export async function requireAuth(): Promise<NextResponse | null> {
-  warnAuthDisabled()
+  // Fail-open dev mode: no secret configured — every request admitted.
+  if (!dashboardAuthEnabled()) {
+    warnAuthDisabled()
+    return null
+  }
   const token = (await cookies()).get(SESSION_COOKIE)?.value
   if (!verifySessionToken(token)) {
     return unauthorized()
