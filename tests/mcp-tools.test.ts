@@ -2,11 +2,11 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { createTestDb } from './helpers/test-db'
-import type { DbConnection } from '@/db'
-import { accounts, collections, collectionContents, hunts, contentProducts, contents, postings, products, tasks, unggahans } from '@/db/schema'
+import { accounts, hunts, contentProducts, contents, postings, products, tasks, unggahans } from '@/db/schema'
 import { startOfTodayIso } from '@/lib/day-window'
 import { dispatchTool } from '@/lib/mcp-tools'
 import type { McpStorage } from '@/lib/mcp-tools'
+import { seedContent, seedHunt, seedTask } from './helpers/seed-content'
 
 // r2Configured() requires the full S3_* set; tests never touch real storage
 // (the screenshot tool runs behind the injectable fake storage), so a minimal
@@ -19,21 +19,18 @@ beforeAll(() => {
   process.env.S3_PUBLIC_URL ??= 'https://cdn.example.com'
 })
 
-async function seedAssignedTask(db: DbConnection) {
-  const collectionId = nanoid()
-  await db.insert(collections).values({ id: collectionId, name: 'Outfit A', captionTemplate: 'Nice! {link}' })
+async function seedAssignedTask(db: Awaited<ReturnType<typeof createTestDb>>) {
+  const contentId = await seedContent(db, { shopeeLink: 'https://s.shopee.co.id/x' })
   const accountId = nanoid()
   await db.insert(accounts).values({ id: accountId, username: 'agent.one', dailyLimit: 50 })
-  const huntId = nanoid()
-  await db.insert(hunts).values({ id: huntId, postUrl: 'https://threads.net/@x/post/1', authorUsername: 'x' })
-  const taskId = nanoid()
-  await db.insert(tasks).values({ id: taskId, collectionId, huntId, status: 'assigned', accountId })
-  return { collectionId, accountId, huntId, taskId }
+  const huntId = await seedHunt(db)
+  const taskId = await seedTask(db, contentId, huntId, { status: 'assigned', accountId })
+  return { contentId, accountId, huntId, taskId }
 }
 
 /** Registers a product and links it to a photo as its PRIMARY featured row (ADR-0008). */
 async function seedPrimaryProduct(
-  db: DbConnection,
+  db: Awaited<ReturnType<typeof createTestDb>>,
   contentId: string,
   opts: { name?: string; brand?: string; shopeeLink: string },
 ): Promise<string> {
@@ -83,16 +80,10 @@ describe('dispatchTool — write cycle', () => {
 
   it('fetchTasks assigns pending tasks with valid payloads', async () => {
     const db = await createTestDb()
-    const { collectionId, huntId, taskId } = await seedAssignedTask(db)
+    const { huntId, taskId } = await seedAssignedTask(db)
     // fetchAndAssignTasks only picks PENDING tasks; flip the seeded assigned
     // one back so this test exercises the assignment path itself.
     await db.update(tasks).set({ status: 'pending', accountId: null, assignedAt: null }).where(eq(tasks.id, taskId))
-    // A fetchable task also needs at least one postable (single_photo) content
-    // with a primary product in its collection.
-    const contentId = nanoid()
-    await db.insert(contents).values({ id: contentId, filename: 'a.jpg' })
-    await seedPrimaryProduct(db, contentId, { shopeeLink: 'https://s.shopee.co.id/x' })
-    await db.insert(collectionContents).values({ collectionId, contentId, position: 0 })
 
     const result = await dispatchTool(db, 'fetchTasks', {})
     expect(result.isError).toBe(false)
@@ -318,7 +309,6 @@ describe('dispatchTool — read tools', () => {
       {
         id: nanoid(),
         taskId: (await db.select().from(tasks))[0].id,
-        collectionId: (await db.select().from(collections))[0].id,
         accountId,
         targetPostUrl: 'https://threads.net/@x/post/1',
         commentPermalink: 'https://threads.net/@a/c/old',
@@ -338,7 +328,7 @@ describe('dispatchTool — read tools', () => {
 })
 
 describe('dispatchTool — unggahan metrics cycle', () => {
-  async function seedUnggahan(db: DbConnection, platform = 'threads') {
+  async function seedUnggahan(db: Awaited<ReturnType<typeof createTestDb>>, platform = 'threads') {
     const itemId = nanoid()
     await db.insert(contents).values({ id: itemId, filename: 'poster.jpg' })
     const accountId = nanoid()

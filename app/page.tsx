@@ -1,11 +1,12 @@
 import Link from 'next/link'
-import { desc, eq, gte, sql } from 'drizzle-orm'
+import { and, desc, eq, exists, gte, inArray, sql } from 'drizzle-orm'
 import { Button } from '@/components/ui/button'
 import { OverviewCards, type OverviewStats } from '@/components/overview-cards'
 import { PostingsChart, type DailyPosting } from '@/components/postings-chart'
 import { PostingsTable, type PostingRow } from '@/components/postings-table'
 import { getDb } from '@/db'
-import { accounts, collections, postings, tasks } from '@/db/schema'
+import { accounts, contentProducts, contents, postings, tasks } from '@/db/schema'
+import { POSTABLE_JENIS } from '@/lib/task-generation'
 import { isAgentOnline, lastHeartbeatAt } from '@/lib/heartbeat'
 import { timeAgo } from '@/lib/format'
 
@@ -28,11 +29,21 @@ export default async function OverviewPage() {
   const db = await getDb()
   if (!db) return <div className="text-destructive">Database not available</div>
 
-  const [todayRows, allPostings, activeCollections, activeAccounts, pendingTasks, recentRows, perCollection] =
+  const [todayRows, allPostings, postableContents, activeAccounts, pendingTasks, recentRows] =
     await Promise.all([
       db.select().from(postings).where(gte(postings.postedAt, startOfTodayIso())),
       db.select().from(postings),
-      db.select().from(collections).where(eq(collections.status, 'active')),
+      // Content the agent can actually spread: single photo / carousel with at
+      // least one product (same eligibility rule as lib/task-generation.ts).
+      db
+        .select({ id: contents.id })
+        .from(contents)
+        .where(
+          and(
+            inArray(contents.jenis, POSTABLE_JENIS),
+            exists(db.select().from(contentProducts).where(eq(contentProducts.contentId, contents.id))),
+          ),
+        ),
       db.select().from(accounts).where(eq(accounts.status, 'active')),
       db.select().from(tasks).where(eq(tasks.status, 'pending')),
       db
@@ -40,16 +51,7 @@ export default async function OverviewPage() {
         .from(postings)
         .orderBy(desc(postings.postedAt))
         .limit(50),
-      db
-        .select({ collectionId: postings.collectionId, count: sql<number>`count(*)` })
-        .from(postings)
-        .groupBy(postings.collectionId),
     ])
-
-  const collectionRows = await db.select().from(collections)
-  const nameById = new Map(collectionRows.map((c: typeof collections.$inferSelect) => [c.id, c.name]))
-  const sorted = perCollection.sort((a: { collectionId: string; count: number | string }, b: { collectionId: string; count: number | string }) => Number(b.count) - Number(a.count))
-  const topCollection = sorted.length > 0 ? sorted[0] : undefined
 
   // One query for the last 90 days feeds both the weekly trend and the daily series.
   const last90 = await db.select().from(postings).where(gte(postings.postedAt, daysAgoIso(90)))
@@ -96,8 +98,7 @@ export default async function OverviewPage() {
     todayPostings: todayRows.length,
     weekDelta,
     totalPostings: allPostings.length,
-    activeCollections: activeCollections.length,
-    topCollectionName: (topCollection && nameById.get((topCollection as { collectionId: string }).collectionId)) ?? null,
+    postableContents: postableContents.length,
     activeAccounts: activeAccounts.length,
     pendingTasks: pendingTasks.length,
   }

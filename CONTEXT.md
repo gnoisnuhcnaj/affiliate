@@ -11,7 +11,7 @@ Produk brand yang terdaftar di registry, memegang Link Produk Langsung (Shopee w
 _Avoid_: item, barang
 
 **Content**:
-Satu-satunya item aset library di halaman /Content — berjenis `single_photo` (satu gambar, bahan komentar posting), `carousel` (slide berurutan; Cover = slide 1 di kolom filename, slide 2..N di tabel content_slides), atau `reel` (video; key-nya di video_filename). Satu Content menampilkan **daftar produk berurutan** (tabel content_products, snapshot saat link — lihat ADR-0008); wajib minimal satu produk. Hanya single_photo yang boleh masuk Koleksi dan payload task agent (lihat ADR-0007).
+Satu-satunya item aset library di halaman /Content — berjenis `single_photo` (satu gambar, bahan komentar posting), `carousel` (slide berurutan; Cover = slide 1 di kolom filename, slide 2..N di tabel content_slides), atau `reel` (video; key-nya di video_filename). Satu Content menampilkan **daftar produk berurutan** (tabel content_products, snapshot saat link — lihat ADR-0008); wajib minimal satu produk. `single_photo` dan `carousel` bisa jadi bahan Task agent; `reel` tidak (lihat ADR-0012).
 _Avoid_: image, gambar, asset, foto
 
 **ID Content**:
@@ -24,7 +24,7 @@ _Avoid_: nama konten (ambigu), title
 _Avoid_: nama konten (ambigu), title
 
 **Produk Utama**:
-Produk pada posisi pertama daftar produk sebuah Content (baris position 1 di `content_products`). Menyumbang fallback label "brand · product", badge brand di tampilan daftar, dan `{link}` Template Caption saat konten ikut Koleksi (Content pertama koleksinya yang menentukan).
+Produk pada posisi pertama daftar produk sebuah Content (baris position 1 di `content_products`). Menyumbang fallback label "brand · product", badge brand di tampilan daftar, serta `{link}` dan link top-level payload Task (lihat ADR-0008).
 _Avoid_: produk andalan, main product, produk pertama (ambigu dengan urutan slide)
 
 **Foto Produk Tambahan**:
@@ -56,21 +56,17 @@ Pembeda pengoperasian sebuah Akun: `agent` (dijalankan Hermes) atau `human` (dio
 _Avoid_: staff (nilai lama), Ditangani
 
 **Link Efektif**:
-Link yang benar-benar dipakai saat diposting, di-resolve LIVE dari kondisi produk terbaru saat task diambil: Link Affiliate platform itu bila ada, kalau tidak Link Produk Langsung. Di-resolve per produk unggulan konten; `{link}` dan link top-level payload memakai Produk Utama Content pertama Koleksi (lihat ADR-0008). Perubahan link produk otomatis berlaku ke semua konten yang menampilkannya.
+Link yang benar-benar dipakai saat diposting, di-resolve LIVE dari kondisi produk terbaru saat task diambil: Link Affiliate platform itu bila ada, kalau tidak Link Produk Langsung. Di-resolve per produk unggulan konten; `{link}` dan link top-level payload memakai Produk Utama Content yang jadi bahan Task (lihat ADR-0008). Perubahan link produk otomatis berlaku ke semua konten yang menampilkannya.
 _Avoid_: link aktif, current link
 
 ### Distribusi
 
-**Koleksi**:
-Album berisi item Content single_photo + template caption — bahan yang dipakai agent untuk menyusun satu komentar (join table `collection_contents`).
-_Avoid_: album, kampanye, bundle
-
 **Template Caption**:
-Teks caption dengan placeholder `{link}` yang tersubstitusi link affiliate foto pertama saat task diambil agent.
-_Avoid_: template teks
+Teks caption global (disimpan di tabel `app_settings`, diedit dari halaman /Content) dengan placeholder `{produk}` dan `{link}` yang tersubstitusi saat Task diambil agent: `{produk}` = daftar nama produk Content dipisah koma, `{link}` = Link Efektif Produk Utama.
+_Avoid_: template teks, caption koleksi
 
 **Task**:
-Perintah posting satu koleksi ke satu postingan viral dengan satu akun.
+Perintah menuliskan satu komentar berisi satu Content (`single_photo` atau `carousel`) ke satu postingan viral dengan satu akun. Foto yang dikirim: `single_photo` = satu foto; `carousel` = cover + slide 2..N. Caption di-render dari Template Caption (lihat ADR-0012).
 _Avoid_: job, pekerjaan
 
 **Blocker**:

@@ -53,14 +53,14 @@ Daftar tools MCP (11):
 | listUnggahanMetricsQueue | Ambil unggahan yang minta diukur engagement-nya (`limit` 1–100, default 20) |
 | reportUnggahanMetrics | Lapor angka engagement satu unggahan — nama metric bebas, maks 30 key numerik ≥ 0; jadi snapshot immutable |
 
-REST tetap antarmuka utama dan referensi perilaku; kedua jalur menulis ke database yang sama. Tool tulis HANYA mencakup siklus posting-tracker — master data (produk/foto/album/akun) tidak bisa diubah lewat MCP.
+REST tetap antarmuka utama dan referensi perilaku; kedua jalur menulis ke database yang sama. Tool tulis HANYA mencakup siklus posting-tracker — master data (produk/content/akun) tidak bisa diubah lewat MCP.
 
 ## Siklus kerja (cron, tiap 30 menit)
 
 1. `POST /api/agent/heartbeat` — body `{}`.
 2. `GET /api/agent/tasks?limit=5` — ambil task. Setiap task berisi:
    - `taskId`, `postUrl` (postingan target), `authorUsername`
-   - `photos` (daftar `{url, affiliateLink, tiktokAffiliateLink, productName, brand}` — urutan carousel; hanya foto Single Photo yang mengalir ke sini — carousel/reel tidak punya representasi komentar Threads; setiap foto punya link efektif Shopee, link efektif TikTok (bisa null bila tidak ada link TikTok), nama produk, dan brand-nya sendiri; link di-resolve LIVE dari kondisi produk terbaru saat fetch), `caption` (caption SIAP PAKAI: template dengan link affiliate sudah tersubstitusi — dirender fresh tiap fetch), `captionTemplate` (template mentah, untuk kompatibilitas), `affiliateLink` (link foto pertama)
+   - `photos` (daftar `{url, affiliateLink, tiktokAffiliateLink, productName, brand}` — foto Content yang harus dilampirkan, berurutan: Content Single Photo = 1 foto, Content Carousel = cover lalu slide 2..N. Slide ke-N memakai produk ke-N; slide yang melebihi jumlah produk jatuh ke produk utama, jadi setiap foto selalu punya link affiliate. Reel tidak pernah jadi task. Setiap foto punya link efektif Shopee, link efektif TikTok (bisa null bila tidak ada link TikTok), nama produk, dan brand-nya sendiri; link di-resolve LIVE dari kondisi produk terbaru saat fetch), `caption` (caption SIAP PAKAI: template global dengan `{produk}` dan `{link}` sudah tersubstitusi — dirender fresh tiap fetch), `captionTemplate` (template mentah, untuk kompatibilitas), `affiliateLink` (link foto pertama)
    - `accountUsername` (akun Threads yang WAJIB dipakai untuk task ini)
    - Jika `tasks` kosong, berhenti siklus ini.
 3. Untuk setiap task, berurutan:

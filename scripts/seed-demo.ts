@@ -8,15 +8,15 @@
  *   pnpm seed:demo -- --env prod  # targets https://affiliate.livougroup.com (reads .env.production)
  *   pnpm seed:demo -- --base-url http://localhost:3001  # any other running instance (local only)
  *
- * Idempotency: photo upload skips by productName; collections/accounts/hunts
- * skip on conflict. Reruns add a new metrics snapshot but create no duplicates.
+ * Idempotency: photo upload skips by productName; accounts/hunts skip on
+ * conflict. Reruns add a new metrics snapshot but create no duplicates.
  *
  * Photos are generated solid-color placeholder PNGs (no image libraries needed)
  * uploaded through the target's own upload endpoint, which stores them in R2.
  *
  * All dummy rows carry the 🧪 marker in free-text fields; Hermes accounts use
- * the dummy_ username prefix. Cleanup is manual (dashboard API deletes cover
- * collections/accounts/photos; hunts/tasks/postings need DB access).
+ * the dummy_ username prefix. Cleanup is manual (dashboard API deletes
+ * accounts/photos; hunts/tasks/postings need DB access).
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -24,9 +24,8 @@ import zlib from 'node:zlib'
 
 const PROD_URL = 'https://affiliate.livougroup.com'
 
-// Gallery photos linked to registered products (links snapshotted from the
-// product at upload). 10 of them so a collection album can demo the 9-cell
-// collage "+N" blur.
+// Library contents linked to registered products (links snapshotted from the
+// product at upload). 10 of them so the grid has enough items to page through.
 const GALLERY_LINKED_PHOTOS = [
   { slug: 'dummy-serum-a', rgb: [236, 72, 153] as [number, number, number], productName: 'Serum Glowing', picName: '🧪 PIC Demo' },
   { slug: 'dummy-serum-b', rgb: [244, 114, 182] as [number, number, number], productName: 'Serum Glowing', picName: '🧪 PIC Demo' },
@@ -78,20 +77,9 @@ const REGISTERED_PRODUCTS = [
   },
 ] as const
 
-const COLLECTIONS = [
-  {
-    name: '🧪 Skincare Rutin Livou',
-    captionTemplate: '🧪 Racun skincare! Cek {link} sebelum kehabisan ✨',
-    notes: 'Dummy data — koleksi demo untuk uji sistem',
-    status: 'active' as const,
-  },
-  {
-    name: '🧪 Fashion Hits Minggu Ini',
-    captionTemplate: '🧪 OOTD kece ada di {link} 🔥',
-    notes: 'Dummy data — koleksi demo (paused)',
-    status: 'paused' as const,
-  },
-] as const
+// Template caption global (ADR-0012) — placeholder {produk} dan {link} diisi
+// dari product list Content saat payload agent dibuat.
+const CAPTION_TEMPLATE = '🧪 Racun! {produk} ada di {link} 🔥'
 
 // Akun Sosmed untuk halaman /uploaded — seeding lewat registry tunggal
 // /api/accounts (ADR-0009). Create menuntut identitas lengkap, jadi tiap
@@ -413,7 +401,6 @@ async function main() {
   // product) + 1 multi-product demo content (ADR-0008 — produk wajib ≥1).
   step('Gallery foto')
   const existing = await api<{ contents: Array<{ id: string; products: Array<{ productId: string | null }> }> }>('GET', '/api/contents')
-  const photoIds: string[] = []
   const uploadOne = async (
     filename: string,
     bytes: Buffer,
@@ -454,14 +441,12 @@ async function main() {
       console.log(`  ~ ${source.productName} sudah cukup (${totalForProduct}), skip upload`)
       continue
     }
-    photoIds.push(
-      await uploadOne(
-        `${source.slug}.png`,
-        solidPng(800, 800, source.rgb),
-        source.picName,
-        [productId],
-        source.productName,
-      ),
+    await uploadOne(
+      `${source.slug}.png`,
+      solidPng(800, 800, source.rgb),
+      source.picName,
+      [productId],
+      source.productName,
     )
     uploadedThisRun.set(productId, (uploadedThisRun.get(productId) ?? 0) + 1)
   }
@@ -472,41 +457,25 @@ async function main() {
   if (!multiSerumId || !multiTasId) throw new Error('Produk dummy tidak ditemukan — seed produk dulu')
   const multiFound = existing.contents.find((p) => p.products.length > 1)
   if (multiFound) {
-    console.log('  ~ foto multi-produk sudah ada, skip upload')
-    photoIds.push(multiFound.id)
+    console.log('  ~ konten multi-produk sudah ada, skip upload')
   } else {
-    const bytes = solidPng(800, 800, GALLERY_MULTI_PRODUCT_PHOTO.rgb)
-    const id = await uploadOne(
+    await uploadOne(
       `${GALLERY_MULTI_PRODUCT_PHOTO.slug}.png`,
-      bytes,
+      solidPng(800, 800, GALLERY_MULTI_PRODUCT_PHOTO.rgb),
       GALLERY_MULTI_PRODUCT_PHOTO.picName,
       [multiSerumId, multiTasId],
       '🧪 Konten Multi-Produk',
     )
-    photoIds.push(id)
   }
 
-  // 4. Collections + attach photos. Collection 2 is paused immediately after
-  // creation so hunts 1-4 all get tasks on the active collection only.
-  step('Koleksi')
-  const existingCollections = await api<{ collections: Array<{ id: string; name: string }> }>('GET', '/api/collections')
-  for (const collection of COLLECTIONS) {
-    let id = existingCollections.collections.find((c) => c.name === collection.name)?.id
-    if (!id) {
-      const created = await api<{ id: string }>('POST', '/api/collections', collection)
-      id = created.id
-      if (collection.status === 'paused') {
-        await api('PATCH', `/api/collections/${id}`, { status: 'paused' })
-      }
-      console.log(`  + ${collection.name} (${collection.status})`)
-    } else {
-      console.log(`  ~ ${collection.name} sudah ada, skip create`)
-    }
-    const attach = await api<{ added: number; skipped: number }>('POST', `/api/collections/${id}/contents`, { contentIds: photoIds })
-    console.log(`    foto di album: +${attach.added}, skip ${attach.skipped}`)
-  }
+  // 4. Global caption template (ADR-0012) — tasks are built straight from
+  // Content now, so there is no album to attach photos to anymore.
+  step('Template caption')
+  await api('PATCH', '/api/settings/caption', { value: CAPTION_TEMPLATE })
+  console.log(`  = "${CAPTION_TEMPLATE}"`)
 
-  // 5. Hunts via the agent API (each report auto-generates a task for active collections)
+  // 5. Hunts via the agent API (each report auto-generates a task on an
+  // eligible Content, round-robin)
   step('Hunting')
   const huntIds: string[] = []
   for (const hunt of HUNTS) {
@@ -538,7 +507,7 @@ async function main() {
     tasks: Array<{ taskId: string; postUrl: string; affiliateLink: string; accountUsername: string }>
   }>('GET', '/api/agent/tasks?limit=2')
   if (assigned.tasks.length < 2) {
-    console.log(`  ⚠ hanya ${assigned.tasks.length} task ter-assign (butuh 2) — cek akun aktif & koleksi active`)
+    console.log(`  ⚠ hanya ${assigned.tasks.length} task ter-assign (butuh 2) — cek akun aktif & Content dengan produk`)
   }
   const [doneTask, failedTask] = assigned.tasks
   if (doneTask) {
@@ -645,15 +614,14 @@ async function main() {
   // 11. Summary
   step('Ringkasan')
   const after = await api<{ contents: unknown[] }>('GET', '/api/contents')
-  const afterCollections = await api<{ collections: unknown[] }>('GET', '/api/collections')
   const afterAccounts = await api<{ accounts: unknown[] }>('GET', '/api/accounts')
   const afterProducts = await api<{ products: unknown[] }>('GET', '/api/products')
   const afterUnggahan = await api<{ unggahan: unknown[] }>('GET', '/api/unggahan')
   // Hermes + Sosmed now share ONE registry (ADR-0009) — one combined count.
   console.log(
-    `  foto: ${after.contents.length} | produk: ${afterProducts.products.length} | koleksi: ${afterCollections.collections.length} | akun: ${afterAccounts.accounts.length} | hunts: ${huntIds.length + 1} | unggahan: ${afterUnggahan.unggahan.length}`,
+    `  konten: ${after.contents.length} | produk: ${afterProducts.products.length} | akun: ${afterAccounts.accounts.length} | hunts: ${huntIds.length + 1} | unggahan: ${afterUnggahan.unggahan.length}`,
   )
-  console.log(`\nSelesai ✅ Cek halaman Overview, Gallery, Produk, Koleksi, Uploaded, Hunting, Tracker, dan Akun di ${BASE_URL}`)
+  console.log(`\nSelesai ✅ Cek halaman Overview, Content, Produk, Uploaded, Hunting, Tracker, dan Akun di ${BASE_URL}`)
 }
 
 main().catch((error) => {

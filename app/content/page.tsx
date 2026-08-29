@@ -1,5 +1,7 @@
+import { CaptionTemplateDialog } from '@/components/caption-template-dialog'
 import { ContentViewSwitcher } from '@/components/content-view-switcher'
 import { NewContentSheet, type PicMemberOption } from '@/components/gallery-upload-sheet'
+import { getCaptionTemplate } from '@/lib/settings'
 import { getDb } from '@/db'
 import type { DbConnection } from '@/db'
 import { products } from '@/db/schema'
@@ -36,7 +38,10 @@ export default async function ContentPage({ searchParams }: { searchParams: Prom
             Satu library aset — single photo, carousel, dan reel siap dipakai ulang.
           </p>
         </div>
-        <NewContentSheet products={allProducts} picMembers={picMembers} nextNumber={nextNumber} />
+        <div className="flex items-center gap-2">
+          <CaptionTemplateDialog captionTemplate={await getCaptionTemplate(typedDb)} />
+          <NewContentSheet products={allProducts} picMembers={picMembers} nextNumber={nextNumber} />
+        </div>
       </div>
       {items.length === 0 ? (
         <p className="text-sm text-muted-foreground">Belum ada konten. Tambahkan lewat tombol + New Content di atas.</p>

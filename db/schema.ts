@@ -34,13 +34,16 @@ export const teamMembers = pgTable('team_members', {
 export const SOCIAL_PLATFORMS = ['threads', 'facebook', 'instagram', 'tiktok', 'shopee'] as const
 export type SocialPlatform = (typeof SOCIAL_PLATFORMS)[number]
 
-export const collections = pgTable('collections', {
-  id: text('id').primaryKey(),
-  name: text('name').notNull(),
-  captionTemplate: text('caption_template').notNull(),
-  status: text('status').notNull().default('active'), // 'active' | 'paused'
-  notes: text('notes'),
-  createdAt: text('created_at').notNull().$defaultFn(nowIso),
+/**
+ * Global key/value settings edited from the dashboard (ADR-0012).
+ * Row-level: one row per key. `caption_template` drives the agent's comment
+ * caption — placeholders `{produk}` (product names) and `{link}` (primary
+ * product's effective Shopee link). Read via lib/settings.ts, which falls
+ * back to a code constant when the row is missing.
+ */
+export const appSettings = pgTable('app_settings', {
+  key: text('key').primaryKey(),
+  value: text('value').notNull(),
   updatedAt: text('updated_at').notNull().$defaultFn(nowIso),
 })
 
@@ -51,8 +54,9 @@ export type JenisType = (typeof JENIS_TYPES)[number]
  * One library asset on /content — the single source of assets for the whole
  * app (unified from the former separate `contents` entity, see ADR-0007;
  * table renamed photos→contents 2026-08-28 to match the domain term):
- * - single_photo: one image in `filename` (the only kind allowed into
- *   collections / agent task payloads).
+ * - single_photo: one image in `filename`.
+ * - (both single_photo and carousel are eligible for agent task payloads;
+ *   reel is excluded until the agent can post video comments — ADR-0012.)
  * - carousel: ordered slides; `filename` is the cover (slide 1), slides 2..N
  *   live in content_slides (same split as products.photoFilename/productPhotos).
  * - reel: a video; `videoFilename` holds the storage key and `filename` is ''
@@ -116,20 +120,6 @@ export const contentSlides = pgTable(
     createdAt: text('created_at').notNull().$defaultFn(nowIso),
   },
   (table) => [index('content_slides_content_position_idx').on(table.contentId, table.position)],
-)
-
-export const collectionContents = pgTable(
-  'collection_contents',
-  {
-    collectionId: text('collection_id')
-      .notNull()
-      .references(() => collections.id, { onDelete: 'cascade' }),
-    contentId: text('content_id')
-      .notNull()
-      .references(() => contents.id, { onDelete: 'cascade' }),
-    position: integer('position').notNull(),
-  },
-  (table) => [primaryKey({ columns: [table.collectionId, table.contentId] })],
 )
 
 /**
@@ -211,9 +201,14 @@ export const huntMetrics = pgTable('hunt_metrics', {
 export const tasks = pgTable('tasks', {
   id: text('id').primaryKey(),
   type: text('type').notNull().default('post_comment'),
-  collectionId: text('collection_id')
-    .notNull()
-    .references(() => collections.id),
+  /**
+   * The Content this task will spread (ADR-0012): payload photos come from
+   * the asset itself (single_photo = 1 photo; carousel = cover + slides).
+   * NULL only on legacy rows created before the collection removal — such
+   * tasks can't build a payload and are never assigned (fetchAndAssignTasks
+   * inner-joins contents).
+   */
+  contentId: text('content_id').references(() => contents.id, { onDelete: 'cascade' }),
   huntId: text('hunt_id')
     .notNull()
     .unique()
@@ -248,9 +243,6 @@ export const postings = pgTable('postings', {
     .notNull()
     .unique()
     .references(() => tasks.id),
-  collectionId: text('collection_id')
-    .notNull()
-    .references(() => collections.id),
   accountId: text('account_id')
     .notNull()
     .references(() => accounts.id),

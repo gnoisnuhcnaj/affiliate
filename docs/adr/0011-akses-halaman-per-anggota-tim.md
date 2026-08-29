@@ -15,8 +15,10 @@ sidebar.
   `[]` → `NULL` (`normalizeAllowedPages`) — "bisa login tapi melihat nothing" adalah
   dead-end redirect; cara mematikan seluruh akses adalah mengarsipkan member (status
   inactive, ADR-0010).
-- **Kunci halaman = href nav**: `/content`, `/brand-product`, `/collections`, `/uploaded`,
-  `/tracker`, `/hunting`, `/accounts`, `/team`. **`/` (Overview) dan `/docs` tidak
+- **Kunci halaman = href nav**: `/content`, `/brand-product`, `/uploaded`, `/tracker`,
+  `/hunting`, `/accounts`, `/team`. (`/collections` dihapus 2026-08-29 bersamaan dengan
+  penghapusan Koleksi — lihat [ADR-0012](0012-task-langsung-ke-content-tanpa-koleksi.md);
+  daftar kunci hidup di `lib/pages.ts`, bukan di sini.) **`/` (Overview) dan `/docs` tidak
   diatur** — `/docs` memang publik (proxy exemption), dan Overview dijamin selalu
   terjangkau karena guard me-redirect pelanggar ke `/`. Kebijakan halaman (data + aturan
   murni `canAccessPage`/`normalizeAllowedPages`) tinggal di **`lib/pages.ts`** — file pure

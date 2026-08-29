@@ -181,28 +181,28 @@
           },
           "photos": {
             "type": "array",
-            "description": "Daftar foto carousel sesuai urutan album. Setiap foto punya link affiliate dan identitas produknya sendiri.",
+            "description": "Foto Content yang harus dilampirkan ke komentar, berurutan. `single_photo` = 1 foto; `carousel` = cover lalu slide 2..N. Slide ke-N memakai produk ke-N; slide yang melebihi jumlah produk jatuh ke Produk Utama, jadi setiap foto selalu punya link affiliate. Reel tidak pernah jadi task.",
             "items": {
               "$ref": "#/components/schemas/Photo"
             }
           },
           "captionTemplate": {
             "type": "string",
-            "description": "Template mentah caption koleksi (masih berisi placeholder {link}). Untuk kompatibilitas saja — pakai field `caption`.",
+            "description": "Template caption global mentah (masih berisi placeholder {produk} dan {link}). Untuk kompatibilitas saja — pakai field `caption`.",
             "examples": [
-              "Racun skincare! Cek {link} sebelum kehabisan ✨"
+              "Racun! {produk} ada di {link} 🔥"
             ]
           },
           "caption": {
             "type": "string",
             "description": "Caption SIAP PAKAI: template dengan link affiliate sudah tersubstitusi, dirender fresh setiap fetch. Boleh diparafrase ringan untuk variasi, tetapi link affiliate tidak boleh diubah atau dihapus.",
             "examples": [
-              "Racun skincare! Cek https://shopee.co.id/dummy/reg-serum-glowing sebelum kehabisan ✨"
+              "Racun! Serum Glowing ada di https://shopee.co.id/dummy/reg-serum-glowing 🔥"
             ]
           },
           "affiliateLink": {
             "type": "string",
-            "description": "Link affiliate foto pertama — sama dengan link yang tersubstitusi di `caption`."
+            "description": "Link affiliate Produk Utama Content (= link foto pertama) — sama dengan link yang tersubstitusi di `caption`."
           },
           "accountUsername": {
             "type": "string",
@@ -894,7 +894,7 @@
       "post": {
         "operationId": "reportHunt",
         "summary": "Lapor postingan viral hasil hunting",
-        "description": "Menyetor kandidat postingan viral. Idempoten terhadap `postUrl` — laporan ulang URL yang sama tidak membuat hunt baru, hanya menambah snapshot metrik. Setiap hunt baru otomatis dibuatkan task posting oleh dashboard (dikoleksi aktif dipilih bergiliran).",
+        "description": "Menyetor kandidat postingan viral. Idempoten terhadap `postUrl` — laporan ulang URL yang sama tidak membuat hunt baru, hanya menambah snapshot metrik. Setiap hunt baru otomatis dibuatkan task posting oleh dashboard: Content yang eligible (`single_photo`/`carousel` dengan minimal satu produk) dipilih bergiliran. Tanpa Content eligible, hunt tetap tercatat tanpa task.",
         "tags": [
           "Hunting"
         ],

@@ -23,13 +23,11 @@ const END_MONTH = new Date(CURRENT_YEAR, 11, 31)
 
 /** Date-range filter that applies immediately when a range is complete — no submit button needed. */
 export function DateFilter({
-  collectionId,
   accountId,
   from,
   to,
   view,
 }: {
-  collectionId?: string
   accountId?: string
   from?: string
   to?: string
@@ -51,7 +49,6 @@ export function DateFilter({
     if (!range?.from || !range.to) return
     router.push(
       trackerHref({
-        collection: collectionId,
         account: accountId,
         from: format(range.from, 'yyyy-MM-dd'),
         to: format(range.to, 'yyyy-MM-dd'),
@@ -86,7 +83,7 @@ export function DateFilter({
       </Popover>
       {from && (
         <Link
-          href={trackerHref({ collection: collectionId, account: accountId, view })}
+          href={trackerHref({ account: accountId, view })}
           className="text-sm text-primary underline-offset-2 hover:underline"
         >
           Hapus filter tanggal

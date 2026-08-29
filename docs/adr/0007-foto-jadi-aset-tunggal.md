@@ -1,8 +1,17 @@
 # Foto jadi satu-satunya library aset (unifikasi contents ke photos)
 
 Tanggal: 2026-08-26
-Status: diterima (direvisi 2026-08-28 — tabel `photos` di-rename menjadi `contents`)
+Status: diterima (direvisi 2026-08-28 — tabel `photos` di-rename menjadi `contents`; direvisi
+2026-08-29 — koleksi dihapus, task menunjuk langsung ke Content, lihat
+[ADR-0012](0012-task-langsung-ke-content-tanpa-koleksi.md))
 Menggantikan: [ADR-0006](0006-content-koeksis-dengan-foto-koleksi.md)
+
+> **Revisi 2026-08-29 (poin 4 di bawah tidak berlaku lagi).** Koleksi dihapus total
+> (`collections`, `collection_contents`, halaman & API-nya). Task kini menunjuk langsung ke satu
+> Content lewat `tasks.content_id`, dan **carousel ikut serta** bersama `single_photo` — payload
+> `photos[]` berisi cover lalu slide 2..N. **Reel tetap difilter.** Caption bersumber dari
+> template global di tabel `app_settings` dengan placeholder `{produk}` dan `{link}`, bukan lagi
+> dari album. Lihat ADR-0012.
 
 ## Konteks
 

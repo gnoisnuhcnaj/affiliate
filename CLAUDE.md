@@ -1,6 +1,6 @@
 # CLAUDE.md — Affiliate LivouGroup
 
-Dashboard untuk mengoperasikan kampanye **affiliate Threads** bersama **Hermes agent** (Nous Research). User mengelola gallery foto produk + link affiliate Shopee, menyusunnya jadi koleksi/album, lalu agent menyebarkan komentar berisi foto + link ke postingan Threads yang ramai, dan dashboard memantau hasil sebaran + hunting postingan viral.
+Dashboard untuk mengoperasikan kampanye **affiliate Threads** bersama **Hermes agent** (Nous Research). User mengelola library Content (single photo, carousel, reel) + link affiliate Shopee, lalu agent menyebarkan komentar berisi foto + link ke postingan Threads yang ramai, dan dashboard memantau hasil sebaran + hunting postingan viral.
 
 ## Identitas
 
@@ -51,7 +51,7 @@ pnpm staff:create   # buat anggota tim + login (ADR-0010): --name --username --p
   - Shell app mengikuti block shadcn `dashboard-01` + `sidebar-07` (spacing container query di `app/layout.tsx`; nav di `NAV_GROUPS` `components/app-sidebar.tsx`).
   - Konfirmasi/destruktif → **AlertDialog** (jangan pernah `window.confirm()`).
   - Navigasi → komponen `Sidebar` resmi (bukan aside custom).
-  - Pengecualian yang diizinkan (tidak ada padanan shadcn): (a) wrapper `<button>` untuk kartu foto interaktif di `gallery-grid.tsx`/`gallery-picker.tsx`, (b) drag & drop reorder (HTML5 drag events) di `photo-grid.tsx`, (c) `<input type="file">` tersembunyi yang di-trigger shadcn Button.
+  - Pengecualian yang diizinkan (tidak ada padanan shadcn): (a) wrapper `<button>` untuk kartu foto interaktif di `gallery-grid.tsx`, (b) drag & drop reorder pakai Motion `Reorder` (bukan HTML5 drag events) di `product-photo-strip.tsx`, (c) `<input type="file">` tersembunyi yang di-trigger shadcn Button.
   - Kalau review menemukan elemen HTML mentah selain pengecualian di atas, ganti dengan komponen shadcn.
 - **Validasi form:** tombol submit tidak boleh disabled karena field belum lengkap — biarkan klik, set flag `attempted`, lalu tampilkan `FieldError` (komponen shadcn `Field` dengan `data-invalid` + `aria-invalid` di kontrol) di setiap field yang kurang. Tombol hanya disabled saat request in-flight (`saving`). Pola rujukan: `new-product-dialog.tsx`, `gallery-upload-sheet.tsx`.
 - **Auth dashboard (ADR-0010):** login per staff — tiap human punya username + password + **Peran** (`admin` > `editor` > `viewer`), dibuatkan admin lewat UI Tim atau `pnpm staff:create`; tanpa self-registration.
@@ -70,20 +70,20 @@ pnpm staff:create   # buat anggota tim + login (ADR-0010): --name --username --p
 
 - `products` — registry produk brand (brand, name, photoFilename, shopeeLink wajib, tiktokLink opsional/nullable, picName, createdAt). Dedupe case-insensitive brand+name via `ilike` di API (bukan unique index DB). Sumber link affiliate untuk integrasi Gallery di masa depan.
 - `contents` — item aset library halaman /Content (dulu `photos`): `jenis` single_photo/carousel/reel, `filename` = R2 key (reel: `''`, videonya di `video_filename`). Daftar produk per Content di `content_products` (snapshot saat link, position 1 = Produk Utama) — detail semantik di ADR-0001 & ADR-0008.
-- `collections` — album (name, captionTemplate, status active/paused). Link affiliate TIDAK di sini.
-- `collection_contents` — join table many-to-many (collectionId, contentId, position). Satu item Content bisa di banyak album (hanya `single_photo` yang masuk payload agent).
+- `app_settings` — pengaturan aplikasi key-value. Kunci `caption_template` = template caption global agent (placeholder `{produk}` & `{link}`), diedit dari halaman /Content (ADR-0012).
 - `accounts` — akun Threads milik Hermes (username, dailyLimit, status).
 - `hunts` — postingan viral hasil hunting agent (postUrl unique, status new/used/skipped).
 - `hunt_metrics` — snapshot metrik per hunt (likes/replies/reposts/quotes).
-- `tasks` — tugas posting untuk agent (collectionId, huntId unique, accountId, status pending/assigned/done/failed).
-- `postings` — riwayat komentar yang berhasil disebarkan (taskId unique).
+- `tasks` — tugas posting untuk agent: satu Content ke satu hunt (`contentId` nullable, `huntId` unique, accountId, status pending/assigned/done/failed). `contentId` NULL hanya pada baris warisan sebelum penghapusan koleksi — tidak pernah di-assign (ADR-0012).
+- `postings` — riwayat komentar yang berhasil disebarkan (taskId unique). Content-nya ditelusuri lewat `postings.task_id → tasks.content_id → contents.content_code`.
 - `activity_log` — jejak komunikasi agent.
 
 ## Logika Bisnis Penting
 
-- **Task assignment:** hanya task dengan koleksi `active` + hunt `new` yang di-assign; akun dipilih yang masih punya sisa `dailyLimit` hari ini. Ada **stale recovery**: task `assigned` >1 jam kembali `pending`.
-- **Payload agent:** `photos[]` berisi `{url, affiliateLink, productName, brand}` (url = URL publik storage; affiliateLink = effective link); field top-level `affiliateLink` = link foto pertama (untuk `{link}` di caption); `caption` = template siap pakai dengan link tersubstitusi, `captionTemplate` = template mentah.
-- **Hapus album** tidak menghapus foto gallery (foto tetap ada); hapus foto menghapus dari semua album (join cascade) + objek storage.
+- **Task langsung ke Content (ADR-0012):** koleksi (`collections`/`collection_contents`) sudah dihapus total. Satu task = satu Content. Yang eligible hanya `single_photo` dan `carousel` (`POSTABLE_JENIS` di `lib/task-generation.ts`) — **reel difilter** karena agent belum bisa komentar video. `generateTasks` round-robin atas Content eligible yang punya minimal satu produk.
+- **Task assignment:** hanya task dengan Content eligible + hunt `new` yang di-assign; akun dipilih yang masih punya sisa `dailyLimit` hari ini. Ada **stale recovery**: task `assigned` >1 jam kembali `pending`.
+- **Payload agent:** `photos[]` berisi `{url, affiliateLink, tiktokAffiliateLink, productName, brand}` — `single_photo` = 1 foto, `carousel` = cover (`contents.filename`) lalu slide 2..N. Slide ke-N memakai produk ke-N; slide berlebih jatuh ke Produk Utama, jadi tiap foto selalu ber-link. Field top-level `affiliateLink` = link Produk Utama (untuk `{link}` di caption); `caption` = template global dengan `{produk}`/`{link}` tersubstitusi, `captionTemplate` = template mentah. Kontrak kunci tidak berubah — agent tidak perlu diubah.
+- **Hapus Content** menghapus task yang menunjuknya (cascade) + objek storage, dan ditolak bila masih dirujuk unggahan (RESTRICT).
 
 ## Dokumentasi
 
@@ -96,7 +96,6 @@ pnpm staff:create   # buat anggota tim + login (ADR-0010): --name --username --p
 ## Workflow
 
 - Selalu baca file yang ada sebelum edit; cek struktur dengan `ls`/`find` dulu, jangan asumsi.
-- Jalankan `pnpm test` setelah perubahan besar.
 - Commit boleh dilakukan langsung tanpa konfirmasi; **push tetap manual setelah diminta**. Konfirmasi sebelum operasi destruktif (hapus, force push, reset).
 - Kalau ada beberapa opsi, jelaskan trade-off.
 

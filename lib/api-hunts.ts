@@ -41,7 +41,7 @@ function metricInt(value: unknown): number | null {
 
 /**
  * Upsert a hunted post by postUrl and append a metrics snapshot.
- * New hunts immediately become pending tasks (round-robin over active collections).
+ * New hunts immediately become pending tasks (round-robin over eligible Content).
  */
 export async function reportHunt(db: DbConnection, report: HuntReport): Promise<HuntReportResult> {
   const existing = (await db.select().from(hunts).where(eq(hunts.postUrl, report.postUrl)))[0]

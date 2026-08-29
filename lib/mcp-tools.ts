@@ -24,7 +24,7 @@ import { getTrackerSummary, listContentPhotos } from './api-content'
  * MCP tool catalog for the Hermes agent — the same operations the REST API
  * exposes under app/api/agent/, plus two read-only content/tracker queries.
  * Scope boundary (deliberate, see docs/adr/0005-mcp-server.md): writes cover
- * ONLY the posting-tracker cycle; master data (products/photos/collections/
+ * ONLY the posting-tracker cycle; master data (products/contents/settings/
  * accounts) has no write tools. Error strings mirror the REST routes exactly
  * so both interfaces speak one contract.
  */
@@ -135,7 +135,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   {
     name: 'reportHunt',
     description:
-      'Setor postingan viral hasil hunting (sekali per hari). Hunt baru otomatis menjadi task pending untuk semua koleksi aktif.',
+      'Setor postingan viral hasil hunting (sekali per hari). Hunt baru otomatis menjadi task pending untuk Content yang eligible.',
     inputSchema: {
       type: 'object',
       properties: {

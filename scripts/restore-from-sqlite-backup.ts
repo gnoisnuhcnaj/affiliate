@@ -43,15 +43,8 @@ async function main() {
   console.log('PGlite baru dibuat + migrations applied')
 
   const src = new Database(backupPath, { readonly: true })
-  const cols = (src.prepare('SELECT * FROM collections').all() as Array<Record<string, unknown>>).map((r) => ({
-      id: r.id as string,
-      name: r.name as string,
-      captionTemplate: r.caption_template as string,
-      status: r.status as string,
-      notes: r.notes as string | null,
-      createdAt: r.created_at as string,
-      updatedAt: r.updated_at as string,
-    }))
+  // Only the library assets are restored. Collections no longer exist
+  // (ADR-0012), so collection_photos rows from the old backup are skipped.
   const phs = (src.prepare('SELECT * FROM photos').all() as Array<Record<string, unknown>>).map((r) => ({
       id: r.id as string,
       filename: r.filename as string,
@@ -61,17 +54,9 @@ async function main() {
       picName: (r.pic_name as string | null) ?? '',
       uploadedAt: r.uploaded_at as string,
     }))
-  const joins = (src.prepare('SELECT * FROM collection_photos').all() as Array<Record<string, unknown>>).map((r) => ({
-      collectionId: r.collection_id as string,
-      contentId: r.photo_id as string,
-      position: r.position as number,
-    }))
-
-  if (cols.length) await db.insert(schema.collections).values(cols)
   if (phs.length) await db.insert(schema.contents).values(phs)
-  if (joins.length) await db.insert(schema.collectionContents).values(joins)
 
-  console.log(`Restored: ${cols.length} collections, ${phs.length} photos, ${joins.length} joins`)
+  console.log(`Restored: ${phs.length} contents`)
   await client.close()
   src.close()
   console.log('RESTORE OK — jalankan pnpm dev dan verifikasi.')

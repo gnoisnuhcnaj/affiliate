@@ -1,21 +1,33 @@
-import { and, asc, eq, isNull, sql } from 'drizzle-orm'
+import { and, asc, eq, exists, isNull, sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
-import { collections, hunts, tasks } from '@/db/schema'
+import { contentProducts, contents, hunts, tasks } from '@/db/schema'
+
+/**
+ * Assets the agent can spread (ADR-0012). Reel is excluded: the agent can't
+ * post a video comment yet, so a reel task would never get a payload.
+ */
+export const POSTABLE_JENIS: string[] = ['single_photo', 'carousel']
 
 /**
  * Create a post_comment task for every hunt that is still 'new'
- * and does not have a task yet. Collections are picked round-robin
- * (ordered by createdAt) so traffic is spread across products.
+ * and does not have a task yet. Eligible Content items are picked round-robin
+ * (oldest first, id as tie-break) so traffic is spread across assets.
  * Returns the number of tasks created. Idempotent.
  */
 export async function generateTasks(db: DbConnection): Promise<number> {
-  const activeCollections = await db
-    .select()
-    .from(collections)
-    .where(eq(collections.status, 'active'))
-    .orderBy(asc(collections.createdAt))
-  if (activeCollections.length === 0) return 0
+  const eligible = await db
+    .select({ id: contents.id })
+    .from(contents)
+    .where(
+      and(
+        sql`${contents.jenis} IN ('single_photo', 'carousel')`,
+        // A Content with no product has no link to post — never task it.
+        exists(db.select().from(contentProducts).where(eq(contentProducts.contentId, contents.id))),
+      ),
+    )
+    .orderBy(asc(contents.uploadedAt), asc(contents.id))
+  if (eligible.length === 0) return 0
 
   const untargeted = await db
     .select({ hunt: hunts })
@@ -33,11 +45,11 @@ export async function generateTasks(db: DbConnection): Promise<number> {
 
   let created = 0
   for (const { hunt } of untargeted) {
-    const collection = activeCollections[cursor % activeCollections.length]
+    const content = eligible[cursor % eligible.length]
     cursor += 1
     await db.insert(tasks).values({
       id: nanoid(),
-      collectionId: collection.id,
+      contentId: content.id,
       huntId: hunt.id,
     })
     created += 1

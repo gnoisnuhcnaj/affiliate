@@ -6,60 +6,41 @@ import { PGlite } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/pglite'
 import { createTestDb } from './helpers/test-db'
 import * as schema from '@/db/schema'
-import { accountHistory, accounts, collectionContents, collections, contentProducts, contentSlides, contents, productAffiliateLinks, productPhotos, products, unggahans } from '@/db/schema'
+import { accountHistory, accounts, contentProducts, contentSlides, contents, hunts, productAffiliateLinks, productPhotos, products, tasks, unggahans } from '@/db/schema'
 
 describe('database schema', () => {
-  it('insert & select collection with contents', async () => {
+  it('insert & select a Content with its contentCode', async () => {
     const db = await createTestDb()
-    const colId = nanoid()
-    await db.insert(collections).values({
-      id: colId,
-      name: 'Yellow Butter Outfit',
-      captionTemplate: 'Cute yellow outfit! Get it here: {link}',
-    })
     const contentId = nanoid()
-    await db.insert(contents).values({ id: contentId, filename: 'a.jpg' })
-    await db.insert(collectionContents).values({ collectionId: colId, contentId, position: 0 })
+    await db.insert(contents).values({ id: contentId, filename: 'a.jpg', contentCode: '001-S' })
 
-    const rows = await db.select().from(collections)
+    const rows = await db.select().from(contents)
     expect(rows).toHaveLength(1)
-    expect(rows[0].status).toBe('active') // default applied
-
-    const photoRows = await db.select().from(contents)
-    expect(photoRows).toHaveLength(1)
+    expect(rows[0].contentCode).toBe('001-S')
+    expect(rows[0].jenis).toBe('single_photo') // default applied
   })
 
-  it('supports the gallery model: uploadedAt auto-fill, multi-album join', async () => {
+  it('auto-fills uploadedAt on insert', async () => {
     const db = await createTestDb()
     const contentId = nanoid()
     await db.insert(contents).values({ id: contentId, filename: 'g.jpg' })
-    const colA = nanoid()
-    const colB = nanoid()
-    await db.insert(collections).values([
-      { id: colA, name: 'Album A', captionTemplate: 't' },
-      { id: colB, name: 'Album B', captionTemplate: 't' },
-    ])
-    await db.insert(collectionContents).values([
-      { collectionId: colA, contentId, position: 0 },
-      { collectionId: colB, contentId, position: 0 },
-    ])
-    expect(await db.select().from(collectionContents)).toHaveLength(2)
-    const photoRows = await db.select().from(contents)
-    expect(photoRows[0].uploadedAt).toBeTruthy()
+
+    const row = (await db.select().from(contents).where(eq(contents.id, contentId)))[0]
+    expect(row.uploadedAt).toBeTruthy()
   })
 
-  it('cascades album entries when a collection is deleted, keeping gallery contents', async () => {
+  it('cascades tasks when a Content is deleted, keeping the hunt', async () => {
     const db = await createTestDb()
-    const colId = nanoid()
     const contentId = nanoid()
-    await db.insert(collections).values({ id: colId, name: 'Album', captionTemplate: 't' })
     await db.insert(contents).values({ id: contentId, filename: 'g.jpg' })
-    await db.insert(collectionContents).values({ collectionId: colId, contentId, position: 0 })
+    const huntId = nanoid()
+    await db.insert(hunts).values({ id: huntId, postUrl: 'https://threads.net/@x/post/1', authorUsername: 'x' })
+    await db.insert(tasks).values({ id: nanoid(), contentId, huntId })
 
-    await db.delete(collections).where(eq(collections.id, colId))
+    await db.delete(contents).where(eq(contents.id, contentId))
 
-    expect(await db.select().from(collectionContents)).toHaveLength(0)
-    expect(await db.select().from(contents)).toHaveLength(1) // gallery photo survives
+    expect(await db.select().from(tasks)).toHaveLength(0)
+    expect(await db.select().from(hunts)).toHaveLength(1) // hunt survives
   })
 
   it('contents carry picName with its default', async () => {

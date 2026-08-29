@@ -1,7 +1,16 @@
 # Satu konten menampilkan beberapa produk (join table `content_products`)
 
 Tanggal: 2026-08-26
-Status: Diterima. **Menggantikan bagian pemetaan satu-foto-satu-produk** dari [ADR-0001](0001-foto-snapshot-produk.md); prinsip snapshot identitas produknya tetap berlaku.
+Status: Diterima (direvisi 2026-08-29 — setelah koleksi dihapus, daftar produk ini menjadi sumber
+caption langsung, lihat [ADR-0012](0012-task-langsung-ke-content-tanpa-koleksi.md)). **Menggantikan
+bagian pemetaan satu-foto-satu-produk** dari [ADR-0001](0001-foto-snapshot-produk.md); prinsip
+snapshot identitas produknya tetap berlaku.
+
+> **Revisi 2026-08-29.** Daftar produk Content kini dipakai langsung saat payload task dibuat:
+> `{produk}` = seluruh nama produk berurutan digabung koma, `{link}` = Link Efektif **Produk
+> Utama** (position 1). Untuk Content carousel, slide ke-N dipasangkan ke produk ke-N dan slide
+> yang melebihi jumlah produk jatuh ke Produk Utama, sehingga setiap foto tetap membawa link
+> affiliate yang valid.
 
 ## Konteks
 

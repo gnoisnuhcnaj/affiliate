@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { eq } from 'drizzle-orm'
-import { nanoid } from 'nanoid'
 import { createTestDb } from './helpers/test-db'
-import { collections, huntMetrics, hunts, tasks } from '@/db/schema'
+import { huntMetrics, hunts, tasks } from '@/db/schema'
 import { reportHunt } from '@/lib/api-hunts'
+import { seedContent } from './helpers/seed-content'
 
 const baseReport = () => ({
   postUrl: 'https://threads.net/@viral/post/1',
@@ -47,20 +47,22 @@ describe('reportHunt', () => {
     expect(result.alreadyUsed).toBe(true)
   })
 
-  it('auto-generates a pending task when an active collection exists', async () => {
+  it('auto-generates a pending task when an eligible Content exists', async () => {
     const db = await createTestDb()
-    const collectionId = nanoid()
-    await db.insert(collections).values({
-      id: collectionId,
-      name: 'Outfit A',
-      captionTemplate: 't {link}',
-    })
+    const contentId = await seedContent(db)
 
     await reportHunt(db, baseReport())
     const taskRows = await db.select().from(tasks)
     expect(taskRows).toHaveLength(1)
-    expect(taskRows[0].collectionId).toBe(collectionId)
+    expect(taskRows[0].contentId).toBe(contentId)
     expect(taskRows[0].status).toBe('pending')
+  })
+
+  it('creates no task when there is no eligible Content', async () => {
+    const db = await createTestDb()
+
+    await reportHunt(db, baseReport())
+    expect(await db.select().from(tasks)).toHaveLength(0)
   })
 
   it('accepts a report without metrics', async () => {

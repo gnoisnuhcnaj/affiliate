@@ -1,13 +1,12 @@
 import { beforeAll, describe, expect, it } from 'vitest'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { createTestDb } from './helpers/test-db'
 import {
   accounts,
-  collectionContents,
-  collections,
   hunts,
   contentProducts,
+  contentSlides,
   contents,
   postings,
   productAffiliateLinks,
@@ -15,6 +14,8 @@ import {
   tasks,
 } from '@/db/schema'
 import { attachFailureScreenshot, failTask, fetchAndAssignTasks } from '@/lib/api-tasks'
+import { setCaptionTemplate } from '@/lib/settings'
+import { seedContent, seedContentWithoutProducts } from './helpers/seed-content'
 
 beforeAll(() => {
   process.env.S3_PUBLIC_URL ??= 'https://r2.example.com'
@@ -65,38 +66,67 @@ async function seedPrimaryProduct(db: TestDb, contentId: string, opts: LinkOptio
   return productId
 }
 
-/** Swaps which product is a photo's primary (tests that override seedBase). */
+/**
+ * Adds a SECONDARY product to a Content at the given position (ADR-0008).
+ * Used for carousel slides, where slide N maps to product N.
+ */
+async function seedSecondaryProduct(db: TestDb, contentId: string, opts: LinkOptions): Promise<string> {
+  const productId = nanoid()
+  const name = opts.name ?? 'White Blouse'
+  const brand = opts.brand ?? 'Livou'
+  const snapshotShopee = opts.snapshotShopee ?? opts.shopeeLink
+  const snapshotTiktok = opts.snapshotTiktok !== undefined ? opts.snapshotTiktok : (opts.tiktokLink ?? null)
+  await db.insert(products).values({
+    id: productId,
+    brand,
+    name,
+    photoFilename: 'p.jpg',
+    shopeeLink: opts.shopeeLink,
+    tiktokLink: opts.tiktokLink ?? null,
+    picName: 'p',
+  })
+  await db.insert(contentProducts).values({
+    id: nanoid(),
+    contentId,
+    productId,
+    position: 2,
+    productName: name,
+    brand,
+    shopeeLink: snapshotShopee,
+    tiktokLink: snapshotTiktok,
+    affiliateLink: snapshotShopee,
+  })
+  return productId
+}
+
+/** Swaps which product is a Content's primary (tests that override seedBase). */
 async function relinkPrimary(db: TestDb, contentId: string, opts: LinkOptions): Promise<string> {
-  await db.delete(contentProducts).where(eq(contentProducts.contentId, contentId))
+  // Only the position-1 row is replaced — secondary products stay put.
+  await db
+    .delete(contentProducts)
+    .where(and(eq(contentProducts.contentId, contentId), eq(contentProducts.position, 1)))
   return seedPrimaryProduct(db, contentId, opts)
 }
 
+/**
+ * One carousel Content (cover a.jpg + slide b.jpg) with two products — cover
+ * carries the PRIMARY product (position 1), slide 2 the second one. The task
+ * points at the Content itself (ADR-0012).
+ */
 async function seedBase(db: TestDb) {
-  const collectionId = nanoid()
-  await db.insert(collections).values({
-    id: collectionId,
-    name: 'Outfit A',
-    captionTemplate: 'Nice! {link}',
-  })
-  const photoA = nanoid()
-  const photoB = nanoid()
-  await db.insert(contents).values([
-    { id: photoB, filename: 'b.jpg' },
-    { id: photoA, filename: 'a.jpg' },
-  ])
-  await seedPrimaryProduct(db, photoB, { name: 'White Blouse', shopeeLink: 'https://shopee.ee/b' })
-  await seedPrimaryProduct(db, photoA, { name: 'Yellow Dress', shopeeLink: 'https://shopee.ee/a' })
-  await db.insert(collectionContents).values([
-    { collectionId, contentId: photoA, position: 0 },
-    { collectionId, contentId: photoB, position: 1 },
-  ])
+  await setCaptionTemplate(db, 'Nice! {produk} {link}')
+  const contentId = nanoid()
+  await db.insert(contents).values({ id: contentId, filename: 'a.jpg', jenis: 'carousel' })
+  await db.insert(contentSlides).values({ id: nanoid(), contentId, filename: 'b.jpg', position: 2 })
+  await seedPrimaryProduct(db, contentId, { name: 'Yellow Dress', shopeeLink: 'https://shopee.ee/a' })
+  await seedSecondaryProduct(db, contentId, { name: 'White Blouse', shopeeLink: 'https://shopee.ee/b' })
   const accountId = nanoid()
   await db.insert(accounts).values({ id: accountId, username: 'agent.one', dailyLimit: 2 })
   const huntId = nanoid()
   await db.insert(hunts).values({ id: huntId, postUrl: 'https://threads.net/@x/post/1', authorUsername: 'x' })
   const taskId = nanoid()
-  await db.insert(tasks).values({ id: taskId, collectionId, huntId })
-  return { collectionId, accountId, huntId, taskId, photoA, photoB }
+  await db.insert(tasks).values({ id: taskId, contentId, huntId })
+  return { contentId, accountId, huntId, taskId }
 }
 
 describe('fetchAndAssignTasks', () => {
@@ -113,8 +143,8 @@ describe('fetchAndAssignTasks', () => {
       { url: 'https://r2.example.com/b.jpg', affiliateLink: 'https://shopee.ee/b', tiktokAffiliateLink: null, productName: 'White Blouse', brand: 'Livou' },
     ])
     expect(result[0].affiliateLink).toBe('https://shopee.ee/a') // link foto pertama untuk caption
-    expect(result[0].captionTemplate).toBe('Nice! {link}')
-    expect(result[0].caption).toBe('Nice! https://shopee.ee/a') // pre-rendered, siap copy
+    expect(result[0].captionTemplate).toBe('Nice! {produk} {link}')
+    expect(result[0].caption).toBe('Nice! Yellow Dress, White Blouse https://shopee.ee/a') // pre-rendered, siap copy
     expect(result[0].accountUsername).toBe('agent.one')
 
     const task = (await db.select().from(tasks).where(eq(tasks.id, taskId)))[0]
@@ -124,7 +154,7 @@ describe('fetchAndAssignTasks', () => {
 
   it('prefers the live product links over stale join-row snapshots (ADR-0003)', async () => {
     const db = await createTestDb()
-    const { photoA } = await seedBase(db)
+    const { contentId } = await seedBase(db)
     // Photo a.jpg's primary product now has DIRECT catalog links; the
     // affiliate link lives in product_affiliate_links.
     const accountIdShopee = nanoid()
@@ -133,7 +163,7 @@ describe('fetchAndAssignTasks', () => {
       { id: accountIdShopee, username: 'Rina', platform: 'shopee' },
       { id: accountIdTiktok, username: 'Rina', platform: 'tiktok' },
     ])
-    const productId = await relinkPrimary(db, photoA, {
+    const productId = await relinkPrimary(db, contentId, {
       shopeeLink: 'https://shopee.co.id/direct-a',
       tiktokLink: 'https://www.tiktok.com/shop/direct-a',
       // Stale snapshot from link time — must NOT win anymore.
@@ -155,7 +185,7 @@ describe('fetchAndAssignTasks', () => {
       brand: 'Livou',
     })
     expect(result[0].affiliateLink).toBe('https://s.shopee.co.id/aff-a')
-    expect(result[0].caption).toBe('Nice! https://s.shopee.co.id/aff-a')
+    expect(result[0].caption).toBe('Nice! Yellow Dress, White Blouse https://s.shopee.co.id/aff-a')
     // The other photo keeps falling back to its snapshot, no TikTok.
     expect(result[0].photos[1]).toEqual({
       url: 'https://r2.example.com/b.jpg',
@@ -168,8 +198,8 @@ describe('fetchAndAssignTasks', () => {
 
   it('falls back to direct catalog links when no affiliate link is registered', async () => {
     const db = await createTestDb()
-    const { photoA } = await seedBase(db)
-    await relinkPrimary(db, photoA, {
+    const { contentId } = await seedBase(db)
+    await relinkPrimary(db, contentId, {
       name: 'Serum',
       shopeeLink: 'https://shopee.co.id/direct-s',
       tiktokLink: null,
@@ -182,10 +212,10 @@ describe('fetchAndAssignTasks', () => {
 
   it('picks up an affiliate link change live on the next fetch (no relink)', async () => {
     const db = await createTestDb()
-    const { photoA } = await seedBase(db)
+    const { contentId } = await seedBase(db)
     const accountIdShopee = nanoid()
     await db.insert(accounts).values({ id: accountIdShopee, username: 'Default', platform: 'shopee' })
-    const productId = await relinkPrimary(db, photoA, {
+    const productId = await relinkPrimary(db, contentId, {
       name: 'Dress',
       shopeeLink: '',
     })
@@ -212,32 +242,30 @@ describe('fetchAndAssignTasks', () => {
 
   it('renders the caption fresh on every fetch (template + link changes are picked up)', async () => {
     const db = await createTestDb()
-    const { collectionId, taskId } = await seedBase(db)
+    const { taskId } = await seedBase(db)
 
     const first = await fetchAndAssignTasks(db, 5)
-    expect(first[0].caption).toBe('Nice! https://shopee.ee/a')
+    expect(first[0].caption).toBe('Nice! Yellow Dress, White Blouse https://shopee.ee/a')
 
     // Reset the task to pending, change the template, and fetch again.
     await db.update(tasks).set({ status: 'pending', accountId: null, assignedAt: null }).where(eq(tasks.id, taskId))
-    await db.update(collections).set({ captionTemplate: 'Racun! {link}' }).where(eq(collections.id, collectionId))
+    await setCaptionTemplate(db, 'Racun! {produk} {link}')
 
     const second = await fetchAndAssignTasks(db, 5)
     expect(second).toHaveLength(1)
-    expect(second[0].caption).toBe('Racun! https://shopee.ee/a')
+    expect(second[0].caption).toBe('Racun! Yellow Dress, White Blouse https://shopee.ee/a')
   })
 
-  it('skips assignment for a collection without contents (agent never gets an empty album)', async () => {
+  it('skips assignment for a Content without products (agent never posts a linkless comment)', async () => {
     const db = await createTestDb()
-    const collectionId = nanoid()
-    await db.insert(collections).values({ id: collectionId, name: 'Kosong', captionTemplate: 'Cek {link}' })
-    await db.insert(contents).values({ id: nanoid(), filename: 'x.jpg' })
-    // Photo exists but is NOT attached to the collection album.
+    // The Content exists but has no product — there is no affiliate link to post.
+    const contentId = await seedContentWithoutProducts(db)
     const accountId = nanoid()
     await db.insert(accounts).values({ id: accountId, username: 'agent.one', dailyLimit: 50 })
     const huntId = nanoid()
     await db.insert(hunts).values({ id: huntId, postUrl: 'https://threads.net/@x/post/1', authorUsername: 'x' })
     const taskId = nanoid()
-    await db.insert(tasks).values({ id: taskId, collectionId, huntId })
+    await db.insert(tasks).values({ id: taskId, contentId, huntId })
 
     const result = await fetchAndAssignTasks(db, 5)
     // The task stays pending and unassigned — posting a linkless comment would be worse.
@@ -247,48 +275,77 @@ describe('fetchAndAssignTasks', () => {
     expect(task.accountId).toBeNull()
   })
 
-  it('excludes carousel/reel items from the payload of a mixed collection', async () => {
+  it('sends a carousel as cover + slides, each mapped to its product by position', async () => {
     const db = await createTestDb()
-    const { collectionId, taskId } = await seedBase(db)
-    // Attach a reel to the same album: it must never reach the agent payload.
-    const reelId = nanoid()
-    await db.insert(contents).values({
-      id: reelId,
-      filename: '',
-      jenis: 'reel',
-      judul: 'Video Promo',
-      videoFilename: 'promo.mp4',
-    })
-    await db.insert(collectionContents).values({ collectionId, contentId: reelId, position: 2 })
+    const { taskId } = await seedBase(db)
 
     const result = await fetchAndAssignTasks(db, 5)
     expect(result).toHaveLength(1)
     expect(result[0].taskId).toBe(taskId)
-    // Only the single contents ride along — the reel is filtered out.
+    // Cover (a.jpg) carries product 1, slide 2 (b.jpg) carries product 2.
     expect(result[0].photos.map((p) => p.url)).toEqual([
       'https://r2.example.com/a.jpg',
       'https://r2.example.com/b.jpg',
     ])
   })
 
-  it('does not assign tasks whose collection holds only carousel/reel items', async () => {
+  it('falls back to the primary product for slides beyond the product count', async () => {
     const db = await createTestDb()
-    const collectionId = nanoid()
-    await db.insert(collections).values({ id: collectionId, name: 'Reels Only', captionTemplate: 'Cek {link}' })
-    const carouselCover = nanoid()
-    await db.insert(contents).values({
-      id: carouselCover,
-      filename: 'cover.jpg',
-      jenis: 'carousel',
-      judul: 'Katalog',
+    const { contentId } = await seedBase(db)
+    // A third slide with no third product — it must still carry a valid link.
+    await db.insert(contentSlides).values({ id: nanoid(), contentId, filename: 'c.jpg', position: 3 })
+
+    const result = await fetchAndAssignTasks(db, 5)
+    expect(result[0].photos).toHaveLength(3)
+    expect(result[0].photos[2]).toEqual({
+      url: 'https://r2.example.com/c.jpg',
+      affiliateLink: 'https://shopee.ee/a',
+      tiktokAffiliateLink: null,
+      productName: 'Yellow Dress',
+      brand: 'Livou',
     })
-    await db.insert(collectionContents).values({ collectionId, contentId: carouselCover, position: 0 })
+  })
+
+  it('sends a single photo as one photo only', async () => {
+    const db = await createTestDb()
+    const contentId = await seedContent(db, { name: 'Serum', shopeeLink: 'https://shopee.ee/s' })
+    const accountId = nanoid()
+    await db.insert(accounts).values({ id: accountId, username: 'agent.one', dailyLimit: 5 })
+    const huntId = nanoid()
+    await db.insert(hunts).values({ id: huntId, postUrl: 'https://threads.net/@x/post/1', authorUsername: 'x' })
+    await db.insert(tasks).values({ id: nanoid(), contentId, huntId })
+
+    const result = await fetchAndAssignTasks(db, 5)
+    expect(result).toHaveLength(1)
+    expect(result[0].photos).toHaveLength(1)
+  })
+
+  it('does not assign a reel task (agent cannot post video comments yet)', async () => {
+    const db = await createTestDb()
+    const contentId = await seedContent(db, { jenis: 'reel' })
     const accountId = nanoid()
     await db.insert(accounts).values({ id: accountId, username: 'agent.one', dailyLimit: 50 })
     const huntId = nanoid()
     await db.insert(hunts).values({ id: huntId, postUrl: 'https://threads.net/@x/post/1', authorUsername: 'x' })
     const taskId = nanoid()
-    await db.insert(tasks).values({ id: taskId, collectionId, huntId })
+    await db.insert(tasks).values({ id: taskId, contentId, huntId })
+
+    const result = await fetchAndAssignTasks(db, 5)
+    expect(result).toHaveLength(0)
+    const task = (await db.select().from(tasks).where(eq(tasks.id, taskId)))[0]
+    expect(task.status).toBe('pending')
+    expect(task.accountId).toBeNull()
+  })
+
+  it('never assigns a legacy task with no Content', async () => {
+    const db = await createTestDb()
+    const accountId = nanoid()
+    await db.insert(accounts).values({ id: accountId, username: 'agent.one', dailyLimit: 50 })
+    const huntId = nanoid()
+    await db.insert(hunts).values({ id: huntId, postUrl: 'https://threads.net/@x/post/1', authorUsername: 'x' })
+    const taskId = nanoid()
+    // Rows created before the collection removal keep a NULL content_id.
+    await db.insert(tasks).values({ id: taskId, contentId: null, huntId })
 
     const result = await fetchAndAssignTasks(db, 5)
     expect(result).toHaveLength(0)
@@ -299,7 +356,7 @@ describe('fetchAndAssignTasks', () => {
 
   it('does not exceed the daily limit of an account', async () => {
     const db = await createTestDb()
-    const { collectionId, accountId } = await seedBase(db)
+    const { contentId, accountId } = await seedBase(db)
 
     // 2 postings today already fill the limit (dailyLimit = 2).
     // Each posting needs its own done-task (postings.task_id is UNIQUE).
@@ -311,22 +368,24 @@ describe('fetchAndAssignTasks', () => {
     ])
     const fillerTasks = [nanoid(), nanoid()]
     await db.insert(tasks).values([
-      { id: fillerTasks[0], collectionId, huntId: fillerHunts[0], status: 'done' },
-      { id: fillerTasks[1], collectionId, huntId: fillerHunts[1], status: 'done' },
+      { id: fillerTasks[0], contentId, huntId: fillerHunts[0], status: 'done' },
+      { id: fillerTasks[1], contentId, huntId: fillerHunts[1], status: 'done' },
     ])
     await db.insert(postings).values([
-      { id: nanoid(), taskId: fillerTasks[0], collectionId, accountId, targetPostUrl: 'u1', commentPermalink: 'c1', captionUsed: 'x', postedAt: postedNow },
-      { id: nanoid(), taskId: fillerTasks[1], collectionId, accountId, targetPostUrl: 'u2', commentPermalink: 'c2', captionUsed: 'x', postedAt: postedNow },
+      { id: nanoid(), taskId: fillerTasks[0], accountId, targetPostUrl: 'u1', commentPermalink: 'c1', captionUsed: 'x', postedAt: postedNow },
+      { id: nanoid(), taskId: fillerTasks[1], accountId, targetPostUrl: 'u2', commentPermalink: 'c2', captionUsed: 'x', postedAt: postedNow },
     ])
 
     const result = await fetchAndAssignTasks(db, 5)
     expect(result).toHaveLength(0)
   })
 
-  it('does not assign tasks whose collection is paused', async () => {
+  it('does not assign a task whose Content lost all its products after generation', async () => {
     const db = await createTestDb()
-    const { collectionId, taskId } = await seedBase(db)
-    await db.update(collections).set({ status: 'paused' }).where(eq(collections.id, collectionId))
+    const { contentId, taskId } = await seedBase(db)
+    // The last product is removed between generation and fetch — the EXISTS
+    // guard in the pending query must catch it, not buildPayload.
+    await db.delete(contentProducts).where(eq(contentProducts.contentId, contentId))
 
     const result = await fetchAndAssignTasks(db, 5)
     expect(result).toHaveLength(0)
@@ -369,12 +428,12 @@ describe('fetchAndAssignTasks', () => {
 
   it('respects the limit parameter', async () => {
     const db = await createTestDb()
-    const { collectionId } = await seedBase(db)
+    const { contentId } = await seedBase(db)
     await db.update(accounts).set({ dailyLimit: 100 })
     for (let i = 0; i < 4; i++) {
       const huntId = nanoid()
       await db.insert(hunts).values({ id: huntId, postUrl: `https://threads.net/@x/post/extra-${i}`, authorUsername: 'x' })
-      await db.insert(tasks).values({ id: nanoid(), collectionId, huntId })
+      await db.insert(tasks).values({ id: nanoid(), contentId, huntId })
     }
 
     const result = await fetchAndAssignTasks(db, 2)

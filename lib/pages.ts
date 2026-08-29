@@ -25,7 +25,6 @@ export const PAGE_GROUPS: PageGroup[] = [
     pages: [
       { key: '/content', label: 'Content' },
       { key: '/brand-product', label: 'Brand Product' },
-      { key: '/collections', label: 'Koleksi' },
     ],
   },
   {

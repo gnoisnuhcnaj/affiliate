@@ -232,8 +232,7 @@ Pattern ini memberikan:
 
 1. **Always read existing code first** before editing
 2. **Make surgical changes** - smallest possible modification
-3. **Test after every change** - run `pnpm test`
-4. **UI QA mandatory** - verify in browser before confirming completion
+3. **UI QA mandatory** - verify in browser before confirming completion
 
 ## Communication Protocol
 

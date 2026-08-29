@@ -2,29 +2,23 @@ import { describe, expect, it } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { createTestDb } from './helpers/test-db'
-import { accounts, collections, hunts, postings, tasks } from '@/db/schema'
+import { accounts, hunts, postings, tasks } from '@/db/schema'
 import { reportPosting } from '@/lib/api-postings'
+import { seedContent, seedHunt, seedTask } from './helpers/seed-content'
 
 async function seedAssignedTask(db: Awaited<ReturnType<typeof createTestDb>>) {
-  const collectionId = nanoid()
-  await db.insert(collections).values({
-    id: collectionId,
-    name: 'Outfit A',
-    captionTemplate: 'Nice! {link}',
-  })
+  const contentId = await seedContent(db)
   const accountId = nanoid()
   await db.insert(accounts).values({ id: accountId, username: 'agent.one', dailyLimit: 50 })
-  const huntId = nanoid()
-  await db.insert(hunts).values({ id: huntId, postUrl: 'https://threads.net/@x/post/1', authorUsername: 'x' })
-  const taskId = nanoid()
-  await db.insert(tasks).values({ id: taskId, collectionId, huntId, status: 'assigned', accountId })
-  return { collectionId, accountId, huntId, taskId }
+  const huntId = await seedHunt(db)
+  const taskId = await seedTask(db, contentId, huntId, { status: 'assigned', accountId })
+  return { accountId, huntId, taskId }
 }
 
 describe('reportPosting', () => {
   it('records a posting, completes the task, and marks the hunt used', async () => {
     const db = await createTestDb()
-    const { taskId, collectionId, accountId, huntId } = await seedAssignedTask(db)
+    const { taskId, accountId, huntId } = await seedAssignedTask(db)
 
     const ok = await reportPosting(db, {
       taskId,
@@ -38,9 +32,8 @@ describe('reportPosting', () => {
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({
       taskId,
-      collectionId,
       accountId,
-      targetPostUrl: 'https://threads.net/@x/post/1',
+      targetPostUrl: `https://threads.net/@x/post/${huntId}`,
       commentPermalink: 'https://threads.net/@agent.one/post/abc',
       captionUsed: 'Nice! https://example.com/aff',
       postedAt: '2026-08-13T07:00:00.000Z',

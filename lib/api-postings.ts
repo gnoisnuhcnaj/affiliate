@@ -66,7 +66,6 @@ export async function reportPosting(db: DbConnection, report: PostingReport): Pr
       const values = {
         id: nanoid(),
         taskId: task.id,
-        collectionId: task.collectionId,
         accountId: task.accountId as string,
         targetPostUrl: hunt.postUrl,
         commentPermalink: report.commentPermalink,

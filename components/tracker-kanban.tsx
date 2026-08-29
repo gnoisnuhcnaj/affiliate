@@ -19,13 +19,12 @@ import { formatMetricParts, type TrackerAccount, type TrackerPosting } from '@/l
 interface TrackerKanbanProps {
   postings: TrackerPosting[]
   accounts: TrackerAccount[]
-  collectionNameById: Record<string, string>
   /** Unfiltered posting totals per account — kanban column headers show all-time counts. */
   postingCountByAccount: Record<string, number>
 }
 
 /** Kanban board: one column per Threads account, one card per posted comment. */
-export function TrackerKanban({ postings, accounts, collectionNameById, postingCountByAccount }: TrackerKanbanProps) {
+export function TrackerKanban({ postings, accounts, postingCountByAccount }: TrackerKanbanProps) {
   const [activeId, setActiveId] = useState<string | null>(null)
   const active = postings.find((p) => p.id === activeId) ?? null
   const usernameById = new Map(accounts.map((a) => [a.id, a.username]))
@@ -57,7 +56,7 @@ export function TrackerKanban({ postings, accounts, collectionNameById, postingC
                       <KanbanCard
                         key={posting.id}
                         posting={posting}
-                        collectionName={collectionNameById[posting.collectionId]}
+                        contentCode={posting.contentCode}
                         onOpen={() => setActiveId(posting.id)}
                       />
                     ))
@@ -96,8 +95,8 @@ export function TrackerKanban({ postings, accounts, collectionNameById, postingC
                   </section>
                   <Separator />
                   <section className="space-y-1.5">
-                    <h4 className="text-xs font-medium text-muted-foreground uppercase">Koleksi</h4>
-                    <Badge variant="secondary">{collectionNameById[active.collectionId] ?? '—'}</Badge>
+                    <h4 className="text-xs font-medium text-muted-foreground uppercase">Content</h4>
+                    <Badge variant="secondary">{active.contentCode ?? '—'}</Badge>
                   </section>
                   <Separator />
                   <section className="space-y-1.5">
@@ -127,7 +126,7 @@ export function TrackerKanban({ postings, accounts, collectionNameById, postingC
 }
 
 /** Compact posting card. Clicking opens the detail Sheet; the comment link opens directly. */
-function KanbanCard({ posting, collectionName, onOpen }: { posting: TrackerPosting; collectionName?: string; onOpen: () => void }) {
+function KanbanCard({ posting, contentCode, onOpen }: { posting: TrackerPosting; contentCode?: string | null; onOpen: () => void }) {
   const metricParts = formatMetricParts(posting.targetSnapshot?.metrics)
   return (
     <div className="rounded-lg bg-muted/50 p-3">
@@ -138,9 +137,9 @@ function KanbanCard({ posting, collectionName, onOpen }: { posting: TrackerPosti
       >
         <span className="flex w-full items-center justify-between gap-2">
           <span className="text-xs text-muted-foreground">{timeAgo(posting.postedAt)}</span>
-          {collectionName && (
+          {contentCode && (
             <Badge variant="outline" className="max-w-[140px] truncate text-xs">
-              {collectionName}
+              {contentCode}
             </Badge>
           )}
         </span>

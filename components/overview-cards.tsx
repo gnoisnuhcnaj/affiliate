@@ -16,15 +16,13 @@ export interface OverviewStats {
   todayPostings: number
   weekDelta: number | null // % change this week vs previous week (posted comments)
   totalPostings: number
-  activeCollections: number
-  topCollectionName: string | null
+  postableContents: number
   activeAccounts: number
   pendingTasks: number
 }
 
 export function OverviewCards({ stats }: { stats: OverviewStats }) {
-  const { todayPostings, weekDelta, totalPostings, activeCollections, topCollectionName, activeAccounts, pendingTasks } =
-    stats
+  const { todayPostings, weekDelta, totalPostings, postableContents, activeAccounts, pendingTasks } = stats
   const up = (weekDelta ?? 0) >= 0
 
   return (
@@ -70,15 +68,13 @@ export function OverviewCards({ stats }: { stats: OverviewStats }) {
       </Card>
       <Card className="@container/card">
         <CardHeader>
-          <CardDescription>Koleksi aktif</CardDescription>
+          <CardDescription>Content siap sebarkan</CardDescription>
           <CardTitle className="text-2xl font-semibold tabular-nums @[250px]/card:text-3xl">
-            {formatCount(activeCollections)}
+            {formatCount(postableContents)}
           </CardTitle>
         </CardHeader>
         <CardFooter className="flex-col items-start gap-1.5 text-sm">
-          <div className="text-muted-foreground">
-            {topCollectionName ? `Sebaran terbanyak: ${topCollectionName}` : 'Album yang siap dipakai agent.'}
-          </div>
+          <div className="text-muted-foreground">Aset single photo & carousel yang bisa dipakai agent.</div>
         </CardFooter>
       </Card>
       <Card className="@container/card">

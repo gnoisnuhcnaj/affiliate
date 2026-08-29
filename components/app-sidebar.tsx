@@ -6,7 +6,6 @@ import { usePathname } from 'next/navigation'
 import {
   BookOpenText,
   Flame,
-  FolderKanban,
   GalleryVerticalEnd,
   Images,
   LayoutDashboard,
@@ -49,7 +48,6 @@ const NAV_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   '/': LayoutDashboard,
   '/content': Images,
   '/brand-product': Package,
-  '/collections': FolderKanban,
   '/uploaded': UploadCloud,
   '/tracker': Share2,
   '/hunting': Flame,

@@ -27,7 +27,7 @@ const geistMono = localFont({
 
 export const metadata: Metadata = {
   title: 'Affiliate LivouGroup',
-  description: 'Dashboard affiliate Threads: gallery foto, koleksi, dan monitoring agent AI',
+  description: 'Dashboard affiliate Threads: library content, produk, dan monitoring agent AI',
 }
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

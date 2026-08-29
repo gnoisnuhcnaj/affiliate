@@ -1,34 +1,26 @@
 import { describe, expect, it } from 'vitest'
 import { eq } from 'drizzle-orm'
-import { nanoid } from 'nanoid'
 import { createTestDb } from './helpers/test-db'
-import { collections, hunts, tasks } from '@/db/schema'
+import { tasks } from '@/db/schema'
 import { claimTask, failTask } from '@/lib/api-tasks'
+import { seedContent, seedHunt, seedTask } from './helpers/seed-content'
 
-async function seedTask(db: Awaited<ReturnType<typeof createTestDb>>, status: string) {
-  const collectionId = nanoid()
-  await db.insert(collections).values({
-    id: collectionId,
-    name: 'C',
-    captionTemplate: 't',
-  })
-  const huntId = nanoid()
-  await db.insert(hunts).values({ id: huntId, postUrl: `https://threads.net/@x/${nanoid()}`, authorUsername: 'x' })
-  const taskId = nanoid()
-  await db.insert(tasks).values({ id: taskId, collectionId, huntId, status })
-  return taskId
+async function seedWithStatus(db: Awaited<ReturnType<typeof createTestDb>>, status: string) {
+  const contentId = await seedContent(db)
+  const huntId = await seedHunt(db)
+  return seedTask(db, contentId, huntId, { status })
 }
 
 describe('claimTask', () => {
   it('accepts an assigned task', async () => {
     const db = await createTestDb()
-    const taskId = await seedTask(db, 'assigned')
+    const taskId = await seedWithStatus(db, 'assigned')
     expect(await claimTask(db, taskId)).toBe(true)
   })
 
   it('rejects a pending task', async () => {
     const db = await createTestDb()
-    const taskId = await seedTask(db, 'pending')
+    const taskId = await seedWithStatus(db, 'pending')
     expect(await claimTask(db, taskId)).toBe(false)
   })
 
@@ -41,7 +33,7 @@ describe('claimTask', () => {
 describe('failTask', () => {
   it('marks an assigned task as failed with reason', async () => {
     const db = await createTestDb()
-    const taskId = await seedTask(db, 'assigned')
+    const taskId = await seedWithStatus(db, 'assigned')
     expect(await failTask(db, taskId, 'post sudah dihapus')).toBe(true)
     const task = (await db.select().from(tasks).where(eq(tasks.id, taskId)))[0]
     expect(task?.status).toBe('failed')
@@ -50,7 +42,7 @@ describe('failTask', () => {
 
   it('rejects a task that is not assigned', async () => {
     const db = await createTestDb()
-    const taskId = await seedTask(db, 'done')
+    const taskId = await seedWithStatus(db, 'done')
     expect(await failTask(db, taskId, 'x')).toBe(false)
   })
 })

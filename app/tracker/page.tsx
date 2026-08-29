@@ -17,7 +17,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { getDb } from '@/db'
-import { accounts, collections, hunts, postings, tasks } from '@/db/schema'
+import { accounts, contents, hunts, postings, tasks } from '@/db/schema'
 import { formatCount, formatDateTime, localDayKey } from '@/lib/format'
 import { normalizeAccountStatus } from '@/lib/api-postings'
 import { trackerHref, type TrackerAccount } from '@/lib/tracker'
@@ -68,11 +68,10 @@ const DAY_RE = /^\d{4}-\d{2}-\d{2}$/
 export default async function TrackerPage({
   searchParams,
 }: {
-  searchParams: Promise<{ collection?: string; account?: string; from?: string; to?: string; view?: string }>
+  searchParams: Promise<{ account?: string; from?: string; to?: string; view?: string }>
 }) {
   await requirePageAccess('/tracker')
-  const { collection: collectionFilter, account: accountFilter, from: rawFrom, to: rawTo, view: rawView } =
-    await searchParams
+  const { account: accountFilter, from: rawFrom, to: rawTo, view: rawView } = await searchParams
   const fromFilter = rawFrom && DAY_RE.test(rawFrom) ? rawFrom : undefined
   // A range needs a start; a missing end falls back to the start (single-day filter).
   const toFilter = fromFilter ? (rawTo && DAY_RE.test(rawTo) ? rawTo : fromFilter) : undefined
@@ -82,22 +81,25 @@ export default async function TrackerPage({
   if (!db) return <div className="text-destructive">Database not available</div>
 
   const allPostings = await db.select().from(postings).orderBy(desc(postings.postedAt))
-  const collectionRows = await db.select().from(collections)
   const accountRows = await db.select().from(accounts)
+  // Posting → the Content it spread, through its task (ADR-0012). Kept as a
+  // lookup so the posting rows themselves keep their plain shape.
+  const taskRows = await db
+    .select({ id: tasks.id, contentCode: contents.contentCode })
+    .from(tasks)
+    .leftJoin(contents, eq(tasks.contentId, contents.id))
+  const contentCodeByTaskId = new Map(taskRows.map((r) => [r.id, r.contentCode]))
   const failedTasks = await db
-    .select({ task: tasks, huntPostUrl: hunts.postUrl, huntAuthor: hunts.authorUsername })
+    .select({ task: tasks, huntPostUrl: hunts.postUrl, huntAuthor: hunts.authorUsername, contentCode: contents.contentCode })
     .from(tasks)
     .leftJoin(hunts, eq(tasks.huntId, hunts.id))
+    .leftJoin(contents, eq(tasks.contentId, contents.id))
     .where(eq(tasks.status, 'failed'))
     .orderBy(desc(tasks.completedAt))
   const todayCount = (
     await db.select().from(postings).where(gte(postings.postedAt, startOfTodayIso()))
   ).length
 
-  const collectionNameById: Record<string, string> = {}
-  for (const c of collectionRows) {
-    collectionNameById[c.id] = c.name
-  }
   const accountUsernameById: Record<string, string> = {}
   for (const a of accountRows) {
     accountUsernameById[a.id] = a.username
@@ -108,8 +110,9 @@ export default async function TrackerPage({
     postingCountByAccount[p.accountId] = (postingCountByAccount[p.accountId] ?? 0) + 1
   }
 
-  const visible = collectionFilter ? allPostings.filter((p: typeof postings.$inferSelect) => p.collectionId === collectionFilter) : allPostings
-  let finalVisible = accountFilter ? (visible as typeof postings.$inferSelect[]).filter((p) => p.accountId === accountFilter) : visible
+  let finalVisible = accountFilter
+    ? (allPostings as typeof postings.$inferSelect[]).filter((p) => p.accountId === accountFilter)
+    : (allPostings as typeof postings.$inferSelect[])
   if (fromFilter && toFilter) {
     const { startIso, endIso } = rangeFilterIso(fromFilter, toFilter)
     finalVisible = (finalVisible as typeof postings.$inferSelect[]).filter((p) => p.postedAt >= startIso && p.postedAt < endIso)
@@ -157,34 +160,10 @@ export default async function TrackerPage({
       </div>
 
       <div className="flex flex-col gap-2">
-        {collectionRows.length > 0 && (
-          <div className="flex flex-wrap gap-2">
-            <Badge variant={!collectionFilter ? 'default' : 'outline'} className="cursor-pointer" asChild>
-              <Link href={trackerHref({ account: accountFilter, from: fromFilter, to: toFilter, view: rawView })}>
-                Semua koleksi
-              </Link>
-            </Badge>
-            {(collectionRows as typeof collections.$inferSelect[]).map((c) => (
-              <Badge
-                key={c.id}
-                variant={collectionFilter === c.id ? 'default' : 'outline'}
-                className="cursor-pointer"
-                asChild
-              >
-                <Link
-                  href={trackerHref({ collection: c.id, account: accountFilter, from: fromFilter, to: toFilter, view: rawView })}
-                >
-                  {c.name}
-                </Link>
-              </Badge>
-            ))}
-          </div>
-        )}
-
         {view === 'table' && accountRows.length > 0 && (
           <div className="flex flex-wrap gap-2">
             <Badge variant={!accountFilter ? 'default' : 'outline'} className="cursor-pointer" asChild>
-              <Link href={trackerHref({ collection: collectionFilter, from: fromFilter, to: toFilter })}>
+              <Link href={trackerHref({ from: fromFilter, to: toFilter })}>
                 Semua akun
               </Link>
             </Badge>
@@ -195,7 +174,7 @@ export default async function TrackerPage({
                 className="cursor-pointer"
                 asChild
               >
-                <Link href={trackerHref({ collection: collectionFilter, account: a.id, from: fromFilter, to: toFilter })}>
+                <Link href={trackerHref({ account: a.id, from: fromFilter, to: toFilter })}>
                   @{a.username}
                 </Link>
               </Badge>
@@ -203,7 +182,7 @@ export default async function TrackerPage({
           </div>
         )}
 
-        <DateFilter collectionId={collectionFilter} accountId={accountFilter} from={fromFilter} to={toFilter} view={view} />
+        <DateFilter accountId={accountFilter} from={fromFilter} to={toFilter} view={view} />
       </div>
 
       <div className="grid gap-4 sm:grid-cols-3">
@@ -232,13 +211,13 @@ export default async function TrackerPage({
       <Tabs value={view} className="gap-4">
         <TabsList>
           <TabsTrigger value="table" asChild>
-            <Link href={trackerHref({ collection: collectionFilter, account: accountFilter, from: fromFilter, to: toFilter })}>
+            <Link href={trackerHref({ account: accountFilter, from: fromFilter, to: toFilter })}>
               Tabel
             </Link>
           </TabsTrigger>
           <TabsTrigger value="kanban" asChild>
             {/* Kanban ignores the account filter — every account is its own column. */}
-            <Link href={trackerHref({ collection: collectionFilter, from: fromFilter, to: toFilter, view: 'kanban' })}>
+            <Link href={trackerHref({ from: fromFilter, to: toFilter, view: 'kanban' })}>
               Kanban
             </Link>
           </TabsTrigger>
@@ -247,14 +226,14 @@ export default async function TrackerPage({
         <TabsContent value="table" className="flex flex-col gap-6">
           <Card>
             <CardContent className="p-0">
-              {visible.length === 0 ? (
+              {finalVisible.length === 0 ? (
                 <p className="p-6 text-sm text-muted-foreground">Belum ada komentar yang dilaporkan agent.</p>
               ) : (
                 <Table>
                   <TableHeader>
                     <TableRow>
                       <TableHead>Waktu</TableHead>
-                      <TableHead>Koleksi</TableHead>
+                      <TableHead>Content</TableHead>
                       <TableHead>Akun</TableHead>
                       <TableHead>Caption</TableHead>
                       <TableHead>Postingan target</TableHead>
@@ -269,13 +248,13 @@ export default async function TrackerPage({
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {(visible as typeof postings.$inferSelect[]).map((p) => {
+                    {(finalVisible as typeof postings.$inferSelect[]).map((p) => {
                       const snapshot = p.targetSnapshot
                       const metrics = snapshot?.metrics
                       return (
                         <TableRow key={p.id}>
                           <TableCell className="whitespace-nowrap text-sm text-muted-foreground">{formatDateTime(p.postedAt)}</TableCell>
-                          <TableCell>{collectionNameById[p.collectionId] ?? '—'}</TableCell>
+                          <TableCell className="whitespace-nowrap text-sm">{contentCodeByTaskId.get(p.taskId) ?? '—'}</TableCell>
                           <TableCell>@{accountUsernameById[p.accountId] ?? '—'}</TableCell>
                           <TableCell>
                             <details>
@@ -337,7 +316,7 @@ export default async function TrackerPage({
                     <TableRow>
                       <TableHead>Waktu</TableHead>
                       <TableHead>Akun</TableHead>
-                      <TableHead>Koleksi</TableHead>
+                      <TableHead>Content</TableHead>
                       <TableHead>Postingan target</TableHead>
                       <TableHead>Alasan</TableHead>
                       <TableHead>Screenshot</TableHead>
@@ -345,13 +324,13 @@ export default async function TrackerPage({
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {(failedTasks as Array<{ task: typeof tasks.$inferSelect; huntPostUrl: string; huntAuthor: string }>).slice(0, 10).map(({ task: t, huntPostUrl, huntAuthor }) => (
+                    {(failedTasks as Array<{ task: typeof tasks.$inferSelect; huntPostUrl: string; huntAuthor: string; contentCode: string | null }>).slice(0, 10).map(({ task: t, huntPostUrl, huntAuthor, contentCode }) => (
                       <TableRow key={t.id}>
                         <TableCell className="whitespace-nowrap text-sm text-muted-foreground">
                           {t.completedAt ? formatDateTime(t.completedAt) : '—'}
                         </TableCell>
                         <TableCell className="whitespace-nowrap text-sm">@{accountUsernameById[t.accountId ?? ''] ?? '—'}</TableCell>
-                        <TableCell className="text-sm">{collectionNameById[t.collectionId] ?? '—'}</TableCell>
+                        <TableCell className="text-sm">{contentCode ?? '—'}</TableCell>
                         <TableCell className="text-sm">
                           {huntPostUrl ? (
                             <a
@@ -400,9 +379,11 @@ export default async function TrackerPage({
 
         <TabsContent value="kanban">
           <TrackerKanban
-            postings={visible}
+            postings={finalVisible.map((p) => ({
+              ...p,
+              contentCode: contentCodeByTaskId.get(p.taskId) ?? null,
+            }))}
             accounts={kanbanAccounts}
-            collectionNameById={collectionNameById}
             postingCountByAccount={postingCountByAccount}
           />
         </TabsContent>

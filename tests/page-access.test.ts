@@ -49,7 +49,7 @@ describe('canAccessPage', () => {
   it('governed keys match ALL_PAGE_KEYS exactly', () => {
     for (const key of ALL_PAGE_KEYS) {
       expect(canAccessPage([], 'viewer', key)).toBe(true)
-      expect(canAccessPage(['/collections'], 'viewer', key)).toBe(key === '/collections')
+      expect(canAccessPage(['/content'], 'viewer', key)).toBe(key === '/content')
     }
   })
 })

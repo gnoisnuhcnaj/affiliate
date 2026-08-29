@@ -4,7 +4,7 @@ import { METRIC_KEYS, type TargetSnapshot } from '@/db/schema'
 /** Posting row as consumed by tracker UI components (server or client). */
 export interface TrackerPosting {
   id: string
-  collectionId: string
+  contentCode: string | null
   accountId: string
   targetPostUrl: string
   commentPermalink: string
@@ -38,14 +38,12 @@ export function formatMetricParts(metrics: TargetSnapshot['metrics'] | undefined
 
 /** Build the tracker URL with the given filter/view params; `view` is omitted for the default table view. */
 export function trackerHref(params: {
-  collection?: string
   account?: string
   from?: string
   to?: string
   view?: string
 }): string {
   const sp = new URLSearchParams()
-  if (params.collection) sp.set('collection', params.collection)
   if (params.account) sp.set('account', params.account)
   if (params.from) sp.set('from', params.from)
   if (params.to) sp.set('to', params.to)

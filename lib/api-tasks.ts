@@ -2,10 +2,9 @@ import { and, asc, eq, gte, inArray, isNotNull, sql } from 'drizzle-orm'
 import type { DbConnection } from '@/db'
 import {
   accounts,
-  collectionContents,
-  collections,
   hunts,
   contentProducts,
+  contentSlides,
   contents,
   postings,
   productAffiliateLinks,
@@ -16,6 +15,7 @@ import {
 import { isStaleAssigned, pickAccount, type AccountUsage } from './task-assignment'
 import { logActivity } from './activity-log'
 import { photoPublicUrl } from './r2'
+import { getCaptionTemplate, renderCaption } from './settings'
 import { startOfTodayIso as pinnedStartOfTodayIso } from './day-window'
 
 export interface AgentTaskPayload {
@@ -34,7 +34,7 @@ export interface AgentTaskPayload {
     brand: string
   }>
   captionTemplate: string
-  /** Ready-to-copy caption: the collection template with {link} substituted. Rendered fresh on every fetch. */
+  /** Ready-to-copy caption: the global template with {produk}/{link} substituted. Rendered fresh on every fetch. */
   caption: string
   affiliateLink: string
   accountUsername: string
@@ -89,23 +89,23 @@ export async function fetchAndAssignTasks(db: DbConnection, limit: number): Prom
     }))
 
     // 4. Assign pending tasks oldest-first. FOR UPDATE SKIP LOCKED makes two
-    // concurrent polls serialize on the same rows instead of double-assigning;
-    // collections with no postable (single_photo) items are skipped so the
-    // agent never gets an empty album — carousel/reel assets never reach it.
+    // concurrent polls serialize on the same rows instead of double-assigning.
+    // Tasks must point at a postable Content (single_photo/carousel) that has
+    // at least one product — otherwise the agent would get no photo or no
+    // affiliate link. Reel assets and legacy null-contentId tasks never match
+    // (inner join), so they stay pending instead of being assigned.
     const pending = await tx
       .select({ task: tasks })
       .from(tasks)
-      .innerJoin(collections, eq(tasks.collectionId, collections.id))
+      .innerJoin(contents, eq(tasks.contentId, contents.id))
       .innerJoin(hunts, eq(tasks.huntId, hunts.id))
       .where(
         and(
           eq(tasks.status, 'pending'),
-          eq(collections.status, 'active'),
           eq(hunts.status, 'new'),
+          sql`${contents.jenis} IN ('single_photo', 'carousel')`,
           sql`EXISTS (
-            SELECT 1 FROM ${collectionContents}
-            INNER JOIN ${contents} ON ${contents.id} = ${collectionContents.contentId}
-            WHERE ${collectionContents.collectionId} = ${tasks.collectionId} AND ${contents.jenis} = 'single_photo'
+            SELECT 1 FROM ${contentProducts} WHERE ${contentProducts.contentId} = ${tasks.contentId}
           )`,
         ),
       )
@@ -128,7 +128,7 @@ export async function fetchAndAssignTasks(db: DbConnection, limit: number): Prom
         .returning()
       if (updated.length === 0) continue
 
-      payloads.push(await buildPayload(tx as unknown as DbConnection, row.task.id, row.task.huntId, row.task.collectionId, accountId))
+      payloads.push(await buildPayload(tx as unknown as DbConnection, row.task.id, row.task.huntId, row.task.contentId, accountId))
     }
 
     if (payloads.length > 0) {
@@ -142,76 +142,81 @@ async function buildPayload(
   db: DbConnection,
   taskId: string,
   huntId: string,
-  collectionId: string,
+  contentId: string | null,
   accountId: string,
 ): Promise<AgentTaskPayload> {
   const hunt = (await db.select().from(hunts).where(eq(hunts.id, huntId)))[0]
-  const collection = (await db.select().from(collections).where(eq(collections.id, collectionId)))[0]
+  const content = contentId ? (await db.select().from(contents).where(eq(contents.id, contentId)))[0] : undefined
   const account = (await db.select().from(accounts).where(eq(accounts.id, accountId)))[0]
-  if (!hunt || !collection || !account) {
-    throw new Error(`task ${taskId} references missing hunt/collection/account`)
+  if (!hunt || !content || !account) {
+    throw new Error(`task ${taskId} references missing hunt/content/account`)
   }
-  // Featured-product rows ride along ordered AFTER the album position, so
-  // grouping by photo keeps the FIRST row per photo as its primary product
-  // (photo_products.position 1) — its links feed `{link}` and the top-level
-  // affiliateLink. Payload shape is unchanged from the single-product era.
-  const albumRows = await db
+
+  // Products in position order: position 1 is the PRIMARY product — its links
+  // feed `{link}` and the top-level affiliateLink (ADR-0008).
+  const productRows = await db
     .select({
-      filename: contents.filename,
       productId: contentProducts.productId,
       shopeeLink: contentProducts.shopeeLink,
       tiktokLink: contentProducts.tiktokLink,
       productName: contentProducts.productName,
       brand: contentProducts.brand,
-      albumPosition: collectionContents.position,
-      productPosition: contentProducts.position,
     })
-    .from(collectionContents)
-    .innerJoin(contents, eq(collectionContents.contentId, contents.id))
-    .leftJoin(contentProducts, eq(contentProducts.contentId, contents.id))
-    .where(and(eq(collectionContents.collectionId, collectionId), eq(contents.jenis, 'single_photo')))
-    .orderBy(asc(collectionContents.position), asc(contentProducts.position))
+    .from(contentProducts)
+    .where(eq(contentProducts.contentId, content.id))
+    .orderBy(asc(contentProducts.position))
 
-  const rowsByPhoto = new Map<string, Array<{
-    filename: string
-    productId: string | null
-    shopeeLink: string | null
-    tiktokLink: string | null
-    productName: string | null
-    brand: string | null
-  }>>()
-  for (const row of albumRows) {
-    const list = rowsByPhoto.get(row.filename) ?? []
-    list.push(row)
-    rowsByPhoto.set(row.filename, list)
-  }
-
-  const primaries = [...rowsByPhoto.values()].map((rows) => rows[0])
-  const productIds = [...new Set(primaries.map((p) => p.productId).filter((id): id is string => id !== null))]
+  const productIds = [...new Set(productRows.map((p) => p.productId).filter((id): id is string => id !== null))]
   const liveLinks = await currentProductLinks(db, productIds)
-
-  const payloadPhotos = primaries.map((p) => {
+  // Live registered links win; the link-time snapshot is the fallback (ADR-0003).
+  const resolved = productRows.map((p) => {
     const live = p.productId ? liveLinks.get(p.productId) : undefined
-    // Live registered links win; the link-time snapshot is the fallback.
-    const shopee = live?.shopee ?? p.shopeeLink ?? ''
-    const tiktok = live ? live.tiktok : p.tiktokLink
     return {
-      url: photoPublicUrl(p.filename),
-      affiliateLink: shopee,
-      tiktokAffiliateLink: tiktok,
-      productName: p.productName ?? '',
-      brand: p.brand ?? '',
+      affiliateLink: live?.shopee ?? p.shopeeLink ?? '',
+      tiktokAffiliateLink: live ? live.tiktok : p.tiktokLink,
+      productName: p.productName,
+      brand: p.brand,
     }
   })
-  const firstLink = payloadPhotos[0]?.affiliateLink ?? ''
+  const primary = resolved[0] ?? { affiliateLink: '', tiktokAffiliateLink: null, productName: '', brand: '' }
+
+  // Filenames: single_photo is just the asset; carousel is the cover
+  // (contents.filename) followed by slides 2..N in position order.
+  let filenames = [content.filename]
+  if (content.jenis === 'carousel') {
+    const slides = await db
+      .select({ filename: contentSlides.filename })
+      .from(contentSlides)
+      .where(eq(contentSlides.contentId, content.id))
+      .orderBy(asc(contentSlides.position))
+    filenames = [content.filename, ...slides.map((s) => s.filename)]
+  }
+
+  // Zip slide position to product position (slide 1 ↔ product 1); slides past
+  // the product count fall back to the primary product so every photo still
+  // carries a valid affiliate link.
+  const payloadPhotos = filenames.map((filename, index) => {
+    const product = resolved[index] ?? primary
+    return {
+      url: photoPublicUrl(filename),
+      affiliateLink: product.affiliateLink,
+      tiktokAffiliateLink: product.tiktokAffiliateLink,
+      productName: product.productName,
+      brand: product.brand,
+    }
+  })
+
+  const firstLink = primary.affiliateLink
+  const captionTemplate = await getCaptionTemplate(db)
+  const caption = renderCaption(captionTemplate, resolved.map((p) => p.productName), firstLink)
 
   return {
     taskId,
     postUrl: hunt.postUrl,
     authorUsername: hunt.authorUsername,
     photos: payloadPhotos,
-    captionTemplate: collection.captionTemplate,
-    caption: collection.captionTemplate.replaceAll('{link}', firstLink),
+    captionTemplate,
+    caption,
     affiliateLink: firstLink,
     accountUsername: account.username,
   }

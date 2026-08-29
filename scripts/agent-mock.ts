@@ -60,7 +60,7 @@ async function main() {
     }>
   }
   if (data.tasks.length === 0) {
-    console.log('Tidak ada task — buat koleksi aktif dulu di dashboard agar hunt dibuatkan task.')
+    console.log('Tidak ada task — upload Content (single photo/carousel) dengan produk dulu di dashboard agar hunt dibuatkan task.')
     return
   }
 

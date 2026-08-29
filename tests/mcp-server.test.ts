@@ -2,8 +2,9 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { createTestDb } from './helpers/test-db'
-import { accounts, collections, hunts, tasks } from '@/db/schema'
+import { accounts, tasks } from '@/db/schema'
 import { handleMcpPost } from '@/lib/mcp-server'
+import { seedContent, seedHunt, seedTask } from './helpers/seed-content'
 
 beforeAll(() => {
   process.env.S3_PUBLIC_URL ??= 'https://cdn.example.com'
@@ -33,15 +34,11 @@ async function callTool(db: Awaited<ReturnType<typeof createTestDb>>, name: stri
 }
 
 async function seedAssignedTask(db: Awaited<ReturnType<typeof createTestDb>>) {
-  const collectionId = nanoid()
-  await db.insert(collections).values({ id: collectionId, name: 'Outfit A', captionTemplate: 'Nice! {link}' })
+  const contentId = await seedContent(db)
   const accountId = nanoid()
   await db.insert(accounts).values({ id: accountId, username: 'agent.one', dailyLimit: 50 })
-  const huntId = nanoid()
-  await db.insert(hunts).values({ id: huntId, postUrl: 'https://threads.net/@x/post/1', authorUsername: 'x' })
-  const taskId = nanoid()
-  await db.insert(tasks).values({ id: taskId, collectionId, huntId, status: 'assigned', accountId })
-  return taskId
+  const huntId = await seedHunt(db)
+  return seedTask(db, contentId, huntId, { status: 'assigned', accountId })
 }
 
 describe('handleMcpPost — protocol layer', () => {
