@@ -27,6 +27,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       username?: string
       password?: string
       role?: string
+      allowedPages?: string[] | null
     } | null
     if (!body) return NextResponse.json({ error: 'Body tidak valid' }, { status: 400 })
 
@@ -71,6 +72,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     } else {
       if (username !== undefined) updates.username = username
       if (body.password !== undefined) updates.passwordHash = hashPassword(body.password)
+    }
+
+    // Page access (ADR-0011) — humans only; agents have no dashboard to see.
+    if (body.allowedPages !== undefined && updates.type !== 'agent') {
+      updates.allowedPages = body.allowedPages
     }
 
     const db = await getDbOrThrow()

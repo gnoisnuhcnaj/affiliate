@@ -27,6 +27,8 @@ export const teamMembers = pgTable('team_members', {
   /** scrypt hash (lib/staff-auth.ts format). NULL = password login disabled. */
   passwordHash: text('password_hash'),
   role: text('role').notNull().default('viewer'), // STAFF_ROLES
+  /** Dashboard pages this member may open (keys from lib/pages.ts). NULL = all pages. */
+  allowedPages: jsonb('allowed_pages').$type<string[]>(),
 })
 
 export const SOCIAL_PLATFORMS = ['threads', 'facebook', 'instagram', 'tiktok', 'shopee'] as const

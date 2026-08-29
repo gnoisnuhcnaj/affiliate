@@ -1,0 +1,76 @@
+import type { StaffRole } from '@/db/schema'
+
+/**
+ * Page registry (ADR-0011) — the governed dashboard pages a staff member can
+ * be granted or denied. Pure data + pure logic, safe to import from both
+ * server (validation, page guard) and client bundles (sidebar, dialog).
+ *
+ * Keys are nav hrefs. `/` (Overview) and `/docs` (public) are deliberately
+ * NOT governed: the guard's `redirect('/')` fallback must always be reachable.
+ */
+
+export interface PageDef {
+  key: string
+  label: string
+}
+
+export interface PageGroup {
+  label: string
+  pages: PageDef[]
+}
+
+export const PAGE_GROUPS: PageGroup[] = [
+  {
+    label: 'Operasi',
+    pages: [
+      { key: '/content', label: 'Content' },
+      { key: '/brand-product', label: 'Brand Product' },
+      { key: '/collections', label: 'Koleksi' },
+    ],
+  },
+  {
+    label: 'Monitoring',
+    pages: [
+      { key: '/uploaded', label: 'Uploaded' },
+      { key: '/tracker', label: 'Posting Tracker' },
+      { key: '/hunting', label: 'Viral Hunting' },
+    ],
+  },
+  {
+    label: 'Sistem',
+    pages: [
+      { key: '/accounts', label: 'Akun' },
+      { key: '/team', label: 'Tim' },
+    ],
+  },
+]
+
+export const ALL_PAGE_KEYS: string[] = PAGE_GROUPS.flatMap((g) => g.pages.map((p) => p.key))
+
+/**
+ * Normalize a client-supplied page list before store: drop unknown keys,
+ * dedupe, and collapse empty to null (= full access). `[]` is never stored —
+ * a member who sees nothing is a redirect dead-end; removing all access is
+ * what archiving is for.
+ */
+export function normalizeAllowedPages(pages: string[] | null | undefined): string[] | null {
+  if (!pages) return null
+  const known = pages.filter((k) => ALL_PAGE_KEYS.includes(k))
+  return known.length === 0 ? null : Array.from(new Set(known))
+}
+
+/**
+ * Pure access rule — testable without next/headers. Admins always pass
+ * (they grant/revoke; prevents self-lockout). Ungoverned keys (Overview,
+ * /docs, anything unknown) always pass. Null list = unrestricted.
+ */
+export function canAccessPage(
+  allowedPages: string[] | null | undefined,
+  role: StaffRole,
+  key: string,
+): boolean {
+  if (role === 'admin') return true
+  if (!ALL_PAGE_KEYS.includes(key)) return true
+  if (!allowedPages || allowedPages.length === 0) return true
+  return allowedPages.includes(key)
+}

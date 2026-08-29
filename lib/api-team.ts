@@ -3,6 +3,7 @@ import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
 import { STAFF_ROLES, TEAM_MEMBER_TYPES, teamMembers, type StaffRole, type TeamMemberType } from '@/db/schema'
 import { normalizeUsername, verifyPasswordHash } from './staff-auth'
+import { normalizeAllowedPages } from './pages'
 
 export interface TeamMemberView {
   id: string
@@ -13,6 +14,8 @@ export interface TeamMemberView {
   createdAt: string
   username: string | null
   role: StaffRole
+  /** Governed pages this member may open (lib/pages.ts). Null = all pages. */
+  allowedPages: string[] | null
 }
 
 /**
@@ -28,6 +31,7 @@ export const memberColumns = {
   createdAt: teamMembers.createdAt,
   username: teamMembers.username,
   role: teamMembers.role,
+  allowedPages: teamMembers.allowedPages,
 }
 
 type MemberRow = {
@@ -39,6 +43,7 @@ type MemberRow = {
   createdAt: string
   username: string | null
   role: string
+  allowedPages: string[] | null
 }
 
 function toView(row: MemberRow): TeamMemberView {
@@ -51,6 +56,7 @@ function toView(row: MemberRow): TeamMemberView {
     createdAt: row.createdAt,
     username: row.username ?? null,
     role: (STAFF_ROLES as readonly string[]).includes(row.role) ? (row.role as StaffRole) : 'viewer',
+    allowedPages: Array.isArray(row.allowedPages) ? row.allowedPages : null,
   }
 }
 
@@ -163,6 +169,7 @@ export async function createTeamMember(
     username?: string
     passwordHash?: string
     role?: StaffRole
+    allowedPages?: string[] | null
   },
 ): Promise<string> {
   const id = nanoid()
@@ -174,6 +181,7 @@ export async function createTeamMember(
     username: body.username ?? null,
     passwordHash: body.passwordHash ?? null,
     role: body.role ?? 'viewer',
+    allowedPages: normalizeAllowedPages(body.allowedPages),
   })
   return id
 }
@@ -187,6 +195,8 @@ export interface TeamMemberUpdates {
   username?: string | null
   passwordHash?: string | null
   role?: StaffRole
+  /** null = unrestricted (all pages); [] collapses to null via normalizeAllowedPages. */
+  allowedPages?: string[] | null
 }
 
 /** Deactivating (status inactive) keeps the row — past attribution stays resolvable. */
@@ -199,6 +209,7 @@ export async function updateTeamMember(db: DbConnection, id: string, updates: Te
   if (updates.username !== undefined) set.username = updates.username
   if (updates.passwordHash !== undefined) set.passwordHash = updates.passwordHash
   if (updates.role !== undefined) set.role = updates.role
+  if (updates.allowedPages !== undefined) set.allowedPages = normalizeAllowedPages(updates.allowedPages)
   if (Object.keys(set).length === 0) return
   await db.update(teamMembers).set(set).where(eq(teamMembers.id, id))
 }

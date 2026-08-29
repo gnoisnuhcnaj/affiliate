@@ -1,0 +1,91 @@
+import { describe, expect, it } from 'vitest'
+import { createTestDb } from './helpers/test-db'
+import { createTeamMember, getActiveStaffMember, updateTeamMember } from '@/lib/api-team'
+import { ALL_PAGE_KEYS, canAccessPage, normalizeAllowedPages } from '@/lib/pages'
+
+describe('normalizeAllowedPages', () => {
+  it('drops unknown keys and dedupes', () => {
+    expect(normalizeAllowedPages(['/content', '/nope', '/content', '/team'])).toEqual(['/content', '/team'])
+  })
+
+  it('collapses empty/unknown-only to null (full access) — [] is never stored', () => {
+    expect(normalizeAllowedPages([])).toBeNull()
+    expect(normalizeAllowedPages(['/unknown'])).toBeNull()
+  })
+
+  it('passes null/undefined through as null', () => {
+    expect(normalizeAllowedPages(null)).toBeNull()
+    expect(normalizeAllowedPages(undefined)).toBeNull()
+  })
+})
+
+describe('canAccessPage', () => {
+  const restricted = ['/content', '/team']
+
+  it('admins always pass — even restricted, even unknown keys', () => {
+    expect(canAccessPage(restricted, 'admin', '/hunting')).toBe(true)
+    expect(canAccessPage([], 'admin', '/anything')).toBe(true)
+  })
+
+  it('ungoverned keys always pass (Overview, /docs, unknown)', () => {
+    expect(canAccessPage(restricted, 'viewer', '/')).toBe(true)
+    expect(canAccessPage(restricted, 'viewer', '/docs')).toBe(true)
+    expect(canAccessPage(restricted, 'viewer', '/whatever')).toBe(true)
+  })
+
+  it('null or empty list = full access', () => {
+    expect(canAccessPage(null, 'viewer', '/content')).toBe(true)
+    expect(canAccessPage(undefined, 'viewer', '/hunting')).toBe(true)
+    expect(canAccessPage([], 'viewer', '/team')).toBe(true)
+  })
+
+  it('grants listed pages and denies unlisted ones', () => {
+    expect(canAccessPage(restricted, 'editor', '/content')).toBe(true)
+    expect(canAccessPage(restricted, 'editor', '/team')).toBe(true)
+    expect(canAccessPage(restricted, 'viewer', '/hunting')).toBe(false)
+    expect(canAccessPage(restricted, 'viewer', '/accounts')).toBe(false)
+  })
+
+  it('governed keys match ALL_PAGE_KEYS exactly', () => {
+    for (const key of ALL_PAGE_KEYS) {
+      expect(canAccessPage([], 'viewer', key)).toBe(true)
+      expect(canAccessPage(['/collections'], 'viewer', key)).toBe(key === '/collections')
+    }
+  })
+})
+
+describe('allowedPages round-trip through the DB', () => {
+  it('createTeamMember defaults to null (full access)', async () => {
+    const db = await createTestDb()
+    const id = await createTeamMember(db, { name: 'Rina', type: 'human' })
+    const member = await getActiveStaffMember(db, id!)
+    expect(member?.allowedPages).toBeNull()
+  })
+
+  it('updateTeamMember stores a list and getActiveStaffMember reads it back', async () => {
+    const db = await createTestDb()
+    const id = await createTeamMember(db, { name: 'Editor', type: 'human', role: 'editor' })
+
+    await updateTeamMember(db, id!, { allowedPages: ['/content', '/hunting'] })
+    expect((await getActiveStaffMember(db, id!))?.allowedPages).toEqual(['/content', '/hunting'])
+
+    // Unknown keys silently filtered; dedupe applied
+    await updateTeamMember(db, id!, { allowedPages: ['/content', '/nope', '/content'] })
+    expect((await getActiveStaffMember(db, id!))?.allowedPages).toEqual(['/content'])
+
+    // [] and null both collapse back to full access
+    await updateTeamMember(db, id!, { allowedPages: [] })
+    expect((await getActiveStaffMember(db, id!))?.allowedPages).toBeNull()
+    await updateTeamMember(db, id!, { allowedPages: null })
+    expect((await getActiveStaffMember(db, id!))?.allowedPages).toBeNull()
+  })
+
+  it('createTeamMember normalizes the incoming list', async () => {
+    const db = await createTestDb()
+    const id = await createTeamMember(db, { name: 'Rina', type: 'human', allowedPages: ['/team', [] as never].flat() })
+    expect((await getActiveStaffMember(db, id!))?.allowedPages).toEqual(['/team'])
+
+    const id2 = await createTeamMember(db, { name: 'Sari', type: 'human', allowedPages: [] })
+    expect((await getActiveStaffMember(db, id2!))?.allowedPages).toBeNull()
+  })
+})

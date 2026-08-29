@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { useCurrentUser } from '@/hooks/use-current-user'
+import { canAccessPage, PAGE_GROUPS } from '@/lib/pages'
 import {
   Sidebar,
   SidebarContent,
@@ -43,32 +44,40 @@ export interface NavGroup {
   items: NavItem[]
 }
 
-/** Single source of truth for the app's navigation — consumed by the sidebar and the site header. */
+/** Icon per nav href — the only client-side addition to the page registry (lib/pages.ts). */
+const NAV_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
+  '/': LayoutDashboard,
+  '/content': Images,
+  '/brand-product': Package,
+  '/collections': FolderKanban,
+  '/uploaded': UploadCloud,
+  '/tracker': Share2,
+  '/hunting': Flame,
+  '/accounts': Users,
+  '/team': UsersRound,
+  '/docs': BookOpenText,
+}
+
+const OverviewItem: NavItem = { href: '/', label: 'Overview', icon: LayoutDashboard }
+const DocsItem: NavItem = { href: '/docs', label: 'Documentation', icon: BookOpenText }
+
+/**
+ * Single source of truth for the app's navigation — consumed by the sidebar
+ * and the site header. Page keys/labels come from the governed registry
+ * (lib/pages.ts, ADR-0011); Overview and /docs are ungoverned and always shown.
+ */
 export const NAV_GROUPS: NavGroup[] = [
   {
-    label: 'Operasi',
-    items: [
-      { href: '/', label: 'Overview', icon: LayoutDashboard },
-      { href: '/content', label: 'Content', icon: Images },
-      { href: '/brand-product', label: 'Brand Product', icon: Package },
-      { href: '/collections', label: 'Koleksi', icon: FolderKanban },
-    ],
+    label: PAGE_GROUPS[0].label,
+    items: [OverviewItem, ...PAGE_GROUPS[0].pages.map((p) => ({ href: p.key, label: p.label, icon: NAV_ICONS[p.key] }))],
   },
   {
-    label: 'Monitoring',
-    items: [
-      { href: '/uploaded', label: 'Uploaded', icon: UploadCloud },
-      { href: '/tracker', label: 'Posting Tracker', icon: Share2 },
-      { href: '/hunting', label: 'Viral Hunting', icon: Flame },
-    ],
+    label: PAGE_GROUPS[1].label,
+    items: PAGE_GROUPS[1].pages.map((p) => ({ href: p.key, label: p.label, icon: NAV_ICONS[p.key] })),
   },
   {
-    label: 'Sistem',
-    items: [
-      { href: '/accounts', label: 'Akun', icon: Users },
-      { href: '/team', label: 'Tim', icon: UsersRound },
-      { href: '/docs', label: 'Documentation', icon: BookOpenText },
-    ],
+    label: PAGE_GROUPS[2].label,
+    items: [...PAGE_GROUPS[2].pages.map((p) => ({ href: p.key, label: p.label, icon: NAV_ICONS[p.key] })), DocsItem],
   },
 ]
 
@@ -132,6 +141,16 @@ function NavUser() {
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const pathname = usePathname()
+  const { user } = useCurrentUser()
+
+  // Filter a derived copy — NAV_GROUPS itself feeds the site header titles.
+  // user === null (dev fail-open / still loading) sees everything.
+  const visibleGroups = NAV_GROUPS.map((group) => ({
+    ...group,
+    items: group.items.filter((item) =>
+      canAccessPage(user?.allowedPages, user?.role ?? 'viewer', item.href),
+    ),
+  })).filter((group) => group.items.length > 0)
 
   return (
     <Sidebar collapsible="icon" {...props}>
@@ -139,7 +158,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         <SidebarBrand />
       </SidebarHeader>
       <SidebarContent>
-        {NAV_GROUPS.map((group) => (
+        {visibleGroups.map((group) => (
           <SidebarGroup key={group.label}>
             <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
             <SidebarGroupContent>

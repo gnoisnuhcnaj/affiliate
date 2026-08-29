@@ -14,6 +14,8 @@ import {
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Checkbox } from '@/components/ui/checkbox'
+import { PAGE_GROUPS } from '@/lib/pages'
 
 const TYPE_LABELS = { human: 'Human', agent: 'Agent' } as const
 const ROLE_LABELS = { admin: 'Admin', editor: 'Editor', viewer: 'Viewer' } as const
@@ -26,6 +28,8 @@ export interface TeamMemberData {
   notes: string | null
   username?: string | null
   role?: 'admin' | 'editor' | 'viewer'
+  /** Governed pages (lib/pages.ts). Null/undefined = all pages. */
+  allowedPages?: string[] | null
 }
 
 /**
@@ -53,6 +57,8 @@ export function TeamMemberDialog({
   const [username, setUsername] = useState('')
   const [role, setRole] = useState<string | null>(null)
   const [password, setPassword] = useState('')
+  const [allPages, setAllPages] = useState(true)
+  const [pages, setPages] = useState<string[]>([])
 
   // Reseed the form each time the dialog opens for a different target.
   useEffect(() => {
@@ -63,6 +69,8 @@ export function TeamMemberDialog({
     setUsername(member?.username ?? '')
     setRole(member?.role ?? 'viewer')
     setPassword('')
+    setAllPages(!member?.allowedPages)
+    setPages(member?.allowedPages ?? [])
     setAttempted(false)
   }, [open, member])
 
@@ -71,9 +79,10 @@ export function TeamMemberDialog({
   const isAgent = type === 'agent'
   const invalidUsername = username.trim() !== '' && !/^[a-z0-9._-]{3,20}$/.test(username.trim())
   const invalidPassword = password !== '' && password.length < 8
+  const noPages = !isAgent && !allPages && pages.length === 0
 
   const handleSubmit = async () => {
-    if (!nameFilled || !typeFilled || invalidUsername || invalidPassword) {
+    if (!nameFilled || !typeFilled || invalidUsername || invalidPassword || noPages) {
       setAttempted(true)
       return
     }
@@ -87,6 +96,8 @@ export function TeamMemberDialog({
             role: role ?? 'viewer',
             // edit mode: empty password = unchanged; create mode: may be absent
             ...(password !== '' || !member ? { password: password || undefined } : {}),
+            // Page access (ADR-0011): null = all pages; explicit list otherwise.
+            allowedPages: allPages ? null : pages,
           }
       const res = member
         ? await fetch(`/api/team/${member.id}`, {
@@ -183,6 +194,47 @@ export function TeamMemberDialog({
                     ))}
                   </SelectContent>
                 </Select>
+              </Field>
+              <Field data-invalid={(attempted && noPages) || undefined}>
+                <FieldLabel>Akses Halaman</FieldLabel>
+                <label className="flex items-center gap-2 text-sm font-normal">
+                  <Checkbox
+                    id="team-all-pages"
+                    checked={allPages}
+                    onCheckedChange={(v) => setAllPages(v === true)}
+                  />
+                  Akses semua halaman
+                </label>
+                <p className="text-xs text-muted-foreground">
+                  Matikan untuk memilih halaman yang boleh dibuka anggota ini. Overview &amp; Documentation selalu
+                  terbuka.
+                </p>
+                {!allPages && (
+                  <div className="grid gap-3 rounded-md border p-3">
+                    {PAGE_GROUPS.map((group) => (
+                      <div key={group.label} className="grid gap-1.5">
+                        <span className="text-xs font-medium text-muted-foreground">{group.label}</span>
+                        {group.pages.map((page) => {
+                          const checked = pages.includes(page.key)
+                          return (
+                            <label key={page.key} className="flex items-center gap-2 text-sm font-normal">
+                              <Checkbox
+                                checked={checked}
+                                onCheckedChange={(v) =>
+                                  setPages((prev) =>
+                                    v === true ? [...prev, page.key] : prev.filter((k) => k !== page.key),
+                                  )
+                                }
+                              />
+                              {page.label}
+                            </label>
+                          )
+                        })}
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {attempted && noPages && <FieldError>Pilih minimal satu halaman.</FieldError>}
               </Field>
               <Field data-invalid={(attempted && invalidPassword) || undefined}>
                 <FieldLabel htmlFor="team-password">Password {member ? '(kosongkan = tidak diubah)' : ''}</FieldLabel>

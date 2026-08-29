@@ -1,8 +1,10 @@
 import { TeamPanel } from '@/components/team-panel'
+import { requirePageAccess } from '@/lib/page-access'
 
 export const dynamic = 'force-dynamic'
 
-export default function TeamPage() {
+export default async function TeamPage() {
+  await requirePageAccess('/team')
   return (
     <div className="flex flex-col gap-6">
       <div>

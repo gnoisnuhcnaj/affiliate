@@ -8,10 +8,12 @@ import { getDb } from '@/db'
 import type { DbConnection } from '@/db'
 import { collectionContents, collections, contents, postings } from '@/db/schema'
 import { formatCount } from '@/lib/format'
+import { requirePageAccess } from '@/lib/page-access'
 
 export const dynamic = 'force-dynamic'
 
 export default async function CollectionsPage() {
+  await requirePageAccess('/collections')
   const db = await getDb()
   if (!db) return <div className="text-destructive">Database not available</div>
 

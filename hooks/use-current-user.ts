@@ -10,10 +10,12 @@ export interface CurrentUser {
   status?: string
   username: string | null
   role: 'admin' | 'editor' | 'viewer'
+  /** Governed pages this member may open (lib/pages.ts). Null/undefined = all pages. */
+  allowedPages?: string[] | null
 }
 
 interface IdentityResponse {
-  member?: (Omit<CurrentUser, 'username'> & { username?: string | null }) | null
+  member?: Omit<CurrentUser, 'username'> & { username?: string | null } | null
 }
 
 /**
@@ -41,7 +43,11 @@ export function useCurrentUser(): { user: CurrentUser | null; loading: boolean }
         }
         const data = (await res.json().catch(() => null)) as IdentityResponse | null
         if (!alive) return
-        setUser(data?.member ? { ...data.member, username: data.member.username ?? null } : null)
+        setUser(
+          data?.member
+            ? { ...data.member, username: data.member.username ?? null, allowedPages: data.member.allowedPages ?? null }
+            : null,
+        )
       } catch {
         if (alive) setUser(null)
       } finally {

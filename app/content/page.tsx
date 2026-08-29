@@ -5,10 +5,12 @@ import type { DbConnection } from '@/db'
 import { products } from '@/db/schema'
 import { listLibraryItems } from '@/lib/api-library'
 import { listHumanMembers } from '@/lib/api-team'
+import { requirePageAccess } from '@/lib/page-access'
 
 export const dynamic = 'force-dynamic'
 
 export default async function ContentPage({ searchParams }: { searchParams: Promise<{ item?: string }> }) {
+  await requirePageAccess('/content')
   const { item } = await searchParams
   const db = await getDb()
   if (!db) return <div className="text-destructive">Database not available</div>

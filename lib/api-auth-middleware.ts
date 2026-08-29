@@ -32,6 +32,7 @@ export const DEV_MEMBER: TeamMemberView & { role: StaffRole } = {
   createdAt: '',
   username: null,
   role: 'admin',
+  allowedPages: null,
 }
 
 function unauthorized(): NextResponse {

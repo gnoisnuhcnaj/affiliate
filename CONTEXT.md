@@ -146,6 +146,10 @@ _Avoid_: akun (itu registry platform di /accounts), kredensial Akun, dash_member
 Level hak akses sebuah Anggota Tim human: `admin` (semua + kelola staff) > `editor` (semua CRUD data) > `viewer` (hanya baca). Dipilih admin saat membuat/mengedit anggota, dibaca dari database per-request — demosi/arsip langsung efektif. Berbeda dari Tipe (human/agent adalah klasifikasi kepemilikan, Peran adalah izin) dan dari dailyLimit Akun (itu peran pemakaian Akun, bukan orang).
 _Avoid_: role (di UI pakai Peran), level, jabatan, admin (sebagai istilah bebas — selalu berarti nilai Peran)
 
+**Akses Halaman**:
+Daftar halaman dashboard yang boleh dibuka sebuah Anggota Tim human (lihat ADR-0011): admin mencentang per halaman di dialog Tim; Overview & Documentation selalu terbuka dan admin tak pernah dibatasi. Kosong (NULL) = semua halaman. Sidebar menyembunyikan halaman yang tidak diizinkan dan guard server me-redirect akses langsung via URL ke Overview. Mengatur "apa yang boleh dilihat"; Peran mengatur "apa yang boleh ditulis".
+_Avoid_: permission (di UI pakai Akses Halaman), menu access, visibility
+
 ### Agent
 
 **Hermes agent**:

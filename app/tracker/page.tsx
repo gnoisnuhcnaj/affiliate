@@ -7,6 +7,7 @@ import { PostingsChart, type DailyPosting } from '@/components/postings-chart'
 import { ResetTaskButton } from '@/components/reset-task-button'
 import { DateFilter } from '@/components/date-filter'
 import { TrackerKanban } from '@/components/tracker-kanban'
+import { requirePageAccess } from '@/lib/page-access'
 import {
   Table,
   TableBody,
@@ -69,6 +70,7 @@ export default async function TrackerPage({
 }: {
   searchParams: Promise<{ collection?: string; account?: string; from?: string; to?: string; view?: string }>
 }) {
+  await requirePageAccess('/tracker')
   const { collection: collectionFilter, account: accountFilter, from: rawFrom, to: rawTo, view: rawView } =
     await searchParams
   const fromFilter = rawFrom && DAY_RE.test(rawFrom) ? rawFrom : undefined

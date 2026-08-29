@@ -1,8 +1,10 @@
 import { AccountRegistryPanel } from '@/components/account-registry-panel'
+import { requirePageAccess } from '@/lib/page-access'
 
 export const dynamic = 'force-dynamic'
 
-export default function AccountsPage() {
+export default async function AccountsPage() {
+  await requirePageAccess('/accounts')
   return (
     <div className="flex flex-col gap-6">
       <div>

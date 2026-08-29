@@ -1,8 +1,10 @@
 import { UnggahanPanel } from '@/components/unggahan-panel'
+import { requirePageAccess } from '@/lib/page-access'
 
 export const dynamic = 'force-dynamic'
 
-export default function UploadedPage() {
+export default async function UploadedPage() {
+  await requirePageAccess('/uploaded')
   return (
     <div className="flex flex-col gap-6">
       <div>

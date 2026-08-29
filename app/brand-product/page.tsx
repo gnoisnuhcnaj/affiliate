@@ -7,10 +7,12 @@ import { memberNameMap, picDisplayName } from '@/lib/pic'
 import { listHumanMembers } from '@/lib/api-team'
 import { type PicMemberOption } from '@/components/gallery-upload-sheet'
 import ProductViewSwitcher from '@/components/product-view-switcher'
+import { requirePageAccess } from '@/lib/page-access'
 
 export const dynamic = 'force-dynamic'
 
 export default async function ProductsPage() {
+  await requirePageAccess('/brand-product')
   const db = await getDb()
 
   if (!db) return <div className="text-destructive">Database not available</div>

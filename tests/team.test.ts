@@ -176,6 +176,7 @@ describe('staff member views', () => {
     const rows = await listTeamMembers(db)
     expect(rows).toHaveLength(1)
     expect(Object.keys(rows[0])).not.toContain('passwordHash')
+    expect(Object.keys(rows[0])).toContain('allowedPages') // page access rides the projection (ADR-0011)
     const humans = await listHumanMembers(db)
     expect(humans[0]).not.toHaveProperty('passwordHash')
   })

@@ -41,6 +41,7 @@ export async function POST(request: Request) {
       username?: string
       password?: string
       role?: string
+      allowedPages?: string[] | null
     } | null
     const validationError = validateTeamMember(body ?? {})
     if (validationError) return NextResponse.json({ error: validationError }, { status: 400 })
@@ -74,6 +75,8 @@ export async function POST(request: Request) {
       username,
       passwordHash: password !== undefined ? hashPassword(password) : undefined,
       role: (body?.role as StaffRole | undefined) ?? undefined,
+      // Page access (ADR-0011) — humans only; agents have no dashboard.
+      allowedPages: type === 'human' ? body?.allowedPages : undefined,
     })
     return NextResponse.json({ id }, { status: 201 })
   } catch (error) {

@@ -1,4 +1,5 @@
 import { desc } from 'drizzle-orm'
+import { requirePageAccess } from '@/lib/page-access'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import {
@@ -23,6 +24,7 @@ const STATUS_LABEL: Record<string, string> = {
 }
 
 export default async function HuntingPage() {
+  await requirePageAccess('/hunting')
   const db = await getDb()
   if (!db) return <div className="text-destructive">Database not available</div>
 
