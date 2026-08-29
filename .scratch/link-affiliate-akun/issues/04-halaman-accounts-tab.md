@@ -1,6 +1,6 @@
 # 04 — Halaman /accounts dua tab: Akun Threads + Akun Affiliate
 
-Status: ready-for-agent
+Status: superseded (2026-08-30) — ADR-0009
 Blocked by: 02
 
 ## Tujuan
@@ -21,3 +21,10 @@ Satu halaman manajemen semua akun. Tab shadcn Tabs; nav label sidebar tetap "Aku
 
 - Browser QC via ego-browser task space `Affiliate-QC` (DOM assertion, screenshot sekali di akhir; tutup semua tab): tambah akun, pause, hapus dengan konfirmasi cascade.
 - `pnpm lint` bersih untuk file tersentuh.
+
+## Comments
+
+- Tidak pernah dikerjakan, dan desainnya dibatalkan: ADR-0009 menetapkan /accounts sebagai
+  SATU tabel Registry Akun tanpa tab (lihat `.scratch/account-registry/issues/02`). Tab
+  "Akun Affiliate" tidak lagi diperlukan karena Akun Affiliate = baris registry ber-platform
+  shopee/tiktok.

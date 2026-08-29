@@ -1,6 +1,6 @@
 # 03 — Resolusi live di payload agent + docs API
 
-Status: ready-for-agent
+Status: resolved (2026-08-30)
 Blocked by: 01
 
 ## Tujuan
@@ -23,3 +23,9 @@ Link yang dipakai komentar agent selalu kondisi terbaru produk (live), plus link
 
 - Payload sesuai spec openapi.json (sinkron).
 - `pnpm test` hijau.
+
+## Comments
+
+- Selesai. `lib/api-tasks.ts#currentProductLinks` me-resolve live; payload mengirim
+  `tiktokAffiliateLink` per foto dan `docs/openapi.json` + `docs/hermes-agent-brief.md`
+  sudah memuat field itu.

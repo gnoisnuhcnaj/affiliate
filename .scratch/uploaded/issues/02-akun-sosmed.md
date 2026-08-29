@@ -7,7 +7,7 @@ case-insensitive per kombinasi nama+platform. Badge penangan tampil jelas di daf
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** superseded (2026-08-30) — ADR-0009
 
 - [ ] Skema `social_accounts`: nama/handle, platform (threads/facebook/instagram/tiktok/shopee), handledBy (agent|staff), status, catatan; dedupe case-insensitive nama+platform di level API
 - [ ] Servis CRUD tervalidasi (pesan error Bahasa Indonesia), termasuk tolak duplikat case-insensitive dalam platform sama
@@ -21,3 +21,11 @@ case-insensitive per kombinasi nama+platform. Badge penangan tampil jelas di daf
 
 - 2026-08-25: AC "guard hapus akun sosmed yang dipakai Unggahan" dipindah ke tiket 05 — tabel
   Unggahan baru ada di sana, jadi guard wajib lahir bersama tabelnya (slice yang jujur).
+
+## Comments
+
+- Dibatalkan ADR-0009: tidak ada tabel `social_accounts`. Akun Sosmed menjadi baris registry
+  `accounts` (platform bebas + saran lima platform), dengan `handledBy` = `agent` | `human`
+  sebagai penanda penanganan. Migrasi 0018 mem-backfill lalu menjatuhkan tabel lamanya.
+- Dedupe kini di-enforce DB: unique index `(platform, username)` untuk baris yang belum
+  diarsipkan (bukan dedupe case-insensitive di level API seperti rencana awal).

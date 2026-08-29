@@ -8,22 +8,10 @@ import { getDb } from '@/db'
 import { accounts, contentProducts, contents, postings, tasks } from '@/db/schema'
 import { POSTABLE_JENIS } from '@/lib/task-generation'
 import { isAgentOnline, lastHeartbeatAt } from '@/lib/heartbeat'
+import { businessDayKey, daysAgoIso, startOfTodayIso } from '@/lib/day-window'
 import { timeAgo } from '@/lib/format'
 
 export const dynamic = 'force-dynamic'
-
-function startOfTodayIso(): string {
-  const start = new Date()
-  start.setHours(0, 0, 0, 0)
-  return start.toISOString()
-}
-
-function daysAgoIso(days: number): string {
-  const d = new Date()
-  d.setDate(d.getDate() - days)
-  d.setHours(0, 0, 0, 0)
-  return d.toISOString()
-}
 
 export default async function OverviewPage() {
   const db = await getDb()
@@ -67,17 +55,17 @@ export default async function OverviewPage() {
   }
   const weekDelta = lastWeek === 0 ? null : Math.round(((thisWeek - lastWeek) / lastWeek) * 100)
 
-  // Daily series for the last 90 days, zero-filled.
+  // Daily series for the last 90 days, zero-filled. Day keys are WIB calendar
+  // dates (see lib/day-window.ts) so posts near midnight land on the day the
+  // team actually worked — UTC slicing would shift them a day.
   const byDay = new Map<string, number>()
   for (const p of last90) {
-    const day = p.postedAt.slice(0, 10)
+    const day = businessDayKey(p.postedAt)
     byDay.set(day, (byDay.get(day) ?? 0) + 1)
   }
   const chartData: DailyPosting[] = []
   for (let i = 90; i >= 0; i -= 1) {
-    const d = new Date()
-    d.setDate(d.getDate() - i)
-    const key = d.toISOString().slice(0, 10)
+    const key = businessDayKey(daysAgoIso(i))
     chartData.push({ date: key, comments: byDay.get(key) ?? 0 })
   }
 

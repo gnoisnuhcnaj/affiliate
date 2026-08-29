@@ -12,6 +12,7 @@ import {
   unggahans,
 } from '@/db/schema'
 import { libraryItemLabel } from './photos'
+import { businessDateToday } from './day-window'
 
 /**
  * Platform detection from a post URL's host. Kept generous with subdomains
@@ -257,7 +258,7 @@ export async function createUnggahan(db: DbConnection, input: UnggahanInput): Pr
     socialAccountId: input.socialAccountId.trim(),
     linkUpload: input.linkUpload?.trim() ?? '',
     uploadedAt:
-      input.uploadedAt && input.uploadedAt.trim() !== '' ? input.uploadedAt.trim() : new Date().toISOString().slice(0, 10),
+      input.uploadedAt && input.uploadedAt.trim() !== '' ? input.uploadedAt.trim() : businessDateToday(),
     caption: input.caption?.trim() || null,
     music: input.music?.trim() || null,
     notes: input.notes?.trim() || null,

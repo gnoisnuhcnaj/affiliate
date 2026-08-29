@@ -18,26 +18,25 @@ import {
 } from '@/components/ui/table'
 import { getDb } from '@/db'
 import { accounts, contents, hunts, postings, tasks } from '@/db/schema'
-import { formatCount, formatDateTime, localDayKey } from '@/lib/format'
+import { formatCount, formatDateTime } from '@/lib/format'
 import { normalizeAccountStatus } from '@/lib/api-postings'
 import { trackerHref, type TrackerAccount } from '@/lib/tracker'
+import { businessDayKey, daysAgoIso, startOfTodayIso } from '@/lib/day-window'
 import { METRIC_KEYS } from '@/db/schema'
 
 export const dynamic = 'force-dynamic'
 
 type Posting = typeof postings.$inferSelect
 
-function startOfTodayIso(): string {
-  const start = new Date()
-  start.setHours(0, 0, 0, 0)
-  return start.toISOString()
-}
-
-/** Local-day span [startIso, endIso) for an inclusive YYYY-MM-DD date range. */
+/**
+ * Business-day span [startIso, endIso) for an inclusive YYYY-MM-DD date range.
+ * Boundaries are pinned to WIB midnight — the window a user picks in the date
+ * picker must not shift with the server's timezone.
+ */
 function rangeFilterIso(fromStr: string, toStr: string): { startIso: string; endIso: string } {
-  const start = new Date(`${fromStr}T00:00:00`)
-  const endExclusive = new Date(`${toStr}T00:00:00`)
-  endExclusive.setDate(endExclusive.getDate() + 1)
+  const start = new Date(`${fromStr}T00:00:00+07:00`)
+  const endExclusive = new Date(`${toStr}T00:00:00+07:00`)
+  endExclusive.setUTCDate(endExclusive.getUTCDate() + 1)
   return { startIso: start.toISOString(), endIso: endExclusive.toISOString() }
 }
 
@@ -120,27 +119,25 @@ export default async function TrackerPage({
 
   // Daily series for the chart: zero-filled per day. With a date filter the
   // series follows the filter window; otherwise the last 14 days. Day bucketing
-  // uses local time (postedAt is ISO/UTC — a WIB post at 00:30 belongs to the
-  // local day, not the UTC one).
+  // uses WIB calendar dates (postedAt is stored in UTC — a WIB post at 00:30
+  // belongs to the WIB day, not the UTC one).
   const byDay = new Map<string, number>()
   for (const p of finalVisible as typeof postings.$inferSelect[]) {
-    const day = localDayKey(p.postedAt)
+    const day = businessDayKey(p.postedAt)
     byDay.set(day, (byDay.get(day) ?? 0) + 1)
   }
   const chartData: DailyPosting[] = []
-  const pad = (n: number) => String(n).padStart(2, '0')
   if (fromFilter && toFilter) {
-    const start = new Date(`${fromFilter}T00:00:00`)
-    const end = new Date(`${toFilter}T00:00:00`)
-    for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
-      const key = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+    // Both ends are business-day dates; walk UTC calendar days across the span.
+    const startDate = Date.parse(`${fromFilter}T00:00:00Z`)
+    const endDate = Date.parse(`${toFilter}T00:00:00Z`)
+    for (let t = startDate; t <= endDate; t += 86_400_000) {
+      const key = new Date(t).toISOString().slice(0, 10)
       chartData.push({ date: key, comments: byDay.get(key) ?? 0 })
     }
   } else {
     for (let i = 13; i >= 0; i -= 1) {
-      const d = new Date()
-      d.setDate(d.getDate() - i)
-      const key = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+      const key = businessDayKey(daysAgoIso(i))
       chartData.push({ date: key, comments: byDay.get(key) ?? 0 })
     }
   }

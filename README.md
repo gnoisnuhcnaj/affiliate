@@ -1,15 +1,16 @@
 # Affiliate LivouGroup
 
-Dashboard untuk mengoperasikan kampanye affiliate Threads bersama Hermes agent (Nous Research): kelola gallery foto produk + link affiliate, susun jadi koleksi, agent menyebarkan komentar berisi foto + link ke postingan ramai, dashboard memantau hasil sebaran + hunting postingan viral.
+Dashboard untuk mengoperasikan kampanye affiliate bersama Hermes agent (Nous Research): kelola library Content (foto, carousel, reel) + link affiliate, catat Unggahan ke tiap platform, agent menyebarkan komentar berisi foto + link ke postingan Threads yang ramai, dashboard memantau hasil sebaran + hunting postingan viral.
 
 ## Fitur
 
-- **Produk** — registry produk brand dengan link affiliate Shopee (wajib) & TikTok (opsional); sumber kebenaran link untuk gallery.
-- **Gallery** — foto produk; tiap foto bisa di-link ke produk terdaftar (link di-snapshot saat link).
-- **Koleksi** — album yang mengambil foto dari gallery + caption template.
+- **Content** — library aset (single photo, carousel, reel); tiap Content bisa di-link ke beberapa produk terdaftar.
+- **Brand Product** — registry produk brand dengan link produk langsung Shopee (wajib) & TikTok (opsional); link affiliate diikat ke Akun Affiliate pemilik komisi.
+- **Uploaded** — catat publikasi satu Content ke satu platform oleh satu akun, lengkap metrik & riwayat snapshot.
 - **Posting Tracker** — semua komentar yang sudah disebarkan agent, tampilan kanban per akun + snapshot postingan target.
 - **Viral Hunting** — hasil hunting agent dengan insights (likes/komentar/repost/quotes).
-- **Akun Hermes** — kelola akun Threads agent + batas harian per akun.
+- **Akun** — registry akun lintas platform (kredensial terenkripsi, persona, PIC) + batas harian agent.
+- **Tim** — anggota tim & hak akses halaman per orang.
 - **Agent API** — REST API dengan API key untuk Hermes agent (polling task, lapor hasil).
 
 ## Menjalankan
@@ -27,7 +28,7 @@ pnpm dev               # buka http://localhost:3000
 
 ## Storage foto
 
-Foto disimpan di **object storage S3-compatible** (bucket `affiliate-product`; saat ini Cloudflare R2) dan disajikan via URL publik — tanpa volume/folder foto di server. Upload foto butuh env storage lengkap: `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET`, `S3_PUBLIC_URL` (lihat `.env.example`). Tanpa env tersebut, upload ditolak (503).
+Foto disimpan di **object storage S3-compatible** (bucket `affiliate-product`; saat ini Cloudflare R2) — tanpa volume/folder foto di server. Byte disajikan lewat **proxy app** di `/photos/[filename]`, bukan URL publik storage, karena domain publik provider tidak stabil dari jaringan Indonesia. Upload butuh env storage lengkap: `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET`, `S3_PUBLIC_URL` (lihat `.env.example`). Tanpa env tersebut, upload ditolak (503).
 
 ⚠️ Domain publik generik `pub-*.r2.dev` tidak terjangkau dari jaringan Indonesia — rencana produksi pindah ke MinIO/openship Object Storage dengan domain VPS sendiri (kode sudah S3-generik; tinggal ganti env). Lihat `docs/deploy-openship.md`.
 
@@ -39,8 +40,13 @@ Lihat `docs/hermes-agent-brief.md` — serahkan brief itu sebagai instruksi untu
 
 ```bash
 pnpm test          # unit tests (Vitest)
+pnpm lint          # eslint
 pnpm agent:mock    # simulasi satu siklus agent (butuh `pnpm dev` berjalan)
+pnpm seed:demo     # isi data dummy (butuh `pnpm dev` + env storage)
+pnpm staff:create  # buat anggota tim + login (matikan dev server bila target lokal)
 ```
+
+⚠️ PGlite (data/pg) hanya boleh dibuka SATU proses. Jangan jalankan `pnpm build` saat dev server aktif — dua instance akan membuat database corrupt. Matikan dev server dengan Ctrl+C, bukan kill.
 
 ## Produksi
 

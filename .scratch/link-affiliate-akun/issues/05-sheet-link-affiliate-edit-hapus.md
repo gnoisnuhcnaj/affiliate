@@ -30,3 +30,20 @@ Sheet detail produk jadi tempat mengelola link afiliasi per platform dan hidupka
 
 - Browser QC ego-browser task space `Affiliate-QC`: buka sheet dari List & Gallery view, ganti link afiliasi (verifikasi nilai baru muncul), edit nama produk tersimpan, hapus produk dengan konfirmasi. Screenshot akhir; tutup semua tab.
 - `pnpm test` hijau; `pnpm lint` bersih.
+
+## Comments (2026-08-30)
+
+- Nama berkas menyesatkan: komponen yang hidup BUKAN `product-detail-sheet.tsx` melainkan
+  `product-registry-drawer.tsx` (drawer, bukan sheet). Sheet aslinya jadi dead code dan sudah
+  dihapus 2026-08-30.
+- Section Link Affiliate: `components/affiliate-link-section.tsx` (tambah/ganti/hapus per
+  platform, upsert pada baris `(productId, platform)` yang sama, pemilik = registry akun
+  platform itu yang belum diarsipkan).
+- Edit: `components/edit-product-dialog.tsx` (nama, brand, PIC, link produk langsung
+  Shopee wajib / TikTok opsional). Hapus: AlertDialog di drawer → `DELETE /api/products/[id]`,
+  objek foto ikut terhapus, foto gallery hanya kehilangan koneksi.
+- API: `PATCH`/`DELETE /api/products/[id]` + sub-resource
+  `/api/products/[id]/affiliate-links` sudah hidup.
+- **Belum dikerjakan:** preview foto produk di dalam drawer (foto hanya tampil di kartu
+  list/gallery). Juga QC browser belum pernah dijalankan untuk alur edit/hapus ini.
+- Berkas ini menyisakan pekerjaan nyata; status sengaja dibiarkan `ready-for-agent`.

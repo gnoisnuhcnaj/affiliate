@@ -48,6 +48,7 @@ import {
   orderedMetricKeys,
 } from '@/lib/metrics-format'
 import { JENIS_LABELS, libraryItemLabel } from '@/lib/photos'
+import { businessDateToday } from '@/lib/day-window'
 import { toAccountOptions } from '@/lib/account-options'
 import { ACCOUNTS_API } from '@/lib/api-paths'
 import { CommerceInputDialog } from './commerce-input-dialog'
@@ -104,7 +105,7 @@ function DeltaChip({ value }: { value: number }) {
  * engagement presence separates live from awaiting-metrics.
  */
 function unggahanStatus(u: UnggahanData): { label: string; variant: 'default' | 'secondary' | 'outline'; className?: string } {
-  const today = new Date().toISOString().slice(0, 10)
+  const today = businessDateToday()
   if (u.uploadedAt.slice(0, 10) > today) {
     return { label: 'Terjadwal', variant: 'outline' }
   }

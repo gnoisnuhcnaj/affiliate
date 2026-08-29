@@ -1,6 +1,6 @@
 # 02 — API Akun Affiliate CRUD
 
-Status: ready-for-agent
+Status: superseded (2026-08-30) — ADR-0009
 Blocked by: 01
 
 ## Tujuan
@@ -22,3 +22,9 @@ CRUD Akun Affiliate via REST, pola sama dengan `/api/accounts` (Akun Threads).
 
 - Endpoint hidup di dev server; `pnpm test` hijau.
 - Bukan API agent → TIDAK masuk openapi.json (spec docs hanya untuk API agent).
+
+## Comments
+
+- Tidak pernah dikerjakan dan tidak perlu: ADR-0009 melebur Akun Affiliate ke registry
+  `accounts`, sehingga CRUD-nya ditangani `/api/accounts` (filter platform shopee/tiktok).
+  Endpoint terpisah `/api/affiliate-accounts` malah sudah dihapus bersama migrasi 0018.

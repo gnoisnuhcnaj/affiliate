@@ -11,7 +11,7 @@ tiket kontrak).
 
 **Blocked by:** 01 — Fondasi Registry Akun
 
-**Status:** ready-for-agent
+**Status:** resolved (2026-08-30) — QC browser belum
 
 - [x] Halaman /accounts me-render tabel tunggal (shadcn Table) dari GET /api/accounts; tanpa
       Tabs; badge status (Aktif/Paused/Arsip) + ringkas dailyLimit bila ada

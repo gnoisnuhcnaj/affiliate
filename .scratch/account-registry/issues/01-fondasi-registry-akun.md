@@ -10,7 +10,7 @@ expand dari ADR-0009).
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** resolved (2026-08-30)
 
 - [x] Kolom baru ada di schema + migration generated; baris lama dapat default aman
       (platform='threads', sisanya null)

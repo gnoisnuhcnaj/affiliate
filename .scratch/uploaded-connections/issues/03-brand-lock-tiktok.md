@@ -4,9 +4,15 @@
 
 **Blocked by:** 02 — relasi produk & combobox harus sudah ada.
 
-**Status:** ready-for-agent
+**Status:** resolved (2026-08-30) — kode & test selesai, QC browser belum
 
 - [ ] Fungsi murni brand-lock: platform tiktok + ada pilihan pertama → hanya brand sama yang selectable; platform lain → semuanya selectable
 - [ ] Opsi brand lain tampak disabled (bukan hilang) di combobox saat lock aktif
 - [ ] Menghapus produk pertama melepas lock
 - [ ] Unit test deterministik: tiktok vs non-tiktok, urutan pilihan, pelepasan lock
+
+## Comments
+
+- Fungsi murninya bernama `selectableProductIds(products, platform, selectedIds)` di
+  `lib/api-unggahan.ts` (bukan `brandLock`), dites di `tests/unggahan-brand-lock.test.ts`.
+  Aturan hanya berlaku untuk platform `tiktok`; platform lain bebas mencampur brand.

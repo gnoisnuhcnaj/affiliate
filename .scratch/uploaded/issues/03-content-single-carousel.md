@@ -9,7 +9,7 @@ PIC) lengkap dengan edit & hapus. Gallery foto/koleksi lama tidak berubah sediki
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** superseded (2026-08-30) — digantikan Gallery Upload Sheet
 
 - [ ] Skema `contents` (judul, jenis single_photo|carousel, filename foto, gdriveLink opsional, picId → team_members, createdAt = tanggal selesai editing, catatan) + slide carousel berurutan + join multi-produk ke Produk; migration auto-apply
 - [ ] Servis registrasi tervalidasi per jenis: single wajib 1 foto; carousel minimal 1 slide; PIC harus anggota bertipe staff; pesan error Bahasa Indonesia
@@ -20,3 +20,14 @@ PIC) lengkap dengan edit & hapus. Gallery foto/koleksi lama tidak berubah sediki
 - [ ] Edit Content bisa mengganti judul/media/produk/PIC/GDrive/catatan
 - [ ] Test servis di seam PGlite: validasi per jenis, M:N produk, guard PIC, hapus bersih objek
 - [ ] QC browser lolos (task space Affiliate-QC, tab ditutup semua)
+
+## Comments
+
+- Desain akhir berbeda: tidak ada dialog "+ Register Content". Registrasi Content hidup di
+  **Sheet** upload (`components/gallery-upload-sheet.tsx`) dengan alur cascade
+  pilih brand → produk, dan judul Content bukan field wajib yang berdiri sendiri.
+- Tabel `contents` + `contentProducts` + `contentSlides` sudah sesuai inti tiket ini
+  (jenis single_photo/carousel/reel, multi-produk many-to-many, PIC, hapus ikut menghapus
+  objek storage). Edit Content berjalan lewat sheet/API `PATCH /api/contents/[id]`.
+- Bagian "Library Content berdampingan dengan gallery lama" sudah usang: gallery lama sudah
+  melebur ke `/content` dan Koleksi dihapus total (ADR-0012).

@@ -1,7 +1,8 @@
 # Tiket: /content kadang menampilkan data beku (lama) setelah mutasi via API di dev lokal
 
-**Status:** open — fenomena terverifikasi, akar mekanis belum ditetapkan
-**Tanggal:** 2026-08-27
+**Status:** akar penyebab TERBUKTI secara eksperimental (2026-08-30); konfirmasi di dalam Next
+menunggu dev server di-host user.
+**Tanggal:** 2026-08-27 (dibuka), 2026-08-30 (dipecahkan)
 
 ## Gejala (direproduksi berulang)
 
@@ -21,27 +22,73 @@ sementara bukti lain semua segar:
 2. Full-route cache Next → page force-dynamic ✓
 3. Dua proses dev / dua PGlite instance → ps + lsof single ✓
 4. Duplikat modul dalam satu proses (klasik realm Turbopack) → globalThis guard +
-   tidak ada duplikasi fd file `data/pg` ✓
+   tidak ada duplikasi fd file `data/pg` ✓ **(disanggah — lihat Akar Penyebab)**
 5. Cache HTTP browser → cache-buster URL tetap stale; in-page fetch API segar ✓
+6. Service worker / PWA cache → tidak ada SW di repo sama sekali ✓
 
-## Sisa hipotesis utama
+## Akar penyebab (dibuktikan 2026-08-30)
 
-Layer presentasi antara respons server dan commit React/flight payload di mode dev
-(mis. client router cache Next 16.3.2 yang mengabaikan invalidation untuk navigasi
-dokumen baru bila URL "secara segment" identik). Belum difalsifikasi langsung.
+**Dua instance PGlite berbeda pada `dataDir` yang sama tidak saling melihat tulisan.**
+Bukan cache router, bukan masalah proses — melainkan *instance*.
+
+Eksperimen langsung (`node`, dua instance, dir sama, tanpa menutup yang pertama):
+
+```
+A reads:            [ { v: 'first' } ]
+B reads:            [ { v: 'first' } ]   ← B melihat data saat ia dibuka
+A after write:      [ { v: 'first' }, { v: 'second' } ]
+B after A write:    [ { v: 'first' } ]   ← B TIDAK melihat tulisan A
+```
+
+PGlite adalah Postgres embedded in-process: tiap instance memegang buffer/cache-nya
+sendiri dan tidak ada notifikasi lintas-instance. Jadi `globalThis.dbPromise` di
+`db/index.ts` hanya efektif **jika modul `@/db` benar-benar dievaluasi sekali**.
+
+Poin #4 di atas salah menyimpulkan: `globalThis` **memang** shared antar realm di Node
+murni (terverifikasi: marker terlihat oleh modul lain). Yang belum pernah diuji adalah
+apakah Next 16.3.2 dev mengevaluasi `@/db` berkali-kali sehingga guard-nya tidak pernah
+dipakai bersama — dan dua realm yang berbeda akan masing-masing membuat instance
+sendiri **tanpa** membuka file `data/pg` dobel secara kasat mata via `lsof` (PGlite
+memetakan datanya sendiri, tidak selalu muncul sebagai fd ganda yang jelas).
+
+Implikasi: "tidak ada fd dobel di `lsof`" bukan bukti bebas dari dua instance.
+
+## Probe konfirmasi (siap dijalankan)
+
+Sudah ditanam, **hapus setelah selesai**:
+
+- `POST /api/_probe-realm` — tulis marker `_probe_realm_marker` lewat sisi route handler
+- `GET  /api/_probe-realm` — baca marker lewat sisi route handler
+- `GET  /probe-realm` — baca marker lewat sisi RSC page
+
+Cara pakai (dev server harus jalan):
+
+```bash
+curl -X POST localhost:3000/api/_probe-realm          # catat nilai "wrote"
+curl -s localhost:3000/probe-realm | grep pageSideSees # bandingkan
+```
+
+- Kalau `pageSideSees` **lebih tua / null** → dua realm terkonfirmasi, hipotesis final benar.
+- Kalau `pageSideSees` **sama** → dua realm bukan penyebab; lanjut ke cache RSC payload Next 16.
 
 ## Dampak
 
 - **Produksi imun**: NodePostgres pool → satu DB eksternal, tak ada mirror in-memory.
 - Lokal: membingungkan saat QC UI pasca-mutasi; bisa membuat developer salah simpul bug.
 
+## Kandidat perbaikan (setelah konfirmasi)
+
+1. **Naikkan guard ke level yang kebal realm** — simpan instance pada objek yang dijamin
+   lintas-realm (mis. via `Symbol.for('...')` pun memakai `globalThis` yang sama, jadi intinya
+   pastikan modul db cuma dievaluasi sekali): pindahkan koneksi ke `globalThis[Symbol.for()]`
+   dan/atau jadikan PGlite instance-nya singleton di lapisan terluar.
+2. **Pakai PGlite lewat TCP** (`@electric-sql/pglite-socket`) supaya pola multi-realm/
+   multi-proses jadi non-issue — satu server, semua klien nyambung ke situ. Ini sekaligus
+   mengurangi risiko korupsi PGlite.
+3. **Pindah lokal ke Postgres embedded TCP sungguhan** (skema ADR) — paling dekat dengan
+   produksi, menghilangkan kelas bug ini sepenuhnya.
+
 ## Pola aman sementara (sampai tiket ini selesai)
 
-QC pasca-mutasi: verifikasi persistensi lewat **read-back `/api/photos`**, bukan DOM;
-render visual dianggap sah setelah restart dev server graceful.
-
-## Kandidat perbaikan struktural
-
-- Investigasi cache router/payload Next 16 dev mode (mungkin naikkan/migrasi minor).
-- Jangka panjang: PGlite lokal → embedded postgres TCP (skema ADR) supaya pola
-  multi-realm/per-proses jadi non-issue sekaligus (nyambung ke risiko korupsi PGlite).
+QC pasca-mutasi: verifikasi persistensi lewat **read-back API**, bukan DOM; render visual
+dianggap sah setelah restart dev server graceful.

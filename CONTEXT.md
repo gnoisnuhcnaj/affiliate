@@ -63,7 +63,7 @@ _Avoid_: link aktif, current link
 
 **Template Caption**:
 Teks caption global (disimpan di tabel `app_settings`, diedit dari halaman /Content) dengan placeholder `{produk}` dan `{link}` yang tersubstitusi saat Task diambil agent: `{produk}` = daftar nama produk Content dipisah koma, `{link}` = Link Efektif Produk Utama.
-_Avoid_: template teks, caption koleksi
+_Avoid_: template teks, caption per album
 
 **Task**:
 Perintah menuliskan satu komentar berisi satu Content (`single_photo` atau `carousel`) ke satu postingan viral dengan satu akun. Foto yang dikirim: `single_photo` = satu foto; `carousel` = cover + slide 2..N. Caption di-render dari Template Caption (lihat ADR-0012).

@@ -186,39 +186,21 @@ Pattern ini memberikan:
 
 ## ✅ Completed UI Changes (2026-08-20)
 
-### Product Detail Sheet Implementation
-**Status:** ✅ COMPLETE & VERIFIED
+### Product Detail Sheet → Product Registry Drawer
+**Status:** ✅ COMPLETE — sheet asli sudah DIHAPUS (2026-08-30, dead code)
 
-**Changes Made:**
-1. Remove all delete button dari table view dan gallery view
-2. Add click-to-open-sheet functionality di kedua view
-3. Gunakan Field-based layout pattern seperti Gallery Upload Sheet
-4. Photo muncul di atas dengan height 300px
-5. Responsive width: w-[95vw] sm:w-[540px]
-6. Copy buttons untuk Shopee/TikTok link dengan toast notification
-7. Edit & Hapus buttons ada di dalam sheet (bottom section)
+**Catatan penting:** `components/product-detail-sheet.tsx` tidak pernah lagi diimpor sejak
+komponen penggantinya lahir, dan dihapus pada 2026-08-30. Yang hidup sekarang:
 
-**QC Results:**
-- Table View: ✅ Working (4 field labels, photo visible, copy buttons work)
-- Gallery View: ✅ Working (same layout and functionality)
-- Copy Button: ✅ Toast "Shopee link disalin!" muncul
-- Responsive: ✅ Mobile/desktop width adapts
+- `components/product-registry-drawer.tsx` — drawer detail produk di halaman Brand Product:
+  Field pattern, Link produk langsung Shopee/TikTok (read-only + Salin), section
+  `AffiliateLinkSection` per platform, Edit lewat `EditProductDialog`, Hapus lewat AlertDialog
+  (konfirmasi menyebut objek foto ikut terhapus, foto gallery hanya kehilangan koneksi).
+- `components/products-list.tsx` & `components/product-gallery.tsx` — klik baris/kartu membuka
+  drawer di atas; foto produk tampil di kartu masing-masing.
 
-**Files Modified:**
-- `components/product-detail-sheet.tsx` - NEW component with Field pattern
-- `components/products-list.tsx` - Clickable rows + sheet integration  
-- `components/product-gallery.tsx` - Clickable cards + sheet integration
-
-**Browser QC Screenshots:**
-- `/tmp/products-page-before.png`
-- `/tmp/product-sheet-opened.png`
-- `/tmp/gallery-view.png`
-- `/tmp/gallery-product-sheet.png`
-- `/tmp/copy-button-toast.png`
-
-**Next Steps (TODO):**
-- Implement edit product dialog (button placeholder saat ini)
-- Implement delete confirmation dialog
+**Jangan** membuat ulang `product-detail-sheet.tsx`. Kalau ada referensi tersisa pada nama itu
+di dokumen atau kode, perbarui ke `product-registry-drawer.tsx`.
 
 ## Code Standards
 

@@ -4,9 +4,16 @@
 
 **Blocked by:** 01 — butuh identitas login sebagai default; 03 — serialisasi edit dialog yang sama.
 
-**Status:** ready-for-agent
+**Status:** resolved (2026-08-30) — kode & test selesai, QC browser belum
 
 - [ ] Migration aditif kolom PIC nullable di unggahan merujuk anggota tim
 - [ ] Dialog: default PIC = identitas cookie; Select override berisi anggota aktif saja
 - [ ] List API + kolom tabel menampilkan nama PIC; baris null fallback badge Agent/Staff
 - [ ] Test lib: simpan/ubah PIC, enrichment nama, perilaku baris lama
+
+## Comments
+
+- `unggahans.picMemberId` → `team_members.id` (nullable; baris lama jatuh ke badge
+  Agent/Staff dari Akun Sosmed). Pre-fill datang dari identitas login
+  (`/api/auth/identity`, ADR-0010), override manual via Select anggota tim aktif.
+  Test: `tests/unggahan-pic.test.ts`.

@@ -1,6 +1,6 @@
 # 01 — Schema + migrasi: affiliate_accounts, product_affiliate_links, repurpose kolom produk
 
-Status: ready-for-agent
+Status: resolved (2026-08-30)
 Blocked by: —
 
 ## Tujuan
@@ -30,3 +30,16 @@ Fondasi data untuk model baru (ADR-0003), vertikal sampai DB ter-migrate dan hel
 
 - `pnpm db:generate` menghasilkan migrasi bersih; app start tanpa error lokal (PGlite) dan data existing pindah ke struktur baru.
 - `pnpm test` hijau.
+
+## Comments
+
+- Selesai. `product_affiliate_links` hidup dengan unique index `(productId, platform)`;
+  helper `lib/products.ts#effectiveProductLinks` mengerjakan prioritas
+  Link Affiliate → Link Produk Langsung (test: `tests/product-links.test.ts`).
+- **Penyimpangan dari rencana awal:** tidak pernah ada tabel `affiliate_accounts`.
+  ADR-0009 (registry akun tunggal) menggabungkan semua akun ke tabel `accounts`, jadi
+  `product_affiliate_links.affiliateAccountId` menunjuk `accounts.id`. Pemilik link difilter
+  platform shopee/tiktok + `archivedAt IS NULL`. Migrasi 0018 mem-backfill baris lama
+  (`affiliate_accounts` → `accounts`, id asli dipertahankan) lalu menjatuhkan tabel lamanya.
+- Kolom `products.shopeeLink`/`tiktokLink` sudah jadi Link Produk Langsung; register produk
+  mewajibkan link Shopee langsung, link afiliasi diisi belakangan lewat drawer detail produk.

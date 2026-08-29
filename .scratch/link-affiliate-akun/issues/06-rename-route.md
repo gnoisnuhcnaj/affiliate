@@ -1,6 +1,6 @@
 # 06 — Rename route: /gallery→/content, /products→/brand-product
 
-Status: ready-for-agent
+Status: resolved (2026-08-30)
 Blocked by: —
 
 ## Tujuan
@@ -18,3 +18,8 @@ URL konsisten dengan label nav yang sudah ada ("Content", "Brand Product"). Murn
 
 - Navigasi sidebar ke dua halaman baru bekerja; tidak ada 404 dari tautan internal (`grep` bersih).
 - QC ego-browser singkat: buka /content dan /brand-product via task space `Affiliate-QC`, tutup tab setelahnya.
+
+## Comments
+
+- Selesai. `/content` dan `/brand-product` sudah jadi route aktif dan terdaftar di
+  `lib/pages.ts` (ADR-0011). Grep route lama `/gallery` & `/products` bersih untuk pemakaian UI.
