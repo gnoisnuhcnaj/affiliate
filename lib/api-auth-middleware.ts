@@ -98,7 +98,9 @@ export async function requireRole(minimum: StaffRole): Promise<RoleGate> {
  * Returns a 401 response when auth is enabled and the session member is
  * missing or archived: the sidebar treats that as "logged out" and redirects
  * to /login, closing most of the read-revocation window (ADR-0010).
- * In dev fail-open mode returns {member: null} like the pre-ADR-0010 behavior.
+ * In dev fail-open mode returns the synthetic DEV_MEMBER so the dashboard UI
+ * (admin-only Tim controls, member pickers) behaves like the server does —
+ * everything admitted as admin.
  */
 export async function resolveSessionMember(): Promise<{
   member: (TeamMemberView & { role: StaffRole }) | null
@@ -106,7 +108,7 @@ export async function resolveSessionMember(): Promise<{
 }> {
   if (!dashboardAuthEnabled()) {
     warnAuthDisabled()
-    return { member: null, response: null } // dev fail-open: anonymous
+    return { member: DEV_MEMBER, response: null } // dev fail-open: synthetic admin
   }
 
   const token = (await cookies()).get(SESSION_COOKIE)?.value

@@ -7,7 +7,8 @@ export const dynamic = 'force-dynamic'
  * The logged-in staff member (with current role), resolved from the session
  * cookie — login itself now establishes identity (ADR-0010). Returns 401 when
  * auth is enabled and the session member is archived/unknown, so the sidebar
- * redirects to /login.
+ * redirects to /login. Dev fail-open (no secret env) returns the synthetic
+ * DEV_MEMBER — local development needs no login and sees admin UI.
  */
 export async function GET() {
   try {
