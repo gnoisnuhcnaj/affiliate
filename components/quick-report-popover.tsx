@@ -107,16 +107,29 @@ export function QuickReportPanel({
   const [sections, setSections] = useState<QuickReportSection[]>([])
   const [picMemberId, setPicMemberId] = useState('')
 
+  // The host passes `products[currentSlide]`, which is briefly undefined while
+  // the carousel settles — rendering null there unmounted the panel (the
+  // "minimises itself" symptom). Keep the last non-null content instead.
+  // This is React's "adjust state during render" pattern: the fallback is
+  // derived from a prop change, not written in an effect.
+  const [lastContent, setLastContent] = useState(content)
+  if (content && content !== lastContent && content.id !== lastContent?.id) {
+    setLastContent(content)
+  }
+  const active = content ?? lastContent
+  const contentId = active?.id
+
   // Reseed from the content on mount (the host mounts/unmounts the panel);
   // accounts/members are fetched on demand — the /content page does not carry
   // them.
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
-    if (!content) return
+    const c = active
+    if (!c) return
     // The first section opens with the content's featured products —
     // PRIMARY pre-selected (grilling Q12).
-    setSections([{ ...emptySection(), productIds: content.products.flatMap((p) => (p.productId ? [p.productId] : [])) }])
-    setPicMemberId(content.picMemberId ?? '')
+    setSections([{ ...emptySection(), productIds: c.products.flatMap((p) => (p.productId ? [p.productId] : [])) }])
+    setPicMemberId(c.picMemberId ?? '')
     setAttempted(false)
     setSaving(false)
 
@@ -139,7 +152,7 @@ export function QuickReportPanel({
         // it so the select shows its placeholder and the user picks a real one.
         setPicMemberId((prev) => (prev && memberList.some((m) => m.id === prev) ? prev : ''))
         // Content without a PIC falls back to whoever is logged in.
-        if (!content.picMemberId) {
+        if (!c.picMemberId) {
           try {
             const res = await fetch('/api/auth/identity')
             if (res.ok) {
@@ -159,17 +172,24 @@ export function QuickReportPanel({
     return () => {
       alive = false
     }
-  }, [content])
+    // Deliberately keyed on the ID, not `active`: the host hands us a fresh
+    // object on every carousel move, so depending on it reseeded — and blanked
+    // — the form while the user was still typing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reseed on Content identity only
+  }, [contentId])
   /* eslint-enable react-hooks/set-state-in-effect */
 
   // Only the content's own featured products can be marketed by its report
   // (ADR-0008 cascade, same rule as the full New Upload dialog).
   const productOptions = useMemo(
     () =>
-      (content?.products ?? []).flatMap((p) =>
+      (active?.products ?? []).flatMap((p) =>
         p.productId ? [{ id: p.productId, brand: p.brand, name: p.productName }] : [],
       ),
-    [content],
+    // `products` is enough; `active.id` is listed so a swap to another Content
+    // recomputes even when both happen to carry the same product list shape.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- see above
+    [active?.id, active?.products],
   )
 
   const productsByBrand = useMemo(() => {
@@ -226,7 +246,7 @@ export function QuickReportPanel({
   )
 
   const handleSubmit = async () => {
-    if (!content || sections.length === 0) return
+    if (!active || sections.length === 0) return
     setAttempted(true)
     const { valid } = validateQuickReportSections(sections, {
       todayIso: todayIso(),
@@ -236,7 +256,7 @@ export function QuickReportPanel({
     setSaving(true)
     try {
       const results = await submitQuickReport(sections, {
-        contentId: content.id,
+        contentId: active.id,
         ...(picMemberId ? { picMemberId } : {}),
       })
       const failed = results.filter((r) => r.status === 'failed')
@@ -255,7 +275,7 @@ export function QuickReportPanel({
     }
   }
 
-  if (!content) return null
+  if (!active) return null
 
   // Inline panel: fills the host's height AND width (flex h-full w-full) —
   // the preview morph stretches it to the card's full height at a clamped

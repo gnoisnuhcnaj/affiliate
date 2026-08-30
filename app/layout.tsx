@@ -38,7 +38,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="id" suppressHydrationWarning className={`${diatypeSans.variable} ${geistMono.variable}`}>
       <body className="antialiased">
         <ThemeProvider>
-          <TooltipProvider>
+          {/* delayDuration 0 (the shadcn default) makes a tooltip appear the
+              instant the cursor grazes a control — which then covers the very
+              button being aimed at. 400ms gives a deliberate hover time to
+              read, so passing the cursor over something never blocks a click.
+              `disableHoverableContent` keeps an open tooltip from latching on
+              when the cursor crosses it on the way to a neighbouring button. */}
+          <TooltipProvider delayDuration={400} disableHoverableContent>
             <SidebarProvider
               style={
                 {

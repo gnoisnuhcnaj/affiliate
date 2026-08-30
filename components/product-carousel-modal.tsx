@@ -276,18 +276,29 @@ export function CarouselBody({
           </div>
         ) : (
           <div
-            className={`absolute top-0 left-full z-20 ml-[4.25rem] hidden flex-col items-start gap-3 lg:flex ${isDarkTheme ? 'text-white' : 'text-black'}`}
+            // gap-5 (20px) + larger buttons: the two targets sit far enough
+            // apart that a mis-aimed cursor lands on empty space instead of
+            // the neighbouring control — and the tooltip can't cover the
+            // button you are reaching for.
+            className={`absolute top-0 left-full z-20 ml-[4.25rem] hidden flex-col items-start gap-5 lg:flex ${isDarkTheme ? 'text-white' : 'text-black'}`}
           >
             <Button
               variant="ghost"
-              className="rounded-full border px-4 py-2 text-sm font-medium shadow-lg backdrop-blur-md backdrop-saturate-150 hover:bg-white/55 hover:text-black! dark:hover:bg-black/35 dark:hover:text-white!"
+              // h-auto: shadcn's ghost variant pins h-8 (32px), which would win
+              // over the padding and keep the hit area small. Overriding lets
+              // px-6/py-3 + text-base set the real size.
+              className="h-auto rounded-full border px-6 py-3 text-base font-medium shadow-lg backdrop-blur-md backdrop-saturate-150 hover:bg-white/55 hover:text-black! dark:hover:bg-black/35 dark:hover:text-white!"
               onClick={() => setReportOpen(true)}
             >
               Quick Report
             </Button>
             {/* The trigger wraps a SPAN, not the button: disabled buttons have
                 pointer-events:none, so a direct asChild trigger would never
-                receive the hover and the tooltip would never show. */}
+                receive the hover and the tooltip would never show.
+                The tooltip opens on a delay and sits BELOW the trigger with a
+                gap: an instant tooltip popping up over the button itself made
+                it unclickable — the cursor's own hover dismissed nothing, and
+                the bubble covered the hit area. */}
             <Tooltip>
               <TooltipTrigger asChild>
                 <span className="inline-flex">
@@ -295,13 +306,15 @@ export function CarouselBody({
                   <Button
                     variant="ghost"
                     disabled
-                    className="rounded-full border px-4 py-2 text-sm font-medium shadow-lg backdrop-blur-md backdrop-saturate-150"
+                    className="h-auto rounded-full border px-6 py-3 text-base font-medium shadow-lg backdrop-blur-md backdrop-saturate-150"
                   >
                     Auto Schedule
                   </Button>
                 </span>
               </TooltipTrigger>
-              <TooltipContent>Segera hadir</TooltipContent>
+              <TooltipContent side="bottom" sideOffset={8}>
+                Segera hadir
+              </TooltipContent>
             </Tooltip>
           </div>
         ))}
@@ -440,7 +453,16 @@ export function CarouselBody({
           setApi={setApi}
           // startIndex makes embla land on the clicked photo natively;
           // seeding currentSlide alone never scrolls the track (snap 0 wins).
-          opts={{ align: 'center', loop: false, startIndex: initialIndex }}
+          // `watchDrag: false` while the Quick Report form is open: a stray
+          // drag/click on the card otherwise fired embla's 'select', which
+          // moved the slide out from under the form. Keyboard nav (←/→) is
+          // unaffected — it goes through the window listener above.
+          opts={{
+            align: 'center',
+            loop: false,
+            startIndex: initialIndex,
+            watchDrag: !reportOpen,
+          }}
           className="w-full min-w-0"
         >
           <CarouselContent>

@@ -12,8 +12,10 @@ export function ThemeToggle() {
     setTheme(resolvedTheme === "dark" ? "light" : "dark")
   }
 
+  // The 400ms delay matches the app-wide provider in app/layout.tsx — this
+  // component used to re-open with 0, defeating it.
   return (
-    <TooltipProvider delayDuration={0}>
+    <TooltipProvider delayDuration={400} disableHoverableContent>
       <Tooltip>
         <TooltipTrigger asChild>
           <Button
