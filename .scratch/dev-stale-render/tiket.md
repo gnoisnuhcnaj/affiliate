@@ -1,7 +1,7 @@
 # Tiket: /content kadang menampilkan data beku (lama) setelah mutasi via API di dev lokal
 
-**Status:** akar penyebab TERBUKTI secara eksperimental (2026-08-30); konfirmasi di dalam Next
-menunggu dev server di-host user.
+**Status:** SELESAI (2026-08-30) — hipotesis dua realm TERBANTAHKAN. Render beku di dev lokal
+disebabkan korupsi PGlite, bukan cache router Next.
 **Tanggal:** 2026-08-27 (dibuka), 2026-08-30 (dipecahkan)
 
 ## Gejala (direproduksi berulang)
@@ -53,7 +53,7 @@ memetakan datanya sendiri, tidak selalu muncul sebagai fd ganda yang jelas).
 
 Implikasi: "tidak ada fd dobel di `lsof`" bukan bukti bebas dari dua instance.
 
-## Probe konfirmasi (siap dijalankan)
+## Probe konfirmasi (sudah dijalankan — probe dihapus)
 
 Sudah ditanam, **hapus setelah selesai**:
 
@@ -92,3 +92,28 @@ curl -s localhost:3000/probe-realm | grep pageSideSees # bandingkan
 
 QC pasca-mutasi: verifikasi persistensi lewat **read-back API**, bukan DOM; render visual
 dianggap sah setelah restart dev server graceful.
+
+## KEPUTUSAN (2026-08-30)
+
+Hipotesis "dua realm → dua instance PGlite" **TERBANTAHKAN**.
+
+Diuji pada dev server hidup setelah reset database (Next 16.3.2, Turbopack):
+
+- Mutasi lewat route handler: `PATCH /api/settings/caption` → 200
+- Baca lewat halaman RSC: `/content?cb=<cache-buster>` → **nilai baru terlihat**
+- Diulang 3x dengan nilai berbeda → 3/3 RSC melihat nilai baru
+
+Kesimpulan: hanya SATU instance PGlite; `globalThis` singleton di `db/index.ts`
+bekerja. Tidak ada split-brain RSC vs route handler.
+
+**Jadi gejala "render beku" yang dilaporkan 2026-08-27 bukan masalah cache:**
+database `data/pg` saat itu sudah korup (terbukti 2026-08-30 melalui
+`Aborted()`). Halaman menyajikan data lama karena PGlite gagal bootstrap dan
+Next mempertahankan payload terakhir yang berhasil di-render. Data beku adalah
+*gejala* korupsi, bukan bug cache router.
+
+Konsekuensi praktis: kalau render terlihat beku, **jangan** mulai dari cache
+Next atau router refresh — cek kesehatan `data/pg` lebih dulu (buka salinannya
+dan jalankan `SELECT 1`).
+
+Probe `_probe-realm` sudah dihapus dari working tree.
