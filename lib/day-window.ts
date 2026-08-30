@@ -51,3 +51,42 @@ export function businessDayKey(iso: string): string {
 export function businessDateToday(now: Date = new Date()): string {
   return businessDateParts(now)
 }
+
+/**
+ * Whole business days between `iso` and `now` — 0 for anything created since
+ * WIB midnight, 1 for yesterday, and so on.
+ *
+ * Compares CALENDAR DATES, not elapsed milliseconds: an item posted at 23:59
+ * WIB is "New" for that day and "Yesterday" the next, even though only minutes
+ * have passed. Subtracting instants would flip both labels mid-evening.
+ */
+export function businessDaysSince(iso: string, now: Date = new Date()): number {
+  const then = new Date(iso)
+  if (Number.isNaN(then.getTime())) return Number.POSITIVE_INFINITY
+  const today = Date.parse(`${businessDateParts(now)}T00:00:00+07:00`)
+  const thatDay = Date.parse(`${businessDateParts(then)}T00:00:00+07:00`)
+  // Integer division of exact day boundaries — no DST in WIB, so this is exact.
+  return Math.round((today - thatDay) / 86_400_000)
+}
+
+/** Badges older than this stop showing, so the gallery stays uncluttered. */
+export const FRESHNESS_MAX_DAYS = 7
+
+/**
+ * Freshness badge for a library card: "New" today, "Yesterday", "2 days", or
+ * "3-7 days" — the bucketed range for anything older than two days. Null once
+ * the item is past `FRESHNESS_MAX_DAYS` (or carries an unparseable date).
+ *
+ * Intentionally has no "ago" suffix: the label sits inline next to the card's
+ * own text, where brevity reads better than a full sentence.
+ */
+export function freshnessLabel(iso: string | null | undefined, now: Date | null = new Date()): string | null {
+  if (!now) return null
+  if (!iso) return null
+  const days = businessDaysSince(iso, now)
+  if (!Number.isFinite(days) || days < 0 || days > FRESHNESS_MAX_DAYS) return null
+  if (days === 0) return 'New'
+  if (days === 1) return 'Yesterday'
+  if (days === 2) return '2 days'
+  return '3-7 days'
+}

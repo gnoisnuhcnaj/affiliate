@@ -6,6 +6,8 @@ import { Images } from 'lucide-react'
 import { InView } from '@/components/core/in-view'
 import type { ProductForCarousel } from './product-carousel-modal'
 import { ProductCarouselMorph } from './product-carousel-morph'
+import { FreshnessBadge, useBusinessNow } from './use-business-now'
+import { freshnessLabel } from '@/lib/day-window'
 import { JENIS_LABELS, mediaKindFor, mediaProxyUrl } from '@/lib/photos'
 import type { LibraryProductRef } from '@/lib/api-library'
 
@@ -39,15 +41,24 @@ const CARD_VARIANTS = {
  * jenis below — both left-aligned. The media itself identifies the item;
  * product identity lives in the detail modal.
  */
-function CardOverlay({ photo }: { photo: GalleryPhoto }) {
+function CardOverlay({ photo, now }: { photo: GalleryPhoto; now: Date | null }) {
+  // null until the client settles "today" — the badge simply isn't rendered
+  // for that first paint, which keeps server and client markup identical.
+  const freshness = now ? freshnessLabel(photo.uploadedAt, now) : null
   return (
     <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent px-4 pb-4">
       <span className="block truncate font-mono text-sm font-medium text-white drop-shadow-md">
         {photo.contentCode ?? '—'}
       </span>
-      <span className="block text-xs text-white/75 drop-shadow-md">
-        {JENIS_LABELS[photo.jenis] ?? photo.jenis}
-      </span>
+      {/* Jenis on the left, freshness badge right beside it. The badge shrinks
+          never (whitespace-nowrap) while the text truncates, so a long jenis
+          never squeezes "New" out of the card. */}
+      <div className="flex items-baseline gap-1.5">
+        <span className="truncate text-xs text-white/75 drop-shadow-md">
+          {JENIS_LABELS[photo.jenis] ?? photo.jenis}
+        </span>
+        <FreshnessBadge label={freshness} />
+      </div>
     </div>
   )
 }
@@ -77,6 +88,10 @@ export function GalleryGrid({
       })),
     [imageItems],
   )
+
+  // Null until the client settles "today", so the age badge never causes a
+  // hydration mismatch (see useBusinessNow).
+  const now = useBusinessNow()
 
   // Reels have no modal (inline players), so their deep link scrolls the
   // card into view instead — the media is already "previewed" in place.
@@ -139,7 +154,7 @@ export function GalleryGrid({
                     {1 + (photo.slideFilenames?.length ?? 0)}
                   </span>
                 )}
-                <CardOverlay photo={photo} />
+                <CardOverlay photo={photo} now={now} />
               </>
             }
           />
@@ -158,7 +173,7 @@ export function GalleryGrid({
               preload="metadata"
               className="aspect-[4/5] w-full bg-black object-cover"
             />
-            <CardOverlay photo={photo} />
+            <CardOverlay photo={photo} now={now} />
           </div>
         ))}
       </div>

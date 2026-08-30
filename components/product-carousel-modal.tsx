@@ -18,6 +18,8 @@ import {
 } from '@/components/ui/carousel'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { FreshnessBadge, useBusinessNow } from './use-business-now'
+import { freshnessLabel } from '@/lib/day-window'
 import { QuickReportPanel } from './quick-report-popover'
 import { alignStripThumb } from '@/lib/strip-align'
 import { STRIP_SPRING, useStripSelectGuard } from '@/lib/strip-reorder'
@@ -100,6 +102,8 @@ export function CarouselBody({
 }: ProductCarouselModalProps) {
   const [api, setApi] = useState<CarouselApi | null>(null)
   const [currentSlide, setCurrentSlide] = useState(initialIndex)
+  // Null until the client settles "today" — see useBusinessNow.
+  const now = useBusinessNow()
   const [drawerOpen, setDrawerOpen] = useState(false)
   // Quick Report popover for the slide on screen (preview morph actions).
   const [reportOpen, setReportOpen] = useState(false)
@@ -550,11 +554,20 @@ export function CarouselBody({
                           ? product.productName
                           : (product.contentCode ?? '—')}
                       </h3>
-                      <span className="mt-1 block text-base text-white drop-shadow-md">
-                        {overlay === 'product'
-                          ? product.brand
-                          : (JENIS_LABELS[product.jenis] ?? product.jenis)}
-                      </span>
+                      {/* Sub-label (brand on the registry, jenis on Content)
+                          with the age badge right beside it — mirroring where
+                          the thumbnail puts it. */}
+                      <div className="mt-1 flex items-baseline gap-2">
+                        <span className="block text-base text-white drop-shadow-md">
+                          {overlay === 'product'
+                            ? product.brand
+                            : (JENIS_LABELS[product.jenis] ?? product.jenis)}
+                        </span>
+                        {/* Both host pages seed `uploadedAt` from their own
+                            creation timestamp, so one field covers the
+                            registry (createdAt) and Content (uploadedAt). */}
+                        <FreshnessBadge label={freshnessLabel(product.uploadedAt, now)} />
+                      </div>
                     </div>
                     <Button
                       variant="ghost"

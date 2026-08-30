@@ -7,6 +7,8 @@ import { type ProductForCarousel } from './product-carousel-modal'
 import { ProductCarouselMorph } from './product-carousel-morph'
 import { ProductRegistryDrawer } from './product-registry-drawer'
 import { type PicMemberOption } from './gallery-upload-sheet'
+import { FreshnessBadge, useBusinessNow } from './use-business-now'
+import { freshnessLabel } from '@/lib/day-window'
 
 export interface ProductForGallery {
   id: string
@@ -43,6 +45,8 @@ export function ProductGallery({
   picMembers: PicMemberOption[]
 }) {
   const [selectedProduct, setSelectedProduct] = useState<ProductForGallery | null>(null)
+  // Null until the client settles "today" — see useBusinessNow.
+  const now = useBusinessNow()
 
   // Carousel slides: products WITH a photo only — the card renders /photos/{key}.
   // Extra slots are product-owned photos only (see page.tsx).
@@ -83,6 +87,16 @@ export function ProductGallery({
     return byId
   }, [carouselItems])
 
+  // Age badge per product id, recomputed whenever "today" settles or rolls over.
+  const freshnessById = useMemo(() => {
+    const byId = new Map<string, string>()
+    for (const p of products) {
+      const label = freshnessLabel(p.createdAt, now)
+      if (label) byId.set(p.id, label)
+    }
+    return byId
+  }, [products, now])
+
   return (
     <>
       <InView
@@ -93,8 +107,9 @@ export function ProductGallery({
         }}
       >
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-          {products.map((product) =>
-            product.photoFilename ? (
+          {products.map((product) => {
+            const freshness = freshnessById.get(product.id)
+            return product.photoFilename ? (
               // Each photo card IS its morph dialog: clicking expands it into
               // the carousel starting at that product's slide.
               <ProductCarouselMorph
@@ -126,14 +141,20 @@ export function ProductGallery({
                       >
                         {product.name}
                       </span>
-                      {product.brand && (
-                        <span
-                          className="block truncate text-xs text-white/75 drop-shadow-md"
-                          title={product.brand}
-                        >
-                          {product.brand}
-                        </span>
-                      )}
+                      {/* Brand on the left, freshness badge right beside it —
+                          same recipe as the /content overlay. The badge never
+                          shrinks, so a long brand name can't squeeze it out. */}
+                      <div className="flex items-baseline gap-1.5">
+                        {product.brand && (
+                          <span
+                            className="truncate text-xs text-white/75 drop-shadow-md"
+                            title={product.brand}
+                          >
+                            {product.brand}
+                          </span>
+                        )}
+                        <FreshnessBadge label={freshness ?? null} />
+                      </div>
                     </div>
                   </>
                 }
@@ -177,8 +198,8 @@ export function ProductGallery({
                   {product.brand && <span className="text-xs text-muted-foreground">{product.brand}</span>}
                 </div>
               </motion.button>
-            ),
-          )}
+            )
+          })}
         </div>
       </InView>
 

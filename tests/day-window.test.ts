@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { businessDateToday, businessDayKey, daysAgoIso, startOfTodayIso } from '@/lib/day-window'
+import {
+  businessDateToday,
+  businessDayKey,
+  businessDaysSince,
+  daysAgoIso,
+  freshnessLabel,
+  startOfTodayIso,
+} from '@/lib/day-window'
 
 /**
  * The business day is pinned to WIB (UTC+7) — never to the machine's local
@@ -88,5 +95,62 @@ describe('businessDayKey', () => {
   it('agrees with the day the boundary helper opens', () => {
     const now = new Date('2026-08-30T05:00:00.000Z')
     expect(businessDayKey(startOfTodayIso(now))).toBe('2026-08-30')
+  })
+})
+
+describe('businessDaysSince', () => {
+  // Noon WIB on 2026-08-30 — the reference "today" for the labels below.
+  const now = new Date('2026-08-30T05:00:00.000Z')
+
+  it('counts calendar days, not elapsed time', () => {
+    // 23:59 WIB is the SAME business day, even though only a minute has passed.
+    expect(businessDaysSince('2026-08-30T16:59:00.000Z', now)).toBe(0)
+    expect(businessDaysSince('2026-08-29T16:59:00.000Z', now)).toBe(1)
+  })
+
+  it('flips exactly at WIB midnight, not at a fixed 24h', () => {
+    // WIB day 2026-08-29 spans 2026-08-28T17:00Z → 2026-08-29T17:00Z, so the
+    // 1-day boundary is crossed at 17:00Z on the 28th — not 24h after an instant.
+    expect(businessDaysSince('2026-08-28T16:59:59.000Z', now)).toBe(2)
+    expect(businessDaysSince('2026-08-28T17:00:00.000Z', now)).toBe(1)
+  })
+
+  it('returns Infinity for an unparseable date so callers can drop it', () => {
+    expect(businessDaysSince('', now)).toBe(Number.POSITIVE_INFINITY)
+    expect(businessDaysSince('bukan-tanggal', now)).toBe(Number.POSITIVE_INFINITY)
+  })
+})
+
+describe('freshnessLabel', () => {
+  const now = new Date('2026-08-30T05:00:00.000Z')
+  const at = (day: number, hourWib = 12) =>
+    // Build a WIB instant, then hand it over as an ISO string (what the DB stores).
+    new Date(`2026-08-${String(day).padStart(2, '0')}T${String(hourWib).padStart(2, '0')}:00:00+07:00`).toISOString()
+
+  it('labels today New and yesterday Yesterday', () => {
+    expect(freshnessLabel(at(30), now)).toBe('New')
+    expect(freshnessLabel(at(29), now)).toBe('Yesterday')
+  })
+
+  it('keeps a late-night item New for the whole business day', () => {
+    expect(freshnessLabel(at(30, 23), now)).toBe('New')
+  })
+
+  it('names day 2, then buckets 3-7 days into one range', () => {
+    expect(freshnessLabel(at(28), now)).toBe('2 days')
+    expect(freshnessLabel(at(27), now)).toBe('3-7 days')
+    expect(freshnessLabel(at(24), now)).toBe('3-7 days')
+    expect(freshnessLabel(at(23), now)).toBe('3-7 days') // day 7, still shown
+  })
+
+  it('disappears past the 7-day window', () => {
+    expect(freshnessLabel(at(22), now)).toBeNull() // day 8
+    expect(freshnessLabel(at(15), now)).toBeNull()
+  })
+
+  it('returns null for a missing or unparseable date', () => {
+    expect(freshnessLabel(null, now)).toBeNull()
+    expect(freshnessLabel('', now)).toBeNull()
+    expect(freshnessLabel('bukan-tanggal', now)).toBeNull()
   })
 })
