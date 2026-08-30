@@ -13,6 +13,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { type PicMemberOption } from '@/components/gallery-upload-sheet'
+import type { ProductAffiliateLinks } from '@/lib/api-products'
 import { ProductGallery } from '@/components/product-gallery'
 import { ProductsList } from '@/components/products-list'
 
@@ -26,6 +27,8 @@ interface ProductForSwitcher {
   picName?: string | null
   picMemberId?: string | null
   createdAt: string
+  /** Per-platform affiliate link + owning Akun; absent until one is registered. */
+  affiliateLinks?: ProductAffiliateLinks
 }
 
 interface ProductViewSwitcherProps {

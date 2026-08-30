@@ -3,6 +3,7 @@ import { nanoid } from 'nanoid'
 import { createTestDb } from './helpers/test-db'
 import { accounts, productAffiliateLinks, products } from '@/db/schema'
 import { effectiveProductLinks } from '@/lib/products'
+import { affiliateLinksByProduct } from '@/lib/api-products'
 
 describe('effectiveProductLinks', () => {
   const base = { directShopeeLink: null as string | null, directTiktokLink: null as string | null }
@@ -106,5 +107,85 @@ describe('product_affiliate_links schema', () => {
     await db.delete(accounts)
     expect(await db.select().from(productAffiliateLinks)).toHaveLength(0)
     expect((await db.select().from(products)).map((p) => p.id)).toEqual([productId])
+  })
+})
+
+describe('affiliateLinksByProduct', () => {
+  type Db = Awaited<ReturnType<typeof createTestDb>>
+
+  /** Seed one product plus one affiliate Akun, returning their ids. */
+  async function seedProductWithAccount(
+    db: Db,
+    productName: string,
+    accountUsername: string,
+    platform: 'shopee' | 'tiktok',
+  ) {
+    const accountId = nanoid()
+    await db.insert(accounts).values({ id: accountId, username: accountUsername, platform })
+    const productId = nanoid()
+    await db.insert(products).values({
+      id: productId,
+      brand: 'Livou',
+      name: productName,
+      photoFilename: 'p.jpg',
+      shopeeLink: 'https://shopee.co.id/product',
+      picName: 'Budi',
+    })
+    return { accountId, productId }
+  }
+
+  it('returns the affiliate link together with the Akun that owns it', async () => {
+    const db = await createTestDb()
+    const { accountId, productId } = await seedProductWithAccount(db, 'Dress', 'Rina', 'shopee')
+    await db.insert(productAffiliateLinks).values({
+      id: nanoid(),
+      productId,
+      affiliateAccountId: accountId,
+      platform: 'shopee',
+      link: 'https://s.shopee.co.id/a',
+    })
+
+    const byProduct = await affiliateLinksByProduct(db, [productId])
+    expect(byProduct.get(productId)).toEqual({
+      shopee: { link: 'https://s.shopee.co.id/a', accountName: 'Rina' },
+    })
+  })
+
+  it('groups both platforms under one product', async () => {
+    const db = await createTestDb()
+    const shopee = await seedProductWithAccount(db, 'Dress', 'Rina Shopee', 'shopee')
+    const tiktok = await seedProductWithAccount(db, 'Dress', 'Rina TikTok', 'tiktok')
+    for (const [row, platform, link] of [
+      [shopee, 'shopee', 'https://s.shopee.co.id/a'],
+      [tiktok, 'tiktok', 'https://vt.tiktok.com/a'],
+    ] as const) {
+      await db.insert(productAffiliateLinks).values({
+        id: nanoid(),
+        productId: shopee.productId,
+        affiliateAccountId: row.accountId,
+        platform,
+        link,
+      })
+    }
+
+    const byProduct = await affiliateLinksByProduct(db, [shopee.productId])
+    expect(byProduct.get(shopee.productId)).toEqual({
+      shopee: { link: 'https://s.shopee.co.id/a', accountName: 'Rina Shopee' },
+      tiktok: { link: 'https://vt.tiktok.com/a', accountName: 'Rina TikTok' },
+    })
+  })
+
+  it('omits a product that still has no affiliate link', async () => {
+    const db = await createTestDb()
+    const { productId } = await seedProductWithAccount(db, 'Dress', 'Rina', 'shopee')
+    // No row in product_affiliate_links: the product is still on its direct
+    // catalog link, which is NOT an affiliate link.
+    const byProduct = await affiliateLinksByProduct(db, [productId])
+    expect(byProduct.has(productId)).toBe(false)
+  })
+
+  it('returns an empty map for an empty id list without querying', async () => {
+    const db = await createTestDb()
+    expect(await affiliateLinksByProduct(db, [])).toEqual(new Map())
   })
 })

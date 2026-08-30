@@ -4,6 +4,7 @@ import { getDb } from '@/db'
 import type { DbConnection } from '@/db'
 import { productPhotos, products } from '@/db/schema'
 import { memberNameMap, picDisplayName } from '@/lib/pic'
+import { affiliateLinksByProduct } from '@/lib/api-products'
 import { listHumanMembers } from '@/lib/api-team'
 import { type PicMemberOption } from '@/components/gallery-upload-sheet'
 import ProductViewSwitcher from '@/components/product-view-switcher'
@@ -21,9 +22,16 @@ export default async function ProductsPage() {
   // PIC names join live from team_members so a rename propagates here too.
   const typedDb = db as DbConnection
   const memberNames = await memberNameMap(typedDb)
+  // Affiliate links are fetched once for ALL products: the list view shows them
+  // as columns, and asking per product would mean one request per row.
+  const affiliateLinks = await affiliateLinksByProduct(
+    typedDb,
+    rows.map((p) => p.id),
+  )
   const allProducts = rows.map((p) => ({
     ...p,
     picName: picDisplayName(p.picMemberId, p.picName, memberNames) ?? '',
+    affiliateLinks: affiliateLinks.get(p.id),
   }))
   // Carousel slides = product-OWNED photos only (cover + extras registered at
   // creation, reorderable & persisted via PATCH photoOrder). Gallery photos

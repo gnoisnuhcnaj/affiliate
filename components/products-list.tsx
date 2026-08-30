@@ -88,10 +88,13 @@ export function ProductsList({
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Nama Produk</TableHead>
+              <TableHead>Foto</TableHead>
               <TableHead>Brand</TableHead>
-              <TableHead>Shopee Link</TableHead>
-              <TableHead>TikTok Link</TableHead>
+              <TableHead>Nama Produk</TableHead>
+              <TableHead>Link Affiliate Shopee</TableHead>
+              <TableHead>Akun Shopee</TableHead>
+              <TableHead>Link Affiliate TikTok</TableHead>
+              <TableHead>Akun TikTok</TableHead>
               <TableHead>PIC</TableHead>
               <TableHead>Dibuat</TableHead>
             </TableRow>
@@ -103,25 +106,22 @@ export function ProductsList({
                 onClick={() => openRow(product)}
                 className="cursor-pointer hover:bg-accent/50"
               >
-                {/* Product Name with photo thumbnail */}
-                <TableCell className="font-medium">
-                  <div className="flex items-center gap-3">
-                    {product.photoFilename ? (
-                      <>
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={`/photos/${product.photoFilename}`}
-                          alt={product.name}
-                          loading="lazy"
-                          decoding="async"
-                          className="h-8 w-8 rounded object-cover"
-                        />
-                        <span>{product.name}</span>
-                      </>
-                    ) : (
-                      <span>{product.name}</span>
-                    )}
-                  </div>
+                {/* Foto — thumbnail saja, namanya menyusul di kolom berikutnya. */}
+                <TableCell>
+                  {product.photoFilename ? (
+                    <>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={`/photos/${product.photoFilename}`}
+                        alt={product.name}
+                        loading="lazy"
+                        decoding="async"
+                        className="h-8 w-8 rounded object-cover"
+                      />
+                    </>
+                  ) : (
+                    <span className="text-muted-foreground text-sm">—</span>
+                  )}
                 </TableCell>
 
                 {/* Brand */}
@@ -131,31 +131,32 @@ export function ProductsList({
                   )}
                 </TableCell>
 
-                {/* Shopee Link */}
+                {/* Nama Produk */}
+                <TableCell className="font-medium">{product.name}</TableCell>
+
+                {/* Link Affiliate Shopee */}
                 <TableCell>
-                  <a
-                    href={product.shopeeLink}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={(e) => e.stopPropagation()}
-                    className="inline-flex items-center gap-1 text-sm text-primary hover:underline truncate max-w-[200px]"
-                  >
-                    <span className="truncate">{product.shopeeLink}</span>
-                  </a>
+                  <AffiliateLinkCell link={product.affiliateLinks?.shopee?.link} />
                 </TableCell>
 
-                {/* TikTok Link */}
+                {/* Akun Shopee — pemilik link, penerima komisi */}
                 <TableCell>
-                  {product.tiktokLink ? (
-                    <a
-                      href={product.tiktokLink}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={(e) => e.stopPropagation()}
-                      className="text-sm text-primary hover:underline truncate max-w-[200px] inline-block"
-                    >
-                      {product.tiktokLink}
-                    </a>
+                  {product.affiliateLinks?.shopee?.accountName ? (
+                    <Badge variant="outline">{product.affiliateLinks.shopee.accountName}</Badge>
+                  ) : (
+                    <span className="text-muted-foreground text-sm">—</span>
+                  )}
+                </TableCell>
+
+                {/* Link Affiliate TikTok */}
+                <TableCell>
+                  <AffiliateLinkCell link={product.affiliateLinks?.tiktok?.link} />
+                </TableCell>
+
+                {/* Akun TikTok */}
+                <TableCell>
+                  {product.affiliateLinks?.tiktok?.accountName ? (
+                    <Badge variant="outline">{product.affiliateLinks.tiktok.accountName}</Badge>
                   ) : (
                     <span className="text-muted-foreground text-sm">—</span>
                   )}
@@ -181,7 +182,7 @@ export function ProductsList({
 
             {products.length === 0 && (
               <TableRow>
-                <TableCell colSpan={6} className="text-center py-8">
+                <TableCell colSpan={9} className="text-center py-8">
                   <p className="text-muted-foreground">Tidak ada produk yang cocok.</p>
                 </TableCell>
               </TableRow>
@@ -243,5 +244,25 @@ export function ProductsList({
       )}
 
     </div>
+  )
+}
+
+/**
+ * One affiliate link cell. Empty (—) when the product has no affiliate link on
+ * that platform yet — it is still on its direct catalog link, which is not an
+ * affiliate link and deliberately not shown in this column.
+ */
+function AffiliateLinkCell({ link }: { link?: string }) {
+  if (!link) return <span className="text-muted-foreground text-sm">—</span>
+  return (
+    <a
+      href={link}
+      target="_blank"
+      rel="noopener noreferrer"
+      onClick={(e) => e.stopPropagation()}
+      className="inline-block max-w-[200px] truncate text-sm text-primary hover:underline"
+    >
+      {link}
+    </a>
   )
 }

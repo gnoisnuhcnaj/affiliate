@@ -7,6 +7,7 @@ import { type ProductForCarousel } from './product-carousel-modal'
 import { ProductCarouselMorph } from './product-carousel-morph'
 import { ProductRegistryDrawer } from './product-registry-drawer'
 import { type PicMemberOption } from './gallery-upload-sheet'
+import type { ProductAffiliateLinks } from '@/lib/api-products'
 import { FreshnessBadge, useBusinessNow } from './use-business-now'
 import { freshnessLabel } from '@/lib/day-window'
 
@@ -20,6 +21,8 @@ export interface ProductForGallery {
   picName?: string | null
   picMemberId?: string | null
   createdAt: string
+  /** Per-platform affiliate link + owning Akun; absent until one is registered. */
+  affiliateLinks?: ProductAffiliateLinks
 }
 
 // Entrance stagger for the grid, applied to each card via variant propagation
