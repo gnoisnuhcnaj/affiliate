@@ -25,7 +25,7 @@ import { STRIP_SPRING, useStripSelectGuard } from '@/lib/strip-reorder'
  * Reorder components (lib/strip-reorder.ts), and clicks / Enter / Space
  * select.
  */
-export function ProductPhotoStrip<T extends { url: string }>({
+export function ProductPhotoStrip<T extends { url: string; kind?: 'photo' | 'video' }>({
   items,
   selectedIndex,
   onSelect,
@@ -126,7 +126,7 @@ export function ProductPhotoStrip<T extends { url: string }>({
             </span>
           </div>
         )}
-        {items.map(({ url }, index) => (
+        {items.map(({ url, kind }, index) => (
           <Reorder.Item
             key={url}
             value={url}
@@ -179,9 +179,21 @@ export function ProductPhotoStrip<T extends { url: string }>({
                 draggable — without this a real drag starts an HTML5 image drag
                 (dragstart) that kills all further pointer events and the
                 reorder gesture dies on the spot. Same guard as the carousel
-                variant strip. */}
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={url} alt="" draggable={false} loading="lazy" decoding="async" className="pointer-events-none h-full w-full object-cover" />
+                variant strip. Videos carry the same guard so a stray drag on a
+                slide thumbnail can't start a native gesture either. */}
+            {kind === 'video' ? (
+              <video
+                src={url}
+                muted
+                playsInline
+                preload="metadata"
+                aria-hidden
+                className="pointer-events-none h-full w-full bg-black object-cover"
+              />
+            ) : (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img src={url} alt="" draggable={false} loading="lazy" decoding="async" className="pointer-events-none h-full w-full object-cover" />
+            )}
             {index === selectedIndex && (
               // Selected-slot beacon: a comet riding the border (single
               // instance per strip — see BorderTrail's perf notes). Glow is

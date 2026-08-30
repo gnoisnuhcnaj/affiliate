@@ -1,34 +1,40 @@
 import { NextResponse } from 'next/server'
-import { inArray } from 'drizzle-orm'
+import { eq, inArray } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { getDbOrThrow } from '@/db'
-import { JENIS_TYPES, contentProducts, contentSlides, contents, products, teamMembers } from '@/db/schema'
-import { contentObjectKey, extensionFor, formatContentCode, productLinkRow, validatePhoto } from '@/lib/photos'
-import { listLibraryItems, nextContentCodeNumber, validateLibraryMedia, type LibraryProductRef } from '@/lib/api-library'
+import { contentProducts, contentSlides, contents, products, teamMembers } from '@/db/schema'
+import {
+  contentObjectKey,
+  deriveJenis,
+  extensionFor,
+  formatContentCode,
+  productLinkRow,
+  validatePhoto,
+  type MediaKind,
+} from '@/lib/photos'
+import {
+  listLibraryItems,
+  nextContentCodeNumber,
+  readMediaQueue,
+  validateLibraryMedia,
+  type LibraryProductRef,
+} from '@/lib/api-library'
 import { photoPublicUrl, r2Configured, uploadPhoto } from '@/lib/r2'
 import { requireRole } from '@/lib/api-auth-middleware'
 
 /**
- * PIC form-field convention (shared with products API): `pic` / `pics` hold a
+ * PIC form-field convention (shared with the products API): `pic` holds a
  * team-member ID. The member's name is snapshotted into picName so legacy
- * consumers and the fallback display keep working without a join.
+ * consumers and the fallback display keep working without a join. One item per
+ * request means one PIC — the old parallel `pics` array is gone.
  */
-async function picValuesFor(
-  ids: string[],
+async function picValueFor(
+  id: string,
   db: Awaited<ReturnType<typeof getDbOrThrow>>,
-): Promise<Array<{ picMemberId: string | null; picName: string }>> {
-  const unique = [...new Set(ids.filter((v) => v.length > 0))]
-  if (unique.length !== ids.filter((v) => v.length > 0).length) {
-    throw new Error('__invalid_pic')
-  }
-  const found = unique.length > 0 ? await db.select().from(teamMembers).where(inArray(teamMembers.id, unique)) : []
-  const byId = new Map(found.map((m) => [m.id, m]))
-  return ids.map((mid) => {
-    if (!mid) return { picMemberId: null, picName: '' }
-    const member = byId.get(mid)
-    if (!member) throw new Error('__invalid_pic')
-    return { picMemberId: member.id, picName: member.name }
-  })
+): Promise<{ picMemberId: string | null; picName: string }> {
+  const member = (await db.select().from(teamMembers).where(eq(teamMembers.id, id)).limit(1))[0]
+  if (!member) throw new Error('__invalid_pic')
+  return { picMemberId: member.id, picName: member.name }
 }
 
 export const dynamic = 'force-dynamic'
@@ -93,14 +99,16 @@ function joinRowsFor(
 }
 
 /**
- * Register ONE library item of a rich jenis (carousel/reel). Media files were
- * validated then uploaded to storage before any DB write; the item row plus
- * its slides and featured products are inserted atomically. `contentNumber`
- * is this request's slot in the global ID Content sequence. Returns in the
- * same `{added, errors}` envelope as the single-photo batch below.
+ * Register ONE library item. Media is validated then uploaded to storage
+ * before any DB write; the item row plus its slides and featured products are
+ * inserted atomically. `contentNumber` is this request's slot in the global
+ * ID Content sequence.
+ *
+ * Slot 1 of the queue is the COVER for single_photo/carousel; for a reel the
+ * single video goes to `videoFilename` instead and `filename` stays empty.
  */
 async function createMediaItem(
-  form: FormData,
+  media: Array<{ kind: MediaKind; file?: File; key?: string }>,
   jenis: string,
   db: Awaited<ReturnType<typeof getDbOrThrow>>,
   featured: Array<typeof products.$inferSelect>,
@@ -109,20 +117,29 @@ async function createMediaItem(
 ) {
   const filenames: string[] = []
   let videoFilename: string | null = null
+
   if (jenis === 'reel') {
-    videoFilename = String(form.get('videoFilename') ?? '').trim()
+    // The lone video was staged client→bucket; only its key is referenced.
+    videoFilename = media[0].key ?? null
   } else {
-    const files = form.getAll('contents').filter((f): f is File => f instanceof File)
-    if (files.length === 0) return NextResponse.json({ error: 'Carousel wajib punya minimal 1 slide' }, { status: 400 })
     // Validate EVERYTHING before touching storage — one bad file must not
     // leave the earlier slides orphaned in the bucket.
-    for (const file of files) {
-      const validationError = validatePhoto(file.type, file.size)
-      if (validationError) return NextResponse.json({ error: `${file.name}: ${validationError}` }, { status: 400 })
+    for (const item of media) {
+      if (item.kind !== 'photo' || !item.file) continue
+      const validationError = validatePhoto(item.file.type, item.file.size)
+      if (validationError) {
+        return NextResponse.json({ error: `${item.file.name}: ${validationError}` }, { status: 400 })
+      }
     }
     // One item, all-or-nothing at the DB layer: objects land first, the row
     // + slides are written only after every upload succeeded.
-    for (const file of files) {
+    for (const item of media) {
+      if (item.kind === 'video') {
+        filenames.push(item.key ?? '')
+        continue
+      }
+      const file = item.file
+      if (!file) continue
       const buffer = new Uint8Array(await file.arrayBuffer())
       const filename = contentObjectKey(nanoid(), 'photo', extensionFor(file.type))
       await uploadPhoto(filename, buffer, file.type)
@@ -144,7 +161,7 @@ async function createMediaItem(
   await db.transaction(async (tx) => {
     await tx.insert(contents).values({
       id,
-      filename: filenames[0] ?? '', // reel keeps an empty key; cover is slide 1
+      filename: filenames[0] ?? '', // reel keeps an empty key; cover is slot 1
       jenis,
       contentCode,
       videoFilename,
@@ -179,76 +196,48 @@ export async function POST(request: Request) {
     const form = await request.formData().catch(() => null)
     if (!form) return NextResponse.json({ error: 'Body harus multipart form' }, { status: 400 })
 
-    // Rich media (one item per request) vs the classic single-photo batch.
-    const jenis = String(form.get('jenis') ?? '').trim() || 'single_photo'
-    if (!(JENIS_TYPES as readonly string[]).includes(jenis)) {
-      return NextResponse.json({ error: 'Jenis harus single_photo, carousel, atau reel' }, { status: 400 })
+    // The media the client queued, in queue order. The jenis is DERIVED from
+    // it — a declared `jenis` is only accepted when it agrees with what
+    // arrived, so the row can never contradict its own media.
+    const media = readMediaQueue({
+      kinds: String(form.get('mediaKinds') ?? '').split(','),
+      photoFiles: form.getAll('contents').filter((f): f is File => f instanceof File),
+      videoKeys: form.getAll('videoKeys').map((v) => String(v)),
+    })
+    if (media === null) {
+      return NextResponse.json({ error: 'Daftar media tidak valid' }, { status: 400 })
     }
+    const derived = deriveJenis(media)
+    if (derived === null) {
+      return NextResponse.json({ error: 'Unggah minimal 1 foto atau 1 video' }, { status: 400 })
+    }
+    const declared = String(form.get('jenis') ?? '').trim()
+    if (declared.length > 0 && declared !== derived) {
+      return NextResponse.json(
+        { error: `Jenis tidak sesuai media: seharusnya ${derived}` },
+        { status: 400 },
+      )
+    }
+    const jenis = derived
 
     const db = await getDbOrThrow()
-    // Featured products are required for EVERY jenis now (ADR-0008) — the
-    // legacy standalone mode (manual per-photo link/name/brand) is gone.
+    // Featured products are required for EVERY jenis (ADR-0008) — the legacy
+    // standalone mode (manual per-photo link/name/brand) is gone.
     const featured = await resolveFeaturedProducts(form, db)
     if ('error' in featured) return featured.error
 
-    // ID Content numbers come from the server (race-safe enough at this team
-    // size; the UNIQUE index rejects the rare concurrent collision).
-    const firstContentNumber = await nextContentCodeNumber(db)
-
-    if (jenis !== 'single_photo') {
-      const picList = await picValuesFor([String(form.get('pic') ?? '').trim()], db).catch(() => null)
-      if (!picList) {
-        return NextResponse.json({ error: 'PIC tidak ditemukan di anggota tim' }, { status: 400 })
-      }
-      return createMediaItem(form, jenis, db, featured.products, firstContentNumber, picList[0])
-    }
-
-    const files = form.getAll('contents').filter((f): f is File => f instanceof File)
-    const pics = form.getAll('pics').map((v) => String(v).trim())
-    if (files.length === 0) return NextResponse.json({ error: 'Tidak ada file foto' }, { status: 400 })
-    if (pics.length !== files.length || pics.some((v) => v.length === 0)) {
-      return NextResponse.json({ error: 'Setiap foto wajib punya PIC' }, { status: 400 })
-    }
-    const picList = await picValuesFor(pics, db).catch(() => null)
-    if (!picList) {
+    // PIC is one member for the whole item (one item per request).
+    const picRaw = String(form.get('pic') ?? '').trim()
+    if (!picRaw) return NextResponse.json({ error: 'PIC wajib dipilih' }, { status: 400 })
+    const pic = await picValueFor(picRaw, db).catch(() => null)
+    if (!pic) {
       return NextResponse.json({ error: 'PIC tidak ditemukan di anggota tim' }, { status: 400 })
     }
 
-    const added: Array<{ id: string; filename: string; url: string; contentCode: string; picName: string; products: LibraryProductRef[] }> = []
-    const errors: string[] = []
-    for (let i = 0; i < files.length; i++) {
-      const file = files[i]
-      const validationError = validatePhoto(file.type, file.size)
-      if (validationError) {
-        errors.push(`${file.name}: ${validationError}`)
-        continue
-      }
-      const buffer = new Uint8Array(await file.arrayBuffer())
-      const filename = contentObjectKey(nanoid(), 'photo', extensionFor(file.type))
-      await uploadPhoto(filename, buffer, file.type)
-      const id = nanoid()
-      const contentCode = formatContentCode(firstContentNumber + i, jenis)
-      const productRows = joinRowsFor(featured.products, id)
-      await db.insert(contents).values({
-        id,
-        filename,
-        contentCode,
-        picName: picList[i].picName,
-        picMemberId: picList[i].picMemberId,
-      })
-      if (productRows.length > 0) {
-        await db.insert(contentProducts).values(productRows)
-      }
-      added.push({
-        id,
-        filename,
-        url: photoPublicUrl(filename),
-        contentCode,
-        picName: picList[i].picName,
-        products: productRefRows(productRows as Array<typeof contentProducts.$inferSelect>),
-      })
-    }
-    return NextResponse.json({ added, errors })
+    // ID Content numbers come from the server (race-safe enough at this team
+    // size; the UNIQUE index rejects the rare concurrent collision).
+    const contentNumber = await nextContentCodeNumber(db)
+    return createMediaItem(media, jenis, db, featured.products, contentNumber, pic)
   } catch (error) {
     console.error('POST photos failed:', error)
     return NextResponse.json({ error: 'Failed to upload photos' }, { status: 500 })

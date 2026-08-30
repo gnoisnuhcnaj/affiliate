@@ -24,19 +24,24 @@ import zlib from 'node:zlib'
 
 const PROD_URL = 'https://affiliate.livougroup.com'
 
+// Name of the PIC-only team member the seeded content is attributed to. Both
+// /api/products and /api/contents need a real member ID (ADR-0010), not a
+// free-text name — see ensureDemoPic().
+const DEMO_PIC_NAME = '🧪 PIC Demo'
+
 // Library contents linked to registered products (links snapshotted from the
 // product at upload). 10 of them so the grid has enough items to page through.
 const GALLERY_LINKED_PHOTOS = [
-  { slug: 'dummy-serum-a', rgb: [236, 72, 153] as [number, number, number], productName: 'Serum Glowing', picName: '🧪 PIC Demo' },
-  { slug: 'dummy-serum-b', rgb: [244, 114, 182] as [number, number, number], productName: 'Serum Glowing', picName: '🧪 PIC Demo' },
-  { slug: 'dummy-serum-c', rgb: [251, 146, 160] as [number, number, number], productName: 'Serum Glowing', picName: '🧪 PIC Demo' },
-  { slug: 'dummy-serum-d', rgb: [232, 121, 249] as [number, number, number], productName: 'Serum Glowing', picName: '🧪 PIC Demo' },
-  { slug: 'dummy-serum-e', rgb: [192, 38, 211] as [number, number, number], productName: 'Serum Glowing', picName: '🧪 PIC Demo' },
-  { slug: 'dummy-tas-a', rgb: [59, 130, 246] as [number, number, number], productName: 'Tas Selempang Kanvas', picName: '🧪 PIC Demo' },
-  { slug: 'dummy-tas-b', rgb: [96, 165, 250] as [number, number, number], productName: 'Tas Selempang Kanvas', picName: '🧪 PIC Demo' },
-  { slug: 'dummy-tas-c', rgb: [14, 165, 233] as [number, number, number], productName: 'Tas Selempang Kanvas', picName: '🧪 PIC Demo' },
-  { slug: 'dummy-tas-d', rgb: [6, 182, 212] as [number, number, number], productName: 'Tas Selempang Kanvas', picName: '🧪 PIC Demo' },
-  { slug: 'dummy-tas-e', rgb: [20, 184, 166] as [number, number, number], productName: 'Tas Selempang Kanvas', picName: '🧪 PIC Demo' },
+  { slug: 'dummy-serum-a', rgb: [236, 72, 153] as [number, number, number], productName: 'Serum Glowing' },
+  { slug: 'dummy-serum-b', rgb: [244, 114, 182] as [number, number, number], productName: 'Serum Glowing' },
+  { slug: 'dummy-serum-c', rgb: [251, 146, 160] as [number, number, number], productName: 'Serum Glowing' },
+  { slug: 'dummy-serum-d', rgb: [232, 121, 249] as [number, number, number], productName: 'Serum Glowing' },
+  { slug: 'dummy-serum-e', rgb: [192, 38, 211] as [number, number, number], productName: 'Serum Glowing' },
+  { slug: 'dummy-tas-a', rgb: [59, 130, 246] as [number, number, number], productName: 'Tas Selempang Kanvas' },
+  { slug: 'dummy-tas-b', rgb: [96, 165, 250] as [number, number, number], productName: 'Tas Selempang Kanvas' },
+  { slug: 'dummy-tas-c', rgb: [14, 165, 233] as [number, number, number], productName: 'Tas Selempang Kanvas' },
+  { slug: 'dummy-tas-d', rgb: [6, 182, 212] as [number, number, number], productName: 'Tas Selempang Kanvas' },
+  { slug: 'dummy-tas-e', rgb: [20, 184, 166] as [number, number, number], productName: 'Tas Selempang Kanvas' },
 ] as const
 
 // One MULTI-product gallery photo (ADR-0008): features BOTH dummy products,
@@ -44,15 +49,16 @@ const GALLERY_LINKED_PHOTOS = [
 const GALLERY_MULTI_PRODUCT_PHOTO = {
   slug: 'dummy-multi',
   rgb: [245, 158, 11] as [number, number, number],
-  picName: '🧪 PIC Demo',
 } as const
 
 // Akun Hermes untuk tugas agent. Create di /api/accounts menuntut identitas
 // lengkap (ADR-0009) — email+password dummy ikut dikirim. Password sengaja
 // memuat '!' (bukan kredensial nyata; lolos pemindai pre-commit).
+// Platform wajib sejak ADR-0009 menyatukan registry akun — Hermes menyebar
+// komentar di Threads, jadi kedua akun agent ber-platform 'threads'.
 const ACCOUNTS = [
-  { username: 'dummy.hermes01', dailyLimit: 50, email: 'dummy.hermes01@livou.id', password: 'dummy!hermes01' },
-  { username: 'dummy.hermes02', dailyLimit: 30, email: 'dummy.hermes02@livou.id', password: 'dummy!hermes02' },
+  { platform: 'threads', username: 'dummy.hermes01', dailyLimit: 50, email: 'dummy.hermes01@livou.id', password: 'dummy!hermes01' },
+  { platform: 'threads', username: 'dummy.hermes02', dailyLimit: 30, email: 'dummy.hermes02@livou.id', password: 'dummy!hermes02' },
 ] as const
 
 // Dummy registered products (registry is separate from gallery photos).
@@ -64,7 +70,6 @@ const REGISTERED_PRODUCTS = [
     name: 'Serum Glowing',
     shopeeLink: 'https://shopee.co.id/dummy/reg-serum-glowing',
     tiktokLink: 'https://www.tiktok.com/shop/dummy-reg-serum',
-    picName: '🧪 PIC Demo',
   },
   {
     slug: 'dummy-reg-tas',
@@ -73,7 +78,6 @@ const REGISTERED_PRODUCTS = [
     name: 'Tas Selempang Kanvas',
     shopeeLink: 'https://shopee.co.id/dummy/reg-tas-kanvas',
     tiktokLink: '',
-    picName: '🧪 PIC Demo',
   },
 ] as const
 
@@ -304,6 +308,28 @@ function step(name: string): void {
   console.log(`\n--- ${name} ---`)
 }
 
+/**
+ * The team member ID the seeded content is attributed to.
+ *
+ * PIC is a REAL team member (ADR-0010): both /api/products and /api/contents
+ * resolve `picMemberId`/`pic` against `team_members` and reject anything not
+ * stored there. On a fresh target there is no member yet, so the script
+ * creates its own PIC-only member (no username/password → no login, so no
+ * credential is introduced). Needs an admin session: POST /api/team is
+ * admin-only, so a STAFF_* editor account cannot run the seed.
+ */
+async function ensureDemoPic(): Promise<string> {
+  const { members } = await api<{ members: Array<{ id: string; name: string; type: string }> }>('GET', '/api/team')
+  const found = members.find((m) => m.name === DEMO_PIC_NAME)
+  if (found) {
+    console.log(`  ~ PIC "${DEMO_PIC_NAME}" sudah ada (${found.id})`)
+    return found.id
+  }
+  const member = await api<{ id: string }>('POST', '/api/team', { name: DEMO_PIC_NAME, type: 'human' })
+  console.log(`  + PIC "${DEMO_PIC_NAME}" dibuat (${member.id})`)
+  return member.id
+}
+
 // Minimal solid-color PNG generator (8-bit RGB) — no image libraries needed.
 function crc32(buf: Uint8Array): number {
   let c = ~0
@@ -365,7 +391,11 @@ async function main() {
   }
 
   // 2. Registered products first (registry is separate from gallery photos) —
-  // gallery photos below link to these by id.
+  // gallery photos below link to these by id. PIC must exist first: both
+  // registration routes resolve it to a real team member.
+  step('PIC demo')
+  const picMemberId = await ensureDemoPic()
+
   step('Registry produk')
   const existingProducts = await api<{ products: Array<{ id: string; brand: string; name: string }> }>('GET', '/api/products')
   const productIdByName = new Map<string, string>()
@@ -383,7 +413,7 @@ async function main() {
     form.append('name', product.name)
     form.append('shopeeLink', product.shopeeLink)
     form.append('tiktokLink', product.tiktokLink)
-    form.append('picName', product.picName)
+    form.append('picMemberId', picMemberId)
     const res = await fetch(`${BASE_URL}/api/products`, {
       method: 'POST',
       body: form,
@@ -404,13 +434,14 @@ async function main() {
   const uploadOne = async (
     filename: string,
     bytes: Buffer,
-    picName: string,
     productIds: string[],
     productName: string,
   ): Promise<string> => {
     const form = new FormData()
     form.append('contents', new Blob([new Uint8Array(bytes)], { type: 'image/png' }), filename)
-    form.append('pics', picName)
+    // Jenis is derived server-side from this queue: one photo → single_photo.
+    form.append('mediaKinds', 'photo')
+    form.append('pic', picMemberId)
     for (const pid of productIds) form.append('productIds', pid)
     const res = await fetch(`${BASE_URL}/api/contents`, {
       method: 'POST',
@@ -444,7 +475,6 @@ async function main() {
     await uploadOne(
       `${source.slug}.png`,
       solidPng(800, 800, source.rgb),
-      source.picName,
       [productId],
       source.productName,
     )
@@ -462,7 +492,6 @@ async function main() {
     await uploadOne(
       `${GALLERY_MULTI_PRODUCT_PHOTO.slug}.png`,
       solidPng(800, 800, GALLERY_MULTI_PRODUCT_PHOTO.rgb),
-      GALLERY_MULTI_PRODUCT_PHOTO.picName,
       [multiSerumId, multiTasId],
       '🧪 Konten Multi-Produk',
     )

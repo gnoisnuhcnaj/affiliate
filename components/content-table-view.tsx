@@ -21,7 +21,7 @@ import { MoreHorizontal } from 'lucide-react'
 import { ProductCarouselModal } from './product-carousel-modal'
 import { QuickReportPopover, type QuickReportContent } from './quick-report-popover'
 import type { GalleryPhoto } from './gallery-grid'
-import { JENIS_LABELS, libraryItemLabel } from '@/lib/photos'
+import { JENIS_LABELS, libraryItemLabel, mediaKindFor, mediaProxyUrl } from '@/lib/photos'
 import { formatDateTime } from '@/lib/format'
 import { useState } from 'react'
 
@@ -81,9 +81,11 @@ export function ContentTableView({ contents }: { contents: GalleryPhoto[] }) {
 
                 {/* Media-only preview — the list identifies items via other columns */}
                 <TableCell>
-                  {photo.jenis === 'reel' ? (
+                  {/* The previewed slot can be a video for a reel OR for a
+                      carousel whose cover is one — render it as a video then. */}
+                  {photo.jenis === 'reel' || mediaKindFor(photo.filename) === 'video' ? (
                     <video
-                      src={`/videos/${photo.videoFilename ?? ''}`}
+                      src={mediaProxyUrl(photo.jenis === 'reel' ? (photo.videoFilename ?? '') : photo.filename)}
                       controls
                       preload="metadata"
                       className="h-8 w-8 rounded bg-black object-cover"
@@ -92,7 +94,7 @@ export function ContentTableView({ contents }: { contents: GalleryPhoto[] }) {
                     <span className="relative inline-block">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
-                        src={`/photos/${photo.filename}`}
+                        src={mediaProxyUrl(photo.filename)}
                         alt={libraryItemLabel(photo)}
                         loading="lazy"
                         decoding="async"

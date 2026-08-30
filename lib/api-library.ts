@@ -2,6 +2,7 @@ import { asc, desc, eq, sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
 import { JENIS_TYPES, contentProducts, contentSlides, contents, teamMembers, unggahans } from '@/db/schema'
+import type { MediaKind } from '@/lib/photos'
 import { memberNameMap, picDisplayName } from './pic'
 
 /** One featured product of a library asset — a snapshot row of photo_products (ADR-0008). */
@@ -94,6 +95,47 @@ export function validateLibraryMedia(input: {
   if (input.jenis === 'carousel' && (input.slideTotal ?? 0) < 1) return 'Carousel wajib punya minimal 1 slide'
   if (input.jenis === 'reel' && !input.videoFilename?.trim()) return 'Reel wajib punya file video'
   return null
+}
+
+/**
+ * Rebuild the ordered media list a client queued for one library item.
+ *
+ * Three parallel form fields arrive in QUEUE order — `mediaKinds` (the kind of
+ * every slot), `contents` (the photo Files), `videoKeys` (the staged storage
+ * keys of the video slots). Zipping them back together is the only way to keep
+ * a mixed carousel (photo, video, photo…) in the exact order the user arranged,
+ * since the two File lists travel separately over multipart.
+ *
+ * Returns null when the three lists disagree, i.e. a malformed request.
+ *
+ * Kept free of FormData so it can be unit-tested without a Request: callers
+ * pull the three raw lists out of the form themselves.
+ */
+export function readMediaQueue(input: {
+  kinds: string[]
+  photoFiles: File[]
+  videoKeys: string[]
+}): Array<{ kind: MediaKind; file?: File; key?: string }> | null {
+  const kinds = input.kinds.map((k) => k.trim()).filter((k) => k.length > 0)
+  if (kinds.some((k) => k !== 'photo' && k !== 'video')) return null
+
+  const media: Array<{ kind: MediaKind; file?: File; key?: string }> = []
+  let photoIndex = 0
+  let videoIndex = 0
+  for (const kind of kinds) {
+    if (kind === 'photo') {
+      const file = input.photoFiles[photoIndex++]
+      if (!file) return null
+      media.push({ kind: 'photo', file })
+    } else {
+      const key = input.videoKeys[videoIndex++]
+      if (!key) return null
+      media.push({ kind: 'video', key })
+    }
+  }
+  // Leftovers mean the lists disagreed on length.
+  if (photoIndex !== input.photoFiles.length || videoIndex !== input.videoKeys.length) return null
+  return media
 }
 
 /**

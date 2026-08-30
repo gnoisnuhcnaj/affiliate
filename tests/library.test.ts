@@ -6,6 +6,7 @@ import {
   deleteLibraryItem,
   listLibraryItems,
   nextContentCodeNumber,
+  readMediaQueue,
   replacePhotoSlides,
   updateLibraryItem,
   validateLibraryMedia,
@@ -47,6 +48,41 @@ describe('validateLibraryMedia', () => {
   it('reel requires a video', () => {
     expect(validateLibraryMedia({ jenis: 'reel' })).toBe('Reel wajib punya file video')
     expect(validateLibraryMedia({ jenis: 'reel', videoFilename: 'v.mp4' })).toBeNull()
+  })
+})
+
+describe('readMediaQueue', () => {
+  const file = (name: string) => new File([new Uint8Array([1])], name, { type: 'image/png' })
+
+  it('membangun ulang urutan antrean dari tiga field sejajar', () => {
+    const a = file('a.png')
+    const b = file('b.png')
+    expect(
+      readMediaQueue({ kinds: ['photo', 'video', 'photo'], photoFiles: [a, b], videoKeys: ['v1.mp4'] }),
+    ).toEqual([
+      { kind: 'photo', file: a },
+      { kind: 'video', key: 'v1.mp4' },
+      { kind: 'photo', file: b },
+    ])
+  })
+
+  it('menolak daftar yang tidak sepadan', () => {
+    // kinds meminta 2 foto tapi hanya 1 dikirim
+    expect(readMediaQueue({ kinds: ['photo', 'photo'], photoFiles: [file('a.png')], videoKeys: [] })).toBeNull()
+    // kinds meminta video tapi tidak ada key
+    expect(readMediaQueue({ kinds: ['video'], photoFiles: [], videoKeys: [] })).toBeNull()
+    // foto berlebih yang tidak diminta kinds
+    expect(readMediaQueue({ kinds: ['photo'], photoFiles: [file('a.png'), file('b.png')], videoKeys: [] })).toBeNull()
+    // key video berlebih
+    expect(readMediaQueue({ kinds: ['video'], photoFiles: [], videoKeys: ['v1.mp4', 'v2.mp4'] })).toBeNull()
+  })
+
+  it('menolak nilai jenis slot yang tidak dikenal', () => {
+    expect(readMediaQueue({ kinds: ['photo', 'gif'], photoFiles: [file('a.png')], videoKeys: [] })).toBeNull()
+  })
+
+  it('antrean kosong menghasilkan daftar kosong, bukan null', () => {
+    expect(readMediaQueue({ kinds: [], photoFiles: [], videoKeys: [] })).toEqual([])
   })
 })
 

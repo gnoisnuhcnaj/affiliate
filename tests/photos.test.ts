@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_PHOTO_BYTES, contentObjectKey, defaultComment, downloadPhotoFilename, extensionFor, formatContentCode, libraryItemLabel, productLinkRow, productObjectKey, safePhotoFilename, storageDatePart, validatePhoto } from '@/lib/photos'
+import { MAX_PHOTO_BYTES, contentObjectKey, defaultComment, deriveJenis, downloadPhotoFilename, extensionFor, formatContentCode, isVideoType, libraryItemLabel, mediaKindFor, productLinkRow, productObjectKey, safePhotoFilename, storageDatePart, validatePhoto } from '@/lib/photos'
 
 describe('validatePhoto', () => {
   it('accepts jpg, png, webp under the size limit', () => {
@@ -117,6 +117,60 @@ describe('formatContentCode', () => {
   it('clamps below 1 and falls back to S for unknown jenis', () => {
     expect(formatContentCode(0, 'reel')).toBe('001-R')
     expect(formatContentCode(-5, 'whatever')).toBe('001-S')
+  })
+})
+
+describe('deriveJenis', () => {
+  const photo = { kind: 'photo' as const }
+  const video = { kind: 'video' as const }
+
+  it('satu foto → single_photo', () => {
+    expect(deriveJenis([photo])).toBe('single_photo')
+  })
+
+  it('satu video → reel', () => {
+    expect(deriveJenis([video])).toBe('reel')
+  })
+
+  it('lebih dari satu media → carousel, apa pun campurannya', () => {
+    expect(deriveJenis([photo, photo])).toBe('carousel')
+    expect(deriveJenis([photo, photo, photo])).toBe('carousel')
+    expect(deriveJenis([video, video])).toBe('carousel')
+    expect(deriveJenis([photo, video])).toBe('carousel')
+    expect(deriveJenis([video, photo, video])).toBe('carousel')
+  })
+
+  it('tanpa media → null (jenis belum bisa ditentukan)', () => {
+    expect(deriveJenis([])).toBeNull()
+  })
+})
+
+describe('isVideoType', () => {
+  it('mengenali tipe video yang diterima dan menolak yang lain', () => {
+    expect(isVideoType('video/mp4')).toBe(true)
+    expect(isVideoType('video/webm')).toBe(true)
+    expect(isVideoType('video/quicktime')).toBe(true)
+    expect(isVideoType('image/png')).toBe(false)
+    expect(isVideoType('video/x-matroska')).toBe(false)
+  })
+})
+
+describe('mediaKindFor', () => {
+  it('membaca jenis dari ekstensi key storage', () => {
+    expect(mediaKindFor('affiliate_content_video_20260830_ab12.mp4')).toBe('video')
+    expect(mediaKindFor('affiliate_content_video_20260830_ab12.webm')).toBe('video')
+    expect(mediaKindFor('affiliate_content_video_20260830_ab12.mov')).toBe('video')
+    expect(mediaKindFor('affiliate_content_photo_20260830_ab12.jpg')).toBe('photo')
+    expect(mediaKindFor('affiliate_content_photo_20260830_ab12.png')).toBe('photo')
+    expect(mediaKindFor('affiliate_content_photo_20260830_ab12.webp')).toBe('photo')
+  })
+
+  it('huruf besar ekstensi tetap dikenali', () => {
+    expect(mediaKindFor('reel.MP4')).toBe('video')
+  })
+
+  it('key tanpa ekstensi video dianggap foto (fallback aman)', () => {
+    expect(mediaKindFor('affiliate_content_photo_20260830_ab12.bin')).toBe('photo')
   })
 })
 

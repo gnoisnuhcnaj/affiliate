@@ -6,7 +6,7 @@ import { Images } from 'lucide-react'
 import { InView } from '@/components/core/in-view'
 import type { ProductForCarousel } from './product-carousel-modal'
 import { ProductCarouselMorph } from './product-carousel-morph'
-import { JENIS_LABELS } from '@/lib/photos'
+import { JENIS_LABELS, mediaKindFor, mediaProxyUrl } from '@/lib/photos'
 import type { LibraryProductRef } from '@/lib/api-library'
 
 export interface GalleryPhoto {
@@ -113,14 +113,26 @@ export function GalleryGrid({
             cardClassName="group relative overflow-hidden rounded-[20px] border bg-card text-left"
             card={
               <>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={`/photos/${photo.filename}`}
-                  alt="Foto produk"
-                  loading="lazy"
-                  decoding="async"
-                  className="aspect-[4/5] w-full object-cover"
-                />
+                {/* A carousel's cover may be a video — render it as one. */}
+                {mediaKindFor(photo.filename) === 'video' ? (
+                  <video
+                    src={mediaProxyUrl(photo.filename)}
+                    muted
+                    playsInline
+                    preload="metadata"
+                    aria-label="Video konten"
+                    className="aspect-[4/5] w-full bg-black object-cover"
+                  />
+                ) : (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img
+                    src={mediaProxyUrl(photo.filename)}
+                    alt="Foto produk"
+                    loading="lazy"
+                    decoding="async"
+                    className="aspect-[4/5] w-full object-cover"
+                  />
+                )}
                 {photo.jenis === 'carousel' && (photo.slideFilenames?.length ?? 0) > 0 && (
                   <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-black/60 px-2 py-0.5 text-xs font-medium text-white">
                     <Images className="h-3 w-3" aria-hidden />

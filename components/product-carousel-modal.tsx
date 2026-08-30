@@ -21,7 +21,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { QuickReportPanel } from './quick-report-popover'
 import { alignStripThumb } from '@/lib/strip-align'
 import { STRIP_SPRING, useStripSelectGuard } from '@/lib/strip-reorder'
-import { JENIS_LABELS } from '@/lib/photos'
+import { JENIS_LABELS, mediaKindFor, mediaProxyUrl } from '@/lib/photos'
 import { CAROUSEL_DRAWER_WIDTH, ProductDetailDrawer } from './product-detail-drawer'
 import type { GalleryPhoto } from './gallery-grid'
 
@@ -393,8 +393,19 @@ export function CarouselBody({
                         `opacity-60 ${draggingFilename === filename ? '' : 'blur-[1px]'} hover:opacity-100 hover:blur-none`
                   }`}
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={`/photos/${filename}`} alt="" loading="lazy" decoding="async" className="pointer-events-none h-full w-full object-cover" />
+                  {mediaKindFor(filename) === 'video' ? (
+                    <video
+                      src={mediaProxyUrl(filename)}
+                      muted
+                      playsInline
+                      preload="metadata"
+                      aria-hidden
+                      className="pointer-events-none h-full w-full bg-black object-cover"
+                    />
+                  ) : (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img src={mediaProxyUrl(filename)} alt="" loading="lazy" decoding="async" className="pointer-events-none h-full w-full object-cover" />
+                  )}
                   {index === variantIndex && (
                     // Selected-slot beacon, same recipe as the Register Produk
                     // strip: one comet per strip, glow scaled to thumb size.
@@ -445,12 +456,24 @@ export function CarouselBody({
                     cropped or zoomed. Photos whose ratio differs from 9:16
                     leave transparent letterbox bands inside the frame.
                   */}
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={`/photos/${slots[variantIndex] ?? product.filename}`}
-                    alt={product.productName}
-                    className="h-full w-full object-contain"
-                  />
+                  {/* A slide may be a video (carousel accepts any media mix) —
+                      play it in place instead of treating it as an image. */}
+                  {mediaKindFor(slots[variantIndex] ?? product.filename) === 'video' ? (
+                    <video
+                      key={slots[variantIndex] ?? product.filename}
+                      src={mediaProxyUrl(slots[variantIndex] ?? product.filename)}
+                      controls
+                      playsInline
+                      className="h-full w-full object-contain"
+                    />
+                  ) : (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      src={mediaProxyUrl(slots[variantIndex] ?? product.filename)}
+                      alt={product.productName}
+                      className="h-full w-full object-contain"
+                    />
+                  )}
 
                   {/* Bottom gradient only — keeps the letterbox area clear */}
                   <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-black/70 to-transparent" />

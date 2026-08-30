@@ -11,11 +11,11 @@ Produk brand yang terdaftar di registry, memegang Link Produk Langsung (Shopee w
 _Avoid_: item, barang
 
 **Content**:
-Satu-satunya item aset library di halaman /Content — berjenis `single_photo` (satu gambar, bahan komentar posting), `carousel` (slide berurutan; Cover = slide 1 di kolom filename, slide 2..N di tabel content_slides), atau `reel` (video; key-nya di video_filename). Satu Content menampilkan **daftar produk berurutan** (tabel content_products, snapshot saat link — lihat ADR-0008); wajib minimal satu produk. `single_photo` dan `carousel` bisa jadi bahan Task agent; `reel` tidak (lihat ADR-0012).
+Satu-satunya item aset library di halaman /Content — berjenis `single_photo` (satu gambar, bahan komentar posting), `carousel` (slide berurutan, boleh **campur foto dan video**; Cover = slide 1 di kolom filename, slide 2..N di tabel content_slides), atau `reel` (satu video; key-nya di video_filename). Jenis **diturunkan otomatis** dari media yang diunggah: 1 foto → single_photo, 1 video → reel, lebih dari 1 media apa pun → carousel. Satu Content menampilkan **daftar produk berurutan** (tabel content_products, snapshot saat link — lihat ADR-0008); wajib minimal satu produk. `single_photo` dan `carousel` bisa jadi bahan Task agent; `reel` tidak (lihat ADR-0012).
 _Avoid_: image, gambar, asset, foto
 
 **ID Content**:
-Identitas tunggal satu Content yang ditetapkan server saat upload: nomor urut global semua jenis di belakang huruf jenis — `NNN-S/C/R` (S = single_photo, C = carousel, R = reel). Huruf mengikuti pilihan Jenis di form "+ New Content"; nomor tidak pernah dipakai ulang dan tidak bisa diedit. Menggantikan Judul sebagai identitas form.
+Identitas tunggal satu Content yang ditetapkan server saat upload: nomor urut global semua jenis di belakang huruf jenis — `NNN-S/C/R` (S = single_photo, C = carousel, R = reel). Huruf mengikuti jenis yang **diturunkan otomatis dari media yang diunggah** (bukan pilihan user); nomor tidak pernah dipakai ulang dan tidak bisa diedit. Menggantikan Judul sebagai identitas form.
 _Avoid_: kode konten, prefix ID (ambigu dengan huruf jenis)
 
 **Judul**:
@@ -87,7 +87,7 @@ Riwayat seluruh posting berhasil, ditampilkan kanban per akun.
 ### Publikasi Organik
 
 **Halaman Content**:
-Halaman `/content` — galeri tunggal berisi seluruh item **Content** (single_photo/carousel/reel, lihat ADR-0007). Tidak ada registrasi terpisah; tambah aset lewat "+ New Content" (satu form pane bersama; ID Content readonly preview di atas, field kondisional per jenis — Jenis, file/slide/video).
+Halaman `/content` — galeri tunggal berisi seluruh item **Content** (single_photo/carousel/reel, lihat ADR-0007). Tidak ada registrasi terpisah; tambah aset lewat "+ New Content" (satu antrean media untuk foto dan/atau video, PIC, dan daftar produk; ID Content readonly preview di atas menampilkan jenis hasil turunan).
 _Avoid_: library content (tab lama), materi, aset, postingan
 
 **Preview Morph**:

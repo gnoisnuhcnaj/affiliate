@@ -4,6 +4,7 @@ import { useRef } from 'react'
 import { useTheme } from 'next-themes'
 import { Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Progress } from '@/components/ui/progress'
 
 /**
  * Standalone 9:16 photo picker card — its own component, rendered OUTSIDE the
@@ -27,6 +28,9 @@ export function ProductPhotoPicker({
   fileCount = 1,
   label = 'foto',
   onDelete,
+  accept = 'image/jpeg,image/png,image/webp',
+  previewKind = 'photo',
+  progress = null,
 }: {
   /** Preview of the current (or most recent) selection; null shows the empty state. */
   previewUrl: string | null
@@ -41,6 +45,12 @@ export function ProductPhotoPicker({
   label?: string
   /** When set, a "Hapus" button joins "+ Tambah" on the filled-state overlay. */
   onDelete?: () => void
+  /** File-picker filter — defaults to images; pass a video list for reel media. */
+  accept?: string
+  /** Render the preview as a playable <video> instead of an <img>. */
+  previewKind?: 'photo' | 'video'
+  /** 0..100 upload bar over the preview (reel staging); null hides it. */
+  progress?: number | null
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
   // Pure-iOS Liquid Glass styling (same as product-carousel-modal.tsx): the
@@ -60,7 +70,7 @@ export function ProductPhotoPicker({
       <input
         ref={inputRef}
         type="file"
-        accept="image/jpeg,image/png,image/webp"
+        accept={accept}
         {...(multiple ? { multiple: true } : {})}
         className="hidden"
         onChange={(e) => {
@@ -70,9 +80,24 @@ export function ProductPhotoPicker({
       />
       {previewUrl ? (
         <>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={previewUrl} alt={`Preview ${label}`} className="h-full w-full object-contain" />
+          {previewKind === 'video' ? (
+            <video
+              key={previewUrl}
+              src={previewUrl}
+              controls
+              playsInline
+              className="h-full w-full object-contain"
+            />
+          ) : (
+            /* eslint-disable-next-line @next/next/no-img-element */
+            <img src={previewUrl} alt={`Preview ${label}`} className="h-full w-full object-contain" />
+          )}
           <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-black/70 to-transparent" />
+          {progress !== null && (
+            <div className="absolute inset-x-6 bottom-24 z-20">
+              <Progress value={progress} aria-label="Progres unggah video" />
+            </div>
+          )}
           {onDelete ? (
             <>
               {/* Top-right: delete the previewed slide — same corner, inset and
