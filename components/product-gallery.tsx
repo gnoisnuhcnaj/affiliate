@@ -117,16 +117,23 @@ export function ProductGallery({
                     />
                     {/* Overlay gradient for better text readability */}
                     <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent px-4 pb-4">
-                      <div className="flex items-end justify-between gap-2">
-                        <span className="text-white drop-shadow-md truncate max-w-[70%]" title={product.name}>
-                          {product.name}
+                      {/* Same two-line recipe as the /content grid (CardOverlay
+                          in gallery-grid.tsx): a leading medium label over a
+                          smaller dimmed subtitle, both truncated. */}
+                      <span
+                        className="block truncate text-sm font-medium text-white drop-shadow-md"
+                        title={product.name}
+                      >
+                        {product.name}
+                      </span>
+                      {product.brand && (
+                        <span
+                          className="block truncate text-xs text-white/75 drop-shadow-md"
+                          title={product.brand}
+                        >
+                          {product.brand}
                         </span>
-                        {product.brand && (
-                          <span className="text-white/90 drop-shadow-md whitespace-nowrap">
-                            {product.brand}
-                          </span>
-                        )}
-                      </div>
+                      )}
                     </div>
                   </>
                 }
