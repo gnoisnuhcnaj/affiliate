@@ -73,6 +73,13 @@ export interface ProductCarouselModalProps {
    * entirely. Default true (Content page callers).
    */
   showReportActions?: boolean
+  /**
+   * Ref to the floating action column. The Radix shell passes it so it can
+   * ignore outside-clicks that land there — the column sits outside
+   * DialogContent by design. Optional: the morph shell has no overlay to
+   * close on outside clicks.
+   */
+  actionsRef?: React.RefObject<HTMLDivElement | null>
 }
 
 /**
@@ -89,6 +96,7 @@ export function CarouselBody({
   overlay = 'code',
   renderDrawer,
   showReportActions = true,
+  actionsRef,
 }: ProductCarouselModalProps) {
   const [api, setApi] = useState<CarouselApi | null>(null)
   const [currentSlide, setCurrentSlide] = useState(initialIndex)
@@ -259,15 +267,23 @@ export function CarouselBody({
             inline (NOT a popover — Radix side would flip it left over the
             photo) with h-full so it stretches to the card's full height,
             facing right.  */}
-        {showReportActions && (reportOpen && products[currentSlide] ? (
+        {showReportActions && (
+          // Wrapper carrying actionsRef for BOTH branches (the panel and the
+          // button column). The Radix shell reads it to ignore outside-clicks
+          // here — the whole column intentionally sits outside DialogContent.
+          // The wrapper's box IS the guard zone: it spans the column's width
+          // and the card's full height, so clicks in the gaps around the
+          // buttons are protected too. pointer-events-none keeps it from
+          // swallowing clicks meant for the card underneath.
           <div
-            // w clamp: 68px offset + panel must not pass the viewport's right
-            // edge. Card right edge = (100vw - cardW)/2 + cardW = 50vw +
-            // 50dvh*9/16, so the available width is 50vw - 50dvh*9/16 -
-            // 4.25rem.
-            className={`absolute top-0 left-full z-20 ml-[4.25rem] hidden h-full lg:block w-[min(384px,calc(50vw-50dvh*9/16-4.25rem))] ${
-              isDarkTheme ? 'text-white' : 'text-black'
-            }`}
+            ref={actionsRef}
+            className={`absolute top-0 left-full z-20 ml-[4.25rem] hidden h-full lg:block w-[min(384px,calc(50vw-50dvh*9/16-4.25rem))] pointer-events-none ${isDarkTheme ? 'text-white' : 'text-black'}`}
+          >
+          {reportOpen && products[currentSlide] ? (
+          <div
+            // Inner box is now plain: the width clamp lives on the wrapper
+            // above so the guard zone covers the whole column.
+            className={`pointer-events-auto h-full w-full ${isDarkTheme ? 'text-white' : 'text-black'}`}
           >
             <QuickReportPanel
               content={products[currentSlide]}
@@ -280,7 +296,7 @@ export function CarouselBody({
             // apart that a mis-aimed cursor lands on empty space instead of
             // the neighbouring control — and the tooltip can't cover the
             // button you are reaching for.
-            className={`absolute top-0 left-full z-20 ml-[4.25rem] hidden flex-col items-start gap-5 lg:flex ${isDarkTheme ? 'text-white' : 'text-black'}`}
+            className={`pointer-events-auto flex flex-col items-start gap-5 ${isDarkTheme ? 'text-white' : 'text-black'}`}
           >
             <Button
               variant="ghost"
@@ -317,7 +333,9 @@ export function CarouselBody({
               </TooltipContent>
             </Tooltip>
           </div>
-        ))}
+          )}
+          </div>
+        )}
 
         {/* Variant slots: a single column of thumbnails FLOATING left of the
             9:16 card — absolutely positioned so its presence never moves the
@@ -623,6 +641,38 @@ export function ProductCarouselModal({
   overlay,
   renderDrawer,
 }: ProductCarouselModalProps) {
+  // The action column (Quick Report / Auto Schedule / the report panel) floats
+  // OUTSIDE DialogContent — it is positioned past the card to keep the photo
+  // unobstructed. Radix treats any click on the overlay as "outside", so a
+  // click anywhere near those buttons closed the whole modal: the "quits by
+  // itself" symptom.
+  //
+  // The guard is GEOMETRIC, not containment-based: the gaps *between* and
+  // *beside* the buttons are transparent overlay, so the click target is the
+  // overlay itself — no element inside the column ever sees it, and
+  // `contains(target)` can never match. Comparing the pointer position
+  // against the column's box (with a small tolerance) also covers the
+  // portalled Select dropdowns, which render at document level.
+  const actionsRef = useRef<HTMLDivElement | null>(null)
+  // Radix hands back `PointerEvent | FocusEvent`; only the former carries
+  // coordinates (a focus change has no position, and must still be allowed to
+  // behave normally).
+  const isPointerInActions = (event: PointerEvent | FocusEvent): boolean => {
+    if (!('clientX' in event)) return false
+    return isInsideActions(event)
+  }
+  const isInsideActions = (event: { clientX: number; clientY: number }): boolean => {
+    const box = actionsRef.current?.getBoundingClientRect()
+    if (!box || box.width === 0) return false
+    const tolerance = 12
+    return (
+      event.clientX >= box.left - tolerance &&
+      event.clientX <= box.right + tolerance &&
+      event.clientY >= box.top - tolerance &&
+      event.clientY <= box.bottom + tolerance
+    )
+  }
+
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       {/* Width mirrors the 9:16 card (CAROUSEL_DRAWER_WIDTH); on sm+ it grows
@@ -632,6 +682,15 @@ export function ProductCarouselModal({
           built-in overlay dim + blur are neutralized so the letterbox area
           stays truly transparent. */}
       <DialogContent
+        // See actionsRef above: without these, a click beside the floating
+        // action column (or inside a Select dropdown rendered from it) counts
+        // as an outside click and closes the whole preview.
+        onPointerDownOutside={(event) => {
+          if (isPointerInActions(event.detail.originalEvent)) event.preventDefault()
+        }}
+        onInteractOutside={(event) => {
+          if (isPointerInActions(event.detail.originalEvent)) event.preventDefault()
+        }}
         className={`${CAROUSEL_DRAWER_WIDTH} sm:w-[min(calc((100dvh-120px)*9/16+6rem),calc(100%-2rem))] sm:px-12 max-w-none sm:max-w-none gap-0 border-0 bg-transparent p-0 ring-0 shadow-none [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent [&>[data-slot=dialog-overlay]]:backdrop-blur-none`}
       >
         {/* sr-only title labels the dialog for a11y. It pins to the OPENING
@@ -648,6 +707,7 @@ export function ProductCarouselModal({
           onPhotoDeleted={onPhotoDeleted}
           overlay={overlay}
           renderDrawer={renderDrawer}
+          actionsRef={actionsRef}
         />
       </DialogContent>
     </Dialog>
