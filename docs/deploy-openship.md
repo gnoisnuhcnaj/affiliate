@@ -62,25 +62,33 @@ unchanged.
 
 Artinya deploy **ditolak** — aplikasi lama tetap berjalan, jadi ini bukan insiden.
 
-Penyebab: `next start` mengikuti env `PORT` bila tidak diberi flag (`next start --help`
-menulis `default: 3000, env: PORT`). Bila nilai `PORT` yang dipakai container bergeser
-dari port host yang sudah dikunci openship, redeploy ditolak.
+**Port host bukan milik repo ini.** Angka 20000 (yang terkunci) dan 20001 (yang
+diminta deploy baru) dialokasikan sendiri oleh openship saat service dibuat; tidak
+ada satu pun file di repo ini yang menyebut keduanya, termasuk seluruh riwayat git.
+Jadi ini murni urusan konfigurasi sisi openship, dan diselesaikan di dashboard
+openship — bukan di kode.
 
-Yang sudah dilakukan agar ini tidak terulang:
+Yang menjadikannya "locked": port host service `affiliate` sudah terpakai dan
+openship sengaja tidak mau menggesernya saat redeploy di server yang sama. Deploy
+baru meminta angka yang berbeda (naik satu), maka ditolak.
 
-- `openship.json` mengunci start command: `npx next start -p 3000`. Flag `-p` menang
-  atas env `PORT`, jadi aplikasi selalu mendengarkan di 3000 berapa pun nilai `PORT`.
-  (Catatan: `pnpm start -- -p 3000` **tidak** bisa dipakai — pnpm meneruskan `-p`
-  sebagai direktori proyek, bukan flag port.)
-- `openship.json` **di-commit** (dulu masuk `.gitignore`). Sebelumnya server memakai
-  salinan konfigurasinya sendiri, sehingga perubahan di repo tidak pernah berlaku
-  di produksi.
-- `.openship/` tetap diabaikan: isinya ID project dan slug untuk mesin ini.
+**Jangan commit `openship.json`.** Pernah dicoba (2026-08-30) dengan harapan
+konfigurasinya berlaku di produksi — hasilnya justru lebih buruk: server mulai
+membaca ulang konfigurasi deploy tiap push dan menghitung ulang alokasi port-nya,
+itulah yang memicu 20000 → 20001. File itu dan `.openship/` keduanya tetap
+di-`.gitignore`; konfigurasi deploy dikelola dari dashboard.
 
-Kalau pesan ini masih muncul: samakan **host port** di pengaturan service openship
-dengan `3000` yang dikunci `openship.json`, lalu jalankan ulang deploy. Angka
-20000/20001 berasal dari konfigurasi sisi openship — tidak ada satu pun di repo ini
-yang menyebut keduanya.
+Cara menyelesaikan bila ini muncul lagi: buka pengaturan service `affiliate` di
+dashboard openship, pastikan **host port**-nya bernilai sama dengan yang sedang
+berjalan (jangan diganti), lalu ulangi deploy. Bila openship menolak mengubah port
+pada workload yang sudah ada, hapus service-nya dan buat ulang — ia akan
+mengalokasikan port baru dan mengunci yang itu.
+
+Catatan terkait: `next start` mengikuti env `PORT` bila tidak diberi flag
+(`next start --help`: `default: 3000, env: PORT`). Bila kelak perlu mengunci port
+dari sisi aplikasi, tulis perintahnya langsung di start command, bukan lewat
+`pnpm start -- -p 3000` — pnpm meneruskan `-p` sebagai direktori proyek, bukan
+flag port (terbukti: `Invalid project directory provided ... /-p`).
 
 ## Backup
 
