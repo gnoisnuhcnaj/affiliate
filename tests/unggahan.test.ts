@@ -8,6 +8,7 @@ import {
   deleteUnggahan,
   detectPlatform,
   listUnggahans,
+  normalizePostUrl,
   suggestSocialAccountHandle,
   updateUnggahan,
   validateUnggahan,
@@ -66,6 +67,36 @@ async function seedProduct(db: Db): Promise<string> {
   })
   return id
 }
+
+describe('normalizePostUrl', () => {
+  it('keeps an already-absolute link as-is', () => {
+    expect(normalizePostUrl('https://www.threads.net/@livou/post/123')).toBe('https://www.threads.net/@livou/post/123')
+    expect(normalizePostUrl('http://tiktok.com/@a/video/1')).toBe('http://tiktok.com/@a/video/1')
+  })
+
+  it('adds the missing scheme so a pasted bare link just works', () => {
+    expect(normalizePostUrl('threads.net/@livou/post/123')).toBe('https://threads.net/@livou/post/123')
+    expect(normalizePostUrl('www.threads.net/@livou/post/123')).toBe('https://www.threads.net/@livou/post/123')
+  })
+
+  it('lets shorteners through — detection is a UX assist, not a gate', () => {
+    expect(normalizePostUrl('bit.ly/xyz')).toBe('https://bit.ly/xyz')
+    expect(normalizePostUrl('shp.ee/abc')).toBe('https://shp.ee/abc')
+  })
+
+  it('rejects input that is not a post link at all', () => {
+    expect(normalizePostUrl('')).toBeNull()
+    expect(normalizePostUrl('https://')).toBeNull()
+    // A bare path or a post ID must not pass as a host.
+    expect(normalizePostUrl('/p/CODE')).toBeNull()
+    expect(normalizePostUrl('CdgDummySeed01')).toBeNull()
+  })
+
+  it('rejects non-http schemes instead of rewriting them', () => {
+    expect(normalizePostUrl('javascript:alert(1)')).toBeNull()
+    expect(normalizePostUrl('ftp://threads.net/a')).toBeNull()
+  })
+})
 
 describe('detectPlatform', () => {
   it('maps hosts to the five platforms', () => {
@@ -208,6 +239,25 @@ describe('createUnggahan + listUnggahans', () => {
     expect(view?.handledBy).toBe('human') // default Team Type
     expect(view?.platform).toBe('tiktok')
     expect(view?.uploadedAt).toBeTruthy() // defaulted to today
+  })
+
+  it('stores a bare pasted link as a full https URL', async () => {
+    const db = await createTestDb()
+    const itemId = await seedItem(db, { judul: 'Poster Gajian' })
+    const accountId = await seedAccount(db)
+    const productId = await seedProduct(db)
+
+    const id = await createUnggahan(db, {
+      contentId: itemId,
+      platform: 'threads',
+      socialAccountId: accountId,
+      // As pasted from the share sheet — no scheme.
+      linkUpload: 'threads.net/@livougroup/post/ABC123',
+      productIds: [productId],
+    })
+
+    const view = (await listUnggahans(db)).find((u) => u.id === id)
+    expect(view?.linkUpload).toBe('https://threads.net/@livougroup/post/ABC123')
   })
 
   it('labels items without judul as "brand · product"', async () => {

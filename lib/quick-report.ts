@@ -1,4 +1,4 @@
-import { detectPlatform } from './api-unggahan'
+import { detectPlatform, normalizePostUrl } from './api-unggahan'
 
 /**
  * Shared shape for one Quick Report section: one platform, one Unggahan.
@@ -76,9 +76,16 @@ export function validateQuickReportSections(
     if (!link) {
       errors.linkUpload = 'Link upload wajib diisi.'
     } else {
-      const detected = detectPlatform(link)
-      if (detected !== null && detected !== section.platform) {
-        errors.linkUpload = 'Link bukan berasal dari platform yang dipilih.'
+      // Normalize first so a bare "threads.net/..." pasted from the share
+      // sheet passes; null means it isn't a usable post link at all.
+      const normalized = normalizePostUrl(link)
+      if (normalized === null) {
+        errors.linkUpload = 'Link upload harus URL postingan yang valid.'
+      } else {
+        const detected = detectPlatform(normalized)
+        if (detected !== null && detected !== section.platform) {
+          errors.linkUpload = 'Link bukan berasal dari platform yang dipilih.'
+        }
       }
     }
 

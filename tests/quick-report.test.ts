@@ -96,6 +96,20 @@ describe('validateQuickReportSections', () => {
     expect(mismatch.sectionErrors['s1']?.linkUpload).toBeTruthy()
   })
 
+  it('accepts a bare link with no scheme and rejects a non-link', () => {
+    const bare = validateQuickReportSections([section({ linkUpload: 'tiktok.com/@user/video/123' })], {
+      todayIso: TODAY,
+      products: PRODUCTS,
+    })
+    expect(bare.sectionErrors['s1']?.linkUpload).toBeUndefined()
+
+    const notALink = validateQuickReportSections([section({ linkUpload: 'Cabc123' })], {
+      todayIso: TODAY,
+      products: PRODUCTS,
+    })
+    expect(notALink.sectionErrors['s1']?.linkUpload).toBeTruthy()
+  })
+
   it('passes an unrecognized host (shortener) so the manual platform choice stands', () => {
     const result = validateQuickReportSections([section({ linkUpload: 'https://shp.ee/abc123' })], {
       todayIso: TODAY,

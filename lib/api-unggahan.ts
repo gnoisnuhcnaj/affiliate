@@ -15,6 +15,39 @@ import { libraryItemLabel } from './photos'
 import { businessDateToday } from './day-window'
 
 /**
+ * Normalize a pasted post link into a parseable absolute URL.
+ *
+ * Staff paste whatever the share sheet gives them, which is often bare
+ * ("threads.net/@aku/post/123" or "www.threads.net/..."). `new URL()` cannot
+ * tell a host from a path without a scheme, so those fail outright. Adding
+ * the scheme here means a pasted link just works.
+ *
+ * Returns null when the input is not a usable post link at all — no host, or a
+ * host that is not a domain (guards against "https:///p/CODE", which the parser
+ * would otherwise happily read as host "p").
+ */
+export function normalizePostUrl(rawUrl: string): string | null {
+  const trimmed = rawUrl.trim()
+  if (trimmed.length === 0 || trimmed.length > 2048) return null
+  let url: URL
+  try {
+    url = new URL(trimmed)
+    if (!/^https?:$/.test(url.protocol)) return null
+  } catch {
+    // No scheme (or otherwise unparseable) — retry with https:// prepended.
+    try {
+      url = new URL(`https://${trimmed}`)
+    } catch {
+      return null
+    }
+  }
+  // A bare host with no dot isn't a public domain — "https://p/CODE" and
+  // pasted post IDs like "CdgDummySeed01" both land here.
+  if (!url.hostname.includes('.') && url.hostname !== 'localhost') return null
+  return url.toString()
+}
+
+/**
  * Platform detection from a post URL's host. Kept generous with subdomains
  * (vt./www./live./s.) because staff paste whatever the share sheet gives them.
  */
@@ -111,17 +144,12 @@ export function validateUnggahan(body: {
   // The post link belongs to the completion step (added via edit after
   // posting) — its format is enforced when present, never its presence.
   if (body.linkUpload !== undefined && body.linkUpload.trim() !== '') {
-    let parsed: URL
-    try {
-      parsed = new URL(body.linkUpload.trim())
-      if (!/^https?:$/.test(parsed.protocol)) throw new Error('scheme')
-    } catch {
-      return 'Link upload harus URL postingan yang valid'
-    }
+    const normalized = normalizePostUrl(body.linkUpload)
+    if (normalized === null) return 'Link upload harus URL postingan yang valid'
     // Detection is a UX assist, never a gate: reject ONLY when the host clearly
     // belongs to another known platform. Unrecognized hosts (shorteners like
     // shp.ee/bit.ly) pass so staff's manual platform choice stands.
-    const detected = detectPlatform(parsed.toString())
+    const detected = detectPlatform(normalized)
     if (detected !== null && detected !== body.platform) {
       return 'Link bukan berasal dari platform yang dipilih'
     }
@@ -256,7 +284,10 @@ export async function createUnggahan(db: DbConnection, input: UnggahanInput): Pr
     contentId: input.contentId.trim(),
     platform: input.platform.trim(),
     socialAccountId: input.socialAccountId.trim(),
-    linkUpload: input.linkUpload?.trim() ?? '',
+    // Normalized so a bare "threads.net/..." pasted by staff is stored as a
+    // full https:// URL — consumers (the agent, the /uploaded table) treat the
+    // column as an absolute link.
+    linkUpload: normalizePostUrl(input.linkUpload ?? '') ?? '',
     uploadedAt:
       input.uploadedAt && input.uploadedAt.trim() !== '' ? input.uploadedAt.trim() : businessDateToday(),
     caption: input.caption?.trim() || null,
@@ -273,7 +304,9 @@ export async function updateUnggahan(db: DbConnection, id: string, updates: Part
   const set: Record<string, unknown> = {}
   if (updates.platform !== undefined) set.platform = updates.platform.trim()
   if (updates.socialAccountId !== undefined) set.socialAccountId = updates.socialAccountId.trim()
-  if (updates.linkUpload !== undefined) set.linkUpload = updates.linkUpload.trim()
+  if (updates.linkUpload !== undefined) {
+    set.linkUpload = normalizePostUrl(updates.linkUpload) ?? updates.linkUpload.trim()
+  }
   if (updates.uploadedAt !== undefined && updates.uploadedAt.trim() !== '') set.uploadedAt = updates.uploadedAt.trim()
   if (updates.caption !== undefined) set.caption = updates.caption.trim() || null
   if (updates.music !== undefined) set.music = updates.music.trim() || null

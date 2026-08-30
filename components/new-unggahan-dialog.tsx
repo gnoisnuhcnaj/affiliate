@@ -26,7 +26,12 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import type { PickerAccountOption } from '@/lib/account-options'
-import { detectPlatform, selectableProductIds, suggestSocialAccountHandle } from '@/lib/api-unggahan'
+import {
+  detectPlatform,
+  normalizePostUrl,
+  selectableProductIds,
+  suggestSocialAccountHandle,
+} from '@/lib/api-unggahan'
 import { generateUnggahanCaption } from '@/lib/products'
 import { JENIS_LABELS } from '@/lib/photos'
 
@@ -250,10 +255,14 @@ export function NewUnggahanDialog({
 
   /** Host → platform, plus handle → suggested account. Both remain editable. */
   const applyLinkDetection = (value: string) => {
-    const detected = detectPlatform(value)
+    // Normalize first: staff paste bare links ("threads.net/..."), which
+    // detectPlatform/suggestSocialAccountHandle cannot read without a scheme.
+    const normalized = normalizePostUrl(value)
+    if (normalized === null) return
+    const detected = detectPlatform(normalized)
     if (detected && !platform) setPlatform(detected)
     else if (detected && platform !== detected) setPlatform(detected)
-    const handle = suggestSocialAccountHandle(value)
+    const handle = suggestSocialAccountHandle(normalized)
     if (!handle) return
     const match = accounts.find(
       (a) => a.platform === detected && a.name.toLowerCase().replace(/^@/, '') === handle.replace(/^@/, ''),
@@ -589,13 +598,22 @@ export function NewUnggahanDialog({
                   placeholder="Tempel URL postingan..."
                   aria-invalid={attempted && !filled.link ? true : undefined}
                 />
-                {!linkUpload.trim() ? null : detectPlatform(linkUpload) ? (
-                  <p className="text-xs text-muted-foreground">
-                    Platform terdeteksi dari URL: {PLATFORM_LABELS[detectPlatform(linkUpload)!]}
-                  </p>
-                ) : (
-                  <p className="text-xs text-destructive">URL belum dikenali sebagai salah satu dari 5 platform.</p>
-                )}
+                {/* Same normalization as applyLinkDetection, so a bare pasted
+                    link reports the platform it really belongs to instead of
+                    "unknown". Shorteners stay unrecognized by design — the
+                    manual platform choice stands. */}
+                {(() => {
+                  const normalized = normalizePostUrl(linkUpload)
+                  if (!linkUpload.trim() || normalized === null) return null
+                  const detected = detectPlatform(normalized)
+                  return detected ? (
+                    <p className="text-xs text-muted-foreground">
+                      Platform terdeteksi dari URL: {PLATFORM_LABELS[detected]}
+                    </p>
+                  ) : (
+                    <p className="text-xs text-destructive">URL belum dikenali sebagai salah satu dari 5 platform.</p>
+                  )
+                })()}
                 {attempted && !filled.link && <FieldError>Link upload wajib diisi.</FieldError>}
               </Field>
             </div>
