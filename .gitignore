@@ -46,9 +46,12 @@ next-env.d.ts
 /data/*
 !/data/.gitkeep
 
-# openship local artifacts
+# openship local artifacts — .openship/ holds the project ID/slug for THIS
+# machine, so it stays local.
 .openship/
-openship.json
+# openship.json is committed: it carries the build/start commands and the port
+# the host expects. Ignoring it meant the server kept its own copy, and a
+# drifting PORT made openship refuse the redeploy ("locked host port").
 
 # Claude Code worktrees
 /.claude/worktrees/

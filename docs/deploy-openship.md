@@ -50,6 +50,38 @@ melewati batas body server. Agar browser diizinkan melakukan PUT tersebut, bucke
 Tanpa `ETag` di `ExposeHeaders`, browser tidak bisa membaca ETag tiap part dan complete multipart akan gagal.
 Playback video tidak butuh CORS — video distream lewat proxy app `/videos/<filename>` (sama seperti `/photos`).
 
+## Troubleshooting: "Refusing to change the locked host port"
+
+Gejala: redeploy gagal dengan
+
+```
+Refusing to change the locked host port for affiliate from 20000 to 20001
+during a same-server redeploy. The existing workload and routes were left
+unchanged.
+```
+
+Artinya deploy **ditolak** — aplikasi lama tetap berjalan, jadi ini bukan insiden.
+
+Penyebab: `next start` mengikuti env `PORT` bila tidak diberi flag (`next start --help`
+menulis `default: 3000, env: PORT`). Bila nilai `PORT` yang dipakai container bergeser
+dari port host yang sudah dikunci openship, redeploy ditolak.
+
+Yang sudah dilakukan agar ini tidak terulang:
+
+- `openship.json` mengunci start command: `npx next start -p 3000`. Flag `-p` menang
+  atas env `PORT`, jadi aplikasi selalu mendengarkan di 3000 berapa pun nilai `PORT`.
+  (Catatan: `pnpm start -- -p 3000` **tidak** bisa dipakai — pnpm meneruskan `-p`
+  sebagai direktori proyek, bukan flag port.)
+- `openship.json` **di-commit** (dulu masuk `.gitignore`). Sebelumnya server memakai
+  salinan konfigurasinya sendiri, sehingga perubahan di repo tidak pernah berlaku
+  di produksi.
+- `.openship/` tetap diabaikan: isinya ID project dan slug untuk mesin ini.
+
+Kalau pesan ini masih muncul: samakan **host port** di pengaturan service openship
+dengan `3000` yang dikunci `openship.json`, lalu jalankan ulang deploy. Angka
+20000/20001 berasal dari konfigurasi sisi openship — tidak ada satu pun di repo ini
+yang menyebut keduanya.
+
 ## Backup
 
 - Database: `pg_dump` (backup bawaan openship / cron manual).
