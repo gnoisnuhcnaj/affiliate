@@ -7,7 +7,7 @@ Dashboard untuk mengoperasikan kampanye affiliate bersama Hermes agent (Nous Res
 - **Content** — library aset (single photo, carousel, reel); tiap Content bisa di-link ke beberapa produk terdaftar.
 - **Brand Product** — registry produk brand dengan link produk langsung Shopee (wajib) & TikTok (opsional); link affiliate diikat ke Akun Affiliate pemilik komisi.
 - **Uploaded** — catat publikasi satu Content ke satu platform oleh satu akun, lengkap metrik & riwayat snapshot.
-- **Posting Tracker** — semua komentar yang sudah disebarkan agent, tampilan kanban per akun + snapshot postingan target.
+- **Auto Comment** (`/auto-comment`) — semua komentar yang sudah disebarkan agent, tampilan kanban per akun + snapshot postingan target. Dulu bernama "Posting Tracker" di `/tracker`.
 - **Viral Hunting** — hasil hunting agent dengan insights (likes/komentar/repost/quotes).
 - **Akun** — registry akun lintas platform (kredensial terenkripsi, persona, PIC) + batas harian agent.
 - **Tim** — anggota tim & hak akses halaman per orang.

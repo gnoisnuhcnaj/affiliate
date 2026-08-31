@@ -49,5 +49,5 @@ export function trackerHref(params: {
   if (params.to) sp.set('to', params.to)
   if (params.view === 'kanban') sp.set('view', 'kanban')
   const qs = sp.toString()
-  return qs ? `/tracker?${qs}` : '/tracker'
+  return qs ? `/auto-comment?${qs}` : '/auto-comment'
 }

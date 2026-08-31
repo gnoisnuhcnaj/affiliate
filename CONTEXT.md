@@ -81,8 +81,8 @@ _Avoid_: bukti error
 Catatan satu komentar yang berhasil disebarkan agent (permalink komentar, caption yang dipakai, waktu).
 _Avoid_: post (ambigu dengan postingan target)
 
-**Posting Tracker**:
-Riwayat seluruh posting berhasil, ditampilkan kanban per akun.
+**Auto Comment**:
+Riwayat seluruh komentar yang berhasil disebarkan agent, ditampilkan kanban per akun. Halaman `/auto-comment` (dulu "Posting Tracker" di `/tracker`, diganti 2026-08-31).
 
 ### Publikasi Organik
 

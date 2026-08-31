@@ -49,7 +49,7 @@ const NAV_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   '/content': Images,
   '/brand-product': Package,
   '/uploaded': UploadCloud,
-  '/tracker': Share2,
+  '/auto-comment': Share2,
   '/hunting': Flame,
   '/accounts': Users,
   '/team': UsersRound,

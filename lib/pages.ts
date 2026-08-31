@@ -31,7 +31,7 @@ export const PAGE_GROUPS: PageGroup[] = [
     label: 'Monitoring',
     pages: [
       { key: '/uploaded', label: 'Uploaded' },
-      { key: '/tracker', label: 'Posting Tracker' },
+      { key: '/auto-comment', label: 'Auto Comment' },
       { key: '/hunting', label: 'Viral Hunting' },
     ],
   },

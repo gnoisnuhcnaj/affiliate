@@ -26,7 +26,7 @@ describe('canAccessPage', () => {
     const allowed = ['/content', '/uploaded']
     expect(canAccessPage(allowed, 'editor', '/content')).toBe(true)
     expect(canAccessPage(allowed, 'editor', '/uploaded')).toBe(true)
-    expect(canAccessPage(allowed, 'editor', '/tracker')).toBe(false)
+    expect(canAccessPage(allowed, 'editor', '/auto-comment')).toBe(false)
     expect(canAccessPage(allowed, 'viewer', '/team')).toBe(false)
   })
 

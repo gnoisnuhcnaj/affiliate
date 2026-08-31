@@ -116,7 +116,7 @@ export default async function OverviewPage() {
           <Link href="/hunting">Lihat hasil hunting</Link>
         </Button>
         <Button variant="outline" size="sm" asChild>
-          <Link href="/tracker">Lihat tracker</Link>
+          <Link href="/auto-comment">Lihat auto comment</Link>
         </Button>
       </div>
     </div>

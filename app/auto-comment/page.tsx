@@ -69,7 +69,7 @@ export default async function TrackerPage({
 }: {
   searchParams: Promise<{ account?: string; from?: string; to?: string; view?: string }>
 }) {
-  await requirePageAccess('/tracker')
+  await requirePageAccess('/auto-comment')
   const { account: accountFilter, from: rawFrom, to: rawTo, view: rawView } = await searchParams
   const fromFilter = rawFrom && DAY_RE.test(rawFrom) ? rawFrom : undefined
   // A range needs a start; a missing end falls back to the start (single-day filter).
@@ -155,7 +155,7 @@ export default async function TrackerPage({
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <h2 className="text-2xl font-semibold tracking-tight">Posting Tracker</h2>
+        <h2 className="text-2xl font-semibold tracking-tight">Auto Comment</h2>
         <p className="text-sm text-muted-foreground">Riwayat komentar affiliate yang disebarkan agent ke postingan viral.</p>
       </div>
 

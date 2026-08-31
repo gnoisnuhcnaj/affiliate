@@ -85,7 +85,7 @@
       },
       "TargetSnapshot": {
         "type": "object",
-        "description": "Snapshot postingan target yang dibaca agent dari halaman Threads sesaat sebelum/setelah komentar dikirim. Dipakai dashboard untuk menampilkan detail postingan target di Posting Tracker. Boleh parsial.",
+        "description": "Snapshot postingan target yang dibaca agent dari halaman Threads sesaat sebelum/setelah komentar dikirim. Dipakai dashboard untuk menampilkan detail postingan target di Auto Comment. Boleh parsial.",
         "properties": {
           "authorUsername": {
             "type": "string",
@@ -595,7 +595,7 @@
       "post": {
         "operationId": "uploadFailureScreenshot",
         "summary": "Upload screenshot bukti kegagalan",
-        "description": "Upload screenshot halangan yang mencegah agent menyelesaikan task (misal: halaman error, komentar diblokir, sesi login kedaluwarsa). DIPANGGIL SEBELUM lapor gagal — begitu task berstatus failed, upload tidak diterima lagi. Gambar disimpan di object storage dan ditampilkan di Posting Tracker.",
+        "description": "Upload screenshot halangan yang mencegah agent menyelesaikan task (misal: halaman error, komentar diblokir, sesi login kedaluwarsa). DIPANGGIL SEBELUM lapor gagal — begitu task berstatus failed, upload tidak diterima lagi. Gambar disimpan di object storage dan ditampilkan di Auto Comment.",
         "tags": [
           "Siklus task"
         ],
@@ -798,7 +798,7 @@
       "post": {
         "operationId": "reportPosting",
         "summary": "Lapor komentar berhasil diposting (rekap)",
-        "description": "Melaporkan komentar yang berhasil dikirim beserta snapshot postingan target. Efek: baris baru di Posting Tracker, task menjadi `done`, hunt menjadi `used`. Valid hanya saat task berstatus `assigned` — laporan duplikat ditolak 409. Sertakan `targetSnapshot` selengkap mungkin (baca angka engagement dari halaman SAAT komentar dikirim).",
+        "description": "Melaporkan komentar yang berhasil dikirim beserta snapshot postingan target. Efek: baris baru di Auto Comment, task menjadi `done`, hunt menjadi `used`. Valid hanya saat task berstatus `assigned` — laporan duplikat ditolak 409. Sertakan `targetSnapshot` selengkap mungkin (baca angka engagement dari halaman SAAT komentar dikirim).",
         "tags": [
           "Rekap posting"
         ],
@@ -1097,7 +1097,7 @@
     },
     {
       "name": "Rekap posting",
-      "description": "Melaporkan komentar yang berhasil diposting ke Posting Tracker."
+      "description": "Melaporkan komentar yang berhasil diposting ke Auto Comment."
     },
     {
       "name": "Hunting",
