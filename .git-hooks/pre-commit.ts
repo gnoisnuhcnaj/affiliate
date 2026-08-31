@@ -11,6 +11,7 @@
 import { execSync } from 'child_process'
 import * as fs from 'fs'
 import * as path from 'path'
+import { analyzeMigrationSql, destructiveFindings, isMigrationFile } from '../lib/migration-safety'
 
 // Colors for console output
 const RED = '\x1b[31m'
@@ -56,6 +57,64 @@ try {
     console.log('   Ensure you have run: pnpm db:generate\n')
   }
 
+  // Check 1b: DESTRUCTIVE SQL in migrations.
+  //
+  // This is the one check that protects production data. Migration files run
+  // automatically on app start in production (db/index.ts) with no confirmation
+  // and no rollback — and drizzle-kit generates them from a throwaway local
+  // PGlite database, so a schema edit can silently produce `DROP TABLE` that
+  // wipes staff data. Block it and force a conscious decision.
+  //
+  // Note: the regex in Check 1 above matches the PATH, so it never fired for
+  // `drizzle/0027_hot_bloodstrike.sql`. Matching files by their real naming
+  // pattern is the point of isMigrationFile().
+  const migrationFiles = stagedFiles.filter(isMigrationFile)
+  const skipped = process.env.SKIP_MIGRATION_GUARD === '1'
+  let destructiveCount = 0
+
+  for (const file of migrationFiles) {
+    const absolute = path.join(process.cwd(), file)
+    if (!fs.existsSync(absolute)) continue // deleted in this commit
+    const findings = analyzeMigrationSql(fs.readFileSync(absolute, 'utf-8'))
+    const blocking = destructiveFindings(findings)
+
+    const reviewOnly = findings.filter(f => f.severity === 'review')
+    if (reviewOnly.length > 0) {
+      console.log(YELLOW + `⚠️ REVIEW: ${file} mengubah struktur (periksa manual):` + RESET)
+      reviewOnly.forEach(f => console.log(`   baris ${f.line}: ${f.reason}`))
+      console.log()
+    }
+
+    if (blocking.length === 0) continue
+
+    destructiveCount += blocking.length
+    if (skipped) {
+      console.log(YELLOW + `⚠️ DILEWATI (SKIP_MIGRATION_GUARD=1): ${file}` + RESET)
+      blocking.forEach(f => console.log(`   baris ${f.line}: ${f.statement}`))
+      console.log()
+      continue
+    }
+
+    results.push({
+      passed: false,
+      message: `${file} berisi ${blocking.length} statement yang menghapus data produksi`,
+      type: 'error'
+    })
+    console.log(`${RED}❌ ERROR: ${file} berisi SQL yang mengHAPUS data!${RESET}`)
+    console.log('   Migrasi jalan OTOMATIS saat app start di produksi — ini akan')
+    console.log('   menghapus data staff tanpa konfirmasi dan tanpa rollback.')
+    blocking.forEach(f => console.log(`   baris ${f.line}: ${f.reason}\n     → ${f.statement}`))
+    console.log()
+    allPassed = false
+  }
+
+  if (destructiveCount > 0 && !skipped) {
+    console.log('   Jika penghapusan ini memang disengaja:')
+    console.log('     1. Backup dulu:  pg_dump "$DATABASE_URL" > backup.sql')
+    console.log('     2. Lalu commit:  SKIP_MIGRATION_GUARD=1 git commit ...')
+    console.log()
+  }
+
   // Check 2: .env files (should never be committed). .env.example holds
   // empty placeholders and is meant to be committed.
   const envFiles = stagedFiles.filter(f => /\.env(\.|$)/i.test(f) && !/\.env\.example$/i.test(f))
@@ -90,9 +149,15 @@ try {
       if (file.includes('node_modules') || /\.(jpg|png|webp|gif)$/i.test(file)) continue
 
       const sensitivePatterns = [
-        { pattern: /DATABASE_URL\s*=\s*["'][^"']+["']/g, type: 'database_credentials' },
-        { pattern: /S3_SECRET_KEY\s*=\s*["'][^"']+["']/g, type: 'storage_secret' },
-        { pattern: /AGENT_API_KEY\s*=\s*["'][^"']+["']/g, type: 'api_key' },
+        // Real credentials only — a placeholder value must stay committable,
+        // otherwise every docs change mentioning an env var name gets blocked.
+        // Docs and examples legitimately write DATABASE_URL="...", <value>, or
+        // ${DATABASE_URL}; none of those leak anything.
+        // PLACEHOLDER is checked first so documented/shipped examples stay
+        // committable while real values — quoted or not — are still caught.
+        { pattern: /DATABASE_URL\s*=\s*["']?(?!(?:\.\.\.|<|\$\{|change-me|your-|<your))(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?):\/\/[^"'\s]+["']?/g, type: 'database_credentials' },
+        { pattern: /S3_SECRET_KEY\s*=\s*["']?(?!(?:\.\.\.|<|\$\{|change-me|your-|<your))[^\s"']{8,}["']?/g, type: 'storage_secret' },
+        { pattern: /AGENT_API_KEY\s*=\s*["']?(?!(?:\.\.\.|<|\$\{|change-me|your-|<your))[^\s"']{16,}["']?/g, type: 'api_key' },
         // Only flag if followed by actual credentials (not comments or examples)
         { pattern: /(password|token):\s*["']?[A-Za-z0-9_@.-]{8,}\s*(?!\#)/g, type: 'credential' }
       ]

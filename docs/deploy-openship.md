@@ -25,6 +25,35 @@ Panduan deploy dashboard Affiliate LivouGroup ke VPS via [openship](https://gith
 
 Cara praktis: **Configuration → Object storage** di dashboard openship → pilih provider (Cloudflare R2 eksternal atau MinIO) → **Test & connect** memvalidasi kredensial dengan objek uji. Pastikan nama env yang ditulis sesuai `S3_*` di atas (connector menulis env standar openship; sesuaikan bila beda), dan `S3_PUBLIC_URL` tetap perlu ditambahkan manual di Environment variables karena connector tidak membuatnya.
 
+## ⚠️ Bucket produksi HARUS berbeda dari bucket dev
+
+Ini aturan paling penting kalau website sudah dipakai staff.
+
+**Kenapa:** hapus Content di aplikasi akan memanggil `deletePhoto()` (`lib/r2.ts`) yang
+menghapus objek dari bucket. Objeknya hanya satu — yang membedakan lokal dan produksi
+cuma baris databasenya. Jadi kalau bucket-nya sama, menghapus Content di laptop
+menghapus aset asli milik staff, dan itu **tidak bisa di-undo**.
+
+**Yang dilakukan:**
+
+1. Buat bucket baru khusus development (mis. `affiliate-dev`) **terpisah** dari bucket produksi.
+2. Buat kredensial API sendiri untuk bucket itu (jangan pakai punya produksi).
+3. Isi `S3_*` di `.env` lokal dengan bucket dev tersebut. Nilai `S3_*` milik produksi
+   tetap hanya di dashboard openship — jangan pernah disalin ke `.env` lokal.
+
+Cara memeriksa bucket apa yang sedang dipakai mesin ini:
+
+```bash
+grep '^S3_BUCKET=' .env
+```
+
+Bandingkan dengan nilai `S3_BUCKET` di dashboard openship. **Kalau sama, berhenti dan
+ganti dulu** sebelum memakai aplikasi lebih jauh.
+
+Efek samping yang wajar: setelah ganti bucket, foto lama di database lokal akan 404
+karena filenya masih di bucket lama. Itu tidak apa-apa — data lokal memang disposable.
+Jalankan `pnpm tsx scripts/reset-local-db.ts`, lalu `pnpm seed:demo` untuk mengisi ulang.
+
 ## Foto di object storage
 
 Foto disimpan di **object storage S3-compatible** (saat ini Cloudflare R2), bukan di disk server — **tidak perlu volume `photos/`**. Payload agent membawa URL publik storage langsung (`photos[].url`), jadi app VPS tidak perlu melayani file foto.
@@ -94,6 +123,56 @@ flag port (terbukti: `Invalid project directory provided ... /-p`).
 
 - Database: `pg_dump` (backup bawaan openship / cron manual).
 - Foto: sudah di object storage — backup terpisah dari VPS (storage punya versioning/lifecycle sendiri bila dibutuhkan).
+
+### Pasang backup otomatis (BELUM AKTIF — lakukan sekali di VPS)
+
+Script `scripts/backup-postgres.sh` sudah ada, tapi **cron-nya belum terpasang**.
+Tanpa ini, tidak ada satu pun salinan data produksi — dan migrasi berjalan otomatis
+saat app start (lihat bagian "Migrasi" di bawah), jadi backup adalah satu-satunya
+jalan untuk mengembalikan keadaan kalau ada yang salah.
+
+Jalankan **di VPS**, bukan di laptop:
+
+```bash
+bash scripts/setup-backup-cron.sh
+```
+
+Script itu menambahkan entri cron harian jam 17:00 UTC (= 00:00 WIB), menyimpan dump
+terkompresi ke `/var/backups/affiliate-postgres` dengan retensi 7 hari.
+
+⚠️ **Satu hal yang harus diperiksa setelahnya:** cron tidak mewarisi env dari openship,
+jadi `DATABASE_URL` harus ada di dalam crontab. Buka `crontab -e` dan pastikan barisnya
+berisi `DATABASE_URL="..."` dengan nilai yang benar — kalau tidak, backup akan gagal
+setiap malam dengan pesan `ERROR: DATABASE_URL not set`. Verifikasi keesokan harinya
+dengan `tail /var/log/affiliate-backup.log`.
+
+Cek berkala bahwa backup benar-benar berjalan:
+
+```bash
+crontab -l | grep backup-postgres    # entri ada?
+ls -la /var/backups/affiliate-postgres/   # dump terbaru ada dan ukurannya wajar?
+```
+
+Cara restore dari backup: `zcat /var/backups/affiliate-postgres/affiliate_postgres_*.sql.gz | psql "$DATABASE_URL"`
+
+## Migrasi berjalan otomatis — baca sebelum deploy
+
+Migrasi Drizzle **dijalankan otomatis setiap kali app start** (`db/index.ts`) — juga
+dari `pnpm staff:create --env prod` (`scripts/create-staff.ts`). Tidak ada konfirmasi
+dan tidak ada rollback. Karena file migrasi dibuat oleh `pnpm db:generate` dari
+database PGlite lokal yang kosong, perubahan pada `db/schema.ts` bisa menghasilkan
+`DROP TABLE` / `DROP COLUMN` yang akan menghapus data staff begitu deploy selesai.
+
+Pelindung yang sudah terpasang: **pre-commit hook memblokir** commit yang berisi
+`DROP TABLE`, `DROP COLUMN`, atau `TRUNCATE` di `drizzle/*.sql`. Kalau penghapusan
+memang disengaja, hook akan mencetak langkah backup yang harus dilakukan, lalu commit
+bisa dilanjutkan dengan `SKIP_MIGRATION_GUARD=1 git commit ...`.
+
+Sebelum push yang menyentuh skema, biasakan:
+
+1. `ls -t drizzle/*.sql | head -1` lalu baca file terbaru — cari `DROP`/`TRUNCATE`.
+2. Pastikan backup terbaru ada (lihat bagian Backup di atas).
+3. Deploy, lalu cek aplikasi benar-benar jalan.
 
 ## Setelah deploy
 
