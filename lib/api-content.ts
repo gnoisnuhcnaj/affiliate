@@ -53,8 +53,12 @@ export async function listContentPhotos(
     .where(eq(contents.jenis, 'single_photo'))
     .orderBy(desc(contents.uploadedAt))
     .limit(limit + (opts.productId ? 200 : 0)) // overfetch when filtering downstream
-  const productRows = await db.select().from(contentProducts).orderBy(asc(contentProducts.position))
-  const memberNames = await memberNameMap(db)
+  // Independent lookups (MCP listContentPhotos / getTrackerSummary read them) —
+  // fetched together instead of one after the other.
+  const [productRows, memberNames] = await Promise.all([
+    db.select().from(contentProducts).orderBy(asc(contentProducts.position)),
+    memberNameMap(db),
+  ])
   const productsByPhoto = new Map<string, typeof productRows>()
   for (const r of productRows) {
     const list = productsByPhoto.get(r.contentId) ?? []
