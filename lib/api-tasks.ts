@@ -145,9 +145,16 @@ async function buildPayload(
   contentId: string | null,
   accountId: string,
 ): Promise<AgentTaskPayload> {
-  const hunt = (await db.select().from(hunts).where(eq(hunts.id, huntId)))[0]
-  const content = contentId ? (await db.select().from(contents).where(eq(contents.id, contentId)))[0] : undefined
-  const account = (await db.select().from(accounts).where(eq(accounts.id, accountId)))[0]
+  // The three lookups only need their own id, so they run together instead of
+  // queueing three round-trips on the agent's hot path (every task fetch).
+  const [huntRows, contentRows, accountRows] = await Promise.all([
+    db.select().from(hunts).where(eq(hunts.id, huntId)),
+    contentId ? db.select().from(contents).where(eq(contents.id, contentId)) : Promise.resolve([]),
+    db.select().from(accounts).where(eq(accounts.id, accountId)),
+  ])
+  const hunt = huntRows[0]
+  const content = contentId ? contentRows[0] : undefined
+  const account = accountRows[0]
   if (!hunt || !content || !account) {
     throw new Error(`task ${taskId} references missing hunt/content/account`)
   }
