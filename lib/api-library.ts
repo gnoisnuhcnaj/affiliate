@@ -37,10 +37,14 @@ export interface LibraryItemView {
 
 /** Every library item, newest upload first. */
 export async function listLibraryItems(db: DbConnection): Promise<LibraryItemView[]> {
-  const rows = await db.select().from(contents).orderBy(desc(contents.uploadedAt))
-  const slides = await db.select().from(contentSlides).orderBy(asc(contentSlides.position))
-  const productRows = await db.select().from(contentProducts).orderBy(asc(contentProducts.position))
-  const memberNames = await memberNameMap(db)
+  // All four only need `db` — fetched concurrently instead of queueing four
+  // round-trips per call (this backs the /content page and the agent's reads).
+  const [rows, slides, productRows, memberNames] = await Promise.all([
+    db.select().from(contents).orderBy(desc(contents.uploadedAt)),
+    db.select().from(contentSlides).orderBy(asc(contentSlides.position)),
+    db.select().from(contentProducts).orderBy(asc(contentProducts.position)),
+    memberNameMap(db),
+  ])
 
   const slidesByPhoto = new Map<string, string[]>()
   for (const s of slides) {
