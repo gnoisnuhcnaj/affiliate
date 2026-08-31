@@ -98,9 +98,13 @@ export function ProductDetailDrawer({
   useEffect(() => {
     if (!open || catalogFetched.current) return
     catalogFetched.current = true
+    // `alive` guards the late response: closing the drawer before this lands
+    // would otherwise call setState on an unmounted component.
+    let alive = true
     fetch('/api/products')
       .then((res) => res.json())
       .then((data) => {
+        if (!alive) return
         setCatalog(
           ((data.products ?? []) as Array<{ id: string; brand?: string; name?: string; shopeeLink?: string; tiktokLink?: string | null }>).map((p) => ({
             id: p.id,
@@ -112,6 +116,9 @@ export function ProductDetailDrawer({
         )
       })
       .catch(() => {})
+    return () => {
+      alive = false
+    }
   }, [open])
 
   if (!product) return null
@@ -121,7 +128,6 @@ export function ProductDetailDrawer({
   const productsFilled = selectedProducts.length > 0
 
   const handleSave = async () => {
-    setSaving(true)
     setSaving(true)
     try {
       const res = await fetch(`/api/contents/${product.id}`, {
