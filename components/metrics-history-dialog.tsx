@@ -12,11 +12,11 @@ import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
-  formatDateTime,
   formatMetricValue,
   metricLabel,
   orderedMetricKeys,
 } from '@/lib/metrics-format'
+import { formatDateTime } from '@/lib/format'
 import type { UnggahanData } from './new-unggahan-dialog'
 
 interface Snapshot {

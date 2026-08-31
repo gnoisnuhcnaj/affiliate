@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { formatDateTime } from '@/lib/format'
 import {
-  formatDateTime,
   formatDeltaValue,
   formatMetricValue,
   formatRelativeTime,
@@ -71,15 +71,25 @@ describe('metricLabel', () => {
   })
 })
 
-describe('date helpers', () => {
+describe('formatDateTime (from lib/format — the single home)', () => {
   it('returns the input unchanged when the date is unparseable', () => {
-    // Guards against "Invalid Date" leaking into the table.
+    // Guards against "Invalid Date" leaking into the table. This is the guard
+    // that came along when the duplicate in metrics-format was merged here.
     expect(formatDateTime('bukan-tanggal')).toBe('bukan-tanggal')
+    expect(formatDateTime('')).toBe('')
+  })
+
+  it('formats a real timestamp as an Indonesian medium date + short time', () => {
+    expect(formatDateTime('2026-08-30T10:00:00+07:00')).toBe('30 Agu 2026, 10.00')
+  })
+})
+
+describe('formatRelativeTime', () => {
+  it('returns the input unchanged when the date is unparseable', () => {
     expect(formatRelativeTime('bukan-tanggal')).toBe('bukan-tanggal')
   })
 
   it('formats a real timestamp without throwing', () => {
-    expect(formatDateTime('2026-08-30T10:00:00+07:00')).toMatch(/2026/)
     expect(formatRelativeTime('2026-08-30T10:00:00+07:00')).toBeTruthy()
   })
 })

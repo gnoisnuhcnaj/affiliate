@@ -2,8 +2,18 @@ export function formatCount(n: number): string {
   return n.toLocaleString('id-ID')
 }
 
+/**
+ * Timestamp for the dashboard tables, e.g. "30 Agu 2026, 10.00".
+ *
+ * Unparseable input is returned as-is rather than rendered: `toLocaleString`
+ * on an invalid Date yields the English "Invalid Date", which would leak into
+ * the UI. This guard came from the duplicate in lib/metrics-format.ts that
+ * this function replaced (both are merged here, 2026-08-31).
+ */
 export function formatDateTime(iso: string): string {
-  return new Date(iso).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso
+  return date.toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })
 }
 
 /** Indonesian relative time; falls back to a short date after 24 hours. */

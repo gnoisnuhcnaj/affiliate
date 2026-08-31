@@ -1,4 +1,4 @@
-import { format, formatDistanceToNowStrict } from 'date-fns'
+import { formatDistanceToNowStrict } from 'date-fns'
 import { id as localeId } from 'date-fns/locale'
 
 /** Human labels for metric keys the agent/staff may report. Unknown keys fall back to themselves. */
@@ -67,8 +67,5 @@ export function formatRelativeTime(iso: string): string {
   return formatDistanceToNowStrict(date, { addSuffix: true, locale: localeId })
 }
 
-export function formatDateTime(iso: string): string {
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return iso
-  return format(date, 'd MMM yyyy HH:mm', { locale: localeId })
-}
+// `formatDateTime` used to live here too, with a slightly different pattern.
+// It now has one home: lib/format.ts — import it from there.
