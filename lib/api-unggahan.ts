@@ -193,15 +193,20 @@ export interface UnggahanView {
 
 /** All Unggahan rows, newest upload first — enriched for the tracking table. */
 export async function listUnggahans(db: DbConnection): Promise<UnggahanView[]> {
-  const rows = await db.select().from(unggahans).orderBy(desc(unggahans.uploadedAt), desc(unggahans.createdAt))
-  const photoRows = await db.select().from(contents)
-  const accountRows = await db.select().from(accounts)
-  const productRows = await db
-    .select({ unggahanId: unggahanProducts.unggahanId, id: products.id, name: products.name })
-    .from(unggahanProducts)
-    .innerJoin(products, eq(products.id, unggahanProducts.productId))
-    .orderBy(asc(unggahanProducts.position))
-  const assetProductRows = await db.select().from(contentProducts).orderBy(asc(contentProducts.position))
+  // Every lookup below only needs `db` (or an id it already has), so they run
+  // concurrently instead of queueing six round-trips on every /uploaded render.
+  const [rows, photoRows, accountRows, productRows, assetProductRows, memberRows] = await Promise.all([
+    db.select().from(unggahans).orderBy(desc(unggahans.uploadedAt), desc(unggahans.createdAt)),
+    db.select().from(contents),
+    db.select().from(accounts),
+    db
+      .select({ unggahanId: unggahanProducts.unggahanId, id: products.id, name: products.name })
+      .from(unggahanProducts)
+      .innerJoin(products, eq(products.id, unggahanProducts.productId))
+      .orderBy(asc(unggahanProducts.position)),
+    db.select().from(contentProducts).orderBy(asc(contentProducts.position)),
+    db.select({ id: teamMembers.id, name: teamMembers.name }).from(teamMembers),
+  ])
   const photoById = new Map(photoRows.map((p) => [p.id, p]))
   const accountById = new Map(accountRows.map((a) => [a.id, a]))
   // Primary featured product per asset (position 1) feeds the brand · product
@@ -210,7 +215,6 @@ export async function listUnggahans(db: DbConnection): Promise<UnggahanView[]> {
   for (const r of assetProductRows) {
     if (!primaryByPhoto.has(r.contentId)) primaryByPhoto.set(r.contentId, { brand: r.brand, productName: r.productName })
   }
-  const memberRows = await db.select({ id: teamMembers.id, name: teamMembers.name }).from(teamMembers)
   const memberNameById = new Map(memberRows.map((m) => [m.id, m.name]))
   const productsByUnggahan = new Map<string, { id: string; name: string }[]>()
   for (const row of productRows) {
