@@ -1,5 +1,8 @@
 # 0011 — Izin akses halaman per anggota tim
 
+Tanggal: 2026-08-29
+Status: diterima
+
 Login per staff (ADR-0010) membedakan **apa yang boleh ditulis** (peran admin > editor >
 viewer), tapi semua staff masih melihat semua halaman dashboard. Operator butuh kontrol
 sebaliknya pada sisi baca/navigasi: **halaman mana yang boleh dibuka tiap staff** — dan

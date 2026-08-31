@@ -1,5 +1,8 @@
 # 0009 — Registry Akun tunggal dengan kredensial terenkripsi
 
+Tanggal: 2026-08-26
+Status: diterima
+
 Tiga entitas akun yang terpisah (`accounts` Akun Threads, `affiliate_accounts` Akun Affiliate,
 `social_accounts` Akun Sosmed) digabung menjadi SATU registry **Akun** di tabel `accounts`:
 platform, username, email, password, persona, PIC. Halaman /accounts menjadi satu tabel tanpa tab.

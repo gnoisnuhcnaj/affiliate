@@ -1,5 +1,8 @@
 # 0010 — Login per user dengan peran Admin/Editor/Viewer
 
+Tanggal: 2026-08-28
+Status: diterima
+
 Satu password bersama (`DASHBOARD_PASSWORD` + cookie HMAC `dash_session`) diganti **login
 per anggota tim**: tiap human punya username + password sendiri yang dibuatkan admin
 (tanpa self-registration/email), dan setiap anggota membawa **peran** yang menentukan hak
