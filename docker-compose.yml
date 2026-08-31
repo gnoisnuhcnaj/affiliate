@@ -1,0 +1,71 @@
+# Compose untuk deploy ke openship.
+#
+# Dua service: aplikasi Next.js + Postgres. DATABASE_URL memakai nama host
+# internal "postgres" (jaringan bawaan compose), jadi aplikasi tidak perlu
+# tahu alamat IP kontainer.
+#
+# Catatan openship: env vars diisi dari dashboard (Environment Variables),
+# BUKAN ditulis di file ini. Variabel ${...} di bawah akan kosong kalau belum
+# di-set di dashboard — aplikasi akan menolak start kalau ada yang wajib
+# belum terisi.
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: production
+
+      # Wajib. Tanpa ini aplikasi memakai PGlite (database di dalam kontainer
+      # yang hilang saat redeploy). Di compose, nilainya SELALU host internal.
+      DATABASE_URL: postgresql://affiliate:${POSTGRES_PASSWORD}@postgres:5432/affiliate
+
+      # Kunci enkripsi password akun (ADR-0009). Simpan terpisah dari backup
+      # DB — kalau hilang, semua password tersimpan tidak bisa dibuka lagi.
+      CREDENTIALS_SECRET: ${CREDENTIALS_SECRET}
+
+      # Session login dashboard (ADR-0010). Tanpa ini dashboard terbuka untuk
+      # siapa pun dengan hak admin.
+      SESSION_SECRET: ${SESSION_SECRET}
+
+      # Auth agent Hermes.
+      AGENT_API_KEY: ${AGENT_API_KEY}
+
+      # Object storage — Cloudflare R2.
+      S3_ENDPOINT: ${S3_ENDPOINT}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY}
+      S3_BUCKET: ${S3_BUCKET}
+      S3_REGION: ${S3_REGION}
+      # ⚠️ Jangan pakai domain pub-*.r2.dev — sertifikatnya kedaluwarsa dan
+      # tidak bisa diperpanjang sendiri. Pakai domain kustom R2.
+      S3_PUBLIC_URL: ${S3_PUBLIC_URL}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: affiliate
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: affiliate
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - affiliate_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      # Aplikasi menunggu kondisi ini sebelum start, supaya migration
+      # (yang jalan otomatis saat app start) tidak menabrak database
+      # yang belum siap.
+      test: ["CMD-SHELL", "pg_isready -U affiliate -d affiliate"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  affiliate_pg_data:
