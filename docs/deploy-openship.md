@@ -4,11 +4,19 @@ Panduan deploy dashboard Affiliate LivouGroup ke VPS via [openship](https://gith
 
 ## Yang dibutuhkan
 
-1. **Service Postgres** — buat database/service Postgres di openship, salin connection string internalnya.
-2. **Service app** — deploy repo ini sebagai aplikasi Node (runtime Node/Docker sesuai pilihan di openship):
-   - Build command: `pnpm install && pnpm build`
-   - Start command: `pnpm start`
-   - Port: 3000
+1. **Service app** — deploy repo ini dengan **Docker Compose** (field *Compose file* di halaman deploy config, isi `docker-compose.yml`).
+2. **Postgres** — sudah termasuk di `docker-compose.yml` sebagai service `postgres` dengan volume persisten. Tidak perlu service database terpisah di openship.
+
+> **Kenapa compose?** Katalog openship tidak punya template Postgres polos. Yang tersedia Supabase (11 container: auth, realtime, storage, studio, kong, imgproxy) dan Neon (minimum 4 GB RAM). VPS ini punya **3,6 GB RAM / 2 core** — Neon sampai ditolak `host-fit check` karena butuh 4096 MB sementara yang tersedia 3659 MB. Compose menjalankan dua container saja: app + `postgres:17-alpine`.
+
+## Cara deploy (ringkas)
+
+1. Commit & push ke `main` — openship menarik kode dari GitHub, bukan dari laptop.
+2. Pastikan **Environment variables** terisi (lihat tabel di bawah). Nilai `${...}` di `docker-compose.yml` diisi dari dashboard, jadi file compose sendiri **tidak perlu diedit**.
+3. Pastikan field **Compose file** berisi `docker-compose.yml` dan **Build image** berisi `node:22-alpine`. Tanpa build image, deploy ditolak: `Pre-deploy checks failed: Missing required fields: build image`.
+4. Klik **Deploy now**.
+
+`DATABASE_URL` di compose mengarah ke host internal `postgres`, jadi tidak perlu diisi manual — selama `POSTGRES_PASSWORD` sama antara service `postgres` dan `DATABASE_URL` (keduanya memakai variabel yang sama).
 
 ## Environment variables
 
@@ -19,7 +27,7 @@ Panduan deploy dashboard Affiliate LivouGroup ke VPS via [openship](https://gith
 | `S3_ENDPOINT` | `https://<account>.r2.cloudflarestorage.com` (R2) / endpoint MinIO | Wajib — object storage foto. |
 | `S3_ACCESS_KEY` / `S3_SECRET_KEY` | kredensial object storage | Wajib — upload/hapus objek. |
 | `S3_BUCKET` | `affiliate-product` | Nama bucket. |
-| `S3_PUBLIC_URL` | URL publik bucket | Dipakai payload agent untuk URL foto. ⚠️ domain `pub-*.r2.dev` diblokir jaringan Indonesia — pakai domain VPS/CDN sendiri bila memungkinkan. |
+| `S3_PUBLIC_URL` | URL publik bucket | Dipakai payload agent untuk URL foto. ⚠️ **jangan pakai domain bawaan `pub-*.r2.dev`** — sertifikatnya dikelola Cloudflare dan bisa kedaluwarsa tanpa bisa diperpanjang sendiri. Pakai **Custom Domain** R2 (lihat bagian "Domain publik bucket" di bawah). |
 | `S3_REGION` | `auto` (R2) / region MinIO | Opsional; default `auto`. |
 | `CREDENTIALS_SECRET` | string acak panjang (misal `openssl rand -hex 32`) | Wajib sejak Registry Akun (ADR-0009, 2026-08). Kunci enkripsi password akun (AES-256-GCM). **Simpan terpisah dari backup DB** — tanpa env ini password tersimpan tak bisa dibuka/diisi, dan endpoint set/reveal menolak 503. |
 
@@ -56,7 +64,30 @@ Jalankan `pnpm tsx scripts/reset-local-db.ts`, lalu `pnpm seed:demo` untuk mengi
 
 ## Foto di object storage
 
-Foto disimpan di **object storage S3-compatible** (saat ini Cloudflare R2), bukan di disk server — **tidak perlu volume `photos/`**. Payload agent membawa URL publik storage langsung (`photos[].url`), jadi app VPS tidak perlu melayani file foto.
+Foto disimpan di **object storage S3-compatible** (Cloudflare R2), bukan di disk server — **tidak perlu volume `photos/`**. Byte foto disajikan lewat proxy app (`/photos/[filename]`, `/videos/[filename]`), jadi tampilan dashboard tidak bergantung pada domain publik storage.
+
+### Domain publik bucket (`S3_PUBLIC_URL`) — jangan pakai `pub-*.r2.dev`
+
+Nilai env ini dipakai untuk URL foto di **payload Hermes agent**, bukan untuk tampilan dashboard. Karena itu kualitas domainnya penting: agent akan gagal mengunduh foto bila domainnya bermasalah.
+
+**Catatan koreksi (2026-08-31).** Dokumentasi lama menyebut domain `pub-*.r2.dev` "diblokir jaringan Indonesia". Itu **keliru** — yang terjadi adalah **sertifikat TLS `*.r2.dev` kedaluwarsa**. Bedanya penting: kalau ini blokir jaringan, tidak ada yang bisa diperbaiki dari sisi kita; kalau ini sertifikat, ada solusinya.
+
+Cara memeriksa sendiri:
+
+```bash
+curl -I "https://<domain-bucket>/<nama-file-foto>"
+```
+
+Gejala sertifikat bermasalah: `SSL certificate problem: certificate has expired`.
+
+**Solusi: aktifkan Custom Domain di bucket R2.**
+
+1. Buka dashboard Cloudflare → **R2** → bucket `affiliate-product` → **Settings** → **Custom Domains** → **Connect Domain**.
+2. Pilih subdomain dari domain yang sudah dikelola Cloudflare, mis. `foto.livougroup.com`.
+3. Cloudflare menerbitkan dan **memperpanjang sertifikatnya otomatis**.
+4. Isi `S3_PUBLIC_URL` di openship dengan `https://foto.livougroup.com`, lalu redeploy.
+
+Tidak perlu pindah ke MinIO atau storage lain — R2 tetap dipakai, dan kode aplikasi sudah S3-generik sejak awal.
 
 ## CORS bucket untuk upload video reel (wajib)
 

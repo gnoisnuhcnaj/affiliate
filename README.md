@@ -28,9 +28,9 @@ pnpm dev               # buka http://localhost:3000
 
 ## Storage foto
 
-Foto disimpan di **object storage S3-compatible** (bucket `affiliate-product`; saat ini Cloudflare R2) — tanpa volume/folder foto di server. Byte disajikan lewat **proxy app** di `/photos/[filename]`, bukan URL publik storage, karena domain publik provider tidak stabil dari jaringan Indonesia. Upload butuh env storage lengkap: `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET`, `S3_PUBLIC_URL` (lihat `.env.example`). Tanpa env tersebut, upload ditolak (503).
+Foto disimpan di **object storage S3-compatible** (bucket `affiliate-product`; Cloudflare R2) — tanpa volume/folder foto di server. Byte disajikan lewat **proxy app** di `/photos/[filename]`, bukan URL publik storage. Upload butuh env storage lengkap: `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET`, `S3_PUBLIC_URL` (lihat `.env.example`). Tanpa env tersebut, upload ditolak (503).
 
-⚠️ Domain publik generik `pub-*.r2.dev` tidak terjangkau dari jaringan Indonesia — rencana produksi pindah ke MinIO/openship Object Storage dengan domain VPS sendiri (kode sudah S3-generik; tinggal ganti env). Lihat `docs/deploy-openship.md`.
+⚠️ **Jangan pakai domain publik bawaan R2 (`pub-*.r2.dev`) untuk `S3_PUBLIC_URL`.** Sertifikat TLS domain itu dikelola Cloudflare dan bisa kedaluwarsa tanpa bisa diperpanjang sendiri (terjadi 2026-08: akses gagal dengan `SSL certificate problem: certificate has expired`). Aplikasi sendiri tetap aman karena foto diproxy lewat `/photos`, tetapi payload untuk Hermes agent membawa URL `S3_PUBLIC_URL` — agent akan gagal mengunduh foto bila sertifikatnya bermasalah. Solusinya: aktifkan **Custom Domain** pada bucket R2 (domain sendiri yang dikelola Cloudflare), lalu isi `S3_PUBLIC_URL` dengan domain itu. Lihat `docs/deploy-openship.md`.
 
 ## Menghubungkan Hermes agent
 

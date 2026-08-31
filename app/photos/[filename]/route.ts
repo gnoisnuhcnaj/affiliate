@@ -8,8 +8,13 @@ export const dynamic = 'force-dynamic'
 
 /**
  * Serve photos through the app instead of redirecting to the storage
- * provider's public domain: the provider domain (r2.dev) is blocked or
- * unstable on Indonesian networks, but the app's own domain is not.
+ * provider's public domain: the R2 public domain (*.r2.dev) ships a
+ * Cloudflare-managed TLS certificate that can expire without us being able
+ * to renew it, so it is not dependable as a user-facing origin. The app's
+ * own domain is.
+ *
+ * Note: this proxy is why an expired r2.dev certificate did not break the
+ * dashboard — only the agent, which fetches S3_PUBLIC_URL directly.
  *
  * Dev mode: serves directly from local photos/ folder (fast testing)
  * Prod mode: serves from S3-compatible storage via proxy

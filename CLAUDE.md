@@ -117,7 +117,9 @@ pnpm staff:create   # buat anggota tim + login (ADR-0010): --name --username --p
 - Data lokal ada di PGlite (`data/pg`); produksi = Postgres fresh + storage R2.
 - Repo sudah di-push ke `gnoisnuhcnaj/affiliate` (private).
 - **Sudah live di produksi**: VPS via openship, URL `https://affiliate.livougroup.com` (lihat `docs/deploy-openship.md`).
-- **⚠️ Temuan (2026-08-15):** domain publik generik `pub-*.r2.dev` **tidak terjangkau dari jaringan Indonesia** (koneksi ditolak level TCP; DNS resolve normal, cloudflare.com OK — kemungkinan blokir ISP/Kominfo). Dampak: Hermes agent & user lokal tidak bisa mengakses URL foto dari `S3_PUBLIC_URL`. **Solusi berikutnya: pindah ke MinIO/openship Object Storage** (kode sudah S3-generik, tinggal ganti env) — akses foto dari domain VPS sendiri.
+- **⚠️ Koreksi (2026-08-31) atas catatan lama:** temuan 2026-08-15 yang menyebut `pub-*.r2.dev` "diblokir jaringan Indonesia" itu **keliru**. Yang benar: sertifikat TLS domain `*.r2.dev` **kedaluwarsa** — terdeteksi lewat `curl` yang gagal dengan `SSL certificate problem: certificate has expired` (bukan koneksi ditolak; TCP-nya tersambung normal). Karena sertifikat itu dikelola Cloudflare, ia tidak bisa diperpanjang sendiri.
+  - Dampak sebenarnya: **aplikasi tidak terdampak** (foto diproxy lewat `/photos/[filename]`), tetapi **Hermes agent terdampak** — payload task membawa URL `S3_PUBLIC_URL`, jadi agent gagal mengunduh foto.
+  - Solusi: **aktifkan Custom Domain pada bucket R2** lewat Cloudflare, lalu isi `S3_PUBLIC_URL` dengan domain itu. **Tidak perlu pindah ke MinIO** — R2 tetap dipakai, kode sudah S3-generik.
 
 ## Catatan Penting: PGlite Rentan Corrupt
 

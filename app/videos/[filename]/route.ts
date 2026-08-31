@@ -6,8 +6,8 @@ export const dynamic = 'force-dynamic'
 
 /**
  * Stream reel videos through the app instead of redirecting to the storage
- * provider's public domain (blocked/unstable on Indonesian networks — same
- * reason as /photos). Range requests pass through so <video> can seek;
+ * provider's public domain (the *.r2.dev certificate is not dependable —
+ * same reason as /photos). Range requests pass through so <video> can seek;
  * responses cache immutable since keys are nanoid-based and never change.
  */
 export async function GET(request: Request, { params }: { params: Promise<{ filename: string }> }) {
