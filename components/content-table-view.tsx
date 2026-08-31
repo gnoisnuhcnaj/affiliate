@@ -23,7 +23,7 @@ import { QuickReportPopover, type QuickReportContent } from './quick-report-popo
 import type { GalleryPhoto } from './gallery-grid'
 import { JENIS_LABELS, libraryItemLabel, mediaKindFor, mediaProxyUrl } from '@/lib/photos'
 import { formatDateTime } from '@/lib/format'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 
 // List view on the Content page. Filtering happens in ContentViewSwitcher
 // (shared with Gallery view); clicking a row opens the same carousel modal.
@@ -35,15 +35,21 @@ export function ContentTableView({ contents }: { contents: GalleryPhoto[] }) {
   // Which row's action menu is open — the Edit item opens the row's carousel.
   const [menuRowId, setMenuRowId] = useState<string | null>(null)
 
-  // The image modal only plays single contents & carousels.
-  const imageItems = contents.filter((p) => p.jenis !== 'reel')
-  const modalItems = imageItems.map((p) => ({
-    ...p,
-    // The modal displays the PRIMARY product's identity.
-    productName: p.products[0]?.productName ?? '',
-    brand: p.products[0]?.brand ?? '',
-    extraFilenames: p.slideFilenames ?? [],
-  }))
+  // The image modal only plays single contents & carousels. Memoized: both
+  // derivations were rebuilt on every render (they only change with `contents`),
+  // matching how gallery-grid.tsx already does it.
+  const imageItems = useMemo(() => contents.filter((p) => p.jenis !== 'reel'), [contents])
+  const modalItems = useMemo(
+    () =>
+      imageItems.map((p) => ({
+        ...p,
+        // The modal displays the PRIMARY product's identity.
+        productName: p.products[0]?.productName ?? '',
+        brand: p.products[0]?.brand ?? '',
+        extraFilenames: p.slideFilenames ?? [],
+      })),
+    [imageItems],
+  )
 
   const openCarousel = (photo: GalleryPhoto) => {
     if (photo.jenis === 'reel') return // reels play inline in the thumbnail

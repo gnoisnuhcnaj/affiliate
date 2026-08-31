@@ -207,9 +207,13 @@ export function NewUnggahanDialog({
   }, [contentProducts])
 
   const productById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products])
-  const selectedProducts = selectedProductIds
-    .map((id) => productById.get(id))
-    .filter((p): p is NonNullable<typeof p> => p !== undefined)
+  const selectedProducts = useMemo(
+    () =>
+      selectedProductIds
+        .map((id) => productById.get(id))
+        .filter((p): p is NonNullable<typeof p> => p !== undefined),
+    [selectedProductIds, productById],
+  )
 
   const toggleProduct = (id: string) => {
     setSelectedProductIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
