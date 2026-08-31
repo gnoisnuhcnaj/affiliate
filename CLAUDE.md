@@ -69,9 +69,9 @@ pnpm staff:create   # buat anggota tim + login (ADR-0010): --name --username --p
 ## Struktur Data Inti
 
 - `products` — registry produk brand (brand, name, photoFilename, shopeeLink wajib, tiktokLink opsional/nullable, picName, createdAt). Dedupe case-insensitive brand+name via `ilike` di API (bukan unique index DB). Sumber link affiliate untuk integrasi Gallery di masa depan.
-- `contents` — item aset library halaman /Content (dulu `photos`): `jenis` single_photo/carousel/reel, `filename` = R2 key (reel: `''`, videonya di `video_filename`). Daftar produk per Content di `content_products` (snapshot saat link, position 1 = Produk Utama) — detail semantik di ADR-0001 & ADR-0008.
+- `contents` — item aset library halaman /Content (dulu `photos`): `jenis` single_photo/carousel/reel, `filename` = R2 key (reel: `''`, videonya di `video_filename`). **Jenis DITURUNKAN dari media saat upload** — 1 foto → single_photo, 1 video → reel, >1 media → carousel (boleh campur foto+video); tidak ada lagi field pilihan jenis (ADR-0013). Daftar produk per Content di `content_products` (snapshot saat link, position 1 = Produk Utama) — detail semantik di ADR-0001 & ADR-0008.
 - `app_settings` — pengaturan aplikasi key-value. Kunci `caption_template` = template caption global agent (placeholder `{produk}` & `{link}`), diedit dari halaman /Content (ADR-0012).
-- `accounts` — akun Threads milik Hermes (username, dailyLimit, status).
+- `accounts` — registry akun TUNGGAL (ADR-0009): akun agent Threads untuk komentar, akun sosmed unggahan (tiktok/shopee/instagram/facebook), dan Akun Affiliate pemilik link. Kolom kunci: `platform`, `username`, `handledBy` ('agent' | 'human'), `dailyLimit` (null = bukan akun komentar), `status`, `archivedAt` (soft delete).
 - `hunts` — postingan viral hasil hunting agent (postUrl unique, status new/used/skipped).
 - `hunt_metrics` — snapshot metrik per hunt (likes/replies/reposts/quotes).
 - `tasks` — tugas posting untuk agent: satu Content ke satu hunt (`contentId` nullable, `huntId` unique, accountId, status pending/assigned/done/failed). `contentId` NULL hanya pada baris warisan sebelum penghapusan koleksi — tidak pernah di-assign (ADR-0012).
