@@ -11,7 +11,7 @@ import {
   type AffiliatePlatform,
 } from '@/db/schema'
 import { extensionFor, productObjectKey, validatePhoto } from '@/lib/photos'
-import { effectiveProductLinks } from '@/lib/products'
+import { effectiveProductLinks, platformLinkError } from '@/lib/products'
 import { memberNameMap, picDisplayName } from '@/lib/pic'
 import { photoPublicUrl, r2Configured, uploadPhoto } from '@/lib/r2'
 import { requireRole } from '@/lib/api-auth-middleware'
@@ -104,6 +104,14 @@ export async function POST(request: Request) {
     if (!name) return NextResponse.json({ error: 'Nama produk wajib diisi' }, { status: 400 })
     if (!shopeeLink) return NextResponse.json({ error: 'Link produk Shopee wajib diisi' }, { status: 400 })
     if (!picMemberId) return NextResponse.json({ error: 'PIC wajib dipilih' }, { status: 400 })
+
+    // Content check, not a host allowlist: catches a link pasted into the wrong
+    // platform's field while leaving any domain variant (.co.id/.id/.com)
+    // acceptable. TikTok is optional, so it is only checked when filled.
+    const shopeeLinkError = platformLinkError('shopee', shopeeLink)
+    if (shopeeLinkError) return NextResponse.json({ error: shopeeLinkError }, { status: 400 })
+    const tiktokLinkError = platformLinkError('tiktok', tiktokLink)
+    if (tiktokLinkError) return NextResponse.json({ error: tiktokLinkError }, { status: 400 })
 
     const validationError = validatePhoto(file.type, file.size)
     if (validationError) return NextResponse.json({ error: validationError }, { status: 400 })

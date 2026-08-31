@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { Autocomplete } from '@/components/autocomplete-combobox'
 import { type PicMemberOption } from '@/components/gallery-upload-sheet'
+import { platformLinkError } from '@/lib/products'
 import { GlowEffect } from '@/components/core/glow-effect'
 import { ProductPhotoPicker } from '@/components/product-photo-picker'
 import { ProductPhotoStrip } from '@/components/product-photo-strip'
@@ -88,8 +89,18 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
   const brandFilled = brand !== null && brand.trim().length > 0
   const nameFilled = name.trim().length > 0
   const shopeeFilled = shopeeLink.trim().length > 0
+  // Content check mirroring the server rule: the link must look like it belongs
+  // to its platform. Caught here so the message appears next to the field
+  // instead of as a rejected submit.
+  const shopeeLinkError = platformLinkError('shopee', shopeeLink)
+  const tiktokLinkError = platformLinkError('tiktok', tiktokLink)
+  const shopeeLinkValid = shopeeLinkError === null
+  const tiktokLinkValid = tiktokLinkError === null
+  const shopeeAffiliateLinkError = platformLinkError('shopee', affiliateShopeeLink)
+  const tiktokAffiliateLinkError = platformLinkError('tiktok', affiliateTiktokLink)
   const picFilled = picMemberId !== null
-  const requiredFilled = photoFilled && brandFilled && nameFilled && shopeeFilled && picFilled
+  const requiredFilled =
+    photoFilled && brandFilled && nameFilled && shopeeFilled && picFilled && shopeeLinkValid && tiktokLinkValid
   // Optional affiliate entries are pairwise: a link always needs its owner account.
   const shopeeAffiliateValid = Boolean(affiliateShopeeLink.trim()) === Boolean(affiliateShopeeAccountId)
   const tiktokAffiliateValid = Boolean(affiliateTiktokLink.trim()) === Boolean(affiliateTiktokAccountId)
@@ -316,25 +327,28 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
             />
             {attempted && !nameFilled && <FieldError>Nama produk wajib diisi.</FieldError>}
           </Field>
-          <Field data-invalid={attempted && !shopeeFilled}>
+          <Field data-invalid={attempted && (!shopeeFilled || !shopeeLinkValid)}>
             <FieldLabel htmlFor="shopee">Link produk Shopee</FieldLabel>
             <Input
               id="shopee"
               value={shopeeLink}
               onChange={(e) => setShopeeLink(e.target.value)}
               placeholder="https://shopee.co.id/..."
-              aria-invalid={(attempted && !shopeeFilled) || undefined}
+              aria-invalid={(attempted && (!shopeeFilled || !shopeeLinkValid)) || undefined}
             />
             {attempted && !shopeeFilled && <FieldError>Link produk Shopee wajib diisi.</FieldError>}
+            {attempted && shopeeFilled && shopeeLinkError && <FieldError>{shopeeLinkError}</FieldError>}
           </Field>
-          <Field>
+          <Field data-invalid={attempted && !tiktokLinkValid}>
             <FieldLabel htmlFor="tiktok">Link produk TikTok (opsional)</FieldLabel>
             <Input
               id="tiktok"
               value={tiktokLink}
               onChange={(e) => setTiktokLink(e.target.value)}
               placeholder="https://www.tiktok.com/shop/..."
+              aria-invalid={(attempted && !tiktokLinkValid) || undefined}
             />
+            {attempted && tiktokLinkError && <FieldError>{tiktokLinkError}</FieldError>}
           </Field>
 
           {/* Optional affiliate links with their owner account — pairwise: link needs its account */}
@@ -372,8 +386,9 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
             {attempted && !shopeeAffiliateValid && (
               <FieldError>Link dan akun affiliate harus diisi berpasangan.</FieldError>
             )}
+            {attempted && shopeeAffiliateLinkError && <FieldError>{shopeeAffiliateLinkError}</FieldError>}
           </Field>
-          <Field data-invalid={attempted && !tiktokAffiliateValid}>
+          <Field data-invalid={attempted && (!tiktokAffiliateValid || tiktokAffiliateLinkError !== null)}>
             <FieldLabel htmlFor="affiliate-tiktok">Link affiliate TikTok (opsional)</FieldLabel>
             <Input
               id="affiliate-tiktok"
@@ -407,6 +422,7 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
             {attempted && !tiktokAffiliateValid && (
               <FieldError>Link dan akun affiliate harus diisi berpasangan.</FieldError>
             )}
+            {attempted && tiktokAffiliateLinkError && <FieldError>{tiktokAffiliateLinkError}</FieldError>}
           </Field>
           <Field data-invalid={attempted && !picFilled}>
             <FieldLabel>PIC yang meregister</FieldLabel>

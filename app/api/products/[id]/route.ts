@@ -5,6 +5,7 @@ import { getDbOrThrow } from '@/db'
 import { productPhotos, products, teamMembers } from '@/db/schema'
 import { requireRole } from '@/lib/api-auth-middleware'
 import { countUnggahanReferences } from '@/lib/api-products'
+import { platformLinkError } from '@/lib/products'
 import { memberNameMap, picDisplayName } from '@/lib/pic'
 import { deletePhoto } from '@/lib/r2'
 
@@ -48,9 +49,18 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     }
     if (body.shopeeLink !== undefined) {
       if (!body.shopeeLink.trim()) return NextResponse.json({ error: 'Link produk Shopee wajib diisi' }, { status: 400 })
+      // Same content check as POST — validated here too, otherwise the rule
+      // could be bypassed by editing instead of creating.
+      const error = platformLinkError('shopee', body.shopeeLink)
+      if (error) return NextResponse.json({ error }, { status: 400 })
       updates.shopeeLink = body.shopeeLink.trim()
     }
-    if (body.tiktokLink !== undefined) updates.tiktokLink = body.tiktokLink?.trim() || null
+    if (body.tiktokLink !== undefined) {
+      const trimmed = body.tiktokLink?.trim() ?? ''
+      const error = platformLinkError('tiktok', trimmed)
+      if (error) return NextResponse.json({ error }, { status: 400 })
+      updates.tiktokLink = trimmed || null
+    }
 
     // Reorder the product's OWN photos (cover + extra registration slides).
     // photoOrder[0] becomes the new cover; the rest get positions 1..N in

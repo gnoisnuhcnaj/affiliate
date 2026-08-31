@@ -4,6 +4,7 @@ import { createTestDb } from './helpers/test-db'
 import { accounts, productAffiliateLinks, products } from '@/db/schema'
 import { effectiveProductLinks } from '@/lib/products'
 import { affiliateLinksByProduct } from '@/lib/api-products'
+import { platformLinkError } from '@/lib/products'
 
 describe('effectiveProductLinks', () => {
   const base = { directShopeeLink: null as string | null, directTiktokLink: null as string | null }
@@ -187,5 +188,53 @@ describe('affiliateLinksByProduct', () => {
   it('returns an empty map for an empty id list without querying', async () => {
     const db = await createTestDb()
     expect(await affiliateLinksByProduct(db, [])).toEqual(new Map())
+  })
+})
+
+describe('platformLinkError', () => {
+  it('accepts every Shopee domain variant', () => {
+    // The rule is a substring check by design — no host allowlist, so a country
+    // domain we have never seen still works.
+    for (const link of [
+      'https://shopee.co.id/product/1',
+      'https://shopee.id/product/1',
+      'shopee.com/alunatop',
+      'https://s.shopee.co.id/xyz',
+    ]) {
+      expect(platformLinkError('shopee', link)).toBeNull()
+    }
+  })
+
+  it('accepts Shopee short links, which carry no readable marker', () => {
+    // shp.ee is Shopee's shortener: without this allowance a legitimate link
+    // would be rejected as "not a Shopee link".
+    expect(platformLinkError('shopee', 'https://shp.ee/abc')).toBeNull()
+  })
+
+  it('accepts TikTok links and the Tokopedia domain used by TikTok Shop', () => {
+    for (const link of [
+      'https://www.tiktok.com/@a/video/1',
+      'https://vt.tiktok.com/ZSabc/',
+      'https://tokopedia.com/p/1',
+    ]) {
+      expect(platformLinkError('tiktok', link)).toBeNull()
+    }
+  })
+
+  it('rejects a link that clearly belongs to the other platform', () => {
+    expect(platformLinkError('shopee', 'https://tokopedia.com/xyz')).toMatch(/shopee/i)
+    expect(platformLinkError('tiktok', 'https://shopee.co.id/product/1')).toMatch(/tiktok/i)
+  })
+
+  it('is case-insensitive', () => {
+    expect(platformLinkError('shopee', 'HTTPS://SHOPEE.CO.ID/x')).toBeNull()
+    expect(platformLinkError('tiktok', 'https://TikTok.com/@a')).toBeNull()
+  })
+
+  it('leaves blank input to the caller — required/optional is not its concern', () => {
+    // TikTok links are optional, so blank must not produce an error here.
+    expect(platformLinkError('shopee', '')).toBeNull()
+    expect(platformLinkError('tiktok', '')).toBeNull()
+    expect(platformLinkError('tiktok', '   ')).toBeNull()
   })
 })

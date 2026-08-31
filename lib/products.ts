@@ -67,3 +67,40 @@ export function generateUnggahanCaption(products: CaptionProductInput[]): Genera
   const text = bullets.length > 0 ? [header, bullets.join('\n')].join('\n\n') : header
   return { text, missingLinkProducts }
 }
+
+/**
+ * Accepted spellings per platform. The check is a plain substring match, not a
+ * host allowlist, so any domain variant works (.co.id, .id, .com, or a country
+ * domain we have never seen) — the point is only to catch a link pasted into
+ * the wrong field.
+ *
+ * Tokopedia is accepted for TikTok because TikTok Shop links on Tokopedia
+ * domains are the same program (agreed 2026-08-31).
+ */
+const PLATFORM_LINK_MARKERS: Record<'shopee' | 'tiktok', string[]> = {
+  // `shp.ee` is Shopee's shortener — it carries no readable marker, so it is
+  // checked separately rather than being rejected as "not a Shopee link".
+  shopee: ['shopee', 'shp.ee'],
+  tiktok: ['tiktok', 'tokopedia'],
+}
+
+const PLATFORM_LINK_LABELS: Record<'shopee' | 'tiktok', string> = {
+  shopee: 'Shopee',
+  tiktok: 'TikTok',
+}
+
+/**
+ * Error message when a link does not look like it belongs to its platform, or
+ * null when it is acceptable. Empty input is NOT this function's concern —
+ * required/optional is decided by the caller.
+ */
+export function platformLinkError(platform: 'shopee' | 'tiktok', link: string): string | null {
+  const normalized = link.trim().toLowerCase()
+  if (normalized.length === 0) return null
+  const matches = PLATFORM_LINK_MARKERS[platform].some((marker) => normalized.includes(marker))
+  if (matches) return null
+  const expected = PLATFORM_LINK_MARKERS[platform]
+    .map((m) => (m.includes('.') ? m : `"${m}"`))
+    .join(' atau ')
+  return `Link ${PLATFORM_LINK_LABELS[platform]} harus mengandung ${expected}.`
+}

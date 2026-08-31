@@ -4,6 +4,7 @@ import { nanoid } from 'nanoid'
 import { getDbOrThrow } from '@/db'
 import { AFFILIATE_PLATFORMS, accounts, productAffiliateLinks, products } from '@/db/schema'
 import { requireRole } from '@/lib/api-auth-middleware'
+import { platformLinkError } from '@/lib/products'
 
 export const dynamic = 'force-dynamic'
 
@@ -51,6 +52,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     }
     if (!link) return NextResponse.json({ error: 'Link wajib diisi' }, { status: 400 })
     if (!accountId) return NextResponse.json({ error: 'Pilih akun affiliate pemilik link' }, { status: 400 })
+    // `platform` is already narrowed to shopee/tiktok above, so this is a
+    // content check: the link must actually belong to the program it is
+    // saved under (catches a Shopee link saved as a TikTok affiliate link).
+    const linkError = platformLinkError(platform as 'shopee' | 'tiktok', link)
+    if (linkError) return NextResponse.json({ error: linkError }, { status: 400 })
 
     const db = await getDbOrThrow()
     const product = (await db.select().from(products).where(eq(products.id, id)))[0]
