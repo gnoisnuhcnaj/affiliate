@@ -1,6 +1,6 @@
 import { CaptionTemplateDialog } from '@/components/caption-template-dialog'
 import { ContentViewSwitcher } from '@/components/content-view-switcher'
-import { NewContentSheet, type PicMemberOption } from '@/components/gallery-upload-sheet'
+import { NewContentSheet } from '@/components/gallery-upload-sheet'
 import { getCaptionTemplate } from '@/lib/settings'
 import { getDb } from '@/db'
 import type { DbConnection } from '@/db'
@@ -18,11 +18,15 @@ export default async function ContentPage({ searchParams }: { searchParams: Prom
   if (!db) return <div className="text-destructive">Database not available</div>
   const typedDb = db as DbConnection
 
-  const items = await listLibraryItems(typedDb)
-  const allProducts = await typedDb.select().from(products)
-  // PIC is a real person — the pick pool is the active human team members,
-  // not a circular list of previously-typed names.
-  const picMembers: PicMemberOption[] = await listHumanMembers(typedDb)
+  // None of these depend on each other, so they run concurrently instead of
+  // queueing three round-trips before the page can render.
+  const [items, allProducts, picMembers] = await Promise.all([
+    listLibraryItems(typedDb),
+    typedDb.select().from(products),
+    // PIC is a real person — the pick pool is the active human team members,
+    // not a circular list of previously-typed names.
+    listHumanMembers(typedDb),
+  ])
 
   // Next ID Content number for the "+ New Content" readonly preview — global
   // max numeric prefix of "NNN-S/C/R" + 1 (server assigns the final number).

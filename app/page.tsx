@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { and, desc, eq, exists, gte, inArray, sql } from 'drizzle-orm'
+import { and, desc, eq, exists, gte, inArray } from 'drizzle-orm'
 import { Button } from '@/components/ui/button'
 import { OverviewCards, type OverviewStats } from '@/components/overview-cards'
 import { PostingsChart, type DailyPosting } from '@/components/postings-chart'
@@ -17,7 +17,7 @@ export default async function OverviewPage() {
   const db = await getDb()
   if (!db) return <div className="text-destructive">Database not available</div>
 
-  const [todayRows, allPostings, postableContents, activeAccounts, pendingTasks, recentRows] =
+  const [todayRows, allPostings, postableContents, activeAccounts, pendingTasks, recentRows, last90, accountRows, heartbeat] =
     await Promise.all([
       db.select().from(postings).where(gte(postings.postedAt, startOfTodayIso())),
       db.select().from(postings),
@@ -39,10 +39,12 @@ export default async function OverviewPage() {
         .from(postings)
         .orderBy(desc(postings.postedAt))
         .limit(50),
+      // One query for the last 90 days feeds both the weekly trend and the
+      // daily series.
+      db.select().from(postings).where(gte(postings.postedAt, daysAgoIso(90))),
+      db.select().from(accounts),
+      lastHeartbeatAt(db),
     ])
-
-  // One query for the last 90 days feeds both the weekly trend and the daily series.
-  const last90 = await db.select().from(postings).where(gte(postings.postedAt, daysAgoIso(90)))
 
   // Weekly trend: comments posted this week vs the previous week.
   const weekBoundary = daysAgoIso(7)
@@ -69,7 +71,7 @@ export default async function OverviewPage() {
     chartData.push({ date: key, comments: byDay.get(key) ?? 0 })
   }
 
-  const accountById = new Map((await db.select().from(accounts)).map((a: typeof accounts.$inferSelect) => [a.id, a.username]))
+  const accountById = new Map(accountRows.map((a: typeof accounts.$inferSelect) => [a.id, a.username]))
   const tableRows: PostingRow[] = recentRows.map((p: typeof postings.$inferSelect) => ({
     id: p.id,
     captionUsed: p.captionUsed,
@@ -79,7 +81,6 @@ export default async function OverviewPage() {
     postedAt: p.postedAt,
   }))
 
-  const heartbeat = await lastHeartbeatAt(db)
   const online = isAgentOnline(heartbeat)
 
   const stats: OverviewStats = {

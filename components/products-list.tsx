@@ -39,6 +39,14 @@ export function ProductsList({
   const [showCarousel, setShowCarousel] = useState(false)
   const [selectedProduct, setSelectedProduct] = useState<ProductForGallery | null>(null)
 
+  // Brand options for the edit drawer. Memoized because it was rebuilt inline
+  // on every render — including the two drawer call sites below — while it only
+  // changes when the product list does.
+  const brandOptions = useMemo(
+    () => Array.from(new Set(products.map((p) => p.brand).filter(Boolean))).sort(),
+    [products],
+  )
+
   // Same slide mapping as ProductGallery so both views share one carousel.
   // Extra slots are product-owned photos only (see page.tsx).
   const carouselItems = useMemo<ProductForCarousel[]>(
@@ -215,7 +223,7 @@ export function ProductsList({
               }}
               open={open}
               onClose={onDrawerClose}
-              brandOptions={Array.from(new Set(products.map((p) => p.brand).filter(Boolean))).sort()}
+              brandOptions={brandOptions}
               picMembers={picMembers}
             />
           )}
@@ -238,7 +246,7 @@ export function ProductsList({
           }}
           open
           onClose={() => setSelectedProduct(null)}
-          brandOptions={Array.from(new Set(products.map((p) => p.brand).filter(Boolean))).sort()}
+          brandOptions={brandOptions}
           picMembers={picMembers}
         />
       )}

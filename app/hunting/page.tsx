@@ -28,8 +28,11 @@ export default async function HuntingPage() {
   const db = await getDb()
   if (!db) return <div className="text-destructive">Database not available</div>
 
-  const allHunts = await db.select().from(hunts).orderBy(desc(hunts.huntedAt))
-  const allMetrics = await db.select().from(huntMetrics)
+  // Independent queries — run them together instead of sequentially.
+  const [allHunts, allMetrics] = await Promise.all([
+    db.select().from(hunts).orderBy(desc(hunts.huntedAt)),
+    db.select().from(huntMetrics),
+  ])
 
   // Latest metrics snapshot per hunt (by measuredAt)
   const latestMetrics = new Map<string, (typeof allMetrics)[number]>()

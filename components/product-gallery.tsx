@@ -48,6 +48,13 @@ export function ProductGallery({
   picMembers: PicMemberOption[]
 }) {
   const [selectedProduct, setSelectedProduct] = useState<ProductForGallery | null>(null)
+
+  // Brand options for the edit drawer. Memoized: it was rebuilt inline on every
+  // render (both drawer call sites) while it only changes with the product list.
+  const brandOptions = useMemo(
+    () => Array.from(new Set(products.map((p) => p.brand).filter(Boolean))).sort(),
+    [products],
+  )
   // Null until the client settles "today" — see useBusinessNow.
   const now = useBusinessNow()
 
@@ -177,7 +184,7 @@ export function ProductGallery({
                     }}
                     open={open}
                     onClose={onDrawerClose}
-                    brandOptions={Array.from(new Set(products.map((p) => p.brand).filter(Boolean))).sort()}
+                    brandOptions={brandOptions}
                     picMembers={picMembers}
                   />
                 )}
@@ -222,7 +229,7 @@ export function ProductGallery({
           }}
           open
           onClose={() => setSelectedProduct(null)}
-          brandOptions={Array.from(new Set(products.map((p) => p.brand).filter(Boolean))).sort()}
+          brandOptions={brandOptions}
           picMembers={picMembers}
         />
       )}

@@ -79,25 +79,28 @@ export default async function TrackerPage({
   const db = await getDb()
   if (!db) return <div className="text-destructive">Database not available</div>
 
-  const allPostings = await db.select().from(postings).orderBy(desc(postings.postedAt))
-  const accountRows = await db.select().from(accounts)
-  // Posting → the Content it spread, through its task (ADR-0012). Kept as a
-  // lookup so the posting rows themselves keep their plain shape.
-  const taskRows = await db
-    .select({ id: tasks.id, contentCode: contents.contentCode })
-    .from(tasks)
-    .leftJoin(contents, eq(tasks.contentId, contents.id))
+  // All five queries only need `db`, so they run concurrently instead of
+  // queueing five round-trips before the tracker can render.
+  const [allPostings, accountRows, taskRows, failedTasks, todayRows] = await Promise.all([
+    db.select().from(postings).orderBy(desc(postings.postedAt)),
+    db.select().from(accounts),
+    // Posting → the Content it spread, through its task (ADR-0012). Kept as a
+    // lookup so the posting rows themselves keep their plain shape.
+    db
+      .select({ id: tasks.id, contentCode: contents.contentCode })
+      .from(tasks)
+      .leftJoin(contents, eq(tasks.contentId, contents.id)),
+    db
+      .select({ task: tasks, huntPostUrl: hunts.postUrl, huntAuthor: hunts.authorUsername, contentCode: contents.contentCode })
+      .from(tasks)
+      .leftJoin(hunts, eq(tasks.huntId, hunts.id))
+      .leftJoin(contents, eq(tasks.contentId, contents.id))
+      .where(eq(tasks.status, 'failed'))
+      .orderBy(desc(tasks.completedAt)),
+    db.select().from(postings).where(gte(postings.postedAt, startOfTodayIso())),
+  ])
   const contentCodeByTaskId = new Map(taskRows.map((r) => [r.id, r.contentCode]))
-  const failedTasks = await db
-    .select({ task: tasks, huntPostUrl: hunts.postUrl, huntAuthor: hunts.authorUsername, contentCode: contents.contentCode })
-    .from(tasks)
-    .leftJoin(hunts, eq(tasks.huntId, hunts.id))
-    .leftJoin(contents, eq(tasks.contentId, contents.id))
-    .where(eq(tasks.status, 'failed'))
-    .orderBy(desc(tasks.completedAt))
-  const todayCount = (
-    await db.select().from(postings).where(gte(postings.postedAt, startOfTodayIso()))
-  ).length
+  const todayCount = todayRows.length
 
   const accountUsernameById: Record<string, string> = {}
   for (const a of accountRows) {
