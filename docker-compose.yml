@@ -1,13 +1,23 @@
-# Compose untuk deploy ke openship.
+# ⚠️ FILE INI TIDAK DIGUNAKAN UNTUK DEPLOY.
 #
-# Dua service: aplikasi Next.js + Postgres. DATABASE_URL memakai nama host
-# internal "postgres" (jaringan bawaan compose), jadi aplikasi tidak perlu
-# tahu alamat IP kontainer.
+# openship tidak pernah membaca file ini — yang dibaca hanya `Dockerfile`.
+# Buktinya: `composePath` tetap null, `volumes` berisi [], dan dashboard
+# melaporkan "No services connected". Yang terbangun cuma satu container
+# aplikasi, tanpa database — sehingga aplikasi diam-diam memakai PGlite dan
+# data tidak permanen.
 #
-# Catatan openship: env vars diisi dari dashboard (Environment Variables),
-# BUKAN ditulis di file ini. Variabel ${...} di bawah akan kosong kalau belum
-# di-set di dashboard — aplikasi akan menolak start kalau ada yang wajib
-# belum terisi.
+# Deploy yang sebenarnya: aplikasi dibangun dari `Dockerfile`, sedangkan
+# database datang dari service Supabase yang dihubungkan lewat dashboard
+# (Use in a project → DATABASE_URL → Internal). Lihat ADR-0016.
+#
+# File ini sengaja DIBIARKAN sebagai rujukan topologi — service apa saja yang
+# dibutuhkan dan env apa yang mesti terisi — bukan sebagai jalur deploy aktif.
+# Jangan menghabiskan waktu menyuntingnya dengan harapan berpengaruh ke
+# produksi; sunting `Dockerfile` atau env di dashboard.
+#
+# Kalau kelak openship mulai mendukung compose, file ini bisa dipakai apa
+# adanya: DATABASE_URL memakai nama host internal "postgres" (jaringan bawaan
+# compose), jadi aplikasi tidak perlu tahu alamat IP kontainer.
 
 services:
   app:

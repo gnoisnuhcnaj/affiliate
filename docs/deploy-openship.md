@@ -114,6 +114,71 @@ melewati batas body server. Agar browser diizinkan melakukan PUT tersebut, bucke
 Tanpa `ETag` di `ExposeHeaders`, browser tidak bisa membaca ETag tiap part dan complete multipart akan gagal.
 Playback video tidak butuh CORS — video distream lewat proxy app `/videos/<filename>` (sama seperti `/photos`).
 
+## Troubleshooting: disk VPS penuh — segalanya error tanpa sebab jelas
+
+Ini kegagalan yang paling membingungkan karena gejalanya tidak pernah menyebut
+"disk". Yang terlihat malah:
+
+- Dashboard openship menampilkan project kosong atau `API 500: Internal Server Error`
+- Endpoint MCP/OAuth menolak dengan `Dynamic Client Registration rejected (HTTP 500)`
+- Database tiba-tiba `getaddrinfo EAI_AGAIN db` padahal koneksinya sudah benar
+- Aplikasi tetap merespons 200, tapi **data tidak tersimpan** (jatuh ke PGlite)
+
+### Kenapa bisa begitu
+
+Satu akar: **disk 0 bytes**. Docker tidak bisa menulis, sehingga container gagal
+start. Postgres yang tidak bisa menulis masuk **crash loop** — dan karena nama
+host `db` tidak terurai, aplikasi diam-diam beralih ke PGlite.
+
+Perhatikan bahwa ini **bukan** kehabisan memori. Pada kejadian 2026-09-01,
+memori masih tersisa 2,0 GiB saat disk sudah 100% penuh.
+
+### Cara mendiagnosa
+
+```bash
+df -h /                 # Use% 100% = ini masalahnya
+docker system df        # lihat porsi Images / Build Cache
+docker ps -a --format "table {{.Names}}\t{{.Status}}"
+```
+
+Container dengan status `Restarting (1)` — terutama yang bernama `db` atau
+`postgres` — menegaskan diagnosis ini.
+
+### Cara membersihkan
+
+```bash
+docker image prune -a -f      # image tak terpakai; yang dipakai container aktif aman
+docker builder prune -a -f
+sudo sh -c 'truncate -s 0 /var/lib/docker/containers/*/*-json.log'
+```
+
+Pada kejadian 2026-09-01, ini mengembalikan **36 GB** dari 69 GB disk
+(100% → 47%).
+
+⛔ **Jangan pernah tambahkan `--volumes` atau jalankan `docker volume prune`.**
+Volume adalah tempat database berada — menghapusnya berarti menghapus semua data
+staff, dan tidak bisa dikembalikan.
+
+Setelah ruang tersedia, hidupkan kembali container yang crash:
+
+```bash
+docker restart openship-postgres-1     # database openship, tunggu ~30 detik
+docker restart openship-supabase-db    # database aplikasi, tunggu ~60 detik
+docker ps --format "table {{.Names}}\t{{.Status}}"   # status harus jadi Up
+```
+
+### Pencegahan: pasang pembersihan otomatis
+
+Tiap deploy membuat image baru ~1,6 GB, jadi disk akan penuh lagi bila dibiarkan.
+Tambahkan ke crontab root di VPS:
+
+```bash
+0 4 * * * docker image prune -a -f >/dev/null 2>&1
+```
+
+Tanpa flag `--volumes`. Jadwal pukul 04:00 dipilih karena berada di luar jam
+kerja, sehingga tidak mengganggu bila pembersihan berjalan lama.
+
 ## Troubleshooting: "Refusing to change the locked host port"
 
 Gejala: redeploy gagal dengan
