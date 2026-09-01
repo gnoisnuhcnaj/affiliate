@@ -15,6 +15,7 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Switch } from '@/components/ui/switch'
 import {
   Table,
   TableBody,
@@ -67,6 +68,26 @@ export function TeamPanel() {
         return
       }
       toast.success(next === 'active' ? 'Anggota diaktifkan' : 'Anggota dinonaktifkan')
+      void load()
+    } catch {
+      toast.error('Gagal menyimpan')
+    }
+  }
+
+  const toggleAffiliateAccess = async (member: TeamMemberData) => {
+    const next = !member.canManageAffiliateLinks
+    try {
+      const res = await fetch(`/api/team/${member.id}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ canManageAffiliateLinks: next }),
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok) {
+        toast.error(data?.error ?? 'Gagal menyimpan')
+        return
+      }
+      toast.success(next ? 'Hak link affiliate diberikan' : 'Hak link affiliate dicabut')
       void load()
     } catch {
       toast.error('Gagal menyimpan')
@@ -137,6 +158,7 @@ export function TeamPanel() {
                 <TableHead>Tipe</TableHead>
                 <TableHead>Peran</TableHead>
                 <TableHead>Status</TableHead>
+                <TableHead>Link affiliate</TableHead>
                 <TableHead>Catatan</TableHead>
                 {isAdmin && <TableHead className="text-right">Aksi</TableHead>}
               </TableRow>
@@ -156,6 +178,27 @@ export function TeamPanel() {
                     <Badge variant={m.status === 'active' ? 'default' : 'secondary'}>
                       {m.status === 'active' ? 'Aktif' : 'Nonaktif'}
                     </Badge>
+                  </TableCell>
+                  <TableCell>
+                    {m.type === 'agent' ? (
+                      <span className="text-muted-foreground">—</span>
+                    ) : m.role === 'admin' ? (
+                      // Admins bypass the gate, so a switch here would lie:
+                      // it would show off while they can still edit the links.
+                      <Badge variant="outline">Selalu bisa</Badge>
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <Switch
+                          checked={Boolean(m.canManageAffiliateLinks)}
+                          onCheckedChange={() => void toggleAffiliateAccess(m)}
+                          disabled={!isAdmin}
+                          aria-label={`Hak link affiliate untuk ${m.name}`}
+                        />
+                        <span className="text-xs text-muted-foreground">
+                          {m.canManageAffiliateLinks ? 'Bisa' : 'Tidak'}
+                        </span>
+                      </div>
+                    )}
                   </TableCell>
                   <TableCell className="max-w-64 truncate text-muted-foreground">{m.notes ?? '—'}</TableCell>
                   {isAdmin && (

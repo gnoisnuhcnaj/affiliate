@@ -30,6 +30,8 @@ export interface TeamMemberData {
   role?: 'admin' | 'editor' | 'viewer'
   /** Governed pages (lib/pages.ts). Null/undefined = all pages. */
   allowedPages?: string[] | null
+  /** May edit product affiliate links. Defaults to false server-side. */
+  canManageAffiliateLinks?: boolean
 }
 
 /**
