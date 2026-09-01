@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { clearCurrentUserCache } from '@/hooks/use-current-user'
 
 /**
  * Single-step staff login (ADR-0010): each member signs in with their own
@@ -41,6 +42,10 @@ export function LoginForm({ authEnabled }: { authEnabled: boolean }) {
         return
       }
       const target = data?.next && data.next.startsWith('/') ? data.next : '/'
+      // The sidebar's identity is cached for the lifetime of the page. Without
+      // clearing it, a fresh login navigates into the dashboard still showing
+      // the pre-login fallback ("Livou" / "Mode terbuka (dev)") until reload.
+      clearCurrentUserCache()
       router.replace(target)
     } catch {
       toast.error('Login gagal — coba lagi')

@@ -2,9 +2,6 @@ import type { Metadata } from 'next'
 import localFont from 'next/font/local'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
-import { AppSidebar } from '@/components/app-sidebar'
-import { SiteHeader } from '@/components/site-header'
 import { ThemeProvider } from './providers'
 import './globals.css'
 
@@ -30,6 +27,12 @@ export const metadata: Metadata = {
   description: 'Dashboard affiliate Threads: library content, produk, dan monitoring agent AI',
 }
 
+/**
+ * The root layout carries only what EVERY route needs — document shell, fonts,
+ * theme, toasts, tooltips. The dashboard chrome (sidebar + header) lives in the
+ * `(app)` route group so that /login can render as a standalone page instead of
+ * a login box squeezed inside a navigation shell it cannot use yet.
+ */
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   // Font variables live on <html>, not <body>: Tailwind preflight consumes
   // --default-font-family (= var(--font-geist-sans)) at the html level, so
@@ -45,25 +48,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               `disableHoverableContent` keeps an open tooltip from latching on
               when the cursor crosses it on the way to a neighbouring button. */}
           <TooltipProvider delayDuration={400} disableHoverableContent>
-            <SidebarProvider
-              style={
-                {
-                  // dashboard-01 ships 72 (288px); our flat nav is tighter at 56 (224px)
-                  '--sidebar-width': 'calc(var(--spacing) * 56)',
-                  '--header-height': 'calc(var(--spacing) * 12)',
-                } as React.CSSProperties
-              }
-            >
-              <AppSidebar variant="inset" />
-              <SidebarInset>
-                <SiteHeader />
-                <div className="flex flex-1 flex-col">
-                  <div className="@container/main flex flex-1 flex-col">
-                    <div className="flex flex-col gap-4 px-4 py-4 md:gap-6 md:py-6 lg:px-6">{children}</div>
-                  </div>
-                </div>
-              </SidebarInset>
-            </SidebarProvider>
+            {children}
           </TooltipProvider>
           <Toaster />
         </ThemeProvider>

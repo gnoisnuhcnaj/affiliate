@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { useRouter } from 'next/navigation'
 
 export interface CurrentUser {
@@ -19,45 +19,96 @@ interface IdentityResponse {
 }
 
 /**
- * The logged-in staff member (ADR-0010), fetched once from
- * GET /api/auth/identity. Null when logged out / auth disabled (dev) / error.
- * A 401 (archived member, expired session) redirects to /login so revoked
- * staff are kicked out on their next page load.
+ * One identity, shared by every consumer.
+ *
+ * The sidebar calls useCurrentUser() twice (nav filtering + footer avatar) and
+ * the team panel calls it again. Each mount used to issue its own request and
+ * keep its own `null` until it landed — so the avatar could still show the
+ * fallback ("Livou" / "Mode terbuka (dev)") while the rest of the page already
+ * had the user.
+ *
+ * useSyncExternalStore is the right primitive here: the cache is external
+ * state that several components read, and subscribing (instead of setting
+ * state from inside an effect) avoids a cascading render on every mount.
+ */
+interface IdentityState {
+  user: CurrentUser | null
+  loaded: boolean
+}
+
+let state: IdentityState = { user: null, loaded: false }
+let inFlight: Promise<void> | null = null
+const listeners = new Set<() => void>()
+
+function emit(next: IdentityState): void {
+  state = next
+  for (const listener of listeners) listener()
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+  }
+}
+
+function getSnapshot(): IdentityState {
+  return state
+}
+
+/** Server-rendered markup has no user; the client fills it in after fetching. */
+function getServerSnapshot(): IdentityState {
+  return { user: null, loaded: false }
+}
+
+async function load(router: ReturnType<typeof useRouter>): Promise<void> {
+  try {
+    const res = await fetch('/api/auth/identity')
+    if (res.status === 401) {
+      // Archived member or expired session — kick them out on the next load.
+      emit({ user: null, loaded: true })
+      router.replace('/login')
+      return
+    }
+    const data = (await res.json().catch(() => null)) as IdentityResponse | null
+    emit({
+      user: data?.member
+        ? {
+            ...data.member,
+            username: data.member.username ?? null,
+            allowedPages: data.member.allowedPages ?? null,
+          }
+        : null,
+      loaded: true,
+    })
+  } catch {
+    emit({ user: null, loaded: true })
+  }
+}
+
+/**
+ * The logged-in staff member (ADR-0010). Null when logged out, auth disabled
+ * (dev), or the request failed. `loading` is false once the shared request has
+ * settled, so consumers can tell "no user" apart from "not fetched yet".
  */
 export function useCurrentUser(): { user: CurrentUser | null; loading: boolean } {
   const router = useRouter()
-  const [user, setUser] = useState<CurrentUser | null>(null)
-  const [loading, setLoading] = useState(true)
+  const { user, loaded } = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot)
+  const started = useRef(false)
 
   useEffect(() => {
-    let alive = true
-    void (async () => {
-      try {
-        const res = await fetch('/api/auth/identity')
-        if (res.status === 401) {
-          if (alive) {
-            setUser(null)
-            router.replace('/login')
-          }
-          return
-        }
-        const data = (await res.json().catch(() => null)) as IdentityResponse | null
-        if (!alive) return
-        setUser(
-          data?.member
-            ? { ...data.member, username: data.member.username ?? null, allowedPages: data.member.allowedPages ?? null }
-            : null,
-        )
-      } catch {
-        if (alive) setUser(null)
-      } finally {
-        if (alive) setLoading(false)
-      }
-    })()
-    return () => {
-      alive = false
-    }
-  }, [router])
+    if (loaded || started.current) return
+    started.current = true
+    inFlight ??= load(router).finally(() => {
+      inFlight = null
+    })
+  }, [loaded, router])
 
-  return { user, loading }
+  return { user, loading: !loaded }
+}
+
+/** Forget the cached identity so the next mount refetches. Call after login/logout. */
+export function clearCurrentUserCache(): void {
+  inFlight = null
+  emit({ user: null, loaded: false })
 }

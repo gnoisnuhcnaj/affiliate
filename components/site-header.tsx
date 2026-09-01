@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { SidebarTrigger } from '@/components/ui/sidebar'
 import { isActivePath, NAV_GROUPS } from '@/components/app-sidebar'
+import { clearCurrentUserCache } from '@/hooks/use-current-user'
 import { ThemeToggle } from './theme-toggle'
 
 export function SiteHeader() {
@@ -20,6 +21,9 @@ export function SiteHeader() {
         toast.error('Gagal logout')
         return
       }
+      // Drop the cached identity so the next login doesn't inherit this
+      // member's sidebar state.
+      clearCurrentUserCache()
       router.replace('/login')
     } catch {
       toast.error('Gagal logout')
