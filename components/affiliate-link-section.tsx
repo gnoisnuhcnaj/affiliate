@@ -191,8 +191,12 @@ export function AffiliateLinkSection({ productId }: { productId: string }) {
       return (
         <Field key={platform}>
           <FieldLabel>Link afiliasi {label}</FieldLabel>
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-sm text-muted-foreground">Belum ada — komentar memakai link produk langsung</span>
+          {/* Same wrapping rule as the filled row: the drawer is narrow, so the
+              action must be able to drop below the text rather than clip. */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="min-w-0 flex-1 text-sm text-muted-foreground">
+              Belum ada — komentar memakai link produk langsung
+            </span>
             <Button size="sm" variant="outline" onClick={() => startEdit(platform)}>
               + Tambah
             </Button>
@@ -209,12 +213,17 @@ export function AffiliateLinkSection({ productId }: { productId: string }) {
             {row.accountName}
           </Badge>
         </FieldLabel>
-        <div className="flex items-center justify-between gap-2">
+        {/* The drawer is only as wide as the 9:16 carousel card (<=480px), so
+            a long link plus three buttons overflows and silently clips the last
+            one — which is how "Hapus" seemed to be missing. flex-wrap drops the
+            actions onto their own row instead of pushing them out of view, and
+            a min-width on the link keeps the row from collapsing to nothing. */}
+        <div className="flex flex-wrap items-center gap-2">
           <a
             href={row.link}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex-1 truncate rounded-md border border-transparent bg-muted/40 p-2 text-xs transition-colors hover:border-border hover:bg-muted/60"
+            className="min-w-0 flex-1 basis-full truncate rounded-md border border-transparent bg-muted/40 p-2 text-xs transition-colors hover:border-border hover:bg-muted/60 sm:basis-auto"
           >
             {row.link}
           </a>
