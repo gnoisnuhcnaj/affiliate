@@ -19,6 +19,10 @@ const PUBLIC_PATHS = [
   '/api/auth', // login/logout themselves must be reachable pre-session
   '/api/agent', // bearer-authenticated by lib/api-auth, never cookie-gated
   '/api/mcp', // MCP endpoint: same AGENT_API_KEY bearer check in the route
+  // One-time bootstrap for the first admin. It cannot use a session cookie —
+  // no session can exist before the first member does. It carries its own
+  // lock instead: BOOTSTRAP_ADMIN_TOKEN, and it refuses once any member exists.
+  '/api/setup',
   '/photos', // photo proxy: images are embedded by agents on Threads, must stay public
   '/videos', // video proxy (reels): same reason as /photos — public playback URLs
   '/docs', // agent API documentation page
