@@ -238,6 +238,44 @@ pun tercatat — jadi pintunya menutup sendiri.
 
 Selanjutnya, tambah staff lewat **UI Tim** di dashboard — tidak perlu endpoint ini lagi.
 
+### Cara cepat mengecek kesehatan database
+
+Kalau ada yang terasa aneh — data tidak tersimpan, halaman kosong, atau habis
+redeploy — cek dulu apakah database benar-benar tersambung. Ini satu-satunya
+pemeriksaan yang perlu dilakukan, dan tidak butuh login:
+
+```bash
+curl -X POST https://affiliate.livougroup.com/api/agent/heartbeat \
+  -H "Authorization: Bearer $(grep '^AGENT_API_KEY=' .env.production | cut -d= -f2)"
+```
+
+| Respons | Arti |
+|---|---|
+| `{"ok":true}` | ✅ Database tersambung |
+| `500` | ❌ Database tidak tersambung — aplikasi jatuh ke PGlite, **data tidak permanen** |
+| `401` | API key salah |
+
+**Kenapa pemeriksaan ini perlu.** Kegagalan koneksi tidak pernah terlihat di
+UI: aplikasi tetap menjawab 200 di hampir semua endpoint. Tanpa `DATABASE_URL`
+yang tersambung, Drizzle memilih PGlite — database di dalam container yang
+lenyap setiap redeploy — dan semua data ikut hilang tanpa peringatan.
+
+Kalau `500`, periksa log aplikasi. Sejak perbaikan di `db/index.ts`, kegagalan
+koneksi mencetak penanda yang mudah dicari:
+
+```
+[db] DATABASE CONNECTION FAILED
+  target : postgresql://db:5432/postgres
+  cause  : getaddrinfo EAI_AGAIN db
+```
+
+- `EAI_AGAIN <host>` → nama host tidak terurai. Container aplikasi tidak
+  terhubung ke jaringan database. Putuskan lalu sambungkan kembali koneksi
+  service di **Apps & Services**, karena redeploy manual bisa melewatkan
+  lampiran jaringan.
+- `password authentication failed` → kredensial di `DATABASE_URL` tidak cocok.
+- `Connection refused` → database mati atau salah port.
+
 ## Lokal (tanpa DATABASE_URL)
 
 Tanpa `DATABASE_URL`, app memakai Postgres embedded (PGlite) di `data/pg` — cocok untuk pengembangan lokal; data lama SQLite sudah pernah di-port sekali via skrip one-shot (lihat history git `scripts/port-sqlite-to-pglite.ts`).

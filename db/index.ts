@@ -83,8 +83,44 @@ export async function getDb(): Promise<Db> {
     }
     return db
   } catch (err) {
+    // A failed connection used to be swallowed here: getDb() returned null, the
+    // app kept serving requests, and the only trace was one log line nobody read.
+    // That is how a production app silently fell back to PGlite (data wiped on
+    // every redeploy) while every endpoint still answered 200.
+    //
+    // The banner below does not change behaviour — it makes the failure LOUD.
+    // `databaseUrl` is logged as a host-only summary so credentials never land
+    // in the log.
+    const cause = err instanceof Error ? err.message : String(err)
+    const target = summarizeDatabaseUrl(process.env.DATABASE_URL)
+    console.error(
+      [
+        '',
+        '='.repeat(70),
+        '[db] DATABASE CONNECTION FAILED',
+        `  target : ${target}`,
+        `  cause  : ${cause}`,
+        `  effect : queries will fail; the app is NOT persisting data`,
+        '='.repeat(70),
+        '',
+      ].join('\n'),
+    )
     console.error('[db] getDb() failed:', err)
     return null
+  }
+}
+
+/**
+ * Host-only summary of DATABASE_URL for log output. Credentials are stripped —
+ * logs are not a safe place for a connection string.
+ */
+export function summarizeDatabaseUrl(url: string | undefined): string {
+  if (!url) return '(DATABASE_URL tidak di-set)'
+  try {
+    const parsed = new URL(url)
+    return `${parsed.protocol}//${parsed.hostname}:${parsed.port || '5432'}${parsed.pathname}`
+  } catch {
+    return '(DATABASE_URL tidak valid)'
   }
 }
 
