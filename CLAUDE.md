@@ -59,6 +59,7 @@ pnpm staff:create   # buat anggota tim + login (ADR-0010): --name --username --p
   - Role TIDAK pernah disimpan di token — selalu dibaca dari DB per-request; demosi/arsip member langsung efektif.
   - Secret session = `SESSION_SECRET ?? DASHBOARD_PASSWORD` (fallback kompat). Kalau dua-duanya kosong: mode terbuka (dev) dengan warning — semua request dianggap admin.
   - Verifikasi token ada di 2 tempat yang wajib sinkron: `lib/dashboard-auth.ts` (node:crypto) & `proxy.ts` (WebCrypto) — ubah satu, ubah dua-duanya.
+  - **Admin pertama:** database produksi hanya bisa diakses dari jaringan internal Docker (host `db`), jadi `pnpm staff:create --env prod` **tidak bisa** dijalankan dari laptop. Pakai `POST /api/setup/bootstrap-admin` — ia dikunci `BOOTSTRAP_ADMIN_TOKEN` dan **menolak bekerja begitu satu member human pun ada**, jadi pintunya menutup sendiri. Endpoint ini masuk pengecualian `PUBLIC_PATHS` di `proxy.ts` karena sesi tidak mungkin ada sebelum member pertama tercipta.
 - **Env:** lihat `.env.example`. Kunci: `AGENT_API_KEY`, `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET`, `S3_PUBLIC_URL`, `SESSION_SECRET` (login dashboard; fallback `DASHBOARD_PASSWORD`), dan opsional `DATABASE_URL` (produksi).
 - **`.env` tidak di-commit** (git-ignored).
 - **Dokumentasi API/tools itu WAJIB dan selalu sinkron dengan kode.** Setiap kali ada perubahan pada API agent (endpoint di `app/api/agent/`), ikuti aturan ini tanpa perlu diingatkan:

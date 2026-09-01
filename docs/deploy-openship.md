@@ -210,6 +210,34 @@ Sebelum push yang menyentuh skema, biasakan:
 - Buka `https://affiliate.livougroup.com` — dashboard siap dipakai.
 - Serahkan `docs/hermes-agent-brief.md` ke Hermes agent beserta base URL dan nilai `AGENT_API_KEY`. Foto disajikan dari URL publik storage sehingga agent tidak perlu satu mesin yang sama.
 
+### Membuat akun staff pertama
+
+Dashboard mewajibkan login dan tidak ada pendaftaran mandiri, jadi akun pertama
+harus dibuat dari luar. ⚠️ **`pnpm staff:create --env prod` tidak bisa dipakai
+di sini** — skrip itu butuh koneksi database langsung dari laptop, sedangkan
+database produksi beralamat di host internal Docker (`db`), yang hanya bisa
+dijangkau dari dalam VPS.
+
+Pakai endpoint bootstrap:
+
+1. Set `BOOTSTRAP_ADMIN_TOKEN` di environment variables openship (nilai acak,
+   mis. `openssl rand -hex 24`), lalu deploy.
+2. Panggil sekali:
+
+   ```bash
+   curl -X POST https://affiliate.livougroup.com/api/setup/bootstrap-admin \
+     -H 'Content-Type: application/json' \
+     -d '{"token":"<TOKEN>","name":"Nama","username":"namauser","password":"<pw>","role":"admin"}'
+   ```
+
+3. Login dengan username dan password itu.
+
+**Kosongkan `BOOTSTRAP_ADMIN_TOKEN` setelah selesai.** Endpoint mengembalikan 404
+bila env ini tidak di-set, dan ia juga menolak bekerja begitu satu member human
+pun tercatat — jadi pintunya menutup sendiri.
+
+Selanjutnya, tambah staff lewat **UI Tim** di dashboard — tidak perlu endpoint ini lagi.
+
 ## Lokal (tanpa DATABASE_URL)
 
 Tanpa `DATABASE_URL`, app memakai Postgres embedded (PGlite) di `data/pg` — cocok untuk pengembangan lokal; data lama SQLite sudah pernah di-port sekali via skrip one-shot (lihat history git `scripts/port-sqlite-to-pglite.ts`).
