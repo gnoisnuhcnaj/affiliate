@@ -1,0 +1,1 @@
+ALTER TABLE "team_members" ADD COLUMN "can_manage_affiliate_links" boolean DEFAULT false NOT NULL;

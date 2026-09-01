@@ -1,5 +1,14 @@
 import { sql } from 'drizzle-orm'
-import { pgTable, text, integer, primaryKey, index, jsonb, uniqueIndex } from 'drizzle-orm/pg-core'
+import {
+  boolean,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  uniqueIndex,
+} from 'drizzle-orm/pg-core'
 
 const nowIso = () => new Date().toISOString()
 
@@ -29,6 +38,14 @@ export const teamMembers = pgTable('team_members', {
   role: text('role').notNull().default('viewer'), // STAFF_ROLES
   /** Dashboard pages this member may open (keys from lib/pages.ts). NULL = all pages. */
   allowedPages: jsonb('allowed_pages').$type<string[]>(),
+  /**
+   * May fill in a product's affiliate links. Off by default so a new editor
+   * cannot touch commission-bearing links until someone grants it — affiliate
+   * links decide who gets paid, so they are stricter than normal editing.
+   * Role alone is too coarse here: several people share `editor`, and only
+   * some of them manage affiliate programs.
+   */
+  canManageAffiliateLinks: boolean('can_manage_affiliate_links').notNull().default(false),
 })
 
 export const SOCIAL_PLATFORMS = ['threads', 'facebook', 'instagram', 'tiktok', 'shopee'] as const

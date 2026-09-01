@@ -16,6 +16,8 @@ export interface TeamMemberView {
   role: StaffRole
   /** Governed pages this member may open (lib/pages.ts). Null = all pages. */
   allowedPages: string[] | null
+  /** May edit a product's affiliate links — off by default, admin-granted. */
+  canManageAffiliateLinks: boolean
 }
 
 /**
@@ -32,6 +34,7 @@ export const memberColumns = {
   username: teamMembers.username,
   role: teamMembers.role,
   allowedPages: teamMembers.allowedPages,
+  canManageAffiliateLinks: teamMembers.canManageAffiliateLinks,
 }
 
 type MemberRow = {
@@ -44,6 +47,7 @@ type MemberRow = {
   username: string | null
   role: string
   allowedPages: string[] | null
+  canManageAffiliateLinks: boolean
 }
 
 function toView(row: MemberRow): TeamMemberView {
@@ -57,6 +61,7 @@ function toView(row: MemberRow): TeamMemberView {
     username: row.username ?? null,
     role: (STAFF_ROLES as readonly string[]).includes(row.role) ? (row.role as StaffRole) : 'viewer',
     allowedPages: Array.isArray(row.allowedPages) ? row.allowedPages : null,
+    canManageAffiliateLinks: Boolean(row.canManageAffiliateLinks),
   }
 }
 
@@ -197,6 +202,7 @@ export interface TeamMemberUpdates {
   role?: StaffRole
   /** null = unrestricted (all pages); [] collapses to null via normalizeAllowedPages. */
   allowedPages?: string[] | null
+  canManageAffiliateLinks?: boolean
 }
 
 /** Deactivating (status inactive) keeps the row — past attribution stays resolvable. */
@@ -210,6 +216,7 @@ export async function updateTeamMember(db: DbConnection, id: string, updates: Te
   if (updates.passwordHash !== undefined) set.passwordHash = updates.passwordHash
   if (updates.role !== undefined) set.role = updates.role
   if (updates.allowedPages !== undefined) set.allowedPages = normalizeAllowedPages(updates.allowedPages)
+  if (updates.canManageAffiliateLinks !== undefined) set.canManageAffiliateLinks = updates.canManageAffiliateLinks
   if (Object.keys(set).length === 0) return
   await db.update(teamMembers).set(set).where(eq(teamMembers.id, id))
 }

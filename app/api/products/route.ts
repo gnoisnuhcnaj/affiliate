@@ -14,7 +14,7 @@ import { extensionFor, productObjectKey, validatePhoto } from '@/lib/photos'
 import { effectiveProductLinks, platformLinkError } from '@/lib/products'
 import { memberNameMap, picDisplayName } from '@/lib/pic'
 import { photoPublicUrl, r2Configured, uploadPhoto } from '@/lib/r2'
-import { requireRole } from '@/lib/api-auth-middleware'
+import { requireAffiliateLinkAccess, requireRole } from '@/lib/api-auth-middleware'
 
 export const dynamic = 'force-dynamic'
 
@@ -98,6 +98,14 @@ export async function POST(request: Request) {
     }
     if (Boolean(affiliateTiktokLink) !== Boolean(affiliateTiktokAccountId)) {
       return NextResponse.json({ error: 'Link affiliate TikTok harus diisi bersama akun affiliate-nya' }, { status: 400 })
+    }
+    // Creating a product with affiliate links attached is still writing
+    // affiliate links — so it needs the same permission as the dedicated
+    // endpoint. Without this, an editor without the flag could bypass the gate
+    // by setting the links at creation time instead of afterwards.
+    if (affiliateShopeeLink || affiliateTiktokLink) {
+      const linkAccess = requireAffiliateLinkAccess(auth)
+      if (!linkAccess.ok) return linkAccess.response
     }
 
     if (!brand) return NextResponse.json({ error: 'Nama brand wajib diisi' }, { status: 400 })

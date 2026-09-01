@@ -28,6 +28,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       password?: string
       role?: string
       allowedPages?: string[] | null
+      canManageAffiliateLinks?: boolean
     } | null
     if (!body) return NextResponse.json({ error: 'Body tidak valid' }, { status: 400 })
 
@@ -77,6 +78,14 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     // Page access (ADR-0011) — humans only; agents have no dashboard to see.
     if (body.allowedPages !== undefined && updates.type !== 'agent') {
       updates.allowedPages = body.allowedPages
+    }
+    // Affiliate-link permission — humans only; agents never log in, so the
+    // flag would be meaningless (and is never consulted on their behalf).
+    if (body.canManageAffiliateLinks !== undefined && updates.type !== 'agent') {
+      if (typeof body.canManageAffiliateLinks !== 'boolean') {
+        return NextResponse.json({ error: 'canManageAffiliateLinks harus boolean' }, { status: 400 })
+      }
+      updates.canManageAffiliateLinks = body.canManageAffiliateLinks
     }
 
     const db = await getDbOrThrow()

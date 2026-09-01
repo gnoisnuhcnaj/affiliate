@@ -33,6 +33,9 @@ export const DEV_MEMBER: TeamMemberView & { role: StaffRole } = {
   username: null,
   role: 'admin',
   allowedPages: null,
+  // Dev fail-open is deliberately permissive: it stands in for "whoever is
+  // running this locally", and must not block a flow the operator is testing.
+  canManageAffiliateLinks: true,
 }
 
 function unauthorized(): NextResponse {
@@ -41,6 +44,13 @@ function unauthorized(): NextResponse {
 
 function forbidden(): NextResponse {
   return NextResponse.json({ error: 'Akses ditolak — peran Anda tidak mencukupi' }, { status: 403 })
+}
+
+function forbiddenAffiliateLinks(): NextResponse {
+  return NextResponse.json(
+    { error: 'Akses ditolak — Anda tidak diberi hak mengisi link affiliate' },
+    { status: 403 },
+  )
 }
 
 const ROLE_RANK: Record<StaffRole, number> = { viewer: 0, editor: 1, admin: 2 }
@@ -81,6 +91,30 @@ export async function requireAuth(): Promise<NextResponse | null> {
     return unauthorized()
   }
   return null
+}
+
+/**
+ * Gate for editing a product's affiliate links.
+ *
+ * Role alone is not enough: every editor can already edit products, but
+ * affiliate links decide who earns the commission, so they are narrower than
+ * general editing. A member needs the `canManageAffiliateLinks` flag. Admins
+ * bypass it — they grant the flag, so locking them out would be a dead end.
+ */
+export function requireAffiliateLinkAccess(gate: RoleGate): RoleGate {
+  if (!gate.ok) return gate
+  // Admins grant this permission, so they must never be locked out of it.
+  if (gate.role === 'admin') return gate
+  // Check the rank too, not just the flag: this gate must stand on its own
+  // rather than trusting every caller to have run requireRole('editor')
+  // first. A viewer who somehow carries the flag must still be refused.
+  if (ROLE_RANK[gate.role] < ROLE_RANK.editor) {
+    return { ok: false, response: forbidden() }
+  }
+  if (!gate.member.canManageAffiliateLinks) {
+    return { ok: false, response: forbiddenAffiliateLinks() }
+  }
+  return gate
 }
 
 /** Authenticate + authorize a mutation via the request's session cookie. */
