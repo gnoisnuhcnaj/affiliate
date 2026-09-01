@@ -16,7 +16,7 @@ Dashboard untuk mengoperasikan kampanye **affiliate Threads** bersama **Hermes a
 | Framework | **Next.js 15** (App Router, **root-level layout** — bukan `src/`), Turbopack |
 | Bahasa | TypeScript **strict**, no `any` |
 | Styling/UI | Tailwind CSS + **shadcn/ui** (komponen native di `components/ui/`); toasts pakai `sonner` |
-| Database | **Drizzle ORM**; lokal = **PGlite** (embedded Postgres di `data/pg`), produksi = **Postgres mentah** dari openship via `DATABASE_URL`; schema di `db/schema.ts` (pgTable). Supabase self-hosted **ditunda** (VPS belum kuat) — rencana masa depan untuk Realtime multi-staff (3-5 orang) |
+| Database | **Drizzle ORM**; lokal = **PGlite** (embedded Postgres di `data/pg`), produksi = **Postgres** dari service Supabase di openship via `DATABASE_URL`; schema di `db/schema.ts` (pgTable). **Hanya Postgres-nya yang dipakai** — 9 service Supabase lain (studio, realtime, storage, auth, kong…) menganggur dan aman dimatikan. Aplikasi tidak memakai SDK Supabase sama sekali, jadi pindah penyedia = ganti `DATABASE_URL` saja. Realtime multi-staff (3-5 orang) ditunda — lihat `docs/deploy-openship.md` |
 | Storage foto | **Object storage S3-compatible** (bucket `affiliate-product`; saat ini Cloudflare R2, siap pindah MinIO/openship) via `@aws-sdk/client-s3`; **tidak ada fallback disk** |
 | Package manager | **pnpm** |
 | Testing | **Vitest** (`pnpm test`) |

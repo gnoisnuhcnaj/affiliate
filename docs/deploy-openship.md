@@ -4,25 +4,29 @@ Panduan deploy dashboard Affiliate LivouGroup ke VPS via [openship](https://gith
 
 ## Yang dibutuhkan
 
-1. **Service app** — deploy repo ini dengan **Docker Compose** (field *Compose file* di halaman deploy config, isi `docker-compose.yml`).
-2. **Postgres** — sudah termasuk di `docker-compose.yml` sebagai service `postgres` dengan volume persisten. Tidak perlu service database terpisah di openship.
+1. **Service app** — deploy repo ini dari GitHub. Build memakai `Dockerfile` (bukan compose — lihat catatan di bawah).
+2. **Database** — service **Supabase** di openship, disambungkan ke project ini lewat **Use in a project → DATABASE_URL → Internal**. Yang dipakai cuma Postgres-nya.
 
-> **Kenapa compose?** Katalog openship tidak punya template Postgres polos. Yang tersedia Supabase (11 container: auth, realtime, storage, studio, kong, imgproxy) dan Neon (minimum 4 GB RAM). VPS ini punya **3,6 GB RAM / 2 core** — Neon sampai ditolak `host-fit check` karena butuh 4096 MB sementara yang tersedia 3659 MB. Compose menjalankan dua container saja: app + `postgres:17-alpine`.
+> **Kenapa Supabase, bukan compose?** Compose pernah dicoba dan **tidak dibaca** openship: `composePath` tetap `null`, `volumes` kosong, dan dashboard melaporkan "No services connected". Satu-satunya yang terbangun adalah container aplikasi sendiri — tanpa database, sehingga aplikasi diam-diam memakai PGlite.
+>
+> Katalog openship juga tidak punya template Postgres polos. Pilihan yang tersedia: Supabase (10 service) dan Neon (minimum 4 GB RAM). VPS ini punya **3,6 GB RAM / 2 core** — Neon ditolak `host-fit check` karena butuh 4096 MB sementara yang tersedia 3659 MB.
+>
+> Dari 10 service Supabase, **hanya `db` yang dipakai**. Sisanya menganggur dan aman dimatikan untuk menghemat RAM. Aplikasi tidak memakai SDK Supabase — pindah penyedia cukup ganti `DATABASE_URL`. File `docker-compose.yml` sengaja dibiarkan di repo sebagai rujukan, tetapi bukan jalur deploy yang aktif.
 
 ## Cara deploy (ringkas)
 
 1. Commit & push ke `main` — openship menarik kode dari GitHub, bukan dari laptop.
-2. Pastikan **Environment variables** terisi (lihat tabel di bawah). Nilai `${...}` di `docker-compose.yml` diisi dari dashboard, jadi file compose sendiri **tidak perlu diedit**.
-3. Pastikan field **Compose file** berisi `docker-compose.yml` dan **Build image** berisi `node:22-alpine`. Tanpa build image, deploy ditolak: `Pre-deploy checks failed: Missing required fields: build image`.
+2. Pastikan **Environment variables** terisi (lihat tabel di bawah).
+3. Pastikan **Build image** berisi `node:22-alpine`. Tanpa itu deploy ditolak: `Pre-deploy checks failed: Missing required fields: build image`.
 4. Klik **Deploy now**.
 
-`DATABASE_URL` di compose mengarah ke host internal `postgres`, jadi tidak perlu diisi manual — selama `POSTGRES_PASSWORD` sama antara service `postgres` dan `DATABASE_URL` (keduanya memakai variabel yang sama).
+> ⚠️ **Redeploy manual bisa melewatkan lampiran jaringan database.** Bila setelah deploy muncul `getaddrinfo EAI_AGAIN db`, putuskan lalu sambungkan kembali koneksi service di **Apps & Services** — redeploy yang dipicu koneksi service-lah yang melampirkan jaringan dengan benar. Lihat bagian "Cara cepat mengecek kesehatan database".
 
 ## Environment variables
 
 | Var | Nilai | Keterangan |
 |---|---|---|
-| `DATABASE_URL` | `postgresql://...` dari service Postgres | Wajib di produksi. Migration jalan otomatis saat app start. |
+| `DATABASE_URL` | `postgresql://postgres:***@db:5432/postgres` | Wajib di produksi. **Diisi otomatis** oleh koneksi service Supabase (Use in a project → Internal) — jangan ditulis manual. Migration jalan otomatis saat app start. |
 | `AGENT_API_KEY` | string acak (misal `openssl rand -hex 24`) | Dipakai Hermes agent di header `Authorization: Bearer`. |
 | `S3_ENDPOINT` | `https://<account>.r2.cloudflarestorage.com` (R2) / endpoint MinIO | Wajib — object storage foto. |
 | `S3_ACCESS_KEY` / `S3_SECRET_KEY` | kredensial object storage | Wajib — upload/hapus objek. |

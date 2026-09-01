@@ -1,7 +1,12 @@
 # Deploy memakai Docker Compose di openship
 
 Tanggal: 2026-08-31
-Status: diterima
+Status: **digantikan** oleh [ADR-0016](0016-database-supabase-hanya-postgres.md)
+
+> **Revisi 2026-09-01:** compose **tidak pernah dibaca openship**. Yang terbangun
+> hanya container aplikasi, tanpa database — sehingga aplikasi diam-diam memakai
+> PGlite dan data tidak permanen. ADR ini dibiarkan sebagai catatan apa yang
+> sudah dicoba dan mengapa gagal; keputusan yang berlaku ada di ADR-0016.
 
 ## Konteks
 
