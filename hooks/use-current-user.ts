@@ -36,12 +36,19 @@ interface IdentityState {
   loaded: boolean
 }
 
-let state: IdentityState = { user: null, loaded: false }
+// A single frozen instance for the initial/empty state. Both getSnapshot() and
+// getServerSnapshot() must return a STABLE reference: returning a fresh object
+// makes React see a new value on every call, which it reports as
+// "The result of getServerSnapshot should be cached to avoid an infinite loop".
+const EMPTY: IdentityState = Object.freeze({ user: null, loaded: false })
+
+let state: IdentityState = EMPTY
 let inFlight: Promise<void> | null = null
 const listeners = new Set<() => void>()
 
 function emit(next: IdentityState): void {
-  state = next
+  // Reuse the frozen empty instance so repeated clears keep one reference.
+  state = next.user === null && !next.loaded ? EMPTY : next
   for (const listener of listeners) listener()
 }
 
@@ -58,7 +65,7 @@ function getSnapshot(): IdentityState {
 
 /** Server-rendered markup has no user; the client fills it in after fetching. */
 function getServerSnapshot(): IdentityState {
-  return { user: null, loaded: false }
+  return EMPTY
 }
 
 async function load(router: ReturnType<typeof useRouter>): Promise<void> {

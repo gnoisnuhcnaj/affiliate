@@ -1,5 +1,5 @@
+import { readFileSync } from 'node:fs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { clearCurrentUserCache } from '@/hooks/use-current-user'
 import type { CurrentUser } from '@/hooks/use-current-user'
 
 /**
@@ -58,6 +58,28 @@ describe('cache identitas bersama', () => {
     mod.clearCurrentUserCache()
     // Clearing is purely local — it must never trigger a request by itself.
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  /**
+   * Regression guard for a real production error:
+   * "The result of getServerSnapshot should be cached to avoid an infinite
+   * loop". React compares snapshots by reference, so returning a fresh object
+   * looks like a value that never stops changing.
+   *
+   * The helpers are private, so the module source is inspected directly: the
+   * empty snapshot must come from a single shared, frozen constant rather than
+   * an inline object literal.
+   */
+  it('snapshot kosong berasal dari satu konstanta, bukan literal baru', async () => {
+    const source = readFileSync(
+      new URL('../hooks/use-current-user.ts', import.meta.url),
+      'utf8',
+    )
+
+    // getServerSnapshot must return the shared constant, not `{ ... }`.
+    expect(source).toMatch(/function getServerSnapshot\(\)[^{]*\{\s*return EMPTY\s*\}/)
+    // And the constant must be a single module-level frozen object.
+    expect(source).toMatch(/const EMPTY: IdentityState = Object\.freeze\(/)
   })
 })
 
