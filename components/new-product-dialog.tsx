@@ -5,6 +5,9 @@ import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { Autocomplete } from '@/components/autocomplete-combobox'
 import { type PicMemberOption } from '@/components/gallery-upload-sheet'
+import { affiliateLinkLabel } from '@/lib/affiliate-labels'
+import { canEditAffiliateLinks } from '@/lib/pages'
+import { useCurrentUser } from '@/hooks/use-current-user'
 import { platformLinkError } from '@/lib/products'
 import { GlowEffect } from '@/components/core/glow-effect'
 import { ProductPhotoPicker } from '@/components/product-photo-picker'
@@ -50,6 +53,12 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
   const [affiliateShopeeAccountId, setAffiliateShopeeAccountId] = useState<string | null>(null)
   const [affiliateTiktokLink, setAffiliateTiktokLink] = useState('')
   const [affiliateTiktokAccountId, setAffiliateTiktokAccountId] = useState<string | null>(null)
+  // Affiliate fields are hidden (not disabled) when the member may not fill
+  // them — same predicate as the server gate, so the form never offers a
+  // submit the server would refuse. `user === null` (dev fail-open / not yet
+  // fetched) keeps them visible so local flows stay unblocked.
+  const { user: currentUser } = useCurrentUser()
+  const showAffiliateFields = currentUser === null || canEditAffiliateLinks(currentUser)
 
   // Default PIC = the logged-in identity (attribution only — editable).
   useEffect(() => {
@@ -287,7 +296,9 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
             <div className="min-w-0">
               <DialogTitle className="text-lg">Register Produk</DialogTitle>
               <DialogDescription>
-                Daftarkan produk beserta foto 9:16 dan link. Link afiliasi opsional — isi bersama akun pemiliknya.
+                {showAffiliateFields
+                  ? 'Daftarkan produk beserta foto 9:16 dan link. Link affiliate opsional — isi bersama akun pemiliknya.'
+                  : 'Daftarkan produk beserta foto 9:16 dan link produk. Link affiliate diisi admin atau editor yang diberi hak.'}
               </DialogDescription>
             </div>
             <Button
@@ -351,9 +362,11 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
             {attempted && tiktokLinkError && <FieldError>{tiktokLinkError}</FieldError>}
           </Field>
 
+          {showAffiliateFields && (
+          <>
           {/* Optional affiliate links with their owner account — pairwise: link needs its account */}
           <Field data-invalid={attempted && !shopeeAffiliateValid}>
-            <FieldLabel htmlFor="affiliate-shopee">Link affiliate Shopee (opsional)</FieldLabel>
+            <FieldLabel htmlFor="affiliate-shopee">{affiliateLinkLabel('shopee')} (opsional)</FieldLabel>
             <Input
               id="affiliate-shopee"
               value={affiliateShopeeLink}
@@ -366,7 +379,7 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
               onValueChange={setAffiliateShopeeAccountId}
             >
               <SelectTrigger className="w-full" aria-invalid={attempted && !shopeeAffiliateValid ? true : undefined}>
-                <SelectValue placeholder="Akun affiliate pemilik link" />
+                <SelectValue placeholder="Pilih akun affiliate pemilik link" />
               </SelectTrigger>
               <SelectContent>
                 {affiliateOptions
@@ -389,7 +402,7 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
             {attempted && shopeeAffiliateLinkError && <FieldError>{shopeeAffiliateLinkError}</FieldError>}
           </Field>
           <Field data-invalid={attempted && (!tiktokAffiliateValid || tiktokAffiliateLinkError !== null)}>
-            <FieldLabel htmlFor="affiliate-tiktok">Link affiliate TikTok (opsional)</FieldLabel>
+            <FieldLabel htmlFor="affiliate-tiktok">{affiliateLinkLabel('tiktok')} (opsional)</FieldLabel>
             <Input
               id="affiliate-tiktok"
               value={affiliateTiktokLink}
@@ -402,7 +415,7 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
               onValueChange={setAffiliateTiktokAccountId}
             >
               <SelectTrigger className="w-full" aria-invalid={attempted && !tiktokAffiliateValid ? true : undefined}>
-                <SelectValue placeholder="Akun affiliate pemilik link" />
+                <SelectValue placeholder="Pilih akun affiliate pemilik link" />
               </SelectTrigger>
               <SelectContent>
                 {affiliateOptions
@@ -424,6 +437,8 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
             )}
             {attempted && tiktokAffiliateLinkError && <FieldError>{tiktokAffiliateLinkError}</FieldError>}
           </Field>
+          </>
+          )}
           <Field data-invalid={attempted && !picFilled}>
             <FieldLabel>PIC yang meregister</FieldLabel>
             <Select value={picMemberId ?? undefined} onValueChange={setPicMemberId}>

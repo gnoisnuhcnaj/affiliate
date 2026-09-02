@@ -73,3 +73,25 @@ export function canAccessPage(
   if (!allowedPages || allowedPages.length === 0) return true
   return allowedPages.includes(key)
 }
+
+/**
+ * May this member edit a product's affiliate links?
+ *
+ * Lives here — not in api-auth-middleware — because BOTH halves import it: the
+ * server gate (requireAffiliateLinkAccess) and the client form that hides the
+ * fields. api-auth-middleware pulls in next/headers and the DB, so importing
+ * it from a component would drag server modules into the browser bundle.
+ *
+ * Sharing one predicate keeps them from drifting: if the UI computed its own
+ * condition, the form would show fields whose submit is then refused 403.
+ */
+export function canEditAffiliateLinks(member: {
+  role: StaffRole
+  canManageAffiliateLinks?: boolean
+}): boolean {
+  // Admins grant the permission, so they must never be locked out of it.
+  if (member.role === 'admin') return true
+  if (member.role !== 'editor') return false
+  // A missing flag is not permission — older/partial payloads must stay closed.
+  return member.canManageAffiliateLinks === true
+}

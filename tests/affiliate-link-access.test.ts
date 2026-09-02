@@ -4,6 +4,7 @@ import {
   requireAffiliateLinkAccess,
   type RoleGate,
 } from '@/lib/api-auth-middleware'
+import { canEditAffiliateLinks } from '@/lib/pages'
 import type { TeamMemberView } from '@/lib/api-team'
 import type { StaffRole } from '@/db/schema'
 
@@ -65,5 +66,39 @@ describe('requireAffiliateLinkAccess', () => {
     const after = member('editor', false)
     expect(verdict(requireAffiliateLinkAccess(ok(before)))).toBe('ok')
     expect(verdict(requireAffiliateLinkAccess(ok(after)))).toBe('403')
+  })
+})
+
+/**
+ * The UI hides the affiliate fields with the same predicate the server gate
+ * enforces. If they ever diverge, the form shows fields whose submit is then
+ * refused — so this mirrors requireAffiliateLinkAccess case for case.
+ */
+describe('canEditAffiliateLinks (predikat bersama UI & server)', () => {
+  it('admin boleh walau flag-nya mati', () => {
+    expect(canEditAffiliateLinks({ role: 'admin', canManageAffiliateLinks: false })).toBe(true)
+  })
+
+  it('editor hanya boleh bila flag-nya hidup', () => {
+    expect(canEditAffiliateLinks({ role: 'editor', canManageAffiliateLinks: true })).toBe(true)
+    expect(canEditAffiliateLinks({ role: 'editor', canManageAffiliateLinks: false })).toBe(false)
+  })
+
+  it('viewer ditolak walau flag-nya hidup', () => {
+    expect(canEditAffiliateLinks({ role: 'viewer', canManageAffiliateLinks: true })).toBe(false)
+  })
+
+  it('flag yang tidak ada dianggap tidak punya hak — jangan pernah jadi izin', () => {
+    // Payload lama/parsial tidak boleh membuka field secara tidak sengaja.
+    expect(canEditAffiliateLinks({ role: 'editor' })).toBe(false)
+  })
+
+  it('sepakat dengan gate server untuk setiap kombinasi yang diuji', () => {
+    for (const role of ['admin', 'editor', 'viewer'] as const) {
+      for (const flag of [true, false]) {
+        const m = member(role, flag)
+        expect(canEditAffiliateLinks(m)).toBe(verdict(requireAffiliateLinkAccess(ok(m))) === 'ok')
+      }
+    }
   })
 })

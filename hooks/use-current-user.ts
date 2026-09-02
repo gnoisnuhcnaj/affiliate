@@ -12,6 +12,12 @@ export interface CurrentUser {
   role: 'admin' | 'editor' | 'viewer'
   /** Governed pages this member may open (lib/pages.ts). Null/undefined = all pages. */
   allowedPages?: string[] | null
+  /**
+   * May edit a product's affiliate links (admin-granted). Present on the
+   * /api/auth/identity payload because memberColumns includes it; absent means
+   * "unknown" — never treat a missing value as permission.
+   */
+  canManageAffiliateLinks?: boolean
 }
 
 interface IdentityResponse {

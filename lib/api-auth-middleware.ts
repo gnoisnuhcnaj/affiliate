@@ -2,6 +2,7 @@ import { cookies } from 'next/headers'
 import { NextResponse } from 'next/server'
 import { dashboardAuthEnabled, parseSessionToken, verifySessionToken, warnAuthDisabled, SESSION_COOKIE } from './dashboard-auth'
 import { getActiveStaffMember } from './api-team'
+import { canEditAffiliateLinks } from './pages'
 import { getDbOrThrow } from '@/db'
 import type { StaffRole } from '@/db/schema'
 import type { TeamMemberView } from './api-team'
@@ -103,15 +104,8 @@ export async function requireAuth(): Promise<NextResponse | null> {
  */
 export function requireAffiliateLinkAccess(gate: RoleGate): RoleGate {
   if (!gate.ok) return gate
-  // Admins grant this permission, so they must never be locked out of it.
-  if (gate.role === 'admin') return gate
-  // Check the rank too, not just the flag: this gate must stand on its own
-  // rather than trusting every caller to have run requireRole('editor')
-  // first. A viewer who somehow carries the flag must still be refused.
-  if (ROLE_RANK[gate.role] < ROLE_RANK.editor) {
-    return { ok: false, response: forbidden() }
-  }
-  if (!gate.member.canManageAffiliateLinks) {
+  // Same predicate the UI hides the form fields with (canEditAffiliateLinks).
+  if (!canEditAffiliateLinks(gate.member)) {
     return { ok: false, response: forbiddenAffiliateLinks() }
   }
   return gate
