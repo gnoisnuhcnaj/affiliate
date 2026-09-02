@@ -2,6 +2,16 @@
 
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -61,6 +71,10 @@ export function TeamMemberDialog({
   const [password, setPassword] = useState('')
   const [allPages, setAllPages] = useState(true)
   const [pages, setPages] = useState<string[]>([])
+  // Archive lives here (not as a row action): it is destructive, so it needs
+  // the confirmation copy in front of the operator, not one click in a table.
+  const [confirmArchive, setConfirmArchive] = useState(false)
+  const [archiving, setArchiving] = useState(false)
 
   // Reseed the form each time the dialog opens for a different target.
   useEffect(() => {
@@ -74,6 +88,8 @@ export function TeamMemberDialog({
     setAllPages(!member?.allowedPages)
     setPages(member?.allowedPages ?? [])
     setAttempted(false)
+    setConfirmArchive(false)
+    setArchiving(false)
   }, [open, member])
 
   const nameFilled = name.trim().length > 0
@@ -127,6 +143,29 @@ export function TeamMemberDialog({
     }
   }
 
+  // Archive = soft delete: the row stays so PIC references keep resolving.
+  // It also kills the member's login (ADR-0010).
+  const handleArchive = async () => {
+    if (!member) return
+    setArchiving(true)
+    try {
+      const res = await fetch(`/api/team/${member.id}`, { method: 'DELETE' })
+      const data = await res.json().catch(() => null)
+      if (!res.ok) {
+        toast.error(data?.error ?? 'Gagal mengarsipkan anggota')
+        return
+      }
+      toast.success('Anggota diarsipkan — data yang memakainya tetap menampilkan namanya')
+      setConfirmArchive(false)
+      onOpenChange(false)
+      onChanged?.()
+    } catch {
+      toast.error('Gagal mengarsipkan anggota')
+    } finally {
+      setArchiving(false)
+    }
+  }
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
@@ -134,7 +173,7 @@ export function TeamMemberDialog({
           <DialogTitle>{member ? 'Edit Anggota Tim' : 'Anggota Tim'}</DialogTitle>
           <DialogDescription>
             {member
-              ? 'Perbarui data anggota. Menonaktifkan dilakukan lewat aksi baris di tabel.'
+              ? 'Perbarui data anggota. Mengarsipkan dilakukan lewat tombol Arsip di bawah.'
               : 'Daftarkan pelaku operasional — human eksekutor konten atau identitas agent.'}
           </DialogDescription>
         </DialogHeader>
@@ -263,11 +302,45 @@ export function TeamMemberDialog({
             />
           </Field>
         </FieldGroup>
-        <DialogFooter>
-          <Button onClick={handleSubmit} disabled={saving}>
+        {/* sm:justify-between puts Archive on the LEFT, away from Simpan — a
+            destructive action must never sit next to the primary one. On mobile
+            the footer stacks, so order is reversed to keep Simpan on top. */}
+        <DialogFooter className="sm:justify-between">
+          {member ? (
+            <Button
+              variant="destructive"
+              onClick={() => setConfirmArchive(true)}
+              disabled={saving || archiving}
+              className="sm:mr-auto"
+            >
+              Arsip
+            </Button>
+          ) : (
+            <span className="hidden sm:block" />
+          )}
+          <Button onClick={handleSubmit} disabled={saving || archiving}>
             {saving ? 'Menyimpan...' : 'Simpan'}
           </Button>
         </DialogFooter>
+
+        <AlertDialog open={confirmArchive} onOpenChange={(next) => !next && setConfirmArchive(false)}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Arsipkan Anggota Tim?</AlertDialogTitle>
+              <AlertDialogDescription>
+                {member?.name} diarsipkan (bukan dihapus) — datanya tetap terhubung: produk, konten, dan akun
+                yang memakainya sebagai PIC tetap menampilkan namanya sampai PIC-nya diganti. Login anggota ini
+                juga langsung mati. Bisa dikembalikan kapan saja lewat tombol Aktifkan.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={archiving}>Batal</AlertDialogCancel>
+              <AlertDialogAction onClick={() => void handleArchive()} disabled={archiving}>
+                {archiving ? 'Mengarsipkan...' : 'Arsipkan'}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </DialogContent>
     </Dialog>
   )

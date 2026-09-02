@@ -2,16 +2,6 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -37,7 +27,6 @@ export function TeamPanel() {
   const [error, setError] = useState(false)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<TeamMemberData | null>(null)
-  const [pendingDelete, setPendingDelete] = useState<TeamMemberData | null>(null)
 
   const load = useCallback(async () => {
     try {
@@ -94,27 +83,6 @@ export function TeamPanel() {
     }
   }
 
-  // "Hapus" = arsip: the row is kept (status → inactive) so data that still
-  // references this member keeps resolving its name. Activating restores it.
-  // Archiving also kills the member's login (ADR-0010).
-  const confirmArchive = async () => {
-    const target = pendingDelete
-    setPendingDelete(null)
-    if (!target) return
-    try {
-      const res = await fetch(`/api/team/${target.id}`, { method: 'DELETE' })
-      const data = await res.json()
-      if (!res.ok) {
-        toast.error(data.error ?? 'Gagal mengarsipkan anggota')
-        return
-      }
-      toast.success('Anggota diarsipkan — data yang memakainya tetap menampilkan namanya')
-      void load()
-    } catch {
-      toast.error('Gagal mengarsipkan anggota')
-    }
-  }
-
   return (
     <div className="flex flex-col gap-6">
       <div className="flex items-center justify-between gap-4">
@@ -128,7 +96,7 @@ export function TeamPanel() {
               setDialogOpen(true)
             }}
           >
-            + Tambah Anggota
+            + New Team
           </Button>
         )}
       </div>
@@ -153,11 +121,11 @@ export function TeamPanel() {
           <Table>
             <TableHeader>
               <TableRow>
+                <TableHead>Status</TableHead>
                 <TableHead>Nama</TableHead>
                 <TableHead>Username</TableHead>
                 <TableHead>Tipe</TableHead>
                 <TableHead>Peran</TableHead>
-                <TableHead>Status</TableHead>
                 <TableHead>Link affiliate</TableHead>
                 <TableHead>Catatan</TableHead>
                 {isAdmin && <TableHead className="text-right">Aksi</TableHead>}
@@ -166,6 +134,11 @@ export function TeamPanel() {
             <TableBody>
               {members.map((m) => (
                 <TableRow key={m.id}>
+                  <TableCell>
+                    <Badge variant={m.status === 'active' ? 'default' : 'secondary'}>
+                      {m.status === 'active' ? 'Aktif' : 'Nonaktif'}
+                    </Badge>
+                  </TableCell>
                   <TableCell className="font-medium">{m.name}</TableCell>
                   <TableCell className="font-mono text-xs">{m.username ?? '—'}</TableCell>
                   <TableCell>
@@ -173,11 +146,6 @@ export function TeamPanel() {
                   </TableCell>
                   <TableCell>
                     {m.type === 'agent' ? <span className="text-muted-foreground">—</span> : <Badge variant="outline">{ROLE_LABEL[m.role ?? 'viewer'] ?? m.role}</Badge>}
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant={m.status === 'active' ? 'default' : 'secondary'}>
-                      {m.status === 'active' ? 'Aktif' : 'Nonaktif'}
-                    </Badge>
                   </TableCell>
                   <TableCell>
                     {m.type === 'agent' ? (
@@ -214,11 +182,7 @@ export function TeamPanel() {
                         >
                           Edit
                         </Button>
-                        {m.status === 'active' ? (
-                          <Button variant="destructive" size="sm" onClick={() => setPendingDelete(m)}>
-                            Arsip
-                          </Button>
-                        ) : (
+                        {m.status === 'inactive' && (
                           <Button variant="secondary" size="sm" onClick={() => void toggleStatus(m)}>
                             Aktifkan
                           </Button>
@@ -234,26 +198,7 @@ export function TeamPanel() {
       )}
 
       {isAdmin && (
-        <>
-          <TeamMemberDialog member={editing} open={dialogOpen} onOpenChange={setDialogOpen} onChanged={() => void load()} />
-
-          <AlertDialog open={!!pendingDelete} onOpenChange={(open) => !open && setPendingDelete(null)}>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>Arsipkan Anggota Tim?</AlertDialogTitle>
-                <AlertDialogDescription>
-                  {pendingDelete?.name} diarsipkan (bukan dihapus) — datanya tetap terhubung: produk, konten, dan
-                  akun yang memakainya sebagai PIC tetap menampilkan namanya sampai PIC-nya diganti. Login anggota
-                  ini juga langsung mati. Bisa dikembalikan kapan saja lewat tombol Aktifkan.
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>Batal</AlertDialogCancel>
-                <AlertDialogAction onClick={() => void confirmArchive()}>Arsipkan</AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
-        </>
+        <TeamMemberDialog member={editing} open={dialogOpen} onOpenChange={setDialogOpen} onChanged={() => void load()} />
       )}
     </div>
   )
