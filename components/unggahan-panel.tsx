@@ -40,6 +40,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import {
   formatDeltaValue,
   formatMetricValue,
@@ -399,15 +400,22 @@ export function UnggahanPanel() {
               </Button>
             </>
           )}
-          <Button
-            onClick={() => {
-              setEditing(null)
-              setDialogOpen(true)
-            }}
-          >
-            <Plus />
-            New Upload
-          </Button>
+          {/* Disabled on purpose: creating an Unggahan from this page is being
+              moved to admin-only, but POST /api/unggahan is shared with Quick
+              Report on /content (where editors must keep the right to create).
+              Gating it here in the UI first avoids blocking that decision; the
+              server-side split is tracked separately. */}
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span className="inline-flex">
+                <Button disabled>
+                  <Plus />
+                  New Upload
+                </Button>
+              </span>
+            </TooltipTrigger>
+            <TooltipContent>Sementara dinonaktifkan — catat lewat Quick Report di Content</TooltipContent>
+          </Tooltip>
         </div>
       </div>
 
@@ -421,7 +429,7 @@ export function UnggahanPanel() {
       )}
       {rows !== null && rows.length === 0 && (
         <p className="text-sm text-muted-foreground">
-          Belum ada unggahan tercatat. Klik “+ New Upload” untuk mencatat publikasi pertama.
+          Belum ada unggahan tercatat — catatkan lewat Quick Report di halaman Content.
         </p>
       )}
       {rows !== null && rows.length > 0 && filtered.length === 0 && (
