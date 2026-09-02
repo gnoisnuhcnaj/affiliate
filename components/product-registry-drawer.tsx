@@ -78,6 +78,8 @@ export function ProductRegistryDrawer({ product, open, onClose, brandOptions = [
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [saving, setSaving] = useState(false)
+  /** Set on a failed Simpan — drives the per-field error messages. */
+  const [attempted, setAttempted] = useState(false)
 
   // Field drafts. They are re-seeded whenever a different product is opened,
   // and deliberately NOT re-seeded after a successful save: overwriting the
@@ -115,61 +117,60 @@ export function ProductRegistryDrawer({ product, open, onClose, brandOptions = [
   const shopeeError = platformLinkError('shopee', shopeeLink)
   const tiktokError = platformLinkError('tiktok', tiktokLink)
 
-  /** PATCH one field. Returns true when the server accepted it. */
-  const saveField = async (
-    payload: Record<string, string | null>,
-    successMessage: string,
-  ): Promise<boolean> => {
+  /**
+   * Nothing is written until Simpan is pressed. Save-on-blur was tried first
+   * and rejected: every field became its own request, and there was no way to
+   * abandon a half-typed correction.
+   */
+  const hasChanges =
+    name.trim() !== product.productName ||
+    (brand ?? '').trim() !== product.brand ||
+    shopeeLink.trim() !== (product.shopeeLink ?? '') ||
+    tiktokLink.trim() !== (product.tiktokLink ?? '') ||
+    picMemberId !== product.picMemberId
+
+  const blocked = shopeeError !== null || tiktokError !== null
+
+  const resetDrafts = () => {
+    setName(product.productName)
+    setBrand(product.brand || null)
+    setShopeeLink(product.shopeeLink ?? '')
+    setTiktokLink(product.tiktokLink ?? '')
+    setPicMemberId(product.picMemberId)
+    setAttempted(false)
+  }
+
+  const handleSave = async () => {
+    setAttempted(true)
+    if (!name.trim() || !brand?.trim() || !shopeeLink.trim() || !picMemberId) return
+    if (blocked) return
+
     setSaving(true)
     try {
       const res = await fetch(`/api/products/${product.id}`, {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          name: name.trim(),
+          brand: brand.trim(),
+          shopeeLink: shopeeLink.trim(),
+          tiktokLink: tiktokLink.trim() || null,
+          picMemberId,
+        }),
       })
       const data = await res.json().catch(() => null)
       if (!res.ok) {
         toast.error(data?.error ?? 'Gagal menyimpan perubahan')
-        return false
+        return
       }
-      toast.success(successMessage)
+      toast.success('Produk disimpan')
+      setAttempted(false)
       router.refresh()
-      return true
     } catch {
       toast.error('Gagal menyimpan perubahan')
-      return false
     } finally {
       setSaving(false)
     }
-  }
-
-  /**
-   * Save-on-blur for text fields: skip when the value is unchanged, and refuse
-   * to save an invalid link so a typo cannot wipe a working one.
-   */
-  const commitText = (
-    value: string,
-    original: string,
-    field: 'name' | 'brand' | 'shopeeLink' | 'tiktokLink',
-    label: string,
-  ) => {
-    const trimmed = value.trim()
-    if (trimmed === original) return
-    if (field === 'shopeeLink' || field === 'tiktokLink') {
-      const error = platformLinkError(field === 'shopeeLink' ? 'shopee' : 'tiktok', trimmed)
-      if (error) {
-        toast.error(error)
-        return
-      }
-    }
-    if ((field === 'name' || field === 'brand') && trimmed.length === 0) {
-      toast.error(`${label} wajib diisi.`)
-      // Restore the stored value so the field is not left visibly empty.
-      if (field === 'name') setName(original)
-      else setBrand(original)
-      return
-    }
-    void saveField({ [field]: field === 'tiktokLink' ? trimmed || null : trimmed }, `${label} diperbarui`)
   }
 
   const handleCopy = async (text: string, label: string) => {
@@ -220,33 +221,33 @@ export function ProductRegistryDrawer({ product, open, onClose, brandOptions = [
                   id="registry-drawer-name"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  onBlur={() => commitText(name, product.productName, 'name', 'Nama produk')}
+                  aria-invalid={(attempted && !name.trim()) || undefined}
                   disabled={saving}
                 />
               ) : (
                 <span className="text-sm font-medium">{product.productName}</span>
               )}
+              {canEdit && attempted && !name.trim() && (
+                <FieldError>Nama produk wajib diisi.</FieldError>
+              )}
             </Field>
 
-            <Field>
+            <Field data-invalid={(attempted && !brand?.trim()) || undefined}>
               <FieldLabel>Brand</FieldLabel>
               {canEdit ? (
                 <Autocomplete
                   options={brandOptions}
                   value={brand}
-                  onChange={(next) => {
-                    setBrand(next)
-                    // Select/pick commits immediately — there is no blur to wait
-                    // for, and the operator has already made their choice.
-                    if (next !== null && next.trim() !== product.brand) {
-                      void saveField({ brand: next.trim() }, 'Brand diperbarui')
-                    }
-                  }}
+                  onChange={setBrand}
                   placeholder="Pilih brand atau ketik yang baru"
                   allowCreate
+                  invalid={attempted && !brand?.trim()}
                 />
               ) : (
                 <span className="text-sm font-medium">{product.brand}</span>
+              )}
+              {canEdit && attempted && !brand?.trim() && (
+                <FieldError>Brand wajib diisi.</FieldError>
               )}
             </Field>
 
@@ -260,10 +261,7 @@ export function ProductRegistryDrawer({ product, open, onClose, brandOptions = [
                   value={shopeeLink}
                   readOnly={!canEdit}
                   onChange={(e) => canEdit && setShopeeLink(e.target.value)}
-                  onBlur={() =>
-                    canEdit && commitText(shopeeLink, product.shopeeLink ?? '', 'shopeeLink', 'Link produk Shopee')
-                  }
-                  aria-invalid={shopeeError !== null || undefined}
+                  aria-invalid={(attempted && (shopeeError !== null || !shopeeLink.trim())) || undefined}
                   className="flex-1 truncate font-mono text-xs"
                   placeholder="Belum diisi"
                 />
@@ -277,6 +275,9 @@ export function ProductRegistryDrawer({ product, open, onClose, brandOptions = [
                 </Button>
               </div>
               {shopeeError !== null && <FieldError>{shopeeError}</FieldError>}
+              {canEdit && attempted && !shopeeLink.trim() && !shopeeError && (
+                <FieldError>Link produk Shopee wajib diisi.</FieldError>
+              )}
             </Field>
 
             <Field data-invalid={tiktokError !== null || undefined}>
@@ -287,9 +288,6 @@ export function ProductRegistryDrawer({ product, open, onClose, brandOptions = [
                   value={tiktokLink}
                   readOnly={!canEdit}
                   onChange={(e) => canEdit && setTiktokLink(e.target.value)}
-                  onBlur={() =>
-                    canEdit && commitText(tiktokLink, product.tiktokLink ?? '', 'tiktokLink', 'Link produk TikTok')
-                  }
                   aria-invalid={tiktokError !== null || undefined}
                   className="flex-1 truncate font-mono text-xs"
                   placeholder="Opsional"
@@ -326,17 +324,11 @@ export function ProductRegistryDrawer({ product, open, onClose, brandOptions = [
               <Field>
                 <FieldLabel>PIC Register</FieldLabel>
                 {canEdit ? (
-                  <Select
-                    value={picMemberId ?? undefined}
-                    onValueChange={(next) => {
-                      setPicMemberId(next)
-                      if (next !== product.picMemberId) {
-                        void saveField({ picMemberId: next }, 'PIC Register diperbarui')
-                      }
-                    }}
-                    disabled={saving}
-                  >
-                    <SelectTrigger className="w-full">
+                  <Select value={picMemberId ?? undefined} onValueChange={setPicMemberId} disabled={saving}>
+                    <SelectTrigger
+                      className="w-full"
+                      aria-invalid={(attempted && !picMemberId) || undefined}
+                    >
                       <SelectValue placeholder="Pilih PIC" />
                     </SelectTrigger>
                     <SelectContent>
@@ -351,18 +343,39 @@ export function ProductRegistryDrawer({ product, open, onClose, brandOptions = [
                   // Legacy rows carry a name but no FK — show the resolved text.
                   <span className="text-sm">{product.picName || '—'}</span>
                 )}
+                {canEdit && attempted && !picMemberId && <FieldError>PIC wajib dipilih.</FieldError>}
               </Field>
             </div>
           </FieldGroup>
         </div>
 
         <DrawerFooter className="flex-row justify-center gap-2 border-t">
-          <Button variant="outline" onClick={onClose}>
-            Tutup
-          </Button>
-          <Button variant="destructive" onClick={() => setConfirmDelete(true)} disabled={deleting}>
-            Hapus Produk
-          </Button>
+          {canEdit && hasChanges ? (
+            <>
+              {/* Batal restores the stored values — it does not close, so the
+                  operator can see what they are discarding. */}
+              <Button variant="outline" onClick={resetDrafts} disabled={saving}>
+                Batal
+              </Button>
+              <Button variant="destructive" onClick={() => setConfirmDelete(true)} disabled={saving || deleting}>
+                Hapus Produk
+              </Button>
+              {/* Never disabled for validation — repo convention: let the click
+                  land, then show what is missing. Disabled only while in-flight. */}
+              <Button onClick={() => void handleSave()} disabled={saving}>
+                {saving ? 'Menyimpan...' : 'Simpan'}
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button variant="outline" onClick={onClose}>
+                Tutup
+              </Button>
+              <Button variant="destructive" onClick={() => setConfirmDelete(true)} disabled={deleting}>
+                Hapus Produk
+              </Button>
+            </>
+          )}
         </DrawerFooter>
 
         <AlertDialog open={confirmDelete} onOpenChange={(open) => !open && setConfirmDelete(false)}>
