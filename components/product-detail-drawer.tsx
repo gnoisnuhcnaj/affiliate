@@ -223,11 +223,6 @@ export function ProductDetailDrawer({
                 )}
               </Field>
 
-              <Field>
-                <FieldLabel>PIC</FieldLabel>
-                <span className="text-sm">{product.picName || '—'}</span>
-              </Field>
-
               {!primaryRef && (
                 <p className="text-xs text-muted-foreground">
                   Konten ini belum terhubung ke produk terdaftar — nama dan brand tidak bisa diubah.
@@ -236,12 +231,23 @@ export function ProductDetailDrawer({
 
               <Separator />
 
-              <Field>
-                <FieldLabel>Ditambahkan</FieldLabel>
-                <span className="text-sm text-muted-foreground">
-                  {formatDate(product.uploadedAt)}
-                </span>
-              </Field>
+              {/* Same footer pair as the Brand Product registry drawer: both
+                  values are metadata ABOUT the row (when / who registered it),
+                  not editable content data. Two columns fit ~480px; they stack
+                  below sm. */}
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field>
+                  <FieldLabel>Date Register</FieldLabel>
+                  <span className="text-sm text-muted-foreground">
+                    {formatDate(product.uploadedAt)}
+                  </span>
+                </Field>
+
+                <Field>
+                  <FieldLabel>PIC Register</FieldLabel>
+                  <span className="text-sm">{product.picName || '—'}</span>
+                </Field>
+              </div>
             </FieldGroup>
           </div>
 
