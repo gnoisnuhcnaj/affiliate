@@ -27,6 +27,7 @@ import { Separator } from '@/components/ui/separator'
 import type { GalleryPhoto } from './gallery-grid'
 import { ContentProductsTable } from '@/components/content-products-table'
 import type { UploadableProduct } from '@/components/gallery-upload-sheet'
+import { formatDateTime } from '@/lib/format'
 
 // The 9:16 carousel card is sized by viewport height, so its rendered width is
 // dynamic. The drawer mirrors that with the same formula (9/16 of the card's
@@ -170,21 +171,6 @@ export function ProductDetailDrawer({
     }
   }
 
-  const formatDate = (dateString?: string) => {
-    if (!dateString) return '—'
-    try {
-      return new Date(dateString).toLocaleDateString('id-ID', {
-        year: 'numeric',
-        month: 'long',
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      })
-    } catch {
-      return dateString
-    }
-  }
-
   return (
     <>
       <Drawer open={open} onOpenChange={(next) => !next && onClose()}>
@@ -239,7 +225,7 @@ export function ProductDetailDrawer({
                 <Field>
                   <FieldLabel>Date Register</FieldLabel>
                   <span className="text-sm text-muted-foreground">
-                    {formatDate(product.uploadedAt)}
+                    {formatDateTime(product.uploadedAt)}
                   </span>
                 </Field>
 
