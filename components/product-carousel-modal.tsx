@@ -653,6 +653,7 @@ export function ProductCarouselModal({
   onPhotoDeleted,
   overlay,
   renderDrawer,
+  showReportActions,
 }: ProductCarouselModalProps) {
   // The action column (Quick Report / Auto Schedule / the report panel) floats
   // OUTSIDE DialogContent — it is positioned past the card to keep the photo
@@ -720,6 +721,10 @@ export function ProductCarouselModal({
           onPhotoDeleted={onPhotoDeleted}
           overlay={overlay}
           renderDrawer={renderDrawer}
+          // Forwarded: every other prop here is, and omitting this one made the
+          // body fall back to its default (true) — so Brand Product's List view
+          // showed Quick Report even though its caller passed false.
+          showReportActions={showReportActions}
           actionsRef={actionsRef}
         />
       </DialogContent>
