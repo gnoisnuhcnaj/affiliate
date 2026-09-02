@@ -5,10 +5,9 @@ import { describe, expect, it } from 'vitest'
  * Layout regression guard.
  *
  * The product drawer is only as wide as the 9:16 carousel card (<=480px). A
- * filled affiliate row packs a long link plus three actions (Salin / Ganti /
- * Hapus) into one flex row. Without wrapping, the actions keep their natural
- * width, the link absorbs the rest, and the LAST button is clipped out of view
- * — which is exactly how "Hapus" appeared to be missing entirely.
+ * filled affiliate row packs a long link plus its actions (Salin / Ganti) into
+ * one flex row. Without wrapping, the actions keep their natural width, the
+ * link absorbs the rest, and the LAST button is clipped out of view.
  *
  * Rendering this needs a DOM + component renderer; asserting the layout
  * contract from the source keeps the guard without adding test dependencies.
@@ -30,18 +29,51 @@ describe('baris link afiliasi', () => {
     expect(SOURCE).toMatch(/min-w-0 flex-1 basis-full truncate/)
   })
 
-  it('tetap menyediakan aksi Hapus pada baris terisi', () => {
-    expect(SOURCE).toMatch(/onClick=\{\(\) => setDeletingPlatform\(platform\)\}/)
+  it('TIDAK menyediakan aksi Hapus — link hanya bisa diisi atau diganti', () => {
+    // Hapus dihilangkan total: untuk peran apa pun. Tidak ada tombol, tidak ada
+    // AlertDialog konfirmasi, tidak ada pemanggil DELETE endpoint dari drawer.
+    expect(SOURCE).not.toMatch(/setDeletingPlatform/)
+    expect(SOURCE).not.toMatch(/deleteLink/)
+    expect(SOURCE).not.toMatch(/method: 'DELETE'/)
+    expect(SOURCE).not.toMatch(/from '@\/components\/ui\/alert-dialog'/)
   })
 
-  it('Hapus memakai AlertDialog, bukan window.confirm', () => {
-    expect(SOURCE).toMatch(/<AlertDialog open=\{!!deletingPlatform\}/)
+  /**
+   * The drawer is the MAIN place affiliate links get filled in, yet it was the
+   * one surface left ungated while the register form and the list's Aksi button
+   * were already gated — so an editor without the flag still saw Ganti/Hapus
+   * and only hit 403 on submit. These assertions tie the mutating actions to
+   * the same predicate the server gate enforces.
+   */
+  describe('aksi mutasi terikat pada hak', () => {
+    it('memakai predikat yang sama dengan gate server', () => {
+      expect(SOURCE).toMatch(/import \{ canEditAffiliateLinks \} from '@\/lib\/pages'/)
+      expect(SOURCE).toMatch(/const canManage = currentUser === null \|\| canEditAffiliateLinks\(currentUser\)/)
+    })
+
+    it('Tambah dan Ganti berada di balik canManage', () => {
+      // Setiap aksi yang menulis harus kondisional: {canManage && (...)}
+      expect(SOURCE).toMatch(
+        /\{canManage && \(\s*\n\s*<Button size="sm" variant="outline" onClick=\{\(\) => startEdit\(platform\)\}>/,
+      )
+      expect(SOURCE).toMatch(
+        /\{canManage && \(\s*\n\s*<Button size="sm" variant="ghost" onClick=\{\(\) => startEdit\(platform\)\}>/,
+      )
+    })
+
+    it('Salin tetap tersedia untuk semua — ia hanya menyalin', () => {
+      // Salin sits OUTSIDE the canManage blocks on purpose: it changes nothing.
+      expect(SOURCE).toMatch(
+        /<Button size="sm" variant="ghost" onClick=\{\(\) => void copyToClipboard\(row\.link, linkLabel\)\}>/,
+      )
+      expect(SOURCE).toMatch(/Salin stays available to everyone/)
+    })
+  })
+
+  it('tidak memakai window.confirm untuk konfirmasi apa pun', () => {
+    // Aturan repo: konfirmasi destruktif memakai AlertDialog. Tidak ada lagi
+    // aksi destruktif di sini, tetapi window.confirm tidak boleh muncul kembali.
     expect(SOURCE).not.toMatch(/window\.confirm/)
-  })
-
-  it('konfirmasi menyebut efek penghapusan, bukan sekadar "yakin?"', () => {
-    // The consequence is the point: comments fall back to the catalog link.
-    expect(SOURCE).toMatch(/memakai link katalog langsung/)
   })
 
   it('baris kosong juga bisa membungkus', () => {

@@ -94,10 +94,10 @@ export async function POST(request: Request) {
     const affiliateTiktokLink = String(form.get('affiliateTiktokLink') ?? '').trim()
     const affiliateTiktokAccountId = String(form.get('affiliateTiktokAccountId') ?? '').trim()
     if (Boolean(affiliateShopeeLink) !== Boolean(affiliateShopeeAccountId)) {
-      return NextResponse.json({ error: 'Link affiliate Shopee harus diisi bersama akun affiliate-nya' }, { status: 400 })
+      return NextResponse.json({ error: 'Affiliate - Link Shopee harus diisi bersama Affiliate - Akun Shopee' }, { status: 400 })
     }
     if (Boolean(affiliateTiktokLink) !== Boolean(affiliateTiktokAccountId)) {
-      return NextResponse.json({ error: 'Link affiliate TikTok harus diisi bersama akun affiliate-nya' }, { status: 400 })
+      return NextResponse.json({ error: 'Affiliate - Link TikTok harus diisi bersama Affiliate - Akun TikTok' }, { status: 400 })
     }
     // Creating a product with affiliate links attached is still writing
     // affiliate links — so it needs the same permission as the dedicated
@@ -158,7 +158,7 @@ export async function POST(request: Request) {
           .where(and(eq(accounts.id, affiliateShopeeAccountId), isNull(accounts.archivedAt)))
       )[0]
       if (!account || account.platform !== 'shopee') {
-        return NextResponse.json({ error: 'Akun Shopee pemilik link tidak ditemukan di Registry Akun' }, { status: 400 })
+        return NextResponse.json({ error: 'Affiliate - Akun Shopee tidak ditemukan di Registry Akun' }, { status: 400 })
       }
       affiliateRows.push({ platform: 'shopee', link: affiliateShopeeLink, accountId: affiliateShopeeAccountId })
     }
@@ -170,7 +170,7 @@ export async function POST(request: Request) {
           .where(and(eq(accounts.id, affiliateTiktokAccountId), isNull(accounts.archivedAt)))
       )[0]
       if (!account || account.platform !== 'tiktok') {
-        return NextResponse.json({ error: 'Akun TikTok pemilik link tidak ditemukan di Registry Akun' }, { status: 400 })
+        return NextResponse.json({ error: 'Affiliate - Akun TikTok tidak ditemukan di Registry Akun' }, { status: 400 })
       }
       affiliateRows.push({ platform: 'tiktok', link: affiliateTiktokLink, accountId: affiliateTiktokAccountId })
     }

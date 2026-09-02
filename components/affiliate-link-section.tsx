@@ -3,16 +3,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
@@ -21,9 +11,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Separator } from '@/components/ui/separator'
 import { toAccountOptions, type PickerAccountOption } from '@/lib/account-options'
 import { ACCOUNTS_API } from '@/lib/api-paths'
-import { AFFILIATE_PLATFORMS } from '@/db/schema'
+import { AFFILIATE_PLATFORMS, type AffiliatePlatform } from '@/db/schema'
+import { affiliateLinkLabel, affiliatePlatformName } from '@/lib/affiliate-labels'
+import { canEditAffiliateLinks } from '@/lib/pages'
+import { useCurrentUser } from '@/hooks/use-current-user'
 
-const PLATFORM_LABELS: Record<string, string> = { shopee: 'Shopee', tiktok: 'TikTok' }
+// Platform display name comes from lib/affiliate-labels so every screen
+// spells it the same way.
+const platformName = affiliatePlatformName
 
 interface AffiliateLinkRow {
   platform: string
@@ -41,12 +36,17 @@ export function AffiliateLinkSection({ productId }: { productId: string }) {
   const router = useRouter()
   const [links, setLinks] = useState<AffiliateLinkRow[] | null>(null)
   const [accounts, setAccounts] = useState<PickerAccountOption[]>([])
-  const [editingPlatform, setEditingPlatform] = useState<string | null>(null)
+  const [editingPlatform, setEditingPlatform] = useState<AffiliatePlatform | null>(null)
   const [linkDraft, setLinkDraft] = useState('')
   const [accountDraft, setAccountDraft] = useState<string | null>(null)
   const [attempted, setAttempted] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [deletingPlatform, setDeletingPlatform] = useState<string | null>(null)
+  // Same predicate as the register form, the list's Aksi button, and the server
+  // gate — so this section never offers an edit or delete the API would refuse
+  // with 403. `user === null` (dev fail-open / identity not fetched yet) keeps
+  // the actions visible so local flows stay unblocked.
+  const { user: currentUser } = useCurrentUser()
+  const canManage = currentUser === null || canEditAffiliateLinks(currentUser)
 
   const reload = useCallback(async () => {
     try {
@@ -60,7 +60,7 @@ export function AffiliateLinkSection({ productId }: { productId: string }) {
       setLinks(linksData.links as AffiliateLinkRow[])
       setAccounts(toAccountOptions(accountsData.accounts ?? [], AFFILIATE_PLATFORMS))
     } catch {
-      toast.error('Gagal memuat link afiliasi')
+      toast.error('Gagal memuat link affiliate')
     }
   }, [productId])
 
@@ -75,7 +75,7 @@ export function AffiliateLinkSection({ productId }: { productId: string }) {
     return () => window.removeEventListener('focus', onFocus)
   }, [reload])
 
-  const startEdit = (platform: string) => {
+  const startEdit = (platform: AffiliatePlatform) => {
     const existing = links?.find((l) => l.platform === platform)
     setEditingPlatform(platform)
     setLinkDraft(existing?.link ?? '')
@@ -98,34 +98,17 @@ export function AffiliateLinkSection({ productId }: { productId: string }) {
       })
       const data = await res.json()
       if (!res.ok) {
-        toast.error(data.error ?? 'Gagal menyimpan link afiliasi')
+        toast.error(data.error ?? 'Gagal menyimpan link affiliate')
         return
       }
-      toast.success(`Link afiliasi ${PLATFORM_LABELS[editingPlatform]} disimpan`)
+      toast.success(`${affiliateLinkLabel(editingPlatform)} disimpan`)
       setEditingPlatform(null)
       await reload()
       router.refresh()
     } catch {
-      toast.error('Gagal menyimpan link afiliasi')
+      toast.error('Gagal menyimpan link affiliate')
     } finally {
       setSaving(false)
-    }
-  }
-
-  const deleteLink = async () => {
-    if (!deletingPlatform) return
-    setDeletingPlatform(null)
-    try {
-      const res = await fetch(`/api/products/${productId}/affiliate-links?platform=${deletingPlatform}`, { method: 'DELETE' })
-      if (!res.ok) {
-        toast.error('Gagal menghapus link afiliasi')
-        return
-      }
-      toast.success('Link afiliasi dihapus — produk kembali memakai link katalog langsung')
-      await reload()
-      router.refresh()
-    } catch {
-      toast.error('Gagal menghapus link afiliasi')
     }
   }
 
@@ -138,15 +121,16 @@ export function AffiliateLinkSection({ productId }: { productId: string }) {
     }
   }
 
-  const renderPlatform = (platform: string) => {
-    const label = PLATFORM_LABELS[platform]
+  const renderPlatform = (platform: AffiliatePlatform) => {
+    const label = platformName(platform)
+    const linkLabel = affiliateLinkLabel(platform)
     const row = links?.find((l) => l.platform === platform)
 
     if (editingPlatform === platform) {
       const eligible = accounts.filter((a) => a.platform === platform)
       return (
         <Field key={platform} data-invalid={undefined}>
-          <FieldLabel>Link afiliasi {label}</FieldLabel>
+          <FieldLabel>{linkLabel}</FieldLabel>
           <div className="flex flex-col gap-2">
             <Input
               value={linkDraft}
@@ -168,7 +152,7 @@ export function AffiliateLinkSection({ productId }: { productId: string }) {
             </Select>
             {eligible.length === 0 && (
               <p className="text-xs text-muted-foreground">
-                Belum ada akun affiliate {label}. Tambahkan dulu di halaman Akun → tab Akun Affiliate.
+                Belum ada Akun Affiliate {label}. Tambahkan dulu di halaman Akun.
               </p>
             )}
             {attempted && (!linkDraft.trim() || !accountDraft) && (
@@ -190,16 +174,20 @@ export function AffiliateLinkSection({ productId }: { productId: string }) {
     if (!row) {
       return (
         <Field key={platform}>
-          <FieldLabel>Link afiliasi {label}</FieldLabel>
+          <FieldLabel>{linkLabel}</FieldLabel>
           {/* Same wrapping rule as the filled row: the drawer is narrow, so the
               action must be able to drop below the text rather than clip. */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="min-w-0 flex-1 text-sm text-muted-foreground">
-              Belum ada — komentar memakai link produk langsung
+              {canManage
+                ? 'Belum ada — komentar memakai link produk langsung'
+                : 'Belum ada — hanya admin atau editor yang diberi hak yang bisa mengisi'}
             </span>
-            <Button size="sm" variant="outline" onClick={() => startEdit(platform)}>
-              + Tambah
-            </Button>
+            {canManage && (
+              <Button size="sm" variant="outline" onClick={() => startEdit(platform)}>
+                + Tambah
+              </Button>
+            )}
           </div>
         </Field>
       )
@@ -208,7 +196,9 @@ export function AffiliateLinkSection({ productId }: { productId: string }) {
     return (
       <Field key={platform}>
         <FieldLabel>
-          Link afiliasi {label}{' '}
+          {linkLabel}{' '}
+          {/* The owner sits next to the label: it answers "commission goes to
+              whom?" — the question the affiliate link exists to answer. */}
           <Badge variant="secondary" className="ml-1 align-middle">
             {row.accountName}
           </Badge>
@@ -228,15 +218,16 @@ export function AffiliateLinkSection({ productId }: { productId: string }) {
             {row.link}
           </a>
           <div className="flex shrink-0 items-center gap-1">
-            <Button size="sm" variant="ghost" onClick={() => void copyToClipboard(row.link, `Link afiliasi ${label}`)}>
+            {/* Salin stays available to everyone: it only copies to the
+                clipboard and changes nothing. */}
+            <Button size="sm" variant="ghost" onClick={() => void copyToClipboard(row.link, linkLabel)}>
               Salin
             </Button>
-            <Button size="sm" variant="ghost" onClick={() => startEdit(platform)}>
-              Ganti
-            </Button>
-            <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setDeletingPlatform(platform)}>
-              Hapus
-            </Button>
+            {canManage && (
+              <Button size="sm" variant="ghost" onClick={() => startEdit(platform)}>
+                Ganti
+              </Button>
+            )}
           </div>
         </div>
       </Field>
@@ -257,20 +248,6 @@ export function AffiliateLinkSection({ productId }: { productId: string }) {
       <Separator />
       {renderPlatform('shopee')}
       {renderPlatform('tiktok')}
-      <AlertDialog open={!!deletingPlatform} onOpenChange={(open) => !open && setDeletingPlatform(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Hapus link afiliasi?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Komentar untuk produk ini akan memakai link katalog langsung{deletingPlatform ? ` ${PLATFORM_LABELS[deletingPlatform]}` : ''} tanpa tracking afiliasi.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Batal</AlertDialogCancel>
-            <AlertDialogAction onClick={() => void deleteLink()}>Hapus</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </FieldGroup>
   )
 }

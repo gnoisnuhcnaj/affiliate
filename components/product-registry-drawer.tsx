@@ -22,19 +22,32 @@ import {
   DrawerHeader,
   DrawerTitle,
 } from '@/components/ui/drawer'
-import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Separator } from '@/components/ui/separator'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { Autocomplete } from './autocomplete-combobox'
 import { type PicMemberOption } from './gallery-upload-sheet'
 import { AffiliateLinkSection } from './affiliate-link-section'
-import { EditProductDialog } from './edit-product-dialog'
 import { CAROUSEL_DRAWER_WIDTH } from './product-detail-drawer'
 import { formatDateTime } from '@/lib/format'
+import { platformLinkError } from '@/lib/products'
+import { useCurrentUser } from '@/hooks/use-current-user'
 
 // Detail drawer for a REGISTRY product (Brand Product page). Visual design
 // mirrors ProductDetailDrawer (photo drawer on the Content page) exactly.
-// The direct catalog links and identity fields are read-only here — use the
-// Edit dialog; affiliate links are managed per platform in this drawer.
+//
+// Identity fields and the direct catalog links are edited IN PLACE — there is
+// no separate edit dialog anymore. Saving happens on blur / selection, one
+// field per request, because the drawer is the only place these are edited and
+// a "Simpan" button would mean a second click for every small correction.
+// Affiliate links stay in their own section (they carry an extra permission).
 export interface ProductRegistryDetail {
   id: string
   productName: string
@@ -64,9 +77,100 @@ export function ProductRegistryDrawer({ product, open, onClose, brandOptions = [
   const router = useRouter()
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
-  const [editing, setEditing] = useState(false)
+  const [saving, setSaving] = useState(false)
+
+  // Field drafts. They are re-seeded whenever a different product is opened,
+  // and deliberately NOT re-seeded after a successful save: overwriting the
+  // draft mid-typing would fight the operator's cursor.
+  const [name, setName] = useState(product?.productName ?? '')
+  const [brand, setBrand] = useState<string | null>(product?.brand ?? null)
+  const [shopeeLink, setShopeeLink] = useState(product?.shopeeLink ?? '')
+  const [tiktokLink, setTiktokLink] = useState(product?.tiktokLink ?? '')
+  const [picMemberId, setPicMemberId] = useState(product?.picMemberId ?? null)
+  /**
+   * Which product the drafts were seeded from, AND whether the drawer was open
+   * at the time. Tracking `open` too is what makes a re-open discard abandoned
+   * edits: keying on the id alone would keep a stale draft after the operator
+   * closed the drawer without saving, then opened the same product again.
+   */
+  const [seededFor, setSeededFor] = useState<string | null>(null)
+  const seedKey = product && open ? `${product.id}:${open}` : null
+
+  if (seedKey !== null && seededFor !== seedKey) {
+    setName(product!.productName)
+    setBrand(product!.brand || null)
+    setShopeeLink(product!.shopeeLink ?? '')
+    setTiktokLink(product!.tiktokLink ?? '')
+    setPicMemberId(product!.picMemberId)
+    setSeededFor(seedKey)
+  }
+
+  // Viewer sees the drawer read-only; editor and above may edit the ordinary
+  // product fields. Affiliate links carry their own, narrower permission.
+  const { user: currentUser } = useCurrentUser()
+  const canEdit = currentUser === null || currentUser.role !== 'viewer'
 
   if (!product) return null
+
+  const shopeeError = platformLinkError('shopee', shopeeLink)
+  const tiktokError = platformLinkError('tiktok', tiktokLink)
+
+  /** PATCH one field. Returns true when the server accepted it. */
+  const saveField = async (
+    payload: Record<string, string | null>,
+    successMessage: string,
+  ): Promise<boolean> => {
+    setSaving(true)
+    try {
+      const res = await fetch(`/api/products/${product.id}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok) {
+        toast.error(data?.error ?? 'Gagal menyimpan perubahan')
+        return false
+      }
+      toast.success(successMessage)
+      router.refresh()
+      return true
+    } catch {
+      toast.error('Gagal menyimpan perubahan')
+      return false
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  /**
+   * Save-on-blur for text fields: skip when the value is unchanged, and refuse
+   * to save an invalid link so a typo cannot wipe a working one.
+   */
+  const commitText = (
+    value: string,
+    original: string,
+    field: 'name' | 'brand' | 'shopeeLink' | 'tiktokLink',
+    label: string,
+  ) => {
+    const trimmed = value.trim()
+    if (trimmed === original) return
+    if (field === 'shopeeLink' || field === 'tiktokLink') {
+      const error = platformLinkError(field === 'shopeeLink' ? 'shopee' : 'tiktok', trimmed)
+      if (error) {
+        toast.error(error)
+        return
+      }
+    }
+    if ((field === 'name' || field === 'brand') && trimmed.length === 0) {
+      toast.error(`${label} wajib diisi.`)
+      // Restore the stored value so the field is not left visibly empty.
+      if (field === 'name') setName(original)
+      else setBrand(original)
+      return
+    }
+    void saveField({ [field]: field === 'tiktokLink' ? trimmed || null : trimmed }, `${label} diperbarui`)
+  }
 
   const handleCopy = async (text: string, label: string) => {
     try {
@@ -102,68 +206,134 @@ export function ProductRegistryDrawer({ product, open, onClose, brandOptions = [
       <DrawerContent className={`mx-auto ${CAROUSEL_DRAWER_WIDTH}`}>
         <DrawerHeader className="text-center">
           <DrawerTitle>Detail Produk</DrawerTitle>
-          <DrawerDescription>Informasi produk, link katalog langsung, dan link afiliasi</DrawerDescription>
+          <DrawerDescription>Informasi produk, link produk langsung, dan link affiliate</DrawerDescription>
         </DrawerHeader>
 
         <div className="max-h-[60vh] overflow-y-auto px-4 pb-2">
           <FieldGroup>
+            {/* Identity fields — editable in place when the role allows it.
+                Read-only below still renders the value, just as plain text. */}
             <Field>
-              <FieldLabel>Nama Produk</FieldLabel>
-              <span className="text-sm font-medium">{product.productName}</span>
+              <FieldLabel htmlFor="registry-drawer-name">Nama Produk</FieldLabel>
+              {canEdit ? (
+                <Input
+                  id="registry-drawer-name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  onBlur={() => commitText(name, product.productName, 'name', 'Nama produk')}
+                  disabled={saving}
+                />
+              ) : (
+                <span className="text-sm font-medium">{product.productName}</span>
+              )}
             </Field>
 
             <Field>
               <FieldLabel>Brand</FieldLabel>
-              <span className="text-sm font-medium">{product.brand}</span>
+              {canEdit ? (
+                <Autocomplete
+                  options={brandOptions}
+                  value={brand}
+                  onChange={(next) => {
+                    setBrand(next)
+                    // Select/pick commits immediately — there is no blur to wait
+                    // for, and the operator has already made their choice.
+                    if (next !== null && next.trim() !== product.brand) {
+                      void saveField({ brand: next.trim() }, 'Brand diperbarui')
+                    }
+                  }}
+                  placeholder="Pilih brand atau ketik yang baru"
+                  allowCreate
+                />
+              ) : (
+                <span className="text-sm font-medium">{product.brand}</span>
+              )}
             </Field>
 
             <Field>
-              <FieldLabel>PIC</FieldLabel>
-              <span className="text-sm">{product.picName || '—'}</span>
+              <FieldLabel>PIC yang meregister</FieldLabel>
+              {canEdit ? (
+                <Select
+                  value={picMemberId ?? undefined}
+                  onValueChange={(next) => {
+                    setPicMemberId(next)
+                    if (next !== product.picMemberId) {
+                      void saveField({ picMemberId: next }, 'PIC diperbarui')
+                    }
+                  }}
+                  disabled={saving}
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="Pilih PIC" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {picMembers.map((m) => (
+                      <SelectItem key={m.id} value={m.id}>
+                        {m.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : (
+                // Legacy rows carry a name but no FK — show the resolved text.
+                <span className="text-sm">{product.picName || '—'}</span>
+              )}
             </Field>
 
             <Separator />
 
-            <Field>
+            <Field data-invalid={shopeeError !== null || undefined}>
               <FieldLabel htmlFor="registry-drawer-shopee">Link produk Shopee</FieldLabel>
               <div className="flex items-center gap-2">
                 <Input
                   id="registry-drawer-shopee"
-                  value={product.shopeeLink || ''}
-                  readOnly
-                  className="flex-1 truncate font-mono text-xs bg-secondary"
+                  value={shopeeLink}
+                  readOnly={!canEdit}
+                  onChange={(e) => canEdit && setShopeeLink(e.target.value)}
+                  onBlur={() =>
+                    canEdit && commitText(shopeeLink, product.shopeeLink ?? '', 'shopeeLink', 'Link produk Shopee')
+                  }
+                  aria-invalid={shopeeError !== null || undefined}
+                  className="flex-1 truncate font-mono text-xs"
                   placeholder="Belum diisi"
                 />
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={() => handleCopy(product.shopeeLink ?? '', 'Link produk Shopee')}
-                  disabled={!product.shopeeLink}
+                  onClick={() => handleCopy(shopeeLink, 'Link produk Shopee')}
+                  disabled={!shopeeLink}
                 >
                   Salin
                 </Button>
               </div>
+              {shopeeError !== null && <FieldError>{shopeeError}</FieldError>}
             </Field>
 
-            <Field>
+            <Field data-invalid={tiktokError !== null || undefined}>
               <FieldLabel htmlFor="registry-drawer-tiktok">Link produk TikTok</FieldLabel>
               <div className="flex items-center gap-2">
                 <Input
                   id="registry-drawer-tiktok"
-                  value={product.tiktokLink ?? ''}
-                  readOnly
-                  className="flex-1 truncate font-mono text-xs bg-secondary"
-                  placeholder="Belum diisi"
+                  value={tiktokLink}
+                  readOnly={!canEdit}
+                  onChange={(e) => canEdit && setTiktokLink(e.target.value)}
+                  onBlur={() =>
+                    canEdit && commitText(tiktokLink, product.tiktokLink ?? '', 'tiktokLink', 'Link produk TikTok')
+                  }
+                  aria-invalid={tiktokError !== null || undefined}
+                  className="flex-1 truncate font-mono text-xs"
+                  placeholder="Opsional"
                 />
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={() => handleCopy(product.tiktokLink ?? '', 'Link produk TikTok')}
-                  disabled={!product.tiktokLink}
+                  onClick={() => handleCopy(tiktokLink, 'Link produk TikTok')}
+                  disabled={!tiktokLink}
                 >
                   Salin
                 </Button>
               </div>
+              {tiktokError !== null && <FieldError>{tiktokError}</FieldError>}
             </Field>
 
             {/* Per-platform affiliate links, owned by an Akun Affiliate */}
@@ -184,31 +354,10 @@ export function ProductRegistryDrawer({ product, open, onClose, brandOptions = [
           <Button variant="outline" onClick={onClose}>
             Tutup
           </Button>
-          <Button onClick={() => setEditing(true)}>Edit Produk</Button>
           <Button variant="destructive" onClick={() => setConfirmDelete(true)} disabled={deleting}>
             Hapus Produk
           </Button>
         </DrawerFooter>
-
-      <EditProductDialog
-        product={
-          product
-            ? {
-                id: product.id,
-                brand: product.brand,
-                name: product.productName,
-                shopeeLink: product.shopeeLink ?? '',
-                tiktokLink: product.tiktokLink ?? null,
-                picName: product.picName,
-                picMemberId: product.picMemberId,
-              }
-            : null
-        }
-        open={editing}
-        onClose={() => setEditing(false)}
-        brandOptions={brandOptions}
-        picMembers={picMembers}
-      />
 
         <AlertDialog open={confirmDelete} onOpenChange={(open) => !open && setConfirmDelete(false)}>
           <AlertDialogContent>

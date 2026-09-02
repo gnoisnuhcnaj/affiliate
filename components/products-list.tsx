@@ -9,6 +9,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { ProductForGallery } from './product-gallery'
 import {
   ProductCarouselModal,
@@ -17,6 +18,9 @@ import {
 import { ProductRegistryDrawer } from './product-registry-drawer'
 import { useMemo, useState } from 'react'
 import { formatDateTime } from '@/lib/format'
+import { affiliateAccountLabel, affiliateLinkLabel } from '@/lib/affiliate-labels'
+import { canEditAffiliateLinks } from '@/lib/pages'
+import { useCurrentUser } from '@/hooks/use-current-user'
 import { type PicMemberOption } from './gallery-upload-sheet'
 
 // List view on Brand Product. Filtering happens in ProductViewSwitcher
@@ -38,6 +42,12 @@ export function ProductsList({
   const [selectedSlideIndex, setSelectedSlideIndex] = useState<number>(0)
   const [showCarousel, setShowCarousel] = useState(false)
   const [selectedProduct, setSelectedProduct] = useState<ProductForGallery | null>(null)
+  // Drawer opened from the row's Aksi button — bypasses the carousel so the
+  // affiliate section is one click away. Same predicate as the register form
+  // and the server gate, so the button never leads to a refused submit.
+  const { user: currentUser } = useCurrentUser()
+  const [actionProduct, setActionProduct] = useState<ProductForGallery | null>(null)
+  const showAffiliateAction = currentUser === null || canEditAffiliateLinks(currentUser)
 
   // Brand options for the edit drawer. Memoized because it was rebuilt inline
   // on every render — including the two drawer call sites below — while it only
@@ -89,9 +99,27 @@ export function ProductsList({
     setShowCarousel(true)
   }
 
+  // One mapping, three drawer call sites (carousel, photo-less row, Aksi).
+  // The registry item IS the primary product row, so the snapshot mirrors it.
+  const toDrawerProduct = (p: ProductForGallery) => ({
+    id: p.id,
+    productName: p.name,
+    brand: p.brand,
+    picName: p.picName ?? '',
+    picMemberId: p.picMemberId ?? null,
+    affiliateLink: p.shopeeLink,
+    shopeeLink: p.shopeeLink,
+    tiktokLink: p.tiktokLink ?? null,
+    uploadedAt: p.createdAt,
+  })
+
   return (
     <div className="flex flex-col gap-4">
-      {/* Table */}
+      {/* Table — native shadcn: the component's own container is
+          overflow-x-auto and the table is w-full, so column widths are left to
+          the browser's content-based sizing. No min-w, no table-fixed, no
+          per-column widths: scrolling is accepted, and forcing widths here
+          fights the component instead of using it. */}
       <div className="rounded-md border overflow-x-auto">
         <Table>
           <TableHeader>
@@ -99,12 +127,15 @@ export function ProductsList({
               <TableHead>Foto</TableHead>
               <TableHead>Brand</TableHead>
               <TableHead>Nama Produk</TableHead>
-              <TableHead>Link Affiliate Shopee</TableHead>
-              <TableHead>Akun Shopee</TableHead>
-              <TableHead>Link Affiliate TikTok</TableHead>
-              <TableHead>Akun TikTok</TableHead>
+              <TableHead>Link produk Shopee</TableHead>
+              <TableHead>Link produk TikTok</TableHead>
+              <TableHead>{affiliateLinkLabel('shopee')}</TableHead>
+              <TableHead>{affiliateAccountLabel('shopee')}</TableHead>
+              <TableHead>{affiliateLinkLabel('tiktok')}</TableHead>
+              <TableHead>{affiliateAccountLabel('tiktok')}</TableHead>
               <TableHead>PIC</TableHead>
               <TableHead>Dibuat</TableHead>
+              {showAffiliateAction && <TableHead className="text-right">Aksi</TableHead>}
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -142,12 +173,20 @@ export function ProductsList({
                 {/* Nama Produk */}
                 <TableCell className="font-medium">{product.name}</TableCell>
 
-                {/* Link Affiliate Shopee */}
+                {/* Link produk — catalog URL, no commission tracking */}
                 <TableCell>
-                  <AffiliateLinkCell link={product.affiliateLinks?.shopee?.link} />
+                  <LinkCell link={product.shopeeLink} />
+                </TableCell>
+                <TableCell>
+                  <LinkCell link={product.tiktokLink} />
                 </TableCell>
 
-                {/* Akun Shopee — pemilik link, penerima komisi */}
+                {/* Affiliate - Link Shopee */}
+                <TableCell>
+                  <LinkCell link={product.affiliateLinks?.shopee?.link} />
+                </TableCell>
+
+                {/* Affiliate - Akun Shopee — pemilik link, penerima komisi */}
                 <TableCell>
                   {product.affiliateLinks?.shopee?.accountName ? (
                     <Badge variant="outline">{product.affiliateLinks.shopee.accountName}</Badge>
@@ -156,12 +195,12 @@ export function ProductsList({
                   )}
                 </TableCell>
 
-                {/* Link Affiliate TikTok */}
+                {/* Affiliate - Link TikTok */}
                 <TableCell>
-                  <AffiliateLinkCell link={product.affiliateLinks?.tiktok?.link} />
+                  <LinkCell link={product.affiliateLinks?.tiktok?.link} />
                 </TableCell>
 
-                {/* Akun TikTok */}
+                {/* Affiliate - Akun TikTok */}
                 <TableCell>
                   {product.affiliateLinks?.tiktok?.accountName ? (
                     <Badge variant="outline">{product.affiliateLinks.tiktok.accountName}</Badge>
@@ -185,12 +224,29 @@ export function ProductsList({
                     {formatDateTime(product.createdAt)}
                   </span>
                 </TableCell>
+
+                {/* Aksi — straight to the drawer's affiliate section, skipping
+                    the carousel a row click opens. */}
+                {showAffiliateAction && (
+                  <TableCell className="text-right">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setActionProduct(product)
+                      }}
+                    >
+                      Lengkapi
+                    </Button>
+                  </TableCell>
+                )}
               </TableRow>
             ))}
 
             {products.length === 0 && (
               <TableRow>
-                <TableCell colSpan={9} className="text-center py-8">
+                <TableCell colSpan={showAffiliateAction ? 12 : 11} className="text-center py-8">
                   <p className="text-muted-foreground">Tidak ada produk yang cocok.</p>
                 </TableCell>
               </TableRow>
@@ -233,19 +289,20 @@ export function ProductsList({
       {/* Registry drawer for rows without a photo */}
       {selectedProduct && !selectedProduct.photoFilename && (
         <ProductRegistryDrawer
-          product={{
-            id: selectedProduct.id,
-            productName: selectedProduct.name,
-            brand: selectedProduct.brand,
-            picName: selectedProduct.picName ?? '',
-            picMemberId: selectedProduct.picMemberId ?? null,
-            affiliateLink: selectedProduct.shopeeLink,
-            shopeeLink: selectedProduct.shopeeLink,
-            tiktokLink: selectedProduct.tiktokLink ?? null,
-            uploadedAt: selectedProduct.createdAt,
-          }}
+          product={toDrawerProduct(selectedProduct)}
           open
           onClose={() => setSelectedProduct(null)}
+          brandOptions={brandOptions}
+          picMembers={picMembers}
+        />
+      )}
+
+      {/* Drawer opened from the Aksi button — same drawer, one click closer. */}
+      {actionProduct && (
+        <ProductRegistryDrawer
+          product={toDrawerProduct(actionProduct)}
+          open
+          onClose={() => setActionProduct(null)}
           brandOptions={brandOptions}
           picMembers={picMembers}
         />
@@ -256,11 +313,14 @@ export function ProductsList({
 }
 
 /**
- * One affiliate link cell. Empty (—) when the product has no affiliate link on
- * that platform yet — it is still on its direct catalog link, which is not an
- * affiliate link and deliberately not shown in this column.
+ * One link cell — used by both the product-link and affiliate-link columns.
+ * Empty (—) when unset; its meaning differs per column and the header says
+ * which, so nothing is inferred from the dash alone.
+ *
+ * `max-w` caps a long URL instead of letting one row dictate the column's
+ * width; the browser still sizes the column from its content.
  */
-function AffiliateLinkCell({ link }: { link?: string }) {
+function LinkCell({ link }: { link?: string | null }) {
   if (!link) return <span className="text-muted-foreground text-sm">—</span>
   return (
     <a
@@ -268,7 +328,8 @@ function AffiliateLinkCell({ link }: { link?: string }) {
       target="_blank"
       rel="noopener noreferrer"
       onClick={(e) => e.stopPropagation()}
-      className="inline-block max-w-[200px] truncate text-sm text-primary hover:underline"
+      title={link}
+      className="inline-block max-w-[200px] truncate align-middle text-sm text-primary hover:underline"
     >
       {link}
     </a>
