@@ -136,11 +136,13 @@ describe('freshnessLabel', () => {
     expect(freshnessLabel(at(30, 23), now)).toBe('New')
   })
 
-  it('names day 2, then buckets 3-7 days into one range', () => {
+  it('menyebut jumlah hari persis, bukan rentang', () => {
+    // Pernah dikelompokkan jadi "3-7 days" — terbaca sebagai tebakan, duduk
+    // sebelah "2 days" yang menyebut angka pasti.
     expect(freshnessLabel(at(28), now)).toBe('2 days')
-    expect(freshnessLabel(at(27), now)).toBe('3-7 days')
-    expect(freshnessLabel(at(24), now)).toBe('3-7 days')
-    expect(freshnessLabel(at(23), now)).toBe('3-7 days') // day 7, still shown
+    expect(freshnessLabel(at(27), now)).toBe('3 days')
+    expect(freshnessLabel(at(24), now)).toBe('6 days')
+    expect(freshnessLabel(at(23), now)).toBe('7 days') // day 7, still shown
   })
 
   it('disappears past the 7-day window', () => {

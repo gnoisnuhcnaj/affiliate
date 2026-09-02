@@ -73,9 +73,13 @@ export function businessDaysSince(iso: string, now: Date = new Date()): number {
 export const FRESHNESS_MAX_DAYS = 7
 
 /**
- * Freshness badge for a library card: "New" today, "Yesterday", "2 days", or
- * "3-7 days" — the bucketed range for anything older than two days. Null once
- * the item is past `FRESHNESS_MAX_DAYS` (or carries an unparseable date).
+ * Freshness badge for a library card: "New" today, "Yesterday", then the exact
+ * day count ("3 days", "4 days", …). Null once the item is past
+ * `FRESHNESS_MAX_DAYS` (or carries an unparseable date).
+ *
+ * The day count is exact, never a bucketed range: an earlier version collapsed
+ * days 3-7 into "3-7 days", which read as a guess sitting next to "2 days" —
+ * the same badge naming one day precisely and the next one vaguely.
  *
  * Intentionally has no "ago" suffix: the label sits inline next to the card's
  * own text, where brevity reads better than a full sentence.
@@ -87,6 +91,5 @@ export function freshnessLabel(iso: string | null | undefined, now: Date | null 
   if (!Number.isFinite(days) || days < 0 || days > FRESHNESS_MAX_DAYS) return null
   if (days === 0) return 'New'
   if (days === 1) return 'Yesterday'
-  if (days === 2) return '2 days'
-  return '3-7 days'
+  return `${days} days`
 }
