@@ -54,3 +54,9 @@ openship.json
 
 # Claude Code worktrees
 /.claude/worktrees/
+
+# Contoh deployment server OAuth mandiri dari skill postnify-agent. Tidak
+# dirujuk SKILL.md — kita pakai OAuth2 bawaan CLI Postnify, bukan server auth
+# sendiri. Dikeluarkan juga karena memicu pemindai kredensial di pre-commit
+# (berisi contoh DATABASE_URL ber-placeholder, bukan kredensial nyata).
+/.agents/skills/postnify-agent/server/
