@@ -250,36 +250,6 @@ export function ProductRegistryDrawer({ product, open, onClose, brandOptions = [
               )}
             </Field>
 
-            <Field>
-              <FieldLabel>PIC yang meregister</FieldLabel>
-              {canEdit ? (
-                <Select
-                  value={picMemberId ?? undefined}
-                  onValueChange={(next) => {
-                    setPicMemberId(next)
-                    if (next !== product.picMemberId) {
-                      void saveField({ picMemberId: next }, 'PIC diperbarui')
-                    }
-                  }}
-                  disabled={saving}
-                >
-                  <SelectTrigger className="w-full">
-                    <SelectValue placeholder="Pilih PIC" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {picMembers.map((m) => (
-                      <SelectItem key={m.id} value={m.id}>
-                        {m.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              ) : (
-                // Legacy rows carry a name but no FK — show the resolved text.
-                <span className="text-sm">{product.picName || '—'}</span>
-              )}
-            </Field>
-
             <Separator />
 
             <Field data-invalid={shopeeError !== null || undefined}>
@@ -341,12 +311,48 @@ export function ProductRegistryDrawer({ product, open, onClose, brandOptions = [
 
             <Separator />
 
-            <Field>
-              <FieldLabel>Dibuat</FieldLabel>
-              <span className="text-sm text-muted-foreground">
-                {formatDateTime(product.uploadedAt)}
-              </span>
-            </Field>
+            {/* Registration facts sit side by side: both are metadata ABOUT
+                the row rather than editable product data, so they read as one
+                footer pair. Two columns fit because the drawer is ~480px and
+                neither value is long; below sm they stack. */}
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field>
+                <FieldLabel>Date Register</FieldLabel>
+                <span className="text-sm text-muted-foreground">
+                  {formatDateTime(product.uploadedAt)}
+                </span>
+              </Field>
+
+              <Field>
+                <FieldLabel>PIC Register</FieldLabel>
+                {canEdit ? (
+                  <Select
+                    value={picMemberId ?? undefined}
+                    onValueChange={(next) => {
+                      setPicMemberId(next)
+                      if (next !== product.picMemberId) {
+                        void saveField({ picMemberId: next }, 'PIC Register diperbarui')
+                      }
+                    }}
+                    disabled={saving}
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue placeholder="Pilih PIC" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {picMembers.map((m) => (
+                        <SelectItem key={m.id} value={m.id}>
+                          {m.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  // Legacy rows carry a name but no FK — show the resolved text.
+                  <span className="text-sm">{product.picName || '—'}</span>
+                )}
+              </Field>
+            </div>
           </FieldGroup>
         </div>
 
