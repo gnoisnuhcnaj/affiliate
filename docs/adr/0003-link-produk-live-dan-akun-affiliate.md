@@ -12,6 +12,11 @@ Sejak awal, `products.shopeeLink` adalah link affiliate (glossary lama: "link af
 
 ## Keputusan
 
+> **Penamaan di layar (2026-09-02):** istilah di bawah ini adalah konsep domain.
+> Yang dibaca pengguna memakai awalan `Affiliate - ` — `Affiliate - Link Shopee`,
+> `Affiliate - Akun Shopee`, dst. — diatur tersendiri di
+> [ADR-0017](0017-penamaan-kolom-affiliate.md). Badan keputusan ini sengaja tidak diubah.
+
 1. **Dua jenis link per platform di produk**: *Link Produk Langsung* (URL katalog tanpa tracking; Shopee wajib, TikTok opsional) dan maksimal **satu Link Affiliate aktif per platform**, masing-masing dimiliki satu **Akun Affiliate** (registrasi satu orang pada satu program — Shopee ATAU TikTok, satu baris per program). Mengganti link = menimpa (tanpa riwayat); riwayat komisi dilacak di dashboard program afiliasinya, bukan di sini.
 2. **Resolusi LIVE menggantikan snapshot link.** Saat task diambil agent, link foto di-resolve dari kondisi produk terbaru: Link Affiliate platform itu → kalau tidak ada, Link Produk Langsung. Foto lama otomatis ikut link baru tanpa relink manual. Identitas produk (nama/brand) tetap snapshot di foto (tidak berubah mengikuti produk).
 3. **Payload agent**: `photos[].affiliateLink` = link efektif hasil resolusi live (tetap satu link per foto); ditambah field link TikTok efektif untuk komentar dua-platform. `{link}` di caption tetap substitusi link efektif foto pertama.

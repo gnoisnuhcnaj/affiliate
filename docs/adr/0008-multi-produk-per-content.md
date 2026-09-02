@@ -18,6 +18,10 @@ Kebutuhan nyata konten affiliate: satu konten sering menampilkan lebih dari satu
 
 ## Keputusan
 
+> **Penamaan di layar (2026-09-02):** Label yang tampil memakai awalan `Affiliate - `
+> (`Affiliate - Link Shopee`, `Affiliate - Akun Shopee`, dst.), diatur di
+> [ADR-0017](0017-penamaan-kolom-affiliate.md). Istilah di bawah ini tetap konsep domain.
+
 1. **Tabel relasi `content_products`** menjadi satu-satunya sumber kebenaran produk yang ditampilkan sebuah item library:
 
    | Kolom | Catatan |

@@ -32,11 +32,11 @@ Slide 2..N milik satu Produk yang didaftarkan bersamaan saat Register Produk (Co
 _Avoid_: foto varian produk (bentrok dengan varian carousel), foto gallery
 
 **Link Produk Langsung**:
-URL katalog produk tanpa tracking afiliasi, langsung ke halaman produk di Shopee/TikTok. Fallback komentar saat Link Affiliate platform itu tidak ada; juga referensi tim. Shopee wajib saat register, TikTok opsional.
+URL katalog produk tanpa tracking afiliasi, langsung ke halaman produk di Shopee/TikTok. Fallback komentar saat Link Affiliate platform itu tidak ada; juga referensi tim. Shopee wajib saat register, TikTok opsional. Di layar ditulis "Link produk Shopee" / "Link produk TikTok".
 _Avoid_: link organik, clean link, URL produk (ambigu)
 
 **Link Affiliate**:
-URL afiliasi terlacak yang tertanam di komentar, dimiliki satu Akun Affiliate. Terdaftar per produk per platform; maksimal satu aktif per platform per produk. Diganti langsung saat link lama tidak aktif lagi — tanpa riwayat link lama.
+URL afiliasi terlacak yang tertanam di komentar, dimiliki satu Akun Affiliate. Terdaftar per produk per platform; maksimal satu aktif per platform per produk. Diganti langsung saat link lama tidak aktif lagi — tanpa riwayat link lama. Di layar SELALU ditulis "Affiliate - Link Shopee" / "Affiliate - Link TikTok" (lihat ADR-0017) — awalan itu pembeda dari Link Produk Langsung, yang duduk bersebelahan di tabel Brand Product.
 _Avoid_: link, URL produk
 
 **Akun**:
@@ -44,7 +44,7 @@ Satu login milik tim di platform mana pun, tercatat di registry terpadu halaman 
 _Avoid_: user, profil, credential
 
 **Akun Affiliate**:
-Peran sebuah Akun sebagai pemilik Link Affiliate — registrasi seseorang pada satu program afiliasi (Shopee ATAU TikTok) yang menerima komisi. Sekarang hanya sudut pandang di atas registry Akun, bukan tabel terpisah.
+Peran sebuah Akun sebagai pemilik Link Affiliate — registrasi seseorang pada satu program afiliasi (Shopee ATAU TikTok) yang menerima komisi. Sekarang hanya sudut pandang di atas registry Akun, bukan tabel terpisah. Di layar ditulis "Affiliate - Akun Shopee" / "Affiliate - Akun TikTok" — bukan sekadar "Akun Shopee", yang terbaca sebagai login (lihat ADR-0017).
 _Avoid_: akun shopee/tiktok (ambigu dengan login), kreator
 
 **Akun Threads**:
