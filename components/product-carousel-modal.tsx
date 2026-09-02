@@ -25,6 +25,8 @@ import { alignStripThumb } from '@/lib/strip-align'
 import { STRIP_SPRING, useStripSelectGuard } from '@/lib/strip-reorder'
 import { JENIS_LABELS, mediaKindFor, mediaProxyUrl } from '@/lib/photos'
 import { CAROUSEL_DRAWER_WIDTH, ProductDetailDrawer } from './product-detail-drawer'
+import { ProductEditPanel } from './product-edit-panel'
+import type { PicMemberOption } from './gallery-upload-sheet'
 import type { GalleryPhoto } from './gallery-grid'
 
 export interface ProductForCarousel extends GalleryPhoto {
@@ -70,9 +72,12 @@ export interface ProductCarouselModalProps {
    */
   renderDrawer?: (product: ProductForCarousel, open: boolean, onClose: () => void) => ReactNode
   /**
-   * Quick Report / Auto Schedule are Content-page concepts (reporting an
-   * upload); the Brand Product registry's previews hide the action column
-   * entirely. Default true (Content page callers).
+   * Show the Quick Report / Auto Schedule buttons in the floating action
+   * column. They are Content-page concepts (reporting an upload), so the
+   * Brand Product registry passes false.
+   *
+   * This no longer hides the whole column: the column also hosts the registry's
+   * Edit button, so it renders whenever EITHER flag is set. Default true.
    */
   showReportActions?: boolean
   /**
@@ -82,6 +87,15 @@ export interface ProductCarouselModalProps {
    * close on outside clicks.
    */
   actionsRef?: React.RefObject<HTMLDivElement | null>
+  /**
+   * Registry-only edit panel (overlay === 'product'). Its own props live here
+   * rather than through `renderDrawer` because it renders in the action column
+   * beside the photo, not as an overlay on top of it.
+   */
+  registryEdit?: {
+    brandOptions: string[]
+    picMembers: PicMemberOption[]
+  }
 }
 
 /**
@@ -99,12 +113,16 @@ export function CarouselBody({
   renderDrawer,
   showReportActions = true,
   actionsRef,
+  registryEdit,
 }: ProductCarouselModalProps) {
   const [api, setApi] = useState<CarouselApi | null>(null)
   const [currentSlide, setCurrentSlide] = useState(initialIndex)
   // Null until the client settles "today" — see useBusinessNow.
   const now = useBusinessNow()
   const [drawerOpen, setDrawerOpen] = useState(false)
+  // Registry edit opens as a SIDE PANEL in the action column, not a drawer:
+  // a drawer covered the photo, leaving no way to see the image being edited.
+  const [editOpen, setEditOpen] = useState(false)
   // Quick Report popover for the slide on screen (preview morph actions).
   const [reportOpen, setReportOpen] = useState(false)
   // Which slot of the current product's photo strip is shown. Resets to the
@@ -167,6 +185,26 @@ export function CarouselBody({
   ].filter((f): f is string => Boolean(f))
   const slots = slotOrder ?? baseSlots
   const hasVariants = slots.length > 1
+
+  // The registry edit panel edits the PRODUCT row behind the slide, so it needs
+  // the same identity fields the registry drawer used to receive. Null unless
+  // the caller opted in (Brand Product), which keeps Content's behaviour as-is.
+  const active = products[currentSlide]
+  const registryProduct =
+    registryEdit && active
+      ? {
+          id: active.id,
+          productName: active.productName,
+          brand: active.brand,
+          picName: active.picName,
+          picMemberId: active.picMemberId ?? null,
+          shopeeLink: active.products[0]?.shopeeLink ?? null,
+          tiktokLink: active.products[0]?.tiktokLink ?? null,
+          uploadedAt: active.uploadedAt,
+        }
+      : null
+  const brandOptions = registryEdit?.brandOptions ?? []
+  const picMembers = registryEdit?.picMembers ?? []
 
   // Persist a curated order: slot 0 becomes the cover server-side, the rest
   // get positions 1..N. On failure drop the override so the strip snaps back
@@ -271,7 +309,7 @@ export function CarouselBody({
             inline (NOT a popover — Radix side would flip it left over the
             photo) with h-full so it stretches to the card's full height,
             facing right.  */}
-        {showReportActions && (
+        {(showReportActions || registryEdit) && (
           // Wrapper carrying actionsRef for BOTH branches (the panel and the
           // button column). The Radix shell reads it to ignore outside-clicks
           // here — the whole column intentionally sits outside DialogContent.
@@ -283,10 +321,21 @@ export function CarouselBody({
             ref={actionsRef}
             className={`absolute top-0 left-full z-20 ml-[4.25rem] hidden h-full lg:block w-[min(384px,calc(50vw-50dvh*9/16-4.25rem))] pointer-events-none ${isDarkTheme ? 'text-white' : 'text-black'}`}
           >
-          {reportOpen && products[currentSlide] ? (
+          {editOpen && registryProduct ? (
           <div
             // Inner box is now plain: the width clamp lives on the wrapper
             // above so the guard zone covers the whole column.
+            className={`pointer-events-auto h-full w-full ${isDarkTheme ? 'text-white' : 'text-black'}`}
+          >
+            <ProductEditPanel
+              product={registryProduct}
+              brandOptions={brandOptions}
+              picMembers={picMembers}
+              onClose={() => setEditOpen(false)}
+            />
+          </div>
+        ) : reportOpen && products[currentSlide] ? (
+          <div
             className={`pointer-events-auto h-full w-full ${isDarkTheme ? 'text-white' : 'text-black'}`}
           >
             <QuickReportPanel
@@ -302,6 +351,25 @@ export function CarouselBody({
             // button you are reaching for.
             className={`pointer-events-auto flex flex-col items-start gap-5 ${isDarkTheme ? 'text-white' : 'text-black'}`}
           >
+            {/* Registry surfaces lead with Edit, in the SAME slot Quick Report
+                occupies on /content — a column floating right of the photo, not
+                a control pasted onto it. It opens the panel here, beside the
+                photo: the old drawer covered the very image being edited. */}
+            {registryEdit && (
+              <Button
+                variant="ghost"
+                className="h-auto rounded-full border px-6 py-3 text-base font-medium shadow-lg backdrop-blur-md backdrop-saturate-150 hover:bg-white/55 hover:text-black! dark:hover:bg-black/35 dark:hover:text-white!"
+                aria-pressed={editOpen}
+                onClick={() => setEditOpen(true)}
+              >
+                Edit
+              </Button>
+            )}
+            {/* Quick Report / Auto Schedule are Content-page concepts. They are
+                gated on their own flag, not on the column's presence — the
+                column also hosts the registry's Edit button. */}
+            {showReportActions && (
+            <>
             <Button
               variant="ghost"
               // h-auto: shadcn's ghost variant pins h-8 (32px), which would win
@@ -336,6 +404,8 @@ export function CarouselBody({
                 Segera hadir
               </TooltipContent>
             </Tooltip>
+            </>
+            )}
           </div>
           )}
           </div>
@@ -530,6 +600,9 @@ export function CarouselBody({
                       cursor is over the photo, so both controls stop competing
                       with the picture. max-sm keeps them visible on touch
                       layouts, where there is no hover to trigger them. */}
+                  {/* Close button: 24px inset, top-right of the card (per the
+                      overlay spec). Hidden until the cursor is over the photo —
+                      see the note on the Edit button's reveal rule above. */}
                   <Button
                     variant="ghost"
                     size="icon-lg"
@@ -573,17 +646,22 @@ export function CarouselBody({
                         <FreshnessBadge label={freshnessLabel(product.uploadedAt, now)} />
                       </div>
                     </div>
-                    <Button
-                      variant="ghost"
-                      className={`h-auto rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 px-4 py-2 text-sm font-medium shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 max-sm:opacity-100 ${
-                        isDarkTheme
-                          ? 'border-black/10 bg-black/25 text-white hover:bg-black/35 hover:text-white!'
-                          : 'border-white/60 bg-white/45 text-black hover:bg-white/55 hover:text-black!'
-                      }`}
-                      onClick={() => setDrawerOpen(true)}
-                    >
-                      Edit
-                    </Button>
+                    {/* Edit stays here for the Content page (overlay 'code'),
+                        which still opens the photo drawer. The registry path
+                        moves it to the top-right instead — see below. */}
+                    {!registryEdit && (
+                      <Button
+                        variant="ghost"
+                        className={`h-auto rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 px-4 py-2 text-sm font-medium shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 max-sm:opacity-100 ${
+                          isDarkTheme
+                            ? 'border-black/10 bg-black/25 text-white hover:bg-black/35 hover:text-white!'
+                            : 'border-white/60 bg-white/45 text-black hover:bg-white/55 hover:text-black!'
+                        }`}
+                        onClick={() => setDrawerOpen(true)}
+                      >
+                        Edit
+                      </Button>
+                    )}
                   </div>
                 </div>
               </CarouselItem>
@@ -658,6 +736,7 @@ export function ProductCarouselModal({
   overlay,
   renderDrawer,
   showReportActions,
+  registryEdit,
 }: ProductCarouselModalProps) {
   // The action column (Quick Report / Auto Schedule / the report panel) floats
   // OUTSIDE DialogContent — it is positioned past the card to keep the photo
@@ -729,6 +808,7 @@ export function ProductCarouselModal({
           // body fall back to its default (true) — so Brand Product's List view
           // showed Quick Report even though its caller passed false.
           showReportActions={showReportActions}
+          registryEdit={registryEdit}
           actionsRef={actionsRef}
         />
       </DialogContent>

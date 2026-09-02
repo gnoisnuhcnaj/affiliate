@@ -128,6 +128,8 @@ export function ProductGallery({
                 initialIndex={slideIndexById.get(product.id) ?? 0}
                 overlay="product"
                 showReportActions={false}
+                // Registry surface: Edit opens the side panel beside the photo.
+                registryEdit={{ brandOptions, picMembers }}
                 cardVariants={CARD_VARIANTS}
                 cardClassName="group relative overflow-hidden rounded-[20px] border bg-card text-left"
                 card={
