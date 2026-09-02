@@ -20,6 +20,7 @@ import { Separator } from '@/components/ui/separator'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { platformLinkError } from '@/lib/products'
 import { formatDateTime } from '@/lib/format'
+import { mediaProxyUrl } from '@/lib/photos'
 
 export interface EditableRegistryProduct {
   id: string
@@ -33,6 +34,21 @@ export interface EditableRegistryProduct {
   tiktokLink: string | null
   /** Creation timestamp — display only (Date Register). */
   uploadedAt: string
+}
+
+/**
+ * One photo in the editor's queue.
+ *
+ * `file` is set only for photos picked in this session — they exist as blob
+ * URLs in the browser and are NOT in storage yet. Upload happens on Simpan,
+ * so Batal can still discard them. Existing slides carry only `filename`
+ * (their storage key) and are served through /photos/[filename].
+ */
+export interface EditPhoto {
+  url: string
+  /** Storage key for slides that already exist; null for freshly picked files. */
+  filename: string | null
+  file?: File
 }
 
 /**
@@ -51,11 +67,29 @@ export function ProductEditPanel({
   product,
   brandOptions,
   picMembers,
+  photos,
+  onPhotosChange,
+  photoOrderDirty = false,
+  pendingFiles,
+  onPendingFilesChange,
+  onSaved,
   onClose,
 }: {
   product: EditableRegistryProduct
   brandOptions: string[]
   picMembers: PicMemberOption[]
+  /**
+   * The photo queue, owned by the host (carousel) because the strip renders
+   * beside the photo — outside this panel. Slot 0 is the cover.
+   */
+  photos: EditPhoto[]
+  onPhotosChange: (next: EditPhoto[]) => void
+  /** The operator reordered the queue; committed after the upload succeeds. */
+  photoOrderDirty?: boolean
+  /** Files picked in this session, not yet uploaded. Owned by the host. */
+  pendingFiles: File[]
+  onPendingFilesChange: (next: File[]) => void
+  onSaved?: () => void
   onClose: () => void
 }) {
   const router = useRouter()
@@ -102,7 +136,9 @@ export function ProductEditPanel({
     (brand ?? '').trim() !== product.brand ||
     shopeeLink.trim() !== (product.shopeeLink ?? '') ||
     tiktokLink.trim() !== (product.tiktokLink ?? '') ||
-    picMemberId !== product.picMemberId
+    picMemberId !== product.picMemberId ||
+    pendingFiles.length > 0 ||
+    photoOrderDirty
 
   const resetDrafts = () => {
     setName(product.productName)
@@ -111,6 +147,16 @@ export function ProductEditPanel({
     setTiktokLink(product.tiktokLink ?? '')
     setPicMemberId(product.picMemberId)
     setAttempted(false)
+    // Drop the unsent files and their blob URLs, and un-mark removals.
+    for (const p of photos) {
+      if (p.file) URL.revokeObjectURL(p.url)
+    }
+    onPendingFilesChange([])
+    onPhotosChange(
+      photos
+        .filter((p) => !p.file)
+        .map((p) => ({ url: p.url, filename: p.filename })),
+    )
   }
 
   const handleSave = async () => {
@@ -119,7 +165,12 @@ export function ProductEditPanel({
     if (shopeeError !== null || tiktokError !== null) return
 
     setSaving(true)
+    // Filenames for the order request. Fresh uploads only get their storage
+    // key from the upload response, so this is filled in step 2.
+    let finalOrder: string[] | null = null
     try {
+      // 1. Write the text fields first. If this fails, nothing has been
+      //    uploaded — so a rejected save never leaves orphaned objects.
       const res = await fetch(`/api/products/${product.id}`, {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
@@ -136,9 +187,64 @@ export function ProductEditPanel({
         toast.error(data?.error ?? 'Gagal menyimpan produk')
         return
       }
+
+      // 2. Upload the files picked in this session. Only now do they reach
+      //    storage — until Simpan they were local blob URLs.
+      if (pendingFiles.length > 0) {
+        const form = new FormData()
+        for (const file of pendingFiles) form.append('photos', file)
+        const photoRes = await fetch(`/api/products/${product.id}/photos`, {
+          method: 'POST',
+          body: form,
+        })
+        const photoData = (await photoRes.json().catch(() => null)) as { photos?: string[]; error?: string } | null
+        if (!photoRes.ok) {
+          toast.error(photoData?.error ?? 'Gagal mengunggah foto')
+          return
+        }
+        // The server assigns the storage keys; the queue's local blobs are
+        // replaced by them so the order below names real filenames.
+        const uploaded = photoData?.photos ?? []
+        if (uploaded.length === pendingFiles.length) {
+          let cursor = 0
+          onPhotosChange(
+            photos.map((p) => (p.file ? { url: mediaProxyUrl(uploaded[cursor]), filename: uploaded[cursor++] } : p)),
+          )
+          finalOrder = photos.map((p) => (p.file ? uploaded[cursor++] : p.filename)).filter(
+            (f): f is string => f !== null,
+          )
+        }
+      }
+
+      // Removals are intentionally absent: deleting a photo also deletes its
+      // object from storage, which cannot be undone. That step gets its own
+      // endpoint and confirmation before this panel offers it.
+      // 3. Commit the queue order — only possible now, because photos picked
+      //    in this session had no server position until they were uploaded.
+      if (photoOrderDirty) {
+        const order = finalOrder ?? photos.map((p) => p.filename).filter((f): f is string => f !== null)
+        if (order.length > 0) {
+          const orderRes = await fetch(`/api/products/${product.id}`, {
+            method: 'PATCH',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ photoOrder: order }),
+          })
+          if (!orderRes.ok) {
+            const orderData = await orderRes.json().catch(() => null)
+            toast.error(orderData?.error ?? 'Gagal menyimpan urutan foto')
+            return
+          }
+        }
+      }
+
+      for (const p of photos) {
+        if (p.file) URL.revokeObjectURL(p.url)
+      }
+      onPendingFilesChange([])
       toast.success('Produk disimpan')
       setAttempted(false)
       router.refresh()
+      onSaved?.()
     } catch {
       toast.error('Gagal menyimpan produk')
     } finally {

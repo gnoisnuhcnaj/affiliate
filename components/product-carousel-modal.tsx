@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import { useTheme } from 'next-themes'
-import { X } from 'lucide-react'
+import { Trash2, X } from 'lucide-react'
 import { Reorder } from 'motion/react'
 import { toast } from 'sonner'
 import { BorderTrail } from '@/components/core/border-trail'
@@ -23,9 +23,15 @@ import { freshnessLabel } from '@/lib/day-window'
 import { QuickReportPanel } from './quick-report-popover'
 import { alignStripThumb } from '@/lib/strip-align'
 import { STRIP_SPRING, useStripSelectGuard } from '@/lib/strip-reorder'
-import { JENIS_LABELS, mediaKindFor, mediaProxyUrl } from '@/lib/photos'
+import {
+  ALLOWED_PHOTO_TYPES,
+  JENIS_LABELS,
+  mediaKindFor,
+  mediaProxyUrl,
+} from '@/lib/photos'
 import { CAROUSEL_DRAWER_WIDTH, ProductDetailDrawer } from './product-detail-drawer'
-import { ProductEditPanel } from './product-edit-panel'
+import { ProductEditPanel, type EditPhoto } from './product-edit-panel'
+import { ProductPhotoStrip } from './product-photo-strip'
 import type { PicMemberOption } from './gallery-upload-sheet'
 import type { GalleryPhoto } from './gallery-grid'
 
@@ -206,6 +212,82 @@ export function CarouselBody({
   const brandOptions = registryEdit?.brandOptions ?? []
   const picMembers = registryEdit?.picMembers ?? []
 
+  /**
+   * Photo queue for the registry edit panel. Owned here, not in the panel:
+   * the strip renders beside the photo (outside the panel), so the host has to
+   * hold the list. Seeded from the product's slides — slot 0 is the cover.
+   *
+   * Freshly picked entries carry `filename: null` and a blob URL; they are
+   * uploaded when the panel saves.
+   */
+  const [editPhotos, setEditPhotos] = useState<EditPhoto[]>(
+    slots.map((f) => ({ url: mediaProxyUrl(f), filename: f })),
+  )
+  const [seededPhotosFor, setSeededPhotosFor] = useState('')
+  /** Set when the editor reorders the queue; committed on Simpan. */
+  const [photoOrderDirty, setPhotoOrderDirty] = useState(false)
+  const photoInputRef = useRef<HTMLInputElement | null>(null)
+  /**
+   * Files picked in this session. They live here — next to the preview pane
+   * whose "+ Tambah" control picks them — and are only uploaded when the edit
+   * panel saves.
+   */
+  const [pendingFiles, setPendingFiles] = useState<File[]>([])
+
+  // While editing, the preview follows the editor's queue so photos picked in
+  // this session (still local blobs) are visible. Otherwise it follows the
+  // saved slots.
+  const previewIndex = Math.min(variantIndex, Math.max(0, editPhotos.length - 1))
+  const previewPhoto = editOpen ? editPhotos[previewIndex] : undefined
+  const savedPreviewKey = slots[variantIndex] ?? active?.filename ?? ''
+  const previewUrl = previewPhoto ? previewPhoto.url : mediaProxyUrl(savedPreviewKey)
+  const previewIsVideo = previewPhoto
+    ? false
+    : mediaKindFor(savedPreviewKey) === 'video'
+
+  /** Append picked files as local blobs; upload happens on Simpan. */
+  const addPendingFiles = (picked: FileList | null) => {
+    if (!picked || picked.length === 0) return
+    const accepted: File[] = []
+    for (const file of picked) {
+      if (!(ALLOWED_PHOTO_TYPES as readonly string[]).includes(file.type)) {
+        toast.error(`${file.name}: format foto harus JPG, PNG, atau WebP`)
+        continue
+      }
+      accepted.push(file)
+    }
+    if (accepted.length === 0) return
+    setPendingFiles((prev) => [...prev, ...accepted])
+    setEditPhotos((prev) => [
+      ...prev,
+      ...accepted.map((file) => ({ url: URL.createObjectURL(file), filename: null, file })),
+    ])
+  }
+
+  /**
+   * Drop a photo that has NOT been uploaded yet. Removing a stored slide needs
+   * a server endpoint (deleting its storage object cannot be undone), so until
+   * that exists only session-local picks can be discarded.
+   */
+  const discardPendingPhoto = () => {
+    const index = Math.min(variantIndex, editPhotos.length - 1)
+    if (index < 0 || editPhotos.length <= 1) return
+    const victim = editPhotos[index]
+    if (!victim.file) return
+    setEditPhotos((prev) => {
+      URL.revokeObjectURL(victim.url)
+      return prev.filter((_, i) => i !== index)
+    })
+    setPendingFiles((prev) => prev.filter((f) => f !== victim.file))
+    setVariantIndex((i) => Math.max(0, Math.min(i, editPhotos.length - 2)))
+  }
+  const photoSeedKey = `${products[currentSlide]?.id ?? ''}:${slots.join(',')}`
+  if (seededPhotosFor !== photoSeedKey) {
+    setSeededPhotosFor(photoSeedKey)
+    setEditPhotos(slots.map((f) => ({ url: mediaProxyUrl(f), filename: f })))
+    setPhotoOrderDirty(false)
+  }
+
   // Persist a curated order: slot 0 becomes the cover server-side, the rest
   // get positions 1..N. On failure drop the override so the strip snaps back
   // to the last known-good server order.
@@ -331,6 +413,15 @@ export function CarouselBody({
               product={registryProduct}
               brandOptions={brandOptions}
               picMembers={picMembers}
+              photos={editPhotos}
+              onPhotosChange={setEditPhotos}
+              photoOrderDirty={photoOrderDirty}
+              pendingFiles={pendingFiles}
+              onPendingFilesChange={setPendingFiles}
+              onSaved={() => {
+                setPhotoOrderDirty(false)
+                setEditOpen(false)
+              }}
               onClose={() => setEditOpen(false)}
             />
           </div>
@@ -417,7 +508,7 @@ export function CarouselBody({
             overflow-y-auto + hidden scrollbar when slots exceed it.
             Click a slot to swap the card's photo without leaving this product
             (←/→ still switch products). gap-3 = the agreed 12px rhythm. */}
-        {hasVariants && (
+        {hasVariants && !editOpen && (
           // Motion Reorder.Group IS the strip column: every slot is
           // product-owned and draggable; touch-none keeps a finger drag from
           // turning into container scroll. Live swaps call onReorder mid-gesture
@@ -565,6 +656,28 @@ export function CarouselBody({
                     Letterbox backdrop flips per theme: black gap on light, white on dark
                     (the contained img leaves these bands transparent). */}
                 <div className="relative mx-auto aspect-[9/16] h-[min(calc(100dvh-120px),853px)] max-w-full overflow-hidden rounded-[38px] bg-black group dark:bg-white">
+
+                  {/* Edit strip: lives INSIDE the preview pane because
+                      ProductPhotoStrip positions itself (lg:absolute
+                      lg:right-full on its own root) against this box. Rendering
+                      it outside — or wrapping it in another absolutely
+                      positioned box — collapsed that wrapper to height 0 and
+                      clipped the strip away, which is why it vanished on Edit.
+                      Shows the editor's queue, so photos picked in this session
+                      (still local blobs) appear here too; reordering is staged
+                      and committed on Simpan, since a new photo has no server
+                      position until it has been uploaded. */}
+                  {registryEdit && editOpen && (
+                    <ProductPhotoStrip
+                      items={editPhotos}
+                      selectedIndex={Math.min(variantIndex, Math.max(0, editPhotos.length - 1))}
+                      onSelect={(i) => setVariantIndex(i)}
+                      onReorder={(next) => {
+                        setEditPhotos(next)
+                        setPhotoOrderDirty(true)
+                      }}
+                    />
+                  )}
                   {/*
                     Photo contained WHOLE inside the 9:16 frame — never
                     cropped or zoomed. Photos whose ratio differs from 9:16
@@ -572,10 +685,10 @@ export function CarouselBody({
                   */}
                   {/* A slide may be a video (carousel accepts any media mix) —
                       play it in place instead of treating it as an image. */}
-                  {mediaKindFor(slots[variantIndex] ?? product.filename) === 'video' ? (
+                  {previewIsVideo ? (
                     <video
-                      key={slots[variantIndex] ?? product.filename}
-                      src={mediaProxyUrl(slots[variantIndex] ?? product.filename)}
+                      key={previewUrl}
+                      src={previewUrl}
                       controls
                       playsInline
                       className="h-full w-full object-contain"
@@ -583,7 +696,7 @@ export function CarouselBody({
                   ) : (
                     /* eslint-disable-next-line @next/next/no-img-element */
                     <img
-                      src={mediaProxyUrl(slots[variantIndex] ?? product.filename)}
+                      src={previewUrl}
                       alt={product.productName}
                       className="h-full w-full object-contain"
                     />
@@ -591,6 +704,59 @@ export function CarouselBody({
 
                   {/* Bottom gradient only — keeps the letterbox area clear */}
                   <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-black/70 to-transparent" />
+
+                  {/* "+ Tambah" — bottom-right of the preview pane, the same
+                      24px inset and glass material + New Product uses. Anchored
+                      to the pane, not to the caption row below, so it stays put
+                      when the product name wraps to two lines. */}
+                  {registryEdit && editOpen && (
+                    <>
+                      <input
+                        ref={photoInputRef}
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        multiple
+                        className="hidden"
+                        aria-label="Pilih foto produk"
+                        onChange={(e) => {
+                          addPendingFiles(e.target.files)
+                          // Reset so picking the same file twice still fires.
+                          e.target.value = ''
+                        }}
+                      />
+                      <Button
+                        variant="ghost"
+                        className={`absolute right-6 bottom-6 z-20 h-auto rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 px-4 py-2 text-sm font-medium transition-colors ${
+                          isDarkTheme
+                            ? 'border-black/10 bg-black/25 text-white hover:bg-black/35'
+                            : 'border-white/60 bg-white/45 text-black hover:bg-white/55'
+                        }`}
+                        onClick={() => photoInputRef.current?.click()}
+                      >
+                        + Tambah{editPhotos.length > 0 ? ` (${editPhotos.length})` : ''}
+                      </Button>
+                    </>
+                  )}
+
+                  {/* Trash (top-left) and "+ Tambah" (bottom-right) belong to the
+                      preview pane, not the edit panel — the same place
+                      + New Product puts them. Trash only discards photos picked
+                      in this session; stored slides need the server endpoint. */}
+                  {registryEdit && editOpen && editPhotos.length > 1 && previewPhoto?.file && (
+                    <Button
+                      variant="ghost"
+                      size="icon-lg"
+                      aria-label="Hapus foto ini"
+                      className={`absolute top-6 left-6 z-20 rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 transition-colors ${
+                        isDarkTheme
+                          ? 'border-black/10 bg-black/25 text-red-300 hover:bg-black/35 hover:text-red-200'
+                          : 'border-white/60 bg-white/45 text-red-600 hover:bg-white/55 hover:text-red-700'
+                      }`}
+                      onClick={discardPendingPhoto}
+                    >
+                      <Trash2 />
+                    </Button>
+                  )}
 
                   {/* Close button: 24px inset, top-right of the card (per the
                       overlay spec). Quick Report / Auto Schedule moved OUT of
@@ -600,9 +766,6 @@ export function CarouselBody({
                       cursor is over the photo, so both controls stop competing
                       with the picture. max-sm keeps them visible on touch
                       layouts, where there is no hover to trigger them. */}
-                  {/* Close button: 24px inset, top-right of the card (per the
-                      overlay spec). Hidden until the cursor is over the photo —
-                      see the note on the Edit button's reveal rule above. */}
                   <Button
                     variant="ghost"
                     size="icon-lg"
@@ -646,6 +809,10 @@ export function CarouselBody({
                         <FreshnessBadge label={freshnessLabel(product.uploadedAt, now)} />
                       </div>
                     </div>
+                    {/* Registry editing: "+ Tambah" sits bottom-right of the
+                        preview pane, exactly where + New Product puts it. The
+                        hidden file input is the trigger — shadcn Button wraps
+                        it, matching the repo's exception for file pickers. */}
                     {/* Edit stays here for the Content page (overlay 'code'),
                         which still opens the photo drawer. The registry path
                         moves it to the top-right instead — see below. */}
