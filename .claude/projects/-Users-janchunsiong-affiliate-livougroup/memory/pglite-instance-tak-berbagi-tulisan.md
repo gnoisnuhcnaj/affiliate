@@ -1,24 +1,23 @@
 ---
 name: pglite-instance-tak-berbagi-tulisan
-description: Dua instance PGlite pada dataDir sama tidak saling melihat tulisan — akar render beku dev lokal (bukan cache Next)
+description: Dua instance PGlite pada dataDir sama tidak saling melihat tulisan — fakta mekanis PGlite (bukan penyebab masalah yang pernah dicurigai)
 metadata:
   type: project
 ---
 
-Dua instance PGlite yang membuka `dataDir` sama **tidak saling melihat tulisan** —
-terbukti eksperimental 2026-08-30. Tiap instance memegang buffer sendiri sejak dibuka,
-tanpa notifikasi lintas-instance.
+Dua instance PGlite yang membuka `dataDir` sama **tidak saling melihat tulisan** — terbukti
+eksperimental 2026-08-30. Tiap instance memegang buffer sendiri sejak dibuka, tanpa
+notifikasi lintas-instance. Ini fakta mekanis PGlite, bukan bug di repo ini.
 
-**Why:** `db/index.ts` meng-cache *promise* `createDb()` di `globalThis`, bukan
-instance-nya. Guard itu hanya efektif kalau modul `@/db` dievaluasi tepat sekali. Kalau
-Next 16 dev mengevaluasi `@/db` di dua realm (RSC vs route handler), tiap realm membuka
-instance sendiri → halaman menyajikan data lama meski DB dan `GET /api/*` segar. `globalThis`
-sendiri terbukti shared lintas modul di Node, jadi kegagalannya selalu "modul dievaluasi
-ulang", bukan "global tidak shared".
+**Why:** PGlite itu Postgres embedded in-process — tiap instance punya cache sendiri. Fakta
+ini pernah membuat saya mencurigai "dua realm → split-brain" sebagai akar render beku, tapi
+hipotesis itu **terbantahkan** hari itu juga: diuji pada dev server hidup, mutasi lewat route
+handler langsung terlihat di halaman RSC (3/3 percobaan). Jadi `globalThis` singleton di
+`db/index.ts` bekerja dan cuma ada satu instance. Render bekunya ternyata gejala korupsi
+`data/pg`, bukan dua instance.
 
-**How to apply:** Kalau menemui render beku di dev lokal setelah mutasi, jangan mulai dari
-cache router Next atau cek `lsof` untuk fd `data/pg` dobel — pemeriksaan itu **bukan bukti
-aman** (PGlite memetakan datanya sendiri). Mulai dari "apakah ada dua instance?". Bukti
-eksperimen + probe konfirmasi ada di `.scratch/dev-stale-render/pglite-instance-probe.md`.
-Arah perbaikan: PGlite lewat TCP (`@electric-sql/pglite-socket`) atau Postgres embedded TCP,
-supaya multi-realm jadi non-issue. Produksi imun (pool Postgres eksternal).
+**How to apply:** Kalau menemui data tak konsisten, jangan berasumsi ini split-brain —
+verifikasi dulu (tulis lewat API, baca lewat halaman). Kalau render beku, lihat memory
+`render-beku-cek-korupsi-pglite` — mulai dari kesehatan `data/pg`, bukan cache. Fakta ini
+berguna untuk alasan lain: dua *proses* pada satu data dir memang berbahaya, itulah sebabnya
+ada `lib/db-lock.ts`. Eksperimen aslinya: `.scratch/dev-stale-render/pglite-instance-probe.md`.
