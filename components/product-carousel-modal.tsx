@@ -502,6 +502,46 @@ export function CarouselBody({
           </div>
         )}
 
+        {/* Edit strip, rendered OUTSIDE the carousel on purpose — same place
+            the variant strip below sits. Inside <CarouselContent> the strip was
+            clipped twice over: embla's viewport is `overflow-hidden` and its
+            track carries a `transform` (which becomes the containing block for
+            an absolutely positioned child), so `right-full` resolved against
+            the wrong box. The strip therefore measured fine but was invisible,
+            and clicks landed on the dialog overlay behind it.
+
+            The `mr-12` wrapper adds the offset the variant strip gets from its
+            own `mr-[4.25rem]`: ProductPhotoStrip ships `lg:mr-5` (20px) because
+            it also serves + New Product, where it hugs a smaller card. Adding
+            the difference here — rather than editing the shared component —
+            keeps + New Product's spacing untouched.
+
+            Shows the editor's queue, so photos picked in this session (still
+            local blobs) appear here too; reordering is staged and committed on
+            Simpan, since a new photo has no server position until it uploads. */}
+        {registryEdit && editOpen && (
+          // ProductPhotoStrip ships `lg:mr-5` (20px) because + New Product hosts
+          // it in a card with a `px-12` (48px) gutter — there the totals match
+          // the carousel's 4.25rem (68px). This host has no such gutter, so the
+          // strip sat 48px closer to the photo than the variant strip below.
+          //
+          // Fix: shift the zero-width anchor left by that difference. A spacer
+          // element does NOT work — `right-full` resolves against the anchor's
+          // left edge, not a sibling. Editing the shared component's mr-5 would
+          // move + New Product's strip too.
+          <div className="relative hidden -translate-x-12 lg:block">
+            <ProductPhotoStrip
+              items={editPhotos}
+              selectedIndex={Math.min(variantIndex, Math.max(0, editPhotos.length - 1))}
+              onSelect={(i) => setVariantIndex(i)}
+              onReorder={(next) => {
+                setEditPhotos(next)
+                setPhotoOrderDirty(true)
+              }}
+            />
+          </div>
+        )}
+
         {/* Variant slots: a single column of thumbnails FLOATING left of the
             9:16 card — absolutely positioned so its presence never moves the
             card from the dialog's exact center. Height capped at the card's;
@@ -656,28 +696,6 @@ export function CarouselBody({
                     Letterbox backdrop flips per theme: black gap on light, white on dark
                     (the contained img leaves these bands transparent). */}
                 <div className="relative mx-auto aspect-[9/16] h-[min(calc(100dvh-120px),853px)] max-w-full overflow-hidden rounded-[38px] bg-black group dark:bg-white">
-
-                  {/* Edit strip: lives INSIDE the preview pane because
-                      ProductPhotoStrip positions itself (lg:absolute
-                      lg:right-full on its own root) against this box. Rendering
-                      it outside — or wrapping it in another absolutely
-                      positioned box — collapsed that wrapper to height 0 and
-                      clipped the strip away, which is why it vanished on Edit.
-                      Shows the editor's queue, so photos picked in this session
-                      (still local blobs) appear here too; reordering is staged
-                      and committed on Simpan, since a new photo has no server
-                      position until it has been uploaded. */}
-                  {registryEdit && editOpen && (
-                    <ProductPhotoStrip
-                      items={editPhotos}
-                      selectedIndex={Math.min(variantIndex, Math.max(0, editPhotos.length - 1))}
-                      onSelect={(i) => setVariantIndex(i)}
-                      onReorder={(next) => {
-                        setEditPhotos(next)
-                        setPhotoOrderDirty(true)
-                      }}
-                    />
-                  )}
                   {/*
                     Photo contained WHOLE inside the 9:16 frame — never
                     cropped or zoomed. Photos whose ratio differs from 9:16
