@@ -85,3 +85,35 @@ export async function uploadVideoMultipart(
     throw error
   }
 }
+
+/**
+ * Remove already-sealed video objects that no content row ever claimed.
+ *
+ * Distinct from abort: abort cancels an upload still in flight, whereas these
+ * objects are fully written (the `complete` call already returned), so only a
+ * DeleteObject frees them. Call this when the request that would have recorded
+ * the keys fails — otherwise the bytes stay billed and invisible in the UI.
+ *
+ * Best-effort by design — cleanup must never mask the original error, so
+ * failures are logged and swallowed rather than thrown.
+ */
+export async function discardUploadedVideos(keys: string[]): Promise<void> {
+  const wanted = keys.filter(Boolean)
+  if (wanted.length === 0) return
+  await Promise.all(
+    wanted.map(async (key) => {
+      try {
+        const res = await fetch('/api/videos/discard', {
+          method: 'DELETE',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ key }),
+        })
+        if (!res.ok) {
+          console.error('Gagal membuang objek video', key, res.status)
+        }
+      } catch (error) {
+        console.error('Gagal membuang objek video', key, error)
+      }
+    }),
+  )
+}
