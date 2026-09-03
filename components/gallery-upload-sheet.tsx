@@ -26,11 +26,18 @@ import {
   isPhotoType,
   isVideoType,
   JENIS_LABELS,
+  CREATION_METHODS,
+  CREATION_METHOD_LABELS,
   validatePhoto,
+  type CreationMethod,
   type MediaKind,
 } from '@/lib/photos'
 import { MAX_VIDEO_BYTES } from '@/lib/video-upload'
-import { uploadVideoMultipart, type VideoUploadEndpoints } from '@/components/video-upload-client'
+import {
+  discardUploadedVideos,
+  uploadVideoMultipart,
+  type VideoUploadEndpoints,
+} from '@/components/video-upload-client'
 
 /** One file-picker filter covering both media kinds the queue accepts. */
 const MEDIA_ACCEPT = 'image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime'
@@ -119,6 +126,13 @@ export function NewContentSheet({
   // Featured products (every jenis, ADR-0008): ordered — primary first.
   const [selectedProducts, setSelectedProducts] = useState<UploadableProduct[]>([])
 
+  /**
+   * How this asset was produced. Required by POST /api/contents, so it starts
+   * null (nothing pre-selected) — guessing a default would bake wrong data
+   * into every asset created by an operator who just clicks through.
+   */
+  const [creationMethod, setCreationMethod] = useState<CreationMethod | null>(null)
+
   // Jenis is DERIVED from the queue — never chosen, never stored as state.
   const jenis = deriveJenis(queue)
   const videoCount = queue.filter((q) => q.kind === 'video').length
@@ -126,12 +140,15 @@ export function NewContentSheet({
   // Required-field map — drives both gating and FieldErrors.
   const filled = {
     products: selectedProducts.length > 0,
+    creationMethod: creationMethod !== null,
     pic: picMemberId !== null,
     // No media at all → the jenis is undecidable, so the form is incomplete.
     media: queue.length > 0,
   }
-  // Produk ≥1 and PIC are required for EVERY jenis; media is universal now.
-  const missingRequired = !filled.products || !filled.pic || !filled.media
+  // Produk ≥1, Metode Creation, and PIC are required for EVERY jenis; media is
+  // universal now.
+  const missingRequired =
+    !filled.products || !filled.creationMethod || !filled.pic || !filled.media
 
   /**
    * One pick handler for every media kind: each file is routed by its MIME type
@@ -196,6 +213,7 @@ export function NewContentSheet({
     setPreviewIndex(0)
     setVideoProgress(null)
     setSelectedProducts([])
+    setCreationMethod(null)
     setAttempted(false)
   }
 
@@ -209,21 +227,31 @@ export function NewContentSheet({
       setAttempted(true)
       return
     }
-    if (!jenis || !picMemberId) return
+    if (!jenis || !picMemberId || creationMethod === null) return
     setSaving(true)
+    // Declared OUTSIDE the try so the catch can still reach the ledger: videos
+    // already sealed in the bucket must be discarded on the failure path too.
+    const stagedVideos: string[] = []
     try {
       const form = new FormData()
       form.append('jenis', jenis)
       form.append('pic', picMemberId)
+      form.append('creationMethod', creationMethod)
       // Featured products in table order — repeated fields, position 1 first.
       for (const p of selectedProducts) form.append('productIds', p.id)
 
       // Videos are staged first (a carousel may carry them): presigned parts go
       // straight client→bucket, and only the completed keys are sent.
+      //
+      // `stagedVideos` is the cleanup ledger: once `complete` runs, those
+      // objects are real and billed whether or not the row below is ever
+      // created. Every exit path that does not persist them discards them.
       const videoKeys = new Map<string, string>()
       for (const item of queue) {
         if (item.kind !== 'video') continue
-        videoKeys.set(item.url, await uploadVideoMultipart(item.file, VIDEO_ENDPOINTS, setVideoProgress))
+        const key = await uploadVideoMultipart(item.file, VIDEO_ENDPOINTS, setVideoProgress)
+        videoKeys.set(item.url, key)
+        stagedVideos.push(key)
       }
 
       // Queue order IS the payload order (cover first). Three parallel, ordered
@@ -245,6 +273,8 @@ export function NewContentSheet({
         // Non-JSON body (e.g. an HTML error page from a 500)
       }
       if (!res.ok) {
+        // The row was never created, so no content references these keys.
+        void discardUploadedVideos(stagedVideos)
         toast.error(data?.error ?? `Upload gagal (HTTP ${res.status})`)
         return
       }
@@ -254,6 +284,9 @@ export function NewContentSheet({
       setOpen(false)
       router.refresh()
     } catch (err) {
+      // Covers a throw from the video staging loop, the fetch itself, or a
+      // network drop mid-POST — in all of those the row may not exist.
+      void discardUploadedVideos(stagedVideos)
       toast.error(err instanceof Error ? `Upload gagal: ${err.message}` : 'Upload gagal')
     } finally {
       setSaving(false)
@@ -320,7 +353,7 @@ export function NewContentSheet({
               <div className="min-w-0">
                 <DialogTitle className="text-lg">+ New Content</DialogTitle>
                 <DialogDescription>
-                  Pilih produk dan PIC, lalu unggah foto atau video — jenis konten ditentukan otomatis.
+                  Pilih produk, metode creation, dan PIC, lalu unggah foto atau video — jenis konten ditentukan otomatis.
                 </DialogDescription>
               </div>
               <Button
@@ -352,6 +385,36 @@ export function NewContentSheet({
                       ? 'Unggah foto atau video dulu — jenis konten ditentukan otomatis dari file yang dipilih.'
                       : `Jenis: ${JENIS_LABELS[jenis]} — ${queue.length} media (${videoCount} video). Nomor final ditetapkan otomatis saat upload.`}
                   </p>
+                </Field>
+
+                {/* Metode creation — an attribute of the asset itself, so it
+                    sits with the content identity above PIC/product (which are
+                    assignment metadata). Required by the API, but the button
+                    stays enabled: submit sets `attempted` and the FieldError
+                    below appears, per the repo's validation convention. */}
+                <Field data-invalid={(attempted && !filled.creationMethod) || undefined}>
+                  <FieldLabel>Metode Creation</FieldLabel>
+                  <Select
+                    value={creationMethod ?? undefined}
+                    onValueChange={(v) => setCreationMethod(v as CreationMethod)}
+                  >
+                    <SelectTrigger
+                      aria-invalid={attempted && !filled.creationMethod}
+                      className="w-full"
+                    >
+                      <SelectValue placeholder="Pilih metode creation" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {CREATION_METHODS.map((m) => (
+                        <SelectItem key={m} value={m}>
+                          {CREATION_METHOD_LABELS[m]}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {attempted && !filled.creationMethod && (
+                    <FieldError>Metode creation wajib dipilih.</FieldError>
+                  )}
                 </Field>
 
                 <Field data-invalid={(attempted && !filled.pic) || undefined}>

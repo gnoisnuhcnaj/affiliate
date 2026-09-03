@@ -2,7 +2,7 @@ import { asc, desc, eq, sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
 import { JENIS_TYPES, contentProducts, contentSlides, contents, teamMembers, unggahans } from '@/db/schema'
-import type { MediaKind } from '@/lib/photos'
+import { parseCreationMethod, type CreationMethod, type MediaKind } from '@/lib/photos'
 import { memberNameMap, picDisplayName } from './pic'
 
 /** One featured product of a library asset — a snapshot row of photo_products (ADR-0008). */
@@ -28,6 +28,13 @@ export interface LibraryItemView {
   picName: string
   /** Team-member FK behind picName; null on legacy rows (and for the agent payload contract it stays optional). */
   picMemberId: string | null
+  /**
+   * How this asset was produced — CREATION_METHODS values, or NULL for rows
+   * predating the column. Typed as the union (not `string`) so consumers get
+   * exhaustiveness checking; `parseCreationMethod` is the safe way to narrow
+   * the raw column if it ever arrives untyped.
+   */
+  creationMethod: CreationMethod | null
   uploadedAt: string
   /** Featured products in order; [0] is the PRIMARY product ({link}, labels). */
   products: LibraryProductRef[]
@@ -75,6 +82,11 @@ export async function listLibraryItems(db: DbConnection): Promise<LibraryItemVie
     videoFilename: p.videoFilename,
     picName: picDisplayName(p.picMemberId, p.picName, memberNames) ?? '',
     picMemberId: p.picMemberId,
+    // Narrowed through parseCreationMethod, not cast: a `text()` column only
+    // knows it holds `string`, while consumers get exhaustiveness checking on
+    // the union. An unexpected value degrades to null ("Belum diisi") instead
+    // of widening the type or throwing — the reader must never break on data.
+    creationMethod: parseCreationMethod(p.creationMethod),
     uploadedAt: p.uploadedAt,
     products: productsByPhoto.get(p.id) ?? [],
     slideFilenames: slidesByPhoto.get(p.id) ?? [],

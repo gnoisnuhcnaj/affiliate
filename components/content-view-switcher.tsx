@@ -12,6 +12,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { CREATION_METHOD_LABELS, type CreationMethod } from '@/lib/photos'
 import { ContentAlbumView } from './content-album-view'
 import { ContentTableView } from './content-table-view'
 import { type GalleryPhoto } from './gallery-grid'
@@ -34,6 +35,9 @@ export function ContentViewSwitcher({ contents, products, initialItemId }: Conte
   const [search, setSearch] = useState('')
   const [brandFilter, setBrandFilter] = useState('all')
   const [picFilter, setPicFilter] = useState('all')
+  // 'all' | one of CREATION_METHODS | 'unset' — the last one is the worklist:
+  // rows that predate the column and still have no method.
+  const [methodFilter, setMethodFilter] = useState('all')
 
   // Brand facet follows the displayed Brand column: the PRIMARY product only.
   const brandOptions = useMemo(
@@ -51,6 +55,22 @@ export function ContentViewSwitcher({ contents, products, initialItemId }: Conte
     () => [...new Set(contents.map((p) => p.picName).filter(Boolean))].sort(),
     [contents],
   )
+
+  /**
+   * Method facet. Only the methods actually in use are offered — a brand-new
+   * library shouldn't show three filters that would all return nothing — and
+   * the "Belum diisi" option carries its COUNT so the operator can see at a
+   * glance how much backfilling is left.
+   */
+  const methodCounts = useMemo(() => {
+    const counts = new Map<string, number>()
+    let unset = 0
+    for (const c of contents) {
+      if (c.creationMethod === null || c.creationMethod === undefined) unset += 1
+      else counts.set(c.creationMethod, (counts.get(c.creationMethod) ?? 0) + 1)
+    }
+    return { counts, unset }
+  }, [contents])
 
   const filtered = useMemo(() => {
     const productById = new Map(products.map((product) => [product.id, product]))
@@ -78,16 +98,30 @@ export function ContentViewSwitcher({ contents, products, initialItemId }: Conte
         const primary = p.products[0]
         const matchBrand = brandFilter === 'all' || primary?.brand === brandFilter
         const matchPic = picFilter === 'all' || p.picName === picFilter
-        return matchSearch && matchBrand && matchPic
+        // AND-combined with the facets above, like the rest — so "brand X
+        // tanpa metode" is a reachable slice instead of one filter clobbering
+        // another.
+        const matchMethod =
+          methodFilter === 'all'
+            ? true
+            : methodFilter === 'unset'
+              ? p.creationMethod === null || p.creationMethod === undefined
+              : p.creationMethod === methodFilter
+        return matchSearch && matchBrand && matchPic && matchMethod
       })
-  }, [contents, products, search, brandFilter, picFilter])
+  }, [contents, products, search, brandFilter, picFilter, methodFilter])
 
-  const hasFilter = search.trim() !== '' || brandFilter !== 'all' || picFilter !== 'all'
+  const hasFilter =
+    search.trim() !== '' ||
+    brandFilter !== 'all' ||
+    picFilter !== 'all' ||
+    methodFilter !== 'all'
 
   const resetFilters = () => {
     setSearch('')
     setBrandFilter('all')
     setPicFilter('all')
+    setMethodFilter('all')
   }
 
   return (
@@ -150,6 +184,30 @@ export function ContentViewSwitcher({ contents, products, initialItemId }: Conte
                   {p}
                 </SelectItem>
               ))}
+            </SelectContent>
+          </Select>
+          <Select value={methodFilter} onValueChange={setMethodFilter}>
+            <SelectTrigger className="w-[160px]">
+              <SelectValue placeholder="Metode" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Semua metode</SelectItem>
+              {/* Only methods actually present in the library — offering all
+                  three on an empty/partial library would give filters that
+                  always return nothing. */}
+              {[...methodCounts.counts.entries()]
+                .sort((a, b) => a[0].localeCompare(b[0]))
+                .map(([method, count]) => (
+                  <SelectItem key={method} value={method}>
+                    {CREATION_METHOD_LABELS[method as CreationMethod]} ({count})
+                  </SelectItem>
+                ))}
+              {/* Listed even at zero: "0" is a valid, reassuring answer to
+                  "is there anything left to fill in?", and hiding it would
+                  make an empty worklist look like a missing feature. */}
+              {methodCounts.unset > 0 && (
+                <SelectItem value="unset">Belum diisi ({methodCounts.unset})</SelectItem>
+              )}
             </SelectContent>
           </Select>
           {hasFilter && (

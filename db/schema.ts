@@ -95,6 +95,19 @@ export const contents = pgTable('contents', {
   // picName; the name is joined live so team renames propagate. Members are
   // archived (status inactive), never deleted, so no onDelete rule is needed.
   picMemberId: text('pic_member_id').references(() => teamMembers.id),
+  /**
+   * How this asset was produced: 'ai_generate' | 're_edit_asset' |
+   * 'self_shoot' (CREATION_METHODS in lib/photos.ts).
+   *
+   * NULLABLE on purpose, even though new assets are required to set it. Rows
+   * created before this column existed have no knowable method, and backfilling
+   * a guess would fabricate data — so "required" is enforced at the request
+   * boundary (POST, and PATCH when the field is sent) rather than by a NOT NULL
+   * constraint. A constraint also could not distinguish "legacy row" from
+   * "forgot to pick", and readers need to see which rows are still incomplete.
+   * Values are validated against CREATION_METHODS; see parseCreationMethod.
+   */
+  creationMethod: text('creation_method'),
   uploadedAt: text('uploaded_at').notNull().$defaultFn(nowIso),
 })
 

@@ -21,7 +21,13 @@ import { MoreHorizontal } from 'lucide-react'
 import { ProductCarouselModal } from './product-carousel-modal'
 import { QuickReportPopover, type QuickReportContent } from './quick-report-popover'
 import type { GalleryPhoto } from './gallery-grid'
-import { JENIS_LABELS, libraryItemLabel, mediaKindFor, mediaProxyUrl } from '@/lib/photos'
+import {
+  CREATION_METHOD_LABELS,
+  JENIS_LABELS,
+  libraryItemLabel,
+  mediaKindFor,
+  mediaProxyUrl,
+} from '@/lib/photos'
 import { formatDateTime } from '@/lib/format'
 import { useMemo, useState } from 'react'
 
@@ -67,6 +73,7 @@ export function ContentTableView({ contents }: { contents: GalleryPhoto[] }) {
               <TableHead>ID Content</TableHead>
               <TableHead>Konten</TableHead>
               <TableHead>Jenis</TableHead>
+              <TableHead>Metode Creation</TableHead>
               <TableHead>Produk</TableHead>
               <TableHead>PIC</TableHead>
               <TableHead>Diunggah</TableHead>
@@ -118,6 +125,19 @@ export function ContentTableView({ contents }: { contents: GalleryPhoto[] }) {
                 {/* Jenis */}
                 <TableCell>
                   <Badge variant="outline">{JENIS_LABELS[photo.jenis] ?? photo.jenis}</Badge>
+                </TableCell>
+
+                {/* Metode Creation — same classification family as Jenis, so it
+                    sits right beside it. `secondary` reads as "not yet filled
+                    in" next to the filled `outline` method badges. */}
+                <TableCell>
+                  {photo.creationMethod ? (
+                    <Badge variant="outline">
+                      {CREATION_METHOD_LABELS[photo.creationMethod]}
+                    </Badge>
+                  ) : (
+                    <Badge variant="secondary">Belum diisi</Badge>
+                  )}
                 </TableCell>
 
                 {/* PRIMARY product identity + extra featured count */}
@@ -213,7 +233,7 @@ export function ContentTableView({ contents }: { contents: GalleryPhoto[] }) {
 
             {contents.length === 0 && (
               <TableRow>
-                <TableCell colSpan={7} className="text-center py-8">
+                <TableCell colSpan={8} className="text-center py-8">
                   <p className="text-muted-foreground">Tidak ada konten yang cocok.</p>
                 </TableCell>
               </TableRow>

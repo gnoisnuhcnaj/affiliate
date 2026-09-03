@@ -13,6 +13,44 @@ export const JENIS_LABELS: Record<string, string> = {
 }
 
 /**
+ * How one library asset was PRODUCED (not what format it is — that is `jenis`,
+ * and unlike jenis it is chosen by the operator rather than derived from the
+ * media).
+ *
+ * `as const` + a union type keeps the DB column honest at compile time while
+ * staying a plain string on the wire, matching how JENIS_TYPES is handled.
+ */
+export const CREATION_METHODS = ['ai_generate', 're_edit_asset', 'self_shoot'] as const
+export type CreationMethod = (typeof CREATION_METHODS)[number]
+
+/** Shared label map — single source for forms, badges, and filter options. */
+export const CREATION_METHOD_LABELS: Record<CreationMethod, string> = {
+  ai_generate: 'AI Generate',
+  re_edit_asset: 'Re-edit Asset',
+  self_shoot: 'Self Shoot',
+}
+
+/**
+ * Narrow an untrusted string to a valid creation method, or null.
+ *
+ * Nullability is deliberate and load-bearing, not laxness: the column is
+ * nullable because pre-existing rows have no known method (see
+ * `.scratch/content-creation-method/spec.md`) — guessing one would fabricate
+ * history. So this returns null for BOTH "absent" and "garbage", and callers
+ * decide which of those is an error for them:
+ *
+ *   - POST /api/contents → null is a 400 (new assets must declare a method).
+ *   - Reading an old row → null renders as "Belum diisi", never a crash.
+ */
+export function parseCreationMethod(value: unknown): CreationMethod | null {
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  return (CREATION_METHODS as readonly string[]).includes(trimmed)
+    ? (trimmed as CreationMethod)
+    : null
+}
+
+/**
  * Media kind of one library item's slot (cover or a slide). Slides are stored
  * in `content_slides.filename`, which is a bare storage key — it carries no
  * type, so the kind has to be recorded next to it for consumers (UI rendering,

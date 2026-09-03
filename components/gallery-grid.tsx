@@ -8,7 +8,13 @@ import type { ProductForCarousel } from './product-carousel-modal'
 import { ProductCarouselMorph } from './product-carousel-morph'
 import { FreshnessBadge, useBusinessNow } from './use-business-now'
 import { freshnessLabel } from '@/lib/day-window'
-import { JENIS_LABELS, mediaKindFor, mediaProxyUrl } from '@/lib/photos'
+import {
+  CREATION_METHOD_LABELS,
+  JENIS_LABELS,
+  mediaKindFor,
+  mediaProxyUrl,
+  type CreationMethod,
+} from '@/lib/photos'
 import type { LibraryProductRef } from '@/lib/api-library'
 
 export interface GalleryPhoto {
@@ -18,6 +24,11 @@ export interface GalleryPhoto {
   judul: string | null
   /** ID Content "NNN-S/C/R" — absent on legacy snapshot callers. */
   contentCode?: string | null
+  /**
+   * How this asset was produced. Null/omitted for rows predating the column —
+   * every consumer renders that as "Belum diisi" rather than failing.
+   */
+  creationMethod?: CreationMethod | null
   videoFilename?: string | null
   /** Carousel slides in playback order (cover excluded). */
   slideFilenames?: string[]
@@ -41,6 +52,28 @@ const CARD_VARIANTS = {
  * jenis below — both left-aligned. The media itself identifies the item;
  * product identity lives in the detail modal.
  */
+/**
+ * Small pill naming how the asset was produced.
+ *
+ * NULL is rendered, not skipped: an asset with no method is "Belum diisi"
+ * (dimmer) rather than badge-less, so it can't be confused with an asset for
+ * which the concept doesn't apply. Reads as the worklist the filter exposes.
+ */
+function CreationBadge({ method }: { method?: CreationMethod | null }) {
+  if (method === null || method === undefined) {
+    return (
+      <span className="shrink-0 whitespace-nowrap rounded-full bg-white/15 px-1.5 py-px text-[10px] font-medium leading-4 text-white/70 shadow-sm">
+        Belum diisi
+      </span>
+    )
+  }
+  return (
+    <span className="shrink-0 whitespace-nowrap rounded-full bg-white/90 px-1.5 py-px text-[10px] font-semibold leading-4 text-black shadow-sm">
+      {CREATION_METHOD_LABELS[method]}
+    </span>
+  )
+}
+
 function CardOverlay({ photo, now }: { photo: GalleryPhoto; now: Date | null }) {
   // null until the client settles "today" — the badge simply isn't rendered
   // for that first paint, which keeps server and client markup identical.
@@ -57,6 +90,11 @@ function CardOverlay({ photo, now }: { photo: GalleryPhoto; now: Date | null }) 
         <span className="truncate text-xs text-white/75 drop-shadow-md">
           {JENIS_LABELS[photo.jenis] ?? photo.jenis}
         </span>
+        {/* Metode creation next to jenis: both answer "what is this?" at a
+            glance, so they read as one line of labels. A row with no method
+            gets a dimmed "Belum diisi" instead of nothing — an absent badge
+            would be indistinguishable from "not applicable". */}
+        <CreationBadge method={photo.creationMethod} />
         <FreshnessBadge label={freshness} />
       </div>
     </div>

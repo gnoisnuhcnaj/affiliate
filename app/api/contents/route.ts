@@ -10,6 +10,8 @@ import {
   formatContentCode,
   productLinkRow,
   validatePhoto,
+  parseCreationMethod,
+  type CreationMethod,
   type MediaKind,
 } from '@/lib/photos'
 import {
@@ -113,7 +115,16 @@ async function createMediaItem(
   db: Awaited<ReturnType<typeof getDbOrThrow>>,
   featured: Array<typeof products.$inferSelect>,
   contentNumber: number,
-  pic: { picMemberId: string | null; picName: string },
+  /**
+   * Metadata resolved from the request before any upload happens. Bundled into
+   * one object rather than a sixth positional argument — the signature was
+   * already at the edge of readable.
+   */
+  meta: {
+    pic: { picMemberId: string | null; picName: string }
+    /** Validated at the request boundary; every new asset declares one. */
+    creationMethod: CreationMethod
+  },
 ) {
   const filenames: string[] = []
   let videoFilename: string | null = null
@@ -165,8 +176,9 @@ async function createMediaItem(
       jenis,
       contentCode,
       videoFilename,
-      picName: pic.picName,
-      picMemberId: pic.picMemberId,
+      picName: meta.pic.picName,
+      picMemberId: meta.pic.picMemberId,
+      creationMethod: meta.creationMethod,
     })
     if (filenames.length > 1) {
       await tx.insert(contentSlides).values(
@@ -179,7 +191,7 @@ async function createMediaItem(
   const cover = filenames[0] ?? ''
   const refs = productRefRows(productRows as Array<typeof contentProducts.$inferSelect>)
   return NextResponse.json(
-    { added: [{ id, filename: cover, url: cover ? photoPublicUrl(cover) : '', jenis, contentCode, products: refs }], errors: [] },
+    { added: [{ id, filename: cover, url: cover ? photoPublicUrl(cover) : '', jenis, contentCode, creationMethod: meta.creationMethod, products: refs }], errors: [] },
     { status: 201 },
   )
 }
@@ -234,10 +246,22 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'PIC tidak ditemukan di anggota tim' }, { status: 400 })
     }
 
+    // Metode creation is REQUIRED here even though the column is nullable:
+    // every NEW asset must declare how it was produced. Legacy rows stay NULL
+    // on purpose (their method is unknowable), so the requirement lives at this
+    // boundary rather than as a NOT NULL constraint.
+    const creationMethod = parseCreationMethod(form.get('creationMethod'))
+    if (creationMethod === null) {
+      return NextResponse.json({ error: 'Metode creation wajib dipilih' }, { status: 400 })
+    }
+
     // ID Content numbers come from the server (race-safe enough at this team
     // size; the UNIQUE index rejects the rare concurrent collision).
     const contentNumber = await nextContentCodeNumber(db)
-    return createMediaItem(media, jenis, db, featured.products, contentNumber, pic)
+    return createMediaItem(media, jenis, db, featured.products, contentNumber, {
+      pic,
+      creationMethod,
+    })
   } catch (error) {
     console.error('POST photos failed:', error)
     return NextResponse.json({ error: 'Failed to upload photos' }, { status: 500 })

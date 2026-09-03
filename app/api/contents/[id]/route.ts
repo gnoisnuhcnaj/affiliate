@@ -3,7 +3,7 @@ import { and, eq, inArray } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { getDbOrThrow } from '@/db'
 import { contentProducts, contentSlides, contents, products, teamMembers } from '@/db/schema'
-import { productLinkRow } from '@/lib/photos'
+import { parseCreationMethod, productLinkRow } from '@/lib/photos'
 import { deleteLibraryItem, updateLibraryItem, validateLibraryMedia } from '@/lib/api-library'
 import { deletePhoto } from '@/lib/r2'
 import { requireRole } from '@/lib/api-auth-middleware'
@@ -29,6 +29,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       videoFilename?: string
       coverFilename?: string
       slideFilenames?: string[]
+      /** One of CREATION_METHODS. Omit to leave it untouched; never send '' to clear. */
+      creationMethod?: string
     } | null
     if (!body) return NextResponse.json({ error: 'Body tidak valid' }, { status: 400 })
 
@@ -48,6 +50,21 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         if (!member) return NextResponse.json({ error: 'PIC tidak ditemukan di anggota tim' }, { status: 400 })
       }
       picUpdate = { picMemberId: memberId }
+    }
+
+    // Metode creation: sent → must be one of CREATION_METHODS. An explicitly
+    // EMPTY string is rejected rather than treated as "clear it" — the value is
+    // replaced, never blanked, so the operator can always see and correct it
+    // instead of the row falling back to "Belum diisi".
+    if (body.creationMethod !== undefined) {
+      if (typeof body.creationMethod === 'string' && body.creationMethod.trim() === '') {
+        return NextResponse.json({ error: 'Metode creation tidak boleh dikosongkan' }, { status: 400 })
+      }
+      const parsed = parseCreationMethod(body.creationMethod)
+      if (parsed === null) {
+        return NextResponse.json({ error: 'Metode creation tidak dikenali' }, { status: 400 })
+      }
+      updates.creationMethod = parsed
     }
 
     // Featured products are replaced wholesale (ADR-0008): every listed id is

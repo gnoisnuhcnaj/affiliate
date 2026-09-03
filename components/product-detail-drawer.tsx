@@ -24,6 +24,19 @@ import {
 } from '@/components/ui/drawer'
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Separator } from '@/components/ui/separator'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import {
+  CREATION_METHODS,
+  CREATION_METHOD_LABELS,
+  parseCreationMethod,
+  type CreationMethod,
+} from '@/lib/photos'
 import type { GalleryPhoto } from './gallery-grid'
 import { ContentProductsTable } from '@/components/content-products-table'
 import type { UploadableProduct } from '@/components/gallery-upload-sheet'
@@ -68,6 +81,12 @@ export function ProductDetailDrawer({
   // therefore come from the registry; free-text renaming of a single snapshot
   // row was retired in favor of picking real products.
   const [selectedProducts, setSelectedProducts] = useState<UploadableProduct[]>([])
+  /**
+   * Metode creation draft. Null means "no change" — which is also how a legacy
+   * row with no method renders — so the initial state can't accidentally
+   * overwrite NULL with a guess.
+   */
+  const [creationMethod, setCreationMethod] = useState<CreationMethod | null>(null)
   // Registered catalog for the picker, fetched once when the drawer opens.
   const [catalog, setCatalog] = useState<UploadableProduct[]>([])
   const catalogFetched = useRef(false)
@@ -90,6 +109,12 @@ export function ProductDetailDrawer({
       )
       setEditing(true)
       setAttempted(false)
+      // Seed from the stored value so the control shows what is saved. Routed
+      // through parseCreationMethod because the field is OPTIONAL on the prop
+      // type (some callers omit it) — this normalises undefined to null, so a
+      // legacy row still reads as "no change" instead of pre-picking a method
+      // the operator never chose.
+      setCreationMethod(parseCreationMethod(product.creationMethod))
     }
   }, [open, product])
   /* eslint-enable react-hooks/set-state-in-effect */
@@ -136,6 +161,12 @@ export function ProductDetailDrawer({
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           ...(primaryRef ? { productIds: selectedProducts.map((p) => p.id).filter(Boolean) } : {}),
+          // Only sent when it actually changed. Omitting the key leaves the
+          // stored value alone — so opening a legacy row and saving without
+          // touching this control keeps NULL instead of inventing a method.
+          ...(creationMethod !== null && creationMethod !== product.creationMethod
+            ? { creationMethod }
+            : {}),
         }),
       })
       if (!res.ok) {
@@ -183,6 +214,39 @@ export function ProductDetailDrawer({
           </DrawerHeader>
           <div className="max-h-[60vh] overflow-y-auto px-4 pb-2">
             <FieldGroup>
+              {/* Metode creation — DELIBERATELY not a required field here,
+                  unlike in + New Content. This panel is the tool for
+                  BACKFILLING legacy rows whose method is NULL; making it
+                  mandatory would block the very correction it exists for.
+                  Leaving it unset sends nothing, so the stored value is
+                  untouched (verified: PATCH without the key is a no-op). */}
+              <Field>
+                <FieldLabel>Metode Creation</FieldLabel>
+                {editing ? (
+                  <Select
+                    value={creationMethod ?? undefined}
+                    onValueChange={(v) => setCreationMethod(v as CreationMethod)}
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue placeholder="Belum diisi" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {CREATION_METHODS.map((m) => (
+                        <SelectItem key={m} value={m}>
+                          {CREATION_METHOD_LABELS[m]}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <span className="text-sm">
+                    {product.creationMethod
+                      ? CREATION_METHOD_LABELS[product.creationMethod]
+                      : 'Belum diisi'}
+                  </span>
+                )}
+              </Field>
+
               {/* Same field widget as the + New Content form: the ordered
                   products mini-table with its brand-grouped picker. Editing
                   saves a wholesale snapshot replace (PATCH productIds) —
