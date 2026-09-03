@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
-import { Check, ChevronsUpDown, Plus, X } from 'lucide-react'
+import { Check, ChevronsUpDown, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   Command,
@@ -17,7 +17,6 @@ import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Separator } from '@/components/ui/separator'
 import { toAccountOptions } from '@/lib/account-options'
 import { ACCOUNTS_API } from '@/lib/api-paths'
 import { detectPlatform, selectableProductIds } from '@/lib/api-unggahan'
@@ -29,8 +28,6 @@ import {
 
 /** Shared with NewUnggahanDialog (single source lives there for now). */
 import { PLATFORM_LABELS } from './new-unggahan-dialog'
-
-const PLATFORM_KEYS = Object.keys(PLATFORM_LABELS)
 
 /** Minimal content shape the Quick Report needs (GalleryPhoto satisfies it). */
 export interface QuickReportContent {
@@ -67,10 +64,25 @@ function newSectionId(): string {
   return `qr-${Date.now()}-${sectionSeq}`
 }
 
+/**
+ * The one platform Quick Report still handles.
+ *
+ * Recording an upload here is for work the team ALREADY posted by hand. Every
+ * other platform is meant to go through Auto Schedule instead, so offering them
+ * here would create two competing ways to record the same thing — and a
+ * half-configured one, since scheduling is out of scope for this form.
+ */
+const QUICK_REPORT_PLATFORM = 'tiktok'
+
+/**
+ * A section pre-set to that platform. There is no "pick a platform" step any
+ * more and no way to add a second section, so the field is seeded here rather
+ * than validated into place later.
+ */
 function emptySection(): QuickReportSection {
   return {
     id: newSectionId(),
-    platform: '',
+    platform: QUICK_REPORT_PLATFORM,
     socialAccountId: '',
     linkUpload: '',
     uploadedAt: todayIso(),
@@ -79,14 +91,18 @@ function emptySection(): QuickReportSection {
 }
 
 /**
- * One-click Quick Report form (spec: .scratch/quick-report-popover):
- * one section per platform — pick the Akun inside the section (filtered to that
- * platform), paste the post link (must match the platform), pick featured
- * products (PRIMARY pre-selected; TikTok brand-lock per section), set the date
- * (today by default, backdate allowed, future rejected — that is Auto
- * Schedule's territory). One PIC is shared by all sections. Submission posts
- * each section sequentially to the existing unggahan endpoint and reports
- * per-line success/failure.
+ * One-click Quick Report form — TikTok only.
+ *
+ * This records work the team ALREADY posted by hand; every other platform is
+ * meant to go through Auto Schedule, so the platform is fixed (see
+ * QUICK_REPORT_PLATFORM) and there is exactly one section: no picker, no
+ * "Tambah Platform", no per-section delete.
+ *
+ * Fill in the Akun (filtered to the report platform), paste the post link (must
+ * match that platform), pick featured products (PRIMARY pre-selected; TikTok
+ * brand-lock), set the date (today by default, backdate allowed, future
+ * rejected — that is Auto Schedule's territory). Submit posts the section to
+ * the existing unggahan endpoint and reports success/failure.
  *
  * The panel FILLS its parent height (flex h-full): the preview morph hosts it
  * inline at full card height; the popover variant (below) wraps it in a
@@ -206,21 +222,11 @@ export function QuickReportPanel({
     setSections((prev) => prev.map((s) => (s.id === id ? { ...s, ...patch } : s)))
   }
 
-  const addSection = () => {
-    setSections((prev) => [...prev, emptySection()])
-  }
-
-  const removeSection = (id: string) => {
-    setSections((prev) => (prev.length > 1 ? prev.filter((s) => s.id !== id) : prev))
-  }
-
-  // Platform-first sections: accounts offered are the section platform's own;
-  // an account already claimed by ANOTHER section is excluded from the list.
+  // Accounts offered are the report platform's own. (With a single section
+  // there is no second one to compete for an account, so no cross-section
+  // exclusion is needed.)
   const availableAccounts = (section: QuickReportSection) =>
-    accounts.filter((a) => a.platform === section.platform && !sections.some((s) => s.id !== section.id && s.socialAccountId === a.id))
-
-  const usedPlatforms = new Set(sections.map((s) => s.platform).filter(Boolean))
-  const canAddSection = sections.length < PLATFORM_KEYS.length && usedPlatforms.size < PLATFORM_KEYS.length
+    accounts.filter((a) => a.platform === section.platform)
 
   const selectedProductNames = (section: QuickReportSection) =>
     section.productIds
@@ -318,53 +324,26 @@ export function QuickReportPanel({
               )}
             </Field>
 
-            {sections.map((section, index) => {
+            {sections.map((section) => {
               const sectionProducts = selectedProductNames(section)
               const isSelectable = selectableFor(section)
               const sectionErrors = validation?.sectionErrors[section.id]
               return (
                 <div key={section.id}>
-                  {index > 0 && <Separator className="my-4" />}
-                  <div className="mb-3 flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                      Platform {index + 1}
-                    </span>
-                    {sections.length > 1 && (
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label={`Hapus section ${PLATFORM_LABELS[section.platform] || index + 1}`}
-                        onClick={() => removeSection(section.id)}
-                      >
-                        <X />
-                      </Button>
-                    )}
-                  </div>
-
                   <FieldGroup className="gap-3">
-                    <Field data-invalid={sectionErrors?.platform ? true : undefined}>
+                    {/* Platform is fixed, not chosen — see QUICK_REPORT_PLATFORM.
+                        Shown as a static label so the operator knows which
+                        platform this report records, with the pointer to Auto
+                        Schedule standing in for the picker that used to be
+                        here. */}
+                    <Field>
                       <FieldLabel>Platform</FieldLabel>
-                      <Select
-                        value={section.platform || undefined}
-                        onValueChange={(platform) => updateSection(section.id, { platform, socialAccountId: '' })}
-                      >
-                        <SelectTrigger
-                          className="w-full"
-                          aria-invalid={sectionErrors?.platform ? true : undefined}
-                        >
-                          <SelectValue placeholder="Pilih platform" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {PLATFORM_KEYS.filter((key) => key === section.platform || !usedPlatforms.has(key)).map(
-                            (key) => (
-                              <SelectItem key={key} value={key}>
-                                {PLATFORM_LABELS[key]}
-                              </SelectItem>
-                            ),
-                          )}
-                        </SelectContent>
-                      </Select>
-                      {sectionErrors?.platform && <FieldError>{sectionErrors.platform}</FieldError>}
+                      <div className="flex h-9 w-full items-center rounded-md border border-input bg-transparent px-3 text-sm">
+                        {PLATFORM_LABELS[section.platform] ?? section.platform}
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        Platform lain lewat Auto Schedule.
+                      </p>
                     </Field>
 
                     <Field data-invalid={sectionErrors?.socialAccountId ? true : undefined}>
@@ -372,13 +351,12 @@ export function QuickReportPanel({
                       <Select
                         value={section.socialAccountId || undefined}
                         onValueChange={(socialAccountId) => updateSection(section.id, { socialAccountId })}
-                        disabled={!section.platform}
                       >
                         <SelectTrigger
                           className="w-full"
                           aria-invalid={sectionErrors?.socialAccountId ? true : undefined}
                         >
-                          <SelectValue placeholder={section.platform ? 'Pilih akun' : 'Pilih platform dulu'} />
+                          <SelectValue placeholder="Pilih akun" />
                         </SelectTrigger>
                         <SelectContent>
                           {availableAccounts(section).map((a) => (
@@ -388,11 +366,9 @@ export function QuickReportPanel({
                           ))}
                         </SelectContent>
                       </Select>
-                      {section.platform && availableAccounts(section).length === 0 && (
+                      {availableAccounts(section).length === 0 && (
                         <p className="text-xs text-muted-foreground">
-                          {accounts.some((a) => a.id === section.socialAccountId)
-                            ? 'Akun ini sudah dipakai section lain.'
-                            : `Belum ada akun ${PLATFORM_LABELS[section.platform]} tersedia di /Akun.`}
+                          Belum ada akun {PLATFORM_LABELS[section.platform] ?? section.platform} tersedia di /Akun.
                         </p>
                       )}
                       {sectionErrors?.socialAccountId && (
@@ -414,7 +390,7 @@ export function QuickReportPanel({
                         if (!detected || detected === section.platform) return null
                         return (
                           <p className="text-xs text-destructive">
-                            URL berasal dari {PLATFORM_LABELS[detected]} — beda dengan platform terpilih.
+                            URL berasal dari {PLATFORM_LABELS[detected]} — Quick Report hanya untuk TikTok.
                           </p>
                         )
                       })()}
@@ -480,17 +456,12 @@ export function QuickReportPanel({
               )
             })}
 
-            {canAddSection && (
-              <Button variant="outline" size="sm" className="w-full" onClick={addSection}>
-                <Plus /> Tambah Platform
-              </Button>
-            )}
           </FieldGroup>
         </ScrollArea>
 
       <div className="border-t p-3">
         <Button onClick={handleSubmit} disabled={saving} className="w-full">
-          {saving ? 'Menyimpan...' : `Simpan ${sections.length > 1 ? `${sections.length} Unggahan` : 'Unggahan'}`}
+          {saving ? 'Menyimpan...' : 'Simpan Unggahan'}
         </Button>
       </div>
     </div>
