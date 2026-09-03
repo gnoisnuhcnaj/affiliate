@@ -263,18 +263,9 @@ export function ProductEditPanel({
 
       <ScrollArea className="min-h-0 flex-1">
         <FieldGroup className="p-4">
-          <Field data-invalid={(attempted && !name.trim()) || undefined}>
-            <FieldLabel htmlFor="edit-panel-name">Nama Produk</FieldLabel>
-            <Input
-              id="edit-panel-name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              aria-invalid={(attempted && !name.trim()) || undefined}
-              disabled={saving}
-            />
-            {attempted && !name.trim() && <FieldError>Nama produk wajib diisi.</FieldError>}
-          </Field>
-
+          {/* Brand first, then the name: the operator picks (or types) the brand
+              they are cataloguing under and only then identifies the product
+              inside it — the same top-down order the brand filter implies. */}
           <Field data-invalid={(attempted && !brand?.trim()) || undefined}>
             <FieldLabel>Brand</FieldLabel>
             <Autocomplete
@@ -287,6 +278,23 @@ export function ProductEditPanel({
             />
             {attempted && !brand?.trim() && <FieldError>Brand wajib diisi.</FieldError>}
           </Field>
+
+          <Field data-invalid={(attempted && !name.trim()) || undefined}>
+            <FieldLabel htmlFor="edit-panel-name">Nama Produk</FieldLabel>
+            <Input
+              id="edit-panel-name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              aria-invalid={(attempted && !name.trim()) || undefined}
+              disabled={saving}
+            />
+            {attempted && !name.trim() && <FieldError>Nama produk wajib diisi.</FieldError>}
+          </Field>
+
+          {/* The rule separates identity (brand + name, above) from the
+              catalogue links below — one divider, not two. AffiliateLinkSection
+              no longer draws its own, so the pair below stays single. */}
+          <Separator />
 
           <Field data-invalid={(attempted && (shopeeError !== null || !shopeeLink.trim())) || undefined}>
             <FieldLabel htmlFor="edit-panel-shopee">Link produk Shopee</FieldLabel>

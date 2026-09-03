@@ -8,7 +8,6 @@ import { Button } from '@/components/ui/button'
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Separator } from '@/components/ui/separator'
 import { toAccountOptions, type PickerAccountOption } from '@/lib/account-options'
 import { ACCOUNTS_API } from '@/lib/api-paths'
 import { AFFILIATE_PLATFORMS, type AffiliatePlatform } from '@/db/schema'
@@ -234,10 +233,13 @@ export function AffiliateLinkSection({ productId }: { productId: string }) {
     )
   }
 
+  // No Separator in here: BOTH callers already draw one above this section
+  // (product-edit-panel, product-registry-drawer), which showed up as a double
+  // rule. The divider is the CALLER's to place, so the section stays a pure
+  // block of fields that can be dropped anywhere.
   if (links === null) {
     return (
       <FieldGroup>
-        <Separator />
         <div className="h-16 animate-pulse rounded-md bg-muted" />
       </FieldGroup>
     )
@@ -245,7 +247,6 @@ export function AffiliateLinkSection({ productId }: { productId: string }) {
 
   return (
     <FieldGroup>
-      <Separator />
       {renderPlatform('shopee')}
       {renderPlatform('tiktok')}
     </FieldGroup>

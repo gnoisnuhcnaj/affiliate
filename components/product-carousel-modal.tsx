@@ -258,10 +258,19 @@ export function CarouselBody({
     }
     if (accepted.length === 0) return
     setPendingFiles((prev) => [...prev, ...accepted])
-    setEditPhotos((prev) => [
-      ...prev,
-      ...accepted.map((file) => ({ url: URL.createObjectURL(file), filename: null, file })),
-    ])
+    setEditPhotos((prev) => {
+      // Jump the preview to the FIRST newly appended slot, so picking a photo
+      // shows it immediately instead of leaving the pane on the old slide
+      // (the new one is off-screen at the bottom of the strip). Same rule as
+      // new-product-dialog: "the newest media becomes the previewed one".
+      // Index is read from `prev` inside the updater — never from `slots`,
+      // which is the PRE-append list at this point.
+      setVariantIndex(prev.length)
+      return [
+        ...prev,
+        ...accepted.map((file) => ({ url: URL.createObjectURL(file), filename: null, file })),
+      ]
+    })
   }
 
   /**
@@ -528,10 +537,20 @@ export function CarouselBody({
                the anchor is nudged right by the measured 50px difference.
                Editing the shared component's margin would shift + New Product. */}
         {registryEdit && editOpen && (
-          <div className="pointer-events-none absolute top-1/2 right-full z-10 hidden h-[min(calc(100dvh-120px),853px)] w-36 translate-x-[50px] -translate-y-1/2 lg:block">
-            {/* Not positioned: the strip's own `lg:absolute` must keep
-                resolving against the anchor above, not against this box. */}
-            <div className="pointer-events-auto h-full">
+          // ZERO-WIDTH anchor — see rule 2 above. ProductPhotoStrip positions
+          // ITSELF (lg:absolute lg:top-0 lg:right-full lg:mr-5), so whatever
+          // boxes it makes its containing block must leave no footprint: a
+          // w-36 wrapper became that containing block, so `right-full` resolved
+          // against the wrapper's own 144px-wide LEFT edge and `top-0` against
+          // its vertically-centered zero-height box — the strip landed 144px
+          // further left and ~390px lower than the idle strip. top-0 (not the
+          // idle strip's centered top-1/2) because the strip's own top edge is
+          // what we can anchor; its max-h cap equals the card's height, so both
+          // positions coincide whenever the queue fills the column.
+          // mr-[3rem] (48px) + the strip's own lg:mr-5 (20px) = 68px — exactly
+          // the idle strip's mr-[4.25rem], so both columns sit on one line.
+          <div className="pointer-events-none absolute top-0 right-full z-10 mr-[3rem] hidden w-0 lg:block">
+            <div className="pointer-events-auto overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               <ProductPhotoStrip
                 items={editPhotos}
                 selectedIndex={Math.min(variantIndex, Math.max(0, editPhotos.length - 1))}
@@ -616,12 +635,17 @@ export function CarouselBody({
                   aria-label={`Foto varian ${index + 1} dari ${slots.length}`}
                   aria-current={index === variantIndex}
                   onClick={() => setVariantIndex(index)}
+                  // `block`, not the UA's `inline-block`: an inline-level box
+                  // sits ON the text baseline, so every slot carried ~6.5px of
+                  // descender below the card. The gap-3 rhythm (12px) was
+                  // intact, but the eye saw 18.5px between cards — visibly
+                  // looser than the edit strip, whose <img> is already block.
                   // cursor-grab lives HERE, not just on the wrapper: the UA
                   // stylesheet gives <button> `cursor: default`, which beats
                   // the inherited grab — the strip then reads as non-draggable.
                   // No theme-contrast border (same decision as the Register
                   // Produk strip): selection reads through dim/blur + comet.
-                  className={`relative aspect-[9/16] w-full overflow-hidden rounded-xl shadow-md transition-[box-shadow,opacity,filter] cursor-grab ${
+                  className={`relative block aspect-[9/16] w-full overflow-hidden rounded-xl shadow-md transition-[box-shadow,opacity,filter] cursor-grab ${
                     draggingFilename === filename ? 'cursor-grabbing shadow-2xl ring-2 ring-primary' : ''
                   } ${
                     index === variantIndex
@@ -747,7 +771,12 @@ export function CarouselBody({
                       />
                       <Button
                         variant="ghost"
-                        className={`absolute right-6 bottom-6 z-20 h-auto rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 px-4 py-2 text-sm font-medium transition-colors ${
+                        // z-30, not z-20: the caption row below is a full-width
+                        // overlay (absolute inset-x-0 bottom-0 … z-20) whose box
+                        // reaches up past this button. Equal z-index means the
+                        // LATER sibling wins — the row is rendered after this
+                        // button, so at z-20 it swallowed every click on it.
+                        className={`absolute right-6 bottom-6 z-30 h-auto rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 px-4 py-2 text-sm font-medium transition-colors ${
                           isDarkTheme
                             ? 'border-black/10 bg-black/25 text-white hover:bg-black/35'
                             : 'border-white/60 bg-white/45 text-black hover:bg-white/55'
@@ -759,16 +788,19 @@ export function CarouselBody({
                     </>
                   )}
 
-                  {/* Trash (top-left) and "+ Tambah" (bottom-right) belong to the
-                      preview pane, not the edit panel — the same place
-                      + New Product puts them. Trash only discards photos picked
-                      in this session; stored slides need the server endpoint. */}
+                  {/* Trash sits in the SAME top-right cluster as X (was top-left).
+                      "+ Tambah" (bottom-right) belongs to the preview pane too —
+                      the same place + New Product puts them. Trash only discards
+                      photos picked in this session; stored slides need the
+                      server endpoint.
+                      right-[4.25rem] = X's 24px inset + its 36px box (size-9) +
+                      an 8px gap, so the pair reads as one control cluster. */}
                   {registryEdit && editOpen && editPhotos.length > 1 && previewPhoto?.file && (
                     <Button
                       variant="ghost"
                       size="icon-lg"
                       aria-label="Hapus foto ini"
-                      className={`absolute top-6 left-6 z-20 rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 transition-colors ${
+                      className={`absolute top-6 right-[4.25rem] z-20 rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 transition-colors ${
                         isDarkTheme
                           ? 'border-black/10 bg-black/25 text-red-300 hover:bg-black/35 hover:text-red-200'
                           : 'border-white/60 bg-white/45 text-red-600 hover:bg-white/55 hover:text-red-700'
