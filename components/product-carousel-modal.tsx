@@ -502,43 +502,46 @@ export function CarouselBody({
           </div>
         )}
 
-        {/* Edit strip, rendered OUTSIDE the carousel on purpose — same place
-            the variant strip below sits. Inside <CarouselContent> the strip was
-            clipped twice over: embla's viewport is `overflow-hidden` and its
-            track carries a `transform` (which becomes the containing block for
-            an absolutely positioned child), so `right-full` resolved against
-            the wrong box. The strip therefore measured fine but was invisible,
-            and clicks landed on the dialog overlay behind it.
+        {/* Edit strip: shows the editor's queue, so photos picked in this
+            session (still local blobs) appear beside the photo too. Reordering
+            is staged and committed on Simpan, since a new photo has no server
+            position until it has been uploaded.
 
-            The `mr-12` wrapper adds the offset the variant strip gets from its
-            own `mr-[4.25rem]`: ProductPhotoStrip ships `lg:mr-5` (20px) because
-            it also serves + New Product, where it hugs a smaller card. Adding
-            the difference here — rather than editing the shared component —
-            keeps + New Product's spacing untouched.
+            Three rules here, each learned the hard way:
 
-            Shows the editor's queue, so photos picked in this session (still
-            local blobs) appear here too; reordering is staged and committed on
-            Simpan, since a new photo has no server position until it uploads. */}
+            1. It must render OUTSIDE <CarouselContent>. Inside, embla's
+               `overflow-hidden` viewport clipped it and its transformed track
+               became the containing block, so `right-full` resolved against the
+               wrong box — the strip measured fine but was invisible, and clicks
+               fell through to the dialog overlay behind it.
+
+            2. ProductPhotoStrip positions ITSELF (lg:absolute lg:top-0
+               lg:right-full on its own root), so it must be a DIRECT child of
+               the anchor. Wrapping it in another POSITIONED box made the strip
+               escape that inner box and resolve against the anchor's parent,
+               which hung it ~390px below the card. The inner wrapper below is
+               deliberately unpositioned.
+
+            3. Distance from the card. The strip carries `lg:mr-5` (20px), which
+               assumes + New Product's `px-12` gutter. Measured here, that left a
+               118px gap where the variant strip's `mr-[4.25rem]` is 68px — so
+               the anchor is nudged right by the measured 50px difference.
+               Editing the shared component's margin would shift + New Product. */}
         {registryEdit && editOpen && (
-          // ProductPhotoStrip ships `lg:mr-5` (20px) because + New Product hosts
-          // it in a card with a `px-12` (48px) gutter — there the totals match
-          // the carousel's 4.25rem (68px). This host has no such gutter, so the
-          // strip sat 48px closer to the photo than the variant strip below.
-          //
-          // Fix: shift the zero-width anchor left by that difference. A spacer
-          // element does NOT work — `right-full` resolves against the anchor's
-          // left edge, not a sibling. Editing the shared component's mr-5 would
-          // move + New Product's strip too.
-          <div className="relative hidden -translate-x-12 lg:block">
-            <ProductPhotoStrip
-              items={editPhotos}
-              selectedIndex={Math.min(variantIndex, Math.max(0, editPhotos.length - 1))}
-              onSelect={(i) => setVariantIndex(i)}
-              onReorder={(next) => {
-                setEditPhotos(next)
-                setPhotoOrderDirty(true)
-              }}
-            />
+          <div className="pointer-events-none absolute top-1/2 right-full z-10 hidden h-[min(calc(100dvh-120px),853px)] w-36 translate-x-[50px] -translate-y-1/2 lg:block">
+            {/* Not positioned: the strip's own `lg:absolute` must keep
+                resolving against the anchor above, not against this box. */}
+            <div className="pointer-events-auto h-full">
+              <ProductPhotoStrip
+                items={editPhotos}
+                selectedIndex={Math.min(variantIndex, Math.max(0, editPhotos.length - 1))}
+                onSelect={(i) => setVariantIndex(i)}
+                onReorder={(next) => {
+                  setEditPhotos(next)
+                  setPhotoOrderDirty(true)
+                }}
+              />
+            </div>
           </div>
         )}
 
