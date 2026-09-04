@@ -209,7 +209,7 @@ export function ContentTableView({ contents }: { contents: GalleryPhoto[] }) {
                           setQuickReport(photo)
                         }}
                       >
-                        Quick Report
+                        Quick Report - TikTok
                       </DropdownMenuItem>
                       {/* The trigger wraps a SPAN: a disabled menu item has
                           pointer-events:none, so a direct asChild trigger

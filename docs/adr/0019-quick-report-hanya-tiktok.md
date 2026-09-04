@@ -1,7 +1,7 @@
 # Quick Report hanya untuk TikTok
 
 Tanggal: 2026-09-03
-Status: diterima
+Status: diterima — sebagian digantikan oleh [ADR-0020](0020-judul-quick-report-menyebut-platform.md) (2026-09-04), khusus keputusan judul panel; keputusan penguncian platform di bawah masih berlaku
 
 ## Konteks
 
@@ -31,7 +31,8 @@ Kunci Quick Report ke satu platform, `tiktok` (`QUICK_REPORT_PLATFORM` di
 - Dropdown platform diganti **label statis** + keterangan "Platform lain lewat Auto Schedule."
 - Tombol "Tambah Platform" dan tombol hapus per section dihapus.
 - Judul panel tetap **"Quick Report"** — netral, agar tidak perlu diubah lagi kalau kelak
-  platformnya bertambah.
+  platformnya bertambah. **(Digantikan ADR-0020, 2026-09-04: judul kini "Quick Report -
+  TikTok".)**
 
 Dipilih "label statis + keterangan" daripada sekadar menyembunyikan pilihan: operator perlu tahu
 platform mana yang sedang dicatat, dan perlu tahu ke mana platform lain harus pergi. Keterangan

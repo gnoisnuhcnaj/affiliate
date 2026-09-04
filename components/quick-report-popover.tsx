@@ -291,7 +291,10 @@ export function QuickReportPanel({
   return (
     <div className="flex h-full w-full flex-col overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-lg">
       <div className="flex items-center justify-between gap-2 border-b px-4 py-3">
-        <p className="text-sm font-semibold leading-none">Quick Report</p>
+        {/* Platform named in the title (ADR-0020): the operator should know
+            which platform this records BEFORE opening the form, not only from
+            the static Platform field inside it. */}
+        <p className="text-sm font-semibold leading-none">Quick Report - TikTok</p>
         <Button
           variant="ghost"
           size="icon-sm"
@@ -391,7 +394,7 @@ export function QuickReportPanel({
                         if (!detected || detected === section.platform) return null
                         return (
                           <p className="text-xs text-destructive">
-                            URL berasal dari {PLATFORM_LABELS[detected]} — Quick Report hanya untuk TikTok.
+                            URL berasal dari {PLATFORM_LABELS[detected]} — form ini hanya untuk TikTok.
                           </p>
                         )
                       })()}
