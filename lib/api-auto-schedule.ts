@@ -1,0 +1,182 @@
+import { and, eq, inArray } from 'drizzle-orm'
+import { nanoid } from 'nanoid'
+import type { DbConnection } from '@/db'
+import { autoScheduleQueue } from '@/db/schema'
+import { QUEUE_STATUSES, type QueueRow, type QueueStatus } from './auto-schedule'
+
+/**
+ * Persistence for the Antrean Auto Schedule (ADR-0021).
+ *
+ * These functions are the only writers of the queue table. They are
+ * deliberately narrow — one function per transition — so the lifecycle has
+ * exactly one place to read, and no caller can put a row into a state the
+ * rules in `lib/auto-schedule.ts` would not produce.
+ */
+
+/** Rows that still represent work. Completed rows are history, not work. */
+const ACTIVE_STATUSES: QueueStatus[] = QUEUE_STATUSES.filter((s) => s !== 'completed')
+
+export interface QueueRowRecord {
+  id: string
+  contentId: string
+  platform: string
+  accountId: string
+  caption: string
+  /** JSON-encoded product id list — order matters, position 1 is primary. */
+  productIds: string[]
+  scheduledFor: string
+  status: QueueStatus
+  externalPostId: string | null
+  publishedUrl: string | null
+  failureReason: string | null
+  unggahanId: string | null
+}
+
+/**
+ * Store the derived rows, skipping any the Content already has.
+ *
+ * Re-running the queue build is safe: a row that exists for the same Content ×
+ * platform × Akun is left alone rather than reset — otherwise rebuilding would
+ * silently discard a caption the user edited or a status they advanced.
+ */
+/**
+ * A row being stored, rather than derived.
+ *
+ * `QueueRow` (the rules) deliberately does not carry products — the rules only
+ * decide WHICH rows exist. Persistence needs the products too, because the
+ * Unggahan created later markets them. Naming that difference keeps the rules
+ * from quietly growing a field they have no use for.
+ */
+export type StoredQueueRow = QueueRow & { productIds: string[] }
+
+export async function upsertQueueRows(db: DbConnection, rows: StoredQueueRow[]): Promise<void> {
+  if (rows.length === 0) return
+  const existing = await db
+    .select({ contentId: autoScheduleQueue.contentId, platform: autoScheduleQueue.platform, accountId: autoScheduleQueue.accountId })
+    .from(autoScheduleQueue)
+
+  const seen = new Set(existing.map((r) => `${r.contentId}|${r.platform}|${r.accountId}`))
+  const fresh = rows.filter((r) => !seen.has(`${r.contentId}|${r.platform}|${r.accountId}`))
+  if (fresh.length === 0) return
+
+  await db.insert(autoScheduleQueue).values(
+    fresh.map((r) => ({
+      id: nanoid(),
+      contentId: r.contentId,
+      platform: r.platform,
+      accountId: r.accountId,
+      caption: r.caption,
+      productIds: JSON.stringify(r.productIds),
+      scheduledFor: r.scheduledFor,
+      status: r.status,
+      externalPostId: null,
+      publishedUrl: null,
+      failureReason: null,
+    })),
+  )
+}
+
+export async function listQueueRows(db: DbConnection): Promise<QueueRowRecord[]> {
+  const rows = await db.select().from(autoScheduleQueue)
+  return rows.map(toRecord)
+}
+
+export async function getQueueRow(db: DbConnection, id: string): Promise<QueueRowRecord | null> {
+  const [row] = await db.select().from(autoScheduleQueue).where(eq(autoScheduleQueue.id, id)).limit(1)
+  return row ? toRecord(row) : null
+}
+
+/** Approve sent the post to the engine; remember the engine's handle for it. */
+export async function recordSubmission(db: DbConnection, id: string, externalPostId: string): Promise<void> {
+  await db
+    .update(autoScheduleQueue)
+    .set({ status: 'progress', externalPostId, failureReason: null, updatedAt: new Date().toISOString() })
+    .where(eq(autoScheduleQueue.id, id))
+}
+
+/**
+ * The post is out.
+ *
+ * `unggahanId` is stored alongside the URL so the hand-off is recorded: it is
+ * what stops a retry from creating a second Unggahan for one publication.
+ */
+export async function recordCompletion(
+  db: DbConnection,
+  id: string,
+  result: { publishedUrl: string; unggahanId: string | null },
+): Promise<void> {
+  await db
+    .update(autoScheduleQueue)
+    .set({
+      status: 'completed',
+      publishedUrl: result.publishedUrl,
+      unggahanId: result.unggahanId,
+      failureReason: null,
+      updatedAt: new Date().toISOString(),
+    })
+    .where(eq(autoScheduleQueue.id, id))
+}
+
+/** Keep the row visible with its reason — failures must not disappear. */
+export async function recordFailure(db: DbConnection, id: string, reason: string): Promise<void> {
+  await db
+    .update(autoScheduleQueue)
+    .set({ status: 'failed', failureReason: reason, updatedAt: new Date().toISOString() })
+    .where(eq(autoScheduleQueue.id, id))
+}
+
+export async function deleteQueueRow(db: DbConnection, id: string): Promise<void> {
+  await db.delete(autoScheduleQueue).where(eq(autoScheduleQueue.id, id))
+}
+
+/**
+ * Remove a Content's finished rows so the RESTRICT foreign key does not block
+ * its deletion.
+ *
+ * Callers must have already established that nothing is ACTIVE — this deletes
+ * unconditionally, because it exists precisely to clear history, not work.
+ */
+export async function deleteQueueRowsForContent(db: DbConnection, contentId: string): Promise<void> {
+  await db.delete(autoScheduleQueue).where(eq(autoScheduleQueue.contentId, contentId))
+}
+
+/**
+ * How much unfinished work a Content still has.
+ *
+ * Used to refuse deletion while a queue is live. Completed rows do not count:
+ * a finished row is history, and blocking deletion on it would make old
+ * Content undeletable forever.
+ */
+export async function countActiveRowsForContent(db: DbConnection, contentId: string): Promise<number> {
+  const rows = await db
+    .select({ id: autoScheduleQueue.id })
+    .from(autoScheduleQueue)
+    .where(and(eq(autoScheduleQueue.contentId, contentId), inArray(autoScheduleQueue.status, ACTIVE_STATUSES)))
+  return rows.length
+}
+
+function toRecord(row: typeof autoScheduleQueue.$inferSelect): QueueRowRecord {
+  let productIds: string[] = []
+  try {
+    const parsed: unknown = JSON.parse(row.productIds)
+    if (Array.isArray(parsed)) productIds = parsed.filter((p): p is string => typeof p === 'string')
+  } catch {
+    // A malformed list must not make the whole queue unreadable — an empty
+    // selection is the honest fallback, and the row can still be retried.
+    productIds = []
+  }
+  return {
+    id: row.id,
+    contentId: row.contentId,
+    platform: row.platform,
+    accountId: row.accountId,
+    caption: row.caption,
+    productIds,
+    scheduledFor: row.scheduledFor,
+    status: row.status as QueueStatus,
+    externalPostId: row.externalPostId,
+    publishedUrl: row.publishedUrl,
+    failureReason: row.failureReason,
+    unggahanId: row.unggahanId,
+  }
+}

@@ -4,6 +4,7 @@ import type { DbConnection } from '@/db'
 import { JENIS_TYPES, contentProducts, contentSlides, contents, teamMembers, unggahans } from '@/db/schema'
 import { parseCreationMethod, type CreationMethod, type MediaKind } from '@/lib/photos'
 import { memberNameMap, picDisplayName } from './pic'
+import { countActiveRowsForContent as countActiveQueueRowsForContent, deleteQueueRowsForContent } from './api-auto-schedule'
 
 /** One featured product of a library asset — a snapshot row of photo_products (ADR-0008). */
 export interface LibraryProductRef {
@@ -275,7 +276,18 @@ export async function deleteLibraryItem(
   const usedBy = (await db.select({ id: unggahans.id }).from(unggahans).where(eq(unggahans.contentId, id))).length
   if (usedBy > 0) return { ok: false, usedBy, storageKeys: [] }
 
+  // An unfinished Auto Schedule row is work someone already approved. Deleting
+  // the Content would discard that approval with no trace, so refuse — same
+  // reasoning as the Unggahan guard above. Completed rows do NOT block: they
+  // are history, and counting them would make old Content undeletable forever.
+  const queued = await countActiveQueueRowsForContent(db, id)
+  if (queued > 0) return { ok: false, usedBy: queued, storageKeys: [] }
+
   const slides = await db.select().from(contentSlides).where(eq(contentSlides.contentId, id))
+  // The queue FK is RESTRICT, so finished rows have to go explicitly. Only
+  // completed rows can still be here at this point — anything active returned
+  // early above, so this never discards work someone approved.
+  await deleteQueueRowsForContent(db, id)
   await db.delete(contents).where(eq(contents.id, id)) // slides cascade
 
   const storageKeys = slides.map((s) => s.filename)

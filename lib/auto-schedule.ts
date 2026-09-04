@@ -62,7 +62,6 @@ export interface QueueCandidate {
 
 export interface QueueRow {
   contentId: string
-  contentCode: string | null
   platform: AutoSchedulePlatform
   /** Stored explicitly, not re-derived — usernames change, history must not. */
   accountId: string
@@ -125,7 +124,6 @@ export function buildQueue(candidates: QueueCandidate[]): QueueRow[] {
       if (!target) continue
       rows.push({
         contentId: candidate.contentId,
-        contentCode: candidate.contentCode,
         platform,
         accountId: target.id,
         caption,

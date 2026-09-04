@@ -177,6 +177,29 @@ export const accounts = pgTable(
     status: text('status').notNull().default('active'), // 'active' | 'paused'
     archivedAt: text('archived_at'), // set = archived (soft delete)
     createdAt: text('created_at').notNull().$defaultFn(nowIso),
+    // ---- Auto Schedule (ADR-0021) -------------------------------------
+    /**
+     * Mapping to the publishing engine's own account.
+     *
+     * Stored EXPLICITLY rather than matched from `username` on every use:
+     * the engine's `profile` can differ from the dashboard username, and two
+     * Akun may share a username across platforms (in test data, the TikTok and
+     * Shopee rows were both `LivouGroup Default`) — so a username can never
+     * identify a target on its own.
+     */
+    postnifyIntegrationId: text('postnify_integration_id'),
+    /**
+     * Whether that mapping is still usable: 'unknown' | 'connected' | 'broken'.
+     *
+     * 'unknown' rather than a boolean because "not connected" and "never
+     * checked" are different states and the UI must not present them the same
+     * way. It is filled from a real call to the engine — the engine's own
+     * `disabled` flag only means the integration was not switched off, and an
+     * expired token does not change it.
+     */
+    postnifyStatus: text('postnify_status').notNull().default('unknown'),
+    /** When that status was last verified. Null = never checked. */
+    postnifyCheckedAt: text('postnify_checked_at'),
   },
   (table) => [
     uniqueIndex('accounts_platform_username_active_idx')
@@ -350,6 +373,69 @@ export const unggahans = pgTable(
     createdAt: text('created_at').notNull().$defaultFn(nowIso),
   },
   (table) => [index('unggahans_uploaded_at_idx').on(table.uploadedAt)],
+)
+
+/**
+ * Antrean Auto Schedule (ADR-0021, CONTEXT.md) — work a Content still owes to
+ * another platform. Deliberately NOT an Unggahan: a row here is a *promise*,
+ * and the Unggahan is created only once the engine reports the post is out AND
+ * hands back its public URL.
+ *
+ * That split is what keeps `unggahans.link_upload` NOT NULL. Recording on
+ * approval instead would force the column to become nullable — or worse, put
+ * a row in /uploaded for a post that never happened.
+ *
+ * Rows are DELETED once completed (agreed 2026-09-04): the Unggahan they
+ * produced is the history, and keeping both would be two records of one
+ * publication that can drift apart.
+ */
+export const autoScheduleQueue = pgTable(
+  'auto_schedule_queue',
+  {
+    id: text('id').primaryKey(),
+    contentId: text('content_id')
+      .notNull()
+      .references(() => contents.id, { onDelete: 'restrict' }),
+    /** Target platform — one of AUTO_SCHEDULE_PLATFORMS; never the source. */
+    platform: text('platform').notNull(),
+    /** Target Akun. Stored explicitly; usernames change, history must not. */
+    accountId: text('account_id')
+      .notNull()
+      .references(() => accounts.id, { onDelete: 'restrict' }),
+    /** Caption rendered from the global template at build time; editable. */
+    caption: text('caption').notNull(),
+    /**
+     * Product ids the cross-post markets, JSON array in feature order.
+     *
+     * Carries ALL of the Content's products — unlike the source TikTok
+     * Unggahan, which is limited to one brand. Platforms free of that rule can
+     * market everything, and that is the point of copying there.
+     *
+     * Stored as JSON rather than a join table: the list is written once when
+     * the row is built and read once when the Unggahan is created. It is never
+     * queried by product, so a relation table would add a join without adding
+     * a capability.
+     */
+    productIds: text('product_ids').notNull().default('[]'),
+    /** Business date (YYYY-MM-DD) — defaults to today, editable before approval. */
+    scheduledFor: text('scheduled_for').notNull(),
+    /** 'pending' | 'progress' | 'completed' | 'failed' (QUEUE_STATUSES). */
+    status: text('status').notNull().default('pending'),
+    /** Engine-side post id, set when submitted. */
+    externalPostId: text('external_post_id'),
+    /** Public URL, set only when the engine confirms the post is out. */
+    publishedUrl: text('published_url'),
+    /** Why the last attempt failed. Stays visible so failures don't vanish. */
+    failureReason: text('failure_reason'),
+    /** Unggahan created from this row — the hand-off, and its dedupe key. */
+    unggahanId: text('unggahan_id').references(() => unggahans.id, { onDelete: 'set null' }),
+    createdAt: text('created_at').notNull().$defaultFn(nowIso),
+    updatedAt: text('updated_at').notNull().$defaultFn(nowIso),
+  },
+  (table) => [
+    index('auto_schedule_queue_status_idx').on(table.status),
+    index('auto_schedule_queue_content_idx').on(table.contentId),
+  ],
 )
 
 /**
