@@ -66,6 +66,30 @@ export function useMorphingDialog() {
 // below identify those legit portal surfaces so their clicks don't dismiss.
 const PORTAL_OVERLAY_SELECTOR =
   '[data-vaul-drawer], [data-radix-popper-content-wrapper], [role="alertdialog"]'
+/**
+ * The OVERLAYS of a modal layer stacked ABOVE this dialog.
+ *
+ * Radix (and vaul, which wraps it) keeps its own layer stack and routes a
+ * dismissal to the topmost layer only. This dialog is NOT in that stack — it
+ * listens on `document` and merely asks "is the target inside my container?" —
+ * so without this check one click outside a nested drawer satisfies both
+ * layers and tears down the drawer AND this dialog in the same beat.
+ *
+ * Matched against the click TARGET, not against `document.querySelector`:
+ * Radix dismisses on `pointerdown`, which fires BEFORE this hook's
+ * `mousedown`, so by the time we run the drawer above has already flipped its
+ * own `data-state` to "closed" — a state-based check never sees the layer it
+ * is trying to protect. The overlay element is still on screen at
+ * `pointerdown`-time (Radix only unmounts it after the close animation), so
+ * asking "did this land on that overlay?" is both order-independent and
+ * exactly the question that matters: the click belonged to the layer above.
+ *
+ * Only OVERLAYS are listed. The layer's own content box is already covered by
+ * PORTAL_OVERLAY_SELECTOR, and adding it here would also swallow clicks that
+ * legitimately sit on this dialog's own overlay.
+ */
+const LAYER_ABOVE_OVERLAY_SELECTOR =
+  '[data-slot="dialog-overlay"], [data-slot="alert-dialog-overlay"], [data-vaul-overlay]'
 
 function useClickOutside(
   ref: React.RefObject<HTMLDivElement | null>,
@@ -74,6 +98,11 @@ function useClickOutside(
   useEffect(() => {
     const handleClick = (event: MouseEvent | TouchEvent) => {
       const target = event.target as Node | null
+      // Layered dismissal, mirroring the Escape handler below: a click that
+      // landed on the layer above is that layer's to dismiss — peel one layer.
+      if (target instanceof Element && target.closest(LAYER_ABOVE_OVERLAY_SELECTOR)) {
+        return
+      }
       if (
         ref.current &&
         !ref.current.contains(target) &&
