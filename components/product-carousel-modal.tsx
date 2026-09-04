@@ -30,6 +30,7 @@ import {
   mediaProxyUrl,
 } from '@/lib/photos'
 import { CAROUSEL_DRAWER_WIDTH, ProductDetailDrawer } from './product-detail-drawer'
+import { keepOpenDuringRadixDropdown } from '@/lib/dismiss-guard'
 import { ProductEditPanel, type EditPhoto } from './product-edit-panel'
 import { ProductPhotoStrip } from './product-photo-strip'
 import type { PicMemberOption } from './gallery-upload-sheet'
@@ -1004,10 +1005,17 @@ export function ProductCarouselModal({
         // as an outside click and closes the whole preview.
         onPointerDownOutside={(event) => {
           if (isPointerInActions(event.detail.originalEvent)) event.preventDefault()
+          // The Edit drawer's Radix Select disables pointer events on `body`
+          // and on the drawer content, so the second click of a double-click
+          // falls through to the carousel's OWN overlay and closes the whole
+          // preview. Same guard as the drawer's — see lib/dismiss-guard.
+          keepOpenDuringRadixDropdown(event)
         }}
         onInteractOutside={(event) => {
           if (isPointerInActions(event.detail.originalEvent)) event.preventDefault()
+          keepOpenDuringRadixDropdown(event)
         }}
+        onFocusOutside={keepOpenDuringRadixDropdown}
         className={`${CAROUSEL_DRAWER_WIDTH} sm:w-[min(calc((100dvh-120px)*9/16+6rem),calc(100%-2rem))] sm:px-12 max-w-none sm:max-w-none gap-0 border-0 bg-transparent p-0 ring-0 shadow-none [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent [&>[data-slot=dialog-overlay]]:backdrop-blur-none`}
       >
         {/* sr-only title labels the dialog for a11y. It pins to the OPENING

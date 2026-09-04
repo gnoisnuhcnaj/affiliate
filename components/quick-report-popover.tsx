@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { Check, ChevronsUpDown, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -12,6 +12,7 @@ import {
   CommandItem,
   CommandList,
 } from '@/components/ui/command'
+import { Badge } from '@/components/ui/badge'
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -411,27 +412,6 @@ export function QuickReportPanel({
                           })
                         }
                       />
-                      {sectionProducts.length > 0 && (
-                        <div className="flex flex-wrap gap-1.5" aria-label="Produk terpilih">
-                          {sectionProducts.map((name, i) => (
-                            <Button
-                              key={`${section.id}-${name}-${i}`}
-                              variant="secondary"
-                              size="sm"
-                              title={`Hapus ${name}`}
-                              onClick={() =>
-                                updateSection(section.id, {
-                                  productIds: section.productIds.filter((_, idx) => idx !== i),
-                                })
-                              }
-                              className="h-7 rounded-full pr-2 text-xs font-normal"
-                            >
-                              {name}
-                              <X />
-                            </Button>
-                          ))}
-                        </div>
-                      )}
                       {section.platform === 'tiktok' && sectionProducts.length > 0 && (
                         <p className="text-xs text-muted-foreground">
                           Aturan TikTok: satu unggahan satu brand.
@@ -514,6 +494,17 @@ function SectionProductPicker({
 }) {
   const [pickerOpen, setPickerOpen] = useState(false)
   const disabled = new Set(disabledIds)
+  // Stable per picker instance — aria-controls (required on role=combobox)
+  // must point at an id that never changes between renders.
+  const listId = useId()
+
+  // Flat name lookup for the chips: `selectedIds` is ordered by the user's
+  // picks, so rendering chips walks that order rather than the grouped options.
+  const nameById = new Map(productsByBrand.flatMap(([, items]) => items).map((p) => [p.id, p.name] as const))
+  const selected = selectedIds.flatMap((id) => {
+    const name = nameById.get(id)
+    return name === undefined ? [] : [{ id, name }]
+  })
 
   if (productsByBrand.length === 0) {
     return (
@@ -526,21 +517,64 @@ function SectionProductPicker({
   return (
     <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
       <PopoverTrigger asChild>
-        <Button variant="outline" role="combobox" aria-expanded={pickerOpen} className="w-full justify-between font-normal">
-          {selectedIds.length > 0 ? `${selectedIds.length} produk dipilih` : 'Pilih produk...'}
+        {/* NOT a <Button>: the chips carry their own remove buttons, and a
+            nested interactive element inside a <button> is invalid HTML. This
+            div copies the outline button's box, so it still reads as the
+            control (role/aria match the trigger Button it replaces). */}
+        <div
+          role="combobox"
+          aria-expanded={pickerOpen}
+          aria-controls={listId}
+          tabIndex={0}
+          onKeyDown={(e) => {
+            // Space/Enter on a non-button element fires nothing by default, so
+            // the trigger would be keyboard-reachable but dead.
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault()
+              setPickerOpen((open) => !open)
+            }
+          }}
+          className="flex min-h-8 w-full flex-wrap items-center gap-1.5 rounded-lg border border-input bg-transparent px-2.5 py-1.5 text-sm shadow-xs transition-colors outline-none hover:bg-accent hover:text-accent-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
+        >
+          {selected.length === 0 ? (
+            <span className="text-muted-foreground">Pilih produk...</span>
+          ) : (
+            selected.map((p) => (
+              <Badge key={p.id} variant="secondary" className="gap-1 pr-1">
+                {p.name}
+                <button
+                  type="button"
+                  aria-label={`Hapus ${p.name}`}
+                  // The chip sits INSIDE the trigger: without this the click
+                  // bubbles up and re-opens the dropdown you were dismissing.
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    onToggle(p.id)
+                  }}
+                  className="rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <X className="size-3" />
+                </button>
+              </Badge>
+            ))
+          )}
           <ChevronsUpDown className="ml-auto size-4 shrink-0 opacity-50" />
-        </Button>
+        </div>
       </PopoverTrigger>
       <PopoverContent className="w-[320px] p-0" align="start">
         <Command>
           <CommandInput placeholder="Cari nama / brand produk..." />
-          <CommandList>
+          <CommandList id={listId}>
             <CommandEmpty>Tidak ada produk cocok.</CommandEmpty>
             {productsByBrand.map(([brand, items]) => (
               <CommandGroup key={brand} heading={brand}>
                 {items.map((p) => (
                   <CommandItem
                     key={p.id}
+                    // Brand is in the group heading above; repeating it on
+                    // every row made the same name read twice. Still matched
+                    // here so typing a brand filters to its products.
                     value={`${brand} ${p.name}`}
                     disabled={disabled.has(p.id) && !selectedIds.includes(p.id)}
                     onSelect={() => onToggle(p.id)}
@@ -548,7 +582,7 @@ function SectionProductPicker({
                     <Check
                       className={`mr-2 size-4 ${selectedIds.includes(p.id) ? 'opacity-100' : 'opacity-0'}`}
                     />
-                    <span className="text-muted-foreground">{brand}</span>&nbsp;{p.name}
+                    {p.name}
                   </CommandItem>
                 ))}
               </CommandGroup>
