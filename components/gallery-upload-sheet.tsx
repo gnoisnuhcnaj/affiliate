@@ -103,22 +103,6 @@ export function NewContentSheet({
   // Default PIC = the logged-in identity (attribution only — editable).
   const [identityMemberId, setIdentityMemberId] = useState<string | null>(null)
 
-  // TikTok accounts for the new field. Fetched once per mount alongside the
-  // identity check — same pattern the Quick Report form uses.
-  useEffect(() => {
-    let cancelled = false
-    fetch(ACCOUNTS_API)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (cancelled) return
-        setTiktokAccounts(toAccountOptions((data?.accounts ?? []) as [], ['tiktok']))
-      })
-      .catch(() => {})
-    return () => {
-      cancelled = true
-    }
-  }, [])
-
   useEffect(() => {
     let cancelled = false
     fetch('/api/auth/identity')
@@ -167,6 +151,22 @@ export function NewContentSheet({
   // Registry rows are fetched with the sheet, like Quick Report does — this
   // form has no account list of its own.
   const [tiktokAccounts, setTiktokAccounts] = useState<PickerAccountOption[]>([])
+
+  // TikTok accounts for the new field. Fetched once per mount alongside the
+  // identity check — same pattern the Quick Report form uses.
+  useEffect(() => {
+    let cancelled = false
+    fetch(ACCOUNTS_API)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (cancelled) return
+        setTiktokAccounts(toAccountOptions((data?.accounts ?? []) as [], ['tiktok']))
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   // Jenis is DERIVED from the queue — never chosen, never stored as state.
   const jenis = deriveJenis(queue)

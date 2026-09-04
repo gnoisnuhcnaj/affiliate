@@ -145,6 +145,35 @@ export async function countActiveRowsForContent(db: DbConnection, contentId: str
   return rows.length
 }
 
+/**
+ * Link an Akun to the engine's own account.
+ *
+ * Linking is not verifying: the status resets to 'unknown' because nothing has
+ * been checked against the new mapping yet. Leaving a previous 'broken' there
+ * would display a failure belonging to whatever was mapped before.
+ */
+export async function linkAccountToIntegration(
+  db: DbConnection,
+  accountId: string,
+  integrationId: string,
+): Promise<void> {
+  const trimmed = integrationId.trim()
+  if (!trimmed) throw new Error('Integration id tidak boleh kosong')
+  const result = await db
+    .update(accounts)
+    .set({ postnifyIntegrationId: trimmed, postnifyStatus: 'unknown', postnifyCheckedAt: null })
+    .where(eq(accounts.id, accountId))
+  if (result.rowCount === 0) throw new Error('Akun tidak ditemukan')
+}
+
+/** Detach an Akun from the engine. Status resets for the same reason. */
+export async function unlinkAccountIntegration(db: DbConnection, accountId: string): Promise<void> {
+  await db
+    .update(accounts)
+    .set({ postnifyIntegrationId: null, postnifyStatus: 'unknown', postnifyCheckedAt: null })
+    .where(eq(accounts.id, accountId))
+}
+
 /** Integration mappings for every Akun that has one — the input to a sync. */
 export async function listIntegrationMappings(db: DbConnection): Promise<
   Array<{ accountId: string; integrationId: string | null; platform: string; username: string }>

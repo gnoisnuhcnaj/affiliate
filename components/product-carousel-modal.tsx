@@ -17,7 +17,6 @@ import {
   type CarouselApi,
 } from '@/components/ui/carousel'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { FreshnessBadge, useBusinessNow } from './use-business-now'
 import { freshnessLabel } from '@/lib/day-window'
 import { QuickReportPanel } from './quick-report-popover'
@@ -488,23 +487,18 @@ export function CarouselBody({
                 gap: an instant tooltip popping up over the button itself made
                 it unclickable — the cursor's own hover dismissed nothing, and
                 the bubble covered the hit area. */}
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span className="inline-flex">
-                  {/* Disabled placeholder — Auto Schedule is coming soon. */}
-                  <Button
-                    variant="ghost"
-                    disabled
-                    className="h-auto rounded-full border px-6 py-3 text-base font-medium shadow-lg backdrop-blur-md backdrop-saturate-150"
-                  >
-                    Auto Schedule
-                  </Button>
-                </span>
-              </TooltipTrigger>
-              <TooltipContent side="bottom" sideOffset={8}>
-                Segera hadir
-              </TooltipContent>
-            </Tooltip>
+            {/* No longer a disabled placeholder: Auto Schedule is live
+                (ADR-0021), so this now opens its queue. The tooltip and the
+                wrapping SPAN went with the placeholder — they existed only
+                because a disabled button swallows its own hover. A plain link
+                needs neither, and keeping them would just restate the label. */}
+            <Button
+              variant="ghost"
+              asChild
+              className="h-auto rounded-full border px-6 py-3 text-base font-medium shadow-lg backdrop-blur-md backdrop-saturate-150"
+            >
+              <a href="/auto-schedule">Auto Schedule</a>
+            </Button>
             </>
             )}
           </div>
