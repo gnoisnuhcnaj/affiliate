@@ -21,6 +21,9 @@ import {
   validateLibraryMedia,
   type LibraryProductRef,
 } from '@/lib/api-library'
+import { createUnggahan } from '@/lib/api-unggahan'
+import { validateTiktokPublication } from '@/lib/queue-build'
+import { businessDateToday } from '@/lib/day-window'
 import { photoPublicUrl, r2Configured, uploadPhoto } from '@/lib/r2'
 import { requireRole } from '@/lib/api-auth-middleware'
 
@@ -124,6 +127,12 @@ async function createMediaItem(
     pic: { picMemberId: string | null; picName: string }
     /** Validated at the request boundary; every new asset declares one. */
     creationMethod: CreationMethod
+    /**
+     * The TikTok publication this Content came from, validated upstream.
+     * Registered in the SAME transaction as the Content — there is no separate
+     * "report your TikTok upload" step that could be forgotten.
+     */
+    tiktok: { accountId: string; link: string }
   },
 ) {
   const filenames: string[] = []
@@ -186,6 +195,17 @@ async function createMediaItem(
       )
     }
     await tx.insert(contentProducts).values(productRows)
+    // The TikTok Unggahan, created with the Content rather than reported later.
+    // Products come from the Content's own featured list; TikTok's one-brand
+    // rule lives in the picker UI, as it does everywhere else (CONTEXT.md).
+    await createUnggahan(tx, {
+      contentId: id,
+      platform: 'tiktok',
+      socialAccountId: meta.tiktok.accountId,
+      linkUpload: meta.tiktok.link,
+      uploadedAt: businessDateToday(),
+      productIds: featured.map((p) => p.id),
+    })
   })
 
   const cover = filenames[0] ?? ''
@@ -255,12 +275,26 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Metode creation wajib dipilih' }, { status: 400 })
     }
 
+    // The TikTok publication this Content came from. Required, and validated
+    // here rather than trusted from the client: Auto Schedule copies FROM it, so
+    // a wrong or missing link silently makes the Content invisible downstream.
+    // Shared with the form through validateTiktokPublication so both ends
+    // accept exactly the same input.
+    const tiktokError = validateTiktokPublication({
+      accountId: String(form.get('tiktokAccountId') ?? ''),
+      link: String(form.get('tiktokLink') ?? ''),
+    })
+    if (tiktokError) return NextResponse.json({ error: tiktokError }, { status: 400 })
+    const tiktokAccountId = String(form.get('tiktokAccountId') ?? '').trim()
+    const tiktokLink = String(form.get('tiktokLink') ?? '').trim()
+
     // ID Content numbers come from the server (race-safe enough at this team
     // size; the UNIQUE index rejects the rare concurrent collision).
     const contentNumber = await nextContentCodeNumber(db)
     return createMediaItem(media, jenis, db, featured.products, contentNumber, {
       pic,
       creationMethod,
+      tiktok: { accountId: tiktokAccountId, link: tiktokLink },
     })
   } catch (error) {
     console.error('POST photos failed:', error)

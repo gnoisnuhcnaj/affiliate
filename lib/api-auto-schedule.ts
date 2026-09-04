@@ -39,17 +39,7 @@ export interface QueueRowRecord {
  * platform × Akun is left alone rather than reset — otherwise rebuilding would
  * silently discard a caption the user edited or a status they advanced.
  */
-/**
- * A row being stored, rather than derived.
- *
- * `QueueRow` (the rules) deliberately does not carry products — the rules only
- * decide WHICH rows exist. Persistence needs the products too, because the
- * Unggahan created later markets them. Naming that difference keeps the rules
- * from quietly growing a field they have no use for.
- */
-export type StoredQueueRow = QueueRow & { productIds: string[] }
-
-export async function upsertQueueRows(db: DbConnection, rows: StoredQueueRow[]): Promise<void> {
+export async function upsertQueueRows(db: DbConnection, rows: QueueRow[]): Promise<void> {
   if (rows.length === 0) return
   const existing = await db
     .select({ contentId: autoScheduleQueue.contentId, platform: autoScheduleQueue.platform, accountId: autoScheduleQueue.accountId })

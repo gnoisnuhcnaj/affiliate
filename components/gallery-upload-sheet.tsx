@@ -5,6 +5,9 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { ContentProductsTable } from '@/components/content-products-table'
+import { ACCOUNTS_API } from '@/lib/api-paths'
+import { toAccountOptions, type PickerAccountOption } from '@/lib/account-options'
+import { detectPlatform } from '@/lib/api-unggahan'
 import { GlowEffect } from '@/components/core/glow-effect'
 import { ProductPhotoPicker } from '@/components/product-photo-picker'
 import { ProductPhotoStrip } from '@/components/product-photo-strip'
@@ -99,6 +102,23 @@ export function NewContentSheet({
   const [picMemberId, setPicMemberId] = useState<string | null>(null)
   // Default PIC = the logged-in identity (attribution only — editable).
   const [identityMemberId, setIdentityMemberId] = useState<string | null>(null)
+
+  // TikTok accounts for the new field. Fetched once per mount alongside the
+  // identity check — same pattern the Quick Report form uses.
+  useEffect(() => {
+    let cancelled = false
+    fetch(ACCOUNTS_API)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (cancelled) return
+        setTiktokAccounts(toAccountOptions((data?.accounts ?? []) as [], ['tiktok']))
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
   useEffect(() => {
     let cancelled = false
     fetch('/api/auth/identity')
@@ -133,9 +153,35 @@ export function NewContentSheet({
    */
   const [creationMethod, setCreationMethod] = useState<CreationMethod | null>(null)
 
+  /**
+   * The TikTok publication this Content came from.
+   *
+   * Required, and deliberately part of CREATING a Content rather than a
+   * follow-up step: from inside the system, a Content that was never uploaded
+   * to TikTok and one that was uploaded but never reported look IDENTICAL —
+   * neither has a TikTok Unggahan. No query can separate them, so asking up
+   * front is the only way to close the gap (see ADR-0021 / spec tiket 05).
+   */
+  const [tiktokAccountId, setTiktokAccountId] = useState<string | null>(null)
+  const [tiktokLink, setTiktokLink] = useState('')
+  // Registry rows are fetched with the sheet, like Quick Report does — this
+  // form has no account list of its own.
+  const [tiktokAccounts, setTiktokAccounts] = useState<PickerAccountOption[]>([])
+
   // Jenis is DERIVED from the queue — never chosen, never stored as state.
   const jenis = deriveJenis(queue)
   const videoCount = queue.filter((q) => q.kind === 'video').length
+
+  /**
+   * The pasted link must belong to TikTok.
+   *
+   * `detectPlatform` matches subdomains too, so the short links staff actually
+   * copy from the app (vt.tiktok.com, vm.tiktok.com) pass — verified directly
+   * against the helper rather than assumed.
+   */
+  const tiktokLinkValue = tiktokLink.trim()
+  const tiktokLinkValid =
+    tiktokLinkValue !== '' && detectPlatform(tiktokLinkValue) === 'tiktok'
 
   // Required-field map — drives both gating and FieldErrors.
   const filled = {
@@ -144,11 +190,13 @@ export function NewContentSheet({
     pic: picMemberId !== null,
     // No media at all → the jenis is undecidable, so the form is incomplete.
     media: queue.length > 0,
+    tiktokAccount: tiktokAccountId !== null,
+    tiktokLink: tiktokLinkValid,
   }
   // Produk ≥1, Metode Creation, and PIC are required for EVERY jenis; media is
-  // universal now.
-  const missingRequired =
-    !filled.products || !filled.creationMethod || !filled.pic || !filled.media
+  // universal now. The TikTok pair is required because Auto Schedule copies
+  // FROM that publication — see the comment on tiktokAccountId above.
+  const missingRequired = Object.values(filled).some((ok) => !ok)
 
   /**
    * One pick handler for every media kind: each file is routed by its MIME type
@@ -227,7 +275,7 @@ export function NewContentSheet({
       setAttempted(true)
       return
     }
-    if (!jenis || !picMemberId || creationMethod === null) return
+    if (!jenis || !picMemberId || creationMethod === null || !tiktokAccountId || !tiktokLinkValid) return
     setSaving(true)
     // Declared OUTSIDE the try so the catch can still reach the ledger: videos
     // already sealed in the bucket must be discarded on the failure path too.
@@ -237,6 +285,11 @@ export function NewContentSheet({
       form.append('jenis', jenis)
       form.append('pic', picMemberId)
       form.append('creationMethod', creationMethod)
+      // The TikTok publication this Content came from. Sent with the item so
+      // the Unggahan is created in the same request — there is no follow-up
+      // "report your TikTok upload" step to forget.
+      form.append('tiktokAccountId', tiktokAccountId)
+      form.append('tiktokLink', tiktokLinkValue)
       // Featured products in table order — repeated fields, position 1 first.
       for (const p of selectedProducts) form.append('productIds', p.id)
 
@@ -461,6 +514,62 @@ export function NewContentSheet({
                 {attempted && !filled.media && (
                   <FieldError>Unggah minimal satu foto atau video.</FieldError>
                 )}
+
+                {/* The TikTok publication this Content came from — last in the
+                    form, after everything it depends on is settled. Required:
+                    Auto Schedule copies FROM this publication, and a Content
+                    with no TikTok Unggahan is invisible to it. */}
+                <Field data-invalid={(attempted && !filled.tiktokAccount) || undefined}>
+                  <FieldLabel>Akun TikTok</FieldLabel>
+                  <Select
+                    value={tiktokAccountId ?? undefined}
+                    onValueChange={setTiktokAccountId}
+                  >
+                    <SelectTrigger
+                      className="w-full"
+                      aria-invalid={(attempted && !filled.tiktokAccount) || undefined}
+                    >
+                      <SelectValue placeholder="Pilih akun TikTok" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {tiktokAccounts.map((a) => (
+                        <SelectItem key={a.id} value={a.id}>
+                          {a.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {tiktokAccounts.length === 0 && (
+                    <p className="text-xs text-muted-foreground">
+                      Belum ada akun TikTok di Registry Akun.{' '}
+                      <Link href="/accounts" className="text-primary underline-offset-2 hover:underline">
+                        Daftarkan dulu
+                      </Link>
+                      .
+                    </p>
+                  )}
+                  {attempted && !filled.tiktokAccount && (
+                    <FieldError>Akun TikTok wajib dipilih.</FieldError>
+                  )}
+                </Field>
+
+                <Field data-invalid={(attempted && !filled.tiktokLink) || undefined}>
+                  <FieldLabel htmlFor="new-content-tiktok-link">Link TikTok</FieldLabel>
+                  <Input
+                    id="new-content-tiktok-link"
+                    value={tiktokLink}
+                    onChange={(e) => setTiktokLink(e.target.value)}
+                    placeholder="Tempel URL postingan TikTok..."
+                    aria-invalid={(attempted && !filled.tiktokLink) || undefined}
+                  />
+                  {attempted && !filled.tiktokLink && (
+                    <FieldError>
+                      {tiktokLinkValue === ''
+                        ? 'Link TikTok wajib diisi.'
+                        : 'Link harus berasal dari TikTok.'}
+                    </FieldError>
+                  )}
+                </Field>
               </FieldGroup>
             </div>
             <DialogFooter className="border-t p-6 pt-4">

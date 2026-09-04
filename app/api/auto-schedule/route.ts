@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
 import { requireAuth } from '@/lib/api-auth-middleware'
 import { listQueueRows } from '@/lib/api-auto-schedule'
+import { findBacklogContents } from '@/lib/queue-build'
 import { postnifyConfigured } from '@/lib/postnify'
 
 /**
@@ -16,9 +17,13 @@ export async function GET() {
     if (denied) return denied
 
     const db = await getDbOrThrow()
-    const rows = await listQueueRows(db)
+    const [rows, backlog] = await Promise.all([listQueueRows(db), findBacklogContents(db)])
     return NextResponse.json({
       rows,
+      // Content needing a one-time TikTok link so it becomes eligible at all.
+      // Shown as a prompt to act, not an error: from in here, "never uploaded"
+      // and "uploaded but never reported" are indistinguishable.
+      backlog,
       // The page needs to say "the engine is not set up" rather than showing
       // an empty queue as if there were nothing to do.
       engineConfigured: postnifyConfigured(),

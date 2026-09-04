@@ -9,10 +9,9 @@ import {
   recordCompletion,
   recordFailure,
   recordSubmission,
-  type StoredQueueRow,
 } from '@/lib/api-auto-schedule'
 import { createUnggahan } from '@/lib/api-unggahan'
-import { approveRows, syncRows } from '@/lib/auto-schedule'
+import { approveRows, syncRows, type QueueRow } from '@/lib/auto-schedule'
 import { getPostnifyClient, postnifyConfigured } from '@/lib/postnify'
 
 /**
@@ -67,9 +66,9 @@ export async function POST(request: Request) {
       .where(eq(accounts.id, stored.accountId))
       .limit(1)
 
-    const row: StoredQueueRow = {
+    const row: QueueRow = {
       contentId: stored.contentId,
-      platform: stored.platform as StoredQueueRow['platform'],
+      platform: stored.platform as QueueRow['platform'],
       accountId: stored.accountId,
       caption: stored.caption,
       scheduledFor: stored.scheduledFor,
@@ -128,9 +127,9 @@ export async function PATCH() {
   // which the Unggahan created below needs.
   const inFlight = (await listQueueRows(db)).filter((r) => r.status === 'progress' && r.externalPostId)
 
-  const rows: StoredQueueRow[] = inFlight.map((r) => ({
+  const rows: QueueRow[] = inFlight.map((r) => ({
     contentId: r.contentId,
-    platform: r.platform as StoredQueueRow['platform'],
+    platform: r.platform as QueueRow['platform'],
     accountId: r.accountId,
     caption: r.caption,
     scheduledFor: r.scheduledFor,
