@@ -38,6 +38,10 @@ export function ContentTableView({ contents }: { contents: GalleryPhoto[] }) {
   const [showCarousel, setShowCarousel] = useState(false)
   // Quick Report popover — a row's own report, anchored to its trigger button.
   const [quickReport, setQuickReport] = useState<QuickReportContent | null>(null)
+  // When that popover was opened. Stamped at the menu click, NOT at mount: the
+  // menu restores focus to its own trigger as it unmounts, and that handoff's
+  // last hop lands seconds later — see keepOpenDuringFocusHandoff.
+  const [quickReportOpenedAt, setQuickReportOpenedAt] = useState(0)
   // Which row's action menu is open — the Edit item opens the row's carousel.
   const [menuRowId, setMenuRowId] = useState<string | null>(null)
 
@@ -206,6 +210,7 @@ export function ContentTableView({ contents }: { contents: GalleryPhoto[] }) {
                           // we are about to open; the menu itself closes via state.
                           e.preventDefault()
                           setMenuRowId(null)
+                          setQuickReportOpenedAt(Date.now())
                           setQuickReport(photo)
                         }}
                       >
@@ -252,15 +257,25 @@ export function ContentTableView({ contents }: { contents: GalleryPhoto[] }) {
       )}
 
       {/* One-click report: prefilled from the content, one section per platform,
-          each section becomes one Unggahan row on /upload. Anchored off-screen
-          when opened from the row menu — the popover content still centers. */}
+          each section becomes one Unggahan row on /upload.
+          The anchor is a real in-viewport box (top-right of this view), NOT the
+          old off-screen `fixed -top-40` span: Radix' collision detection
+          measures the space around the anchor, and an anchor outside the
+          viewport made it report ~804px of room for a 640px panel — so the
+          popover was placed at y=-156 with its header and close button above
+          the top edge. From an on-screen anchor there is no room below, and
+          Radix flips it into view. */}
       {quickReport && (
         <QuickReportPopover
           content={quickReport}
           open={quickReport !== null}
+          openedAt={quickReportOpenedAt}
           onOpenChange={(open) => !open && setQuickReport(null)}
         >
-          <span className="fixed -top-40 right-0" aria-hidden />
+          <span
+            aria-hidden
+            className="pointer-events-none fixed right-4 top-4 block h-0 w-0"
+          />
         </QuickReportPopover>
       )}
     </div>

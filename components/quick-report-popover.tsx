@@ -20,6 +20,7 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { toAccountOptions } from '@/lib/account-options'
 import { ACCOUNTS_API } from '@/lib/api-paths'
+import { keepOpenDuringFocusHandoff } from '@/lib/dismiss-guard'
 import { detectPlatform, selectableProductIds } from '@/lib/api-unggahan'
 import {
   submitQuickReport,
@@ -461,17 +462,56 @@ export function QuickReportPopover({
   open,
   onOpenChange,
   children,
+  openedAt = 0,
 }: {
   content: QuickReportContent | null
   open: boolean
   onOpenChange: (open: boolean) => void
   /** Trigger element; the popover anchors to it. */
   children: ReactNode
+  /**
+   * Timestamp of the gesture that opened this popover (Date.now()).
+   *
+   * Required when the opener is a DropdownMenu item: the menu restores focus to
+   * its own trigger as it unmounts, and Radix' non-modal popover reads that as
+   * an outside interaction. The handoff's last hop can land seconds after the
+   * popover mounts, so the clock has to start here — at the gesture — not at
+   * mount. See `keepOpenDuringFocusHandoff` in lib/dismiss-guard.
+   */
+  openedAt?: number
 }) {
+  // The guard reads `openedAt` straight from props: every render closes over
+  // the current value, so the handler always sees the latest stamp without a
+  // ref (and without writing to one during render).
+  const guard = (event: Parameters<typeof keepOpenDuringFocusHandoff>[0]) =>
+    keepOpenDuringFocusHandoff(event, openedAt)
+
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>{children}</PopoverTrigger>
-      <PopoverContent className="h-[min(80vh,640px)] w-96 p-0" align="end">
+      <PopoverContent
+        // The panel is anchored to an OFF-SCREEN trigger: the host has no
+        // on-screen element to anchor a menu-opened popover to, so it passes a
+        // `fixed -top-40` span. Radix positions from that anchor and, without
+        // collision handling, let the full-height box hang off the top of the
+        // viewport — header and close button unreachable (measured 2026-09-04:
+        // y=-156 of a 640px box, only 76% visible).
+        //
+        // `avoidCollisions` + `collisionPadding` let Radix shift the box back
+        // into view. The fixed height stays: QuickReportPanel is `h-full` with a
+        // scrolling ScrollArea inside, so it needs a definite box to scroll
+        // against — `max-h` would collapse it to content height and the form
+        // would grow past the viewport instead of scrolling.
+        //
+        // 80vh leaves room for the padding on short screens; 640px caps it on
+        // tall ones so the form does not stretch into an unreadable column.
+        className="h-[min(80vh,640px)] w-96 p-0"
+        align="end"
+        avoidCollisions
+        collisionPadding={16}
+        onInteractOutside={guard}
+        onFocusOutside={guard}
+      >
         {content && (
           <QuickReportPanel
             content={content}

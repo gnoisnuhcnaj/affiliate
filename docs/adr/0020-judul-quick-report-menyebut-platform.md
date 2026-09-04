@@ -65,3 +65,35 @@ kebutuhan melihatnya saat mengisi form.
 - Tombol di dua entry point kini lebih panjang. Kolom aksi preview lebarnya di-clamp
   (`w-[min(384px,...)]`) dan tombolnya `h-auto` dengan padding sendiri, sehingga teks lebih
   panjang tidak memotong tata letak — diverifikasi lewat QC browser.
+
+## Temuan saat QC: popover list view tidak pernah terbuka
+
+QC label baru menemukan bahwa entry point list view sudah rusak **sebelum** rename ini —
+popover muncul lalu lenyap dalam ~1 detik. Dua penyebab, keduanya diperbaiki pada perubahan
+yang sama:
+
+1. **Popover tertutup oleh serahan fokus.** Popover Radix di sini non-modal, dan
+   `PopoverContentNonModal` hanya memaafkan dismissal fokus bila didahului `pointerdown` di
+   luar. Dibuka dari item DropdownMenu, tidak ada `pointerdown` semacam itu: menu unmount,
+   mengembalikan fokus ke trigger-nya, dan Radix membaca `focusin` itu sebagai interaksi luar.
+   Perbaikan: `keepOpenDuringFocusHandoff` di `lib/dismiss-guard.ts`, dipakai hanya pada saat
+   terbuka — klik luar, Escape, Tab, dan tombol "Tutup panel" tetap menutupnya (semuanya
+   diverifikasi). Jendela waktu dihitung dari **gestur klik**, bukan dari mount: hop terakhir
+   serahan fokus mendarat ~3,9 detik setelah klik, jadi jendela berbasis mount (1 detik) selalu
+   meleset.
+
+2. **Panel terpotong di atas viewport.** Anchor-nya adalah span `fixed -top-40` (off-screen),
+   dan deteksi tabrakan Radix mengukur ruang di sekitar anchor — dari anchor di luar layar ia
+   melaporkan 804px ruang tersedia untuk panel 640px, lalu menempatkannya di `y=-156` dengan
+   judul dan tombol tutup di luar jangkauan. Perbaikan: anchor diganti ke kotak nyata di dalam
+   viewport (`fixed right-4 top-4`), plus `avoidCollisions` dan `collisionPadding`. Keduanya
+   diperlukan — hanya `avoidCollisions` tidak mengubah apa-apa selama anchor-nya off-screen.
+
+Bug nomor 2 tersembunyi oleh bug nomor 1: panel mati pada tinggi 92px sebelum sempat mencapai
+tinggi penuh 640px, jadi posisinya yang salah tidak pernah terlihat. Setelah nomor 1
+diperbaiki, nomor 2 menjadi kelihatan.
+
+Tinggi panel tetap `h-[min(80vh,640px)]`, bukan `max-h`: `QuickReportPanel` memakai `h-full`
+dengan `ScrollArea` di dalamnya, sehingga ia butuh kotak dengan tinggi pasti sebagai acuan
+gulir. `max-h` akan menyusutkannya ke tinggi konten dan form tumbuh melewati viewport alih-alih
+menggulir.
