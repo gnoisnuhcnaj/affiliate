@@ -102,6 +102,14 @@ _Avoid_: post, Posting (itu komentar agent), share, konten
 Aksi melaporkan Unggahan yang sudah tayang, langsung dari halaman Content: satu form membuat beberapa Unggahan sekaligus — satu section per platform berisi Akun, Link Upload, Produk, dan tanggal; satu PIC untuk semua section. Hanya untuk yang sudah tayang: tanggal masa depan bukan wilayahnya.
 _Avoid_: form unggahan (ambigu dengan New Unggahan), laporan
 
+**Auto Schedule**:
+Menyalin satu Unggahan yang **sudah tayang** ke platform lain (Threads, Facebook, Instagram) lewat mesin Postnify — lengkap dengan akun tujuan, caption hasil render, dan tanggal. Nama ini diwarisi dari ADR-0019 dan sengaja dipertahankan walau tidak ada penjadwalan masa depan di dalamnya: yang dijadwalkan adalah **waktu menyalin**, bukan waktu terbit karya aslinya. Dulu placeholder disabled bertuliskan "Segera hadir"; mesinnya ditetapkan di ADR-0021.
+_Avoid_: Auto Posting (nama kerja awal), penjadwalan (itu kesan nama ini, bukan isinya), cross-post (istilah teknis)
+
+**Antrean Auto Schedule**:
+Satu baris yang menunggu diproses Auto Schedule — satu Content × satu platform tujuan × satu Akun tujuan. Bukan Unggahan: baris ini baru menghasilkan **Unggahan** setelah mesin melaporkan tayang, lengkap dengan URL-nya. Siklusnya `pending → progress → completed | failed`; `completed` hanya ditetapkan setelah URL benar-benar tersedia.
+_Avoid_: jadwal, tugas (itu Task milik agent), antrian
+
 **Persona**:
 Karakter yang dimainkan sebuah Akun di platform-nya (mis. "ibu rumah tangga 30-an, suka promo") agar gaya posting konsisten antar penanggung jawab.
 _Avoid_: karakter fiksi, bio
