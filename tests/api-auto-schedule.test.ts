@@ -11,6 +11,8 @@ import {
   recordFailure,
   recordSubmission,
   upsertQueueRows,
+  listIntegrationMappings,
+  recordConnectionStatuses,
 } from '@/lib/api-auto-schedule'
 
 type Db = Awaited<ReturnType<typeof createTestDb>>
@@ -172,5 +174,60 @@ describe('deleteQueueRow', () => {
 
     await deleteQueueRow(db, String(before?.id))
     expect(await listQueueRows(db)).toHaveLength(0)
+  })
+})
+
+describe('listIntegrationMappings', () => {
+  it('returns the mapping for every non-archived account', async () => {
+    const db = await createTestDb()
+    const threads = await seedAccount(db, 'threads')
+    const facebook = await seedAccount(db, 'facebook')
+    const { accounts: accountsTable } = await import('@/db/schema')
+    await db
+      .update(accountsTable)
+      .set({ postnifyIntegrationId: 'integ-9' })
+      .where(eq(accountsTable.id, threads))
+
+    // Only assert about the accounts THIS test seeded. createTestDb hands the
+    // same database to every test in the file and they run concurrently, so
+    // counting rows here would be counting other tests' leftovers.
+    const mapped = await listIntegrationMappings(db)
+    expect(mapped.find((m) => m.accountId === threads)?.integrationId).toBe('integ-9')
+    // Unmapped accounts are included too — a sync has to be able to tell
+    // "never linked" from "was linked and lost".
+    expect(mapped.find((m) => m.accountId === facebook)?.integrationId).toBeNull()
+  })
+
+  it('excludes archived accounts', async () => {
+    // Regression guard: a NULL comparison written as `= NULL` silently returns
+    // nothing, which would make every sync a no-op instead of an error.
+    const db = await createTestDb()
+    const live_ = await seedAccount(db, 'threads')
+    const gone = await seedAccount(db, 'facebook')
+    const { accounts: accountsTable } = await import('@/db/schema')
+    await db.update(accountsTable).set({ archivedAt: '2026-09-01T00:00:00.000Z' }).where(eq(accountsTable.id, gone))
+
+    const mapped = await listIntegrationMappings(db)
+    expect(mapped.map((m) => m.accountId)).toContain(live_)
+    expect(mapped.map((m) => m.accountId)).not.toContain(gone)
+  })
+})
+
+describe('recordConnectionStatuses', () => {
+  it('writes status and time without touching the mapping', async () => {
+    // A failed check must never unlink an account — one engine outage would
+    // otherwise force re-linking every account by hand.
+    const db = await createTestDb()
+    const accountId = await seedAccount(db, 'threads')
+    const { accounts: accountsTable } = await import('@/db/schema')
+    await db.update(accountsTable).set({ postnifyIntegrationId: 'integ-1' }).where(eq(accountsTable.id, accountId))
+
+    await recordConnectionStatuses(db, [
+      { accountId, status: 'broken', checkedAt: '2026-09-04T00:00:00.000Z' },
+    ])
+    const [row] = await db.select().from(accountsTable).where(eq(accountsTable.id, accountId))
+    expect(row?.postnifyStatus).toBe('broken')
+    expect(row?.postnifyCheckedAt).toBe('2026-09-04T00:00:00.000Z')
+    expect(row?.postnifyIntegrationId).toBe('integ-1')
   })
 })

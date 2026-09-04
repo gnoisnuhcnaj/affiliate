@@ -1,7 +1,7 @@
-import { and, eq, inArray } from 'drizzle-orm'
+import { and, eq, inArray, isNull } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
-import { autoScheduleQueue } from '@/db/schema'
+import { accounts, autoScheduleQueue } from '@/db/schema'
 import { QUEUE_STATUSES, type QueueRow, type QueueStatus } from './auto-schedule'
 
 /**
@@ -143,6 +143,40 @@ export async function countActiveRowsForContent(db: DbConnection, contentId: str
     .from(autoScheduleQueue)
     .where(and(eq(autoScheduleQueue.contentId, contentId), inArray(autoScheduleQueue.status, ACTIVE_STATUSES)))
   return rows.length
+}
+
+/** Integration mappings for every Akun that has one — the input to a sync. */
+export async function listIntegrationMappings(db: DbConnection): Promise<
+  Array<{ accountId: string; integrationId: string | null; platform: string; username: string }>
+> {
+  const rows = await db
+    .select({
+      accountId: accounts.id,
+      integrationId: accounts.postnifyIntegrationId,
+      platform: accounts.platform,
+      username: accounts.username,
+    })
+    .from(accounts)
+    .where(isNull(accounts.archivedAt))
+  return rows
+}
+
+/**
+ * Record the outcome of one connection sync.
+ *
+ * Never writes `postnifyIntegrationId`: a failed check must not unlink an
+ * account, or one engine outage would force re-linking every account by hand.
+ */
+export async function recordConnectionStatuses(
+  db: DbConnection,
+  results: Array<{ accountId: string; status: string; checkedAt: string | null }>,
+): Promise<void> {
+  for (const result of results) {
+    await db
+      .update(accounts)
+      .set({ postnifyStatus: result.status, postnifyCheckedAt: result.checkedAt })
+      .where(eq(accounts.id, result.accountId))
+  }
 }
 
 function toRecord(row: typeof autoScheduleQueue.$inferSelect): QueueRowRecord {
