@@ -8,6 +8,14 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
+import {
   Table,
   TableBody,
   TableCell,
@@ -16,6 +24,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { toast } from 'sonner'
+import { isApiServable } from '@/lib/auto-schedule'
 import { AUTO_SCHEDULE_API } from '@/lib/api-paths'
 
 /**
@@ -108,6 +117,11 @@ export function AutoSchedulePanel() {
     })
   }
 
+  /** Row being closed by hand — platforms no engine can post (ADR-0022). */
+  const [manualRow, setManualRow] = useState<QueueRowView | null>(null)
+  const [manualLink, setManualLink] = useState('')
+  const [manualAttempted, setManualAttempted] = useState(false)
+
   /** Local edits, keyed by row id, flushed on blur or Enter. */
   const [drafts, setDrafts] = useState<Record<string, { caption?: string; scheduledFor?: string }>>({})
 
@@ -164,6 +178,36 @@ export function AutoSchedulePanel() {
       await load()
     } catch {
       toast.error('Gagal mengirim ke mesin posting')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const submitManual = async () => {
+    // Repo rule: the button is never disabled by an empty field. Clicking marks
+    // the attempt, then the field says what is missing.
+    setManualAttempted(true)
+    if (!manualRow || !manualLink.trim()) return
+    setBusy(true)
+    try {
+      const res = await fetch(`${AUTO_SCHEDULE_API}/report-manual`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: manualRow.id, link: manualLink.trim() }),
+      })
+      const data = (await res.json().catch(() => null)) as { error?: string } | null
+      if (!res.ok) {
+        toast.error(data?.error ?? 'Gagal mencatat unggahan')
+        return
+      }
+      toast.success('Unggahan tercatat')
+      setManualRow(null)
+      setManualLink('')
+      setManualAttempted(false)
+      await load()
+      router.refresh()
+    } catch {
+      toast.error('Gagal mencatat unggahan')
     } finally {
       setBusy(false)
     }
@@ -277,7 +321,13 @@ export function AutoSchedulePanel() {
           </TableHeader>
           <TableBody>
             {rows.map((row) => {
-              const canApprove = row.status === 'pending' || row.status === 'failed'
+              // Approvable only when an engine can actually post this platform.
+              // Shopee rows show up in the queue but have no engine yet (ADR-0022),
+              // so they are offered a manual-report path instead of a button that
+              // would only fail.
+              const rowServable = isApiServable(row.platform)
+              const canApprove =
+                (row.status === 'pending' || row.status === 'failed') && rowServable
               return (
                 <TableRow key={row.id}>
                   <TableCell className="w-0">
@@ -310,6 +360,11 @@ export function AutoSchedulePanel() {
                     />
                     {row.failureReason && (
                       <p className="mt-1 text-xs text-destructive">{row.failureReason}</p>
+                    )}
+                    {!rowServable && canApprove === false && (row.status === 'pending' || row.status === 'failed') && (
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Belum ada mesin untuk platform ini — unggah manual lalu laporkan.
+                      </p>
                     )}
                     {row.publishedUrl && (
                       <a
@@ -357,6 +412,20 @@ export function AutoSchedulePanel() {
                         Setujui
                       </Button>
                     )}
+                    {/* Rows no engine can post still need a way to be closed
+                        off: staff upload by hand, then record it here. Without
+                        this the row would sit in the queue forever with no
+                        route to completion. */}
+                    {!rowServable && (row.status === 'pending' || row.status === 'failed') && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => setManualRow(row)}
+                      >
+                        Laporkan Manual
+                      </Button>
+                    )}
                   </TableCell>
                 </TableRow>
               )
@@ -374,6 +443,42 @@ export function AutoSchedulePanel() {
           </TableBody>
         </Table>
       </div>
+
+      {/* Close a row by hand. Needed because some platforms have no engine yet
+          — without it those rows would sit in the queue with no route to
+          completion. */}
+      <Dialog open={manualRow !== null} onOpenChange={(open) => !open && setManualRow(null)}>
+        <DialogContent>
+          <DialogTitle>Laporkan unggahan manual</DialogTitle>
+          <DialogDescription>
+            Platform ini belum bisa diposting otomatis. Unggah manual, lalu tempel link
+            hasilnya di sini.
+          </DialogDescription>
+          <FieldGroup>
+            <Field data-invalid={(manualAttempted && !manualLink.trim()) || undefined}>
+              <FieldLabel htmlFor="manual-link">Link unggahan</FieldLabel>
+              <Input
+                id="manual-link"
+                value={manualLink}
+                onChange={(e) => setManualLink(e.target.value)}
+                placeholder="Tempel URL postingan..."
+                aria-invalid={(manualAttempted && !manualLink.trim()) || undefined}
+              />
+              {manualAttempted && !manualLink.trim() && (
+                <FieldError>Link unggahan wajib diisi.</FieldError>
+              )}
+            </Field>
+          </FieldGroup>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setManualRow(null)} disabled={busy}>
+              Batal
+            </Button>
+            <Button onClick={() => void submitManual()} disabled={busy}>
+              {busy ? 'Menyimpan...' : 'Simpan'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

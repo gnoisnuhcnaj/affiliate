@@ -5,6 +5,7 @@ import {
   syncRows,
   readyToRecord,
   AUTO_SCHEDULE_PLATFORMS,
+  isApiServable,
   type PostnifyClientLike,
   type QueueCandidate,
   type QueueRow,
@@ -133,6 +134,27 @@ describe('buildQueue', () => {
     for (const row of rows) expect(AUTO_SCHEDULE_PLATFORMS).toContain(row.platform)
   })
 
+  it('includes Shopee as a target platform', () => {
+    // Agreed 2026-09-04. Shopee uploads go through a device, not the API — so
+    // the row appears in the queue but must not be handed to the API engine.
+    const rows = buildQueue([
+      candidate({ accounts: [
+        { id: 'acc-tiktok', username: 'janjushop', platform: 'tiktok' },
+        { id: 'acc-shopee', username: 'janjushop', platform: 'shopee' },
+      ] }),
+    ])
+    expect(rows.map((r) => r.platform)).toContain('shopee')
+  })
+
+  it('marks which platforms the API engine can actually serve', () => {
+    // The page must disable approval for rows no engine can post yet, instead
+    // of letting them fail at submit time — or worse, post to the wrong place.
+    expect(isApiServable('threads')).toBe(true)
+    expect(isApiServable('facebook')).toBe(true)
+    expect(isApiServable('shopee')).toBe(false)
+    expect(isApiServable('tiktok')).toBe(false)
+  })
+
   it('never makes the source platform a target, even if it were configured as one', () => {
     // Guards the rule itself rather than an accident of fixtures: if TikTok were
     // ever added to AUTO_SCHEDULE_PLATFORMS, copying a TikTok Unggahan back onto
@@ -166,6 +188,25 @@ describe('approveRows', () => {
     const result = await approveRows([row], { client, accountIntegrationId: () => 'integ-1' })
     expect(result[0]?.status).toBe('failed')
     expect(result[0]?.failureReason).toBeTruthy()
+  })
+
+  it('REFUSES a Shopee row instead of handing it to the API engine', async () => {
+    // Postnify does not support Shopee at all. Without this guard the row is
+    // submitted and fails with a message that names the wrong problem — or, if
+    // support were ever added, quietly posts to the wrong place.
+    const { client, submitted } = fakeClient()
+    const [base] = buildQueue([
+      candidate({ accounts: [
+        { id: 'acc-tiktok', username: 'janjushop', platform: 'tiktok' },
+        { id: 'acc-shopee', username: 'janjushop', platform: 'shopee' },
+      ] }),
+    ])
+    const shopeeRow = base?.platform === 'shopee' ? base : undefined
+    if (!shopeeRow) throw new Error('fixture should have produced a Shopee row')
+    const [result] = await approveRows([shopeeRow], { client, accountIntegrationId: () => 'integ-1' })
+    expect(submitted).toHaveLength(0)
+    expect(result?.status).toBe('failed')
+    expect(result?.failureReason).toMatch(/manual/i)
   })
 
   it('refuses to approve a row that is not pending', async () => {

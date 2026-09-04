@@ -16,11 +16,30 @@ import { renderCaption } from './settings'
  */
 
 /**
- * Target platforms for this stage. One constant, so adding Instagram or Shopee
- * later is a one-line change rather than a hunt through the rules.
+ * Target platforms for Auto Schedule. One constant, so adding or removing one
+ * is a one-line change rather than a hunt through the rules.
+ *
+ * `shopee` is here because the queue must show it — but it is NOT served by the
+ * API engine (see `isApiServable`): Shopee uploads only work from the mobile
+ * app, so they go through a device instead (ADR-0022).
  */
-export const AUTO_SCHEDULE_PLATFORMS = ['threads', 'facebook'] as const
+export const AUTO_SCHEDULE_PLATFORMS = ['threads', 'facebook', 'shopee'] as const
 export type AutoSchedulePlatform = (typeof AUTO_SCHEDULE_PLATFORMS)[number]
+
+/**
+ * Platforms the API engine can actually post to right now.
+ *
+ * Separate from AUTO_SCHEDULE_PLATFORMS on purpose. The queue shows work for
+ * every target platform, but only these may be handed to the API: sending a
+ * Shopee row there would fail — or worse, succeed at posting to the wrong
+ * place. The page uses this to disable approval instead of failing at submit
+ * time, which is what ADR-0022's "three engine classes" means in code.
+ */
+export const API_SERVABLE_PLATFORMS = ['threads', 'facebook'] as const
+
+export function isApiServable(platform: string): boolean {
+  return (API_SERVABLE_PLATFORMS as readonly string[]).includes(platform)
+}
 
 /** Lifecycle agreed in the spec: approve → in flight → out (or failed, retryable). */
 export const QUEUE_STATUSES = ['pending', 'progress', 'completed', 'failed'] as const
@@ -164,6 +183,18 @@ export async function approveRows(rows: QueueRow[], deps: ApproveDeps): Promise<
   for (const row of rows) {
     if (row.status !== 'pending' && row.status !== 'failed') {
       results.push(row)
+      continue
+    }
+    // Refuse platforms the API engine cannot post to (ADR-0022). Without this
+    // a Shopee row would be handed to Postnify — which does not support Shopee
+    // at all — and fail at submit time with a confusing message, or land in
+    // the wrong place if support were ever added.
+    if (!isApiServable(row.platform)) {
+      results.push({
+        ...row,
+        status: 'failed',
+        failureReason: `${row.platform} belum bisa diposting otomatis — unggah manual lalu laporkan`,
+      })
       continue
     }
     const integrationId = accountIntegrationId(row.accountId)
