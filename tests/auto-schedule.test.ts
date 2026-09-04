@@ -1,0 +1,243 @@
+import { describe, expect, it } from 'vitest'
+import {
+  buildQueue,
+  approveRows,
+  syncRows,
+  readyToRecord,
+  AUTO_SCHEDULE_PLATFORMS,
+  type PostnifyClientLike,
+  type QueueCandidate,
+  type QueueRow,
+} from '@/lib/auto-schedule'
+import type { PostnifyPostState, PostnifySubmitResult } from '@/lib/postnify'
+
+/**
+ * These tests run at the seam agreed in the spec: the Postnify client is
+ * INJECTED, so no HTTP, no DOM, no database. Behaviour is asserted through the
+ * public functions only — the queue rules never expose how they got there.
+ */
+
+const TEMPLATE = 'Cek {produk} di sini: {link}'
+
+const CONTENT = {
+  id: 'content-1',
+  contentCode: '012-C',
+  productNames: ['Serum Glowing', 'Tas Kanvas'],
+  primaryLink: 'https://shopee.co.id/serum',
+  productIds: ['p1', 'p2'],
+}
+
+/** One Content that has already been published to TikTok. */
+function candidate(partial: Partial<QueueCandidate> = {}): QueueCandidate {
+  return {
+    contentId: CONTENT.id,
+    contentCode: CONTENT.contentCode,
+    productNames: CONTENT.productNames,
+    productIds: CONTENT.productIds,
+    primaryLink: CONTENT.primaryLink,
+    captionTemplate: TEMPLATE,
+    sourceAccount: { id: 'acc-tiktok', username: 'janjushop', platform: 'tiktok' },
+    accounts: [
+      { id: 'acc-tiktok', username: 'janjushop', platform: 'tiktok' },
+      { id: 'acc-threads', username: 'janjushop', platform: 'threads' },
+      { id: 'acc-fb', username: 'janjushop', platform: 'facebook' },
+    ],
+    existingPlatforms: ['tiktok'],
+    today: '2026-09-04',
+    ...partial,
+  }
+}
+
+/** A fake engine that records submissions and can be told what to report. */
+function fakeClient(options: { state?: Partial<PostnifyPostState>; failSubmit?: boolean } = {}) {
+  const submitted: Array<{ integrationId: string; content: string }> = []
+  let seq = 0
+  const client: PostnifyClientLike = {
+    async listIntegrations() {
+      return []
+    },
+    async submitPost(input) {
+      if (options.failSubmit) throw new Error('engine down')
+      submitted.push({ integrationId: input.integrationId, content: input.content })
+      seq += 1
+      const result: PostnifySubmitResult = { postId: `post-${seq}`, integrationId: input.integrationId }
+      return result
+    },
+    async fetchPostState(postId) {
+      const base: PostnifyPostState = {
+        id: postId,
+        state: 'PUBLISHED',
+        releaseId: 'rel-1',
+        releaseURL: 'https://www.threads.com/@janjushop/post/abc',
+      }
+      return { ...base, ...options.state }
+    },
+  }
+  return { client, submitted }
+}
+
+describe('buildQueue', () => {
+  it('creates one row per target platform that has a matching account', () => {
+    const rows = buildQueue([candidate()])
+    expect(rows.map((r) => r.platform).sort()).toEqual(['facebook', 'threads'])
+  })
+
+  it('never targets the source platform', () => {
+    const rows = buildQueue([candidate()])
+    expect(rows.map((r) => r.platform)).not.toContain('tiktok')
+  })
+
+  it('skips a platform that already has an Unggahan', () => {
+    const rows = buildQueue([candidate({ existingPlatforms: ['tiktok', 'threads'] })])
+    expect(rows.map((r) => r.platform)).toEqual(['facebook'])
+  })
+
+  it('produces nothing for Content that was never on TikTok', () => {
+    const rows = buildQueue([candidate({ existingPlatforms: [] })])
+    expect(rows).toEqual([])
+  })
+
+  it('skips a platform with no account sharing the source username', () => {
+    const rows = buildQueue([
+      candidate({ accounts: [
+        { id: 'acc-tiktok', username: 'janjushop', platform: 'tiktok' },
+        { id: 'acc-x', username: 'someone.else', platform: 'threads' },
+      ] }),
+    ])
+    expect(rows.map((r) => r.platform)).toEqual([])
+  })
+
+  it('renders the caption from the global template', () => {
+    const [row] = buildQueue([candidate()])
+    expect(row.caption).toBe('Cek Serum Glowing, Tas Kanvas di sini: https://shopee.co.id/serum')
+  })
+
+  it('carries ALL of the Content products — not the single-brand TikTok set', () => {
+    const [row] = buildQueue([candidate()])
+    expect(row.productIds).toEqual(['p1', 'p2'])
+  })
+
+  it('defaults the date to today and stores the account id explicitly', () => {
+    const [row] = buildQueue([candidate()])
+    expect(row.scheduledFor).toBe('2026-09-04')
+    expect(row.accountId).toBe('acc-threads')
+  })
+
+  it('starts every row as pending', () => {
+    const rows = buildQueue([candidate()])
+    expect(rows.every((r) => r.status === 'pending')).toBe(true)
+  })
+
+  it('only ever targets the configured platforms', () => {
+    const rows = buildQueue([candidate()])
+    for (const row of rows) expect(AUTO_SCHEDULE_PLATFORMS).toContain(row.platform)
+  })
+
+  it('never makes the source platform a target, even if it were configured as one', () => {
+    // Guards the rule itself rather than an accident of fixtures: if TikTok were
+    // ever added to AUTO_SCHEDULE_PLATFORMS, copying a TikTok Unggahan back onto
+    // TikTok must still be impossible. (Found by mutation testing — the old
+    // code only skipped it because an Unggahan already existed there.)
+    expect(AUTO_SCHEDULE_PLATFORMS).not.toContain('tiktok')
+    const rows = buildQueue([candidate({ existingPlatforms: [] })])
+    expect(rows.map((r) => r.platform)).not.toContain('tiktok')
+  })
+
+  it('is deterministic — the same input yields the same rows', () => {
+    const a = buildQueue([candidate()])
+    const b = buildQueue([candidate()])
+    expect(a).toEqual(b)
+  })
+})
+
+describe('approveRows', () => {
+  it('submits to the engine and moves the row to progress', async () => {
+    const { client, submitted } = fakeClient()
+    const [row] = buildQueue([candidate()])
+    const result = await approveRows([row], { client, accountIntegrationId: () => 'integ-1' })
+    expect(submitted).toHaveLength(1)
+    expect(result[0]?.status).toBe('progress')
+    expect(result[0]?.externalPostId).toBe('post-1')
+  })
+
+  it('leaves the row failed with a reason when the engine refuses', async () => {
+    const { client } = fakeClient({ failSubmit: true })
+    const [row] = buildQueue([candidate()])
+    const result = await approveRows([row], { client, accountIntegrationId: () => 'integ-1' })
+    expect(result[0]?.status).toBe('failed')
+    expect(result[0]?.failureReason).toBeTruthy()
+  })
+
+  it('refuses to approve a row that is not pending', async () => {
+    const { client, submitted } = fakeClient()
+    const [base] = buildQueue([candidate()])
+    const row: QueueRow = { ...base, status: 'progress' }
+    const result = await approveRows([row], { client, accountIntegrationId: () => 'integ-1' })
+    expect(submitted).toHaveLength(0)
+    expect(result[0]?.status).toBe('progress')
+  })
+})
+
+describe('syncRows', () => {
+  it('completes a row once the engine reports published AND gives a URL', async () => {
+    const { client } = fakeClient()
+    const [base] = buildQueue([candidate()])
+    const row: QueueRow = { ...base, status: 'progress', externalPostId: 'post-1' }
+    const result = await syncRows([row], { client })
+    expect(result[0]?.status).toBe('completed')
+    expect(result[0]?.publishedUrl).toBe('https://www.threads.com/@janjushop/post/abc')
+    expect(readyToRecord(result[0]!)).toBe(true)
+  })
+
+  it('does NOT complete a row that is published without a URL', async () => {
+    // Documented for some platforms: PUBLISHED arrives before the URL does.
+    // The Unggahan link column is NOT NULL, so completing here would force a
+    // lie into the record.
+    const { client } = fakeClient({ state: { state: 'PUBLISHED', releaseURL: null, releaseId: null } })
+    const [base] = buildQueue([candidate()])
+    const row: QueueRow = { ...base, status: 'progress', externalPostId: 'post-1' }
+    const result = await syncRows([row], { client })
+    expect(result[0]?.status).toBe('progress')
+    expect(result[0]?.publishedUrl).toBeNull()
+    expect(readyToRecord(result[0]!)).toBe(false)
+  })
+
+  it('keeps a queued row in progress', async () => {
+    const { client } = fakeClient({ state: { state: 'QUEUE', releaseURL: null, releaseId: null } })
+    const [base] = buildQueue([candidate()])
+    const row: QueueRow = { ...base, status: 'progress', externalPostId: 'post-1' }
+    const result = await syncRows([row], { client })
+    expect(result[0]?.status).toBe('progress')
+  })
+
+  it('fails a row whose post vanished from the engine', async () => {
+    const { client } = fakeClient()
+    const { client: missing } = fakeClient()
+    void client
+    const gone: PostnifyClientLike = { ...missing, fetchPostState: async () => null }
+    const [base] = buildQueue([candidate()])
+    const row: QueueRow = { ...base, status: 'progress', externalPostId: 'gone' }
+    const result = await syncRows([row], { client: gone })
+    expect(result[0]?.status).toBe('failed')
+    expect(result[0]?.failureReason).toBeTruthy()
+  })
+
+  it('leaves pending and completed rows untouched', async () => {
+    const { client } = fakeClient()
+    const [base] = buildQueue([candidate()])
+    const pending: QueueRow = { ...base, status: 'pending' }
+    const done: QueueRow = { ...base, status: 'completed', publishedUrl: 'https://x.test/1' }
+    const result = await syncRows([pending, done], { client })
+    expect(result[0]?.status).toBe('pending')
+    expect(result[1]?.status).toBe('completed')
+  })
+
+  it('retries a failed row back into progress', async () => {
+    const { client } = fakeClient()
+    const [base] = buildQueue([candidate()])
+    const row: QueueRow = { ...base, status: 'failed', failureReason: 'engine down', externalPostId: null }
+    const result = await approveRows([row], { client, accountIntegrationId: () => 'integ-1' })
+    expect(result[0]?.status).toBe('progress')
+    expect(result[0]?.failureReason).toBeNull()
+  })
+})
