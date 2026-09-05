@@ -4,6 +4,7 @@ import { createTestDb } from './helpers/test-db'
 import { accounts, autoScheduleQueue, contentProducts, contents } from '@/db/schema'
 import { deleteLibraryItem } from '@/lib/api-library'
 import { countActiveRowsForContent, recordCompletion, upsertQueueRows } from '@/lib/api-auto-schedule'
+import type { AutoSchedulePlatform } from '@/lib/auto-schedule'
 
 type Db = Awaited<ReturnType<typeof createTestDb>>
 
@@ -29,7 +30,7 @@ async function seedAccount(db: Db, platform: string): Promise<string> {
   return id
 }
 
-const row = (contentId: string, accountId: string, platform: 'threads' | 'facebook' = 'threads') => ({
+const row = (contentId: string, accountId: string, platform: AutoSchedulePlatform = 'threads') => ({
   contentId,
   platform,
   accountId,
@@ -87,6 +88,18 @@ describe('deleteLibraryItem — penolakan karena antrean aktif', () => {
     }
 
     expect(await countActiveRowsForContent(db, contentId)).toBe(0)
+    expect((await deleteLibraryItem(db, contentId)).ok).toBe(true)
+  })
+
+  it('does NOT block deletion on a platform no engine can post', async () => {
+    // A pending Shopee row can never leave the queue by itself — there is no
+    // engine for it (ADR-0022). Counting it as active work would make the
+    // Content undeletable forever, which is a lock with no way out.
+    const db = await createTestDb()
+    const contentId = await seedContent(db)
+    const shopee = await seedAccount(db, 'shopee')
+    await upsertQueueRows(db, [row(contentId, shopee, 'shopee')])
+
     expect((await deleteLibraryItem(db, contentId)).ok).toBe(true)
   })
 

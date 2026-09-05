@@ -416,14 +416,21 @@ export function AutoSchedulePanel() {
                         off: staff upload by hand, then record it here. Without
                         this the row would sit in the queue forever with no
                         route to completion. */}
-                    {!rowServable && (row.status === 'pending' || row.status === 'failed') && (
+                    {/* Also offered on completed rows: a mistyped link has no
+                        other way to be fixed, since nothing else edits a
+                        finished row. Resubmitting corrects it in place. */}
+                    {!rowServable && row.status !== 'progress' && (
                       <Button
                         variant="outline"
                         size="sm"
                         disabled={busy}
-                        onClick={() => setManualRow(row)}
+                        onClick={() => {
+                          setManualRow(row)
+                          setManualLink(row.publishedUrl ?? '')
+                          setManualAttempted(false)
+                        }}
                       >
-                        Laporkan Manual
+                        {row.status === 'completed' ? 'Perbaiki Link' : 'Laporkan Manual'}
                       </Button>
                     )}
                   </TableCell>

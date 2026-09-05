@@ -2,7 +2,7 @@ import { and, eq, inArray, isNull } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
 import { accounts, autoScheduleQueue } from '@/db/schema'
-import { QUEUE_STATUSES, type QueueRow, type QueueStatus } from './auto-schedule'
+import { isApiServable, QUEUE_STATUSES, type QueueRow, type QueueStatus } from './auto-schedule'
 
 /**
  * Persistence for the Antrean Auto Schedule (ADR-0021).
@@ -13,7 +13,12 @@ import { QUEUE_STATUSES, type QueueRow, type QueueStatus } from './auto-schedule
  * rules in `lib/auto-schedule.ts` would not produce.
  */
 
-/** Rows that still represent work. Completed rows are history, not work. */
+/**
+ * Statuses that still represent work, and so block deleting the Content.
+ *
+ * 'completed' is excluded: a finished row is history, and counting it would
+ * make old Content undeletable forever.
+ */
 const ACTIVE_STATUSES: QueueStatus[] = QUEUE_STATUSES.filter((s) => s !== 'completed')
 
 export interface QueueRowRecord {
@@ -133,16 +138,21 @@ export async function deleteQueueRowsForContent(db: DbConnection, contentId: str
 /**
  * How much unfinished work a Content still has.
  *
- * Used to refuse deletion while a queue is live. Completed rows do not count:
- * a finished row is history, and blocking deletion on it would make old
- * Content undeletable forever.
+ * Used to refuse deletion while a queue is live. Two exclusions, and both
+ * matter:
+ *
+ * - 'completed' rows are history, and counting them would make old Content
+ *   undeletable forever.
+ * - rows for platforms NO ENGINE can post (Shopee today — ADR-0022) can never
+ *   leave the queue on their own. Counting them would be a lock with no way
+ *   out: nobody could finish the row and nobody could delete the Content.
  */
 export async function countActiveRowsForContent(db: DbConnection, contentId: string): Promise<number> {
   const rows = await db
-    .select({ id: autoScheduleQueue.id })
+    .select({ id: autoScheduleQueue.id, platform: autoScheduleQueue.platform })
     .from(autoScheduleQueue)
     .where(and(eq(autoScheduleQueue.contentId, contentId), inArray(autoScheduleQueue.status, ACTIVE_STATUSES)))
-  return rows.length
+  return rows.filter((row) => isApiServable(row.platform)).length
 }
 
 /**
