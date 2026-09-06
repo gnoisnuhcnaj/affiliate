@@ -107,8 +107,12 @@ Menyalin satu Unggahan yang **sudah tayang** ke platform lain (Threads, Facebook
 _Avoid_: Auto Posting (nama kerja awal), penjadwalan (itu kesan nama ini, bukan isinya), cross-post (istilah teknis)
 
 **Antrean Auto Schedule**:
-Satu baris yang menunggu diproses Auto Schedule — satu Content × satu platform tujuan × satu Akun tujuan. Bukan Unggahan: baris ini baru menghasilkan **Unggahan** setelah mesin melaporkan tayang, lengkap dengan URL-nya. Siklusnya `pending → progress → completed | failed`; `completed` hanya ditetapkan setelah URL benar-benar tersedia.
+Satu baris yang menunggu diproses Auto Schedule — satu Content × satu platform tujuan × satu Akun tujuan. Bukan Unggahan: baris ini baru menghasilkan **Unggahan** setelah mesin melaporkan tayang, lengkap dengan URL-nya. Siklusnya `pending → progress → completed | failed`; `completed` hanya ditetapkan setelah URL benar-benar tersedia. Baris lahir sendiri saat Unggahan yang menjadi prasyaratnya dicatat (ADR-0023) — tidak ada tombol untuk menyusunnya.
 _Avoid_: jadwal, tugas (itu Task milik agent), antrian
+
+**Lapor Manual**:
+Menutup satu Antrean Auto Schedule dengan tangan — staf mengunggah sendiri ke platform itu, lalu mencatat URL-nya di dashboard. Berlaku untuk **semua** platform sejak baris berstatus `pending`, bukan hanya untuk platform yang tak bisa diposting mesin: mesin yang gagal pun boleh diselesaikan dengan tangan. Baris yang sudah `completed` bisa dibuka kembali untuk dikoreksi, dan koreksi itu memperbaiki Unggahan di tempat, bukan menambah publikasi kedua.
+_Avoid_: unggah manual (itu perbuatannya, bukan catatannya), input unggahan (itu form `/uploaded`)
 
 **Persona**:
 Karakter yang dimainkan sebuah Akun di platform-nya (mis. "ibu rumah tangga 30-an, suka promo") agar gaya posting konsisten antar penanggung jawab.

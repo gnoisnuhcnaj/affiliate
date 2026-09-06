@@ -1,0 +1,97 @@
+import { describe, expect, it } from 'vitest'
+import { groupQueueByContent, type GroupableRow, type GroupableContent } from '@/lib/queue-grouping'
+
+/**
+ * Grouping is a pure function so it can be tested without a database, without
+ * HTTP, and without a DOM — the same seam `lib/auto-schedule.ts` uses.
+ */
+
+const content = (partial: Partial<GroupableContent> = {}): GroupableContent => ({
+  id: partial.id ?? 'c1',
+  contentCode: partial.contentCode ?? '001-S',
+  filename: partial.filename ?? 'cover.jpg',
+  videoFilename: partial.videoFilename ?? null,
+})
+
+const row = (partial: Partial<GroupableRow> = {}): GroupableRow => ({
+  id: partial.id ?? 'r1',
+  contentId: partial.contentId ?? 'c1',
+  platform: partial.platform ?? 'threads',
+  accountId: partial.accountId ?? 'a1',
+  caption: partial.caption ?? 'caption',
+  productIds: partial.productIds ?? [],
+  scheduledFor: partial.scheduledFor ?? '2026-09-06',
+  status: partial.status ?? 'pending',
+  externalPostId: partial.externalPostId ?? null,
+  publishedUrl: partial.publishedUrl ?? null,
+  failureReason: partial.failureReason ?? null,
+  unggahanId: partial.unggahanId ?? null,
+})
+
+describe('groupQueueByContent', () => {
+  it('puts every row of one Content under that Content', () => {
+    const groups = groupQueueByContent([content()], [
+      row({ id: 'r1', platform: 'threads' }),
+      row({ id: 'r2', platform: 'shopee' }),
+    ])
+
+    expect(groups).toHaveLength(1)
+    expect(groups[0]?.rows.map((r) => r.platform)).toEqual(['threads', 'shopee'])
+  })
+
+  it('keeps two Contents apart even when both lack a content code', () => {
+    const groups = groupQueueByContent(
+      [content({ id: 'c1', contentCode: null }), content({ id: 'c2', contentCode: null })],
+      [row({ id: 'r1', contentId: 'c1' }), row({ id: 'r2', contentId: 'c2' })],
+    )
+
+    // Grouping by contentCode would merge these; grouping by id must not.
+    expect(groups).toHaveLength(2)
+  })
+
+  it('uses the video key for a reel, whose photo column is empty', () => {
+    const groups = groupQueueByContent(
+      [content({ filename: '', videoFilename: 'vid.mp4' })],
+      [row()],
+    )
+
+    expect(groups[0]?.previewFilename).toBe('vid.mp4')
+  })
+
+  it('leaves the preview empty when the Content has no media at all', () => {
+    const groups = groupQueueByContent([content({ filename: '', videoFilename: null })], [row()])
+
+    expect(groups[0]?.previewFilename).toBe('')
+  })
+
+  it('orders rows needing action first, completed last', () => {
+    const groups = groupQueueByContent([content()], [
+      row({ id: 'r1', status: 'completed' }),
+      row({ id: 'r2', status: 'progress' }),
+      row({ id: 'r3', status: 'failed' }),
+      row({ id: 'r4', status: 'pending' }),
+    ])
+
+    expect(groups[0]?.rows.map((r) => r.status)).toEqual(['failed', 'pending', 'progress', 'completed'])
+  })
+
+  it('drops rows whose Content is not in the list rather than inventing a group', () => {
+    const groups = groupQueueByContent([content({ id: 'c1' })], [row({ contentId: 'c-hilang' })])
+
+    expect(groups).toEqual([])
+  })
+
+  it('carries the product list, engine post id, and Unggahan id through to the client', () => {
+    const groups = groupQueueByContent([content()], [
+      row({ productIds: ['p1', 'p2'], externalPostId: 'post-1', unggahanId: 'u1' }),
+    ])
+
+    expect(groups[0]?.rows[0]?.productIds).toEqual(['p1', 'p2'])
+    expect(groups[0]?.rows[0]?.externalPostId).toBe('post-1')
+    expect(groups[0]?.rows[0]?.unggahanId).toBe('u1')
+  })
+
+  it('returns no group for a Content with no queue rows', () => {
+    expect(groupQueueByContent([content()], [])).toEqual([])
+  })
+})

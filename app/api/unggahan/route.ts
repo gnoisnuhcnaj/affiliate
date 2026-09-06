@@ -5,6 +5,7 @@ import { accounts, contents } from '@/db/schema'
 import { requireAuth, requireRole } from '@/lib/api-auth-middleware'
 import { resolveActiveMember } from '@/lib/identity'
 import { allProductsExist, createUnggahan, listUnggahans, validateUnggahan } from '@/lib/api-unggahan'
+import { buildQueueForContent } from '@/lib/api-auto-schedule'
 
 export const dynamic = 'force-dynamic'
 
@@ -76,6 +77,10 @@ export async function POST(request: Request) {
       picMemberId: body?.picMemberId ?? null,
       productIds: body!.productIds!,
     })
+    // The queue builds itself here rather than on a button (ADR-0023): this is
+    // the write that can make a Content eligible — or settle a platform it
+    // owed — so waiting for a manual rebuild would leave the queue lying.
+    await buildQueueForContent(db, body!.contentId!)
     return NextResponse.json({ id }, { status: 201 })
   } catch (error) {
     console.error('POST unggahan failed:', error)

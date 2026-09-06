@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
 import { requireRole } from '@/lib/api-auth-middleware'
-import { backfillTiktokPublication } from '@/lib/api-auto-schedule'
+import { backfillTiktokPublication, buildQueueForContent } from '@/lib/api-auto-schedule'
 import { businessDateToday } from '@/lib/day-window'
 
 /**
@@ -37,6 +37,10 @@ export async function POST(request: Request) {
       link,
       uploadedAt,
     })
+    // Filling the backlog is what finally makes the Content eligible, so its
+    // rows are built here — otherwise the Content would clear from the backlog
+    // and still not appear in the queue (ADR-0023).
+    await buildQueueForContent(db, contentId)
     return NextResponse.json({ ok: true, unggahanId })
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Gagal mencatat unggahan TikTok'

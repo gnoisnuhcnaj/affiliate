@@ -92,6 +92,28 @@ export async function buildAllCandidates(db: DbConnection): Promise<QueueCandida
   return candidates
 }
 
+/**
+ * The few columns grouping needs, for specific Content ids.
+ *
+ * Reads only what the card shows — identity, code, and media keys — rather than
+ * whole Content rows, so the queue view never drags the entire library down.
+ */
+export async function listContentsByIds(
+  db: DbConnection,
+  ids: string[],
+): Promise<Array<{ id: string; contentCode: string | null; filename: string; videoFilename: string | null }>> {
+  if (ids.length === 0) return []
+  return db
+    .select({
+      id: contents.id,
+      contentCode: contents.contentCode,
+      filename: contents.filename,
+      videoFilename: contents.videoFilename,
+    })
+    .from(contents)
+    .where(inArray(contents.id, ids))
+}
+
 export interface BacklogEntry {
   contentId: string
   /** ID Content — what the page shows so staff know which item to fix. */

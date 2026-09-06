@@ -2,9 +2,10 @@ import { and, asc, eq, inArray, isNull } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
 import { accounts, autoScheduleQueue, contentProducts, unggahans } from '@/db/schema'
-import { isApiServable, QUEUE_STATUSES, type QueueRow, type QueueStatus } from './auto-schedule'
-import { createUnggahan } from './api-unggahan'
-import { validateTiktokPublication } from './queue-build'
+import { buildQueue, isApiServable, QUEUE_STATUSES, type QueueRow, type QueueStatus } from './auto-schedule'
+import { createUnggahan, updateUnggahan, validateUnggahan, type UnggahanInput } from './api-unggahan'
+import { businessDateToday } from './day-window'
+import { buildCandidatesForContent, validateTiktokPublication } from './queue-build'
 
 /**
  * Persistence for the Antrean Auto Schedule (ADR-0021).
@@ -212,6 +213,94 @@ export async function backfillTiktokPublication(
   })
 }
 
+export interface ManualReportInput {
+  link: string
+  /** Business date (YYYY-MM-DD). Falls back to the row's own schedule date. */
+  uploadedAt?: string
+  caption?: string
+  music?: string
+  notes?: string
+  picMemberId?: string | null
+}
+
+/**
+ * Close a queue row by hand — staff uploaded it themselves, and now record it.
+ *
+ * Open to EVERY platform while the row is still waiting, not just to platforms
+ * no engine can post (ADR-0023): an engine that keeps failing a Threads row
+ * left it stuck with only a retry. The link is still validated against the
+ * row's own platform, so opening it up opens no cross-platform hole.
+ *
+ * Re-submitting a row that is already completed CORRECTS it rather than adding
+ * a second Unggahan — otherwise fixing a mistyped link would leave the wrong
+ * publication in /uploaded and add a duplicate beside it.
+ *
+ * Products always come from the row: they were copied from the Content when the
+ * row was built, and letting a form change them here would leave the Unggahan
+ * disagreeing with the Content it belongs to.
+ */
+export async function recordManual(
+  db: DbConnection,
+  rowId: string,
+  input: ManualReportInput,
+): Promise<{ unggahanId: string }> {
+  const link = input.link.trim()
+  if (!link) throw new Error('Link unggahan wajib diisi')
+
+  const row = await getQueueRow(db, rowId)
+  if (!row) throw new Error('Baris tidak ditemukan')
+  if (row.productIds.length === 0) {
+    throw new Error('Baris tidak memuat produk untuk dipasarkan')
+  }
+
+  const invalid = validateUnggahan({
+    platform: row.platform,
+    linkUpload: link,
+    productIds: row.productIds,
+    contentId: row.contentId,
+    socialAccountId: row.accountId,
+  })
+  if (invalid) throw new Error(invalid)
+
+  const uploadedAt = input.uploadedAt?.trim() || row.scheduledFor || businessDateToday()
+  const caption = input.caption?.trim() || row.caption
+
+  const unggahanId =
+    row.unggahanId ??
+    (await createUnggahan(db, {
+      contentId: row.contentId,
+      platform: row.platform,
+      socialAccountId: row.accountId,
+      linkUpload: link,
+      uploadedAt,
+      caption,
+      music: input.music?.trim() || undefined,
+      notes: input.notes?.trim() || undefined,
+      picMemberId: input.picMemberId ?? undefined,
+      productIds: row.productIds,
+    }))
+
+  if (row.unggahanId) {
+    // Only fields actually supplied — sending null for an untouched field would
+    // wipe it, and `updateUnggahan` trims what it is given.
+    // Only what was supplied. Sending the row's own caption back would look
+    // harmless but silently undo a human edit, and nulling an unnamed PIC would
+    // erase one — "leave it as it is" has to be expressible.
+    const corrections: Partial<UnggahanInput> = {
+      linkUpload: link,
+      uploadedAt,
+    }
+    if (input.caption !== undefined) corrections.caption = input.caption
+    if (input.music !== undefined) corrections.music = input.music
+    if (input.notes !== undefined) corrections.notes = input.notes
+    if (input.picMemberId) corrections.picMemberId = input.picMemberId
+    await updateUnggahan(db, row.unggahanId, corrections)
+  }
+
+  await recordCompletion(db, rowId, { publishedUrl: link, unggahanId })
+  return { unggahanId }
+}
+
 /**
  * Link an Akun to the engine's own account.
  *
@@ -273,6 +362,24 @@ export async function recordConnectionStatuses(
       .set({ postnifyStatus: result.status, postnifyCheckedAt: result.checkedAt })
       .where(eq(accounts.id, result.accountId))
   }
+}
+
+/**
+ * Build this Content's queue rows and store them (ADR-0023).
+ *
+ * Called from every place an Unggahan is written, so the queue fills in on its
+ * own instead of waiting for someone to press a button. Deliberately takes ONE
+ * Content: a caller that just created an Unggahan knows exactly which Content
+ * changed, and rebuilding everything would make every write O(all Content).
+ *
+ * Safe to call repeatedly — `upsertQueueRows` skips rows the Content already
+ * has, so a caption someone edited or a status they advanced survives. That
+ * guarantee is what makes calling this on every write safe at all.
+ */
+export async function buildQueueForContent(db: DbConnection, contentId: string): Promise<void> {
+  const candidates = await buildCandidatesForContent(db, contentId)
+  if (candidates.length === 0) return
+  await upsertQueueRows(db, buildQueue(candidates))
 }
 
 function toRecord(row: typeof autoScheduleQueue.$inferSelect): QueueRowRecord {

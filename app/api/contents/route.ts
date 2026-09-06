@@ -22,6 +22,7 @@ import {
   type LibraryProductRef,
 } from '@/lib/api-library'
 import { createUnggahan } from '@/lib/api-unggahan'
+import { buildQueueForContent } from '@/lib/api-auto-schedule'
 import { validateTiktokPublication } from '@/lib/queue-build'
 import { businessDateToday } from '@/lib/day-window'
 import { photoPublicUrl, r2Configured, uploadPhoto } from '@/lib/r2'
@@ -207,6 +208,12 @@ async function createMediaItem(
       productIds: featured.map((p) => p.id),
     })
   })
+
+  // After the transaction, not inside it: the queue build reads what was just
+  // committed, and running it inside would make its reads race the same writes.
+  // A Content is born eligible — TikTok is required here (ADR-0022) — so its
+  // rows must exist the moment it does, with no button to press (ADR-0023).
+  await buildQueueForContent(db, id)
 
   const cover = filenames[0] ?? ''
   const refs = productRefRows(productRows as Array<typeof contentProducts.$inferSelect>)

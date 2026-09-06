@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
 import { requireAuth } from '@/lib/api-auth-middleware'
 import { listQueueRows } from '@/lib/api-auto-schedule'
-import { findBacklogContents } from '@/lib/queue-build'
+import { findBacklogContents, listContentsByIds } from '@/lib/queue-build'
+import { groupQueueByContent } from '@/lib/queue-grouping'
 import { postnifyConfigured } from '@/lib/postnify'
 
 /**
@@ -18,7 +19,13 @@ export async function GET() {
 
     const db = await getDbOrThrow()
     const [rows, backlog] = await Promise.all([listQueueRows(db), findBacklogContents(db)])
+    // Only the Contents that actually have rows — grouping every Content would
+    // send the whole library down for nothing.
+    const queued = await listContentsByIds(db, [...new Set(rows.map((r) => r.contentId))])
     return NextResponse.json({
+      // Grouped by Content, because the page shows one card per Content: a
+      // Content owing two platforms is one piece of work, not two.
+      contents: groupQueueByContent(queued, rows),
       rows,
       // Content needing a one-time TikTok link so it becomes eligible at all.
       // Shown as a prompt to act, not an error: from in here, "never uploaded"

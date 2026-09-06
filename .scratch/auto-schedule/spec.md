@@ -2,6 +2,11 @@
 
 Status: ready-for-agent
 
+> Sebagian isi spec ini digantikan oleh [spec-dua-panel.md](./spec-dua-panel.md) (2026-09-06):
+> antrean kini dibentuk saat menulis (ADR-0023), halaman memakai tata letak dua panel
+> (ADR-0024), dan persetujuan massal dihapus. User story 2 sudah terpenuhi; story 9 dibalik.
+> Yang tidak disebut di spec baru itu berarti tidak berubah dan tetap mengikuti dokumen ini.
+
 ## Problem Statement
 
 Tim membuat satu Content, mengunggahnya ke TikTok secara manual di luar dashboard, lalu
