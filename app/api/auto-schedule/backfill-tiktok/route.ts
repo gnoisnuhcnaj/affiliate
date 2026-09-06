@@ -1,0 +1,45 @@
+import { NextResponse } from 'next/server'
+import { getDbOrThrow } from '@/db'
+import { requireRole } from '@/lib/api-auth-middleware'
+import { backfillTiktokPublication } from '@/lib/api-auto-schedule'
+import { businessDateToday } from '@/lib/day-window'
+
+/**
+ * POST /api/auto-schedule/backfill-tiktok — fill in the TikTok publication an
+ * old Content is missing.
+ *
+ * This is how the backlog clears. Old Content predates the TikTok link being
+ * part of the form, so it has no TikTok Unggahan — and Auto Schedule copies
+ * FROM that publication, so without it the Content is invisible to the queue.
+ */
+export async function POST(request: Request) {
+  const auth = await requireRole('editor')
+  if (!auth.ok) return auth.response
+
+  const body = (await request.json().catch(() => null)) as
+    | { contentId?: unknown; accountId?: unknown; link?: unknown; uploadedAt?: unknown }
+    | null
+
+  const contentId = typeof body?.contentId === 'string' ? body.contentId.trim() : ''
+  const accountId = typeof body?.accountId === 'string' ? body.accountId.trim() : ''
+  const link = typeof body?.link === 'string' ? body.link.trim() : ''
+  const uploadedAt =
+    typeof body?.uploadedAt === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.uploadedAt)
+      ? body.uploadedAt
+      : businessDateToday()
+
+  if (!contentId) return NextResponse.json({ error: 'Content wajib dipilih' }, { status: 400 })
+
+  try {
+    const db = await getDbOrThrow()
+    const unggahanId = await backfillTiktokPublication(db, contentId, {
+      accountId,
+      link,
+      uploadedAt,
+    })
+    return NextResponse.json({ ok: true, unggahanId })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Gagal mencatat unggahan TikTok'
+    return NextResponse.json({ error: message }, { status: 400 })
+  }
+}

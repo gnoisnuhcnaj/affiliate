@@ -1,8 +1,10 @@
-import { and, eq, inArray, isNull } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
-import { accounts, autoScheduleQueue } from '@/db/schema'
+import { accounts, autoScheduleQueue, contentProducts, unggahans } from '@/db/schema'
 import { isApiServable, QUEUE_STATUSES, type QueueRow, type QueueStatus } from './auto-schedule'
+import { createUnggahan } from './api-unggahan'
+import { validateTiktokPublication } from './queue-build'
 
 /**
  * Persistence for the Antrean Auto Schedule (ADR-0021).
@@ -153,6 +155,61 @@ export async function countActiveRowsForContent(db: DbConnection, contentId: str
     .from(autoScheduleQueue)
     .where(and(eq(autoScheduleQueue.contentId, contentId), inArray(autoScheduleQueue.status, ACTIVE_STATUSES)))
   return rows.filter((row) => isApiServable(row.platform)).length
+}
+
+/**
+ * Fill in the TikTok publication an old Content is missing.
+ *
+ * This is how the backlog gets cleared. Old Content was created before the
+ * TikTok link was part of the form, so it has no TikTok Unggahan — which makes
+ * it invisible to Auto Schedule, because copying starts FROM that publication.
+ *
+ * Refuses when the Content already went out on TikTok: a second TikTok
+ * Unggahan would inflate /uploaded and leave the source of every copy
+ * ambiguous. It is a correction of a missing record, not a way to record
+ * another upload.
+ */
+export async function backfillTiktokPublication(
+  db: DbConnection,
+  contentId: string,
+  input: { accountId: string; link: string; uploadedAt: string },
+): Promise<string> {
+  const link = input.link.trim()
+
+  // Same shared rule the creation form uses, so a backlog entry cannot be
+  // closed with a Shopee or Threads URL.
+  const invalid = validateTiktokPublication({ accountId: input.accountId, link })
+  if (invalid) throw new Error(invalid)
+
+  const published = await db
+    .select({ platform: unggahans.platform })
+    .from(unggahans)
+    .where(eq(unggahans.contentId, contentId))
+  if (published.some((u) => u.platform === 'tiktok')) {
+    throw new Error('Content ini sudah punya unggahan TikTok')
+  }
+
+  const featured = await db
+    .select({ productId: contentProducts.productId })
+    .from(contentProducts)
+    .where(eq(contentProducts.contentId, contentId))
+    .orderBy(asc(contentProducts.position))
+  const productIds = featured
+    .map((f) => f.productId)
+    .filter((id): id is string => Boolean(id))
+
+  if (productIds.length === 0) {
+    throw new Error('Content belum punya produk yang bisa dipasarkan')
+  }
+
+  return createUnggahan(db, {
+    contentId,
+    platform: 'tiktok',
+    socialAccountId: input.accountId,
+    linkUpload: link,
+    uploadedAt: input.uploadedAt,
+    productIds,
+  })
 }
 
 /**

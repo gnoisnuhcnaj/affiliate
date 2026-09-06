@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import {
   Dialog,
   DialogContent,
@@ -25,7 +26,9 @@ import {
 } from '@/components/ui/table'
 import { toast } from 'sonner'
 import { isApiServable } from '@/lib/auto-schedule'
-import { AUTO_SCHEDULE_API } from '@/lib/api-paths'
+import { businessDateToday } from '@/lib/day-window'
+import { ACCOUNTS_API, AUTO_SCHEDULE_API } from '@/lib/api-paths'
+import { toAccountOptions, type PickerAccountOption } from '@/lib/account-options'
 
 /**
  * Antrean Auto Schedule — the work a Content still owes to other platforms.
@@ -50,6 +53,14 @@ interface QueueRowView {
 interface BacklogEntry {
   contentId: string
   contentCode: string | null
+}
+
+/** One row of the backlog fill form: which Content, and its TikTok upload. */
+interface BacklogDraft {
+  contentId: string
+  accountId: string
+  link: string
+  uploadedAt: string
 }
 
 const STATUS_LABELS: Record<string, string> = {
@@ -117,6 +128,22 @@ export function AutoSchedulePanel() {
     })
   }
 
+  /** TikTok Akun offered when filling the backlog. */
+  const [tiktokAccounts, setTiktokAccounts] = useState<PickerAccountOption[]>([])
+
+  // Needed only for the backlog form; fetched once, like the Quick Report form
+  // does, so the box can offer an account without a round trip per click.
+  // Declared AFTER the state it writes to — the linter rejects the reverse.
+  useEffect(() => {
+    fetch(ACCOUNTS_API)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => setTiktokAccounts(toAccountOptions((data?.accounts ?? []) as [], ['tiktok'])))
+      .catch(() => {})
+  }, [])
+  /** The backlog entry currently being filled in. */
+  const [backlogDraft, setBacklogDraft] = useState<BacklogDraft | null>(null)
+  const [backlogAttempted, setBacklogAttempted] = useState(false)
+
   /** Row being closed by hand — platforms no engine can post (ADR-0022). */
   const [manualRow, setManualRow] = useState<QueueRowView | null>(null)
   const [manualLink, setManualLink] = useState('')
@@ -178,6 +205,40 @@ export function AutoSchedulePanel() {
       await load()
     } catch {
       toast.error('Gagal mengirim ke mesin posting')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const submitBacklog = async () => {
+    // Repo rule: the button stays enabled; clicking reveals what is missing.
+    setBacklogAttempted(true)
+    if (!backlogDraft) return
+    if (!backlogDraft.accountId || !backlogDraft.link.trim()) return
+    setBusy(true)
+    try {
+      const res = await fetch(`${AUTO_SCHEDULE_API}/backfill-tiktok`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contentId: backlogDraft.contentId,
+          accountId: backlogDraft.accountId,
+          link: backlogDraft.link.trim(),
+          uploadedAt: backlogDraft.uploadedAt,
+        }),
+      })
+      const data = (await res.json().catch(() => null)) as { error?: string } | null
+      if (!res.ok) {
+        toast.error(data?.error ?? 'Gagal mencatat unggahan TikTok')
+        return
+      }
+      toast.success('Unggahan TikTok tercatat')
+      setBacklogDraft(null)
+      setBacklogAttempted(false)
+      await load()
+      router.refresh()
+    } catch {
+      toast.error('Gagal mencatat unggahan TikTok')
     } finally {
       setBusy(false)
     }
@@ -273,13 +334,33 @@ export function AutoSchedulePanel() {
             {backlog.length} Content belum punya unggahan TikTok
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
-            Isi link TikTok-nya supaya Content ini bisa disalin ke platform lain. Yang
-            belum pernah diunggah pun tampak di sini — keduanya tak bisa dibedakan dari
-            dalam sistem.
+            Auto Schedule menyalin DARI unggahan TikTok, jadi Content ini belum bisa
+            disalin. Yang belum pernah diunggah pun tampak di sini — keduanya tak bisa
+            dibedakan dari dalam sistem.
           </p>
-          <p className="mt-1 font-mono text-xs text-muted-foreground">
-            {backlog.map((b) => b.contentCode ?? b.contentId).join(', ')}
-          </p>
+          <ul className="mt-2 flex flex-col gap-1">
+            {backlog.map((b) => (
+              <li key={b.contentId} className="flex items-center justify-between gap-2">
+                <span className="font-mono text-xs">{b.contentCode ?? b.contentId}</span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => {
+                    setBacklogDraft({
+                      contentId: b.contentId,
+                      accountId: tiktokAccounts[0]?.id ?? '',
+                      link: '',
+                      uploadedAt: businessDateToday(),
+                    })
+                    setBacklogAttempted(false)
+                  }}
+                >
+                  Isi Link TikTok
+                </Button>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 
@@ -450,6 +531,81 @@ export function AutoSchedulePanel() {
           </TableBody>
         </Table>
       </div>
+
+      {/* Fill in the TikTok upload an old Content is missing. Without this the
+          backlog could only ever be read, never cleared. */}
+      <Dialog open={backlogDraft !== null} onOpenChange={(open) => !open && setBacklogDraft(null)}>
+        <DialogContent>
+          <DialogTitle>Isi unggahan TikTok</DialogTitle>
+          <DialogDescription>
+            Catat unggahan TikTok Content ini supaya bisa disalin ke platform lain.
+          </DialogDescription>
+          <FieldGroup>
+            <Field data-invalid={(backlogAttempted && !backlogDraft?.accountId) || undefined}>
+              <FieldLabel>Akun TikTok</FieldLabel>
+              <Select
+                value={backlogDraft?.accountId || undefined}
+                onValueChange={(v) =>
+                  setBacklogDraft((d) => (d ? { ...d, accountId: v } : d))
+                }
+              >
+                <SelectTrigger
+                  className="w-full"
+                  aria-invalid={(backlogAttempted && !backlogDraft?.accountId) || undefined}
+                >
+                  <SelectValue placeholder="Pilih akun TikTok" />
+                </SelectTrigger>
+                <SelectContent>
+                  {tiktokAccounts.map((a) => (
+                    <SelectItem key={a.id} value={a.id}>
+                      {a.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {backlogAttempted && !backlogDraft?.accountId && (
+                <FieldError>Akun TikTok wajib dipilih.</FieldError>
+              )}
+            </Field>
+
+            <Field data-invalid={(backlogAttempted && !backlogDraft?.link.trim()) || undefined}>
+              <FieldLabel htmlFor="backfill-link">Link TikTok</FieldLabel>
+              <Input
+                id="backfill-link"
+                value={backlogDraft?.link ?? ''}
+                onChange={(e) =>
+                  setBacklogDraft((d) => (d ? { ...d, link: e.target.value } : d))
+                }
+                placeholder="Tempel URL postingan TikTok..."
+                aria-invalid={(backlogAttempted && !backlogDraft?.link.trim()) || undefined}
+              />
+              {backlogAttempted && !backlogDraft?.link.trim() && (
+                <FieldError>Link TikTok wajib diisi.</FieldError>
+              )}
+            </Field>
+
+            <Field>
+              <FieldLabel htmlFor="backfill-date">Tanggal upload</FieldLabel>
+              <Input
+                id="backfill-date"
+                type="date"
+                value={backlogDraft?.uploadedAt ?? ''}
+                onChange={(e) =>
+                  setBacklogDraft((d) => (d ? { ...d, uploadedAt: e.target.value } : d))
+                }
+              />
+            </Field>
+          </FieldGroup>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setBacklogDraft(null)} disabled={busy}>
+              Batal
+            </Button>
+            <Button onClick={() => void submitBacklog()} disabled={busy}>
+              {busy ? 'Menyimpan...' : 'Simpan'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Close a row by hand. Needed because some platforms have no engine yet
           — without it those rows would sit in the queue with no route to
