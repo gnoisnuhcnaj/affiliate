@@ -5,16 +5,7 @@ export const dynamic = 'force-dynamic'
 
 export default async function AutoSchedulePage() {
   await requirePageAccess('/auto-schedule')
-  return (
-    <div className="flex flex-col gap-6">
-      <div>
-        <h2 className="text-2xl font-semibold tracking-tight">Auto Schedule</h2>
-        <p className="text-sm text-muted-foreground">
-          Menyalin unggahan yang sudah tayang di TikTok ke platform lain — satu persetujuan
-          per Content dan platform.
-        </p>
-      </div>
-      <AutoSchedulePanel />
-    </div>
-  )
+  // No heading: the page is the two panes, and a title would push them off the
+  // bottom. The sidebar entry already says where you are.
+  return <AutoSchedulePanel />
 }

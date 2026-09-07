@@ -10,6 +10,7 @@ import { toast } from 'sonner'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { AUTO_SCHEDULE_API } from '@/lib/api-paths'
 import { needsAction } from '@/lib/queue-grouping'
+import { cn } from '@/lib/utils'
 import { AutoScheduleBacklogDialog } from './auto-schedule-backlog-dialog'
 import { AutoScheduleContentCard } from './auto-schedule-content-card'
 import { AutoScheduleDetail } from './auto-schedule-detail'
@@ -51,7 +52,14 @@ const FILTER_LABELS: Record<FilterKey, string> = {
 }
 
 /** The pane shell: border and a large radius, matching the gallery cards. */
-const PANE = 'h-full overflow-y-auto rounded-[20px] border p-2'
+/**
+ * The pane shell: border and a large radius, matching the gallery cards.
+ *
+ * No overflow here on purpose — each pane decides which part of itself scrolls
+ * (the list scrolls under a pinned filter; the detail scrolls as a whole).
+ * Scrolling the pane would fight that and give two scrollbars.
+ */
+const PANE = 'h-full overflow-hidden rounded-[20px] border p-3'
 
 /**
  * Remembered pane sizes.
@@ -212,32 +220,18 @@ export function AutoSchedulePanel() {
     return <p className="text-sm text-muted-foreground">Memuat antrean...</p>
   }
 
+  // The dashboard container (app/(app)/layout.tsx) is flex-col WITHOUT flex-1,
+  // so h-full here would collapse to content height. Measured chrome instead —
+  // header 48px, page padding 24px top and bottom — and re-measured in the
+  // browser: all four sides come out at 24px.
   return (
-    <div className="flex h-[calc(100dvh-13rem)] flex-col gap-2">
+    <div className="flex h-[calc(100dvh-8rem)] flex-col gap-3">
       {!engineConfigured && (
         <p className="text-sm text-muted-foreground">
           Mesin posting belum dikonfigurasi (POSTNIFY_API_KEY). Antrean tetap bisa dilihat,
           tetapi belum bisa dikirim.
         </p>
       )}
-
-      <div className="flex flex-wrap items-center gap-2">
-        <ToggleGroup
-          type="single"
-          value={filter}
-          onValueChange={(v) => v && setFilter(v as FilterKey)}
-        >
-          {(Object.keys(FILTER_LABELS) as FilterKey[]).map((key) => (
-            <ToggleGroupItem key={key} value={key}>
-              {FILTER_LABELS[key]}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
-        <Button variant="outline" onClick={() => void sync()} disabled={busy || !engineConfigured}>
-          <RefreshCw />
-          Periksa Status
-        </Button>
-      </div>
 
       <ResizablePanelGroup
         orientation={stacked ? 'vertical' : 'horizontal'}
@@ -254,13 +248,39 @@ export function AutoSchedulePanel() {
           defaultSize="40%"
           style={stacked && selected !== null ? { display: 'none' } : undefined}
         >
-          <div className={PANE}>
+          <div className={`${PANE} flex flex-col`}>
+            {/* Filter and sync live inside the list pane: they act on the list,
+                and keeping them out of the page header is what lets the panes
+                start at the top edge. */}
+            <div className="flex flex-wrap items-center gap-2 pb-3">
+              <ToggleGroup
+                type="single"
+                value={filter}
+                onValueChange={(v) => v && setFilter(v as FilterKey)}
+              >
+                {(Object.keys(FILTER_LABELS) as FilterKey[]).map((key) => (
+                  <ToggleGroupItem key={key} value={key}>
+                    {FILTER_LABELS[key]}
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void sync()}
+                disabled={busy || !engineConfigured}
+              >
+                <RefreshCw />
+                Periksa Status
+              </Button>
+            </div>
+
             {visible.length === 0 ? (
-              <p className="p-4 text-sm text-muted-foreground">
+              <p className="py-8 text-center text-sm text-muted-foreground">
                 {filter === 'action' ? 'Tidak ada yang perlu ditindaklanjuti.' : 'Tidak ada antrean.'}
               </p>
             ) : (
-              <div className="flex flex-col gap-2">
+              <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
                 {visible.map((group) => (
                   <AutoScheduleContentCard
                     key={group.contentId}
@@ -274,10 +294,12 @@ export function AutoSchedulePanel() {
           </div>
         </ResizablePanel>
 
-        <ResizableHandle withHandle className={stacked ? 'hidden' : undefined} />
+        {/* The handle is 1px wide, so the 12px gap between the panes comes from
+            padding on it — widening the handle itself would make a fat divider. */}
+        <ResizableHandle withHandle className={cn('px-1.5 bg-transparent', stacked && 'hidden')} />
 
         <ResizablePanel id={DETAIL_PANE} defaultSize="60%">
-          <div className={PANE}>
+          <div className={`${PANE} overflow-y-auto`}>
             {selected ? (
               <AutoScheduleDetail
                 group={selected}
