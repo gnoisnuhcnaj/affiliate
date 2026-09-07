@@ -35,14 +35,17 @@ export function AutoScheduleContentCard({
       {group.previewFilename ? (
         // `mediaProxyUrl` rather than a hardcoded /photos path: a reel's media
         // lives behind /videos, and pointing at /photos would 404 every reel.
+        //
+        // 4:5 — the shape a social cover is actually posted in, so the list
+        // previews what will go out instead of a square crop of it.
         /* eslint-disable-next-line @next/next/no-img-element */
         <img
           src={mediaProxyUrl(group.previewFilename)}
           alt=""
-          className="h-14 w-14 shrink-0 rounded-lg object-cover"
+          className="aspect-[4/5] w-14 shrink-0 rounded-lg object-cover"
         />
       ) : (
-        <div className="h-14 w-14 shrink-0 rounded-lg bg-muted-foreground/10" />
+        <div className="aspect-[4/5] w-14 shrink-0 rounded-lg bg-muted-foreground/10" />
       )}
 
       <div className="min-w-0 flex-1">
