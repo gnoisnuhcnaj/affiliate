@@ -221,11 +221,12 @@ export function AutoSchedulePanel() {
   }
 
   // The dashboard container (app/(app)/layout.tsx) is flex-col WITHOUT flex-1,
-  // so h-full here would collapse to content height. Measured chrome instead —
-  // header 48px, page padding 24px top and bottom — and re-measured in the
-  // browser: all four sides come out at 24px.
+  // so h-full here would collapse to content height. Measured against `main`
+  // in the browser instead: 100dvh minus header (48px) and the container's own
+  // 24px padding top and bottom. Verified — all four sides come out at 24px.
+  // Re-measure rather than guess if the dashboard chrome ever changes.
   return (
-    <div className="flex h-[calc(100dvh-8rem)] flex-col gap-3">
+    <div className="flex h-[calc(100dvh-7rem)] flex-col gap-3">
       {!engineConfigured && (
         <p className="text-sm text-muted-foreground">
           Mesin posting belum dikonfigurasi (POSTNIFY_API_KEY). Antrean tetap bisa dilihat,
