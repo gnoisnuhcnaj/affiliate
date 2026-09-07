@@ -49,13 +49,4 @@ export const STATUS_VARIANTS: Record<QueueStatus, 'secondary' | 'outline' | 'def
   failed: 'destructive',
 }
 
-/**
- * A row that still needs a person.
- *
- * `progress` is excluded on purpose: it is already with the engine, and offers
- * nothing to act on until it comes back.
- */
-export function needsAction(status: QueueStatus): boolean {
-  return status === 'pending' || status === 'failed'
-}
 

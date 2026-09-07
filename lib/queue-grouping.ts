@@ -37,12 +37,25 @@ export interface QueueContentGroup {
  * `failed` leads: it is the only status that needs a decision rather than
  * waiting. `completed` trails because it is history, and the list exists to
  * show work.
+ *
+ * Exported so the client filters against the same order the server sorted by —
+ * two lists of "what needs attention" that disagree is worse than either one.
  */
-const STATUS_ORDER: Record<QueueStatus, number> = {
+export const STATUS_ORDER: Record<QueueStatus, number> = {
   failed: 0,
   pending: 1,
   progress: 2,
   completed: 3,
+}
+
+/**
+ * A row that still needs a person.
+ *
+ * `progress` is excluded: it is already with the engine and offers nothing to
+ * act on until it comes back.
+ */
+export function needsAction(status: QueueStatus): boolean {
+  return status === 'pending' || status === 'failed'
 }
 
 export function groupQueueByContent(

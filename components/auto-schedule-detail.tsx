@@ -17,6 +17,11 @@ import { STATUS_LABELS, STATUS_VARIANTS, type QueueContentGroupView } from './au
  * it that way is what lets it be narrowed without losing function (ADR-0024).
  */
 
+interface Draft {
+  caption?: string
+  scheduledFor?: string
+}
+
 export function AutoScheduleDetail({
   group,
   busy,
@@ -34,9 +39,20 @@ export function AutoScheduleDetail({
   onChange: (rowId: string, patch: { caption?: string; scheduledFor?: string }) => void
   onReportManual: (rowId: string) => void
 }) {
-  const [drafts, setDrafts] = useState<Record<string, { caption?: string; scheduledFor?: string }>>({})
+  // Keyed by Content as well as row: without that, editing one Content's
+  // caption and coming back would show the stale draft instead of what was
+  // saved. Reset when the group changes, not on every render.
+  const [draftsFor, setDraftsFor] = useState<string | null>(null)
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({})
 
-  const draftOf = (rowId: string) => drafts[rowId] ?? {}
+  if (draftsFor !== group.contentId) {
+    setDraftsFor(group.contentId)
+    setDrafts({})
+  }
+
+  const draftOf = (rowId: string): Draft => drafts[rowId] ?? {}
+
+  const setDraft = (rowId: string, next: Draft) => setDrafts((d) => ({ ...d, [rowId]: next }))
 
   return (
     <div className="flex flex-col gap-2">
@@ -90,18 +106,26 @@ export function AutoScheduleDetail({
             </CardHeader>
             <CardContent className="flex flex-col gap-2">
               <Input
-                defaultValue={row.caption}
+                value={draft.caption ?? row.caption}
                 className="h-8 text-sm"
-                onChange={(e) => setDrafts((d) => ({ ...d, [row.id]: { ...draftOf(row.id), caption: e.target.value } }))}
-                onBlur={() => draft.caption !== undefined && onChange(row.id, { caption: draft.caption })}
+                onChange={(e) => setDraft(row.id, { ...draft, caption: e.target.value })}
+                onBlur={() => {
+                  if (draft.caption !== undefined && draft.caption !== row.caption) {
+                    onChange(row.id, { caption: draft.caption })
+                  }
+                }}
                 aria-label={`Caption ${row.platform}`}
               />
               <Input
                 type="date"
-                defaultValue={row.scheduledFor}
+                value={draft.scheduledFor ?? row.scheduledFor}
                 className="h-8 w-36 text-sm"
-                onChange={(e) => setDrafts((d) => ({ ...d, [row.id]: { ...draftOf(row.id), scheduledFor: e.target.value } }))}
-                onBlur={() => draft.scheduledFor !== undefined && onChange(row.id, { scheduledFor: draft.scheduledFor })}
+                onChange={(e) => setDraft(row.id, { ...draft, scheduledFor: e.target.value })}
+                onBlur={() => {
+                  if (draft.scheduledFor !== undefined && draft.scheduledFor !== row.scheduledFor) {
+                    onChange(row.id, { scheduledFor: draft.scheduledFor })
+                  }
+                }}
                 aria-label={`Tanggal ${row.platform}`}
               />
               <div className="flex flex-wrap gap-2">

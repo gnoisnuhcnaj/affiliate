@@ -9,13 +9,13 @@ import type { Layout } from 'react-resizable-panels'
 import { toast } from 'sonner'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { AUTO_SCHEDULE_API } from '@/lib/api-paths'
+import { needsAction } from '@/lib/queue-grouping'
 import { AutoScheduleBacklogDialog } from './auto-schedule-backlog-dialog'
 import { AutoScheduleContentCard } from './auto-schedule-content-card'
 import { AutoScheduleDetail } from './auto-schedule-detail'
 import { AutoScheduleManualDialog, type ManualTarget } from './auto-schedule-manual-dialog'
 import { AutoScheduleSummary } from './auto-schedule-summary'
 import {
-  needsAction,
   type BacklogEntry,
   type QueueContentGroupView,
   type QueueRowView,
@@ -30,6 +30,18 @@ import {
  */
 
 type FilterKey = 'action' | 'progress' | 'completed' | 'all'
+
+/** Which groups the filter shows — one rule per key, no nested conditionals. */
+const FILTER_MATCHES: Record<FilterKey, (rows: QueueRowView[]) => boolean> = {
+  all: () => true,
+  action: (rows) => rows.some((r) => needsAction(r.status)),
+  progress: (rows) => rows.some((r) => r.status === 'progress'),
+  completed: (rows) => rows.some((r) => r.status === 'completed'),
+}
+
+function matchesFilter(rows: QueueRowView[], key: FilterKey): boolean {
+  return FILTER_MATCHES[key](rows)
+}
 
 const FILTER_LABELS: Record<FilterKey, string> = {
   action: 'Perlu Tindakan',
@@ -49,6 +61,19 @@ const PANE = 'h-full overflow-y-auto rounded-[20px] border p-2'
  * try/catch because storage throws in private windows and some embed contexts.
  */
 const LAYOUT_KEY = 'auto-schedule-layout'
+
+/**
+ * Panel ids key the layout — in the group and in storage — so they are named
+ * once. A layout saved under an unknown id is silently ignored.
+ *
+ * Sizes come from `defaultLayout` alone. Measured on react-resizable-panels v4:
+ * `defaultSize` was ignored, and `minSize` did not act as a bound — it pinned
+ * the panel AT that size (minSize="25%" gave a 25% pane that could not be
+ * dragged). Do not add them back without re-measuring in the browser.
+ */
+const LIST_PANE = 'pane-list'
+const DETAIL_PANE = 'pane-detail'
+const DEFAULT_LAYOUT: Layout = { [LIST_PANE]: 40, [DETAIL_PANE]: 60 }
 
 function savedLayout(): Layout | null {
   try {
@@ -111,11 +136,7 @@ export function AutoSchedulePanel() {
 
   const allRows: QueueRowView[] = (groups ?? []).flatMap((g) => g.rows)
 
-  const visible = (groups ?? []).filter((group) => {
-    if (filter === 'all') return true
-    if (filter === 'action') return group.rows.some((r) => needsAction(r.status))
-    return group.rows.some((r) => (filter === 'progress' ? r.status === 'progress' : r.status === 'completed'))
-  })
+  const visible = (groups ?? []).filter((group) => matchesFilter(group.rows, filter))
 
   const selected = visible.find((g) => g.contentId === selectedId) ?? null
 
@@ -153,6 +174,14 @@ export function AutoSchedulePanel() {
     }
   }
 
+  /**
+   * Save one row's caption or date.
+   *
+   * Deliberately does NOT reload afterwards: a reload re-renders the list and
+   * the detail from scratch, which drops focus mid-edit and can scroll the
+   * chosen card out of view. The change is applied to local state instead, so
+   * what is on screen already matches what was saved.
+   */
   const patchRow = async (rowId: string, patch: { caption?: string; scheduledFor?: string }) => {
     setBusy(true)
     try {
@@ -162,7 +191,12 @@ export function AutoSchedulePanel() {
         body: JSON.stringify(patch),
       })
       if (!res.ok) throw new Error('gagal')
-      await load()
+      setGroups((current) =>
+        (current ?? []).map((group) => ({
+          ...group,
+          rows: group.rows.map((row) => (row.id === rowId ? { ...row, ...patch } : row)),
+        })),
+      )
     } catch {
       toast.error('Gagal menyimpan perubahan')
     } finally {
@@ -208,7 +242,7 @@ export function AutoSchedulePanel() {
       <ResizablePanelGroup
         orientation={stacked ? 'vertical' : 'horizontal'}
         id="auto-schedule-panes"
-        defaultLayout={layout ?? undefined}
+        defaultLayout={layout ?? DEFAULT_LAYOUT}
         onLayoutChanged={(next) => persistLayout(next)}
         className="min-h-0 flex-1"
       >
@@ -216,9 +250,8 @@ export function AutoSchedulePanel() {
             full height instead of an unreadable slice. `hidden` alone is not
             enough: the library sets inline flex sizing that outranks a class. */}
         <ResizablePanel
-          id="pane-list"
-          defaultSize={40}
-          minSize={25}
+          id={LIST_PANE}
+          defaultSize="40%"
           style={stacked && selected !== null ? { display: 'none' } : undefined}
         >
           <div className={PANE}>
@@ -243,7 +276,7 @@ export function AutoSchedulePanel() {
 
         <ResizableHandle withHandle className={stacked ? 'hidden' : undefined} />
 
-        <ResizablePanel id="pane-detail" defaultSize={60} minSize={30}>
+        <ResizablePanel id={DETAIL_PANE} defaultSize="60%">
           <div className={PANE}>
             {selected ? (
               <AutoScheduleDetail

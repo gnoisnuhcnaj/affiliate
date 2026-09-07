@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { groupQueueByContent, type GroupableRow, type GroupableContent } from '@/lib/queue-grouping'
+import { groupQueueByContent, needsAction, STATUS_ORDER, type GroupableRow, type GroupableContent } from '@/lib/queue-grouping'
 
 /**
  * Grouping is a pure function so it can be tested without a database, without
@@ -93,5 +93,19 @@ describe('groupQueueByContent', () => {
 
   it('returns no group for a Content with no queue rows', () => {
     expect(groupQueueByContent([content()], [])).toEqual([])
+  })
+
+  it('treats pending and failed as needing action, but not progress', () => {
+    // Shared with the client filter, so the two cannot drift apart.
+    expect(needsAction('pending')).toBe(true)
+    expect(needsAction('failed')).toBe(true)
+    expect(needsAction('progress')).toBe(false)
+    expect(needsAction('completed')).toBe(false)
+  })
+
+  it('orders failed before pending before progress before completed', () => {
+    expect(STATUS_ORDER.failed).toBeLessThan(STATUS_ORDER.pending)
+    expect(STATUS_ORDER.pending).toBeLessThan(STATUS_ORDER.progress)
+    expect(STATUS_ORDER.progress).toBeLessThan(STATUS_ORDER.completed)
   })
 })
