@@ -68,3 +68,21 @@ bisa digeser.
 - **Ini bukan preseden otomatis untuk halaman lain.** Sampai ada alasan yang sama
   kuatnya (daftar dan rincian harus terlihat bersamaan), halaman lain tetap memakai
   tabel + `Drawer`.
+
+## Ukuran panel: ukuran awal datang dari `defaultLayout`, bukan dari min/max
+
+Diukur langsung di browser pada `react-resizable-panels` v4, bukan disimpulkan dari
+dokumentasi:
+
+- `defaultSize` **diabaikan**.
+- `minSize` **tidak berlaku sebagai batas** — ia mematikan panel pada ukuran itu
+  sendiri. `minSize="25%"` menghasilkan panel 25% yang tidak bisa digeser sama sekali.
+- Yang bekerja: `defaultLayout` pada grup, berupa peta `id panel → nilai`, dengan `id`
+  yang sama pada tiap panel. Nilai itu juga yang dipakai untuk menyimpan ukuran antar
+  kunjungan.
+
+Karena itu panel sengaja **tanpa** `minSize`/`maxSize`. Konsekuensinya: panel bisa
+digeser sampai salah satu nyaris tak terlihat. Itu lebih baik daripada panel yang
+terkunci, dan ukuran selalu bisa dikembalikan dengan menggeser lagi. Catatan ini ada
+supaya pembaca berikutnya tidak "memperbaiki" keadaan dengan menambahkan min/max
+kembali — itulah tepatnya yang mematikan geseran.
