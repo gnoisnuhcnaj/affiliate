@@ -42,10 +42,10 @@ export function AutoScheduleContentCard({
         <img
           src={mediaProxyUrl(group.previewFilename)}
           alt=""
-          className="aspect-[4/5] w-14 shrink-0 rounded-lg object-cover"
+          className="aspect-[4/5] w-24 shrink-0 rounded-lg object-cover"
         />
       ) : (
-        <div className="aspect-[4/5] w-14 shrink-0 rounded-lg bg-muted-foreground/10" />
+        <div className="aspect-[4/5] w-24 shrink-0 rounded-lg bg-muted-foreground/10" />
       )}
 
       <div className="min-w-0 flex-1">
