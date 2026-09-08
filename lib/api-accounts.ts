@@ -33,6 +33,18 @@ export interface AccountView {
   status: string
   archivedAt: string | null
   createdAt: string
+  /**
+   * Connection to the publishing engine — 'unknown' | 'connected' | 'broken'.
+   *
+   * Named for the ENGINE, not for Postnify: ADR-0022 defines three engine
+   * classes and Postnify is only the first, so spreading its name into the view
+   * would bake one vendor into the Akun read path.
+   */
+  engineStatus: string
+  /** The engine's own id for this Akun. Null when never linked. */
+  engineIntegrationId: string | null
+  /** When the status was last verified. Null = never checked. */
+  engineCheckedAt: string | null
 }
 
 export interface AccountInput {
@@ -99,6 +111,9 @@ function toView(row: typeof accounts.$inferSelect, memberNames?: Map<string, str
     status: row.status,
     archivedAt: row.archivedAt,
     createdAt: row.createdAt,
+    engineStatus: row.postnifyStatus,
+    engineIntegrationId: row.postnifyIntegrationId,
+    engineCheckedAt: row.postnifyCheckedAt,
   }
 }
 

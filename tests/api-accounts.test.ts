@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { createTestDb } from './helpers/test-db'
-import { accountHistory, activityLog } from '@/db/schema'
+import { accountHistory, accounts, activityLog } from '@/db/schema'
 import type { DbConnection } from '@/db'
 import {
   archiveAccount,
@@ -254,5 +254,50 @@ describe('reveal flows log who opened what', () => {
     expect(revealed).toEqual({ oldValue: 'First!1', newValue: 'Second!2' })
     const events = await db.select().from(activityLog)
     expect(events.some((e) => e.event === 'account_history_password_revealed')).toBe(true)
+  })
+})
+
+describe('listAccounts exposes the publishing-engine connection', () => {
+  it('reports an unlinked account as unknown with no mapping', async () => {
+    const db = await createTestDb()
+    await createAccount(db, { platform: 'threads', username: 'plain' })
+
+    const view = (await listAccounts(db)).find((a) => a.username === 'plain')
+
+    expect(view?.engineIntegrationId).toBeNull()
+    expect(view?.engineStatus).toBe('unknown')
+    expect(view?.engineCheckedAt).toBeNull()
+  })
+
+  it('carries a mapping and a verified status through to the client', async () => {
+    const db = await createTestDb()
+    const id = await createAccount(db, { platform: 'threads', username: 'linked' })
+    await db
+      .update(accounts)
+      .set({
+        postnifyIntegrationId: 'integ-1',
+        postnifyStatus: 'connected',
+        postnifyCheckedAt: '2026-09-08T00:00:00.000Z',
+      })
+      .where(eq(accounts.id, id))
+
+    const view = (await listAccounts(db)).find((a) => a.id === id)
+
+    expect(view?.engineIntegrationId).toBe('integ-1')
+    expect(view?.engineStatus).toBe('connected')
+    expect(view?.engineCheckedAt).toBe('2026-09-08T00:00:00.000Z')
+  })
+
+  it('keeps broken distinct from unknown — the UI must not merge them', async () => {
+    const db = await createTestDb()
+    const id = await createAccount(db, { platform: 'threads', username: 'stale' })
+    await db
+      .update(accounts)
+      .set({ postnifyIntegrationId: 'integ-2', postnifyStatus: 'broken' })
+      .where(eq(accounts.id, id))
+
+    const view = (await listAccounts(db)).find((a) => a.id === id)
+
+    expect(view?.engineStatus).toBe('broken')
   })
 })

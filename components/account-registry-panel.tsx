@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   AlertDialog,
@@ -13,6 +14,8 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Badge } from '@/components/ui/badge'
+import { AccountEngineBadge } from './account-engine-badge'
+import { AccountEngineLinkDialog } from './account-engine-link-dialog'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -48,6 +51,8 @@ export function AccountRegistryPanel() {
   const [limitFor, setLimitFor] = useState<AccountView | null>(null)
   const [pendingArchive, setPendingArchive] = useState<AccountView | null>(null)
   const [revealing, setRevealing] = useState<AccountView | null>(null)
+  const [linkingFor, setLinkingFor] = useState<AccountView | null>(null)
+  const [pendingUnlink, setPendingUnlink] = useState<AccountView | null>(null)
   const [revealMode, setRevealMode] = useState<'show' | 'copy'>('show')
 
   const load = useCallback(async () => {
@@ -101,6 +106,54 @@ export function AccountRegistryPanel() {
     }
   }
 
+  const [checking, setChecking] = useState(false)
+
+  const checkConnections = async () => {
+    setChecking(true)
+    try {
+      const res = await fetch(`${ACCOUNTS_API}/sync-postnify`, { method: 'POST' })
+      const data = (await res.json().catch(() => null)) as
+        | { connected?: number; broken?: number; error?: string }
+        | null
+      if (!res.ok) {
+        // Not configured is a fact about the server, not about any Akun — so it
+        // must not be rendered as a per-account status.
+        toast.error(data?.error ?? 'Gagal memeriksa koneksi')
+        return
+      }
+      const connected = data?.connected ?? 0
+      const broken = data?.broken ?? 0
+      if (connected === 0 && broken === 0) {
+        toast.success('Belum ada akun yang disambungkan')
+      } else {
+        toast.success(`${connected} terhubung · ${broken} terputus`)
+      }
+      void load()
+    } catch {
+      toast.error('Gagal memeriksa koneksi')
+    } finally {
+      setChecking(false)
+    }
+  }
+
+  const unlinkConfirmed = async () => {
+    const target = pendingUnlink
+    setPendingUnlink(null)
+    if (!target) return
+    try {
+      const res = await fetch(`${ACCOUNTS_API}/${target.id}/postnify`, { method: 'DELETE' })
+      const data = await res.json()
+      if (!res.ok) {
+        toast.error(data.error ?? 'Gagal melepaskan akun')
+        return
+      }
+      toast.success('Akun dilepas dari mesin')
+      void load()
+    } catch {
+      toast.error('Gagal melepaskan akun')
+    }
+  }
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between gap-4">
@@ -108,14 +161,22 @@ export function AccountRegistryPanel() {
           <Checkbox checked={showArchived} onCheckedChange={(v) => setShowArchived(v === true)} />
           Tampilkan arsip
         </Label>
-        <Button
-          onClick={() => {
-            setEditing(null)
-            setDialogOpen(true)
-          }}
-        >
-          + Akun
-        </Button>
+        <div className="flex items-center gap-2">
+          {/* Manual on purpose: nothing in this app runs on a schedule yet, so
+              a check only a cron could trigger would never run (ADR-0021). */}
+          <Button variant="outline" onClick={() => void checkConnections()} disabled={checking}>
+            <RefreshCw />
+            {checking ? 'Memeriksa…' : 'Periksa Koneksi'}
+          </Button>
+          <Button
+            onClick={() => {
+              setEditing(null)
+              setDialogOpen(true)
+            }}
+          >
+            + Akun
+          </Button>
+        </div>
       </div>
 
       {failed && <p className="text-sm text-destructive">Gagal memuat daftar akun.</p>}
@@ -143,6 +204,7 @@ export function AccountRegistryPanel() {
                 <TableHead>Persona</TableHead>
                 <TableHead>PIC</TableHead>
                 <TableHead>Status</TableHead>
+                <TableHead>Mesin</TableHead>
                 <TableHead>Dibuat</TableHead>
                 <TableHead className="text-right">Aksi</TableHead>
               </TableRow>
@@ -202,6 +264,13 @@ export function AccountRegistryPanel() {
                       )}
                     </div>
                   </TableCell>
+                  <TableCell>
+                    <AccountEngineBadge
+                      status={a.engineStatus}
+                      integrationId={a.engineIntegrationId}
+                      checkedAt={a.engineCheckedAt}
+                    />
+                  </TableCell>
                   <TableCell className="whitespace-nowrap text-muted-foreground">
                     {dateFormat.format(new Date(a.createdAt))}
                   </TableCell>
@@ -227,6 +296,16 @@ export function AccountRegistryPanel() {
                         {!a.archivedAt && (
                           <DropdownMenuItem onClick={() => setLimitFor(a)}>Set batas harian…</DropdownMenuItem>
                         )}
+                        {!a.archivedAt &&
+                          (a.engineIntegrationId ? (
+                            <DropdownMenuItem variant="destructive" onClick={() => setPendingUnlink(a)}>
+                              Lepas dari Mesin
+                            </DropdownMenuItem>
+                          ) : (
+                            <DropdownMenuItem onClick={() => setLinkingFor(a)}>
+                              Sambungkan ke Mesin…
+                            </DropdownMenuItem>
+                          ))}
                         {!a.archivedAt ? (
                           <DropdownMenuItem variant="destructive" onClick={() => setPendingArchive(a)}>
                             Arsipkan
@@ -287,6 +366,31 @@ export function AccountRegistryPanel() {
           <AlertDialogFooter>
             <AlertDialogCancel>Batal</AlertDialogCancel>
             <AlertDialogAction onClick={() => void archiveConfirmed()}>Arsipkan</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AccountEngineLinkDialog
+        account={linkingFor}
+        onClose={() => setLinkingFor(null)}
+        onSaved={() => {
+          setLinkingFor(null)
+          void load()
+        }}
+      />
+
+      <AlertDialog open={!!pendingUnlink} onOpenChange={(open) => !open && setPendingUnlink(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Lepas akun dari mesin?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {pendingUnlink?.username} tidak lagi bisa dipakai Auto Schedule. Baris antrean yang
+              sudah ada tidak dihapus — hanya yang belum diproses yang akan ditolak saat disetujui.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Batal</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void unlinkConfirmed()}>Lepas</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

@@ -126,6 +126,10 @@ _Avoid_: owner, admin
 Cara akun "dihapus": disembunyikan dari tampilan default dengan `archivedAt`, tapi baris + riwayatnya tetap bisa dilihat. Pengganti hard delete untuk kredensial.
 _Avoid_: hapus akun, soft delete (istilah teknis)
 
+**Status Koneksi Mesin**:
+Keadaan sambungan sebuah Akun ke mesin publikasi — tiga, bukan dua. **Terhubung**: mesin mengenalinya. **Terputus**: pernah disambung, kini tidak dikenali lagi, biasanya karena token kedaluwarsa. **Belum Terhubung**: belum disambungkan, atau sudah disambungkan tetapi belum pernah diperiksa. Dua keadaan terakhir sengaja dipisah: menyambungkan bukan memverifikasi, sehingga Akun yang baru saja disambungkan tetap "Belum Terhubung" sampai koneksinya diperiksa. "Belum Terhubung" bukan kegagalan — hanya "Terputus" yang gagal.
+_Avoid_: status postnify (nama vendor), koneksi aktif, terautentikasi (menyiratkan verifikasi yang belum tentu terjadi)
+
 **Riwayat Akun**:
 Catatan setiap perubahan nilai field sebuah Akun: nilai lama → baru + waktu, termasuk nilai password lama (terenkripsi). Belum mencatat siapa pengubahnya (auth per-user kini memungkinkan — menyusul bila perlu, lihat ADR-0010).
 _Avoid_: audit log (itu activity log), changelog
