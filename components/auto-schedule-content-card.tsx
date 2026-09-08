@@ -12,7 +12,7 @@ import { STATUS_LABELS, STATUS_VARIANTS, type QueueContentGroupView } from './au
  * got wrong.
  */
 
-const PANEL_CARD = 'rounded-xl bg-muted p-3'
+const PANEL_CARD = 'rounded-xl bg-muted p-4'
 
 export function AutoScheduleContentCard({
   group,
