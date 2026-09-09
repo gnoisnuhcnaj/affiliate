@@ -131,14 +131,16 @@ function PlatformChip({ platform, row }: { platform: string; row: QueueRowView |
         >
           <Marker />
         </IconTile>
-        {/* `pr-1 pl-0.5` is ours: the badge overhangs into the chip by 8px, and
-            without it the last letters of a long name like "Facebook" sit under
-            the badge. The right padding is PAID FOR by trimming the left —
-            adding 4px to four chips costs 16px, and the row only had 8px spare.
-            The pattern needs none of this: its chips are full-width, so the text
-            never reaches the corner.
+        {/* `px-1.5` is ours, and it is symmetric on purpose. The right padding
+            keeps the badge — which overhangs the chip's corner by 8px — off the
+            last letters of a long name like "Facebook". The left padding
+            matches it so the name stays centred: with `pr-1.5` alone the text
+            measured 6px off-centre in every chip (8px of space on the left,
+            14px on the right). The pattern needs none of this, because its
+            chips are full-width and the text never reaches the corner.
+
             `capitalize` is also ours — platform names arrive lowercase. */}
-        <FieldTitle className="justify-center pr-1.5 text-xs capitalize">{platform}</FieldTitle>
+        <FieldTitle className="justify-center px-1.5 text-xs capitalize">{platform}</FieldTitle>
       </Field>
     </FieldLabel>
   )
