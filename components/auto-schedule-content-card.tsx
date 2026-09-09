@@ -186,7 +186,10 @@ export function AutoScheduleContentCard({
       aria-current={selected}
       className={cn(
         PANEL_CARD,
-        'flex w-full cursor-pointer items-center gap-3 text-left transition-colors hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+        // `items-end`: the chip block sits on the cover's baseline rather than
+        // floating in its middle. Centred, the two chip rows left 24px above and
+        // 16px below, which read as neither aligned nor deliberate.
+        'flex w-full cursor-pointer items-end gap-3 text-left transition-colors hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
         selected && 'ring-2 ring-primary',
       )}
     >
