@@ -27,6 +27,20 @@ export const AUTO_SCHEDULE_PLATFORMS = ['threads', 'facebook', 'shopee'] as cons
 export type AutoSchedulePlatform = (typeof AUTO_SCHEDULE_PLATFORMS)[number]
 
 /**
+ * The fixed left-to-right order the platform chips are laid out in — the source
+ * platform included, because a chip column that silently gained a platform
+ * would move every other column.
+ *
+ * `tiktok` leads because it is where a Content starts (see `SOURCE_PLATFORM` in
+ * `lib/queue-build.ts`): it is the source, never a target, so it has no queue
+ * row of its own and is rendered from the Content's TikTok Unggahan instead.
+ *
+ * Single source of truth: the queue grouping sorts by this and the card renders
+ * from it, so the two cannot drift and give a different column order.
+ */
+export const PLATFORM_CHIP_ORDER = ['tiktok', 'shopee', 'threads', 'facebook'] as const
+
+/**
  * Platforms the API engine can actually post to right now.
  *
  * Separate from AUTO_SCHEDULE_PLATFORMS on purpose. The queue shows work for
@@ -137,9 +151,16 @@ export function buildQueue(candidates: QueueCandidate[]): QueueRow[] {
       // Unggahan there, not because copying back onto the source is forbidden.
       if (platform === candidate.sourceAccount.platform) continue
       if (candidate.existingPlatforms.includes(platform)) continue
-      const target = candidate.accounts.find(
-        (account) => account.platform === platform && sameIdentity(account, candidate.sourceAccount!),
-      )
+      // ONE account per platform, chosen deterministically.
+      //
+      // The registry can hold two Akun for the same platform and username (two
+      // Threads rows, say). `.find()` on an unordered array picked whichever
+      // the database happened to return first, so two builds could choose two
+      // different accounts — which is how one Content ended up with two Threads
+      // rows. Sorting by id makes the same input always yield the same account.
+      const target = candidate.accounts
+        .filter((account) => account.platform === platform && sameIdentity(account, candidate.sourceAccount!))
+        .sort((a, b) => a.id.localeCompare(b.id))[0]
       if (!target) continue
       rows.push({
         contentId: candidate.contentId,

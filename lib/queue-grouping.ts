@@ -1,5 +1,5 @@
 import type { QueueRowRecord } from './api-auto-schedule'
-import type { QueueStatus } from './auto-schedule'
+import { PLATFORM_CHIP_ORDER, type QueueStatus } from './auto-schedule'
 
 /**
  * Grouping the Antrean Auto Schedule by Content — pure, and pure on purpose.
@@ -49,6 +49,20 @@ export const STATUS_ORDER: Record<QueueStatus, number> = {
 }
 
 /**
+ * Where a platform sits in the chip row.
+ *
+ * The order itself lives in `PLATFORM_CHIP_ORDER` (`lib/auto-schedule.ts`) so
+ * the card and this sort cannot disagree about which column is which.
+ *
+ * Unknown platforms sort LAST rather than first: a new platform should not
+ * shove the known ones out of their columns.
+ */
+function platformRank(platform: string): number {
+  const index = (PLATFORM_CHIP_ORDER as readonly string[]).indexOf(platform)
+  return index === -1 ? PLATFORM_CHIP_ORDER.length : index
+}
+
+/**
  * A row that still needs a person.
  *
  * `progress` is excluded: it is already with the engine and offers nothing to
@@ -84,7 +98,20 @@ export function groupQueueByContent(
   for (const group of groups.values()) {
     // A Content with nothing queued is not part of the queue view.
     if (group.rows.length === 0) continue
-    group.rows.sort((a, b) => (STATUS_ORDER[a.status] ?? 9) - (STATUS_ORDER[b.status] ?? 9))
+    // Platform first, status only as a tie-break.
+    //
+    // A fixed platform column is what makes the list scannable: the eye learns
+    // "column 1 is Shopee" once instead of re-reading every card, and status is
+    // already carried by the chip's own colour. Sorting by status first made
+    // the columns mean something different on each card.
+    //
+    // The tie-break matters because a Content CAN owe two rows to the same
+    // platform (two accounts, or a repost) — those keep needing-action first.
+    group.rows.sort(
+      (a, b) =>
+        platformRank(a.platform) - platformRank(b.platform) ||
+        (STATUS_ORDER[a.status] ?? 9) - (STATUS_ORDER[b.status] ?? 9),
+    )
     out.push(group)
   }
   return out

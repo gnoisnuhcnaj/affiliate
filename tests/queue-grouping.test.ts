@@ -36,7 +36,8 @@ describe('groupQueueByContent', () => {
     ])
 
     expect(groups).toHaveLength(1)
-    expect(groups[0]?.rows.map((r) => r.platform)).toEqual(['threads', 'shopee'])
+    // Sorted by the fixed platform order, not by the order handed in.
+    expect(groups[0]?.rows.map((r) => r.platform)).toEqual(['shopee', 'threads'])
   })
 
   it('keeps two Contents apart even when both lack a content code', () => {
@@ -64,7 +65,54 @@ describe('groupQueueByContent', () => {
     expect(groups[0]?.previewFilename).toBe('')
   })
 
-  it('orders rows needing action first, completed last', () => {
+  it('lays rows out in a fixed platform order so every card reads the same', () => {
+    // Same three platforms, deliberately handed over in a different order than
+    // they should come out — the point is that the sort, not the input, decides.
+    const groups = groupQueueByContent([content()], [
+      row({ id: 'r1', platform: 'facebook' }),
+      row({ id: 'r2', platform: 'threads' }),
+      row({ id: 'r3', platform: 'shopee' }),
+    ])
+
+    expect(groups[0]?.rows.map((r) => r.platform)).toEqual(['shopee', 'threads', 'facebook'])
+  })
+
+  it('keeps the platform order even when statuses differ across cards', () => {
+    // The bug this fixes: status-sorted rows moved the columns around, so one
+    // card led with Shopee and another with Threads.
+    const groups = groupQueueByContent(
+      [content({ id: 'c1' }), content({ id: 'c2' })],
+      [
+        row({ id: 'r1', contentId: 'c1', platform: 'shopee', status: 'completed' }),
+        row({ id: 'r2', contentId: 'c1', platform: 'threads', status: 'pending' }),
+        row({ id: 'r3', contentId: 'c2', platform: 'shopee', status: 'pending' }),
+        row({ id: 'r4', contentId: 'c2', platform: 'threads', status: 'completed' }),
+      ],
+    )
+
+    expect(groups[0]?.rows.map((r) => r.platform)).toEqual(['shopee', 'threads'])
+    expect(groups[1]?.rows.map((r) => r.platform)).toEqual(['shopee', 'threads'])
+  })
+
+  it('sorts an unseen platform last, after the known ones', () => {
+    const groups = groupQueueByContent([content()], [
+      row({ id: 'r1', platform: 'bluesky' }),
+      row({ id: 'r2', platform: 'shopee' }),
+    ])
+
+    expect(groups[0]?.rows.map((r) => r.platform)).toEqual(['shopee', 'bluesky'])
+  })
+
+  it('breaks a same-platform tie by status, needing action first', () => {
+    const groups = groupQueueByContent([content()], [
+      row({ id: 'r1', platform: 'threads', status: 'completed' }),
+      row({ id: 'r2', platform: 'threads', status: 'failed' }),
+    ])
+
+    expect(groups[0]?.rows.map((r) => r.status)).toEqual(['failed', 'completed'])
+  })
+
+  it('orders statuses within one platform by need for action', () => {
     const groups = groupQueueByContent([content()], [
       row({ id: 'r1', status: 'completed' }),
       row({ id: 'r2', status: 'progress' }),

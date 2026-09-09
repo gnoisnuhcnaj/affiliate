@@ -170,6 +170,43 @@ describe('buildQueue', () => {
     const b = buildQueue([candidate()])
     expect(a).toEqual(b)
   })
+
+  it('picks the SAME account when two accounts share a platform and username', () => {
+    // Two Threads Akun with one username is how a Content ended up with two
+    // Threads rows: `find()` took whichever the database returned first, and a
+    // second build could pick the other one. Ordering decides it instead.
+    const accounts = [
+      { id: 'acc-tiktok', username: 'janjushop', platform: 'tiktok' },
+      { id: 'zzz-threads', username: 'janjushop', platform: 'threads' },
+      { id: 'aaa-threads', username: 'janjushop', platform: 'threads' },
+    ]
+
+    // Same accounts either way round: the choice must not depend on the order
+    // the database happened to return them in.
+    const forward = buildQueue([candidate({ accounts })])
+    const reversed = buildQueue([candidate({ accounts: [...accounts].reverse() })])
+
+    expect(forward).toHaveLength(1)
+    expect(forward[0]?.accountId).toBe('aaa-threads')
+    expect(reversed[0]?.accountId).toBe('aaa-threads')
+  })
+
+  it('makes at most one row per platform for one Content', () => {
+    const rows = buildQueue([
+      candidate({
+        accounts: [
+          { id: 'acc-tiktok', username: 'janjushop', platform: 'tiktok' },
+          { id: 'a-threads', username: 'janjushop', platform: 'threads' },
+          { id: 'b-threads', username: 'janjushop', platform: 'threads' },
+          { id: 'a-fb', username: 'janjushop', platform: 'facebook' },
+          { id: 'b-fb', username: 'janjushop', platform: 'facebook' },
+        ],
+      }),
+    ])
+
+    const platforms = rows.map((r) => r.platform)
+    expect(platforms).toHaveLength(new Set(platforms).size)
+  })
 })
 
 describe('approveRows', () => {
