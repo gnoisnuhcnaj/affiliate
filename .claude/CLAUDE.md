@@ -209,6 +209,7 @@ di dokumen atau kode, perbarui ke `product-registry-drawer.tsx`.
 - Early returns preferred
 - Named exports only
 - File naming: `kebab-case.ts` / `PascalCase.tsx`
+- **Komponen UI: REUI UTAMA, shadcn fallback** (aturan lengkap ada di root `CLAUDE.md` → "Konvensi & Pola Penting"). Skill `reui` + MCP `reui` sudah terpasang, registry `@reui` ada di `components.json`; hasil install ReUI taruh di `components/reui/`. Untuk komponen baru cek ReUI dulu (khususnya data-grid, kanban, stepper, filters, tree, cascader), baru jatuh ke shadcn bila ReUI tidak menyediakannya. Baca API asli via `get_component` sebelum menulis props.
 
 ## Project Rules
 

@@ -106,12 +106,28 @@ _Avoid_: form unggahan (ambigu dengan New Unggahan), laporan
 Menyalin satu Unggahan yang **sudah tayang** ke platform lain (Threads, Facebook, Instagram) lewat mesin Postnify — lengkap dengan akun tujuan, caption hasil render, dan tanggal. Nama ini diwarisi dari ADR-0019 dan sengaja dipertahankan walau tidak ada penjadwalan masa depan di dalamnya: yang dijadwalkan adalah **waktu menyalin**, bukan waktu terbit karya aslinya. Dulu placeholder disabled bertuliskan "Segera hadir"; mesinnya ditetapkan di ADR-0021.
 _Avoid_: Auto Posting (nama kerja awal), penjadwalan (itu kesan nama ini, bukan isinya), cross-post (istilah teknis)
 
+**Materi Publikasi Bersama**:
+Satu caption dan satu teks komentar yang disiapkan untuk seluruh platform tujuan dari satu Content. Caption tidak diberi link affiliate otomatis; komentar memuat daftar nama produk dan Link Affiliate semua produk sesuai urutannya yang tidak dapat dihapus. Materi beserta daftar link dikunci ketika publikasi pertama dimulai atau hasil manual pertama dicatat, supaya platform berikutnya menggunakan versi yang sama. Istilah disepakati 2026-09-10 untuk pengembangan panel Auto Schedule.
+_Avoid_: caption per platform, template global (itu aturan pembentukan teks, bukan materi satu Content)
+
+**Komentar Sendiri**:
+Komentar pada Postingan Utama milik Akun yang sama, berisi teks tambahan dan Link Affiliate produk. Tahap publikasi terpisah dengan URL dan waktu sendiri; bukan komentar Hermes pada postingan orang lain. Pada Auto Schedule, Threads dan Facebook memakai tahap ini; Shopee menggunakan Keranjang Produk sebagai penggantinya. Tahap ini dicatat manual: mesin posting yang dipakai aplikasi tidak mengekspos endpoint komentar (lihat `.scratch/auto-schedule-publication/provider-contract-findings.md`, 2026-09-10).
+_Avoid_: Posting (istilah komentar Hermes), caption, Unggahan kedua
+
+**Postingan Utama**:
+Publikasi Content ke platform tujuan yang menghasilkan satu Unggahan. Keberhasilannya tetap tercatat walaupun Komentar Sendiri belum selesai atau gagal.
+_Avoid_: komentar, publikasi selesai (belum tentu seluruh tahap selesai)
+
+**Keranjang Produk**:
+Daftar produk yang disematkan pada Postingan Utama Shopee. Dalam pencatatan manual, staf mengonfirmasi bahwa semua produk Content sudah dimasukkan; tidak ada URL komentar yang diminta.
+_Avoid_: Komentar Sendiri, daftar link komentar
+
 **Antrean Auto Schedule**:
-Satu baris yang menunggu diproses Auto Schedule — satu Content × satu platform tujuan × satu Akun tujuan. Bukan Unggahan: baris ini baru menghasilkan **Unggahan** setelah mesin melaporkan tayang, lengkap dengan URL-nya. Siklusnya `pending → progress → completed | failed`; `completed` hanya ditetapkan setelah URL benar-benar tersedia. Baris lahir sendiri saat Unggahan yang menjadi prasyaratnya dicatat (ADR-0023) — tidak ada tombol untuk menyusunnya.
+Satu pekerjaan publikasi satu Content × satu platform tujuan × satu Akun tujuan. Bukan Unggahan: Postingan Utama yang sudah tayang dan diketahui URL-nya menghasilkan Unggahan. Selesainya pekerjaan mencakup seluruh tahap yang berlaku: Postingan Utama dan Komentar Sendiri untuk Threads/Facebook, atau Keranjang Produk dan Postingan Utama untuk Shopee. Baris lahir sendiri saat Unggahan prasyaratnya dicatat — bukan lewat tombol penyusunan antrean. Semantik dua tahap disepakati 2026-09-10; implementasi panel baru masih direncanakan.
 _Avoid_: jadwal, tugas (itu Task milik agent), antrian
 
 **Lapor Manual**:
-Menutup satu Antrean Auto Schedule dengan tangan — staf mengunggah sendiri ke platform itu, lalu mencatat URL-nya di dashboard. Berlaku untuk **semua** platform sejak baris berstatus `pending`, bukan hanya untuk platform yang tak bisa diposting mesin: mesin yang gagal pun boleh diselesaikan dengan tangan. Baris yang sudah `completed` bisa dibuka kembali untuk dikoreksi, dan koreksi itu memperbaiki Unggahan di tempat, bukan menambah publikasi kedua.
+Mencatat hasil publikasi yang sudah dilakukan staf di platform, bukan menjalankan unggahan atau menjadwalkannya. Dalam alur dua tahap yang disepakati 2026-09-10, Postingan Utama boleh dicatat lebih dahulu dan Komentar Sendiri menyusul, masing-masing dengan URL serta tanggal/jam WIB; tahap otomatis yang gagal juga boleh diselesaikan manual. Shopee meminta hasil Postingan Utama dan konfirmasi Keranjang Produk, tanpa komentar. Koreksi hasil memperbaiki catatan yang sama, bukan menambah publikasi kedua atau membuka kembali Materi Publikasi Bersama yang sudah terkunci.
 _Avoid_: unggah manual (itu perbuatannya, bukan catatannya), input unggahan (itu form `/uploaded`)
 
 **Persona**:
