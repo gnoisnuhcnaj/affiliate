@@ -1,0 +1,364 @@
+import { describe, expect, it } from 'vitest'
+import { nanoid } from 'nanoid'
+import { eq } from 'drizzle-orm'
+import { createTestDb } from './helpers/test-db'
+import {
+  accounts,
+  autoSchedulePublications,
+  autoScheduleQueue,
+  autoScheduleStages,
+  contents,
+  contentProducts,
+  productAffiliateLinks,
+  products,
+} from '@/db/schema'
+import { upsertQueueRows } from '@/lib/api-auto-schedule'
+import { ensureStages, getStage } from '@/lib/publication-stages'
+import {
+  availabilityForRow,
+  claimStage,
+  reconcileFromResponse,
+  startAutoMain,
+  type PostnifyStageClient,
+} from '@/lib/publication-dispatch'
+import { computeOverallStatus } from '@/lib/publication-status'
+
+/**
+ * The dispatch path is where a retry can silently duplicate a real post, so
+ * these tests count provider calls. Every failure mode below once existed as a
+ * plausible shortcut: retry on timeout, reset on missing rows, or mark a post
+ * complete without a URL.
+ */
+
+type Db = Awaited<ReturnType<typeof createTestDb>>
+
+interface Target {
+  contentId: string
+  queueId: string
+  productId: string
+  accountId: string
+}
+
+async function seedTarget(db: Db, platform = 'threads'): Promise<Target> {
+  const contentId = nanoid()
+  await db.insert(contents).values({ id: contentId, filename: `pic-${contentId}.jpg` })
+  const accountId = nanoid()
+  await db.insert(accounts).values({
+    id: accountId,
+    platform,
+    username: `u-${accountId}`,
+    postnifyIntegrationId: 'int-1',
+    postnifyStatus: 'connected',
+  })
+  const productId = nanoid()
+  await db.insert(products).values({
+    id: productId,
+    name: 'Serum Glowing',
+    brand: 'Livou',
+    picName: 'PIC',
+    photoFilename: `p-${productId}.jpg`,
+    shopeeLink: 'https://shopee.co.id/direct',
+  })
+  // Linked through contentProducts, not just inserted: link resolution reads the
+  // Content's featured list, so a product nobody featured would make the
+  // missing-link check vacuously pass.
+  await db.insert(contentProducts).values({
+    id: nanoid(),
+    contentId,
+    productId,
+    position: 1,
+    productName: 'Serum Glowing',
+    brand: 'Livou',
+    shopeeLink: 'https://shopee.co.id/direct',
+    affiliateLink: 'https://shopee.co.id/direct',
+  })
+  const affiliateId = nanoid()
+  await db.insert(accounts).values({ id: affiliateId, platform: 'shopee', username: `aff-${affiliateId}` })
+  await db.insert(productAffiliateLinks).values({
+    id: nanoid(),
+    productId,
+    affiliateAccountId: affiliateId,
+    platform: 'shopee',
+    link: 'https://aff.shopee/serum',
+  })
+  await db.insert(autoSchedulePublications).values({
+    id: nanoid(),
+    contentId,
+    caption: 'Caption bersama',
+    commentText: 'Komentar',
+    revision: 3,
+  })
+  await upsertQueueRows(db, [
+    {
+      contentId,
+      platform: platform as 'threads',
+      accountId,
+      caption: 'Caption bersama',
+      productIds: [productId],
+      scheduledFor: '2026-09-10',
+      status: 'pending',
+      externalPostId: null,
+      publishedUrl: null,
+      failureReason: null,
+    },
+  ])
+  const [row] = await db.select().from(autoScheduleQueue).where(eq(autoScheduleQueue.contentId, contentId)).limit(1)
+  const queueId = String(row?.id)
+  await ensureStages(db, queueId, platform)
+  return { contentId, queueId, productId, accountId }
+}
+
+function client(overrides: Partial<PostnifyStageClient> = {}): PostnifyStageClient & { calls: unknown[] } {
+  const calls: unknown[] = []
+  return {
+    calls,
+    async submitMain(input: unknown) {
+      calls.push(input)
+      return { kind: 'accepted' as const, postId: 'post-1' }
+    },
+    async fetchState() {
+      return null
+    },
+    ...overrides,
+  }
+}
+
+describe('claimStage', () => {
+  it('lets one caller through and refuses the second', async () => {
+    const db = await createTestDb()
+    const { queueId } = await seedTarget(db)
+
+    const first = await claimStage(db, queueId, 'main')
+    const second = await claimStage(db, queueId, 'main')
+
+    expect(first.ok).toBe(true)
+    expect(second.ok).toBe(false)
+  })
+
+  it('refuses to claim a stage that is already complete', async () => {
+    const db = await createTestDb()
+    const { queueId } = await seedTarget(db)
+    await db
+      .update(autoScheduleStages)
+      .set({ status: 'completed' })
+      .where(eq(autoScheduleStages.queueId, queueId))
+
+    const attempt = await claimStage(db, queueId, 'main')
+
+    expect(attempt.ok).toBe(false)
+  })
+})
+
+describe('startAutoMain', () => {
+  it('sends exactly one post and marks the stage in flight', async () => {
+    const db = await createTestDb()
+    const { queueId } = await seedTarget(db)
+    const engine = client()
+
+    const result = await startAutoMain(db, queueId, { client: engine, engineConfigured: true })
+
+    expect(result.ok).toBe(true)
+    expect(engine.calls).toHaveLength(1)
+    const stage = await getStage(db, queueId, 'main')
+    expect(stage?.status).toBe('progress')
+    expect(stage?.externalId).toBe('post-1')
+  })
+
+  it('locks the shared copy once the engine has accepted the post', async () => {
+    const db = await createTestDb()
+    const { contentId, queueId } = await seedTarget(db)
+
+    await startAutoMain(db, queueId, { client: client(), engineConfigured: true })
+
+    const [draft] = await db
+      .select()
+      .from(autoSchedulePublications)
+      .where(eq(autoSchedulePublications.contentId, contentId))
+      .limit(1)
+    expect(draft?.lockedAt).not.toBeNull()
+  })
+
+  it('refuses to dispatch when the account is not connected', async () => {
+    const db = await createTestDb()
+    const { queueId, accountId } = await seedTarget(db)
+    await db.update(accounts).set({ postnifyStatus: 'unknown' }).where(eq(accounts.id, accountId))
+    const engine = client()
+
+    const result = await startAutoMain(db, queueId, { client: engine, engineConfigured: true })
+
+    // A single provider call here would be a real post to an unverified account.
+    expect(result.ok).toBe(false)
+    expect(engine.calls).toHaveLength(0)
+  })
+
+  it('never calls the provider for Shopee', async () => {
+    const db = await createTestDb()
+    const { queueId } = await seedTarget(db, 'shopee')
+    const engine = client()
+
+    const result = await startAutoMain(db, queueId, { client: engine, engineConfigured: true })
+
+    expect(result.ok).toBe(false)
+    expect(engine.calls).toHaveLength(0)
+  })
+
+  it('records an uncertain outcome instead of retryable failure when the request times out', async () => {
+    const db = await createTestDb()
+    const { queueId } = await seedTarget(db)
+    const engine = client({
+      async submitMain() {
+        const error = new Error('timeout')
+        ;(error as Error & { uncertain?: boolean }).uncertain = true
+        throw error
+      },
+    })
+
+    const result = await startAutoMain(db, queueId, { client: engine, engineConfigured: true })
+    const stage = await getStage(db, queueId, 'main')
+
+    // Unknown, not failed: the post may well be out, and a retry here would
+    // publish it twice.
+    expect(result.ok).toBe(false)
+    expect(stage?.status).toBe('unknown')
+  })
+
+  it('rejects a stale draft revision rather than publishing older copy', async () => {
+    const db = await createTestDb()
+    const { queueId } = await seedTarget(db)
+    const engine = client()
+
+    const result = await startAutoMain(db, queueId, {
+      client: engine,
+      engineConfigured: true,
+      expectedRevision: 99,
+    })
+
+    expect(result.ok).toBe(false)
+    expect(result.error).toMatch(/sudah berubah/i)
+    expect(engine.calls).toHaveLength(0)
+  })
+
+  it('refuses when a product has no affiliate link, rather than substituting the direct one', async () => {
+    const db = await createTestDb()
+    const { queueId, productId } = await seedTarget(db)
+    await db.delete(productAffiliateLinks).where(eq(productAffiliateLinks.productId, productId))
+    const engine = client()
+
+    const result = await startAutoMain(db, queueId, { client: engine, engineConfigured: true })
+
+    expect(result.ok).toBe(false)
+    expect(engine.calls).toHaveLength(0)
+  })
+})
+
+describe('reconcileFromResponse', () => {
+  it('completes the main post only with a URL, leaving the comment pending', async () => {
+    const db = await createTestDb()
+    const { queueId } = await seedTarget(db)
+    await startAutoMain(db, queueId, { client: client(), engineConfigured: true })
+
+    const result = await reconcileFromResponse(db, queueId, {
+      kind: 'published',
+      url: 'https://www.threads.com/@u/post/abc',
+      publishedAt: '2026-09-10T07:30:00.000Z',
+    })
+
+    const main = await getStage(db, queueId, 'main')
+    const comment = await getStage(db, queueId, 'comment')
+
+    expect(result.kind).toBe('completed')
+    expect(main?.status).toBe('completed')
+    expect(main?.resultUrl).toBe('https://www.threads.com/@u/post/abc')
+    expect(comment?.status).toBe('pending')
+  })
+
+  it('holds as in-flight when the post is published but has no URL yet', async () => {
+    const db = await createTestDb()
+    const { queueId } = await seedTarget(db)
+    await startAutoMain(db, queueId, { client: client(), engineConfigured: true })
+
+    await reconcileFromResponse(db, queueId, { kind: 'published', url: null, publishedAt: null })
+
+    const main = await getStage(db, queueId, 'main')
+    // Completing here would put an Unggahan row without a link.
+    expect(main?.status).toBe('progress')
+  })
+
+  it('does not overwrite a manual correction with a late provider response', async () => {
+    const db = await createTestDb()
+    const { queueId } = await seedTarget(db)
+    await startAutoMain(db, queueId, { client: client(), engineConfigured: true })
+    await db
+      .update(autoScheduleStages)
+      .set({ status: 'completed', method: 'manual', resultUrl: 'https://manual.example/post' })
+      .where(eq(autoScheduleStages.queueId, queueId))
+
+    await reconcileFromResponse(db, queueId, {
+      kind: 'published',
+      url: 'https://www.threads.com/@u/post/late',
+      publishedAt: '2026-09-10T07:30:00.000Z',
+    })
+
+    const main = await getStage(db, queueId, 'main')
+    expect(main?.resultUrl).toBe('https://manual.example/post')
+    expect(main?.method).toBe('manual')
+  })
+})
+
+describe('computeOverallStatus', () => {
+  it('keeps a row in progress while its comment is still owed', () => {
+    // The legacy four-state projection: main done is NOT row done any more.
+    expect(computeOverallStatus(['cart', 'main', 'comment'], [
+      { kind: 'main', status: 'completed' },
+      { kind: 'comment', status: 'pending' },
+    ])).toBe('progress')
+  })
+
+  it('marks the row failed when the main post itself failed', () => {
+    expect(computeOverallStatus(['main', 'comment'], [
+      { kind: 'main', status: 'failed' },
+      { kind: 'comment', status: 'pending' },
+    ])).toBe('failed')
+  })
+
+  it('completes Shopee only once cart and main are both done', () => {
+    expect(computeOverallStatus(['cart', 'main'], [
+      { kind: 'cart', status: 'completed' },
+      { kind: 'main', status: 'completed' },
+    ])).toBe('completed')
+  })
+})
+
+describe('availabilityForRow with a real row', () => {
+  it('turns green only for a verified connection', async () => {
+    const db = await createTestDb()
+    const { queueId, accountId } = await seedTarget(db)
+    const [row] = await db.select().from(autoScheduleQueue).where(eq(autoScheduleQueue.id, queueId)).limit(1)
+
+    const ready = availabilityForRow(
+      {
+        platform: 'threads',
+        accountId,
+        status: row?.status ?? 'pending',
+        integrationId: 'int-1',
+        connectionStatus: 'connected',
+        integrationPlatform: 'threads',
+      },
+      true,
+    )
+    expect(ready.ready).toBe(true)
+
+    const broken = availabilityForRow(
+      {
+        platform: 'threads',
+        accountId,
+        status: row?.status ?? 'pending',
+        integrationId: 'int-1',
+        connectionStatus: 'broken',
+        integrationPlatform: 'threads',
+      },
+      true,
+    )
+    expect(broken.ready).toBe(false)
+  })
+})

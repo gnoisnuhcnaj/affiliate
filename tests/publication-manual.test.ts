@@ -1,0 +1,295 @@
+import { describe, expect, it } from 'vitest'
+import { nanoid } from 'nanoid'
+import { eq } from 'drizzle-orm'
+import { createTestDb } from './helpers/test-db'
+import {
+  accounts,
+  autoSchedulePublications,
+  autoScheduleQueue,
+  contents,
+  productAffiliateLinks,
+  products,
+  unggahans,
+} from '@/db/schema'
+import { upsertQueueRows } from '@/lib/api-auto-schedule'
+import { ensureStages, getStage } from '@/lib/publication-stages'
+import { recordManualStage } from '@/lib/publication-manual'
+
+/**
+ * Manual recording is how a human closes a stage they did themselves. The two
+ * promises pinned here: it never creates a second publication for one target,
+ * and it locks the shared copy exactly once.
+ */
+
+type Db = Awaited<ReturnType<typeof createTestDb>>
+
+async function seedTarget(db: Db, platform: string): Promise<{ contentId: string; queueId: string }> {
+  const contentId = nanoid()
+  await db.insert(contents).values({ id: contentId, filename: `pic-${contentId}.jpg` })
+  const accountId = nanoid()
+  await db.insert(accounts).values({ id: accountId, platform, username: `u-${accountId}` })
+  // The product is linked through contentProducts so the queue row can carry a
+  // real id: an Unggahan cannot be created without at least one product, and a
+  // test that skipped it would not cover the real recording path.
+  const productId = await seedProductOnly(db)
+  await upsertQueueRows(db, [
+    {
+      contentId,
+      platform: platform as 'threads',
+      accountId,
+      caption: 'caption',
+      productIds: [productId],
+      scheduledFor: '2026-09-10',
+      status: 'pending',
+      externalPostId: null,
+      publishedUrl: null,
+      failureReason: null,
+    },
+  ])
+  const [row] = await db.select().from(autoScheduleQueue).where(eq(autoScheduleQueue.contentId, contentId)).limit(1)
+  const queueId = String(row?.id)
+  await ensureStages(db, queueId, platform)
+  return { contentId, queueId }
+}
+
+async function seedProductOnly(db: Db): Promise<string> {
+  const productId = nanoid()
+  await db.insert(products).values({
+    id: productId,
+    name: 'Serum Glowing',
+    brand: 'Livou',
+    picName: 'PIC',
+    photoFilename: `p-${productId}.jpg`,
+    shopeeLink: 'https://shopee.co.id/direct',
+  })
+  return productId
+}
+
+async function seedPublicationWithLinks(db: Db, contentId: string): Promise<void> {
+  const productId = nanoid()
+  await db.insert(products).values({
+    id: productId,
+    name: 'Serum Glowing',
+    brand: 'Livou',
+    picName: 'PIC',
+    photoFilename: `p-${productId}.jpg`,
+    shopeeLink: 'https://shopee.co.id/direct',
+  })
+  const affiliateId = nanoid()
+  await db.insert(accounts).values({ id: affiliateId, platform: 'shopee', username: `aff-${affiliateId}` })
+  await db.insert(productAffiliateLinks).values({
+    id: nanoid(),
+    productId,
+    affiliateAccountId: affiliateId,
+    platform: 'shopee',
+    link: 'https://aff.shopee/serum',
+  })
+  const { contentProducts } = await import('@/db/schema')
+  await db.insert(contentProducts).values({
+    id: nanoid(),
+    contentId,
+    productId,
+    position: 1,
+    productName: 'Serum Glowing',
+    brand: 'Livou',
+    shopeeLink: 'https://shopee.co.id/direct',
+    affiliateLink: 'https://shopee.co.id/direct',
+  })
+  await db.insert(autoSchedulePublications).values({
+    id: nanoid(),
+    contentId,
+    caption: 'Caption bersama',
+    commentText: 'Teks komentar',
+    revision: 3,
+  })
+}
+
+describe('recordManualStage — main post', () => {
+  it('records the main post and leaves the comment pending', async () => {
+    const db = await createTestDb()
+    const { contentId, queueId } = await seedTarget(db, 'threads')
+    await seedPublicationWithLinks(db, contentId)
+
+    await recordManualStage(db, queueId, {
+      kind: 'main',
+      url: 'https://www.threads.com/@u/post/abc',
+      publishedAtInput: '2026-09-10T14:30',
+      expectedRevision: 3,
+    })
+
+    const main = await getStage(db, queueId, 'main')
+    const comment = await getStage(db, queueId, 'comment')
+
+    expect(main?.status).toBe('completed')
+    expect(main?.resultUrl).toBe('https://www.threads.com/@u/post/abc')
+    expect(main?.timePrecision).toBe('instant')
+    // The whole point of stages: a published main post is not a finished job.
+    expect(comment?.status).toBe('pending')
+  })
+
+  it('creates exactly one Unggahan even when the same result is submitted twice', async () => {
+    const db = await createTestDb()
+    const { contentId, queueId } = await seedTarget(db, 'threads')
+    await seedPublicationWithLinks(db, contentId)
+    const input = {
+      kind: 'main' as const,
+      url: 'https://www.threads.com/@u/post/abc',
+      publishedAtInput: '2026-09-10T14:30',
+      expectedRevision: 3,
+    }
+
+    await recordManualStage(db, queueId, input)
+    // A second submit with the same URL is a correction of the same record,
+    // never a second publication.
+    await recordManualStage(db, queueId, { ...input, expectedRevision: undefined })
+
+    const created = await db.select().from(unggahans).where(eq(unggahans.contentId, contentId))
+    expect(created).toHaveLength(1)
+  })
+
+  it('locks the shared draft on the first successful record', async () => {
+    const db = await createTestDb()
+    const { contentId, queueId } = await seedTarget(db, 'threads')
+    await seedPublicationWithLinks(db, contentId)
+
+    await recordManualStage(db, queueId, {
+      kind: 'main',
+      url: 'https://www.threads.com/@u/post/abc',
+      publishedAtInput: '2026-09-10T14:30',
+      expectedRevision: 3,
+    })
+
+    const [draft] = await db
+      .select()
+      .from(autoSchedulePublications)
+      .where(eq(autoSchedulePublications.contentId, contentId))
+      .limit(1)
+
+    expect(draft?.lockedAt).not.toBeNull()
+    const snapshot = draft?.snapshot as { products: unknown[] } | null
+    expect(snapshot?.products).toHaveLength(1)
+  })
+
+  it('refuses a URL that belongs to another platform', async () => {
+    const db = await createTestDb()
+    const { contentId, queueId } = await seedTarget(db, 'threads')
+    await seedPublicationWithLinks(db, contentId)
+
+    await expect(
+      recordManualStage(db, queueId, {
+        kind: 'main',
+        url: 'https://www.tiktok.com/@u/video/123',
+        publishedAtInput: '2026-09-10T14:30',
+        expectedRevision: 3,
+      }),
+    ).rejects.toThrow(/Threads/i)
+  })
+
+  it('refuses a missing time rather than inventing one', async () => {
+    const db = await createTestDb()
+    const { contentId, queueId } = await seedTarget(db, 'threads')
+    await seedPublicationWithLinks(db, contentId)
+
+    await expect(
+      recordManualStage(db, queueId, {
+        kind: 'main',
+        url: 'https://www.threads.com/@u/post/abc',
+        publishedAtInput: '',
+        expectedRevision: 3,
+      }),
+    ).rejects.toThrow(/Tanggal dan jam/i)
+  })
+})
+
+describe('recordManualStage — comment', () => {
+  it('refuses a comment before the main post exists', async () => {
+    const db = await createTestDb()
+    const { contentId, queueId } = await seedTarget(db, 'threads')
+    await seedPublicationWithLinks(db, contentId)
+
+    await expect(
+      recordManualStage(db, queueId, {
+        kind: 'comment',
+        url: 'https://www.threads.com/@u/post/abc/reply/1',
+        publishedAtInput: '2026-09-10T15:00',
+      }),
+    ).rejects.toThrow(/Postingan utama/i)
+  })
+
+  it('records the comment without creating another Unggahan', async () => {
+    const db = await createTestDb()
+    const { contentId, queueId } = await seedTarget(db, 'threads')
+    await seedPublicationWithLinks(db, contentId)
+
+    await recordManualStage(db, queueId, {
+      kind: 'main',
+      url: 'https://www.threads.com/@u/post/abc',
+      publishedAtInput: '2026-09-10T14:30',
+      expectedRevision: 3,
+    })
+    await recordManualStage(db, queueId, {
+      kind: 'comment',
+      url: 'https://www.threads.com/@u/post/abc/reply/1',
+      publishedAtInput: '2026-09-10T15:00',
+    })
+
+    const comment = await getStage(db, queueId, 'comment')
+    expect(comment?.status).toBe('completed')
+    expect(comment?.method).toBe('manual')
+
+    const created = await db.select().from(unggahans).where(eq(unggahans.contentId, contentId))
+    expect(created).toHaveLength(1)
+  })
+
+  it('refuses a comment recorded before its own main post', async () => {
+    const db = await createTestDb()
+    const { contentId, queueId } = await seedTarget(db, 'threads')
+    await seedPublicationWithLinks(db, contentId)
+
+    await recordManualStage(db, queueId, {
+      kind: 'main',
+      url: 'https://www.threads.com/@u/post/abc',
+      publishedAtInput: '2026-09-10T14:30',
+      expectedRevision: 3,
+    })
+
+    await expect(
+      recordManualStage(db, queueId, {
+        kind: 'comment',
+        url: 'https://www.threads.com/@u/post/abc/reply/1',
+        publishedAtInput: '2026-09-10T10:00',
+      }),
+    ).rejects.toThrow(/lebih awal/i)
+  })
+})
+
+describe('recordManualStage — Shopee cart', () => {
+  it('requires the cart confirmation and records no comment stage', async () => {
+    const db = await createTestDb()
+    const { contentId, queueId } = await seedTarget(db, 'shopee')
+    await seedPublicationWithLinks(db, contentId)
+
+    await expect(
+      recordManualStage(db, queueId, {
+        kind: 'main',
+        url: 'https://shopee.co.id/product/1',
+        publishedAtInput: '2026-09-10T14:30',
+        expectedRevision: 3,
+        cartConfirmed: false,
+      }),
+    ).rejects.toThrow(/keranjang/i)
+
+    await recordManualStage(db, queueId, {
+      kind: 'main',
+      url: 'https://shopee.co.id/product/1',
+      publishedAtInput: '2026-09-10T14:30',
+      expectedRevision: 3,
+      cartConfirmed: true,
+    })
+
+    const cart = await getStage(db, queueId, 'cart')
+    expect(cart?.status).toBe('completed')
+    expect(cart?.cartConfirmed).toBe(true)
+    await expect(getStage(db, queueId, 'comment')).resolves.toBeNull()
+  })
+})

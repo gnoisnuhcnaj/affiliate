@@ -79,6 +79,44 @@ export async function listQueueRows(db: DbConnection): Promise<QueueRowRecord[]>
   return rows.map(toRecord)
 }
 
+/**
+ * Queue rows widened with what the auto button needs to decide.
+ *
+ * The availability gate reads the mapped integration AND its last checked
+ * connection: an integration id alone says someone once linked it, not that the
+ * account can still post. Joining here keeps that decision out of the UI, where
+ * a stale id would otherwise render a green button that fails on click.
+ */
+export async function listQueueRowsWithConnection(db: DbConnection): Promise<
+  Array<
+    QueueRowRecord & {
+      integrationId: string | null
+      connectionStatus: string | null
+      accountPlatform: string | null
+      accountArchived: boolean
+    }
+  >
+> {
+  const rows = await db
+    .select({
+      row: autoScheduleQueue,
+      integrationId: accounts.postnifyIntegrationId,
+      connectionStatus: accounts.postnifyStatus,
+      accountPlatform: accounts.platform,
+      archivedAt: accounts.archivedAt,
+    })
+    .from(autoScheduleQueue)
+    .leftJoin(accounts, eq(accounts.id, autoScheduleQueue.accountId))
+
+  return rows.map((entry) => ({
+    ...toRecord(entry.row),
+    integrationId: entry.integrationId ?? null,
+    connectionStatus: entry.connectionStatus ?? null,
+    accountPlatform: entry.accountPlatform ?? null,
+    accountArchived: entry.archivedAt !== null,
+  }))
+}
+
 export async function getQueueRow(db: DbConnection, id: string): Promise<QueueRowRecord | null> {
   const [row] = await db.select().from(autoScheduleQueue).where(eq(autoScheduleQueue.id, id)).limit(1)
   return row ? toRecord(row) : null

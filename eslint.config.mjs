@@ -16,6 +16,17 @@ const eslintConfig = [
     },
   },
   {
+    // ReUI primitives are vendored from the registry: their internals ship as
+    // authored upstream, and editing them would break the next `shadcn add`.
+    // The `refs` rule fires on their keyboard-navigation plumbing, which is
+    // correct there but not something to fork — so it is downgraded, not fixed.
+    files: ["components/reui/**/*.tsx"],
+    rules: {
+      "react-hooks/refs": "warn",
+      "react-hooks/exhaustive-deps": "warn",
+    },
+  },
+  {
     ignores: [
       "node_modules/**",
       ".next/**",

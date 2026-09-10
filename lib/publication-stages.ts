@@ -1,0 +1,258 @@
+import { and, asc, eq, inArray } from 'drizzle-orm'
+import { nanoid } from 'nanoid'
+import type { DbConnection } from '@/db'
+import { autoScheduleStages } from '@/db/schema'
+import { AUTO_SCHEDULE_PLATFORMS, type AutoSchedulePlatform } from './auto-schedule'
+import type { AffiliatePlatform, PublicationSnapshot } from '@/db/schema'
+
+/**
+ * Per-stage progress for one Antrean Auto Schedule row.
+ *
+ * A queue row used to be a single status, which could not express the case this
+ * feature is built around: the main post is out, but its self-comment is not.
+ * Splitting the row into stages makes that state representable and gives each
+ * stage its own URL, time, and retry — so retrying a failed comment can never
+ * repost the main publication.
+ */
+
+export const STAGE_KINDS = ['main', 'comment', 'cart'] as const
+export type StageKind = (typeof STAGE_KINDS)[number]
+
+export const STAGE_STATUSES = [
+  'pending',
+  'submitting',
+  'progress',
+  'completed',
+  'failed',
+  'unknown',
+  'not_applicable',
+  'legacy_unverified',
+] as const
+export type StageStatus = (typeof STAGE_STATUSES)[number]
+
+export interface StageRecord {
+  id: string
+  queueId: string
+  kind: StageKind
+  status: StageStatus
+  method: 'auto' | 'manual' | null
+  resultUrl: string | null
+  resultAt: string | null
+  timePrecision: 'instant' | 'date' | 'unknown' | null
+  externalId: string | null
+  attemptToken: string | null
+  attemptNumber: number
+  failureCode: string | null
+  failureMessage: string | null
+  cartConfirmed: boolean | null
+}
+
+/**
+ * The stages one target platform goes through.
+ *
+ * Shopee has no self-comment — its money step is the product cart — so its
+ * second stage is `cart` rather than `comment`. Threads and Facebook get the
+ * post-then-comment pair.
+ */
+export function stagesForPlatform(platform: string): StageKind[] {
+  return platform === 'shopee' ? ['cart', 'main'] : ['main', 'comment']
+}
+
+/** True when the stage stands in for something a human asserts, not a fact we know. */
+export function isCartStage(kind: StageKind, platform: string): boolean {
+  return kind === 'cart' && platform === 'shopee'
+}
+
+export async function listStages(db: DbConnection, queueIds: string[]): Promise<StageRecord[]> {
+  if (queueIds.length === 0) return []
+  const rows = await db
+    .select()
+    .from(autoScheduleStages)
+    .where(inArray(autoScheduleStages.queueId, queueIds))
+    .orderBy(asc(autoScheduleStages.createdAt))
+  return rows.map(toStage)
+}
+
+export async function getStage(
+  db: DbConnection,
+  queueId: string,
+  kind: StageKind,
+): Promise<StageRecord | null> {
+  const [row] = await db
+    .select()
+    .from(autoScheduleStages)
+    .where(and(eq(autoScheduleStages.queueId, queueId), eq(autoScheduleStages.kind, kind)))
+    .limit(1)
+  return row ? toStage(row) : null
+}
+
+/**
+ * Create the stages a queue row needs, once.
+ *
+ * Idempotent by design: it is called from read paths too, so a row created by
+ * an older build still gains its stages instead of looking like brand-new work.
+ */
+export async function ensureStages(db: DbConnection, queueId: string, platform: string): Promise<StageRecord[]> {
+  const kinds = stagesForPlatform(platform)
+  const existing = await listStages(db, [queueId])
+  const have = new Set(existing.map((s) => s.kind))
+  const missing = kinds.filter((k) => !have.has(k))
+  if (missing.length > 0) {
+    await db.insert(autoScheduleStages).values(
+      missing.map((kind) => ({
+        id: nanoid(),
+        queueId,
+        kind,
+        status: kind === 'comment' && platform === 'shopee' ? 'not_applicable' : 'pending',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      })),
+    )
+  }
+  return listStagesInOrder(db, queueId, platform)
+}
+
+/**
+ * Stages in the order a person reads them, not the order the DB returned them.
+ *
+ * `createdAt` alone is not a stable sort for rows written in the same
+ * millisecond, so the platform's own order is applied explicitly — a Stepper
+ * that reordered its steps between page loads would be unreadable.
+ */
+export async function listStagesInOrder(
+  db: DbConnection,
+  queueId: string,
+  platform: string,
+): Promise<StageRecord[]> {
+  const stages = await listStages(db, [queueId])
+  const order = stagesForPlatform(platform)
+  return [...stages].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind))
+}
+
+/**
+ * Derive the one label a person sees for a target.
+ *
+ * Computed from the stages rather than stored, so it cannot disagree with them.
+ * A partially finished target must never read as "done": that is exactly the
+ * bug the single-status model had.
+ */
+export function overallLabel(stages: StageRecord[], platform: string): {
+  label: string
+  tone: 'idle' | 'working' | 'partial' | 'done' | 'failed' | 'unknown' | 'legacy'
+} {
+  const relevant = stages.filter((s) => s.kind !== 'cart' || platform === 'shopee')
+  const applicable = relevant.filter((s) => s.status !== 'not_applicable')
+
+  if (applicable.some((s) => s.status === 'legacy_unverified')) {
+    return { label: 'Data lama perlu ditinjau', tone: 'legacy' }
+  }
+  if (applicable.some((s) => s.status === 'unknown')) {
+    return { label: 'Perlu diperiksa', tone: 'unknown' }
+  }
+  if (applicable.length > 0 && applicable.every((s) => s.status === 'completed')) {
+    return { label: 'Selesai', tone: 'done' }
+  }
+  if (applicable.some((s) => s.status === 'submitting' || s.status === 'progress')) {
+    return { label: 'Diproses', tone: 'working' }
+  }
+  if (applicable.some((s) => s.status === 'failed')) {
+    const main = applicable.find((s) => s.kind === 'main')
+    const failedMain = main?.status === 'failed'
+    return {
+      label: failedMain ? 'Postingan gagal' : 'Komentar gagal',
+      tone: 'failed',
+    }
+  }
+  const main = applicable.find((s) => s.kind === 'main')
+  if (main?.status === 'completed') {
+    return { label: 'Postingan berhasil · komentar menunggu', tone: 'partial' }
+  }
+  return { label: 'Belum mulai', tone: 'idle' }
+}
+
+/**
+ * Which is the first stage not yet finished — the one a Stepper should open.
+ *
+ * Derived rather than clicked: letting a click set this would make every earlier
+ * step render as completed, including ones the engine never accepted.
+ */
+export function activeStepIndex(stages: StageRecord[], platform: string): number {
+  const kinds = stagesForPlatform(platform)
+  for (let i = 0; i < kinds.length; i += 1) {
+    const stage = stages.find((s) => s.kind === kinds[i])
+    if (!stage) return i + 1
+    if (stage.status !== 'completed') return i + 1
+  }
+  return kinds.length
+}
+
+/** Distinguishes a stage that can be retried from one whose outcome is unsettled. */
+export function isSettled(status: StageStatus): boolean {
+  return status === 'completed' || status === 'not_applicable' || status === 'legacy_unverified'
+}
+
+export function isSchedulablePlatform(platform: string): platform is AutoSchedulePlatform {
+  return (AUTO_SCHEDULE_PLATFORMS as readonly string[]).includes(platform)
+}
+
+/**
+ * Mark a timeline impossible to repair automatically.
+ *
+ * Used when a stage's `resultAt` cannot be known — the alternative would be to
+ * invent midnight for a row that only ever recorded a day.
+ */
+export function hasUnknownTiming(stage: StageRecord): boolean {
+  return stage.status === 'completed' && stage.timePrecision === 'unknown'
+}
+
+export interface SnapshotProduct {
+  productId: string | null
+  productName: string
+  affiliatePlatform: string
+  affiliateAccountId: string | null
+  affiliateUrl: string
+}
+
+/** Read the frozen snapshot back with its shape validated, not cast. */
+export function parseSnapshot(value: unknown): PublicationSnapshot | null {
+  if (!value || typeof value !== 'object') return null
+  const raw = value as Record<string, unknown>
+  if (typeof raw.caption !== 'string' || typeof raw.commentText !== 'string') return null
+  const products = Array.isArray(raw.products) ? raw.products : []
+  return {
+    caption: raw.caption,
+    commentText: raw.commentText,
+    products: products.map((entry) => {
+      const item = (entry ?? {}) as Record<string, unknown>
+      return {
+        productId: typeof item.productId === 'string' ? item.productId : null,
+        productName: typeof item.productName === 'string' ? item.productName : '',
+        affiliatePlatform:
+          item.affiliatePlatform === 'tiktok' ? 'tiktok' : ('shopee' as AffiliatePlatform),
+        affiliateAccountId: typeof item.affiliateAccountId === 'string' ? item.affiliateAccountId : null,
+        affiliateUrl: typeof item.affiliateUrl === 'string' ? item.affiliateUrl : '',
+      }
+    }),
+    mediaKeys: Array.isArray(raw.mediaKeys) ? raw.mediaKeys.filter((k): k is string => typeof k === 'string') : [],
+    revision: typeof raw.revision === 'number' ? raw.revision : 0,
+  }
+}
+
+function toStage(row: typeof autoScheduleStages.$inferSelect): StageRecord {
+  return {
+    id: row.id,
+    queueId: row.queueId,
+    kind: row.kind as StageKind,
+    status: row.status as StageStatus,
+    method: (row.method as 'auto' | 'manual' | null) ?? null,
+    resultUrl: row.resultUrl,
+    resultAt: row.resultAt,
+    timePrecision: (row.timePrecision as 'instant' | 'date' | 'unknown' | null) ?? null,
+    externalId: row.externalId,
+    attemptToken: row.attemptToken,
+    attemptNumber: row.attemptNumber,
+    failureCode: row.failureCode,
+    failureMessage: row.failureMessage,
+    cartConfirmed: row.cartConfirmed,
+  }
+}

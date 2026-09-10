@@ -1,0 +1,371 @@
+'use client'
+
+import { useEffect, useState } from 'react'
+import { CheckIcon, LoaderCircleIcon, LockIcon } from 'lucide-react'
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Separator } from '@/components/ui/separator'
+import { Textarea } from '@/components/ui/textarea'
+import {
+  Stepper,
+  StepperContent,
+  StepperDescription,
+  StepperIndicator,
+  StepperItem,
+  StepperNav,
+  StepperSeparator,
+  StepperTitle,
+  StepperTrigger,
+} from '@/components/reui/stepper'
+import { formatWibDate, formatWib, toDatetimeLocalValue } from '@/lib/wib-time'
+import type { PublicationView } from '@/lib/publication-draft'
+import type { StageKind, StageRecord } from '@/lib/publication-stages'
+
+/**
+ * The shared publication panel: one caption, one comment, then one accordion
+ * row per target platform.
+ *
+ * The Stepper's `value` is DERIVED from the first unfinished stage. Letting a
+ * click drive it would render every earlier step as completed — including steps
+ * the engine never accepted — because the primitive computes "completed" from
+ * the active index.
+ */
+
+export interface PublicationRowView {
+  id: string
+  platform: string
+  accountId: string
+  accountUsername?: string | null
+  stages: StageRecord[]
+  overall: { label: string; tone: 'idle' | 'working' | 'partial' | 'done' | 'failed' | 'unknown' | 'legacy' }
+  auto: {
+    ready: boolean
+    supportedStages: 'none' | 'main' | 'main_and_comment'
+    reasonCode: string
+    reason: string
+  }
+}
+
+const STAGE_TITLES: Record<StageKind, string> = {
+  main: 'Postingan utama',
+  comment: 'Komentar sendiri',
+  cart: 'Keranjang produk',
+}
+
+function stageSubtitle(stage: StageRecord | undefined, kind: StageKind): string {
+  if (!stage) return 'Belum ada data'
+  if (stage.status === 'completed') {
+    const when =
+      stage.timePrecision === 'date' ? formatWibDate(stage.resultAt) : formatWib(stage.resultAt)
+    return `${stage.method === 'manual' ? 'Dicatat manual' : 'Otomatis'} · ${when}`
+  }
+  if (stage.status === 'failed') return stage.failureMessage ?? 'Gagal'
+  if (stage.status === 'unknown') return 'Perlu diperiksa'
+  if (stage.status === 'submitting' || stage.status === 'progress') return 'Sedang diproses'
+  if (stage.status === 'legacy_unverified') return 'Data lama belum ditinjau'
+  if (stage.status === 'not_applicable') return 'Tidak berlaku'
+  return kind === 'cart' ? 'Menunggu konfirmasi' : 'Menunggu'
+}
+
+function stepState(stage: StageRecord | undefined, isLast: boolean) {
+  return {
+    completed: stage?.status === 'completed',
+    loading: stage?.status === 'submitting' || stage?.status === 'progress',
+    isLast,
+  }
+}
+
+export function AutoSchedulePublication({
+  contentId,
+  publication,
+  rows,
+  busy,
+  canEdit,
+  onSaveDraft,
+  onAutoPost,
+  onManual,
+}: {
+  contentId: string
+  publication: PublicationView | null
+  rows: PublicationRowView[]
+  busy: boolean
+  canEdit: boolean
+  onSaveDraft: (input: { caption: string; commentText: string; expectedRevision: number }) => Promise<void>
+  onAutoPost: (rowId: string) => void
+  onManual: (rowId: string, kind: StageKind) => void
+}) {
+  const [caption, setCaption] = useState(publication?.caption ?? '')
+  const [commentText, setCommentText] = useState(publication?.commentText ?? '')
+  const [saving, setSaving] = useState(false)
+  const [dirty, setDirty] = useState(false)
+
+  // Reset when another Content is chosen: without this the editor would keep
+  // showing the previous Content's copy as if it were this one's.
+  useEffect(() => {
+    setCaption(publication?.caption ?? '')
+    setCommentText(publication?.commentText ?? '')
+    setDirty(false)
+  }, [contentId, publication?.caption, publication?.commentText])
+
+  const locked = Boolean(publication?.lockedAt)
+  const revision = publication?.revision ?? 1
+  const missing = publication?.missingProducts ?? []
+  const links = publication?.links ?? []
+
+  const save = async () => {
+    setSaving(true)
+    try {
+      await onSaveDraft({ caption, commentText, expectedRevision: revision })
+      setDirty(false)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <FieldGroup>
+        <Field>
+          <FieldLabel htmlFor="pub-caption">Caption</FieldLabel>
+          <FieldContent>
+            <Textarea
+              id="pub-caption"
+              value={caption}
+              disabled={locked || !canEdit}
+              aria-label="Caption bersama"
+              onChange={(e) => {
+                setCaption(e.target.value)
+                setDirty(true)
+              }}
+              className="min-h-20 text-sm"
+            />
+            <FieldDescription>
+              Satu caption dipakai semua platform. Tidak ada link affiliate yang disisipkan otomatis.
+            </FieldDescription>
+          </FieldContent>
+        </Field>
+
+        <Field>
+          <FieldLabel htmlFor="pub-comment">Komentar</FieldLabel>
+          <FieldContent>
+            <Textarea
+              id="pub-comment"
+              value={commentText}
+              disabled={locked || !canEdit}
+              aria-label="Teks komentar bersama"
+              onChange={(e) => {
+                setCommentText(e.target.value)
+                setDirty(true)
+              }}
+              className="min-h-20 text-sm"
+            />
+            <FieldDescription>
+              Teks bebas. Link affiliate semua produk ditambahkan otomatis dan tidak bisa dihapus.
+            </FieldDescription>
+          </FieldContent>
+        </Field>
+
+        {links.length > 0 && (
+          <Field>
+            <FieldLabel>Link affiliate (terkunci)</FieldLabel>
+            <FieldContent>
+              <ul className="flex flex-col gap-1 text-sm">
+                {links.map((link, index) => (
+                  <li key={`${link.productId ?? index}-${index}`} className="flex flex-wrap items-center gap-2">
+                    <span className="min-w-0 truncate font-medium">{link.productName}</span>
+                    {link.missing ? (
+                      <Badge variant="destructive">Link affiliate belum ada</Badge>
+                    ) : (
+                      <span className="min-w-0 truncate text-muted-foreground">{link.affiliateUrl}</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              {missing.length > 0 && (
+                <FieldDescription className="text-destructive">
+                  Lengkapi link affiliate di registry produk sebelum komentar dikirim.
+                </FieldDescription>
+              )}
+            </FieldContent>
+          </Field>
+        )}
+
+        {locked ? (
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <LockIcon aria-hidden="true" className="size-4" />
+            Materi dikunci — semua platform memakai versi ini.
+          </div>
+        ) : (
+          canEdit && (
+            <div className="flex items-center gap-2">
+              <Button size="sm" onClick={() => void save()} disabled={saving || busy || !dirty}>
+                {saving ? 'Menyimpan...' : 'Simpan materi'}
+              </Button>
+              {dirty && <span className="text-xs text-muted-foreground">Belum disimpan</span>}
+            </div>
+          )
+        )}
+      </FieldGroup>
+
+      <Separator />
+
+      <div className="flex flex-col gap-1">
+        <h3 className="text-sm font-medium">Status Platform</h3>
+        <Accordion type="single" collapsible className="w-full">
+          {rows.map((row) => (
+            <AccordionItem key={row.id} value={row.id}>
+              <AccordionTrigger>
+                <span className="flex min-w-0 flex-1 items-center gap-2 text-left">
+                  <span className="min-w-0 truncate font-medium capitalize">{row.platform}</span>
+                  {row.accountUsername && (
+                    <span className="min-w-0 truncate text-xs text-muted-foreground">
+                      @{row.accountUsername}
+                    </span>
+                  )}
+                  <Badge variant={row.overall.tone === 'done' ? 'default' : 'secondary'}>
+                    {row.overall.label}
+                  </Badge>
+                </span>
+              </AccordionTrigger>
+              <AccordionContent>
+                <PlatformBody
+                  row={row}
+                  busy={busy}
+                  canEdit={canEdit}
+                  onAutoPost={onAutoPost}
+                  onManual={onManual}
+                />
+              </AccordionContent>
+            </AccordionItem>
+          ))}
+        </Accordion>
+      </div>
+    </div>
+  )
+}
+
+function PlatformBody({
+  row,
+  busy,
+  canEdit,
+  onAutoPost,
+  onManual,
+}: {
+  row: PublicationRowView
+  busy: boolean
+  canEdit: boolean
+  onAutoPost: (rowId: string) => void
+  onManual: (rowId: string, kind: StageKind) => void
+}) {
+  const kinds = row.platform === 'shopee' ? (['cart', 'main'] as StageKind[]) : (['main', 'comment'] as StageKind[])
+  const bykind = new Map(row.stages.map((s) => [s.kind, s]))
+  const firstUnfinished = kinds.findIndex((k) => bykind.get(k)?.status !== 'completed')
+  const activeStep = firstUnfinished === -1 ? kinds.length : firstUnfinished + 1
+
+  const autoDisabled = busy || !canEdit || !row.auto.ready || row.overall.tone === 'done'
+  const autoUnavailable = !row.auto.ready
+
+  return (
+    <div className="flex flex-col gap-3">
+      <Stepper
+        orientation="vertical"
+        value={activeStep}
+        indicators={{
+          completed: <CheckIcon className="size-3.5" />,
+          loading: <LoaderCircleIcon className="size-3.5 animate-spin" />,
+        }}
+      >
+        <StepperNav>
+          {kinds.map((kind, index) => {
+            const stage = bykind.get(kind)
+            const { completed, loading, isLast } = stepState(stage, index === kinds.length - 1)
+            return (
+              <StepperItem key={kind} step={index + 1} completed={completed} loading={loading} className="items-start">
+                <StepperTrigger className="items-start gap-2.5 pb-8 last:pb-0">
+                  <StepperIndicator className="data-[state=completed]:bg-success data-[state=completed]:text-white">
+                    {index + 1}
+                  </StepperIndicator>
+                  <div className="mt-0.5 text-left">
+                    <StepperTitle>{STAGE_TITLES[kind]}</StepperTitle>
+                    <StepperDescription>{stageSubtitle(stage, kind)}</StepperDescription>
+                  </div>
+                </StepperTrigger>
+                {!isLast && (
+                  <StepperSeparator className="group-data-[state=completed]/step:bg-success absolute inset-y-0 top-7 left-3 -order-1 m-0 -translate-x-1/2 group-data-[orientation=vertical]/stepper-nav:h-[calc(100%-2rem)]" />
+                )}
+              </StepperItem>
+            )
+          })}
+        </StepperNav>
+      </Stepper>
+
+      <div className="flex flex-col gap-1 text-sm">
+        {kinds.map((kind) => {
+          const stage = bykind.get(kind)
+          if (!stage?.resultUrl) return null
+          return (
+            <a
+              key={kind}
+              href={stage.resultUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="min-w-0 truncate text-primary underline"
+            >
+              {STAGE_TITLES[kind]}: {stage.resultUrl}
+            </a>
+          )
+        })}
+        {kinds.map((kind) => {
+          const stage = bykind.get(kind)
+          if (stage?.status !== 'failed' || !stage.failureMessage) return null
+          return (
+            <p key={`err-${kind}`} className="text-destructive">
+              {STAGE_TITLES[kind]}: {stage.failureMessage}
+            </p>
+          )
+        })}
+      </div>
+
+      {!row.auto.ready && (
+        <p className="text-sm text-muted-foreground" role="status">
+          {row.auto.reason}
+        </p>
+      )}
+
+      {canEdit && (
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            size="sm"
+            disabled={autoDisabled}
+            onClick={() => onAutoPost(row.id)}
+            className={autoUnavailable ? 'bg-destructive text-white' : 'bg-success text-success-foreground'}
+          >
+            Start Auto Post
+          </Button>
+          {kinds
+            .filter((kind) => kind !== 'cart')
+            .map((kind) => (
+              <Button
+                key={`manual-${kind}`}
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => onManual(row.id, kind)}
+              >
+                {kind === 'main' ? 'Manual Post' : 'Catat Komentar'}
+              </Button>
+            ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Exposed for the panel to build the manual dialog's default time. */
+export function defaultManualTime(): string {
+  return toDatetimeLocalValue(new Date().toISOString())
+}

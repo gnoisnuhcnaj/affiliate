@@ -9,6 +9,7 @@ import {
 } from 'lucide-react'
 import { Field, FieldGroup, FieldLabel, FieldTitle } from '@/components/ui/field'
 import { IconTile } from '@/components/reui/icon-tile'
+import { BorderTrail } from '@/components/core/border-trail'
 import { PLATFORM_CHIP_ORDER } from '@/lib/auto-schedule'
 import { mediaProxyUrl } from '@/lib/photos'
 import { cn } from '@/lib/utils'
@@ -196,10 +197,23 @@ export function AutoScheduleContentCard({
         // 16px below, which read as neither aligned nor deliberate.
         // Hover keeps a wash of `muted` — a card with no fill at all gives the
         // pointer nothing to land on — but only on hover, never at rest.
-        'flex w-full cursor-pointer items-end gap-3 text-left transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
-        selected && 'border-primary ring-2 ring-primary',
+        // Selection adds NO border and NO ring: every frame tried here read as a
+        // defect (`border-primary` is near-black in light mode), so the moving
+        // border trail IS the selection indicator and the resting border stays
+        // exactly as it is.
+        'relative flex w-full cursor-pointer items-end gap-3 text-left transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
       )}
     >
+      {/* Selected-card beacon: the same comet that rides the selected thumb in
+          the media strip, so "this one is chosen" reads identically everywhere.
+          Only ever ONE instance is mounted — the list renders it for the
+          selected card alone, which is what keeps the animation cheap.
+
+          No glow on purpose. `BorderTrail` puts its `style` on the comet SQUARE,
+          not on the 2px trail: on a 36px thumb a soft shadow is invisible, but
+          on a full-width card the same shadow renders as a dark 48px block
+          sliding along the border. The trail is already legible without it. */}
+      {selected && <BorderTrail size={36} transition={{ duration: 4 }} />}
       {group.previewFilename ? (
         // `mediaProxyUrl` rather than a hardcoded /photos path: a reel's media
         // lives behind /videos, and pointing at /photos would 404 every reel.

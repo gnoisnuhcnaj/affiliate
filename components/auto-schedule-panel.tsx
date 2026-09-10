@@ -15,12 +15,15 @@ import { AutoScheduleBacklogDialog } from './auto-schedule-backlog-dialog'
 import { AutoScheduleContentCard } from './auto-schedule-content-card'
 import { AutoScheduleDetail } from './auto-schedule-detail'
 import { AutoScheduleManualDialog, type ManualTarget } from './auto-schedule-manual-dialog'
+import { AutoSchedulePublication, type PublicationRowView } from './auto-schedule-publication'
 import { AutoScheduleSummary } from './auto-schedule-summary'
 import {
   type BacklogEntry,
   type QueueContentGroupView,
   type QueueRowView,
 } from './auto-schedule-types'
+import type { PublicationView } from '@/lib/publication-draft'
+import type { StageKind } from '@/lib/publication-stages'
 
 /**
  * Antrean Auto Schedule — two panes (ADR-0024).
@@ -112,6 +115,9 @@ export function AutoSchedulePanel() {
   const [filter, setFilter] = useState<FilterKey>('action')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [manualTarget, setManualTarget] = useState<ManualTarget | null>(null)
+  const [publications, setPublications] = useState<Record<string, PublicationView>>({})
+  const [rowViews, setRowViews] = useState<PublicationRowView[]>([])
+  const [canEdit, setCanEdit] = useState(false)
   const [backlogTarget, setBacklogTarget] = useState<BacklogEntry | null>(null)
   // Lazy initializer rather than an effect: the pane group only renders after
   // the client fetch resolves, so this never runs on the server — where
@@ -128,10 +134,16 @@ export function AutoSchedulePanel() {
         contents?: QueueContentGroupView[]
         backlog?: BacklogEntry[]
         engineConfigured?: boolean
+        publications?: Record<string, PublicationView>
+        rows?: PublicationRowView[]
+        canEdit?: boolean
       }
       setGroups(data.contents ?? [])
       setBacklog(data.backlog ?? [])
       setEngineConfigured(data.engineConfigured ?? true)
+      setPublications(data.publications ?? {})
+      setRowViews(data.rows ?? [])
+      setCanEdit(data.canEdit ?? false)
       setError(false)
     } catch {
       setError(true)
@@ -207,6 +219,71 @@ export function AutoSchedulePanel() {
       )
     } catch {
       toast.error('Gagal menyimpan perubahan')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  /**
+   * Save the shared caption and comment for the chosen Content.
+   *
+   * The revision is sent so a stale editor is refused instead of silently
+   * overwriting someone else's edit — a 409 here means "refetch, then save".
+   */
+  const saveDraft = async (input: {
+    contentId: string
+    caption: string
+    commentText: string
+    expectedRevision: number
+  }) => {
+    setBusy(true)
+    try {
+      const res = await fetch(`${AUTO_SCHEDULE_API}/publications/${input.contentId}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          caption: input.caption,
+          commentText: input.commentText,
+          expectedRevision: input.expectedRevision,
+        }),
+      })
+      if (!res.ok) {
+        const data = (await res.json().catch(() => null)) as { error?: string } | null
+        toast.error(data?.error ?? 'Gagal menyimpan materi')
+        // Refetch so the editor shows the revision that actually won.
+        await load()
+        return
+      }
+      const saved = (await res.json()) as PublicationView
+      setPublications((current) => ({ ...current, [input.contentId]: saved }))
+      toast.success('Materi tersimpan')
+    } catch {
+      toast.error('Gagal menyimpan materi')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const autoPost = async (rowId: string) => {
+    const row = rowViews.find((r) => r.id === rowId)
+    setBusy(true)
+    try {
+      const res = await fetch(`${AUTO_SCHEDULE_API}/auto-post`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ queueId: rowId }),
+      })
+      const data = (await res.json().catch(() => null)) as { error?: string } | null
+      if (!res.ok) {
+        // Only the main post can be dispatched: the provider has no comment
+        // endpoint, so the message may say the comment stays manual.
+        toast.error(data?.error ?? 'Gagal mengirim postingan')
+        return
+      }
+      toast.success(row?.auto.supportedStages === 'main' ? 'Postingan utama dikirim' : 'Postingan dikirim')
+      await load()
+    } catch {
+      toast.error('Gagal mengirim postingan')
     } finally {
       setBusy(false)
     }
@@ -302,22 +379,49 @@ export function AutoSchedulePanel() {
         <ResizablePanel id={DETAIL_PANE} defaultSize="60%">
           <div className={`${PANE} overflow-y-auto`}>
             {selected ? (
-              <AutoScheduleDetail
-                group={selected}
-                busy={busy}
-                engineConfigured={engineConfigured}
-                onBack={() => setSelectedId(null)}
-                onApprove={(rowId) => void approve(rowId)}
-                onChange={(rowId, patch) => void patchRow(rowId, patch)}
-                onReportManual={(rowId) => {
-                  const row = selected.rows.find((r) => r.id === rowId)
-                  setManualTarget({
-                    rowId,
-                    platform: row?.platform ?? '',
-                    publishedUrl: row?.publishedUrl ?? null,
-                  })
-                }}
-              />
+              <div className="flex flex-col gap-2">
+                <AutoScheduleDetail
+                  group={selected}
+                  busy={busy}
+                  engineConfigured={engineConfigured}
+                  onBack={() => setSelectedId(null)}
+                  onApprove={(rowId) => void approve(rowId)}
+                  onChange={(rowId, patch) => void patchRow(rowId, patch)}
+                  onReportManual={(rowId) => {
+                    const row = selected.rows.find((r) => r.id === rowId)
+                    setManualTarget({
+                      rowId,
+                      platform: row?.platform ?? '',
+                      kind: 'main',
+                      resultUrl: row?.publishedUrl ?? null,
+                      resultAt: null,
+                    })
+                  }}
+                />
+                <AutoSchedulePublication
+                  contentId={selected.contentId}
+                  publication={publications[selected.contentId] ?? null}
+                  rows={rowViews.filter((r) => selected.rows.some((s) => s.id === r.id))}
+                  busy={busy}
+                  canEdit={canEdit}
+                  onSaveDraft={(input) =>
+                    saveDraft({ ...input, contentId: selected.contentId })
+                  }
+                  onAutoPost={(rowId) => void autoPost(rowId)}
+                  onManual={(rowId, kind) => {
+                    const row = selected.rows.find((r) => r.id === rowId)
+                    const view = rowViews.find((r) => r.id === rowId)
+                    const stage = view?.stages.find((s) => s.kind === kind)
+                    setManualTarget({
+                      rowId,
+                      platform: row?.platform ?? '',
+                      kind,
+                      resultUrl: stage?.resultUrl ?? null,
+                      resultAt: stage?.resultAt ?? null,
+                    })
+                  }}
+                />
+              </div>
             ) : (
               <AutoScheduleSummary
                 rows={allRows}

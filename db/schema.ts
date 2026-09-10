@@ -439,6 +439,121 @@ export const autoScheduleQueue = pgTable(
 )
 
 /**
+ * The frozen copy and link list captured when a draft is locked.
+ *
+ * Product names and links are stored AS STRINGS, not ids-only joins: the point
+ * of the snapshot is to remember what was said and which link went with it, so
+ * a later rename or unlink in the registry must not rewrite history. Media is a
+ * list of object-storage keys — URLs are derived at send time because provider
+ * URLs expire.
+ */
+export interface PublicationSnapshot {
+  caption: string
+  commentText: string
+  products: Array<{
+    productId: string | null
+    productName: string
+    affiliatePlatform: AffiliatePlatform
+    affiliateAccountId: string | null
+    affiliateUrl: string
+  }>
+  /** Storage keys in feature order — never a rendered URL. */
+  mediaKeys: string[]
+  /** The draft revision this snapshot was taken from. */
+  revision: number
+}
+
+/**
+ * Materi Publikasi Bersama — one shared draft per Content (CONTEXT.md).
+ *
+ * The caption and the comment free text are authored ONCE and reused by every
+ * target platform, which is why this table is keyed by Content alone and not by
+ * Content × platform. `revision` is the optimistic-concurrency token the save
+ * endpoint compares against: without it, two staff editing the same Content
+ * would silently overwrite each other.
+ *
+ * `lockedAt` is set on the first accepted publication (auto or manual) and is
+ * never cleared through any shipped path: later platforms must publish the same
+ * copy, so the record stays honest about what actually went out.
+ */
+export const autoSchedulePublications = pgTable(
+  'auto_schedule_publications',
+  {
+    id: text('id').primaryKey(),
+    contentId: text('content_id')
+      .notNull()
+      .references(() => contents.id, { onDelete: 'restrict' })
+      .unique(),
+    /** Shared caption. No affiliate link is injected automatically. */
+    caption: text('caption').notNull().default(''),
+    /** Free text of the self-comment; links are appended from the snapshot. */
+    commentText: text('comment_text').notNull().default(''),
+    /** Optimistic concurrency token — bumped on every accepted save. */
+    revision: integer('revision').notNull().default(1),
+    /** Set once publication starts; immutable afterwards. */
+    lockedAt: text('locked_at'),
+    lockedByMemberId: text('locked_by_member_id').references(() => teamMembers.id),
+    /**
+     * Frozen product/link/media list captured when the draft was locked. Null
+     * while the draft is still editable, because the live registry is the truth
+     * until then.
+     */
+    snapshot: jsonb('snapshot').$type<PublicationSnapshot>(),
+    createdAt: text('created_at').notNull().$defaultFn(nowIso),
+    updatedAt: text('updated_at').notNull().$defaultFn(nowIso),
+  },
+  (table) => [index('auto_schedule_publications_content_idx').on(table.contentId)],
+)
+
+/**
+ * One stage of one Antrean Auto Schedule target (CONTEXT.md, Komentar Sendiri).
+ *
+ * A queue row used to be one all-or-nothing flag, which could not express
+ * "the main post is out but its comment is not". Stages make that state
+ * representable and give each stage its own URL and time.
+ */
+export const autoScheduleStages = pgTable(
+  'auto_schedule_stages',
+  {
+    id: text('id').primaryKey(),
+    queueId: text('queue_id')
+      .notNull()
+      .references(() => autoScheduleQueue.id, { onDelete: 'cascade' }),
+    /** 'main' | 'comment' | 'cart' — cart is Shopee's stand-in for a comment. */
+    kind: text('kind').notNull(),
+    status: text('status').notNull().default('pending'),
+    /** 'auto' | 'manual' — how the stage was completed. */
+    method: text('method'),
+    /** Public URL of the post or comment. */
+    resultUrl: text('result_url'),
+    /** Instant it went out; ISO 8601 with an explicit offset. */
+    resultAt: text('result_at'),
+    /**
+     * 'instant' | 'date' | 'unknown'. Old rows only ever knew the day, and
+     * claiming a time for them would invent data — so precision is recorded
+     * next to the value rather than assumed.
+     */
+    timePrecision: text('time_precision').default('unknown'),
+    /** Engine-side handle, when the stage was dispatched automatically. */
+    externalId: text('external_id'),
+    /** Guards against a late response or a retry overwriting a newer result. */
+    attemptToken: text('attempt_token'),
+    attemptNumber: integer('attempt_number').notNull().default(0),
+    failureCode: text('failure_code'),
+    failureMessage: text('failure_message'),
+    /** Shopee cart attestation only — an assertion by staff, not a platform fact. */
+    cartConfirmed: boolean('cart_confirmed'),
+    recordedByMemberId: text('recorded_by_member_id').references(() => teamMembers.id),
+    createdAt: text('created_at').notNull().$defaultFn(nowIso),
+    updatedAt: text('updated_at').notNull().$defaultFn(nowIso),
+  },
+  (table) => [
+    uniqueIndex('auto_schedule_stages_queue_kind_idx').on(table.queueId, table.kind),
+    index('auto_schedule_stages_status_idx').on(table.status),
+  ],
+)
+
+/**
  * Products marketed by one Unggahan — many-to-many, stored in selection order
  * (position). Every Unggahan carries at least one product; TikTok publications
  * may only carry one brand — a rule enforced in the picker UI (client-side),

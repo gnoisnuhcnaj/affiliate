@@ -13,6 +13,33 @@ import {
 import { createUnggahan } from '@/lib/api-unggahan'
 import { approveRows, syncRows, type QueueRow } from '@/lib/auto-schedule'
 import { getPostnifyClient, postnifyConfigured } from '@/lib/postnify'
+import { reconcileInFlight } from '@/lib/publication-reconcile'
+import type { PostnifyStageClient } from '@/lib/publication-dispatch'
+
+/**
+ * Adapt the HTTP client to the narrow interface the stage model uses.
+ *
+ * The engine exposes no publish timestamp on its read endpoint, so none is
+ * invented here — the stage records unknown precision rather than a guess.
+ */
+function stageClient(client: NonNullable<ReturnType<typeof getPostnifyClient>>): PostnifyStageClient {
+  return {
+    async submitMain(input) {
+      const result = await client.submitPost({
+        integrationId: input.integrationId,
+        content: input.caption,
+        mediaUrls: [],
+        scheduledAt: input.scheduledAt,
+      })
+      return { kind: 'accepted', postId: result.postId }
+    },
+    async fetchState(postId: string) {
+      const state = await client.fetchPostState(postId)
+      if (!state) return null
+      return { state: state.state, releaseURL: state.releaseURL, publishedAt: null }
+    },
+  }
+}
 
 /**
  * POST /api/auto-schedule/approve — submit the named rows to the engine.
@@ -123,62 +150,21 @@ export async function PATCH() {
   }
 
   const db = await getDbOrThrow()
-  // Through listQueueRows, not a raw select: it decodes the JSON product list,
-  // which the Unggahan created below needs.
-  const inFlight = (await listQueueRows(db)).filter((r) => r.status === 'progress' && r.externalPostId)
 
-  const rows: QueueRow[] = inFlight.map((r) => ({
-    contentId: r.contentId,
-    platform: r.platform as QueueRow['platform'],
-    accountId: r.accountId,
-    caption: r.caption,
-    scheduledFor: r.scheduledFor,
-    status: 'progress' as const,
-    externalPostId: r.externalPostId,
-    publishedUrl: r.publishedUrl,
-    failureReason: r.failureReason,
-    productIds: r.productIds,
-  }))
+  // Reconciliation runs through the stage model, so a completed main post no
+  // longer completes the whole row: its self-comment is still owed, and folding
+  // the outcome through `syncRows` alone would mark the job finished early.
+  const outcomes = await reconcileInFlight(db, stageClient(client))
 
-  const synced = await syncRows(rows, { client })
-
-  const results: Array<{ id: string; status: string }> = []
-  for (const [index, row] of synced.entries()) {
-    const stored = inFlight[index]
-    if (!stored) continue
-
-    if (row.status === 'completed' && row.publishedUrl) {
-      // The Unggahan is created here, in the same beat as the completion —
-      // never before. That is what keeps /uploaded free of posts that never
-      // happened, and it is why the link column stays NOT NULL.
-      let unggahanId: string | null = stored.unggahanId
-      if (!unggahanId) {
-        // Every Unggahan markets at least one product — a row with none would
-        // be a publication that promotes nothing, and the /uploaded table
-        // reads the products column. Refuse rather than record a hollow row.
-        if (stored.productIds.length === 0) {
-          await recordFailure(db, stored.id, 'Baris tidak memuat produk untuk dipasarkan')
-          results.push({ id: stored.id, status: 'failed' })
-          continue
-        }
-        // Reuse the existing registrar rather than inserting by hand: it
-        // normalises the URL, defaults the date, and writes the product rows.
-        unggahanId = await createUnggahan(db, {
-          contentId: stored.contentId,
-          platform: stored.platform,
-          socialAccountId: stored.accountId,
-          linkUpload: row.publishedUrl,
-          uploadedAt: stored.scheduledFor,
-          caption: stored.caption,
-          productIds: stored.productIds,
-        })
-      }
-      await recordCompletion(db, stored.id, { publishedUrl: row.publishedUrl, unggahanId })
-    } else if (row.status === 'failed') {
-      await recordFailure(db, stored.id, row.failureReason ?? 'Gagal pada mesin posting')
-    }
-    results.push({ id: stored.id, status: row.status })
-  }
-
-  return NextResponse.json({ results })
+  const completed = outcomes.filter((o) => o.result === 'completed').length
+  const stillFlying = outcomes.filter((o) => o.result === 'progress' || o.result === 'skipped').length
+  return NextResponse.json({
+    ok: true,
+    checked: outcomes.length,
+    completed,
+    inFlight: stillFlying,
+    // The comment stage cannot be automated against this provider yet, so the
+    // response says so instead of implying the job is done.
+    note: 'Tahap komentar dicatat manual',
+  })
 }
