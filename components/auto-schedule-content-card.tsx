@@ -209,27 +209,44 @@ export function AutoScheduleContentCard({
         <div className="aspect-[4/5] w-24 shrink-0 rounded-lg bg-muted-foreground/10" />
       )}
 
-      {/* Chips beside the cover, in the fixed platform order, wrapping.
+      {/* `h-30` = the cover's 120px, so the column spans the full cover height
+          and can pin the code to its TOP and the chips to its BOTTOM at the
+          same time. Without an explicit height the column is only as tall as
+          its content (104px) and `items-end` on the card pushed its top 16px
+          below the cover's. */}
+      <div className="flex h-30 min-w-0 flex-1 flex-col justify-between">
+        {/* No vertical padding: the code should start level with the cover's top
+            edge. (An earlier `pt-2` here existed only to clear the chip badges
+            when a "No Content" label sat above it; with the label gone it just
+            pushed the code 8px down.) */}
+        <Field className="gap-0 p-0">
+          <FieldTitle className="font-mono text-base leading-none">
+            {group.contentCode ?? '—'}
+          </FieldTitle>
+        </Field>
 
-          Two classes here differ from the pattern, both forced by four chips in
-          a pane the original never had to survive:
+        {/* Chips beside the cover, in the fixed platform order, wrapping.
 
-          - `max-w-xs` is dropped. It caps the group at 320px, and since the
-            native chip is `w-full`, four of them became four full-width rows.
-          - `gap-x-2` (8px) replaces `gap-4`, and it must be written explicitly:
-            `FieldGroup` ships `gap-5` (20px), and `gap-y-3` alone only
-            overrides the row gap — the 20px column gap stayed and was what
-            wrapped the chips.
+            Two classes here differ from the pattern, both forced by four chips
+            in a pane the original never had to survive:
 
-          At 8px the four chips need 312px in a 305px group, so the last one
-          wraps to a second row. That is deliberate — legible spacing beats a
-          cramped single row. `pt-2` leaves room for the corner marker, which
-          overhangs each chip. */}
-      <FieldGroup className="flex min-w-0 flex-1 flex-row flex-wrap gap-x-2 gap-y-3 pt-2">
-        {platformChips(group.rows).map(({ platform, row }) => (
-          <PlatformChip key={platform} platform={platform} row={row} />
-        ))}
-      </FieldGroup>
+            - `max-w-xs` is dropped. It caps the group at 320px, and since the
+              native chip is `w-full`, four of them became four full-width rows.
+            - `gap-x-2` (8px) replaces `gap-4`, and it must be written
+              explicitly: `FieldGroup` ships `gap-5` (20px), and `gap-y-3` alone
+              only overrides the row gap — the 20px column gap stayed and was
+              what wrapped the chips.
+
+            At 8px the four chips need 312px in a 305px group, so the last one
+            wraps to a second row. That is deliberate — legible spacing beats a
+            cramped single row. `pt-2` leaves room for the corner marker, which
+            overhangs each chip. */}
+        <FieldGroup className="min-w-0 flex-row flex-wrap gap-x-2 gap-y-3 pt-2">
+          {platformChips(group.rows).map(({ platform, row }) => (
+            <PlatformChip key={platform} platform={platform} row={row} />
+          ))}
+        </FieldGroup>
+      </div>
     </button>
   )
 }
