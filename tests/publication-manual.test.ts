@@ -293,3 +293,70 @@ describe('recordManualStage — Shopee cart', () => {
     await expect(getStage(db, queueId, 'comment')).resolves.toBeNull()
   })
 })
+
+/**
+ * The queue row mirrors the stages so the left pane's counters agree with the
+ * right pane's stepper. Without this sync a fully recorded target still counts
+ * as "Menunggu", and the queue looks like it owes work it no longer owes.
+ */
+describe('recordManualStage — queue status mirror', () => {
+  async function queueStatus(db: Db, queueId: string): Promise<string | undefined> {
+    const [row] = await db
+      .select({ status: autoScheduleQueue.status })
+      .from(autoScheduleQueue)
+      .where(eq(autoScheduleQueue.id, queueId))
+      .limit(1)
+    return row?.status
+  }
+
+  it('leaves the row pending while its comment stage is still owed', async () => {
+    const db = await createTestDb()
+    const { contentId, queueId } = await seedTarget(db, 'threads')
+    await seedPublicationWithLinks(db, contentId)
+
+    await recordManualStage(db, queueId, {
+      kind: 'main',
+      url: 'https://www.threads.com/@u/post/abc',
+      publishedAtInput: '2026-09-10T14:30',
+    })
+
+    // Partly done is outstanding work, not finished work: the row still owes a
+    // comment, so calling it completed would hide it from the queue.
+    expect(await queueStatus(db, queueId)).toBe('progress')
+  })
+
+  it('marks the row completed once every stage is recorded', async () => {
+    const db = await createTestDb()
+    const { contentId, queueId } = await seedTarget(db, 'threads')
+    await seedPublicationWithLinks(db, contentId)
+
+    await recordManualStage(db, queueId, {
+      kind: 'main',
+      url: 'https://www.threads.com/@u/post/abc',
+      publishedAtInput: '2026-09-10T14:30',
+    })
+    await recordManualStage(db, queueId, {
+      kind: 'comment',
+      url: 'https://www.threads.com/@u/post/abc/reply/1',
+      publishedAtInput: '2026-09-10T15:00',
+    })
+
+    expect(await queueStatus(db, queueId)).toBe('completed')
+  })
+
+  it('completes a Shopee row in one step — the cart closes with its main post', async () => {
+    const db = await createTestDb()
+    const { contentId, queueId } = await seedTarget(db, 'shopee')
+    await seedPublicationWithLinks(db, contentId)
+
+    await recordManualStage(db, queueId, {
+      kind: 'main',
+      url: 'https://shopee.co.id/product/1',
+      publishedAtInput: '2026-09-10T14:30',
+      cartConfirmed: true,
+    })
+
+    // Shopee owes no comment, so one recording is the whole job.
+    expect(await queueStatus(db, queueId)).toBe('completed')
+  })
+})

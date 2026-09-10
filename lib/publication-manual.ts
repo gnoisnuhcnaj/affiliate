@@ -11,6 +11,7 @@ import {
 import { createUnggahan, detectPlatform, updateUnggahan, validateUnggahan } from './api-unggahan'
 import { getQueueRow } from './api-auto-schedule'
 import { composeCommentText, listPublicationLinks } from './publication-draft'
+import { syncRowStatus } from './publication-dispatch'
 import { ensureStages, stagesForPlatform, type StageKind } from './publication-stages'
 import { parseManualTime } from './wib-time'
 
@@ -189,6 +190,12 @@ export async function recordManualStage(
         .where(eq(autoScheduleStages.id, cart.id))
     }
   }
+
+  // The row's status is a mirror of its stages, so it is recomputed after every
+  // recording — including the cart closed just above. Without this a fully
+  // recorded target keeps reading 'pending', and the queue's counters claim work
+  // that is already done.
+  await syncRowStatus(db, queueId, row.platform)
 
   return {
     queueId,
