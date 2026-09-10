@@ -32,7 +32,12 @@ import { STATUS_LABELS, type QueueContentGroupView, type QueueRowView } from './
  *    keyboard handlers. With a span the card is a real `<button>` again.
  */
 
-const PANEL_CARD = 'rounded-xl bg-muted p-4'
+/**
+ * No grey fill. A `bg-muted` card made the whole list read as a column of grey
+ * slabs; the card's job is to be a row you can pick, so a border carries the
+ * shape instead and only hover/selection add colour.
+ */
+const PANEL_CARD = 'rounded-xl border border-border p-4'
 
 /**
  * The marker inside each tile — the circle in the middle of the box, which is
@@ -189,8 +194,10 @@ export function AutoScheduleContentCard({
         // `items-end`: the chip block sits on the cover's baseline rather than
         // floating in its middle. Centred, the two chip rows left 24px above and
         // 16px below, which read as neither aligned nor deliberate.
-        'flex w-full cursor-pointer items-end gap-3 text-left transition-colors hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
-        selected && 'ring-2 ring-primary',
+        // Hover keeps a wash of `muted` — a card with no fill at all gives the
+        // pointer nothing to land on — but only on hover, never at rest.
+        'flex w-full cursor-pointer items-end gap-3 text-left transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+        selected && 'border-primary ring-2 ring-primary',
       )}
     >
       {group.previewFilename ? (
