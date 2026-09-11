@@ -7,6 +7,7 @@ import {
   NODE_ELEMENT,
   NODE_TEXT,
   readBlocks,
+  shouldBlockDeletion,
 } from '@/lib/comment-blocks'
 
 /**
@@ -83,6 +84,66 @@ describe('readBlocks', () => {
   it('keeps text the operator typed around the anchor', () => {
     const blocks = readBlocks([text('sebelum'), text(CARET_ANCHOR), chip('p1')])
     expect(blocks[0]).toEqual({ kind: 'text', value: 'sebelum' })
+  })
+})
+
+/**
+ * Only the chip is protected — the operator's own text must stay deletable.
+ *
+ * An earlier version asked "is there a chip anywhere after the caret?", which
+ * blocked backspace on every character of text that happened to sit before a
+ * link. Since most of a comment sits before a link, ordinary text became
+ * impossible to delete. These cases pin the narrower rule.
+ */
+describe('shouldBlockDeletion', () => {
+  const base = {
+    key: 'Backspace',
+    collapsed: true,
+    offset: 3,
+    nodeLength: 10,
+    insideChip: false,
+    spansChip: false,
+    nodeBeforeIsChip: false,
+    nodeAfterIsChip: false,
+  }
+
+  it('lets ordinary text be deleted', () => {
+    // The common case: typing away mid-text, possibly with links further along.
+    expect(shouldBlockDeletion({ ...base })).toBe(false)
+  })
+
+  it('lets text be deleted even when a chip follows later in the box', () => {
+    expect(shouldBlockDeletion({ ...base, offset: 1, nodeLength: 5 })).toBe(false)
+  })
+
+  it('blocks Backspace only when the caret sits at the start, right after a chip', () => {
+    expect(shouldBlockDeletion({ ...base, offset: 0, nodeBeforeIsChip: true })).toBe(true)
+  })
+
+  it('does not block Backspace at the start when no chip precedes it', () => {
+    expect(shouldBlockDeletion({ ...base, offset: 0, nodeBeforeIsChip: false })).toBe(false)
+  })
+
+  it('blocks Delete only when the caret sits at the end, right before a chip', () => {
+    expect(
+      shouldBlockDeletion({ ...base, key: 'Delete', offset: 10, nodeLength: 10, nodeAfterIsChip: true }),
+    ).toBe(true)
+    expect(
+      shouldBlockDeletion({ ...base, key: 'Delete', offset: 4, nodeLength: 10, nodeAfterIsChip: true }),
+    ).toBe(false)
+  })
+
+  it('blocks any deletion whose selection reaches over a chip', () => {
+    expect(shouldBlockDeletion({ ...base, collapsed: false, spansChip: true })).toBe(true)
+  })
+
+  it('blocks deletion from inside a chip', () => {
+    expect(shouldBlockDeletion({ ...base, insideChip: true })).toBe(true)
+  })
+
+  it('ignores every other key', () => {
+    expect(shouldBlockDeletion({ ...base, key: 'a' })).toBe(false)
+    expect(shouldBlockDeletion({ ...base, key: 'ArrowLeft' })).toBe(false)
   })
 })
 

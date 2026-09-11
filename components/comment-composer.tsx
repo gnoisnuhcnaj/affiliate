@@ -8,6 +8,7 @@ import {
   LINK_ATTR,
   missingChipIds,
   readBlocks,
+  shouldBlockDeletion,
 } from '@/lib/comment-blocks'
 import type { PublicationLink } from '@/lib/publication-draft'
 
@@ -87,33 +88,49 @@ export function CommentComposer({
   }
 
   /**
-   * Refuse any deletion that would touch a chip.
+   * Refuse only the deletions that would actually remove a chip.
    *
-   * `contenteditable=false` alone is not enough: Backspace at the start of the
-   * box, or a selection reaching across a chip, still removes it in every
-   * browser tested.
+   * `contenteditable=false` alone is not enough — Backspace right after a chip,
+   * or a selection reaching across one, still deletes it. Everything else is
+   * left alone: the operator must stay able to delete their own text.
    */
-  const guardDeletion = (event: React.KeyboardEvent<HTMLDivElement>): boolean => {
+  const guardDeletion = (event: React.KeyboardEvent<HTMLDivElement>): void => {
     const box = boxRef.current
-    if (!box) return false
-    if (event.key !== 'Backspace' && event.key !== 'Delete') return false
+    if (!box) return
+    if (event.key !== 'Backspace' && event.key !== 'Delete') return
 
     const selection = window.getSelection()
-    if (!selection || selection.rangeCount === 0) return false
+    if (!selection || selection.rangeCount === 0) return
 
     const range = selection.getRangeAt(0)
-    const chips = Array.from(box.querySelectorAll(`[${LINK_ATTR}]`))
-    if (chips.length === 0) return false
+    const chips = Array.from(box.querySelectorAll<HTMLElement>(`[${LINK_ATTR}]`))
+    if (chips.length === 0) return
 
-    const touchesChip =
-      chips.some((chip) => range.intersectsNode(chip)) ||
-      // Collapsed right after a chip means Backspace would eat the chip itself.
-      (range.collapsed &&
-        chips.some((chip) => chip.compareDocumentPosition(range.startContainer) === Node.DOCUMENT_POSITION_FOLLOWING))
+    const isChip = (node: Node | null): boolean =>
+      node?.nodeType === Node.ELEMENT_NODE && (node as HTMLElement).hasAttribute(LINK_ATTR)
 
-    if (!touchesChip) return false
-    event.preventDefault()
-    return true
+    const startNode = range.startContainer
+    const collapsed = range.collapsed
+    const offset = collapsed ? range.startOffset : 0
+    const nodeLength = startNode.textContent?.length ?? 0
+
+    // The neighbours are what Backspace and Delete would actually consume, so
+    // they — not "some chip exists somewhere" — decide whether to block.
+    const nodeBefore = collapsed ? nodeAt(box, startNode, offset - 1) : null
+    const nodeAfter = collapsed ? nodeAt(box, startNode, offset) : null
+
+    const blocked = shouldBlockDeletion({
+      key: event.key,
+      collapsed,
+      offset,
+      nodeLength,
+      insideChip: isChip(startNode) || isChip(range.endContainer),
+      spansChip: !collapsed && chips.some((chip) => range.intersectsNode(chip)),
+      nodeBeforeIsChip: isChip(nodeBefore),
+      nodeAfterIsChip: isChip(nodeAfter),
+    })
+
+    if (blocked) event.preventDefault()
   }
 
   return (
@@ -140,6 +157,30 @@ export function CommentComposer({
       aria-disabled={disabled || undefined}
     />
   )
+}
+
+/**
+ * The node a caret position sits against.
+ *
+ * When the caret is at the very start of a text node, the thing Backspace would
+ * remove is the node BEFORE it in the box — not anything inside this node.
+ * Walking the box's own child list is what finds it; `previousSibling` is not
+ * reliable here because the browser splits text nodes as the operator types.
+ */
+function nodeAt(box: HTMLElement, current: Node, offset: number): Node | null {
+  const children: Node[] = Array.from(box.childNodes)
+  const index = children.indexOf(current)
+  if (index === -1) {
+    // The caret is inside a chip or a wrapper; fall back to the parent chain.
+    let node: Node | null = current
+    while (node && node.parentNode !== box) node = node.parentNode
+    if (!node) return null
+    const own = children.indexOf(node)
+    return own > 0 ? children[own - 1]! : null
+  }
+  if (offset < 0) return index > 0 ? children[index - 1]! : null
+  if (offset > 0) return null
+  return index > 0 ? children[index - 1]! : null
 }
 
 /**

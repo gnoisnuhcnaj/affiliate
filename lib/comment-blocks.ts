@@ -79,6 +79,45 @@ export function readBlocks(nodes: readonly ReadableNode[]): CommentBlock[] {
 }
 
 /**
+ * Whether a deletion must be refused because it would remove a chip.
+ *
+ * The test is deliberately narrow: only a chip AT the caret is protected. Asking
+ * instead "is there a chip anywhere after the caret?" blocks backspace on every
+ * character of text that happens to sit before a link — which is most of a
+ * comment — and makes ordinary text impossible to delete.
+ *
+ * Expressed as plain data so the rule can be tested without a browser.
+ */
+export interface DeletionContext {
+  key: string
+  collapsed: boolean
+  /** Caret offset inside its node; only meaningful when collapsed. */
+  offset: number
+  /** Length of the node holding the caret. */
+  nodeLength: number
+  /** The caret (or either end of the selection) is inside a chip. */
+  insideChip: boolean
+  /** A non-collapsed selection reaches over a chip. */
+  spansChip: boolean
+  /** For Backspace: the node immediately before the caret is a chip. */
+  nodeBeforeIsChip: boolean
+  /** For Delete: the node immediately after the caret is a chip. */
+  nodeAfterIsChip: boolean
+}
+
+export function shouldBlockDeletion(ctx: DeletionContext): boolean {
+  if (ctx.key !== 'Backspace' && ctx.key !== 'Delete') return false
+  if (ctx.insideChip || ctx.spansChip) return true
+
+  // A collapsed caret only endangers the chip it is directly touching — at the
+  // very start of the node after it (Backspace) or the very end of the node
+  // before it (Delete).
+  if (!ctx.collapsed) return false
+  if (ctx.key === 'Backspace') return ctx.offset === 0 && ctx.nodeBeforeIsChip
+  return ctx.offset >= ctx.nodeLength && ctx.nodeAfterIsChip
+}
+
+/**
  * The chips a box must always contain, keyed by product id.
  *
  * Used after every edit: if a chip has gone missing — deleted, or overwritten by
