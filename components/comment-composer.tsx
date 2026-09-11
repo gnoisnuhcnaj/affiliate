@@ -2,7 +2,13 @@
 
 import { useEffect, useRef } from 'react'
 import type { CommentBlock } from '@/db/schema'
-import { commentBoxLines, LINK_ATTR, readBlocks } from '@/lib/comment-blocks'
+import {
+  CARET_ANCHOR,
+  commentBoxLines,
+  LINK_ATTR,
+  missingChipIds,
+  readBlocks,
+} from '@/lib/comment-blocks'
 import type { PublicationLink } from '@/lib/publication-draft'
 
 /**
@@ -58,14 +64,56 @@ export function CommentComposer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signature, linkSignature])
 
+  const requiredIds = featured.map((l) => l.productId ?? null)
+
   const readBack = () => {
     const box = boxRef.current
     if (!box) return
+
+    // A chip can still be lost even with deletions blocked — a drag, a
+    // selection spanning it, or a browser quirk. Restoring here is what makes
+    // "cannot be deleted" true rather than merely likely.
+    if (missingChipIds(Array.from(box.childNodes), requiredIds).length > 0) {
+      shownRef.current = ''
+      box.replaceChildren(...renderBlocks(blocks, featured))
+      return
+    }
+
     const next = readBlocks(Array.from(box.childNodes))
     // Recorded before reporting upward, so the echo coming back down is
     // recognised as ours and does not trigger a rebuild.
     shownRef.current = JSON.stringify(next)
     onChange(next)
+  }
+
+  /**
+   * Refuse any deletion that would touch a chip.
+   *
+   * `contenteditable=false` alone is not enough: Backspace at the start of the
+   * box, or a selection reaching across a chip, still removes it in every
+   * browser tested.
+   */
+  const guardDeletion = (event: React.KeyboardEvent<HTMLDivElement>): boolean => {
+    const box = boxRef.current
+    if (!box) return false
+    if (event.key !== 'Backspace' && event.key !== 'Delete') return false
+
+    const selection = window.getSelection()
+    if (!selection || selection.rangeCount === 0) return false
+
+    const range = selection.getRangeAt(0)
+    const chips = Array.from(box.querySelectorAll(`[${LINK_ATTR}]`))
+    if (chips.length === 0) return false
+
+    const touchesChip =
+      chips.some((chip) => range.intersectsNode(chip)) ||
+      // Collapsed right after a chip means Backspace would eat the chip itself.
+      (range.collapsed &&
+        chips.some((chip) => chip.compareDocumentPosition(range.startContainer) === Node.DOCUMENT_POSITION_FOLLOWING))
+
+    if (!touchesChip) return false
+    event.preventDefault()
+    return true
   }
 
   return (
@@ -78,6 +126,9 @@ export function CommentComposer({
       aria-label="Teks komentar bersama"
       onInput={readBack}
       onBlur={readBack}
+      onKeyDown={(e) => {
+        guardDeletion(e)
+      }}
       // A pasted link or rich HTML would smuggle in nodes this model cannot
       // read back, so paste is reduced to plain text.
       onPaste={(e) => {
@@ -104,7 +155,15 @@ function renderBlocks(blocks: CommentBlock[], featured: PublicationLink[]): Node
   let first = true
   for (const line of commentBoxLines(blocks, featured)) {
     if (!first) nodes.push(document.createElement('br'))
-    nodes.push(line.chip ? linkChip(line) : document.createTextNode(line.label))
+    if (line.chip) {
+      nodes.push(linkChip(line))
+      // A caret cannot sit inside a non-editable chip, and an empty text node
+      // holds no caret either — so without this anchor there is nowhere to
+      // click to the right of a chip and carry on typing.
+      nodes.push(document.createTextNode(CARET_ANCHOR))
+    } else {
+      nodes.push(document.createTextNode(line.label))
+    }
     first = false
   }
   return nodes

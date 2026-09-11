@@ -26,6 +26,16 @@ export const NODE_TEXT = 3
 export const NODE_ELEMENT = 1
 
 /**
+ * A zero-width space placed right after each chip.
+ *
+ * A caret cannot land in an empty text node, so without this the operator could
+ * not click to the right of a chip and start typing again — the chip was the
+ * last thing in the box with nowhere to put the cursor. It is stripped again
+ * when the box is read back, so it never reaches the stored comment.
+ */
+export const CARET_ANCHOR = '​'
+
+/**
  * Read a comment box back into blocks.
  *
  * Each run of text becomes one text block; each chip becomes a link block that
@@ -37,7 +47,10 @@ export function readBlocks(nodes: readonly ReadableNode[]): CommentBlock[] {
   let buffer = ''
 
   const flush = () => {
-    if (buffer.trim() !== '') out.push({ kind: 'text', value: buffer })
+    // The caret anchor is a rendering device, not text anyone typed, so it is
+    // removed before the value is stored.
+    const value = (buffer ?? '').split(CARET_ANCHOR).join('')
+    if (value.trim() !== '') out.push({ kind: 'text', value })
     buffer = ''
   }
 
@@ -63,6 +76,30 @@ export function readBlocks(nodes: readonly ReadableNode[]): CommentBlock[] {
   }
   flush()
   return out
+}
+
+/**
+ * The chips a box must always contain, keyed by product id.
+ *
+ * Used after every edit: if a chip has gone missing — deleted, or overwritten by
+ * a paste — the box is rebuilt rather than allowed to save a comment that has
+ * silently lost a link.
+ */
+export function missingChipIds(
+  nodes: readonly ReadableNode[],
+  required: readonly (string | null)[],
+): string[] {
+  const present = new Set<string>()
+  for (const node of nodes) {
+    if (node.nodeType !== NODE_ELEMENT) continue
+    if (!node.hasAttribute?.(LINK_ATTR)) continue
+    present.add(node.getAttribute?.(LINK_ATTR) ?? '')
+  }
+  return required.filter((id) => !present.has(id ?? '')).map((id) => id ?? '')
+}
+
+export function hasChip(nodes: readonly ReadableNode[], linkAttr: string): boolean {
+  return nodes.some((n) => n.nodeType === NODE_ELEMENT && n.hasAttribute?.(linkAttr) === true)
 }
 
 /** What a comment box should show, in render order. */

@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { commentBoxLines, LINK_ATTR, NODE_ELEMENT, NODE_TEXT, readBlocks } from '@/lib/comment-blocks'
+import {
+  CARET_ANCHOR,
+  commentBoxLines,
+  LINK_ATTR,
+  missingChipIds,
+  NODE_ELEMENT,
+  NODE_TEXT,
+  readBlocks,
+} from '@/lib/comment-blocks'
 
 /**
  * The composer's DOM contract, pinned without a browser.
@@ -59,6 +67,38 @@ describe('readBlocks', () => {
 
   it('drops a text run that is only whitespace', () => {
     expect(readBlocks([text('   ')])).toEqual([])
+  })
+
+  it('strips the caret anchor so it never reaches the stored comment', () => {
+    // The anchor exists only so a caret can sit beside a chip. Left in, it would
+    // ship as an invisible character in the published comment.
+    const blocks = readBlocks([chip('p1'), text(CARET_ANCHOR), text('setelah chip')])
+    expect(blocks).toEqual([
+      { kind: 'links', productId: 'p1' },
+      { kind: 'text', value: 'setelah chip' },
+    ])
+    expect(JSON.stringify(blocks)).not.toContain(CARET_ANCHOR)
+  })
+
+  it('keeps text the operator typed around the anchor', () => {
+    const blocks = readBlocks([text('sebelum'), text(CARET_ANCHOR), chip('p1')])
+    expect(blocks[0]).toEqual({ kind: 'text', value: 'sebelum' })
+  })
+})
+
+describe('missingChipIds', () => {
+  it('reports nothing when every required chip is present', () => {
+    expect(missingChipIds([text('a'), chip('p1'), chip('p2')], ['p1', 'p2'])).toEqual([])
+  })
+
+  it('reports the chip that went missing', () => {
+    // This is the safety net behind "links cannot be deleted": even if a browser
+    // lets one through, the box is rebuilt instead of saved without it.
+    expect(missingChipIds([text('a'), chip('p1')], ['p1', 'p2'])).toEqual(['p2'])
+  })
+
+  it('reports every chip when the box was wiped', () => {
+    expect(missingChipIds([text('a')], ['p1', 'p2'])).toEqual(['p1', 'p2'])
   })
 })
 
