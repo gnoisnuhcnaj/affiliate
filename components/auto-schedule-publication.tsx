@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { CheckIcon, LoaderCircleIcon, LockIcon } from 'lucide-react'
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion'
 import { Badge } from '@/components/ui/badge'
@@ -49,6 +49,14 @@ export interface PublicationRowView {
     reason: string
   }
 }
+
+/**
+ * How long the operator must pause before the draft is saved.
+ *
+ * Long enough that typing a sentence is one request, short enough that a change
+ * is not lost when the tab is closed a moment later.
+ */
+const AUTOSAVE_DELAY_MS = 800
 
 const STAGE_TITLES: Record<StageKind, string> = {
   main: 'Postingan utama',
@@ -105,15 +113,57 @@ export function AutoSchedulePublication({
 }) {
   const [caption, setCaption] = useState(publication?.caption ?? '')
   const [commentText, setCommentText] = useState(publication?.commentText ?? '')
-  // A draft written before the block model has no blocks yet. Seeding one from
-  // its stored text keeps the editor populated: showing an empty board would
-  // read as though the copy had been lost, and would push the operator to
-  // retype what is already saved.
   const [blocks, setBlocks] = useState<CommentBlock[]>(
     seedCommentBlocks(publication?.commentBlocks, publication?.commentText),
   )
   const [saving, setSaving] = useState(false)
   const [dirty, setDirty] = useState(false)
+
+  const locked = Boolean(publication?.lockedAt)
+  const revision = publication?.revision ?? 1
+
+  /**
+   * Save without a button: a short pause after the last keystroke.
+   *
+   * The timer is cleared on every change, so a burst of typing is one request,
+   * not one per character. It is skipped entirely while locked or read-only,
+   * because there is nothing worth sending and the API would refuse it anyway.
+   */
+  const savedRef = useRef<string>('')
+  // The parent rebuilds this callback on every render, so keeping it in a ref
+  // stops the effect below from restarting — which would push the save back
+  // indefinitely whenever anything else re-rendered the panel.
+  const saveRef = useRef(onSaveDraft)
+  // Written in an effect, not during render: assigning a ref while rendering
+  // breaks under concurrent rendering and offscreen pre-rendering.
+  useEffect(() => {
+    saveRef.current = onSaveDraft
+  }, [onSaveDraft])
+
+  useEffect(() => {
+    if (!dirty) return
+    if (locked || !canEdit) return
+
+    const fingerprint = JSON.stringify({ caption, commentText, blocks, revision })
+    if (fingerprint === savedRef.current) return
+
+    const timer = setTimeout(() => {
+      savedRef.current = fingerprint
+      setSaving(true)
+      void saveRef.current({
+        caption,
+        commentText,
+        commentBlocks: blocks,
+        expectedRevision: revision,
+      })
+        .then(() => setDirty(false))
+        .finally(() => setSaving(false))
+    }, AUTOSAVE_DELAY_MS)
+
+    return () => clearTimeout(timer)
+    // `revision` is included so a save after a refetch still carries the number
+    // the server last sent, rather than one the lock check has moved past.
+  }, [dirty, caption, commentText, blocks, revision, locked, canEdit])
 
   // Reset when another Content is chosen: without this the editor would keep
   // showing the previous Content's copy as if it were this one's.
@@ -124,20 +174,8 @@ export function AutoSchedulePublication({
     setDirty(false)
   }, [contentId, publication?.caption, publication?.commentText, publication?.commentBlocks])
 
-  const locked = Boolean(publication?.lockedAt)
-  const revision = publication?.revision ?? 1
   const missing = publication?.missingProducts ?? []
   const links = publication?.links ?? []
-
-  const save = async () => {
-    setSaving(true)
-    try {
-      await onSaveDraft({ caption, commentText, commentBlocks: blocks, expectedRevision: revision })
-      setDirty(false)
-    } finally {
-      setSaving(false)
-    }
-  }
 
   return (
     <div className="flex flex-col gap-4">
@@ -212,13 +250,12 @@ export function AutoSchedulePublication({
             Materi dikunci — semua platform memakai versi ini.
           </div>
         ) : (
-          canEdit && (
-            <div className="flex items-center gap-2">
-              <Button size="sm" onClick={() => void save()} disabled={saving || busy || !dirty}>
-                {saving ? 'Menyimpan...' : 'Simpan materi'}
-              </Button>
-              {dirty && <span className="text-xs text-muted-foreground">Belum disimpan</span>}
-            </div>
+          // Saving is automatic, so the only thing left to show is that it is
+          // happening — a button would invite a click that changes nothing.
+          canEdit && saving && (
+            <p className="text-xs text-muted-foreground" role="status">
+              Menyimpan...
+            </p>
           )
         )}
       </FieldGroup>
