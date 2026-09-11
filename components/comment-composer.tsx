@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from 'react'
 import type { CommentBlock } from '@/db/schema'
+import { commentBoxLines, LINK_ATTR, readBlocks } from '@/lib/comment-blocks'
 import type { PublicationLink } from '@/lib/publication-draft'
 
 /**
@@ -19,9 +20,6 @@ import type { PublicationLink } from '@/lib/publication-draft'
  * input would move the caret to the end mid-typing.
  */
 
-/** The marker used in the DOM to find link chips when reading the box back. */
-const LINK_ATTR = 'data-affiliate-link'
-
 export function CommentComposer({
   blocks,
   links,
@@ -34,25 +32,40 @@ export function CommentComposer({
   onChange: (next: CommentBlock[]) => void
 }) {
   const boxRef = useRef<HTMLDivElement | null>(null)
+  // What the box currently shows, as the blocks we last read out of it. Used to
+  // tell our own echo apart from a real outside change.
+  const shownRef = useRef<string>('')
 
   const featured = links.filter((l) => !l.missing)
 
-  // Rebuild the box only when the Content changes or the link set itself does —
-  // never while the operator is typing, which would reset the caret.
   const signature = JSON.stringify(blocks)
+  const linkSignature = featured.map((l) => l.productId ?? '').join('|')
+
+  // Rebuild only for a change that did NOT come from this box — another Content
+  // being selected, or the link set changing underneath.
+  //
+  // Rebuilding on our own read-back is what made typing come out backwards:
+  // every keystroke replaced the box's children, which sends the caret back to
+  // the start, so the next character lands in front of the previous one.
   useEffect(() => {
     const box = boxRef.current
     if (!box) return
+    if (signature === shownRef.current) return
+    shownRef.current = signature
     box.replaceChildren(...renderBlocks(blocks, featured))
-    // `blocks` is read through `signature` on purpose: depending on the array
-    // itself would rebuild on every keystroke.
+    // Compared through the signatures, not the arrays, because a new array with
+    // the same contents arrives on every parent render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [signature, featured.length])
+  }, [signature, linkSignature])
 
   const readBack = () => {
     const box = boxRef.current
     if (!box) return
-    onChange(readBlocks(box))
+    const next = readBlocks(Array.from(box.childNodes))
+    // Recorded before reporting upward, so the echo coming back down is
+    // recognised as ours and does not trigger a rebuild.
+    shownRef.current = JSON.stringify(next)
+    onChange(next)
   }
 
   return (
@@ -81,73 +94,35 @@ export function CommentComposer({
 /**
  * Build the DOM for one block list.
  *
- * Text blocks become plain text nodes; link blocks become locked chips. A text
- * block is followed by a line break so the operator can keep typing after a
- * link instead of fighting a stale caret.
+ * Text runs and locked chips come from `commentBoxLines`, and each line after
+ * the first is preceded by a break so chips read as their own lines instead of
+ * drifting into the sentence — the drift was what made spacing look like it
+ * jumped while typing.
  */
 function renderBlocks(blocks: CommentBlock[], featured: PublicationLink[]): Node[] {
   const nodes: Node[] = []
-  for (const block of blocks) {
-    if (block.kind === 'text') {
-      if (block.value !== '') nodes.push(document.createTextNode(block.value))
-      continue
-    }
-    const targeted = block.productId ? featured.filter((l) => l.productId === block.productId) : featured
-    for (const link of targeted) {
-      nodes.push(linkChip(link))
-    }
+  let first = true
+  for (const line of commentBoxLines(blocks, featured)) {
+    if (!first) nodes.push(document.createElement('br'))
+    nodes.push(line.chip ? linkChip(line) : document.createTextNode(line.label))
+    first = false
   }
   return nodes
 }
 
-/** One locked link line: not editable, not deletable from inside the box. */
-function linkChip(link: PublicationLink): Node {
+/**
+ * One locked link line: not editable, not deletable from inside the box.
+ *
+ * No trailing space is appended — that space used to travel with the chip and
+ * made the text appear to jump sideways while typing.
+ */
+function linkChip(line: { productId: string | null; label: string }): HTMLElement {
   const wrap = document.createElement('span')
-  wrap.setAttribute(LINK_ATTR, link.productId ?? '')
+  wrap.setAttribute(LINK_ATTR, line.productId ?? '')
   wrap.contentEditable = 'false'
   wrap.className =
-    'mx-0.5 inline-flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 align-baseline text-xs text-muted-foreground select-none'
-  const text = document.createTextNode(`${link.productName}: ${link.affiliateUrl || 'link affiliate belum ada'}`)
-  wrap.appendChild(text)
-  // A leading space keeps the caret out of the chip when typing right before it.
-  return document.createRange().createContextualFragment(wrap.outerHTML + ' ')
+    'inline-flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 align-baseline text-xs text-muted-foreground select-none'
+  wrap.textContent = line.label
+  return wrap
 }
 
-/**
- * Read the box back into blocks.
- *
- * Every run of text becomes one text block; each chip becomes a link block.
- * This is what keeps links undeletable end to end: even if the DOM lost one,
- * it would be re-created from the registry on the next render.
- */
-function readBlocks(box: HTMLElement): CommentBlock[] {
-  const out: CommentBlock[] = []
-  let buffer = ''
-
-  const flush = () => {
-    if (buffer.trim() !== '') out.push({ kind: 'text', value: buffer })
-    buffer = ''
-  }
-
-  for (const node of Array.from(box.childNodes)) {
-    if (node.nodeType === Node.TEXT_NODE) {
-      buffer += node.textContent ?? ''
-      continue
-    }
-    if (node.nodeType !== Node.ELEMENT_NODE) continue
-    const el = node as HTMLElement
-    if (el.hasAttribute(LINK_ATTR)) {
-      flush()
-      const productId = el.getAttribute(LINK_ATTR)
-      out.push(productId ? { kind: 'links', productId } : { kind: 'links' })
-      continue
-    }
-    if (el.tagName === 'BR') {
-      buffer += '\n'
-      continue
-    }
-    buffer += el.textContent ?? ''
-  }
-  flush()
-  return out
-}

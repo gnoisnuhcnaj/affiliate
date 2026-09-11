@@ -1,0 +1,101 @@
+import { describe, expect, it } from 'vitest'
+import { commentBoxLines, LINK_ATTR, NODE_ELEMENT, NODE_TEXT, readBlocks } from '@/lib/comment-blocks'
+
+/**
+ * The composer's DOM contract, pinned without a browser.
+ *
+ * These two functions are the whole bridge between what the operator types and
+ * what gets stored, so a mistake here is a comment that loses its text — or one
+ * that quietly drops a link.
+ */
+
+/** Stand-in for a DOM node: only the fields the reader touches. */
+function text(value: string) {
+  return { nodeType: NODE_TEXT, textContent: value }
+}
+
+function chip(productId: string | null) {
+  return {
+    nodeType: NODE_ELEMENT,
+    tagName: 'SPAN',
+    textContent: 'ignored — chips are read by id, never by text',
+    hasAttribute: (name: string) => name === LINK_ATTR,
+    getAttribute: () => productId,
+  }
+}
+
+function br() {
+  return { nodeType: NODE_ELEMENT, tagName: 'BR', textContent: null }
+}
+
+describe('readBlocks', () => {
+  it('reads text around a chip back in the order it appears', () => {
+    const blocks = readBlocks([text('Beli di sini '), chip('p1'), text(' makasih')])
+
+    expect(blocks).toEqual([
+      { kind: 'text', value: 'Beli di sini ' },
+      { kind: 'links', productId: 'p1' },
+      { kind: 'text', value: ' makasih' },
+    ])
+  })
+
+  it('reads a chip by its id, never by its text', () => {
+    // A chip whose visible text was tampered with still points at the same
+    // product: the stored block carries only a reference.
+    const blocks = readBlocks([chip('p1')])
+    expect(blocks).toEqual([{ kind: 'links', productId: 'p1' }])
+    expect(JSON.stringify(blocks)).not.toContain('shopee')
+  })
+
+  it('treats an empty marker as a link block for every product', () => {
+    expect(readBlocks([chip('')])).toEqual([{ kind: 'links' }])
+    expect(readBlocks([chip(null)])).toEqual([{ kind: 'links' }])
+  })
+
+  it('keeps a line break as part of the surrounding text', () => {
+    const blocks = readBlocks([text('satu'), br(), text('dua')])
+    expect(blocks).toEqual([{ kind: 'text', value: 'satu\ndua' }])
+  })
+
+  it('drops a text run that is only whitespace', () => {
+    expect(readBlocks([text('   ')])).toEqual([])
+  })
+})
+
+describe('commentBoxLines', () => {
+  const featured = [
+    { productId: 'p1', productName: 'Serum Glowing', affiliateUrl: 'https://aff.shopee/serum' },
+    { productId: 'p2', productName: 'Vitamin C', affiliateUrl: 'https://aff.shopee/vitc' },
+  ]
+
+  it('marks text lines editable and link lines as chips', () => {
+    const lines = commentBoxLines(
+      [{ kind: 'text', value: 'promo' }, { kind: 'links' }],
+      featured,
+    )
+    expect(lines[0]?.chip).toBe(false)
+    expect(lines.slice(1).every((l) => l.chip)).toBe(true)
+  })
+
+  it('gives each product its own line so chips never drift into a sentence', () => {
+    const lines = commentBoxLines([{ kind: 'links' }], featured)
+    expect(lines.map((l) => l.label)).toEqual([
+      'Serum Glowing: https://aff.shopee/serum',
+      'Vitamin C: https://aff.shopee/vitc',
+    ])
+  })
+
+  it('renders only the named product when a block targets one', () => {
+    const lines = commentBoxLines([{ kind: 'links', productId: 'p2' }], featured)
+    expect(lines).toHaveLength(1)
+    expect(lines[0]?.label).toContain('Vitamin C')
+  })
+
+  it('says so when a product has no affiliate link yet', () => {
+    const lines = commentBoxLines(
+      [{ kind: 'links' }],
+      [{ productId: 'p1', productName: 'Tanpa Link', affiliateUrl: '' }],
+    )
+    expect(lines[0]?.label).toContain('belum ada')
+  })
+})
