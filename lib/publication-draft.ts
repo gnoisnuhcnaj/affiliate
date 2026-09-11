@@ -8,6 +8,7 @@ import {
   productAffiliateLinks,
   products,
   type AffiliatePlatform,
+  type CommentBlock,
 } from '@/db/schema'
 import { getCaptionTemplate, renderCaption } from './settings'
 
@@ -41,7 +42,10 @@ export interface PublicationDraft {
   id: string
   contentId: string
   caption: string
+  /** Plain text kept for drafts predating the block model. */
   commentText: string
+  /** Ordered text/link blocks — the current model. Empty means legacy. */
+  commentBlocks: CommentBlock[]
   revision: number
   lockedAt: string | null
 }
@@ -85,7 +89,7 @@ export async function getOrCreatePublication(db: DbConnection, contentId: string
     updatedAt: new Date().toISOString(),
   }
   await db.insert(autoSchedulePublications).values(created)
-  return { id: created.id, contentId, caption, commentText: '', revision: 1, lockedAt: null }
+  return { id: created.id, contentId, caption, commentText: '', commentBlocks: [], revision: 1, lockedAt: null }
 }
 
 /**
@@ -137,19 +141,81 @@ export async function listPublicationLinks(db: DbConnection, contentId: string):
 }
 
 /**
- * Free text plus the mandatory link lines.
+ * Assemble the comment that will actually be sent, block by block.
+ *
+ * A `links` block carries no URL — only which product it stands for. The URLs
+ * are expanded from the registry here, so a link fixed in the registry is what
+ * goes out even if this draft predates the fix, and no edit can delete one.
+ *
+ * Text blocks render in their stored order, so free text can sit before,
+ * BETWEEN, and after the links: name one product per links block to interleave
+ * them, or leave `productId` unset for the whole list at once.
  *
  * Kept as a pure function so the preview the editor shows is literally the
  * string the later stages send — there is no second composition path to drift.
  */
-export function composeCommentText(
-  commentText: string,
-  links: Array<{ productName: string; affiliateUrl: string }>,
+export function composeCommentBlocks(
+  blocks: CommentBlock[],
+  links: Array<{ productName: string; affiliateUrl: string } & { productId?: string | null }>,
+  legacyCommentText: string = '',
 ): string {
   const usable = links.filter((l) => l.affiliateUrl.trim() !== '')
-  if (usable.length === 0) return commentText.trimEnd()
-  const block = usable.map((l) => `${l.productName}: ${l.affiliateUrl}`).join('\n')
-  return `${commentText.trimEnd()}\n\n${block}`
+  const line = (l: { productName: string; affiliateUrl: string }) => `${l.productName}: ${l.affiliateUrl}`
+  const allBlock = usable.map(line).join('\n')
+
+  // No blocks yet means a draft written before this model existed; its plain
+  // text still composes the way it always did.
+  if (blocks.length === 0) {
+    return [legacyCommentText.trimEnd(), allBlock].filter((s) => s !== '').join('\n\n')
+  }
+
+  const parts: string[] = []
+  for (const item of blocks) {
+    if (item.kind === 'text') {
+      const value = item.value.trim()
+      if (value !== '') parts.push(value)
+      continue
+    }
+    const block = item.productId
+      ? usable
+          .filter((l) => l.productId === item.productId)
+          .map(line)
+          .join('\n')
+      : allBlock
+    // An empty link list renders nothing rather than a blank gap, so a comment
+    // composed before any product was attached still reads cleanly.
+    if (block !== '') parts.push(block)
+  }
+  return parts.join('\n\n')
+}
+
+/**
+ * Keep only well-formed blocks, preserving their order.
+ *
+ * Returns null when nothing usable was supplied, so a caller that sends no
+ * blocks leaves the stored list alone instead of wiping it.
+ *
+ * A `links` block carries no URL by design — a client cannot smuggle a link
+ * into the comment, it can only say where the registry's links belong.
+ */
+export function sanitizeCommentBlocks(input: unknown): CommentBlock[] | null {
+  if (!Array.isArray(input)) return null
+  const out: CommentBlock[] = []
+  for (const raw of input) {
+    if (!raw || typeof raw !== 'object') continue
+    const item = raw as { kind?: unknown; value?: unknown; productId?: unknown }
+    if (item.kind === 'links') {
+      // Only the reference is kept — never a URL. A client may say WHICH
+      // product's link belongs here, not what that link is.
+      const productId = typeof item.productId === 'string' ? item.productId : null
+      out.push(productId ? { kind: 'links', productId } : { kind: 'links' })
+      continue
+    }
+    if (item.kind === 'text' && typeof item.value === 'string') {
+      out.push({ kind: 'text', value: item.value })
+    }
+  }
+  return out.length > 0 ? out : null
 }
 
 export async function getPublicationView(db: DbConnection, contentId: string): Promise<PublicationView | null> {
@@ -158,7 +224,11 @@ export async function getPublicationView(db: DbConnection, contentId: string): P
   return {
     ...draft,
     links,
-    previewComment: composeCommentText(draft.commentText, links.filter((l) => !l.missing)),
+    previewComment: composeCommentBlocks(
+      draft.commentBlocks,
+      links.filter((l) => !l.missing),
+      draft.commentText,
+    ),
     missingProducts: links.filter((l) => l.missing).map((l) => l.productName),
   }
 }
@@ -173,7 +243,12 @@ export async function getPublicationView(db: DbConnection, contentId: string): P
 export async function savePublication(
   db: DbConnection,
   contentId: string,
-  input: { caption: string; commentText: string; expectedRevision: number },
+  input: {
+    caption: string
+    commentText: string
+    commentBlocks?: CommentBlock[]
+    expectedRevision: number
+  },
 ): Promise<PublicationDraft> {
   const current = await getOrCreatePublication(db, contentId)
   // Checked before the write, not after: an UPDATE that matches nothing cannot
@@ -181,11 +256,16 @@ export async function savePublication(
   // those two apart is the difference between "reload and retry" and "stop".
   if (current.lockedAt) throw new Error('Materi publikasi sudah terkunci dan tidak bisa diubah')
 
+  // Only well-formed blocks are stored: a malformed list would silently drop the
+  // links at send time, which is the one thing this model must not do.
+  const blocks = sanitizeCommentBlocks(input.commentBlocks)
+
   const updated = await db
     .update(autoSchedulePublications)
     .set({
       caption: input.caption,
       commentText: input.commentText,
+      ...(blocks ? { commentBlocks: blocks } : {}),
       revision: input.expectedRevision + 1,
       updatedAt: new Date().toISOString(),
     })
@@ -207,6 +287,7 @@ function toDraft(row: typeof autoSchedulePublications.$inferSelect): Publication
     contentId: row.contentId,
     caption: row.caption,
     commentText: row.commentText,
+    commentBlocks: row.commentBlocks,
     revision: row.revision,
     lockedAt: row.lockedAt,
   }

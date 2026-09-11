@@ -5,7 +5,7 @@ import { createTestDb } from './helpers/test-db'
 import { accounts, autoSchedulePublications, contentProducts, contents, productAffiliateLinks, products } from '@/db/schema'
 import { setCaptionTemplate } from '@/lib/settings'
 import {
-  composeCommentText,
+  composeCommentBlocks,
   getOrCreatePublication,
   listPublicationLinks,
   savePublication,
@@ -157,12 +157,16 @@ describe('listPublicationLinks', () => {
   })
 })
 
-describe('composeCommentText', () => {
+describe('composeCommentBlocks — legacy plain text', () => {
   it('appends the mandatory affiliate links after the free text', () => {
-    const composed = composeCommentText('Beli di sini ya', [
-      { productName: 'Serum Glowing', affiliateUrl: 'https://aff.shopee/serum' },
-      { productName: 'Vitamin C', affiliateUrl: 'https://aff.shopee/vitc' },
-    ])
+    const composed = composeCommentBlocks(
+      [],
+      [
+        { productName: 'Serum Glowing', affiliateUrl: 'https://aff.shopee/serum' },
+        { productName: 'Vitamin C', affiliateUrl: 'https://aff.shopee/vitc' },
+      ],
+      'Beli di sini ya',
+    )
 
     expect(composed.startsWith('Beli di sini ya')).toBe(true)
     expect(composed).toContain('Serum Glowing: https://aff.shopee/serum')
@@ -170,7 +174,77 @@ describe('composeCommentText', () => {
   })
 
   it('returns only the free text when there are no products', () => {
-    expect(composeCommentText('Halo', [])).toBe('Halo')
+    expect(composeCommentBlocks([], [], 'Halo')).toBe('Halo')
+  })
+})
+
+/**
+ * The block model is what lets free text sit BETWEEN links, not only around
+ * them: the operator arranges text and a link marker in any order, and the
+ * links are expanded from the registry at send time.
+ */
+describe('composeCommentBlocks', () => {
+  const links = [
+    { productId: 'p1', productName: 'Serum Glowing', affiliateUrl: 'https://aff.shopee/serum' },
+    { productId: 'p2', productName: 'Vitamin C', affiliateUrl: 'https://aff.shopee/vitc' },
+  ]
+
+  it('places text before, between, and after the links in block order', () => {
+    // One product per links block is what makes "between" possible: naming the
+    // whole list twice would repeat every link instead of interleaving them.
+    const composed = composeCommentBlocks(
+      [
+        { kind: 'text', value: 'Beli di sini ya' },
+        { kind: 'links', productId: 'p1' },
+        { kind: 'text', value: 'atau cek yang ini' },
+        { kind: 'links', productId: 'p2' },
+        { kind: 'text', value: 'makasih!' },
+      ],
+      links,
+    )
+
+    const at = (s: string) => composed.indexOf(s)
+    expect(at('Beli di sini ya')).toBeLessThan(at('Serum Glowing'))
+    expect(at('Serum Glowing')).toBeLessThan(at('atau cek yang ini'))
+    expect(at('atau cek yang ini')).toBeLessThan(at('Vitamin C'))
+    expect(at('Vitamin C')).toBeLessThan(at('makasih!'))
+  })
+
+  it('expands an untargeted links block into one line per product', () => {
+    const composed = composeCommentBlocks([{ kind: 'links' }], links)
+    expect(composed).toContain('Serum Glowing: https://aff.shopee/serum')
+    expect(composed).toContain('Vitamin C: https://aff.shopee/vitc')
+  })
+
+  it('does not repeat a link that has no block asking for it', () => {
+    const composed = composeCommentBlocks(
+      [{ kind: 'links', productId: 'p1' }, { kind: 'text', value: 'selesai' }],
+      links,
+    )
+    expect(composed).not.toContain('Vitamin C')
+    expect(composed).toContain('Serum Glowing: https://aff.shopee/serum')
+  })
+
+  it('falls back to commentText when no blocks are stored yet', () => {
+    // Rows written before the block model must keep composing as they always
+    // did — otherwise every existing draft would silently lose its copy.
+    const composed = composeCommentBlocks([], links, 'Teks lama')
+    expect(composed).toContain('Teks lama')
+    expect(composed).toContain('Serum Glowing: https://aff.shopee/serum')
+  })
+
+  it('skips an empty links block rather than leaving a blank gap', () => {
+    const composed = composeCommentBlocks(
+      [{ kind: 'text', value: 'Halo' }, { kind: 'links' }, { kind: 'text', value: 'Dadah' }],
+      [],
+    )
+    expect(composed).toBe('Halo\n\nDadah')
+  })
+
+  it('never stores the URL in a text block', () => {
+    const composed = composeCommentBlocks([{ kind: 'text', value: 'promo' }], links)
+    // A text-only block list must not leak a product URL into the comment.
+    expect(composed).toBe('promo')
   })
 })
 

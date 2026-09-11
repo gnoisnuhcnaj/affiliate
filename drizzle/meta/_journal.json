@@ -225,6 +225,13 @@
       "when": 1789016906406,
       "tag": "0031_mature_ben_urich",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1789138430291,
+      "tag": "0032_lowly_red_skull",
+      "breakpoints": true
     }
   ]
 }

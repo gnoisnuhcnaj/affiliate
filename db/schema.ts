@@ -447,6 +447,22 @@ export const autoScheduleQueue = pgTable(
  * list of object-storage keys — URLs are derived at send time because provider
  * URLs expire.
  */
+/**
+ * One piece of the self-comment, in order.
+ *
+ * `text` is what the operator typed. `links` is a marker standing for product
+ * links at that spot: with no `productId` it means every link, and with one it
+ * means that product's line — which is what lets free text sit BETWEEN links.
+ *
+ * URLs are never stored here, only references: they are resolved from the
+ * registry at send time. That is what makes the links undeletable — the
+ * operator arranges text around them, and a link fixed in the registry is what
+ * goes out.
+ */
+export type CommentBlock =
+  | { kind: 'text'; value: string }
+  | { kind: 'links'; productId?: string | null }
+
 export interface PublicationSnapshot {
   caption: string
   commentText: string
@@ -486,8 +502,21 @@ export const autoSchedulePublications = pgTable(
       .unique(),
     /** Shared caption. No affiliate link is injected automatically. */
     caption: text('caption').notNull().default(''),
-    /** Free text of the self-comment; links are appended from the snapshot. */
+    /**
+     * Free text of the self-comment, kept for rows predating the block model.
+     * Superseded by `commentBlocks` whenever that is non-empty.
+     */
     commentText: text('comment_text').notNull().default(''),
+    /**
+     * The comment as an ordered list of blocks, so free text can sit BEFORE,
+     * BETWEEN, and AFTER the affiliate links.
+     *
+     * A `links` block is only a marker — the URLs themselves are never stored
+     * here but resolved from the registry at send time. That is what makes them
+     * undeletable: the operator arranges text around them, and a link fixed in
+     * the registry is what goes out.
+     */
+    commentBlocks: jsonb('comment_blocks').$type<CommentBlock[]>().notNull().default([]),
     /** Optimistic concurrency token — bumped on every accepted save. */
     revision: integer('revision').notNull().default(1),
     /** Set once publication starts; immutable afterwards. */

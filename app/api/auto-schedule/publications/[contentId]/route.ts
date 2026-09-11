@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
 import { requireAuth, requireRole } from '@/lib/api-auth-middleware'
-import { getPublicationView, savePublication } from '@/lib/publication-draft'
+import { getPublicationView, sanitizeCommentBlocks, savePublication } from '@/lib/publication-draft'
 
 /**
  * GET/PATCH the shared publication draft for one Content.
@@ -35,6 +35,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ conte
   const body = (await request.json().catch(() => null)) as {
     caption?: unknown
     commentText?: unknown
+    commentBlocks?: unknown
     expectedRevision?: unknown
   } | null
 
@@ -60,7 +61,12 @@ export async function PATCH(request: Request, context: { params: Promise<{ conte
 
   try {
     const db = await getDbOrThrow()
-    const saved = await savePublication(db, contentId, { caption, commentText, expectedRevision })
+    const saved = await savePublication(db, contentId, {
+      caption,
+      commentText,
+      commentBlocks: sanitizeCommentBlocks(body?.commentBlocks) ?? undefined,
+      expectedRevision,
+    })
     const view = await getPublicationView(db, contentId)
     return NextResponse.json({ ...saved, ...view })
   } catch (error) {

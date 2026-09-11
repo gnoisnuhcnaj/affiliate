@@ -22,8 +22,8 @@ import {
   type QueueContentGroupView,
   type QueueRowView,
 } from './auto-schedule-types'
+import type { CommentBlock } from '@/db/schema'
 import type { PublicationView } from '@/lib/publication-draft'
-import type { StageKind } from '@/lib/publication-stages'
 
 /**
  * Antrean Auto Schedule — two panes (ADR-0024).
@@ -164,23 +164,6 @@ export function AutoSchedulePanel() {
   // the library does not switch direction on its own (ADR-0024).
   const stacked = useIsMobile()
 
-  const approve = async (rowId: string) => {
-    setBusy(true)
-    try {
-      const res = await fetch(`${AUTO_SCHEDULE_API}/approve`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ ids: [rowId] }),
-      })
-      if (!res.ok) throw new Error('gagal')
-      await load()
-    } catch {
-      toast.error('Gagal menyetujui baris')
-    } finally {
-      setBusy(false)
-    }
-  }
-
   const sync = async () => {
     setBusy(true)
     try {
@@ -189,36 +172,6 @@ export function AutoSchedulePanel() {
       await load()
     } catch {
       toast.error('Gagal memeriksa status')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  /**
-   * Save one row's caption or date.
-   *
-   * Deliberately does NOT reload afterwards: a reload re-renders the list and
-   * the detail from scratch, which drops focus mid-edit and can scroll the
-   * chosen card out of view. The change is applied to local state instead, so
-   * what is on screen already matches what was saved.
-   */
-  const patchRow = async (rowId: string, patch: { caption?: string; scheduledFor?: string }) => {
-    setBusy(true)
-    try {
-      const res = await fetch(`${AUTO_SCHEDULE_API}/${rowId}`, {
-        method: 'PATCH',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(patch),
-      })
-      if (!res.ok) throw new Error('gagal')
-      setGroups((current) =>
-        (current ?? []).map((group) => ({
-          ...group,
-          rows: group.rows.map((row) => (row.id === rowId ? { ...row, ...patch } : row)),
-        })),
-      )
-    } catch {
-      toast.error('Gagal menyimpan perubahan')
     } finally {
       setBusy(false)
     }
@@ -234,6 +187,7 @@ export function AutoSchedulePanel() {
     contentId: string
     caption: string
     commentText: string
+    commentBlocks: CommentBlock[]
     expectedRevision: number
   }) => {
     setBusy(true)
@@ -244,6 +198,7 @@ export function AutoSchedulePanel() {
         body: JSON.stringify({
           caption: input.caption,
           commentText: input.commentText,
+          commentBlocks: input.commentBlocks,
           expectedRevision: input.expectedRevision,
         }),
       })
@@ -382,21 +337,7 @@ export function AutoSchedulePanel() {
               <div className="flex flex-col gap-2">
                 <AutoScheduleDetail
                   group={selected}
-                  busy={busy}
-                  engineConfigured={engineConfigured}
                   onBack={() => setSelectedId(null)}
-                  onApprove={(rowId) => void approve(rowId)}
-                  onChange={(rowId, patch) => void patchRow(rowId, patch)}
-                  onReportManual={(rowId) => {
-                    const row = selected.rows.find((r) => r.id === rowId)
-                    setManualTarget({
-                      rowId,
-                      platform: row?.platform ?? '',
-                      kind: 'main',
-                      resultUrl: row?.publishedUrl ?? null,
-                      resultAt: null,
-                    })
-                  }}
                 />
                 <AutoSchedulePublication
                   contentId={selected.contentId}

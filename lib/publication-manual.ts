@@ -10,7 +10,7 @@ import {
 } from '@/db/schema'
 import { createUnggahan, detectPlatform, updateUnggahan, validateUnggahan } from './api-unggahan'
 import { getQueueRow } from './api-auto-schedule'
-import { composeCommentText, listPublicationLinks } from './publication-draft'
+import { composeCommentBlocks, listPublicationLinks } from './publication-draft'
 import { syncRowStatus } from './publication-dispatch'
 import { ensureStages, stagesForPlatform, type StageKind } from './publication-stages'
 import { parseManualTime } from './wib-time'
@@ -237,7 +237,11 @@ async function lockDraftIfNeeded(
   const links = await listPublicationLinks(db, contentId)
   const snapshot: PublicationSnapshot = {
     caption: draft.caption,
-    commentText: composeCommentText(draft.commentText, links.filter((l) => !l.missing)),
+    commentText: composeCommentBlocks(
+      draft.commentBlocks,
+      links.filter((l) => !l.missing),
+      draft.commentText,
+    ),
     products: links
       .filter((l) => !l.missing)
       .map((l) => ({

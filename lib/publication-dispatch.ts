@@ -4,7 +4,7 @@ import type { DbConnection } from '@/db'
 import { accounts, autoSchedulePublications, autoScheduleQueue, autoScheduleStages } from '@/db/schema'
 import { API_SERVABLE_PLATFORMS } from './auto-schedule'
 import { getQueueRow } from './api-auto-schedule'
-import { composeCommentText, listPublicationLinks } from './publication-draft'
+import { composeCommentBlocks, listPublicationLinks } from './publication-draft'
 import { computeOverallStatus } from './publication-status'
 import { ensureStages, getStage, stagesForPlatform, type StageKind } from './publication-stages'
 
@@ -365,7 +365,11 @@ async function lockDraft(
         lockedAt,
         snapshot: {
           caption: draft.caption,
-          commentText: composeCommentText(draft.commentText, links.filter((l) => !l.missing)),
+          commentText: composeCommentBlocks(
+            draft.commentBlocks,
+            links.filter((l) => !l.missing),
+            draft.commentText,
+          ),
           products: links
             .filter((l) => !l.missing)
             .map((l) => ({

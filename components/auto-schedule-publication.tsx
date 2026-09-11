@@ -19,6 +19,8 @@ import {
   StepperTitle,
   StepperTrigger,
 } from '@/components/reui/stepper'
+import { CommentBlockEditor } from './comment-block-editor'
+import type { CommentBlock } from '@/db/schema'
 import { formatWibDate, formatWib, toDatetimeLocalValue } from '@/lib/wib-time'
 import type { PublicationView } from '@/lib/publication-draft'
 import type { StageKind, StageRecord } from '@/lib/publication-stages'
@@ -92,12 +94,18 @@ export function AutoSchedulePublication({
   rows: PublicationRowView[]
   busy: boolean
   canEdit: boolean
-  onSaveDraft: (input: { caption: string; commentText: string; expectedRevision: number }) => Promise<void>
+  onSaveDraft: (input: {
+    caption: string
+    commentText: string
+    commentBlocks: CommentBlock[]
+    expectedRevision: number
+  }) => Promise<void>
   onAutoPost: (rowId: string) => void
   onManual: (rowId: string, kind: StageKind) => void
 }) {
   const [caption, setCaption] = useState(publication?.caption ?? '')
   const [commentText, setCommentText] = useState(publication?.commentText ?? '')
+  const [blocks, setBlocks] = useState<CommentBlock[]>(publication?.commentBlocks ?? [])
   const [saving, setSaving] = useState(false)
   const [dirty, setDirty] = useState(false)
 
@@ -106,8 +114,9 @@ export function AutoSchedulePublication({
   useEffect(() => {
     setCaption(publication?.caption ?? '')
     setCommentText(publication?.commentText ?? '')
+    setBlocks(publication?.commentBlocks ?? [])
     setDirty(false)
-  }, [contentId, publication?.caption, publication?.commentText])
+  }, [contentId, publication?.caption, publication?.commentText, publication?.commentBlocks])
 
   const locked = Boolean(publication?.lockedAt)
   const revision = publication?.revision ?? 1
@@ -117,7 +126,7 @@ export function AutoSchedulePublication({
   const save = async () => {
     setSaving(true)
     try {
-      await onSaveDraft({ caption, commentText, expectedRevision: revision })
+      await onSaveDraft({ caption, commentText, commentBlocks: blocks, expectedRevision: revision })
       setDirty(false)
     } finally {
       setSaving(false)
@@ -148,21 +157,20 @@ export function AutoSchedulePublication({
         </Field>
 
         <Field>
-          <FieldLabel htmlFor="pub-comment">Komentar</FieldLabel>
+          <FieldLabel>Komentar</FieldLabel>
           <FieldContent>
-            <Textarea
-              id="pub-comment"
-              value={commentText}
+            <CommentBlockEditor
+              blocks={blocks}
+              links={links}
               disabled={locked || !canEdit}
-              aria-label="Teks komentar bersama"
-              onChange={(e) => {
-                setCommentText(e.target.value)
+              onChange={(next) => {
+                setBlocks(next)
                 setDirty(true)
               }}
-              className="min-h-20 text-sm"
             />
             <FieldDescription>
-              Teks bebas. Link affiliate semua produk ditambahkan otomatis dan tidak bisa dihapus.
+              Susun teks bebas di sekitar link affiliate. Baris link dikunci dan tidak bisa dihapus —
+              isinya selalu mengikuti registry produk.
             </FieldDescription>
           </FieldContent>
         </Field>

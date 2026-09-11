@@ -1,0 +1,1 @@
+ALTER TABLE "auto_schedule_publications" ADD COLUMN "comment_blocks" jsonb DEFAULT '[]'::jsonb NOT NULL;
