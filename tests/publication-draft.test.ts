@@ -9,6 +9,7 @@ import {
   getOrCreatePublication,
   listPublicationLinks,
   savePublication,
+  seedCommentBlocks,
 } from '@/lib/publication-draft'
 
 /**
@@ -183,6 +184,40 @@ describe('composeCommentBlocks — legacy plain text', () => {
  * them: the operator arranges text and a link marker in any order, and the
  * links are expanded from the registry at send time.
  */
+/**
+ * A draft written before the block model has no blocks. Seeding the editor from
+ * its plain text is what keeps the operator from facing an empty board — and
+ * from retyping copy that was never lost.
+ */
+describe('seedCommentBlocks', () => {
+  it('uses the stored blocks when the draft already has them', () => {
+    const stored = [{ kind: 'text' as const, value: 'sudah diatur' }]
+    expect(seedCommentBlocks(stored, 'teks lama')).toEqual(stored)
+  })
+
+  it('turns legacy plain text into an opening text block followed by links', () => {
+    expect(seedCommentBlocks([], 'Beli di sini ya')).toEqual([
+      { kind: 'text', value: 'Beli di sini ya' },
+      { kind: 'links' },
+    ])
+  })
+
+  it('starts with just the links when there is no stored copy at all', () => {
+    expect(seedCommentBlocks([], '')).toEqual([{ kind: 'links' }])
+    expect(seedCommentBlocks(undefined, undefined)).toEqual([{ kind: 'links' }])
+  })
+
+  it('seeds a legacy draft into the same text it composes today', () => {
+    // The seeded blocks must compose to what the old model produced, or
+    // opening the editor would silently change the comment.
+    const legacy = 'Beli di sini ya'
+    const links = [{ productName: 'Serum Glowing', affiliateUrl: 'https://aff.shopee/serum' }]
+    expect(composeCommentBlocks(seedCommentBlocks([], legacy), links)).toBe(
+      composeCommentBlocks([], links, legacy),
+    )
+  })
+})
+
 describe('composeCommentBlocks', () => {
   const links = [
     { productId: 'p1', productName: 'Serum Glowing', affiliateUrl: 'https://aff.shopee/serum' },
@@ -216,13 +251,16 @@ describe('composeCommentBlocks', () => {
     expect(composed).toContain('Vitamin C: https://aff.shopee/vitc')
   })
 
-  it('does not repeat a link that has no block asking for it', () => {
+  it('keeps a named link in the position its block asked for', () => {
+    // Naming p1 puts Serum FIRST; the un-named remainder still comes along, so
+    // ordering is honoured without dropping the rest.
     const composed = composeCommentBlocks(
       [{ kind: 'links', productId: 'p1' }, { kind: 'text', value: 'selesai' }],
       links,
     )
-    expect(composed).not.toContain('Vitamin C')
+    expect(composed.indexOf('Serum Glowing')).toBeLessThan(composed.indexOf('selesai'))
     expect(composed).toContain('Serum Glowing: https://aff.shopee/serum')
+    expect(composed).toContain('Vitamin C: https://aff.shopee/vitc')
   })
 
   it('falls back to commentText when no blocks are stored yet', () => {
@@ -241,9 +279,26 @@ describe('composeCommentBlocks', () => {
     expect(composed).toBe('Halo\n\nDadah')
   })
 
-  it('never stores the URL in a text block', () => {
+  it('still sends every link when the blocks name only some products', () => {
+    // The links are mandatory: naming one product must not silently drop the
+    // others, or a chip lost in the editor would cost the commission.
+    const composed = composeCommentBlocks([{ kind: 'text', value: 'promo' }, { kind: 'links', productId: 'p1' }], links)
+    expect(composed).toContain('Serum Glowing: https://aff.shopee/serum')
+    expect(composed).toContain('Vitamin C: https://aff.shopee/vitc')
+  })
+
+  it('appends a product added to the Content after the comment was written', () => {
+    // A product attached later was never named by any block, so it can only
+    // appear through this guarantee.
     const composed = composeCommentBlocks([{ kind: 'text', value: 'promo' }], links)
-    // A text-only block list must not leak a product URL into the comment.
+    expect(composed).toContain('Serum Glowing')
+    expect(composed).toContain('Vitamin C')
+  })
+
+  it('never stores the URL in a text block', () => {
+    // With no products at all there is nothing to append, so the text stands
+    // alone — proving the URLs come from the registry, never from stored copy.
+    const composed = composeCommentBlocks([{ kind: 'text', value: 'promo' }], [])
     expect(composed).toBe('promo')
   })
 })

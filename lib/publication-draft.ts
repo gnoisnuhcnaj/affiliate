@@ -170,6 +170,7 @@ export function composeCommentBlocks(
   }
 
   const parts: string[] = []
+  let emitted = new Set<string | null>()
   for (const item of blocks) {
     if (item.kind === 'text') {
       const value = item.value.trim()
@@ -185,8 +186,41 @@ export function composeCommentBlocks(
     // An empty link list renders nothing rather than a blank gap, so a comment
     // composed before any product was attached still reads cleanly.
     if (block !== '') parts.push(block)
+    if (item.productId) emitted.add(item.productId)
+    else emitted = new Set(usable.map((l) => l.productId ?? null))
   }
+
+  // The links are mandatory, so any the blocks never named are appended rather
+  // than dropped. Without this, losing a chip in the editor — or a product added
+  // to the Content after the comment was written — would send a comment that
+  // earns nobody commission.
+  const leftover = usable
+    .filter((l) => !emitted.has(l.productId ?? null))
+    .map(line)
+    .join('\n')
+  if (leftover !== '') parts.push(leftover)
+
   return parts.join('\n\n')
+}
+
+/**
+ * The blocks to edit for a draft that may predate the block model.
+ *
+ * A stored list is used as-is. When there is none, the draft's plain text
+ * becomes the opening text block and the links follow it — which is exactly how
+ * that comment composes today, so nothing the operator wrote disappears and
+ * nothing has to be retyped before arranging it.
+ *
+ * This lives in `lib/` rather than the editor component: it is pure logic, and
+ * no test in this repo can render a component.
+ */
+export function seedCommentBlocks(
+  stored: CommentBlock[] | undefined,
+  legacyCommentText: string | undefined,
+): CommentBlock[] {
+  if (stored && stored.length > 0) return stored
+  const text = legacyCommentText?.trim() ?? ''
+  return text === '' ? [{ kind: 'links' }] : [{ kind: 'text', value: text }, { kind: 'links' }]
 }
 
 /**

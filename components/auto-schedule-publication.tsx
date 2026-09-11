@@ -19,10 +19,10 @@ import {
   StepperTitle,
   StepperTrigger,
 } from '@/components/reui/stepper'
-import { CommentBlockEditor } from './comment-block-editor'
+import { CommentComposer } from './comment-composer'
 import type { CommentBlock } from '@/db/schema'
 import { formatWibDate, formatWib, toDatetimeLocalValue } from '@/lib/wib-time'
-import type { PublicationView } from '@/lib/publication-draft'
+import { seedCommentBlocks, type PublicationView } from '@/lib/publication-draft'
 import type { StageKind, StageRecord } from '@/lib/publication-stages'
 
 /**
@@ -105,7 +105,13 @@ export function AutoSchedulePublication({
 }) {
   const [caption, setCaption] = useState(publication?.caption ?? '')
   const [commentText, setCommentText] = useState(publication?.commentText ?? '')
-  const [blocks, setBlocks] = useState<CommentBlock[]>(publication?.commentBlocks ?? [])
+  // A draft written before the block model has no blocks yet. Seeding one from
+  // its stored text keeps the editor populated: showing an empty board would
+  // read as though the copy had been lost, and would push the operator to
+  // retype what is already saved.
+  const [blocks, setBlocks] = useState<CommentBlock[]>(
+    seedCommentBlocks(publication?.commentBlocks, publication?.commentText),
+  )
   const [saving, setSaving] = useState(false)
   const [dirty, setDirty] = useState(false)
 
@@ -114,7 +120,7 @@ export function AutoSchedulePublication({
   useEffect(() => {
     setCaption(publication?.caption ?? '')
     setCommentText(publication?.commentText ?? '')
-    setBlocks(publication?.commentBlocks ?? [])
+    setBlocks(seedCommentBlocks(publication?.commentBlocks, publication?.commentText))
     setDirty(false)
   }, [contentId, publication?.caption, publication?.commentText, publication?.commentBlocks])
 
@@ -159,7 +165,7 @@ export function AutoSchedulePublication({
         <Field>
           <FieldLabel>Komentar</FieldLabel>
           <FieldContent>
-            <CommentBlockEditor
+            <CommentComposer
               blocks={blocks}
               links={links}
               disabled={locked || !canEdit}
@@ -169,8 +175,8 @@ export function AutoSchedulePublication({
               }}
             />
             <FieldDescription>
-              Susun teks bebas di sekitar link affiliate. Baris link dikunci dan tidak bisa dihapus —
-              isinya selalu mengikuti registry produk.
+              Ketik bebas di dalam kotak. Link affiliate muncul sebagai chip bergembok dan tidak
+              bisa dihapus — isinya selalu mengikuti registry produk.
             </FieldDescription>
           </FieldContent>
         </Field>
