@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { CheckIcon, LoaderCircleIcon, LockIcon } from 'lucide-react'
+import { CheckIcon, LoaderCircleIcon } from 'lucide-react'
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -174,7 +174,6 @@ export function AutoSchedulePublication({
     setDirty(false)
   }, [contentId, publication?.caption, publication?.commentText, publication?.commentBlocks])
 
-  const missing = publication?.missingProducts ?? []
   const links = publication?.links ?? []
 
   return (
@@ -219,44 +218,12 @@ export function AutoSchedulePublication({
           </FieldContent>
         </Field>
 
-        {links.length > 0 && (
-          <Field>
-            <FieldLabel>Link affiliate (terkunci)</FieldLabel>
-            <FieldContent>
-              <ul className="flex flex-col gap-1 text-sm">
-                {links.map((link, index) => (
-                  <li key={`${link.productId ?? index}-${index}`} className="flex flex-wrap items-center gap-2">
-                    <span className="min-w-0 truncate font-medium">{link.productName}</span>
-                    {link.missing ? (
-                      <Badge variant="destructive">Link affiliate belum ada</Badge>
-                    ) : (
-                      <span className="min-w-0 truncate text-muted-foreground">{link.affiliateUrl}</span>
-                    )}
-                  </li>
-                ))}
-              </ul>
-              {missing.length > 0 && (
-                <FieldDescription className="text-destructive">
-                  Lengkapi link affiliate di registry produk sebelum komentar dikirim.
-                </FieldDescription>
-              )}
-            </FieldContent>
-          </Field>
-        )}
-
-        {locked ? (
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <LockIcon aria-hidden="true" className="size-4" />
-            Materi dikunci — semua platform memakai versi ini.
-          </div>
-        ) : (
-          // Saving is automatic, so the only thing left to show is that it is
-          // happening — a button would invite a click that changes nothing.
-          canEdit && saving && (
-            <p className="text-xs text-muted-foreground" role="status">
-              Menyimpan...
-            </p>
-          )
+        {/* Saving is automatic, so the only thing left to show is that it is
+            happening — a button would invite a click that changes nothing. */}
+        {canEdit && saving && !locked && (
+          <p className="text-xs text-muted-foreground" role="status">
+            Menyimpan...
+          </p>
         )}
       </FieldGroup>
 
