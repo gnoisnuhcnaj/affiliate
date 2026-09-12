@@ -1,0 +1,35 @@
+/**
+ * Brand logos for the platforms this app posts to.
+ *
+ * These are the real marks, not generic Lucide icons: an icon that merely
+ * suggests "a shop" or "a share arrow" does not represent the brand, and on a
+ * screen where the operator scans for a platform the brand mark is the fastest
+ * thing to recognise.
+ *
+ * The files are static assets under `public/platform/` — not object storage,
+ * because they are UI furniture rather than Content.
+ */
+
+const LOGOS: Record<string, string> = {
+  tiktok: '/platform/tiktok.png',
+  facebook: '/platform/facebook.png',
+  shopee: '/platform/shopee.png',
+  threads: '/platform/threads.png',
+}
+
+/**
+ * The logo for a platform, or null when it has none.
+ *
+ * Returning null rather than a placeholder is deliberate: a caller must decide
+ * what an unknown platform looks like instead of silently rendering a wrong or
+ * misleading mark.
+ */
+export function platformLogo(platform: string | null | undefined): string | null {
+  if (!platform) return null
+  return LOGOS[platform.toLowerCase()] ?? null
+}
+
+/** True when this platform has a brand logo. */
+export function hasPlatformLogo(platform: string | null | undefined): boolean {
+  return platformLogo(platform) !== null
+}
