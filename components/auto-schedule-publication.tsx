@@ -1,10 +1,21 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { CheckIcon, LoaderCircleIcon } from 'lucide-react'
+import {
+  CheckIcon,
+  CircleAlertIcon,
+  CircleCheckIcon,
+  ClockIcon,
+  LoaderCircleIcon,
+  Share2Icon,
+  ShoppingBagIcon,
+  StoreIcon,
+  type LucideIcon,
+} from 'lucide-react'
 import { toast } from 'sonner'
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion'
-import { Badge } from '@/components/ui/badge'
+import { Badge } from '@/components/reui/badge'
+import { IconTile } from '@/components/reui/icon-tile'
 import { Button } from '@/components/ui/button'
 import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Separator } from '@/components/ui/separator'
@@ -64,11 +75,56 @@ export interface PublicationRowView {
 }
 
 /**
+ * Platform mark for the status row.
+ *
+ * Recognisable at a glance before the label is read, which is the whole point of
+ * the icon tile — the operator scans for a platform, not for text.
+ */
+const PLATFORM_MARK: Record<string, LucideIcon> = {
+  threads: Share2Icon,
+  facebook: StoreIcon,
+  shopee: ShoppingBagIcon,
+  tiktok: StoreIcon,
+  instagram: Share2Icon,
+}
+
+function platformMarkIcon(platform: string): LucideIcon {
+  return PLATFORM_MARK[platform.toLowerCase()] ?? Share2Icon
+}
+
+/**
+ * Status colour, as a ReUI badge variant.
+ *
+ * These follow the tone the stage model already computes, so the badge can never
+ * disagree with the stepper underneath it.
+ */
+const TONE_BADGE: Record<string, 'success-light' | 'info-light' | 'warning-light' | 'destructive-light' | 'primary-light' | 'secondary'> = {
+  done: 'success-light',
+  working: 'info-light',
+  partial: 'primary-light',
+  failed: 'destructive-light',
+  unknown: 'warning-light',
+  legacy: 'warning-light',
+  idle: 'secondary',
+}
+
+const TONE_ICON: Record<string, LucideIcon> = {
+  done: CircleCheckIcon,
+  working: LoaderCircleIcon,
+  partial: ClockIcon,
+  failed: CircleAlertIcon,
+  unknown: CircleAlertIcon,
+  legacy: CircleAlertIcon,
+  idle: ClockIcon,
+}
+
+/**
  * How long the operator must pause before the draft is saved.
  *
  * Long enough that typing a sentence is one request, short enough that a change
  * is not lost when the tab is closed a moment later.
  */
+
 const AUTOSAVE_DELAY_MS = 800
 
 const STAGE_TITLES: Record<StageKind, string> = {
@@ -288,33 +344,47 @@ export function AutoSchedulePublication({
 
       <div className="flex flex-col gap-1">
         <h3 className="text-sm font-medium">Status Platform</h3>
-        <Accordion type="single" collapsible className="w-full">
-          {rows.map((row) => (
-            <AccordionItem key={row.id} value={row.id}>
-              <AccordionTrigger>
-                <span className="flex min-w-0 flex-1 items-center gap-2 text-left">
-                  <span className="min-w-0 truncate font-medium capitalize">{row.platform}</span>
-                  {row.accountUsername && (
-                    <span className="min-w-0 truncate text-xs text-muted-foreground">
-                      @{row.accountUsername}
-                    </span>
-                  )}
-                  <Badge variant={row.overall.tone === 'done' ? 'default' : 'secondary'}>
-                    {row.overall.label}
-                  </Badge>
-                </span>
-              </AccordionTrigger>
-              <AccordionContent>
-                <PlatformBody
-                  row={row}
-                  busy={busy}
-                  canEdit={canEdit}
-                  onAutoPost={onAutoPost}
-                  onManual={onManual}
-                />
-              </AccordionContent>
-            </AccordionItem>
-          ))}
+        <Accordion type="single" collapsible className="w-full space-y-3 border-0">
+          {rows.map((row) => {
+            const Mark = platformMarkIcon(row.platform)
+            const StatusIcon = TONE_ICON[row.overall.tone] ?? ClockIcon
+            return (
+              <AccordionItem
+                key={row.id}
+                value={row.id}
+                className="bg-card border-border rounded-lg border px-2 **:data-[slot=accordion-content]:p-0!"
+              >
+                <AccordionTrigger className="items-center px-1 py-3 font-semibold hover:no-underline">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <IconTile variant="outline" size="sm" className="shrink-0">
+                      <Mark className="text-muted-foreground size-4" />
+                    </IconTile>
+                    <span className="min-w-0 truncate capitalize">{row.platform}</span>
+                    {row.accountUsername && (
+                      <span className="min-w-0 truncate text-xs font-normal text-muted-foreground">
+                        @{row.accountUsername}
+                      </span>
+                    )}
+                    <Badge variant={TONE_BADGE[row.overall.tone] ?? 'secondary'} size="sm">
+                      <StatusIcon className="size-3" />
+                      {row.overall.label}
+                    </Badge>
+                  </div>
+                </AccordionTrigger>
+                <AccordionContent className="px-2 pt-0 pb-4">
+                  <div className="pl-11">
+                    <PlatformBody
+                      row={row}
+                      busy={busy}
+                      canEdit={canEdit}
+                      onAutoPost={onAutoPost}
+                      onManual={onManual}
+                    />
+                  </div>
+                </AccordionContent>
+              </AccordionItem>
+            )
+          })}
         </Accordion>
       </div>
 
