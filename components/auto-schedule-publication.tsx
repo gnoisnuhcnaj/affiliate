@@ -337,10 +337,13 @@ export function AutoSchedulePublication({
               >
                 <AccordionTrigger className="items-center px-1 py-3 font-semibold hover:no-underline">
                   <div className="flex min-w-0 items-center gap-3">
-                    <IconTile variant="outline" size="sm" className="shrink-0">
+                    <IconTile variant="outline" size="sm" className="shrink-0 overflow-hidden">
                       {logo ? (
+                        // Fills the whole tile rather than sitting inside it as a
+                        // 16px glyph: the brand mark IS the tile's content here,
+                        // so any empty margin reads as a shrunken logo.
                         /* eslint-disable-next-line @next/next/no-img-element */
-                        <img src={logo} alt="" className="size-4 object-contain" />
+                        <img src={logo} alt="" className="size-full object-contain" />
                       ) : (
                         <Share2Icon className="text-muted-foreground size-4" />
                       )}
