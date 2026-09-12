@@ -59,8 +59,12 @@ export function MediaPreviewCarousel({ filenames }: { filenames: string[] }) {
         <CarouselContent>
           {filenames.map((filename, index) => (
             <CarouselItem key={`${filename}-${index}`}>
-              <div className="relative aspect-[9/16] max-h-[60vh] overflow-hidden rounded-xl bg-muted">
-                <MediaSlide filename={filename} index={index} />
+              {/* 9:16 with a BLACK stage and `object-contain` inside, matching the
+                  /content carousel: a 4:5 photo keeps its own shape and is
+                  letterboxed top and bottom rather than being cropped — the
+                  preview must show what will actually be posted. */}
+              <div className="relative aspect-[9/16] max-h-[60vh] overflow-hidden rounded-xl bg-black">
+                <MediaSlide filename={filename} index={index} contain />
               </div>
             </CarouselItem>
           ))}
@@ -77,18 +81,21 @@ export function MediaPreviewCarousel({ filenames }: { filenames: string[] }) {
             {filenames.map((filename, index) => (
               <CarouselItem
                 key={`thumb-${filename}-${index}`}
-                className="basis-1/5 cursor-pointer pl-2 sm:basis-1/6"
+                // Narrow, like the ReUI example's strip: the thumbnails are for
+                // finding a slide, not looking at it — at ~12% they stay a
+                // scannable row instead of becoming a second gallery.
+                className="basis-[14%] cursor-pointer pl-1.5 sm:basis-[12%]"
                 onClick={() => onThumbClick(index)}
               >
                 <div
                   className={cn(
-                    'relative aspect-[9/16] overflow-hidden rounded-lg border-2 transition-all',
+                    'relative aspect-[9/16] overflow-hidden rounded-md border-2 bg-black transition-all',
                     index === selectedIndex
                       ? 'border-primary opacity-100'
                       : 'border-transparent opacity-40 hover:opacity-70',
                   )}
                 >
-                  <MediaSlide filename={filename} index={index} small />
+                  <MediaSlide filename={filename} index={index} />
                 </div>
               </CarouselItem>
             ))}
@@ -108,11 +115,12 @@ export function MediaPreviewCarousel({ filenames }: { filenames: string[] }) {
 function MediaSlide({
   filename,
   index,
-  small = false,
+  contain = false,
 }: {
   filename: string
   index: number
-  small?: boolean
+  /** Fit the whole frame inside the slide instead of filling it. */
+  contain?: boolean
 }) {
   const isVideo = /\.(mp4|webm|mov|m4v)$/i.test(filename)
   if (isVideo) {
@@ -132,8 +140,8 @@ function MediaSlide({
     <img
       src={mediaProxyUrl(filename)}
       alt=""
-      aria-label={small ? undefined : `Media ${index + 1}`}
-      className="h-full w-full object-cover"
+      aria-label={`Media ${index + 1}`}
+      className={cn('h-full w-full', contain ? 'object-contain' : 'object-cover')}
     />
   )
 }
