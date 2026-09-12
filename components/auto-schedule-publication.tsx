@@ -8,8 +8,6 @@ import {
   ClockIcon,
   LoaderCircleIcon,
   Share2Icon,
-  ShoppingBagIcon,
-  StoreIcon,
   type LucideIcon,
 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -43,6 +41,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { useCurrentUser } from '@/hooks/use-current-user'
 import { AUTO_SCHEDULE_API } from '@/lib/api-paths'
+import { platformLogo } from '@/lib/platform-logo'
 import { CommentComposer } from './comment-composer'
 import type { CommentBlock } from '@/db/schema'
 import { formatWibDate, formatWib, toDatetimeLocalValue } from '@/lib/wib-time'
@@ -74,23 +73,6 @@ export interface PublicationRowView {
   }
 }
 
-/**
- * Platform mark for the status row.
- *
- * Recognisable at a glance before the label is read, which is the whole point of
- * the icon tile — the operator scans for a platform, not for text.
- */
-const PLATFORM_MARK: Record<string, LucideIcon> = {
-  threads: Share2Icon,
-  facebook: StoreIcon,
-  shopee: ShoppingBagIcon,
-  tiktok: StoreIcon,
-  instagram: Share2Icon,
-}
-
-function platformMarkIcon(platform: string): LucideIcon {
-  return PLATFORM_MARK[platform.toLowerCase()] ?? Share2Icon
-}
 
 /**
  * Status colour, as a ReUI badge variant.
@@ -124,7 +106,6 @@ const TONE_ICON: Record<string, LucideIcon> = {
  * Long enough that typing a sentence is one request, short enough that a change
  * is not lost when the tab is closed a moment later.
  */
-
 const AUTOSAVE_DELAY_MS = 800
 
 const STAGE_TITLES: Record<StageKind, string> = {
@@ -346,7 +327,7 @@ export function AutoSchedulePublication({
         <h3 className="text-sm font-medium">Status Platform</h3>
         <Accordion type="single" collapsible className="w-full space-y-3 border-0">
           {rows.map((row) => {
-            const Mark = platformMarkIcon(row.platform)
+            const logo = platformLogo(row.platform)
             const StatusIcon = TONE_ICON[row.overall.tone] ?? ClockIcon
             return (
               <AccordionItem
@@ -357,7 +338,12 @@ export function AutoSchedulePublication({
                 <AccordionTrigger className="items-center px-1 py-3 font-semibold hover:no-underline">
                   <div className="flex min-w-0 items-center gap-3">
                     <IconTile variant="outline" size="sm" className="shrink-0">
-                      <Mark className="text-muted-foreground size-4" />
+                      {logo ? (
+                        /* eslint-disable-next-line @next/next/no-img-element */
+                        <img src={logo} alt="" className="size-4 object-contain" />
+                      ) : (
+                        <Share2Icon className="text-muted-foreground size-4" />
+                      )}
                     </IconTile>
                     <span className="min-w-0 truncate capitalize">{row.platform}</span>
                     {row.accountUsername && (
