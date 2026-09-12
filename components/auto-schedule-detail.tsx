@@ -2,12 +2,12 @@
 
 import { ArrowLeft } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { mediaProxyUrl } from '@/lib/photos'
+import { MediaPreviewCarousel } from './media-preview-carousel'
 import type { QueueContentGroupView } from './auto-schedule-types'
 
 /**
  * The right pane's header once a Content is chosen: how to get back, which
- * Content this is, and its cover.
+ * Content this is, and its media.
  *
  * The per-platform cards that used to sit below are gone. Their status and
  * actions now live in the publication accordion, so keeping the cards meant
@@ -33,14 +33,7 @@ export function AutoScheduleDetail({
         </span>
       </div>
 
-      {group.previewFilename && (
-        /* eslint-disable-next-line @next/next/no-img-element */
-        <img
-          src={mediaProxyUrl(group.previewFilename)}
-          alt=""
-          className="max-h-64 w-full rounded-xl object-contain"
-        />
-      )}
+      <MediaPreviewCarousel filenames={group.mediaFilenames ?? []} />
     </div>
   )
 }

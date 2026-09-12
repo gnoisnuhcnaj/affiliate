@@ -1,6 +1,6 @@
 import { asc, eq, inArray } from 'drizzle-orm'
 import type { DbConnection } from '@/db'
-import { accounts, contentProducts, contents, products, unggahans } from '@/db/schema'
+import { accounts, contentProducts, contentSlides, contents, products, unggahans } from '@/db/schema'
 import { detectPlatform } from './api-unggahan'
 import { businessDateToday } from './day-window'
 import { getCaptionTemplate } from './settings'
@@ -101,17 +101,45 @@ export async function buildAllCandidates(db: DbConnection): Promise<QueueCandida
 export async function listContentsByIds(
   db: DbConnection,
   ids: string[],
-): Promise<Array<{ id: string; contentCode: string | null; filename: string; videoFilename: string | null }>> {
+): Promise<
+  Array<{
+    id: string
+    contentCode: string | null
+    filename: string
+    videoFilename: string | null
+    slideFilenames: string[]
+  }>
+> {
   if (ids.length === 0) return []
-  return db
-    .select({
-      id: contents.id,
-      contentCode: contents.contentCode,
-      filename: contents.filename,
-      videoFilename: contents.videoFilename,
-    })
-    .from(contents)
-    .where(inArray(contents.id, ids))
+  const [rows, slides] = await Promise.all([
+    db
+      .select({
+        id: contents.id,
+        contentCode: contents.contentCode,
+        filename: contents.filename,
+        videoFilename: contents.videoFilename,
+      })
+      .from(contents)
+      .where(inArray(contents.id, ids)),
+    // One query for every slide of every Content, rather than one per Content:
+    // this runs on every queue read.
+    ids.length > 0
+      ? db
+          .select()
+          .from(contentSlides)
+          .where(inArray(contentSlides.contentId, ids))
+          .orderBy(asc(contentSlides.position))
+      : Promise.resolve([]),
+  ])
+
+  const byContent = new Map<string, string[]>()
+  for (const slide of slides) {
+    const list = byContent.get(slide.contentId) ?? []
+    list.push(slide.filename)
+    byContent.set(slide.contentId, list)
+  }
+
+  return rows.map((r) => ({ ...r, slideFilenames: byContent.get(r.id) ?? [] }))
 }
 
 export interface BacklogEntry {

@@ -11,6 +11,7 @@ const content = (partial: Partial<GroupableContent> = {}): GroupableContent => (
   contentCode: partial.contentCode ?? '001-S',
   filename: partial.filename ?? 'cover.jpg',
   videoFilename: partial.videoFilename ?? null,
+  slideFilenames: partial.slideFilenames ?? [],
 })
 
 const row = (partial: Partial<GroupableRow> = {}): GroupableRow => ({
@@ -63,6 +64,32 @@ describe('groupQueueByContent', () => {
     const groups = groupQueueByContent([content({ filename: '', videoFilename: null })], [row()])
 
     expect(groups[0]?.previewFilename).toBe('')
+  })
+
+  it('puts the cover first, then the carousel slides in order', () => {
+    // The preview pane shows these as a carousel, so the order is what the
+    // viewer will flip through — cover is slide 1 by definition.
+    const groups = groupQueueByContent(
+      [content({ filename: 'cover.jpg', slideFilenames: ['s2.jpg', 's3.jpg'] })],
+      [row()],
+    )
+
+    expect(groups[0]?.mediaFilenames).toEqual(['cover.jpg', 's2.jpg', 's3.jpg'])
+  })
+
+  it('gives a single photo one slide, not a carousel', () => {
+    const groups = groupQueueByContent([content({ filename: 'cover.jpg' })], [row()])
+
+    expect(groups[0]?.mediaFilenames).toEqual(['cover.jpg'])
+  })
+
+  it('gives a reel its video alone — slides never accompany a video cover', () => {
+    const groups = groupQueueByContent(
+      [content({ filename: '', videoFilename: 'vid.mp4', slideFilenames: ['s2.jpg'] })],
+      [row()],
+    )
+
+    expect(groups[0]?.mediaFilenames).toEqual(['vid.mp4'])
   })
 
   it('lays rows out in a fixed platform order so every card reads the same', () => {

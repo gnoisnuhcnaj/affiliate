@@ -21,6 +21,8 @@ export interface GroupableContent {
   filename: string
   /** Video key, set only for a reel. */
   videoFilename: string | null
+  /** Carousel slides 2..N in playback order. Empty for a single photo or reel. */
+  slideFilenames?: string[]
 }
 
 export interface QueueContentGroup {
@@ -28,6 +30,8 @@ export interface QueueContentGroup {
   contentCode: string | null
   /** Media key for the card preview — the video for a reel, else the cover. */
   previewFilename: string
+  /** Every media key in playback order: cover (or video) first, then slides. */
+  mediaFilenames: string[]
   rows: QueueRowRecord[]
 }
 
@@ -86,6 +90,11 @@ export function groupQueueByContent(
       // empty, so a preview that only read `filename` would render every reel
       // as a blank card.
       previewFilename: item.filename || item.videoFilename || '',
+      // A reel is one piece of media, so its slides stay out: there is nothing
+      // to flip through, and mixing a video with stills would misrepresent it.
+      mediaFilenames: item.videoFilename
+        ? [item.videoFilename]
+        : [item.filename, ...(item.slideFilenames ?? [])].filter((f) => f !== ''),
       rows: [],
     })
   }

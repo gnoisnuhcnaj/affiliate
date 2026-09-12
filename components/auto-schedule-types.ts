@@ -25,8 +25,10 @@ export interface QueueRowView {
 export interface QueueContentGroupView {
   contentId: string
   contentCode: string | null
-  /** Media key for the preview — the video for a reel, else the cover. */
+  /** Media key for the card preview — the video for a reel, else the cover. */
   previewFilename: string
+  /** Every media key in playback order — the right pane shows these as a carousel. */
+  mediaFilenames: string[]
   rows: QueueRowView[]
 }
 
