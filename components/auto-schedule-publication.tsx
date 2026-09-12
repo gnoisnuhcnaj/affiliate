@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { CheckIcon, LoaderCircleIcon } from 'lucide-react'
+import { toast } from 'sonner'
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -19,6 +20,18 @@ import {
   StepperTitle,
   StepperTrigger,
 } from '@/components/reui/stepper'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
+import { useCurrentUser } from '@/hooks/use-current-user'
+import { AUTO_SCHEDULE_API } from '@/lib/api-paths'
 import { CommentComposer } from './comment-composer'
 import type { CommentBlock } from '@/db/schema'
 import { formatWibDate, formatWib, toDatetimeLocalValue } from '@/lib/wib-time'
@@ -96,6 +109,7 @@ export function AutoSchedulePublication({
   onSaveDraft,
   onAutoPost,
   onManual,
+  onUnlocked,
 }: {
   contentId: string
   publication: PublicationView | null
@@ -110,6 +124,7 @@ export function AutoSchedulePublication({
   }) => Promise<void>
   onAutoPost: (rowId: string) => void
   onManual: (rowId: string, kind: StageKind) => void
+  onUnlocked: () => Promise<void>
 }) {
   const [caption, setCaption] = useState(publication?.caption ?? '')
   const [commentText, setCommentText] = useState(publication?.commentText ?? '')
@@ -121,6 +136,12 @@ export function AutoSchedulePublication({
 
   const locked = Boolean(publication?.lockedAt)
   const revision = publication?.revision ?? 1
+
+  // Unlocking is admin-only in the API too; this only decides whether to offer it.
+  const { user } = useCurrentUser()
+  const isAdmin = user?.role === 'admin'
+  const [confirmUnlock, setConfirmUnlock] = useState(false)
+  const [unlocking, setUnlocking] = useState(false)
 
   /**
    * Save without a button: a short pause after the last keystroke.
@@ -176,8 +197,38 @@ export function AutoSchedulePublication({
 
   const links = publication?.links ?? []
 
+  const runUnlock = async () => {
+    setUnlocking(true)
+    try {
+      const res = await fetch(`${AUTO_SCHEDULE_API}/publications/${contentId}/unlock`, {
+        method: 'POST',
+      })
+      if (!res.ok) {
+        const data = (await res.json().catch(() => null)) as { error?: string } | null
+        toast.error(data?.error ?? 'Gagal membuka kunci materi')
+        return
+      }
+      toast.success('Kunci dibuka — materi bisa disunting lagi')
+      await onUnlocked()
+    } catch {
+      toast.error('Gagal membuka kunci materi')
+    } finally {
+      setUnlocking(false)
+      setConfirmUnlock(false)
+    }
+  }
+
   return (
     <div className="flex flex-col gap-4">
+      {locked && (
+        // Without this the editors simply look broken: they are disabled with no
+        // stated reason.
+        <p className="text-sm text-muted-foreground" role="status">
+          Materi dikunci karena sudah dipublikasikan — semua platform memakai versi ini.
+          {isAdmin ? ' Admin dapat membuka kunci untuk memperbaiki kesalahan.' : ''}
+        </p>
+      )}
+
       <FieldGroup>
         <Field>
           <FieldLabel htmlFor="pub-caption">Caption</FieldLabel>
@@ -225,6 +276,12 @@ export function AutoSchedulePublication({
             Menyimpan...
           </p>
         )}
+
+        {locked && isAdmin && (
+          <Button size="sm" variant="outline" onClick={() => setConfirmUnlock(true)} disabled={unlocking}>
+            {unlocking ? 'Membuka...' : 'Buka Kunci'}
+          </Button>
+        )}
       </FieldGroup>
 
       <Separator />
@@ -260,6 +317,24 @@ export function AutoSchedulePublication({
           ))}
         </Accordion>
       </div>
+
+      <AlertDialog open={confirmUnlock} onOpenChange={setConfirmUnlock}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Buka kunci materi?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Materi ini sudah dipakai untuk publikasi. Setelah dibuka, caption dan komentar bisa
+              diubah lagi — tetapi apa yang sudah tayang tidak akan mengikuti perubahan baru.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={unlocking}>Batal</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void runUnlock()} disabled={unlocking}>
+              {unlocking ? 'Membuka...' : 'Buka Kunci'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }

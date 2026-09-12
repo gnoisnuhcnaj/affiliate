@@ -315,6 +315,40 @@ export async function savePublication(
   return toDraft(updated[0]!)
 }
 
+/**
+ * Release a locked draft so its copy can be edited again.
+ *
+ * This is an admin action, and a deliberate escape hatch rather than a normal
+ * editing step: once a platform has published, the stored copy no longer matches
+ * what went out, so unlocking is how a mistake is corrected — not how copy is
+ * routinely revised.
+ *
+ * The revision is bumped so anyone still holding the locked draft is refused
+ * instead of writing over the freshly unlocked one.
+ */
+export async function unlockPublication(
+  db: DbConnection,
+  contentId: string,
+): Promise<PublicationDraft> {
+  const current = await getOrCreatePublication(db, contentId)
+  if (!current.lockedAt) return current
+
+  const updated = await db
+    .update(autoSchedulePublications)
+    .set({
+      lockedAt: null,
+      lockedByMemberId: null,
+      snapshot: null,
+      revision: current.revision + 1,
+      updatedAt: new Date().toISOString(),
+    })
+    .where(eq(autoSchedulePublications.contentId, contentId))
+    .returning()
+
+  const [row] = updated
+  return row ? toDraft(row) : { ...current, lockedAt: null }
+}
+
 function toDraft(row: typeof autoSchedulePublications.$inferSelect): PublicationDraft {
   return {
     id: row.id,

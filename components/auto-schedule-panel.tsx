@@ -349,6 +349,7 @@ export function AutoSchedulePanel() {
                     saveDraft({ ...input, contentId: selected.contentId })
                   }
                   onAutoPost={(rowId) => void autoPost(rowId)}
+                  onUnlocked={() => load()}
                   onManual={(rowId, kind) => {
                     const row = selected.rows.find((r) => r.id === rowId)
                     const view = rowViews.find((r) => r.id === rowId)

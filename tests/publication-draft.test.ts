@@ -10,6 +10,7 @@ import {
   listPublicationLinks,
   savePublication,
   seedCommentBlocks,
+  unlockPublication,
 } from '@/lib/publication-draft'
 
 /**
@@ -180,11 +181,6 @@ describe('composeCommentBlocks — legacy plain text', () => {
 })
 
 /**
- * The block model is what lets free text sit BETWEEN links, not only around
- * them: the operator arranges text and a link marker in any order, and the
- * links are expanded from the registry at send time.
- */
-/**
  * A draft written before the block model has no blocks. Seeding the editor from
  * its plain text is what keeps the operator from facing an empty board — and
  * from retyping copy that was never lost.
@@ -300,6 +296,69 @@ describe('composeCommentBlocks', () => {
     // alone — proving the URLs come from the registry, never from stored copy.
     const composed = composeCommentBlocks([{ kind: 'text', value: 'promo' }], [])
     expect(composed).toBe('promo')
+  })
+})
+
+/**
+ * Unlocking is an admin escape hatch: once something has been published the
+ * stored copy no longer matches what went out, so this exists to correct a
+ * mistake — not to revise copy routinely.
+ */
+describe('unlockPublication', () => {
+  async function lock(db: Db, contentId: string): Promise<void> {
+    await db
+      .update(autoSchedulePublications)
+      .set({ lockedAt: new Date().toISOString() })
+      .where(eq(autoSchedulePublications.contentId, contentId))
+  }
+
+  it('clears the lock so the copy can be edited again', async () => {
+    const db = await createTestDb()
+    const contentId = await seedContent(db)
+    const draft = await getOrCreatePublication(db, contentId)
+    await lock(db, contentId)
+
+    const unlocked = await unlockPublication(db, contentId)
+    expect(unlocked.lockedAt).toBeNull()
+  })
+
+  it('bumps the revision so a stale editor cannot write over it', async () => {
+    const db = await createTestDb()
+    const contentId = await seedContent(db)
+    const draft = await getOrCreatePublication(db, contentId)
+    await lock(db, contentId)
+
+    const unlocked = await unlockPublication(db, contentId)
+    expect(unlocked.revision).toBe(draft.revision + 1)
+  })
+
+  it('lets a save through once unlocked', async () => {
+    const db = await createTestDb()
+    const contentId = await seedContent(db)
+    await getOrCreatePublication(db, contentId)
+    await lock(db, contentId)
+
+    await expect(
+      savePublication(db, contentId, { caption: 'x', commentText: '', expectedRevision: 1 }),
+    ).rejects.toThrow(/terkunci/)
+
+    await unlockPublication(db, contentId)
+    const saved = await savePublication(db, contentId, {
+      caption: 'diperbaiki',
+      commentText: '',
+      expectedRevision: 2,
+    })
+    expect(saved.caption).toBe('diperbaiki')
+  })
+
+  it('is a no-op on a draft that was never locked', async () => {
+    const db = await createTestDb()
+    const contentId = await seedContent(db)
+    const draft = await getOrCreatePublication(db, contentId)
+
+    const result = await unlockPublication(db, contentId)
+    expect(result.lockedAt).toBeNull()
+    expect(result.revision).toBe(draft.revision)
   })
 })
 
