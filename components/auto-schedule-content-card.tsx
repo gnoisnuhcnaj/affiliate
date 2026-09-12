@@ -224,18 +224,18 @@ export function AutoScheduleContentCard({
         <img
           src={mediaProxyUrl(group.previewFilename)}
           alt=""
-          className="aspect-[4/5] w-24 shrink-0 rounded-lg object-cover"
+          className="aspect-[4/5] w-20 shrink-0 rounded-lg object-cover"
         />
       ) : (
-        <div className="aspect-[4/5] w-24 shrink-0 rounded-lg bg-muted-foreground/10" />
+        <div className="aspect-[4/5] w-20 shrink-0 rounded-lg bg-muted-foreground/10" />
       )}
 
-      {/* `h-30` = the cover's 120px, so the column spans the full cover height
-          and can pin the code to its TOP and the chips to its BOTTOM at the
-          same time. Without an explicit height the column is only as tall as
-          its content (104px) and `items-end` on the card pushed its top 16px
+      {/* `h-25` = the cover's 100px (w-20 x 5/4), so the column spans the full
+          cover height and can pin the code to its TOP and the chips to its
+          BOTTOM at the same time. Without an explicit height the column is only
+          as tall as its content and `items-end` on the card pushed its top 16px
           below the cover's. */}
-      <div className="flex h-30 min-w-0 flex-1 flex-col justify-between">
+      <div className="flex h-25 min-w-0 flex-1 flex-col justify-between">
         {/* No vertical padding: the code should start level with the cover's top
             edge. (An earlier `pt-2` here existed only to clear the chip badges
             when a "No Content" label sat above it; with the label gone it just
