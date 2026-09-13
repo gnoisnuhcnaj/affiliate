@@ -55,7 +55,14 @@ export function MediaPreviewCarousel({ filenames }: { filenames: string[] }) {
 
   return (
     <div className="flex w-full flex-col gap-2">
-      <Carousel setApi={setMainApi} className="w-full">
+      {/* The viewport is capped, not just the frame inside it. `CarouselItem` is
+          `basis-full`, so an unconstrained Carousel makes every slide as wide as
+          the whole panel — the stage then travels that full distance on each
+          change, which reads as a long swipe across the column. Capping the
+          Carousel itself makes one slide = one stage, so the move is only as
+          wide as the stage. No `mx-auto`: it stays left-aligned, leaving room
+          for the caption and comment beside it. */}
+      <Carousel setApi={setMainApi} className="w-full max-w-[340px]">
         <CarouselContent>
           {filenames.map((filename, index) => (
             <CarouselItem key={`${filename}-${index}`}>
@@ -63,7 +70,7 @@ export function MediaPreviewCarousel({ filenames }: { filenames: string[] }) {
                   /content carousel: a 4:5 photo keeps its own shape and is
                   letterboxed top and bottom rather than being cropped — the
                   preview must show what will actually be posted. */}
-              <div className="relative aspect-[9/16] max-h-[60vh] overflow-hidden rounded-xl bg-black">
+              <div className="relative aspect-[9/16] w-full overflow-hidden rounded-xl bg-black">
                 <MediaSlide filename={filename} index={index} contain />
               </div>
             </CarouselItem>
@@ -77,19 +84,29 @@ export function MediaPreviewCarousel({ filenames }: { filenames: string[] }) {
           opts={{ containScroll: 'keepSnaps', dragFree: true }}
           className="w-full"
         >
-          <CarouselContent className="-ml-2 flex-row">
+          <CarouselContent className="-ml-2 flex-row justify-start">
             {filenames.map((filename, index) => (
               <CarouselItem
                 key={`thumb-${filename}-${index}`}
-                // Narrow, like the ReUI example's strip: the thumbnails are for
-                // finding a slide, not looking at it — at ~12% they stay a
-                // scannable row instead of becoming a second gallery.
-                className="basis-[14%] cursor-pointer pl-1.5 sm:basis-[12%]"
+                // 1:1 and a FIXED 72px, not a percentage. ReUI's example sizes
+                // thumbs with basis-1/6, but it sits inside a `max-w-md`
+                // (448px) wrapper — 16.7% of that is ~74px. This panel is `w-full`
+                // and far wider, so the same percentage yields a much bigger
+                // thumb. Pinning the px reproduces the example's actual size
+                // instead of its ratio, whatever the panel measures.
+                className="basis-[72px] cursor-pointer pl-2"
                 onClick={() => onThumbClick(index)}
               >
                 <div
                   className={cn(
-                    'relative aspect-[9/16] overflow-hidden rounded-md border-2 bg-black transition-all',
+                    // Only opacity animates. `transition-all` also animates every
+                    // layout property, which on a row of thumbnails reads as a
+                    // distracting swell each time the selection moves.
+                    // No bg-black: the native example leaves the thumb bare, so
+                    // only the SELECTED one is outlined (border-primary). A dark
+                    // fill behind every thumb draws a black frame around all of
+                    // them and buries the selection cue.
+                    'relative aspect-square overflow-hidden rounded-lg border-2 transition-opacity',
                     index === selectedIndex
                       ? 'border-primary opacity-100'
                       : 'border-transparent opacity-40 hover:opacity-70',
