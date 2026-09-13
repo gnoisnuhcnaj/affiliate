@@ -33,3 +33,19 @@ export function platformLogo(platform: string | null | undefined): string | null
 export function hasPlatformLogo(platform: string | null | undefined): boolean {
   return platformLogo(platform) !== null
 }
+
+/**
+ * Marks drawn in near-black on transparency, so they disappear on the dark
+ * theme. They are monochrome, which is why inverting is safe: the result is the
+ * white-on-dark variant brands publish for dark backgrounds.
+ *
+ * The colourful marks (Facebook, Shopee) are deliberately absent — inverting
+ * those would counterfeit the brand colours instead of adapting them.
+ */
+const DARK_MONOCHROME = new Set(['tiktok', 'threads'])
+
+/** True when the logo must be inverted on the dark theme to stay visible. */
+export function logoInvertsOnDark(platform: string | null | undefined): boolean {
+  if (!platform) return false
+  return DARK_MONOCHROME.has(platform.toLowerCase())
+}

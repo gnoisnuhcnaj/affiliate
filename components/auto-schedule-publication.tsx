@@ -41,7 +41,8 @@ import {
 } from '@/components/ui/alert-dialog'
 import { useCurrentUser } from '@/hooks/use-current-user'
 import { AUTO_SCHEDULE_API } from '@/lib/api-paths'
-import { platformLogo } from '@/lib/platform-logo'
+import { cn } from '@/lib/utils'
+import { logoInvertsOnDark, platformLogo } from '@/lib/platform-logo'
 import { CommentComposer } from './comment-composer'
 import type { CommentBlock } from '@/db/schema'
 import { formatWibDate, formatWib, toDatetimeLocalValue } from '@/lib/wib-time'
@@ -107,6 +108,20 @@ const TONE_ICON: Record<string, LucideIcon> = {
  * is not lost when the tab is closed a moment later.
  */
 const AUTOSAVE_DELAY_MS = 800
+
+/**
+ * The dark-mode treatment, kept as two complete literal class strings.
+ *
+ * Tailwind finds classes by scanning source text, so `dark:invert` has to appear
+ * whole — building it from a conditional at runtime leaves it invisible to the
+ * scanner and the rule never reaches the built CSS. `'dark:invert'` is the
+ * near-black monochrome marks (TikTok, Threads), which otherwise disappear on
+ * the dark theme.
+ */
+const LOGO_DARK_CLASS = {
+  invert: 'dark:invert',
+  plain: '',
+} as const
 
 const STAGE_TITLES: Record<StageKind, string> = {
   main: 'Postingan utama',
@@ -343,7 +358,14 @@ export function AutoSchedulePublication({
                         // 16px glyph: the brand mark IS the tile's content here,
                         // so any empty margin reads as a shrunken logo.
                         /* eslint-disable-next-line @next/next/no-img-element */
-                        <img src={logo} alt="" className="size-full object-contain" />
+                        <img
+                          src={logo}
+                          alt=""
+                          className={cn(
+                            'size-full object-contain',
+                            LOGO_DARK_CLASS[logoInvertsOnDark(row.platform) ? 'invert' : 'plain'],
+                          )}
+                        />
                       ) : (
                         <Share2Icon className="text-muted-foreground size-4" />
                       )}

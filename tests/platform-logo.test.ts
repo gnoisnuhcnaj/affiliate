@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hasPlatformLogo, platformLogo } from '@/lib/platform-logo'
+import { hasPlatformLogo, logoInvertsOnDark, platformLogo } from '@/lib/platform-logo'
 
 /**
  * The brand marks are the fastest thing to recognise on a screen listing
@@ -30,5 +30,24 @@ describe('platformLogo', () => {
   it('reports presence without leaking the path', () => {
     expect(hasPlatformLogo('shopee')).toBe(true)
     expect(hasPlatformLogo('instagram')).toBe(false)
+  })
+})
+
+describe('logoInvertsOnDark', () => {
+  it('inverts the near-black monochrome marks, which vanish on the dark theme', () => {
+    expect(logoInvertsOnDark('tiktok')).toBe(true)
+    expect(logoInvertsOnDark('threads')).toBe(true)
+  })
+
+  it('leaves the colourful marks alone, so their brand colours stay true', () => {
+    expect(logoInvertsOnDark('facebook')).toBe(false)
+    expect(logoInvertsOnDark('shopee')).toBe(false)
+  })
+
+  it('is false for unknown and empty input, never crashing a caller', () => {
+    expect(logoInvertsOnDark('instagram')).toBe(false)
+    expect(logoInvertsOnDark('')).toBe(false)
+    expect(logoInvertsOnDark(null)).toBe(false)
+    expect(logoInvertsOnDark(undefined)).toBe(false)
   })
 })
