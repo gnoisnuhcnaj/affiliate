@@ -747,10 +747,18 @@ function PlatformBody({
                           <ChevronDownIcon aria-hidden="true" />
                         </Button>
                       </DropdownMenuTrigger>
-                      {/* `w-(--radix-dropdown-menu-trigger-width)` from the
-                          primitive is too narrow for a label plus a badge, so
-                          the width is freed. */}
-                      <DropdownMenuContent align="end" className="w-auto min-w-52">
+                      {/* The primitive's `w-(--radix-dropdown-menu-trigger-width)`
+                          is too narrow for a label plus a badge, so the width is
+                          freed and a floor is set instead. The floor is `min-w-40`
+                          (160px), not the `min-w-52` (208px) the old two-word labels
+                          needed: measured, the widest row here — icon + "Auto" +
+                          the 72px connection badge — needs ~148px, so 208px left the
+                          comment step's single "Manual" sitting in ~110px of empty
+                          space. The floor is kept rather than dropped so both steps'
+                          menus stay the same width as each other; letting each size
+                          purely to its content would make the one-item menu (90px)
+                          visibly narrower than the two-item one beside it. */}
+                      <DropdownMenuContent align="end" className="w-auto min-w-40">
                         <DropdownMenuGroup>
                           {autoSupportsStage(kind) && (
                             <DropdownMenuItem disabled={autoDisabled} onSelect={() => onAutoPost(row.id)}>
