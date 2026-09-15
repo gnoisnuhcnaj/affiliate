@@ -682,7 +682,14 @@ function PlatformBody({
             loading: <LoaderCircleIcon className="size-3.5 animate-spin" />,
           }}
         >
-          <StepperNav>
+          {/* `w-full` is load-bearing, not decoration. StepperNav is
+              `inline-flex` and the primitive only makes it full-width for the
+              HORIZONTAL orientation, so vertically it shrinks to its content —
+              measured at 349px inside a 632px box. The steps then stretch to
+              that shrunken width and the action button stops well short of the
+              right edge. Widening the nav lets the items stretch, which is what
+              puts the button at the far right of the box. */}
+          <StepperNav className="w-full">
             {kinds.map((kind, index) => {
               const stage = bykind.get(kind)
               const { completed, loading, isLast } = stepState(stage, index === kinds.length - 1)
