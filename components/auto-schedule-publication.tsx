@@ -209,7 +209,7 @@ const STEP_ORDER: StageKind[] = ['main', 'comment']
  * Whether the engine can dispatch this stage on its own.
  *
  * Only the main post. The provider exposes no comment endpoint, so a comment is
- * a manual recording by definition — offering "Auto Post" on that step would
+ * a manual recording by definition — offering "Auto" on that step would
  * promise a call the server cannot make.
  */
 function autoSupportsStage(kind: StageKind): boolean {
@@ -755,7 +755,7 @@ function PlatformBody({
                           {autoSupportsStage(kind) && (
                             <DropdownMenuItem disabled={autoDisabled} onSelect={() => onAutoPost(row.id)}>
                               <SendIcon aria-hidden="true" />
-                              <span className="flex-1">Auto Post</span>
+                              <span className="flex-1">Auto</span>
                               <ConnectionBadge reasonCode={row.auto.reasonCode} />
                             </DropdownMenuItem>
                           )}
@@ -764,7 +764,7 @@ function PlatformBody({
                             onSelect={() => onManual(row.id, kind)}
                           >
                             <PenLineIcon aria-hidden="true" />
-                            Manual Post
+                            Manual
                           </DropdownMenuItem>
                         </DropdownMenuGroup>
                       </DropdownMenuContent>
@@ -817,7 +817,7 @@ function PlatformBody({
 }
 
 /**
- * The engine-link badge, sat at the right edge of the Auto Post item.
+ * The engine-link badge, sat at the right edge of the Auto item.
  *
  * Sized `sm` so it reads as an annotation on the action, not as a second action.
  */
