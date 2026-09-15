@@ -111,7 +111,7 @@ Satu caption dan satu teks komentar yang disiapkan untuk seluruh platform tujuan
 _Avoid_: caption per platform, template global (itu aturan pembentukan teks, bukan materi satu Content)
 
 **Komentar Sendiri**:
-Komentar pada Postingan Utama milik Akun yang sama, berisi teks tambahan dan Link Affiliate produk. Tahap publikasi terpisah dengan URL dan waktu sendiri; bukan komentar Hermes pada postingan orang lain. Pada Auto Schedule, Threads dan Facebook memakai tahap ini; Shopee menggunakan Keranjang Produk sebagai penggantinya. Tahap ini dicatat manual: mesin posting yang dipakai aplikasi tidak mengekspos endpoint komentar (lihat `.scratch/auto-schedule-publication/provider-contract-findings.md`, 2026-09-10).
+Komentar pada Postingan Utama milik Akun yang sama, berisi teks tambahan dan Link Affiliate produk. Tahap publikasi terpisah dengan URL dan waktu sendiri; bukan komentar Hermes pada postingan orang lain. Pada Auto Schedule, Threads dan Facebook memakai tahap ini; Shopee tidak memakainya — produk Shopee masuk lewat Keranjang Produk. Tahap ini dicatat manual: mesin posting yang dipakai aplikasi tidak mengekspos endpoint komentar (lihat `.scratch/auto-schedule-publication/provider-contract-findings.md`, 2026-09-10).
 _Avoid_: Posting (istilah komentar Hermes), caption, Unggahan kedua
 
 **Postingan Utama**:
@@ -119,11 +119,11 @@ Publikasi Content ke platform tujuan yang menghasilkan satu Unggahan. Keberhasil
 _Avoid_: komentar, publikasi selesai (belum tentu seluruh tahap selesai)
 
 **Keranjang Produk**:
-Daftar produk yang disematkan pada Postingan Utama Shopee. Dalam pencatatan manual, staf mengonfirmasi bahwa semua produk Content sudah dimasukkan; tidak ada URL komentar yang diminta.
-_Avoid_: Komentar Sendiri, daftar link komentar
+Daftar produk yang disematkan pada Postingan Utama Shopee. **Bukan tahap publikasi** — ia prasyarat milik Postingan Utama, dan tidak pernah muncul sebagai langkah tersendiri di Stepper. Dalam pencatatan manual, staf mengonfirmasi bahwa semua produk Content sudah dimasukkan; tidak ada URL komentar yang diminta. (Sebelum 2026-09-15 ia sempat dimodelkan sebagai tahap kedua Shopee; model itu dibatalkan karena langkah tersebut tidak pernah bisa diambil sendiri — lihat ADR-0026.)
+_Avoid_: Komentar Sendiri, daftar link komentar, tahap keranjang
 
 **Antrean Auto Schedule**:
-Satu pekerjaan publikasi satu Content × satu platform tujuan × satu Akun tujuan. Bukan Unggahan: Postingan Utama yang sudah tayang dan diketahui URL-nya menghasilkan Unggahan. Selesainya pekerjaan mencakup seluruh tahap yang berlaku: Postingan Utama dan Komentar Sendiri untuk Threads/Facebook, atau Keranjang Produk dan Postingan Utama untuk Shopee. Baris lahir sendiri saat Unggahan prasyaratnya dicatat — bukan lewat tombol penyusunan antrean. Semantik dua tahap disepakati 2026-09-10; implementasi panel baru masih direncanakan.
+Satu pekerjaan publikasi satu Content × satu platform tujuan × satu Akun tujuan. Bukan Unggahan: Postingan Utama yang sudah tayang dan diketahui URL-nya menghasilkan Unggahan. Selesainya pekerjaan mencakup seluruh tahap yang berlaku: Postingan Utama dan Komentar Sendiri untuk Threads/Facebook, atau **Postingan Utama saja** untuk Shopee — Keranjang Produk-nya adalah prasyarat, bukan tahap kedua. Baris lahir sendiri saat Unggahan prasyaratnya dicatat — bukan lewat tombol penyusunan antrean. Semantik dua tahap disepakati 2026-09-10; model Shopee disederhanakan jadi satu tahap pada 2026-09-15 (ADR-0026).
 _Avoid_: jadwal, tugas (itu Task milik agent), antrian
 
 **Lapor Manual**:

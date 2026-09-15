@@ -1,0 +1,80 @@
+# Panel kanan /auto-schedule disusun berbaris: editor materi menempel pada media, baris platform selebar panel
+
+Tanggal: 2026-09-15
+Status: diterima
+
+## Konteks
+
+ADR-0024 menetapkan `/auto-schedule` sebagai dua panel, tetapi tidak mengatur bagaimana
+**isi** panel kanan disusun. Susunan pertamanya satu kolom: media di atas, editor caption
+dan komentar di bawahnya, lalu baris status tiap platform di bawahnya lagi. Pada lebar
+panel yang sebenarnya (60% dari sisa layar setelah sidebar 224px), itu membuat caption dan
+komentar terlempar jauh ke bawah lipatan — padahal keduanya yang paling sering diketik,
+sementara di sebelah kanan carousel 340px ada ruang kosong yang menganggur.
+
+## Keputusan
+
+Isi panel kanan disusun **tiga bagian dalam dua baris**:
+
+1. **Baris pertama** — carousel di kiri (340px) dan editor draft (caption + komentar) di
+   kanannya. Keduanya satu grid, jadi editor mengisi ruang yang tadinya kosong.
+2. **Baris kedua** — baris status per platform (`AutoSchedulePlatformRows`), **selebar
+   panel**, sebagai saudara di luar grid, bukan di dalam kolom kanan.
+
+Pemisahnya `Separator`, sesuai pola form yang sudah dipakai repo.
+
+Di dalam tiap baris platform, stepper statusnya duduk di **kotaknya sendiri** — panel
+`bg-muted/60 rounded-lg p-4`, mengikuti tampilan blok "Included Credit" pada contoh
+`@reui/c-card-13`. Kotak itu **tanpa header**: nama platform dan statusnya sudah ada di
+trigger akordion tepat di atasnya, jadi mengulangnya di dalam kotak hanya menampilkan hal
+yang sama dua kali.
+
+Tombol aksi duduk **di samping langkah yang ia kerjakan**, di dalam item Stepper-nya — satu
+tombol `Post` per langkah, bukan satu tombol bersama di bawah kotak (diubah 2026-09-15;
+lihat ADR-0026). Tautan hasil dan pesan gagal tetap **di luar** kotak, di bawahnya.
+
+## Arah baris item Stepper harus dioverride dengan `!`
+
+`StepperItem` menyetel `group-data-[orientation=vertical]/stepper-nav:flex-col`, sedangkan
+tombol aksi menuntut barisnya mendatar. Menuliskan `flex-row` biasa **kalah diam-diam**:
+kedua selector berspesifisitas sama, dan stylesheet meng-emit aturan primitifnya belakangan
+(diverifikasi pada CSS ter-emit: `flex-col` di offset 68817, `flex-row` di 68208). `cn` juga
+tidak bisa menggabungkan dua kelas bervarian berbeda, jadi keduanya tetap sampai ke CSS.
+
+Karena itu kelasnya `group-data-[orientation=vertical]/stepper-nav:flex-row!`. Tanpa `!`,
+tombolnya turun menumpuk di bawah langkahnya tanpa error apa pun.
+
+## Mengapa editor materi ikut baris media, bukan barisnya sendiri
+
+Yang dibandingkan operator saat menulis caption adalah **caption vs fotonya**. Menaruh
+editor tepat di sebelah media membuat keduanya terbaca sekaligus. Baris platform tidak
+butuh pasangan visual seperti itu — isinya tabel status — jadi ia diberi lebar penuh
+supaya kolom-kolomnya tidak terpotong.
+
+## Ambang container query harus diukur, bukan dikira
+
+Pembagian dua kolom itu dipicu container query, dan **ambangnya pernah salah**: `640px`
+tidak pernah tercapai, sehingga grid diam-diam tetap satu kolom dan perubahan tampak tidak
+terjadi apa-apa.
+
+Hitungannya: sidebar 224px + gutter konten 48px = 272px chrome; panel kanan 60% dari
+sisanya; pada jendela 1280px kotak isi panel tinggal **~566–575px** setelah `p-3` dan
+scrollbar. Ambang yang dipakai sekarang **560px**, dan pasangannya `340px minmax(0,1fr)`.
+
+**Ukur ulang kalau chrome dashboard berubah — jangan menebak.** Ini persis kelas kesalahan
+yang sudah pernah terjadi sekali di sini.
+
+## Catatan teknis yang mengikat
+
+- **Container query dan grid tidak boleh satu elemen.** Elemen tidak bisa merespons
+  container yang ia deklarasikan sendiri. Karena itu ada dua elemen bersarang:
+  `<div className="@container">` lalu grid-nya di dalam. Menggabungkannya kembali akan
+  mematikan query itu tanpa error apa pun.
+- **Stepper: `StepperItem` wajib `relative`.** Primitif ReUI tidak menyetelnya, sedangkan
+  `StepperSeparator` memakai `absolute`. Tanpa `relative` di item, separator menempel ke
+  ancestor jauh dan garisnya meleset. Kelas yang dipakai karena itu mengikuti contoh
+  `@reui/c-stepper-13`: `relative items-start not-last:flex-1` pada item, dan
+  `items-start gap-2.5 pb-12 last:pb-0` pada trigger.
+- **Kelas `Stepper` milik c-stepper-13 tidak disalin.** Akarnya di sana untuk demo yang
+  serba tengah (`gap-10`) dan berpasangan dengan `StepperPanel` yang tidak punya padanan
+  di sini. Yang diadopsi adalah susunan item/trigger-nya.
