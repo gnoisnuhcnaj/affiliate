@@ -73,8 +73,16 @@ yang sudah pernah terjadi sekali di sini.
 - **Stepper: `StepperItem` wajib `relative`.** Primitif ReUI tidak menyetelnya, sedangkan
   `StepperSeparator` memakai `absolute`. Tanpa `relative` di item, separator menempel ke
   ancestor jauh dan garisnya meleset. Kelas yang dipakai karena itu mengikuti contoh
-  `@reui/c-stepper-13`: `relative items-start not-last:flex-1` pada item, dan
-  `items-start gap-2.5 pb-12 last:pb-0` pada trigger.
+  `@reui/c-stepper-13`: `relative items-start not-last:flex-1` pada item.
+- **Jarak bawah langkah ditentukan `isLast`, bukan `last:pb-0`.** Contoh c-stepper-13
+  memakai `pb-12 last:pb-0` pada trigger, dan itu benar selama trigger adalah anak
+  terakhir item-nya. Sejak tombol `Post` duduk di samping langkah (ADR-0026), trigger
+  tidak pernah lagi jadi yang terakhir — `last:` berhenti cocok tanpa error apa pun, dan
+  langkah terakhir ikut menyimpan `pb-12`: 48px kotak abu kosong di bawah langkah
+  terakhir (Shopee paling kentara, karena satu-satunya langkahnya sekaligus terakhir).
+  Padding kini dari `isLast` yang sudah dihitung di komponen.
+- **Arah baris item Stepper butuh `!`.** Lihat ADR-0026 — ringkasnya: `flex-col` dari
+  primitif dan `flex-row` kita berspesifisitas sama, dan aturan primitif di-emit belakangan.
 - **Kelas `Stepper` milik c-stepper-13 tidak disalin.** Akarnya di sana untuk demo yang
   serba tengah (`gap-10`) dan berpasangan dengan `StepperPanel` yang tidak punya padanan
   di sini. Yang diadopsi adalah susunan item/trigger-nya.
