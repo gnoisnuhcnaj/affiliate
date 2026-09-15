@@ -6,6 +6,7 @@ import {
   accounts,
   autoSchedulePublications,
   autoScheduleQueue,
+  autoScheduleStages,
   contents,
   productAffiliateLinks,
   products,
@@ -22,6 +23,16 @@ import { recordManualStage } from '@/lib/publication-manual'
  */
 
 type Db = Awaited<ReturnType<typeof createTestDb>>
+
+/** The queue row's own mirror of its stages — asserted in two describes. */
+async function queueStatus(db: Db, queueId: string): Promise<string | undefined> {
+  const [row] = await db
+    .select({ status: autoScheduleQueue.status })
+    .from(autoScheduleQueue)
+    .where(eq(autoScheduleQueue.id, queueId))
+    .limit(1)
+  return row?.status
+}
 
 async function seedTarget(db: Db, platform: string): Promise<{ contentId: string; queueId: string }> {
   const contentId = nanoid()
@@ -287,10 +298,57 @@ describe('recordManualStage — Shopee cart', () => {
       cartConfirmed: true,
     })
 
+    // The confirmation rides on the main post — Shopee has no cart STEP, so the
+    // assertion is stored where the recording that carried it lives.
+    const main = await getStage(db, queueId, 'main')
+    expect(main?.status).toBe('completed')
+    expect(main?.cartConfirmed).toBe(true)
+    await expect(getStage(db, queueId, 'cart')).resolves.toBeNull()
+    await expect(getStage(db, queueId, 'comment')).resolves.toBeNull()
+  })
+
+  it('refuses a cart stage outright — it is not a step any more', async () => {
+    const db = await createTestDb()
+    const { contentId, queueId } = await seedTarget(db, 'shopee')
+    await seedPublicationWithLinks(db, contentId)
+
+    await expect(
+      recordManualStage(db, queueId, {
+        kind: 'cart',
+        url: 'https://shopee.co.id/product/1',
+        publishedAtInput: '2026-09-10T14:30',
+      }),
+    ).rejects.toThrow(/tidak berlaku/i)
+  })
+
+  it('still closes a LEGACY cart stage when the main post is recorded', async () => {
+    const db = await createTestDb()
+    const { contentId, queueId } = await seedTarget(db, 'shopee')
+    await seedPublicationWithLinks(db, contentId)
+
+    // Rows written before Shopee became a single-step target carry a cart stage
+    // that no one can record. Closing it here is what keeps such a row from
+    // reading as outstanding work forever.
+    await db.insert(autoScheduleStages).values({
+      id: nanoid(),
+      queueId,
+      kind: 'cart',
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    })
+
+    await recordManualStage(db, queueId, {
+      kind: 'main',
+      url: 'https://shopee.co.id/product/1',
+      publishedAtInput: '2026-09-10T14:30',
+      cartConfirmed: true,
+    })
+
     const cart = await getStage(db, queueId, 'cart')
     expect(cart?.status).toBe('completed')
     expect(cart?.cartConfirmed).toBe(true)
-    await expect(getStage(db, queueId, 'comment')).resolves.toBeNull()
+    expect(await queueStatus(db, queueId)).toBe('completed')
   })
 })
 
@@ -300,15 +358,6 @@ describe('recordManualStage — Shopee cart', () => {
  * as "Menunggu", and the queue looks like it owes work it no longer owes.
  */
 describe('recordManualStage — queue status mirror', () => {
-  async function queueStatus(db: Db, queueId: string): Promise<string | undefined> {
-    const [row] = await db
-      .select({ status: autoScheduleQueue.status })
-      .from(autoScheduleQueue)
-      .where(eq(autoScheduleQueue.id, queueId))
-      .limit(1)
-    return row?.status
-  }
-
   it('leaves the row pending while its comment stage is still owed', async () => {
     const db = await createTestDb()
     const { contentId, queueId } = await seedTarget(db, 'threads')

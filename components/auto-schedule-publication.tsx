@@ -1,12 +1,16 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { AnimatePresence, motion } from 'motion/react'
 import {
   CheckIcon,
+  ChevronDownIcon,
   CircleAlertIcon,
   CircleCheckIcon,
   ClockIcon,
   LoaderCircleIcon,
+  PenLineIcon,
+  SendIcon,
   Share2Icon,
   type LucideIcon,
 } from 'lucide-react'
@@ -15,9 +19,16 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/
 import { Badge } from '@/components/reui/badge'
 import { IconTile } from '@/components/reui/icon-tile'
 import { Button } from '@/components/ui/button'
-import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
-import { Separator } from '@/components/ui/separator'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { Field, FieldContent, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Textarea } from '@/components/ui/textarea'
+import { Spinner } from '@/components/ui/spinner'
 import {
   Stepper,
   StepperContent,
@@ -50,8 +61,14 @@ import { seedCommentBlocks, type PublicationView } from '@/lib/publication-draft
 import type { StageKind, StageRecord } from '@/lib/publication-stages'
 
 /**
- * The shared publication panel: one caption, one comment, then one accordion
- * row per target platform.
+ * The publication panel, in two exports that the panel places separately:
+ * `AutoScheduleDraftFields` is the shared caption and comment, and
+ * `AutoSchedulePlatformRows` is one accordion row per target platform.
+ *
+ * They are split because they occupy different parts of the screen — the drafts
+ * sit beside the media, the platform rows span the pane underneath both — while
+ * the draft state and its save stay in ONE component, so the caption can never
+ * outlive the comment it is saved with.
  *
  * The Stepper's `value` is DERIVED from the first unfinished stage. Letting a
  * click drive it would render every earlier step as completed — including steps
@@ -69,6 +86,11 @@ export interface PublicationRowView {
   auto: {
     ready: boolean
     supportedStages: 'none' | 'main' | 'main_and_comment'
+    /**
+     * Why the automatic dispatch stands where it does. Also the source the
+     * engine-link badge reads — it separates "never linked" from "linked but
+     * never checked", which the raw `connectionStatus` column cannot.
+     */
     reasonCode: string
     reason: string
   }
@@ -102,12 +124,40 @@ const TONE_ICON: Record<string, LucideIcon> = {
 }
 
 /**
- * How long the operator must pause before the draft is saved.
+ * The engine-link badge, in English by request, in two states.
  *
- * Long enough that typing a sentence is one request, short enough that a change
- * is not lost when the tab is closed a moment later.
+ * The domain genuinely has a third — an account linked but never checked
+ * (CONTEXT.md, Status Koneksi Mesin) — and this drops it by request. The
+ * direction it collapses in matters: the badge claims what the engine will
+ * accept, and a link nobody verified is not evidence it will. So only the codes
+ * that mean "ready to post" read green; every other reason reads "Not
+ * connected", including the never-checked one.
+ *
+ * Keyed on the server's `reasonCode` rather than the raw `connectionStatus`
+ * column, because that column defaults to 'unknown' on EVERY account — including
+ * ones with no integration at all — so it cannot tell a real link from a blank
+ * field. `reasonCode` is the gate the server already computed for this question.
+ *
+ * `c-badge-15` supplies the green half and `c-badge-14` the red.
  */
-const AUTOSAVE_DELAY_MS = 800
+const CONNECTED_CODES = new Set(['ready', 'comment_unsupported'])
+
+function connectionBadge(reasonCode: string): {
+  label: string
+  variant: 'success-light' | 'destructive-light'
+} {
+  return CONNECTED_CODES.has(reasonCode)
+    ? { label: 'Connected', variant: 'success-light' }
+    : { label: 'Not connected', variant: 'destructive-light' }
+}
+
+/**
+ * What the save control is showing.
+ *
+ * `saved` is a claim about the SERVER, so it is never assumed — it is set only
+ * from the result of a request that came back clean.
+ */
+type SaveStatus = 'idle' | 'saving' | 'saved'
 
 /**
  * The dark-mode treatment, kept as two complete literal class strings.
@@ -129,7 +179,7 @@ const STAGE_TITLES: Record<StageKind, string> = {
   cart: 'Keranjang produk',
 }
 
-function stageSubtitle(stage: StageRecord | undefined, kind: StageKind): string {
+function stageSubtitle(stage: StageRecord | undefined): string {
   if (!stage) return 'Belum ada data'
   if (stage.status === 'completed') {
     const when =
@@ -141,7 +191,29 @@ function stageSubtitle(stage: StageRecord | undefined, kind: StageKind): string 
   if (stage.status === 'submitting' || stage.status === 'progress') return 'Sedang diproses'
   if (stage.status === 'legacy_unverified') return 'Data lama belum ditinjau'
   if (stage.status === 'not_applicable') return 'Tidak berlaku'
-  return kind === 'cart' ? 'Menunggu konfirmasi' : 'Menunggu'
+  return 'Menunggu'
+}
+
+/**
+ * The order steps are read in, and the kinds a row can show.
+ *
+ * `cart` is deliberately absent even though `StageKind` still carries it: rows
+ * written before Shopee became a single-step target still have a cart stage in
+ * the database, and it must not reappear as a step nobody can take. The type
+ * keeps it so those legacy rows can still be READ; this list keeps it off the
+ * screen.
+ */
+const STEP_ORDER: StageKind[] = ['main', 'comment']
+
+/**
+ * Whether the engine can dispatch this stage on its own.
+ *
+ * Only the main post. The provider exposes no comment endpoint, so a comment is
+ * a manual recording by definition — offering "Auto Post" on that step would
+ * promise a call the server cannot make.
+ */
+function autoSupportsStage(kind: StageKind): boolean {
+  return kind === 'main'
 }
 
 function stepState(stage: StageRecord | undefined, isLast: boolean) {
@@ -152,30 +224,33 @@ function stepState(stage: StageRecord | undefined, isLast: boolean) {
   }
 }
 
-export function AutoSchedulePublication({
+/**
+ * The caption and comment for one Content, saved by an explicit button.
+ *
+ * `onSaveDraft` is deliberately NOT part of `rows`/`busy`/`onAutoPost` — this
+ * half never dispatches anything, so it is given only what it needs to edit and
+ * save the shared draft.
+ */
+export function AutoScheduleDraftFields({
   contentId,
   publication,
-  rows,
-  busy,
   canEdit,
   onSaveDraft,
-  onAutoPost,
-  onManual,
   onUnlocked,
 }: {
   contentId: string
   publication: PublicationView | null
-  rows: PublicationRowView[]
-  busy: boolean
   canEdit: boolean
+  /**
+   * Resolves to whether the draft reached the server. The save control's claim
+   * of "Tersimpan" is derived from this value, never assumed.
+   */
   onSaveDraft: (input: {
     caption: string
     commentText: string
     commentBlocks: CommentBlock[]
     expectedRevision: number
-  }) => Promise<void>
-  onAutoPost: (rowId: string) => void
-  onManual: (rowId: string, kind: StageKind) => void
+  }) => Promise<boolean>
   onUnlocked: () => Promise<void>
 }) {
   const [caption, setCaption] = useState(publication?.caption ?? '')
@@ -185,6 +260,10 @@ export function AutoSchedulePublication({
   )
   const [saving, setSaving] = useState(false)
   const [dirty, setDirty] = useState(false)
+  // Which field the caret is in, so the save control can appear beside the one
+  // being worked on. `null` means neither.
+  const [focusedField, setFocusedField] = useState<'caption' | 'comment' | null>(null)
+  const [status, setStatus] = useState<SaveStatus>('idle')
 
   const locked = Boolean(publication?.lockedAt)
   const revision = publication?.revision ?? 1
@@ -195,17 +274,9 @@ export function AutoSchedulePublication({
   const [confirmUnlock, setConfirmUnlock] = useState(false)
   const [unlocking, setUnlocking] = useState(false)
 
-  /**
-   * Save without a button: a short pause after the last keystroke.
-   *
-   * The timer is cleared on every change, so a burst of typing is one request,
-   * not one per character. It is skipped entirely while locked or read-only,
-   * because there is nothing worth sending and the API would refuse it anyway.
-   */
-  const savedRef = useRef<string>('')
   // The parent rebuilds this callback on every render, so keeping it in a ref
-  // stops the effect below from restarting — which would push the save back
-  // indefinitely whenever anything else re-rendered the panel.
+  // keeps `save` stable — otherwise every parent render would hand down a new
+  // function and restart anything that depends on it.
   const saveRef = useRef(onSaveDraft)
   // Written in an effect, not during render: assigning a ref while rendering
   // breaks under concurrent rendering and offscreen pre-rendering.
@@ -213,30 +284,44 @@ export function AutoSchedulePublication({
     saveRef.current = onSaveDraft
   }, [onSaveDraft])
 
-  useEffect(() => {
-    if (!dirty) return
-    if (locked || !canEdit) return
+  /**
+   * Save the draft — the ONLY path that writes.
+   *
+   * This used to be an autosave: a timer fired 800ms after the last keystroke.
+   * It was replaced by this explicit button at the operator's request, because
+   * an automatic write gave no moment at which "did that go through?" could be
+   * answered — the only feedback was a line of text while the request was in
+   * flight, and nothing at all once it succeeded.
+   *
+   * `dirty` is cleared only on a save that came back clean, so a failure leaves
+   * the draft marked unsaved rather than silently pretending otherwise.
+   */
+  const save = async () => {
+    if (!dirty || locked || !canEdit) return
+    setStatus('saving')
+    setSaving(true)
+    const ok = await saveRef.current({
+      caption,
+      commentText,
+      commentBlocks: blocks,
+      expectedRevision: revision,
+    })
+    setSaving(false)
+    if (!ok) {
+      // Back to idle, not to `saved`: the server never confirmed this draft, and
+      // the button must not claim it did.
+      setStatus('idle')
+      return
+    }
+    setDirty(false)
+    setStatus('saved')
+  }
 
-    const fingerprint = JSON.stringify({ caption, commentText, blocks, revision })
-    if (fingerprint === savedRef.current) return
-
-    const timer = setTimeout(() => {
-      savedRef.current = fingerprint
-      setSaving(true)
-      void saveRef.current({
-        caption,
-        commentText,
-        commentBlocks: blocks,
-        expectedRevision: revision,
-      })
-        .then(() => setDirty(false))
-        .finally(() => setSaving(false))
-    }, AUTOSAVE_DELAY_MS)
-
-    return () => clearTimeout(timer)
-    // `revision` is included so a save after a refetch still carries the number
-    // the server last sent, rather than one the lock check has moved past.
-  }, [dirty, caption, commentText, blocks, revision, locked, canEdit])
+  // "Tersimpan" is a claim about the server, so it is dropped as soon as the
+  // draft stops matching what was saved. Derived at render rather than synced
+  // through an effect — there is no state to keep in step, only a value to
+  // compute, and an effect here would cascade a second render for nothing.
+  const shownStatus: SaveStatus = dirty && status === 'saved' ? 'idle' : status
 
   // Reset when another Content is chosen: without this the editor would keep
   // showing the previous Content's copy as if it were this one's.
@@ -245,6 +330,7 @@ export function AutoSchedulePublication({
     setCommentText(publication?.commentText ?? '')
     setBlocks(seedCommentBlocks(publication?.commentBlocks, publication?.commentText))
     setDirty(false)
+    setStatus('idle')
   }, [contentId, publication?.caption, publication?.commentText, publication?.commentBlocks])
 
   const links = publication?.links ?? []
@@ -284,7 +370,12 @@ export function AutoSchedulePublication({
       <FieldGroup>
         <Field>
           <FieldLabel htmlFor="pub-caption">Caption</FieldLabel>
-          <FieldContent>
+          {/* `relative` anchors the save pill to THIS field. The pill is an
+              overlay, so it needs a slot to cover that is ALREADY there — the
+              spacer below, not empty air. Sizing the container instead would let
+              the pill sit on top of the textarea's last line, since the content
+              is exactly as tall as the box. */}
+          <FieldContent className="relative">
             <Textarea
               id="pub-caption"
               value={caption}
@@ -294,17 +385,32 @@ export function AutoSchedulePublication({
                 setCaption(e.target.value)
                 setDirty(true)
               }}
+              onFocus={() => setFocusedField('caption')}
+              // Not cleared on blur: the control must survive the click on the
+              // button below, which blurs this field first. It is hidden when
+              // the OTHER field takes the caret, which reads the same.
               className="min-h-20 text-sm"
             />
-            <FieldDescription>
-              Satu caption dipakai semua platform. Tidak ada link affiliate yang disisipkan otomatis.
-            </FieldDescription>
+            {/* Reserved slot, always present. This is what keeps Komentar from
+                jumping when the pill appears — and, since it is reserved whether
+                or not the pill shows, it is also what seats Komentar lower than
+                it sat before. Height = the pill's own: h-7 from Button
+                size="sm" plus the overlay's pt-2. */}
+            <div className="h-9 shrink-0" aria-hidden="true" />
+            {canEdit && !locked && (
+              <SaveControl
+                expanded={focusedField === 'caption'}
+                status={shownStatus}
+                saving={saving}
+                onSave={save}
+              />
+            )}
           </FieldContent>
         </Field>
 
         <Field>
           <FieldLabel>Komentar</FieldLabel>
-          <FieldContent>
+          <FieldContent className="relative">
             <CommentComposer
               blocks={blocks}
               links={links}
@@ -313,21 +419,20 @@ export function AutoSchedulePublication({
                 setBlocks(next)
                 setDirty(true)
               }}
+              onFocus={() => setFocusedField('comment')}
             />
-            <FieldDescription>
-              Ketik bebas di dalam kotak. Link affiliate muncul sebagai chip bergembok dan tidak
-              bisa dihapus — isinya selalu mengikuti registry produk.
-            </FieldDescription>
+            {/* Same reserved slot as Caption — see the note there. */}
+            <div className="h-9 shrink-0" aria-hidden="true" />
+            {canEdit && !locked && (
+              <SaveControl
+                expanded={focusedField === 'comment'}
+                status={shownStatus}
+                saving={saving}
+                onSave={save}
+              />
+            )}
           </FieldContent>
         </Field>
-
-        {/* Saving is automatic, so the only thing left to show is that it is
-            happening — a button would invite a click that changes nothing. */}
-        {canEdit && saving && !locked && (
-          <p className="text-xs text-muted-foreground" role="status">
-            Menyimpan...
-          </p>
-        )}
 
         {locked && isAdmin && (
           <Button size="sm" variant="outline" onClick={() => setConfirmUnlock(true)} disabled={unlocking}>
@@ -335,69 +440,6 @@ export function AutoSchedulePublication({
           </Button>
         )}
       </FieldGroup>
-
-      <Separator />
-
-      <div className="flex flex-col gap-1">
-        <h3 className="text-sm font-medium">Status Platform</h3>
-        <Accordion type="single" collapsible className="w-full space-y-3 border-0">
-          {rows.map((row) => {
-            const logo = platformLogo(row.platform)
-            const StatusIcon = TONE_ICON[row.overall.tone] ?? ClockIcon
-            return (
-              <AccordionItem
-                key={row.id}
-                value={row.id}
-                className="bg-card border-border rounded-lg border px-2 **:data-[slot=accordion-content]:p-0!"
-              >
-                <AccordionTrigger className="items-center px-1 py-3 font-semibold hover:no-underline">
-                  <div className="flex min-w-0 items-center gap-3">
-                    <IconTile variant="outline" size="sm" className="shrink-0 overflow-hidden">
-                      {logo ? (
-                        // Fills the whole tile rather than sitting inside it as a
-                        // 16px glyph: the brand mark IS the tile's content here,
-                        // so any empty margin reads as a shrunken logo.
-                        /* eslint-disable-next-line @next/next/no-img-element */
-                        <img
-                          src={logo}
-                          alt=""
-                          className={cn(
-                            'size-full object-contain',
-                            LOGO_DARK_CLASS[logoInvertsOnDark(row.platform) ? 'invert' : 'plain'],
-                          )}
-                        />
-                      ) : (
-                        <Share2Icon className="text-muted-foreground size-4" />
-                      )}
-                    </IconTile>
-                    <span className="min-w-0 truncate capitalize">{row.platform}</span>
-                    {row.accountUsername && (
-                      <span className="min-w-0 truncate text-xs font-normal text-muted-foreground">
-                        @{row.accountUsername}
-                      </span>
-                    )}
-                    <Badge variant={TONE_BADGE[row.overall.tone] ?? 'secondary'} size="sm">
-                      <StatusIcon className="size-3" />
-                      {row.overall.label}
-                    </Badge>
-                  </div>
-                </AccordionTrigger>
-                <AccordionContent className="px-2 pt-0 pb-4">
-                  <div className="pl-11">
-                    <PlatformBody
-                      row={row}
-                      busy={busy}
-                      canEdit={canEdit}
-                      onAutoPost={onAutoPost}
-                      onManual={onManual}
-                    />
-                  </div>
-                </AccordionContent>
-              </AccordionItem>
-            )
-          })}
-        </Accordion>
-      </div>
 
       <AlertDialog open={confirmUnlock} onOpenChange={setConfirmUnlock}>
         <AlertDialogContent>
@@ -420,6 +462,178 @@ export function AutoSchedulePublication({
   )
 }
 
+/**
+ * The save control, built on the ReUI example `c-button-44` (async action button
+ * with loading and success states) and adapted, not restyled:
+ *
+ * - Its `setTimeout(() => setStatus("success"), 900)` demo is replaced by the
+ *   real request. Claiming "saved" from a timer would be a lie about the server.
+ * - It sits in a panel where BOTH fields share ONE draft, so the control is
+ *   rendered per field while the state behind it is shared.
+ *
+ * It fills a slot its parent has ALREADY reserved, so showing and hiding it
+ * moves nothing else on screen. The height animation is still worth having: the
+ * pill swells and fades into that slot instead of snapping into it.
+ *
+ * `absolute` is load-bearing. In flow, this growing subtree would add its height
+ * to the FieldContent and shove Komentar downward the moment the caret arrived —
+ * the operator would reach for the next field and find it moved. The wrapper
+ * below carries `relative`, so the overlay covers only its own field.
+ *
+ * `AnimatePresence` must outlive the pill, with the conditional INSIDE it:
+ * unmounting the AnimatePresence along with the pill is what stops the collapse
+ * from ever playing.
+ */
+function SaveControl({
+  expanded,
+  status,
+  saving,
+  onSave,
+}: {
+  /** This control's field holds the caret, so the pill is shown. */
+  expanded: boolean
+  status: SaveStatus
+  saving: boolean
+  onSave: () => Promise<void>
+}) {
+  // `AnimatePresence` must outlive the pill, and the conditional has to live
+  // INSIDE it — unmounting the AnimatePresence along with the pill is what stops
+  // the collapse from ever playing. `initial={false}` then only suppresses the
+  // animation on this component's own first paint, which has nothing to show.
+  return (
+    <AnimatePresence initial={false}>
+      {expanded && (
+        <motion.div
+          key="save-control"
+          initial={{ height: 0, opacity: 0 }}
+          animate={{ height: 'auto', opacity: 1 }}
+          exit={{ height: 0, opacity: 0 }}
+          transition={{ duration: 0.2, ease: 'easeOut' }}
+          className="absolute inset-x-0 bottom-0 flex justify-end overflow-hidden"
+        >
+          <Button
+            type="button"
+            size="sm"
+            // A click while a save is in flight would post the same draft twice.
+            // Clicking with nothing to save is harmless — the handler no-ops.
+            disabled={saving}
+            aria-busy={saving}
+            aria-live="polite"
+            onClick={() => void onSave()}
+            className={cn('min-w-32', status === 'saved' && 'bg-success text-success-foreground')}
+          >
+            {saving ? (
+              <>
+                <Spinner aria-hidden="true" />
+                Menyimpan...
+              </>
+            ) : status === 'saved' ? (
+              <>
+                <CheckIcon aria-hidden="true" />
+                Tersimpan
+              </>
+            ) : (
+              'Simpan'
+            )}
+          </Button>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  )
+}
+
+/**
+ * One accordion row per target platform: where the Content is posted, and the
+ * actions that post it.
+ *
+ * This half spans the whole pane rather than sitting in a column, because a
+ * platform row is a wide thing — a brand mark, an account, a status and a
+ * stepper inside it — and squeezing it beside the media makes all of that
+ * unreadable.
+ */
+export function AutoSchedulePlatformRows({
+  rows,
+  busy,
+  canEdit,
+  onAutoPost,
+  onManual,
+}: {
+  rows: PublicationRowView[]
+  busy: boolean
+  canEdit: boolean
+  onAutoPost: (rowId: string) => void
+  onManual: (rowId: string, kind: StageKind) => void
+}) {
+  return (
+    <div className="flex flex-col gap-1">
+      <h3 className="text-sm font-medium">Status Platform</h3>
+      <Accordion type="single" collapsible className="w-full space-y-3 border-0">
+        {rows.map((row) => {
+          const logo = platformLogo(row.platform)
+          const StatusIcon = TONE_ICON[row.overall.tone] ?? ClockIcon
+          return (
+            <AccordionItem
+              key={row.id}
+              value={row.id}
+              className="bg-card border-border rounded-lg border px-2 **:data-[slot=accordion-content]:p-0!"
+            >
+              <AccordionTrigger className="items-center px-1 py-3 font-semibold hover:no-underline">
+                <div className="flex min-w-0 items-center gap-3">
+                  <IconTile variant="outline" size="sm" className="shrink-0 overflow-hidden">
+                    {logo ? (
+                      // Fills the whole tile rather than sitting inside it as a
+                      // 16px glyph: the brand mark IS the tile's content here,
+                      // so any empty margin reads as a shrunken logo.
+                      /* eslint-disable-next-line @next/next/no-img-element */
+                      <img
+                        src={logo}
+                        alt=""
+                        className={cn(
+                          'size-full object-contain',
+                          LOGO_DARK_CLASS[logoInvertsOnDark(row.platform) ? 'invert' : 'plain'],
+                        )}
+                      />
+                    ) : (
+                      <Share2Icon className="text-muted-foreground size-4" />
+                    )}
+                  </IconTile>
+                  <span className="min-w-0 truncate capitalize">{row.platform}</span>
+                  {row.accountUsername && (
+                    <span className="min-w-0 truncate text-xs font-normal text-muted-foreground">
+                      @{row.accountUsername}
+                    </span>
+                  )}
+                  {/* The completion badge, beside the platform name. For a finished
+                      target this is `success-light` — the same variant ReUI ships
+                      as @reui/c-badge-15 — with the label straight from the stage
+                      model, so it can never disagree with the stepper below. */}
+                  <Badge variant={TONE_BADGE[row.overall.tone] ?? 'secondary'} size="sm">
+                    <StatusIcon className="size-3" />
+                    {row.overall.label}
+                  </Badge>
+                </div>
+              </AccordionTrigger>
+              <AccordionContent className="px-2 pt-0 pb-4">
+                {/* No indent: the body used to be flush text under the trigger,
+                    which needed `pl-11` to clear the platform icon. Now that the
+                    stepper brings its own box, that indent only pushed the box
+                    away from the card's left edge. */}
+                <PlatformBody
+                  row={row}
+                  busy={busy}
+                  canEdit={canEdit}
+                  onAutoPost={onAutoPost}
+                  onManual={onManual}
+                />
+              </AccordionContent>
+            </AccordionItem>
+          )
+        })}
+      </Accordion>
+    </div>
+  )
+}
+
 function PlatformBody({
   row,
   busy,
@@ -433,47 +647,118 @@ function PlatformBody({
   onAutoPost: (rowId: string) => void
   onManual: (rowId: string, kind: StageKind) => void
 }) {
-  const kinds = row.platform === 'shopee' ? (['cart', 'main'] as StageKind[]) : (['main', 'comment'] as StageKind[])
+  // Steps come from what the row actually has, in reading order — not from the
+  // platform. `STEP_ORDER` filters out `cart`, so a legacy Shopee row carrying a
+  // cart stage shows only its main post, and a Shopee row created since shows
+  // the same one step. Which stages a platform owes is already decided when the
+  // stages are created; re-deriving it here could only disagree with them.
   const bykind = new Map(row.stages.map((s) => [s.kind, s]))
+  const kinds = STEP_ORDER.filter((kind) => bykind.has(kind))
   const firstUnfinished = kinds.findIndex((k) => bykind.get(k)?.status !== 'completed')
   const activeStep = firstUnfinished === -1 ? kinds.length : firstUnfinished + 1
+  const mainCompleted = bykind.get('main')?.status === 'completed'
 
   const autoDisabled = busy || !canEdit || !row.auto.ready || row.overall.tone === 'done'
-  const autoUnavailable = !row.auto.ready
 
   return (
     <div className="flex flex-col gap-3">
-      <Stepper
-        orientation="vertical"
-        value={activeStep}
-        indicators={{
-          completed: <CheckIcon className="size-3.5" />,
-          loading: <LoaderCircleIcon className="size-3.5 animate-spin" />,
-        }}
-      >
-        <StepperNav>
-          {kinds.map((kind, index) => {
-            const stage = bykind.get(kind)
-            const { completed, loading, isLast } = stepState(stage, index === kinds.length - 1)
-            return (
-              <StepperItem key={kind} step={index + 1} completed={completed} loading={loading} className="items-start">
-                <StepperTrigger className="items-start gap-2.5 pb-8 last:pb-0">
-                  <StepperIndicator className="data-[state=completed]:bg-success data-[state=completed]:text-white">
-                    {index + 1}
-                  </StepperIndicator>
-                  <div className="mt-0.5 text-left">
-                    <StepperTitle>{STAGE_TITLES[kind]}</StepperTitle>
-                    <StepperDescription>{stageSubtitle(stage, kind)}</StepperDescription>
-                  </div>
-                </StepperTrigger>
-                {!isLast && (
-                  <StepperSeparator className="group-data-[state=completed]/step:bg-success absolute inset-y-0 top-7 left-3 -order-1 m-0 -translate-x-1/2 group-data-[orientation=vertical]/stepper-nav:h-[calc(100%-2rem)]" />
-                )}
-              </StepperItem>
-            )
-          })}
-        </StepperNav>
-      </Stepper>
+      {/* The stepper sits in its own box — c-card-13's muted panel, the element
+          that carries "Included Credit" there. Header-less by request: the
+          platform name and its status already sit above this, in the accordion
+          trigger, so repeating them here would show the same thing twice.
+
+          The step layout is c-stepper-13's. Its `Stepper` root class is NOT
+          copied: that one centres and spreads the demo with gap-10, and the
+          `StepperPanel` it pairs with has no counterpart here. What matters is
+          the item/trigger set below — including `relative`, which the primitive
+          does not set, and which the separator's `absolute` needs to attach to
+          its own step instead of some distant ancestor. */}
+      <div className="bg-muted/60 rounded-lg p-4">
+        <Stepper
+          orientation="vertical"
+          value={activeStep}
+          indicators={{
+            completed: <CheckIcon className="size-3.5" />,
+            loading: <LoaderCircleIcon className="size-3.5 animate-spin" />,
+          }}
+        >
+          <StepperNav>
+            {kinds.map((kind, index) => {
+              const stage = bykind.get(kind)
+              const { completed, loading, isLast } = stepState(stage, index === kinds.length - 1)
+              // A comment can only be recorded once its main post exists — the
+              // same precondition `recordManualStage` enforces. Mirroring it here
+              // keeps the menu from opening a dialog whose save is refused.
+              const manualDisabled = busy || (kind === 'comment' && !mainCompleted)
+              return (
+                <StepperItem
+                  key={kind}
+                  step={index + 1}
+                  completed={completed}
+                  loading={loading}
+                  // The row direction overrides the primitive's own
+                  // `group-data-[orientation=vertical]/stepper-nav:flex-col`
+                  // with the SAME variant prefix — a plain `flex-row` would lose
+                  // to it, because the two selectors have equal specificity and
+                  // the stylesheet emits the primitive's rule last. `cn` cannot
+                  // merge across variants either, so both classes survive to the
+                  // CSS. The `!` is what actually decides this; removing it
+                  // silently stacks the button under the step again.
+                  className="group-data-[orientation=vertical]/stepper-nav:flex-row! relative items-start not-last:flex-1"
+                >
+                  <StepperTrigger className="min-w-0 flex-1 items-start gap-2.5 pb-12 last:pb-0">
+                    <StepperIndicator className="data-[state=completed]:bg-success data-[state=completed]:text-white">
+                      {index + 1}
+                    </StepperIndicator>
+                    <div className="mt-0.5 text-left">
+                      <StepperTitle>{STAGE_TITLES[kind]}</StepperTitle>
+                      <StepperDescription>{stageSubtitle(stage)}</StepperDescription>
+                    </div>
+                  </StepperTrigger>
+                  {/* Beside its own step, not under the box: the action belongs
+                      to the step it acts on. A sibling of `StepperTrigger` and
+                      never a child — that renders a <button>, and nesting one
+                      button inside another is invalid. */}
+                  {canEdit && (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button type="button" size="sm" variant="outline" disabled={busy}>
+                          Post
+                          <ChevronDownIcon aria-hidden="true" />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      {/* `w-(--radix-dropdown-menu-trigger-width)` from the
+                          primitive is too narrow for a label plus a badge, so
+                          the width is freed. */}
+                      <DropdownMenuContent align="end" className="w-auto min-w-52">
+                        <DropdownMenuGroup>
+                          {autoSupportsStage(kind) && (
+                            <DropdownMenuItem disabled={autoDisabled} onSelect={() => onAutoPost(row.id)}>
+                              <SendIcon aria-hidden="true" />
+                              <span className="flex-1">Auto Post</span>
+                              <ConnectionBadge reasonCode={row.auto.reasonCode} />
+                            </DropdownMenuItem>
+                          )}
+                          <DropdownMenuItem
+                            disabled={manualDisabled}
+                            onSelect={() => onManual(row.id, kind)}
+                          >
+                            <PenLineIcon aria-hidden="true" />
+                            Manual Post
+                          </DropdownMenuItem>
+                        </DropdownMenuGroup>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  )}
+                  {!isLast && (
+                    <StepperSeparator className="group-data-[state=completed]/step:bg-success absolute inset-y-0 top-7 left-3 -order-1 m-0 -translate-x-1/2 group-data-[orientation=vertical]/stepper-nav:h-[calc(100%-2rem)]" />
+                  )}
+                </StepperItem>
+              )
+            })}
+          </StepperNav>
+        </Stepper>
+      </div>
 
       <div className="flex flex-col gap-1 text-sm">
         {kinds.map((kind) => {
@@ -502,40 +787,26 @@ function PlatformBody({
         })}
       </div>
 
-      {!row.auto.ready && (
-        <p className="text-sm text-muted-foreground" role="status">
-          {row.auto.reason}
-        </p>
-      )}
-
-      {canEdit && (
-        <div className="flex flex-wrap gap-2">
-          <Button
-            type="button"
-            size="sm"
-            disabled={autoDisabled}
-            onClick={() => onAutoPost(row.id)}
-            className={autoUnavailable ? 'bg-destructive text-white' : 'bg-success text-success-foreground'}
-          >
-            Start Auto Post
-          </Button>
-          {kinds
-            .filter((kind) => kind !== 'cart')
-            .map((kind) => (
-              <Button
-                key={`manual-${kind}`}
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={busy}
-                onClick={() => onManual(row.id, kind)}
-              >
-                {kind === 'main' ? 'Manual Post' : 'Catat Komentar'}
-              </Button>
-            ))}
-        </div>
-      )}
+      {/* The failure reason used to sit here as its own paragraph. Removed by
+          request — `auto.reasonCode` now drives the badge inside the dropdown, so
+          the connection-related reasons would have said the same thing twice.
+          Only the prose `auto.reason` goes unread now; the server still computes
+          both, and `reasonCode` is the one this UI depends on. */}
     </div>
+  )
+}
+
+/**
+ * The engine-link badge, sat at the right edge of the Auto Post item.
+ *
+ * Sized `sm` so it reads as an annotation on the action, not as a second action.
+ */
+function ConnectionBadge({ reasonCode }: { reasonCode: string }) {
+  const { label, variant } = connectionBadge(reasonCode)
+  return (
+    <Badge variant={variant} size="sm">
+      {label}
+    </Badge>
   )
 }
 

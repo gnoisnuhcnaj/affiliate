@@ -50,17 +50,16 @@ export interface StageRecord {
 /**
  * The stages one target platform goes through.
  *
- * Shopee has no self-comment — its money step is the product cart — so its
- * second stage is `cart` rather than `comment`. Threads and Facebook get the
+ * Shopee is a SINGLE-step target. Its cart used to be a stage of its own, but
+ * that was a step nobody could ever take alone: the cart is asserted in the same
+ * recording as the main post, and closing the main post closes the cart with it
+ * (see `recordManualStage`). Showing it as a step promised a second action that
+ * never existed — so the cart is now only what it always really was, a
+ * precondition OF the main post (ADR-0026). Threads and Facebook keep the
  * post-then-comment pair.
  */
 export function stagesForPlatform(platform: string): StageKind[] {
-  return platform === 'shopee' ? ['cart', 'main'] : ['main', 'comment']
-}
-
-/** True when the stage stands in for something a human asserts, not a fact we know. */
-export function isCartStage(kind: StageKind, platform: string): boolean {
-  return kind === 'cart' && platform === 'shopee'
+  return platform === 'shopee' ? ['main'] : ['main', 'comment']
 }
 
 export async function listStages(db: DbConnection, queueIds: string[]): Promise<StageRecord[]> {
@@ -135,12 +134,19 @@ export async function listStagesInOrder(
  * Computed from the stages rather than stored, so it cannot disagree with them.
  * A partially finished target must never read as "done": that is exactly the
  * bug the single-status model had.
+ *
+ * Takes no platform: which stages apply is what `stagesForPlatform` already
+ * decided when the stages were created, so a label that re-derived it from the
+ * platform could only ever disagree with the rows it is describing.
  */
-export function overallLabel(stages: StageRecord[], platform: string): {
+export function overallLabel(stages: StageRecord[]): {
   label: string
   tone: 'idle' | 'working' | 'partial' | 'done' | 'failed' | 'unknown' | 'legacy'
 } {
-  const relevant = stages.filter((s) => s.kind !== 'cart' || platform === 'shopee')
+  // A `cart` stage can still be present on rows written before Shopee became a
+  // single-step target. It is never a step of its own, so it is filtered out for
+  // every platform — otherwise such a row would need a cart nobody can record.
+  const relevant = stages.filter((s) => s.kind !== 'cart')
   const applicable = relevant.filter((s) => s.status !== 'not_applicable')
 
   if (applicable.some((s) => s.status === 'legacy_unverified')) {

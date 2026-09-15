@@ -308,7 +308,7 @@ describe('reconcileFromResponse', () => {
 describe('computeOverallStatus', () => {
   it('keeps a row in progress while its comment is still owed', () => {
     // The legacy four-state projection: main done is NOT row done any more.
-    expect(computeOverallStatus(['cart', 'main', 'comment'], [
+    expect(computeOverallStatus(['main', 'comment'], [
       { kind: 'main', status: 'completed' },
       { kind: 'comment', status: 'pending' },
     ])).toBe('progress')
@@ -321,9 +321,11 @@ describe('computeOverallStatus', () => {
     ])).toBe('failed')
   })
 
-  it('completes Shopee only once cart and main are both done', () => {
-    expect(computeOverallStatus(['cart', 'main'], [
-      { kind: 'cart', status: 'completed' },
+  it('completes Shopee on its main post alone', () => {
+    // Shopee owes one step. A legacy cart stage may still be in the database and
+    // is filtered out by `kinds`, so it can never hold the row open.
+    expect(computeOverallStatus(['main'], [
+      { kind: 'cart', status: 'pending' },
       { kind: 'main', status: 'completed' },
     ])).toBe('completed')
   })

@@ -110,6 +110,9 @@ export async function recordManualStage(
     }
   }
 
+  // Shopee's cart is a precondition OF its main post, not a stage of its own, so
+  // the confirmation rides along with the main recording rather than being
+  // recorded separately (ADR-0026).
   if (row.platform === 'shopee' && input.kind === 'main' && input.cartConfirmed !== true) {
     throw new Error('Konfirmasi dulu bahwa semua produk sudah masuk keranjang')
   }
@@ -174,13 +177,15 @@ export async function recordManualStage(
       timePrecision: time.precision,
       failureCode: null,
       failureMessage: null,
-      ...(input.kind === 'cart' ? { cartConfirmed: true } : {}),
+      ...(row.platform === 'shopee' && input.kind === 'main' ? { cartConfirmed: true } : {}),
       updatedAt: new Date().toISOString(),
     })
     .where(eq(autoScheduleStages.id, target.id))
 
-  // Shopee's cart is asserted in the same breath as its main post: the two are
-  // one action for staff, so the cart is closed here rather than left pending.
+  // A legacy Shopee row still carries a cart stage from before Shopee became a
+  // single-step target. The main recording has always closed it, and must keep
+  // doing so: otherwise such a row keeps a stage that can never be completed by
+  // anyone, and reads as outstanding work forever.
   if (row.platform === 'shopee' && input.kind === 'main' && input.cartConfirmed === true) {
     const cart = stages.find((s) => s.kind === 'cart')
     if (cart && cart.status !== 'completed') {

@@ -15,7 +15,8 @@ import { AutoScheduleBacklogDialog } from './auto-schedule-backlog-dialog'
 import { AutoScheduleContentCard } from './auto-schedule-content-card'
 import { AutoScheduleDetail } from './auto-schedule-detail'
 import { AutoScheduleManualDialog, type ManualTarget } from './auto-schedule-manual-dialog'
-import { AutoSchedulePublication, type PublicationRowView } from './auto-schedule-publication'
+import { AutoScheduleDraftFields, AutoSchedulePlatformRows, type PublicationRowView } from './auto-schedule-publication'
+import { Separator } from '@/components/ui/separator'
 import { AutoScheduleSummary } from './auto-schedule-summary'
 import {
   type BacklogEntry,
@@ -182,6 +183,10 @@ export function AutoSchedulePanel() {
    *
    * The revision is sent so a stale editor is refused instead of silently
    * overwriting someone else's edit — a 409 here means "refetch, then save".
+   *
+   * Returns whether the draft actually reached the server. The save control
+   * claims "Tersimpan" from this value alone, so a swallowed failure here would
+   * become a lie on screen.
    */
   const saveDraft = async (input: {
     contentId: string
@@ -189,7 +194,7 @@ export function AutoSchedulePanel() {
     commentText: string
     commentBlocks: CommentBlock[]
     expectedRevision: number
-  }) => {
+  }): Promise<boolean> => {
     setBusy(true)
     try {
       const res = await fetch(`${AUTO_SCHEDULE_API}/publications/${input.contentId}`, {
@@ -207,13 +212,15 @@ export function AutoSchedulePanel() {
         toast.error(data?.error ?? 'Gagal menyimpan materi')
         // Refetch so the editor shows the revision that actually won.
         await load()
-        return
+        return false
       }
       const saved = (await res.json()) as PublicationView
       setPublications((current) => ({ ...current, [input.contentId]: saved }))
       toast.success('Materi tersimpan')
+      return true
     } catch {
       toast.error('Gagal menyimpan materi')
+      return false
     } finally {
       setBusy(false)
     }
@@ -334,22 +341,29 @@ export function AutoSchedulePanel() {
         <ResizablePanel id={DETAIL_PANE} defaultSize="60%">
           <div className={`${PANE} overflow-y-auto`}>
             {selected ? (
-              <div className="flex flex-col gap-2">
-                <AutoScheduleDetail
-                  group={selected}
-                  onBack={() => setSelectedId(null)}
-                />
-                <AutoSchedulePublication
-                  contentId={selected.contentId}
-                  publication={publications[selected.contentId] ?? null}
+              // Three pieces, two rows. The draft editors ride along with the
+              // detail so they sit BESIDE the media; the platform rows are a
+              // sibling underneath so they get the pane's full width (ADR-0025).
+              <div className="flex flex-col gap-4">
+                <AutoScheduleDetail group={selected} onBack={() => setSelectedId(null)}>
+                  <AutoScheduleDraftFields
+                    contentId={selected.contentId}
+                    publication={publications[selected.contentId] ?? null}
+                    canEdit={canEdit}
+                    onSaveDraft={(input) =>
+                      saveDraft({ ...input, contentId: selected.contentId })
+                    }
+                    onUnlocked={() => load()}
+                  />
+                </AutoScheduleDetail>
+
+                <Separator />
+
+                <AutoSchedulePlatformRows
                   rows={rowViews.filter((r) => selected.rows.some((s) => s.id === r.id))}
                   busy={busy}
                   canEdit={canEdit}
-                  onSaveDraft={(input) =>
-                    saveDraft({ ...input, contentId: selected.contentId })
-                  }
                   onAutoPost={(rowId) => void autoPost(rowId)}
-                  onUnlocked={() => load()}
                   onManual={(rowId, kind) => {
                     const row = selected.rows.find((r) => r.id === rowId)
                     const view = rowViews.find((r) => r.id === rowId)

@@ -32,11 +32,17 @@ export function CommentComposer({
   links,
   disabled,
   onChange,
+  onFocus,
 }: {
   blocks: CommentBlock[]
   links: PublicationLink[]
   disabled: boolean
   onChange: (next: CommentBlock[]) => void
+  /**
+   * The box took the caret. Used by the save control, which only appears for the
+   * field being worked on — the same reason `onBlur` reports upward.
+   */
+  onFocus?: () => void
 }) {
   const boxRef = useRef<HTMLDivElement | null>(null)
   // What the box currently shows, as the blocks we last read out of it. Used to
@@ -143,6 +149,7 @@ export function CommentComposer({
       aria-label="Teks komentar bersama"
       onInput={readBack}
       onBlur={readBack}
+      onFocus={onFocus}
       onKeyDown={(e) => {
         guardDeletion(e)
       }}

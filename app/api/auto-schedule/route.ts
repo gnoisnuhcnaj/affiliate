@@ -65,7 +65,7 @@ export async function GET() {
       return {
         ...row,
         stages: rowStages,
-        overall: overallLabel(rowStages, row.platform),
+        overall: overallLabel(rowStages),
         auto: availability,
       }
     })

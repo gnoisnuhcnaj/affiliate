@@ -70,9 +70,10 @@ export function AutoScheduleManualDialog({
   }, [target])
 
   const isShopeeMain = target?.platform === 'shopee' && target?.kind === 'main'
-  const needsUrl = target?.kind !== 'cart'
+  // A link is always required now: the only stage that had none — Shopee's cart
+  // — is no longer a step, so it can never be the dialog's target.
   const filled = {
-    url: !needsUrl || url.trim().length > 0,
+    url: url.trim().length > 0,
     time: publishedAt.trim().length > 0,
     cart: !isShopeeMain || cartConfirmed,
   }
@@ -124,19 +125,17 @@ export function AutoScheduleManualDialog({
         </DialogDescription>
 
         <FieldGroup>
-          {needsUrl && (
-            <Field data-invalid={attempted && !filled.url}>
-              <FieldLabel>Link {target?.kind === 'comment' ? 'komentar' : 'postingan'}</FieldLabel>
-              <Input
-                value={url}
-                onChange={(e) => setUrl(e.target.value)}
-                placeholder="https://..."
-                aria-invalid={attempted && !filled.url}
-                id="manual-url"
-              />
-              {attempted && !filled.url && <FieldError>Link wajib diisi</FieldError>}
-            </Field>
-          )}
+          <Field data-invalid={attempted && !filled.url}>
+            <FieldLabel>Link {target?.kind === 'comment' ? 'komentar' : 'postingan'}</FieldLabel>
+            <Input
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              placeholder="https://..."
+              aria-invalid={attempted && !filled.url}
+              id="manual-url"
+            />
+            {attempted && !filled.url && <FieldError>Link wajib diisi</FieldError>}
+          </Field>
 
           <Field data-invalid={attempted && !filled.time}>
             <FieldLabel>Tanggal & jam (WIB)</FieldLabel>

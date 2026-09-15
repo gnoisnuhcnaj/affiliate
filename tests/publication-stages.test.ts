@@ -74,9 +74,11 @@ describe('stagesForPlatform', () => {
     expect(stagesForPlatform('facebook')).toEqual(['main', 'comment'])
   })
 
-  it('gives Shopee a cart-then-post pair and never a comment', () => {
-    expect(stagesForPlatform('shopee')).toEqual(['cart', 'main'])
+  it('gives Shopee a single step and never a comment or a cart', () => {
+    expect(stagesForPlatform('shopee')).toEqual(['main'])
     expect(stagesForPlatform('shopee')).not.toContain('comment')
+    // The cart is a precondition of the main post, not a step of its own.
+    expect(stagesForPlatform('shopee')).not.toContain('cart')
   })
 })
 
@@ -93,21 +95,22 @@ describe('ensureStages', () => {
     expect(second).toHaveLength(2)
   })
 
-  it('gives Shopee no comment stage at all', async () => {
+  it('gives Shopee exactly one stage — no comment and no separate cart', async () => {
     const db = await createTestDb()
     const contentId = await seedQueueRow(db, 'shopee')
     const queueId = await queueIdFor(db, contentId)
 
     const stages = await ensureStages(db, queueId, 'shopee')
 
-    expect(stages.map((s) => s.kind)).toEqual(['cart', 'main'])
+    expect(stages.map((s) => s.kind)).toEqual(['main'])
     expect(await getStage(db, queueId, 'comment')).toBeNull()
+    expect(await getStage(db, queueId, 'cart')).toBeNull()
   })
 })
 
 describe('overallLabel', () => {
   it('does not call a target done when the comment is still pending', () => {
-    const label = overallLabel([stage('main', 'completed'), stage('comment', 'pending')], 'threads')
+    const label = overallLabel([stage('main', 'completed'), stage('comment', 'pending')])
 
     // This is the bug the old single-status model had: main done = row done.
     expect(label.tone).toBe('partial')
@@ -115,35 +118,37 @@ describe('overallLabel', () => {
   })
 
   it('reports a failed comment separately from a published main post', () => {
-    const label = overallLabel([stage('main', 'completed'), stage('comment', 'failed')], 'threads')
+    const label = overallLabel([stage('main', 'completed'), stage('comment', 'failed')])
 
     expect(label.tone).toBe('failed')
     expect(label.label).toBe('Komentar gagal')
   })
 
   it('reports a failed main post as a failed post', () => {
-    const label = overallLabel([stage('main', 'failed'), stage('comment', 'pending')], 'threads')
+    const label = overallLabel([stage('main', 'failed'), stage('comment', 'pending')])
 
     expect(label.label).toBe('Postingan gagal')
   })
 
   it('keeps an ambiguous outcome visible instead of implying failure', () => {
-    const label = overallLabel([stage('main', 'unknown'), stage('comment', 'pending')], 'threads')
+    const label = overallLabel([stage('main', 'unknown'), stage('comment', 'pending')])
 
     expect(label.tone).toBe('unknown')
     expect(label.label).toBe('Perlu diperiksa')
   })
 
-  it('completes Shopee only when the cart is confirmed as well', () => {
-    const partial = overallLabel([stage('cart', 'completed'), stage('main', 'pending')], 'shopee')
-    const done = overallLabel([stage('cart', 'completed'), stage('main', 'completed')], 'shopee')
+  it('reads a Shopee row from its main post alone', () => {
+    // A legacy cart stage may still exist in the database. It is not a step of
+    // its own, so it must not hold the row open once the post is done.
+    const pending = overallLabel([stage('cart', 'completed'), stage('main', 'pending')])
+    const done = overallLabel([stage('cart', 'completed'), stage('main', 'completed')])
 
-    expect(partial.tone).not.toBe('done')
+    expect(pending.tone).toBe('idle')
     expect(done.tone).toBe('done')
   })
 
   it('surfaces legacy rows that cannot prove their second stage', () => {
-    const label = overallLabel([stage('main', 'completed'), stage('comment', 'legacy_unverified')], 'threads')
+    const label = overallLabel([stage('main', 'completed'), stage('comment', 'legacy_unverified')])
 
     expect(label.tone).toBe('legacy')
   })
