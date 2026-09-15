@@ -713,7 +713,20 @@ function PlatformBody({
                   // silently stacks the button under the step again.
                   className="group-data-[orientation=vertical]/stepper-nav:flex-row! relative items-start not-last:flex-1"
                 >
-                  <StepperTrigger className="min-w-0 flex-1 items-start gap-2.5 pb-12 last:pb-0">
+                  {/* The bottom padding is driven by `isLast`, NOT by `last:`.
+                      `last:pb-0` reads as the natural way to drop the trailing
+                      gap on the final step, but it depends on the trigger being
+                      its item's LAST child — and the Post button now follows it,
+                      so the trigger never matches `last:` again and every step
+                      keeps `pb-12`. That is 48px of dead grey under the final
+                      step (both here and on Shopee, whose only step is also its
+                      last). `isLast` is what we already computed; use it. */}
+                  <StepperTrigger
+                    className={cn(
+                      'min-w-0 flex-1 items-start gap-2.5',
+                      isLast ? 'pb-0' : 'pb-12',
+                    )}
+                  >
                     <StepperIndicator className="data-[state=completed]:bg-success data-[state=completed]:text-white">
                       {index + 1}
                     </StepperIndicator>
