@@ -739,9 +739,22 @@ function PlatformBody({
                     <StepperIndicator className="data-[state=completed]:bg-success data-[state=completed]:text-white">
                       {index + 1}
                     </StepperIndicator>
-                    <div className="mt-0.5 text-left">
-                      <StepperTitle>{STAGE_TITLES[kind]}</StepperTitle>
-                      <StepperDescription>{stageSubtitle(stage)}</StepperDescription>
+                    {/* `cn` uses twMerge, so the size given here REPLACES the
+                        primitive's own `text-sm` rather than fighting it — no
+                        `!` needed, unlike the flex-row override on StepperItem.
+
+                        `leading-none` has to be repeated AFTER the size, and
+                        that is not redundancy: tailwind-merge treats `text-base`
+                        and `leading-none` as conflicting on the same element
+                        (Tailwind v4's font-size utilities also set a line-height),
+                        so the primitive's `leading-none` is dropped and the line
+                        box grows to 24px. Verified both ways — `"text-sm
+                        leading-none font-medium text-base"` merges to
+                        `"font-medium text-base"`, while putting `leading-none`
+                        last survives. */}
+                    <div className="mt-0.5 flex flex-col gap-2 text-left">
+                      <StepperTitle className="text-base leading-none">{STAGE_TITLES[kind]}</StepperTitle>
+                      <StepperDescription className="text-xs">{stageSubtitle(stage)}</StepperDescription>
                     </div>
                   </StepperTrigger>
                   {/* Beside its own step, not under the box: the action belongs
