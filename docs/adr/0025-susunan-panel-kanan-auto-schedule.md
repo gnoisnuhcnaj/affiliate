@@ -14,14 +14,23 @@ sementara di sebelah kanan carousel 340px ada ruang kosong yang menganggur.
 
 ## Keputusan
 
-Isi panel kanan disusun **tiga bagian dalam dua baris**:
+Isi panel kanan disusun **dua kolom**:
 
-1. **Baris pertama** — carousel di kiri (340px) dan editor draft (caption + komentar) di
-   kanannya. Keduanya satu grid, jadi editor mengisi ruang yang tadinya kosong.
-2. **Baris kedua** — baris status per platform (`AutoSchedulePlatformRows`), **selebar
-   panel**, sebagai saudara di luar grid, bukan di dalam kolom kanan.
+1. **Kolom kiri** — carousel, tetap 340px.
+2. **Kolom kanan** — editor draft (caption + komentar) **dan** baris status per platform
+   (`AutoSchedulePlatformRows`), bertumpuk di satu kolom: editor di atas, pemisah
+   `Separator`, lalu baris platform di bawahnya.
 
-Pemisahnya `Separator`, sesuai pola form yang sudah dipakai repo.
+Keduanya **satu elemen pembungkus**, dan itu mengikat: `AutoScheduleDetail` menempatkan
+anak-anaknya sebagai item grid di `grid-cols-[340px_minmax(0,1fr)]`, jadi menyerahkan
+editor dan baris platform sebagai dua anak akan menaruh baris platform di selnya sendiri —
+kolom ketiga yang tidak ada, sehingga ia melipat ke bawah media.
+
+> Diubah 2026-09-16. Sebelumnya baris platform **selebar panel** sebagai saudara di luar
+> grid, di bawah kedua kolom. Alasan waktu itu: isinya tabel status, jadi ia diberi lebar
+> penuh supaya kolom-kolomnya tidak terpotong. Yang mengalahkan alasan itu adalah
+> keterbacaan: dengan lebar penuh, status tiap platform terlempar jauh dari caption yang
+> sedang ditulis operator, padahal keduanya dibaca bergantian.
 
 Di dalam tiap baris platform, stepper statusnya duduk di **kotaknya sendiri** — panel
 `bg-muted/60 rounded-lg p-4`, mengikuti tampilan blok "Included Credit" pada contoh
