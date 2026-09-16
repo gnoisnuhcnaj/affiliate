@@ -52,6 +52,8 @@ import {
 } from '@/components/ui/alert-dialog'
 import { useCurrentUser } from '@/hooks/use-current-user'
 import { AUTO_SCHEDULE_API } from '@/lib/api-paths'
+import { PLATFORM_CHIP_ORDER } from '@/lib/auto-schedule'
+import type { SourceUpload } from './auto-schedule-types'
 import { cn } from '@/lib/utils'
 import { logoInvertsOnDark, platformLogo } from '@/lib/platform-logo'
 import { CommentComposer } from './comment-composer'
@@ -63,12 +65,11 @@ import type { StageKind, StageRecord } from '@/lib/publication-stages'
 /**
  * The publication panel, in two exports that the panel places separately:
  * `AutoScheduleDraftFields` is the shared caption and comment, and
- * `AutoSchedulePlatformRows` is one accordion row per target platform.
- *
- * They are split because they occupy different parts of the screen — the drafts
- * sit beside the media, the platform rows span the pane underneath both — while
- * the draft state and its save stay in ONE component, so the caption can never
- * outlive the comment it is saved with.
+ * `AutoSchedulePlatformRows` is one accordion row per platform in the fixed
+ * order. Both now sit in the column beside the media, the drafts above the rows
+ * (moved 2026-09-16, ADR-0025) — they are separate exports because the draft
+ * state and its save stay in ONE component, so the caption can never outlive the
+ * comment it is saved with.
  *
  * The Stepper's `value` is DERIVED from the first unfinished stage. Letting a
  * click drive it would render every earlier step as completed — including steps
@@ -552,22 +553,30 @@ function SaveControl({
 }
 
 /**
- * One accordion row per target platform: where the Content is posted, and the
- * actions that post it.
+ * One accordion row per platform in the FIXED order — always all four.
  *
- * This half spans the whole pane rather than sitting in a column, because a
- * platform row is a wide thing — a brand mark, an account, a status and a
- * stepper inside it — and squeezing it beside the media makes all of that
- * unreadable.
+ * Mapping over `rows` alone meant a row existed only where a queue row did, so
+ * the order followed whatever the server happened to return and a platform with
+ * nothing queued simply vanished. The four columns are learned once from the
+ * order, and a platform's absence is information too ("nothing owed here"), so
+ * the list comes from `PLATFORM_CHIP_ORDER` — the same constant the left-hand
+ * cards render from, so the two cannot disagree about which row is which.
+ *
+ * `tiktok` never has a queue row: it is the SOURCE, and Auto Schedule copies
+ * FROM it. It is rendered from the Content's TikTok Unggahan instead, as a
+ * single finished step — see `TIKTOK_SOURCE_ROW`.
  */
 export function AutoSchedulePlatformRows({
   rows,
+  sourceUpload,
   busy,
   canEdit,
   onAutoPost,
   onManual,
 }: {
   rows: PublicationRowView[]
+  /** The Content's TikTok publication, when it has one. */
+  sourceUpload?: SourceUpload
   busy: boolean
   canEdit: boolean
   onAutoPost: (rowId: string) => void
@@ -577,65 +586,24 @@ export function AutoSchedulePlatformRows({
     <div className="flex flex-col gap-1">
       <h3 className="text-sm font-medium">Status Platform</h3>
       <Accordion type="single" collapsible className="w-full space-y-3 border-0">
-        {rows.map((row) => {
-          const logo = platformLogo(row.platform)
-          const StatusIcon = TONE_ICON[row.overall.tone] ?? ClockIcon
-          return (
-            <AccordionItem
+        {PLATFORM_CHIP_ORDER.map((platform) => {
+          if (platform === 'tiktok') {
+            return <TiktokSourceRow key={platform} upload={sourceUpload} />
+          }
+          // Same platform twice can only come from stale duplicate rows; the
+          // newest sorted row wins, and `buildQueue` no longer creates them.
+          const row = rows.find((r) => r.platform === platform)
+          return row ? (
+            <PlatformAccordionRow
               key={row.id}
-              value={row.id}
-              className="bg-card border-border rounded-lg border px-2 **:data-[slot=accordion-content]:p-0!"
-            >
-              <AccordionTrigger className="items-center px-1 py-3 font-semibold hover:no-underline">
-                <div className="flex min-w-0 items-center gap-3">
-                  <IconTile variant="outline" size="sm" className="shrink-0 overflow-hidden">
-                    {logo ? (
-                      // Fills the whole tile rather than sitting inside it as a
-                      // 16px glyph: the brand mark IS the tile's content here,
-                      // so any empty margin reads as a shrunken logo.
-                      /* eslint-disable-next-line @next/next/no-img-element */
-                      <img
-                        src={logo}
-                        alt=""
-                        className={cn(
-                          'size-full object-contain',
-                          LOGO_DARK_CLASS[logoInvertsOnDark(row.platform) ? 'invert' : 'plain'],
-                        )}
-                      />
-                    ) : (
-                      <Share2Icon className="text-muted-foreground size-4" />
-                    )}
-                  </IconTile>
-                  <span className="min-w-0 truncate capitalize">{row.platform}</span>
-                  {row.accountUsername && (
-                    <span className="min-w-0 truncate text-xs font-normal text-muted-foreground">
-                      @{row.accountUsername}
-                    </span>
-                  )}
-                  {/* The completion badge, beside the platform name. For a finished
-                      target this is `success-light` — the same variant ReUI ships
-                      as @reui/c-badge-15 — with the label straight from the stage
-                      model, so it can never disagree with the stepper below. */}
-                  <Badge variant={TONE_BADGE[row.overall.tone] ?? 'secondary'} size="sm">
-                    <StatusIcon className="size-3" />
-                    {row.overall.label}
-                  </Badge>
-                </div>
-              </AccordionTrigger>
-              <AccordionContent className="px-2 pt-0 pb-4">
-                {/* No indent: the body used to be flush text under the trigger,
-                    which needed `pl-11` to clear the platform icon. Now that the
-                    stepper brings its own box, that indent only pushed the box
-                    away from the card's left edge. */}
-                <PlatformBody
-                  row={row}
-                  busy={busy}
-                  canEdit={canEdit}
-                  onAutoPost={onAutoPost}
-                  onManual={onManual}
-                />
-              </AccordionContent>
-            </AccordionItem>
+              row={row}
+              busy={busy}
+              canEdit={canEdit}
+              onAutoPost={onAutoPost}
+              onManual={onManual}
+            />
+          ) : (
+            <NoQueueRow key={platform} platform={platform} />
           )
         })}
       </Accordion>
@@ -643,7 +611,100 @@ export function AutoSchedulePlatformRows({
   )
 }
 
-function PlatformBody({
+/**
+ * TikTok: the Content's own publication, shown as a single finished step.
+ *
+ * It has no queue row and never will — copying starts FROM TikTok, so there is
+ * nothing to dispatch and nothing to record by hand. The step is `completed`
+ * unconditionally because a card only exists once the Content is already out
+ * there; the date is the day it went out, which is the only fact worth showing.
+ *
+ * The actions are withheld (no `Post` button) for the same reason: every action
+ * this panel offers would be a lie here.
+ */
+function TiktokSourceRow({ upload }: { upload?: SourceUpload }) {
+  const logo = platformLogo('tiktok')
+  return (
+    <AccordionItem
+      value="tiktok"
+      className="bg-card border-border rounded-lg border px-2 **:data-[slot=accordion-content]:p-0!"
+    >
+      <AccordionTrigger className="items-center px-1 py-3 font-semibold hover:no-underline">
+        <div className="flex min-w-0 items-center gap-3">
+          <PlatformIconTile platform="tiktok" logo={logo} />
+          <span className="min-w-0 truncate capitalize">tiktok</span>
+          <Badge variant="success-light" size="sm">
+            <CircleCheckIcon className="size-3" />
+            Terunggah
+          </Badge>
+        </div>
+      </AccordionTrigger>
+      <AccordionContent className="px-2 pt-0 pb-4">
+        <div className="bg-muted/60 rounded-lg p-4">
+          <div className="flex items-center gap-2.5">
+            <span className="bg-success flex size-6 shrink-0 items-center justify-center rounded-full text-white">
+              <CheckIcon className="size-3.5" />
+            </span>
+            <div className="flex flex-col gap-2">
+              <span className="text-base leading-none font-medium">Posting</span>
+              <span className="text-muted-foreground text-xs">
+                {upload ? formatWibDate(upload.uploadedAt) : 'Tanggal tayang belum tercatat'}
+              </span>
+            </div>
+          </div>
+        </div>
+      </AccordionContent>
+    </AccordionItem>
+  )
+}
+
+/** A platform in the fixed order that owes nothing — dimmed, and locked open. */
+function NoQueueRow({ platform }: { platform: string }) {
+  const logo = platformLogo(platform)
+  return (
+    <AccordionItem
+      value={platform}
+      className="bg-card border-border rounded-lg border px-2 opacity-60 **:data-[slot=accordion-content]:p-0!"
+    >
+      <AccordionTrigger className="items-center px-1 py-3 font-semibold hover:no-underline">
+        <div className="flex min-w-0 items-center gap-3">
+          <PlatformIconTile platform={platform} logo={logo} />
+          <span className="min-w-0 truncate capitalize">{platform}</span>
+          <Badge variant="secondary" size="sm">
+            <ClockIcon className="size-3" />
+            Tidak ada antrean
+          </Badge>
+        </div>
+      </AccordionTrigger>
+    </AccordionItem>
+  )
+}
+
+/** The brand mark in its tile — shared by every row so they cannot drift apart. */
+function PlatformIconTile({ platform, logo }: { platform: string; logo: string | null }) {
+  return (
+    <IconTile variant="outline" size="sm" className="shrink-0 overflow-hidden">
+      {logo ? (
+        // Fills the whole tile rather than sitting inside it as a 16px glyph:
+        // the brand mark IS the tile's content here, so any empty margin reads
+        // as a shrunken logo.
+        /* eslint-disable-next-line @next/next/no-img-element */
+        <img
+          src={logo}
+          alt=""
+          className={cn(
+            'size-full object-contain',
+            LOGO_DARK_CLASS[logoInvertsOnDark(platform) ? 'invert' : 'plain'],
+          )}
+        />
+      ) : (
+        <Share2Icon className="text-muted-foreground size-4" />
+      )}
+    </IconTile>
+  )
+}
+
+function PlatformAccordionRow({
   row,
   busy,
   canEdit,
@@ -653,6 +714,65 @@ function PlatformBody({
   row: PublicationRowView
   busy: boolean
   canEdit: boolean
+  onAutoPost: (rowId: string) => void
+  onManual: (rowId: string, kind: StageKind) => void
+}) {
+  const logo = platformLogo(row.platform)
+  const StatusIcon = TONE_ICON[row.overall.tone] ?? ClockIcon
+  return (
+    <AccordionItem
+      value={row.id}
+      className="bg-card border-border rounded-lg border px-2 **:data-[slot=accordion-content]:p-0!"
+    >
+      <AccordionTrigger className="items-center px-1 py-3 font-semibold hover:no-underline">
+        <div className="flex min-w-0 items-center gap-3">
+          <PlatformIconTile platform={row.platform} logo={logo} />
+          <span className="min-w-0 truncate capitalize">{row.platform}</span>
+          {row.accountUsername && (
+            <span className="min-w-0 truncate text-xs font-normal text-muted-foreground">
+              @{row.accountUsername}
+            </span>
+          )}
+          {/* The completion badge, beside the platform name. For a finished
+              target this is `success-light` — the same variant ReUI ships
+              as @reui/c-badge-15 — with the label straight from the stage
+              model, so it can never disagree with the stepper below. */}
+          <Badge variant={TONE_BADGE[row.overall.tone] ?? 'secondary'} size="sm">
+            <StatusIcon className="size-3" />
+            {row.overall.label}
+          </Badge>
+        </div>
+      </AccordionTrigger>
+      <AccordionContent className="px-2 pt-0 pb-4">
+        {/* No indent: the body used to be flush text under the trigger,
+            which needed `pl-11` to clear the platform icon. Now that the
+            stepper brings its own box, that indent only pushed the box
+            away from the card's left edge. */}
+        <PlatformBody
+          row={row}
+          busy={busy}
+          canEdit={canEdit}
+          onAutoPost={onAutoPost}
+          onManual={onManual}
+        />
+      </AccordionContent>
+    </AccordionItem>
+  )
+}
+
+function PlatformBody({
+  row,
+  busy,
+  canEdit,
+  canEditThisRow,
+  onAutoPost,
+  onManual,
+}: {
+  row: PublicationRowView
+  busy: boolean
+  canEdit: boolean
+  /** False for a step nobody can act on (see `PlatformRowBody`). */
+  canEditThisRow?: boolean
   onAutoPost: (rowId: string) => void
   onManual: (rowId: string, kind: StageKind) => void
 }) {
@@ -667,6 +787,7 @@ function PlatformBody({
   const activeStep = firstUnfinished === -1 ? kinds.length : firstUnfinished + 1
   const mainCompleted = bykind.get('main')?.status === 'completed'
 
+  const showActions = canEditThisRow ?? canEdit
   const autoDisabled = busy || !canEdit || !row.auto.ready || row.overall.tone === 'done'
 
   return (
@@ -761,7 +882,7 @@ function PlatformBody({
                       to the step it acts on. A sibling of `StepperTrigger` and
                       never a child — that renders a <button>, and nesting one
                       button inside another is invalid. */}
-                  {canEdit && (
+                  {showActions && (
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
                         <Button type="button" size="sm" variant="outline" disabled={busy}>

@@ -21,6 +21,7 @@ import {
   type BacklogEntry,
   type QueueContentGroupView,
   type QueueRowView,
+  type SourceUpload,
 } from './auto-schedule-types'
 import type { CommentBlock } from '@/db/schema'
 import type { PublicationView } from '@/lib/publication-draft'
@@ -117,6 +118,8 @@ export function AutoSchedulePanel() {
   const [manualTarget, setManualTarget] = useState<ManualTarget | null>(null)
   const [publications, setPublications] = useState<Record<string, PublicationView>>({})
   const [rowViews, setRowViews] = useState<PublicationRowView[]>([])
+  /** TikTok source publication per contentId — it has no queue row of its own. */
+  const [sourceUploads, setSourceUploads] = useState<Record<string, SourceUpload>>({})
   const [canEdit, setCanEdit] = useState(false)
   const [backlogTarget, setBacklogTarget] = useState<BacklogEntry | null>(null)
   // Lazy initializer rather than an effect: the pane group only renders after
@@ -136,6 +139,7 @@ export function AutoSchedulePanel() {
         engineConfigured?: boolean
         publications?: Record<string, PublicationView>
         rows?: PublicationRowView[]
+        sourceUploads?: Record<string, SourceUpload>
         canEdit?: boolean
       }
       setGroups(data.contents ?? [])
@@ -143,6 +147,7 @@ export function AutoSchedulePanel() {
       setEngineConfigured(data.engineConfigured ?? true)
       setPublications(data.publications ?? {})
       setRowViews(data.rows ?? [])
+      setSourceUploads(data.sourceUploads ?? {})
       setCanEdit(data.canEdit ?? false)
       setError(false)
     } catch {
@@ -366,6 +371,7 @@ export function AutoSchedulePanel() {
                       gap alone separates them. */}
                   <AutoSchedulePlatformRows
                     rows={rowViews.filter((r) => selected.rows.some((s) => s.id === r.id))}
+                    sourceUpload={sourceUploads[selected.contentId]}
                     busy={busy}
                     canEdit={canEdit}
                     onAutoPost={(rowId) => void autoPost(rowId)}

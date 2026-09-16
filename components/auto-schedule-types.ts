@@ -37,6 +37,19 @@ export interface BacklogEntry {
   contentCode: string | null
 }
 
+/**
+ * A Content's TikTok publication — its SOURCE.
+ *
+ * Auto Schedule copies FROM TikTok, so this publication never becomes a queue
+ * row. The right pane reads it only to show TikTok's single step with the date
+ * the Content actually went out there.
+ */
+export interface SourceUpload {
+  linkUpload: string
+  /** ISO date, day precision — an Unggahan records the day, not a time. */
+  uploadedAt: string
+}
+
 export const STATUS_LABELS: Record<QueueStatus, string> = {
   pending: 'Menunggu',
   progress: 'Dikirim',

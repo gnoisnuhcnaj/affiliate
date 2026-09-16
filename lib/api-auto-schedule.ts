@@ -197,6 +197,43 @@ export async function countActiveRowsForContent(db: DbConnection, contentId: str
 }
 
 /**
+ * The TikTok Unggahan of each Content — its SOURCE publication.
+ *
+ * Auto Schedule copies FROM TikTok, so that publication has no queue row of its
+ * own, and the right pane would otherwise have no way to show TikTok at all. It
+ * is read (never written) here so the panel can render TikTok's single step with
+ * the date the Content actually went out there.
+ *
+ * One query for every Content, rather than one per Content: this runs on every
+ * queue read. Contents without a TikTok Unggahan simply do not appear in the
+ * map — the panel decides what a missing source means.
+ */
+export async function listSourceUploads(
+  db: DbConnection,
+  contentIds: string[],
+): Promise<Map<string, { linkUpload: string; uploadedAt: string }>> {
+  if (contentIds.length === 0) return new Map()
+  const rows = await db
+    .select({
+      contentId: unggahans.contentId,
+      linkUpload: unggahans.linkUpload,
+      uploadedAt: unggahans.uploadedAt,
+    })
+    .from(unggahans)
+    .where(and(inArray(unggahans.contentId, contentIds), eq(unggahans.platform, 'tiktok')))
+
+  const byContent = new Map<string, { linkUpload: string; uploadedAt: string }>()
+  for (const row of rows) {
+    // First wins: a duplicate TikTok Unggahan is already refused on write
+    // (see `backfillTiktokPublication`), so this only guards legacy rows.
+    if (!byContent.has(row.contentId)) {
+      byContent.set(row.contentId, { linkUpload: row.linkUpload, uploadedAt: row.uploadedAt })
+    }
+  }
+  return byContent
+}
+
+/**
  * Fill in the TikTok publication an old Content is missing.
  *
  * This is how the backlog gets cleared. Old Content was created before the

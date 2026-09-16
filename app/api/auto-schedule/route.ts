@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
 import { requireAuth, requireRole } from '@/lib/api-auth-middleware'
-import { listQueueRowsWithConnection } from '@/lib/api-auto-schedule'
+import { listQueueRowsWithConnection, listSourceUploads } from '@/lib/api-auto-schedule'
 import { getPublicationView } from '@/lib/publication-draft'
 import { availabilityForRow } from '@/lib/publication-dispatch'
 import { ensureStages, listStages, overallLabel } from '@/lib/publication-stages'
@@ -70,12 +70,20 @@ export async function GET() {
       }
     })
 
+    // The TikTok source publication per Content. It has no queue row — copying
+    // starts FROM it — so the right pane cannot derive TikTok from `rows` at
+    // all; without this the fourth platform would simply never appear there.
+    const sourceUploads = await listSourceUploads(db, [...new Set(rows.map((r) => r.contentId))])
+
     return NextResponse.json({
       // Grouped by Content, because the page shows one card per Content: a
       // Content owing two platforms is one piece of work, not two.
       contents,
       rows: rowsWithProgress,
       publications,
+      // Keyed by contentId. A missing entry means the Content has no TikTok
+      // Unggahan yet — the panel renders that as "not published", not as absent.
+      sourceUploads: Object.fromEntries(sourceUploads),
       // Content needing a one-time TikTok link so it becomes eligible at all.
       // Shown as a prompt to act, not an error: from in here, "never uploaded"
       // and "uploaded but never reported" are indistinguishable.
