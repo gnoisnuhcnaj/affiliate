@@ -628,7 +628,7 @@ function TiktokSourceRow({ upload }: { upload?: SourceUpload }) {
   return (
     <AccordionItem
       value="tiktok"
-      className="bg-card border-border rounded-lg border px-2 **:data-[slot=accordion-content]:p-0!"
+      className="bg-card border-border rounded-lg border px-2 **:data-[slot=accordion-content]:p-0! **:data-[slot=accordion-content]:[&_a]:no-underline!"
     >
       <AccordionTrigger className="items-center px-1 py-3 font-semibold hover:no-underline">
         <div className="flex min-w-0 items-center gap-3">
@@ -723,7 +723,7 @@ function PlatformAccordionRow({
   return (
     <AccordionItem
       value={row.id}
-      className="bg-card border-border rounded-lg border px-2 **:data-[slot=accordion-content]:p-0!"
+      className="bg-card border-border rounded-lg border px-2 **:data-[slot=accordion-content]:p-0! **:data-[slot=accordion-content]:[&_a]:no-underline!"
     >
       <AccordionTrigger className="items-center px-1 py-3 font-semibold hover:no-underline">
         <div className="flex min-w-0 items-center gap-3">
@@ -897,7 +897,17 @@ function PlatformBody({
                       it would leave such a stage uncorrectable. */}
                   {completed && stage?.resultUrl ? (
                     <Button asChild size="sm" variant="outline">
-                      <a href={stage.resultUrl} target="_blank" rel="noopener noreferrer">
+                      {/* `no-underline` is needed here, not decoration: the
+                          anchor is underlined by the browser's default <a>
+                          styling, and the Button slot only shapes it — its
+                          `variant="link"` underline lives in the variant, so an
+                          outline Button never removes the browser's own. */}
+                      <a
+                        href={stage.resultUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="no-underline hover:no-underline"
+                      >
                         Open
                         <ExternalLinkIcon aria-hidden="true" />
                       </a>
