@@ -695,7 +695,7 @@ function TiktokSourceRow({ upload }: { upload?: SourceUpload }) {
                   <StepperIndicator className="data-[state=completed]:bg-success data-[state=completed]:text-white">
                     1
                   </StepperIndicator>
-                  <div className="flex flex-col gap-2 text-left">
+                  <div className="mt-0.5 flex flex-col gap-2 text-left">
                     <StepperTitle className="text-base leading-none">Posting</StepperTitle>
                     <StepperDescription className="text-xs">
                       {upload ? formatWibDate(upload.uploadedAt) : 'Tanggal tayang belum tercatat'}
@@ -729,6 +729,18 @@ function NoQueueRow({ platform }: { platform: string }) {
               the same words as a row that is genuinely waiting for work. */}
         </div>
       </AccordionTrigger>
+      {/* The same muted box every sibling has. An earlier revision left the
+          body empty, which made this row a different height from all the
+          others — the audit 2026-09-16 found that difference louder than any
+          label. Inside: one quiet line, no stepper (there is no step), so the
+          box reads as intentionally empty rather than broken. */}
+      <AccordionContent className="px-2 pt-0 pb-4">
+        <div className="bg-muted/60 rounded-lg p-4">
+          <p className="text-muted-foreground text-xs">
+            Belum ada pekerjaan antrean untuk platform ini.
+          </p>
+        </div>
+      </AccordionContent>
     </AccordionItem>
   )
 }
@@ -908,7 +920,7 @@ function PlatformBody({
                   <StepperTrigger
                     className={cn(
                       'min-w-0 flex-1 items-start gap-2.5',
-                      isLast ? 'pb-0' : 'pb-12',
+                      isLast ? 'pb-0' : 'pb-6',
                     )}
                   >
                     <StepperIndicator className="data-[state=completed]:bg-success data-[state=completed]:text-white">
