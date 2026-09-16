@@ -1014,22 +1014,15 @@ function PlatformBody({
         </Stepper>
       </div>
 
+      {/* The per-step result links used to render here as underlined URLs.
+          Removed 2026-09-16 by request: the Open button beside each step opens
+          the same URL in one click, so the links read the same thing twice.
+          The failure messages below stay — they are not duplicated anywhere.
+
+          One consequence, deliberate: a completed stage WITHOUT a URL keeps its
+          Post menu (its only path to the Perbaiki dialog), and with these links
+          gone nothing else renders for it in the body besides the stepper. */}
       <div className="flex flex-col gap-1 text-sm">
-        {kinds.map((kind) => {
-          const stage = bykind.get(kind)
-          if (!stage?.resultUrl) return null
-          return (
-            <a
-              key={kind}
-              href={stage.resultUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="min-w-0 truncate text-primary underline"
-            >
-              {STAGE_TITLES[kind]}: {stage.resultUrl}
-            </a>
-          )
-        })}
         {kinds.map((kind) => {
           const stage = bykind.get(kind)
           if (stage?.status !== 'failed' || !stage.failureMessage) return null
