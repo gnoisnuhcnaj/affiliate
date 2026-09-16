@@ -40,8 +40,16 @@ export function parseManualTime(input: string): ParsedManualTime | null {
   return { iso: parsed.toISOString(), precision: 'instant' }
 }
 
-/** Format a stored instant for display in WIB, e.g. "10 Sep 2026, 14:30 WIB". */
-export function formatWib(iso: string | null): string {
+/**
+ * Format a stored instant for display in WIB, e.g. "10 Sep 2026, 14:30 WIB".
+ *
+ * `zone: false` drops the " WIB" suffix for places where the wall clock is
+ * already unambiguous — the per-step subtitles sit inside a box whose header
+ * says what they are, and repeating the zone on every line only adds noise.
+ * The instant is still READ as Jakarta time either way; the option changes the
+ * label, never the value, so the two forms can never disagree about the hour.
+ */
+export function formatWib(iso: string | null, options: { zone?: boolean } = {}): string {
   if (!iso) return '—'
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return '—'
@@ -54,7 +62,7 @@ export function formatWib(iso: string | null): string {
     minute: '2-digit',
     hour12: false,
   }).format(date)
-  return `${formatted} WIB`
+  return options.zone === false ? formatted : `${formatted} WIB`
 }
 
 /** Same, but date only — used when precision is 'date' so no time is implied. */

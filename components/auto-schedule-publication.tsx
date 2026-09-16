@@ -174,17 +174,26 @@ const LOGO_DARK_CLASS = {
 } as const
 
 const STAGE_TITLES: Record<StageKind, string> = {
-  main: 'Postingan utama',
-  comment: 'Komentar sendiri',
+  main: 'Posting',
+  comment: 'Comment',
   cart: 'Keranjang produk',
 }
 
+/**
+ * What a completed step shows under its title: the date and time, nothing else.
+ *
+ * Both the "WIB" suffix and the "Dicatat manual / Otomatis" prefix were dropped
+ * by request. The zone was repetition — every time in this dashboard is already
+ * WIB (lib/wib-time.ts) — while the method is still recorded on the stage; it is
+ * simply not surfaced here any more. This is a label change only: the instant is
+ * still rendered in Jakarta time, so the hour never shifted.
+ */
 function stageSubtitle(stage: StageRecord | undefined): string {
   if (!stage) return 'Belum ada data'
   if (stage.status === 'completed') {
-    const when =
-      stage.timePrecision === 'date' ? formatWibDate(stage.resultAt) : formatWib(stage.resultAt)
-    return `${stage.method === 'manual' ? 'Dicatat manual' : 'Otomatis'} · ${when}`
+    return stage.timePrecision === 'date'
+      ? formatWibDate(stage.resultAt)
+      : formatWib(stage.resultAt, { zone: false })
   }
   if (stage.status === 'failed') return stage.failureMessage ?? 'Gagal'
   if (stage.status === 'unknown') return 'Perlu diperiksa'
