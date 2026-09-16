@@ -5,15 +5,11 @@ import { AnimatePresence, motion } from 'motion/react'
 import {
   CheckIcon,
   ChevronDownIcon,
-  CircleAlertIcon,
-  CircleCheckIcon,
-  ClockIcon,
   LoaderCircleIcon,
   ExternalLinkIcon,
   PenLineIcon,
   SendIcon,
   Share2Icon,
-  type LucideIcon,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion'
@@ -107,12 +103,16 @@ export interface PublicationRowView {
  * because they are rare, their per-step detail still renders inside, and a
  * fifth badge for them would exist for almost nobody.
  */
+/* Variants straight from the four registry examples, agreed 2026-09-16:
+    c-badge-17 (warning-light) Waiting · c-badge-16 (info-light) In progress ·
+    c-badge-14 (destructive-light) Failed · c-badge-15 (success-light) Completed.
+    No icon inside the badge by request — text only. */
 const BADGE_STATES = {
-  waiting:    { label: 'Waiting',     variant: 'secondary',       icon: ClockIcon } as const,
-  inprogress: { label: 'In progress', variant: 'info-light',      icon: LoaderCircleIcon } as const,
-  failed:     { label: 'Failed',      variant: 'destructive-light', icon: CircleAlertIcon } as const,
-  completed:  { label: 'Completed',   variant: 'success-light',   icon: CircleCheckIcon } as const,
-} satisfies Record<string, { label: string; variant: string; icon: LucideIcon }>
+  waiting:    { label: 'Waiting',     variant: 'warning-light' } as const,
+  inprogress: { label: 'In progress', variant: 'info-light' } as const,
+  failed:     { label: 'Failed',      variant: 'destructive-light' } as const,
+  completed:  { label: 'Completed',   variant: 'success-light' } as const,
+}
 
 /** Which collapsed state each server tone maps to. */
 const TONE_TO_BADGE: Record<string, keyof typeof BADGE_STATES> = {
@@ -128,16 +128,6 @@ const TONE_TO_BADGE: Record<string, keyof typeof BADGE_STATES> = {
 /** Resolve one row's badge state — the single place tone becomes words. */
 function badgeFor(tone: string) {
   return BADGE_STATES[TONE_TO_BADGE[tone] ?? 'inprogress']
-}
-
-const TONE_ICON: Record<string, LucideIcon> = {
-  done: CircleCheckIcon,
-  working: LoaderCircleIcon,
-  partial: ClockIcon,
-  failed: CircleAlertIcon,
-  unknown: CircleAlertIcon,
-  legacy: CircleAlertIcon,
-  idle: ClockIcon,
 }
 
 /**
@@ -680,7 +670,6 @@ function TiktokSourceRow({ upload }: { upload?: SourceUpload }) {
               is a finished fact, and a one-row vocabulary term would exist for
               nobody else. */}
           <Badge variant={BADGE_STATES.completed.variant} size="sm">
-            <BADGE_STATES.completed.icon className="size-3" />
             {BADGE_STATES.completed.label}
           </Badge>
         </div>
@@ -805,10 +794,7 @@ function PlatformAccordionRow({
               Completed). The server's nine labels stay for the stepper body —
               the badge answers "does this need looking at?", the body answers
               "where exactly". */}
-          <Badge variant={badge.variant} size="sm">
-            <badge.icon className="size-3" />
-            {badge.label}
-          </Badge>
+          <Badge variant={badge.variant} size="sm">{badge.label}</Badge>
         </div>
       </AccordionTrigger>
       <AccordionContent className="px-2 pt-0 pb-4">
