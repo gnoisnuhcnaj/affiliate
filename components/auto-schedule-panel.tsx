@@ -16,7 +16,6 @@ import { AutoScheduleContentCard } from './auto-schedule-content-card'
 import { AutoScheduleDetail } from './auto-schedule-detail'
 import { AutoScheduleManualDialog, type ManualTarget } from './auto-schedule-manual-dialog'
 import { AutoScheduleDraftFields, AutoSchedulePlatformRows, type PublicationRowView } from './auto-schedule-publication'
-import { Separator } from '@/components/ui/separator'
 import { AutoScheduleSummary } from './auto-schedule-summary'
 import {
   type BacklogEntry,
@@ -360,8 +359,11 @@ export function AutoSchedulePanel() {
                     onUnlocked={() => load()}
                   />
 
-                  <Separator />
-
+                  {/* No Separator between the two, by request. It was needed when
+                      the platform rows were a full-width band under both columns;
+                      now that they sit directly under the editors in the SAME
+                      column, it read as a stray line rather than a divider. The
+                      gap alone separates them. */}
                   <AutoSchedulePlatformRows
                     rows={rowViews.filter((r) => selected.rows.some((s) => s.id === r.id))}
                     busy={busy}
