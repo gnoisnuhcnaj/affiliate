@@ -32,7 +32,6 @@ import { Textarea } from '@/components/ui/textarea'
 import { Spinner } from '@/components/ui/spinner'
 import {
   Stepper,
-  StepperContent,
   StepperDescription,
   StepperIndicator,
   StepperItem,
@@ -100,19 +99,35 @@ export interface PublicationRowView {
 
 
 /**
- * Status colour, as a ReUI badge variant.
+ * The badge vocabulary, COLLAPSED to four states by request.
  *
- * These follow the tone the stage model already computes, so the badge can never
- * disagree with the stepper underneath it.
+ * `overallLabel` computes nine distinct labels server-side; the badge only has
+ * to answer "does this need looking at?" — the stepper inside the body carries
+ * the detail. The two review states (unknown/legacy) fold into `In progress`
+ * because they are rare, their per-step detail still renders inside, and a
+ * fifth badge for them would exist for almost nobody.
  */
-const TONE_BADGE: Record<string, 'success-light' | 'info-light' | 'warning-light' | 'destructive-light' | 'primary-light' | 'secondary'> = {
-  done: 'success-light',
-  working: 'info-light',
-  partial: 'primary-light',
-  failed: 'destructive-light',
-  unknown: 'warning-light',
-  legacy: 'warning-light',
-  idle: 'secondary',
+const BADGE_STATES = {
+  waiting:    { label: 'Waiting',     variant: 'secondary',       icon: ClockIcon } as const,
+  inprogress: { label: 'In progress', variant: 'info-light',      icon: LoaderCircleIcon } as const,
+  failed:     { label: 'Failed',      variant: 'destructive-light', icon: CircleAlertIcon } as const,
+  completed:  { label: 'Completed',   variant: 'success-light',   icon: CircleCheckIcon } as const,
+} satisfies Record<string, { label: string; variant: string; icon: LucideIcon }>
+
+/** Which collapsed state each server tone maps to. */
+const TONE_TO_BADGE: Record<string, keyof typeof BADGE_STATES> = {
+  idle: 'waiting',
+  working: 'inprogress',
+  partial: 'inprogress',
+  unknown: 'inprogress',
+  legacy: 'inprogress',
+  failed: 'failed',
+  done: 'completed',
+}
+
+/** Resolve one row's badge state — the single place tone becomes words. */
+function badgeFor(tone: string) {
+  return BADGE_STATES[TONE_TO_BADGE[tone] ?? 'inprogress']
 }
 
 const TONE_ICON: Record<string, LucideIcon> = {
@@ -661,9 +676,12 @@ function TiktokSourceRow({ upload }: { upload?: SourceUpload }) {
         <div className="flex min-w-0 items-center gap-3">
           <PlatformIconTile platform="tiktok" logo={logo} />
           <span className="min-w-0 truncate capitalize">tiktok</span>
-          <Badge variant="success-light" size="sm">
-            <CircleCheckIcon className="size-3" />
-            Terunggah
+          {/* TikTok folds into `Completed` (agreed 2026-09-16): its publication
+              is a finished fact, and a one-row vocabulary term would exist for
+              nobody else. */}
+          <Badge variant={BADGE_STATES.completed.variant} size="sm">
+            <BADGE_STATES.completed.icon className="size-3" />
+            {BADGE_STATES.completed.label}
           </Badge>
         </div>
       </AccordionTrigger>
@@ -716,10 +734,10 @@ function NoQueueRow({ platform }: { platform: string }) {
         <div className="flex min-w-0 items-center gap-3">
           <PlatformIconTile platform={platform} logo={logo} />
           <span className="min-w-0 truncate capitalize">{platform}</span>
-          <Badge variant="secondary" size="sm">
-            <ClockIcon className="size-3" />
-            Tidak ada antrean
-          </Badge>
+          {/* No badge by request (2026-09-16): the vocabulary is four states,
+              and "platform owes nothing" is not one of them. The 60% dimming
+              already reads as "nothing here" — a badge would put this row in
+              the same words as a row that is genuinely waiting for work. */}
         </div>
       </AccordionTrigger>
     </AccordionItem>
@@ -764,7 +782,7 @@ function PlatformAccordionRow({
   onManual: (rowId: string, kind: StageKind) => void
 }) {
   const logo = platformLogo(row.platform)
-  const StatusIcon = TONE_ICON[row.overall.tone] ?? ClockIcon
+  const badge = badgeFor(row.overall.tone)
   return (
     <AccordionItem
       value={row.id}
@@ -783,9 +801,13 @@ function PlatformAccordionRow({
               target this is `success-light` — the same variant ReUI ships
               as @reui/c-badge-15 — with the label straight from the stage
               model, so it can never disagree with the stepper below. */}
-          <Badge variant={TONE_BADGE[row.overall.tone] ?? 'secondary'} size="sm">
-            <StatusIcon className="size-3" />
-            {row.overall.label}
+          {/* The collapsed four-state badge (Waiting / In progress / Failed /
+              Completed). The server's nine labels stay for the stepper body —
+              the badge answers "does this need looking at?", the body answers
+              "where exactly". */}
+          <Badge variant={badge.variant} size="sm">
+            <badge.icon className="size-3" />
+            {badge.label}
           </Badge>
         </div>
       </AccordionTrigger>
