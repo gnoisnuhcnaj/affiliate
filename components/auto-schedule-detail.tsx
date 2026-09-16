@@ -8,15 +8,19 @@ import type { QueueContentGroupView } from './auto-schedule-types'
 
 /**
  * The right pane's header once a Content is chosen: how to get back, which
- * Content this is, its media, and — beside the media — the caption and comment
- * that go out with it.
+ * Content this is, its media, and — beside the media — everything that is read
+ * or acted on while writing: the shared caption/comment editors, then the
+ * per-platform status rows underneath them.
  *
  * The media keeps a FIXED 340px column instead of sharing the width evenly. It
  * is the one part whose shape must match what is actually posted, so it does not
  * shrink to give the editors room; the editors take whatever is left.
  *
- * The platform rows are NOT here. They span the whole pane underneath both
- * columns, so they arrive as a sibling in the panel rather than a child of this.
+ * `children` becomes ONE grid item, so callers pass everything destined for the
+ * right column as a single wrapping element. Passing two siblings would make the
+ * second one a third column that does not exist — it would wrap under the media.
+ * The platform rows used to span the whole pane as a sibling outside this grid;
+ * they moved in beside the editors on 2026-09-16 (ADR-0025).
  *
  * The per-platform cards that used to sit below are gone. Their status and
  * actions now live in the publication accordion, so keeping the cards meant

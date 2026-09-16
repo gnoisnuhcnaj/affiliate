@@ -341,11 +341,15 @@ export function AutoSchedulePanel() {
         <ResizablePanel id={DETAIL_PANE} defaultSize="60%">
           <div className={`${PANE} overflow-y-auto`}>
             {selected ? (
-              // Three pieces, two rows. The draft editors ride along with the
-              // detail so they sit BESIDE the media; the platform rows are a
-              // sibling underneath so they get the pane's full width (ADR-0025).
-              <div className="flex flex-col gap-4">
-                <AutoScheduleDetail group={selected} onBack={() => setSelectedId(null)}>
+              // The draft editors and the platform rows ride along with the
+              // detail, so BOTH sit in the column beside the media rather than
+              // under it (moved 2026-09-16). They are wrapped in ONE element on
+              // purpose: `AutoScheduleDetail` places its children as grid items
+              // in `grid-cols-[340px_minmax(0,1fr)]`, so passing them as two
+              // children would put the platform rows in a cell of their own —
+              // a third column that does not exist, wrapping under the media.
+              <AutoScheduleDetail group={selected} onBack={() => setSelectedId(null)}>
+                <div className="flex min-w-0 flex-col gap-4">
                   <AutoScheduleDraftFields
                     contentId={selected.contentId}
                     publication={publications[selected.contentId] ?? null}
@@ -355,29 +359,29 @@ export function AutoSchedulePanel() {
                     }
                     onUnlocked={() => load()}
                   />
-                </AutoScheduleDetail>
 
-                <Separator />
+                  <Separator />
 
-                <AutoSchedulePlatformRows
-                  rows={rowViews.filter((r) => selected.rows.some((s) => s.id === r.id))}
-                  busy={busy}
-                  canEdit={canEdit}
-                  onAutoPost={(rowId) => void autoPost(rowId)}
-                  onManual={(rowId, kind) => {
-                    const row = selected.rows.find((r) => r.id === rowId)
-                    const view = rowViews.find((r) => r.id === rowId)
-                    const stage = view?.stages.find((s) => s.kind === kind)
-                    setManualTarget({
-                      rowId,
-                      platform: row?.platform ?? '',
-                      kind,
-                      resultUrl: stage?.resultUrl ?? null,
-                      resultAt: stage?.resultAt ?? null,
-                    })
-                  }}
-                />
-              </div>
+                  <AutoSchedulePlatformRows
+                    rows={rowViews.filter((r) => selected.rows.some((s) => s.id === r.id))}
+                    busy={busy}
+                    canEdit={canEdit}
+                    onAutoPost={(rowId) => void autoPost(rowId)}
+                    onManual={(rowId, kind) => {
+                      const row = selected.rows.find((r) => r.id === rowId)
+                      const view = rowViews.find((r) => r.id === rowId)
+                      const stage = view?.stages.find((s) => s.kind === kind)
+                      setManualTarget({
+                        rowId,
+                        platform: row?.platform ?? '',
+                        kind,
+                        resultUrl: stage?.resultUrl ?? null,
+                        resultAt: stage?.resultAt ?? null,
+                      })
+                    }}
+                  />
+                </div>
+              </AutoScheduleDetail>
             ) : (
               <AutoScheduleSummary
                 rows={allRows}
