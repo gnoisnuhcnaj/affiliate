@@ -641,18 +641,36 @@ function TiktokSourceRow({ upload }: { upload?: SourceUpload }) {
         </div>
       </AccordionTrigger>
       <AccordionContent className="px-2 pt-0 pb-4">
+        {/* Same stepper as the target rows — same box, same indicator styles,
+            same `Post`-era typography (title 16px `leading-none`, date 12px,
+            8px apart). A hand-rolled `<span>` imitation here would drift the
+            moment any of those choices change again; the primitive cannot.
+            `value` is 1 with no `onValueChange`: the step is completed by fact,
+            not by clicking, and there is nothing to select. */}
         <div className="bg-muted/60 rounded-lg p-4">
-          <div className="flex items-center gap-2.5">
-            <span className="bg-success flex size-6 shrink-0 items-center justify-center rounded-full text-white">
-              <CheckIcon className="size-3.5" />
-            </span>
-            <div className="flex flex-col gap-2">
-              <span className="text-base leading-none font-medium">Posting</span>
-              <span className="text-muted-foreground text-xs">
-                {upload ? formatWibDate(upload.uploadedAt) : 'Tanggal tayang belum tercatat'}
-              </span>
-            </div>
-          </div>
+          <Stepper
+            orientation="vertical"
+            value={1}
+            indicators={{
+              completed: <CheckIcon className="size-3.5" />,
+            }}
+          >
+            <StepperNav className="w-full">
+              <StepperItem step={1} completed className="relative items-start">
+                <StepperTrigger className="items-start gap-2.5 pb-0">
+                  <StepperIndicator className="data-[state=completed]:bg-success data-[state=completed]:text-white">
+                    1
+                  </StepperIndicator>
+                  <div className="flex flex-col gap-2 text-left">
+                    <StepperTitle className="text-base leading-none">Posting</StepperTitle>
+                    <StepperDescription className="text-xs">
+                      {upload ? formatWibDate(upload.uploadedAt) : 'Tanggal tayang belum tercatat'}
+                    </StepperDescription>
+                  </div>
+                </StepperTrigger>
+              </StepperItem>
+            </StepperNav>
+          </Stepper>
         </div>
       </AccordionContent>
     </AccordionItem>
