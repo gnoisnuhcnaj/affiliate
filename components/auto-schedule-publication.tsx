@@ -554,6 +554,33 @@ function SaveControl({
 }
 
 /**
+ * Which row to show when one platform carries MORE THAN ONE queue row.
+ *
+ * This is not hypothetical: a Content can owe the same platform on two
+ * different accounts (the upsert dedupe key includes accountId), and 002-C
+ * really has two Threads rows — a legacy one with no stage progress beside a
+ * fully recorded one. `rows.find` showed whichever the server listed first,
+ * so the finished row — with its Open buttons — was invisible behind a blank
+ * duplicate.
+ *
+ * The rule is stage progress: the row furthest along wins. Stages are the one
+ * thing both rows measure the same way, the badge and stepper both read from
+ * them, and a tie (neither has any progress) falls back to input order.
+ *
+ * `PublicationRowView.stages` carries full StageRecords, but status is all the
+ * precedence needs; `isSettled`-style statuses that hide work behind a
+ * technicality are deliberately NOT skipped — a row whose only progress is
+ * 'not_applicable' has made no real progress and must not outrank one that has.
+ */
+function pickRowForPlatform(rows: PublicationRowView[], platform: string): PublicationRowView | undefined {
+  const candidates = rows.filter((r) => r.platform === platform)
+  if (candidates.length <= 1) return candidates[0]
+  const progressOf = (r: PublicationRowView) =>
+    r.stages.filter((s) => s.status === 'completed').length
+  return [...candidates].sort((a, b) => progressOf(b) - progressOf(a))[0]
+}
+
+/**
  * One accordion row per platform in the FIXED order — always all four.
  *
  * Mapping over `rows` alone meant a row existed only where a queue row did, so
@@ -591,9 +618,9 @@ export function AutoSchedulePlatformRows({
           if (platform === 'tiktok') {
             return <TiktokSourceRow key={platform} upload={sourceUpload} />
           }
-          // Same platform twice can only come from stale duplicate rows; the
-          // newest sorted row wins, and `buildQueue` no longer creates them.
-          const row = rows.find((r) => r.platform === platform)
+          // See pickRowForPlatform: one platform CAN carry several rows
+          // (different accounts), and order-of-arrival must not decide.
+          const row = pickRowForPlatform(rows, platform)
           return row ? (
             <PlatformAccordionRow
               key={row.id}
