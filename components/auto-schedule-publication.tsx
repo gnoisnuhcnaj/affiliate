@@ -9,6 +9,7 @@ import {
   CircleCheckIcon,
   ClockIcon,
   LoaderCircleIcon,
+  ExternalLinkIcon,
   PenLineIcon,
   SendIcon,
   Share2Icon,
@@ -881,8 +882,27 @@ function PlatformBody({
                   {/* Beside its own step, not under the box: the action belongs
                       to the step it acts on. A sibling of `StepperTrigger` and
                       never a child — that renders a <button>, and nesting one
-                      button inside another is invalid. */}
-                  {showActions && (
+                      button inside another is invalid.
+
+                      A finished step with a recorded URL offers no menu at all:
+                      its one action is to LOOK at the result, so the trigger
+                      becomes an `Open` link straight to the URL. `asChild` puts
+                      the anchor inside the Button's slot, so it keeps the exact
+                      button styling without a second style source. Not gated on
+                      `showActions` on purpose — the URL is a read fact, and the
+                      result links below the box were never role-gated either.
+
+                      A completed step WITHOUT a URL keeps the menu: `Manual`
+                      there is the only path to the Perbaiki dialog, and hiding
+                      it would leave such a stage uncorrectable. */}
+                  {completed && stage?.resultUrl ? (
+                    <Button asChild size="sm" variant="outline">
+                      <a href={stage.resultUrl} target="_blank" rel="noopener noreferrer">
+                        Open
+                        <ExternalLinkIcon aria-hidden="true" />
+                      </a>
+                    </Button>
+                  ) : showActions && (
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
                         <Button type="button" size="sm" variant="outline" disabled={busy}>
