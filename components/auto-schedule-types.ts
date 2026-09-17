@@ -50,6 +50,16 @@ export interface SourceUpload {
   uploadedAt: string
 }
 
+/**
+ * What a save attempt actually did.
+ *
+ * Three cases, because the editor answers them differently: `saved` is the only
+ * one that may claim "Tersimpan"; `failed` leaves the draft dirty for another
+ * try; `conflict` means someone else saved first, so the draft is kept and the
+ * operator is asked, in a standing notice, whether to overwrite.
+ */
+export type SaveOutcome = 'saved' | 'failed' | 'conflict'
+
 export const STATUS_LABELS: Record<QueueStatus, string> = {
   pending: 'Menunggu',
   progress: 'Dikirim',

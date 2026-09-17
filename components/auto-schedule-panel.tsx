@@ -21,6 +21,7 @@ import {
   type BacklogEntry,
   type QueueContentGroupView,
   type QueueRowView,
+  type SaveOutcome,
   type SourceUpload,
 } from './auto-schedule-types'
 import type { CommentBlock } from '@/db/schema'
@@ -186,11 +187,12 @@ export function AutoSchedulePanel() {
    * Save the shared caption and comment for the chosen Content.
    *
    * The revision is sent so a stale editor is refused instead of silently
-   * overwriting someone else's edit — a 409 here means "refetch, then save".
+   * overwriting someone else's edit — a 409 here means "refetch, then decide".
    *
-   * Returns whether the draft actually reached the server. The save control
-   * claims "Tersimpan" from this value alone, so a swallowed failure here would
-   * become a lie on screen.
+   * The outcome is reported rather than swallowed, because the three cases are
+   * answered differently on screen: only `saved` may claim "Tersimpan", and only
+   * `conflict` asks the operator whether to overwrite. A plain boolean could not
+   * tell a rejected revision from a broken request.
    */
   const saveDraft = async (input: {
     contentId: string
@@ -198,7 +200,7 @@ export function AutoSchedulePanel() {
     commentText: string
     commentBlocks: CommentBlock[]
     expectedRevision: number
-  }): Promise<boolean> => {
+  }): Promise<SaveOutcome> => {
     setBusy(true)
     try {
       const res = await fetch(`${AUTO_SCHEDULE_API}/publications/${input.contentId}`, {
@@ -213,18 +215,34 @@ export function AutoSchedulePanel() {
       })
       if (!res.ok) {
         const data = (await res.json().catch(() => null)) as { error?: string } | null
-        toast.error(data?.error ?? 'Gagal menyimpan materi')
-        // Refetch so the editor shows the revision that actually won.
-        await load()
-        return false
+        const message = data?.error ?? ''
+        // 409 covers two different situations and they must not be answered the
+        // same way. A LOCK cannot be overwritten by anyone — offering "Simpan &
+        // timpa" would promise something the server will refuse forever. A
+        // stale REVISION can be overwritten, but only as a deliberate choice.
+        if (res.status === 409 && /terkunci/i.test(message)) {
+          toast.error(message)
+          await load()
+          return 'failed'
+        }
+        if (res.status === 409) {
+          // Someone else saved first. No toast: the editor raises a standing
+          // notice instead, so the message cannot scroll away while the operator
+          // decides. The refetch is still needed: it brings the revision that
+          // won, without which a deliberate overwrite could never succeed.
+          await load()
+          return 'conflict'
+        }
+        toast.error(message || 'Gagal menyimpan materi')
+        return 'failed'
       }
       const saved = (await res.json()) as PublicationView
       setPublications((current) => ({ ...current, [input.contentId]: saved }))
       toast.success('Materi tersimpan')
-      return true
+      return 'saved'
     } catch {
       toast.error('Gagal menyimpan materi')
-      return false
+      return 'failed'
     } finally {
       setBusy(false)
     }

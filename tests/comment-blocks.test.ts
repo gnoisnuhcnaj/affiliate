@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  blocksEqual,
   CARET_ANCHOR,
   commentBoxLines,
   LINK_ATTR,
@@ -198,5 +199,54 @@ describe('commentBoxLines', () => {
       [{ productId: 'p1', productName: 'Tanpa Link', affiliateUrl: '' }],
     )
     expect(lines[0]?.label).toContain('belum ada')
+  })
+})
+
+/**
+ * The editor leans on this to decide whether the server echoed back exactly what
+ * was just saved. Getting it wrong in one direction shows "Tersimpan" over
+ * unsaved text; in the other it discards a draft the operator was still writing.
+ */
+describe('blocksEqual', () => {
+  it('treats freshly parsed copies of the same list as equal', () => {
+    const editor = [
+      { kind: 'text' as const, value: 'promo hari ini' },
+      { kind: 'links' as const, productId: 'p1' },
+    ]
+    // A different array holding the same values — what jsonb hands back.
+    const echoed = [
+      { kind: 'text' as const, value: 'promo hari ini' },
+      { kind: 'links' as const, productId: 'p1' },
+    ]
+
+    expect(blocksEqual(editor, echoed)).toBe(true)
+  })
+
+  it('normalises an absent productId against an explicit null', () => {
+    expect(blocksEqual([{ kind: 'links' }], [{ kind: 'links', productId: null }])).toBe(true)
+  })
+
+  it('reports a difference when text was typed while saving', () => {
+    const saved = [{ kind: 'text' as const, value: 'promo' }]
+    const typedMore = [{ kind: 'text' as const, value: 'promo hari ini' }]
+
+    expect(blocksEqual(saved, typedMore)).toBe(false)
+  })
+
+  it('reports a difference when a block was added or removed', () => {
+    expect(blocksEqual([{ kind: 'text', value: 'a' }], [])).toBe(false)
+  })
+
+  it('reports a difference when the target product changed', () => {
+    expect(
+      blocksEqual([{ kind: 'links', productId: 'p1' }], [{ kind: 'links', productId: 'p2' }]),
+    ).toBe(false)
+  })
+
+  it('reports a difference when the block order changed', () => {
+    const a = [{ kind: 'text' as const, value: 'x' }, { kind: 'links' as const }]
+    const b = [{ kind: 'links' as const }, { kind: 'text' as const, value: 'x' }]
+
+    expect(blocksEqual(a, b)).toBe(false)
   })
 })

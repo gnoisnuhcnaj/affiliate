@@ -10,11 +10,13 @@ import {
   PenLineIcon,
   SendIcon,
   Share2Icon,
+  TriangleAlertIcon,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion'
 import { Badge } from '@/components/reui/badge'
 import { IconTile } from '@/components/reui/icon-tile'
+import { Alert, AlertDescription, AlertTitle } from '@/components/reui/alert'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -49,12 +51,13 @@ import {
 import { useCurrentUser } from '@/hooks/use-current-user'
 import { AUTO_SCHEDULE_API } from '@/lib/api-paths'
 import { PLATFORM_CHIP_ORDER } from '@/lib/auto-schedule'
-import type { SourceUpload } from './auto-schedule-types'
+import type { SaveOutcome, SourceUpload } from './auto-schedule-types'
 import { cn } from '@/lib/utils'
 import { logoInvertsOnDark, platformLogo } from '@/lib/platform-logo'
 import { CommentComposer } from './comment-composer'
+import { blocksEqual } from '@/lib/comment-blocks'
 import type { CommentBlock } from '@/db/schema'
-import { formatWibDate, formatWib, toDatetimeLocalValue } from '@/lib/wib-time'
+import { formatWibDate, formatWib } from '@/lib/wib-time'
 import { seedCommentBlocks, type PublicationView } from '@/lib/publication-draft'
 import type { StageKind, StageRecord } from '@/lib/publication-stages'
 
@@ -258,15 +261,16 @@ export function AutoScheduleDraftFields({
   publication: PublicationView | null
   canEdit: boolean
   /**
-   * Resolves to whether the draft reached the server. The save control's claim
-   * of "Tersimpan" is derived from this value, never assumed.
+   * What the save attempt did. `saved` is the only value that lets the control
+   * claim "Tersimpan"; `conflict` means someone else saved first and the editor
+   * must ask before overwriting.
    */
   onSaveDraft: (input: {
     caption: string
     commentText: string
     commentBlocks: CommentBlock[]
     expectedRevision: number
-  }) => Promise<boolean>
+  }) => Promise<SaveOutcome>
   onUnlocked: () => Promise<void>
 }) {
   const [caption, setCaption] = useState(publication?.caption ?? '')
@@ -280,6 +284,11 @@ export function AutoScheduleDraftFields({
   // being worked on. `null` means neither.
   const [focusedField, setFocusedField] = useState<'caption' | 'comment' | null>(null)
   const [status, setStatus] = useState<SaveStatus>('idle')
+  // Set when the server refused the save because someone else saved first. It
+  // STAYS set until the operator answers it, because the next click on Simpan
+  // would overwrite that other person's text — a decision that must not be made
+  // by a toast that has already scrolled away.
+  const [conflict, setConflict] = useState(false)
 
   const locked = Boolean(publication?.lockedAt)
   const revision = publication?.revision ?? 1
@@ -290,15 +299,26 @@ export function AutoScheduleDraftFields({
   const [confirmUnlock, setConfirmUnlock] = useState(false)
   const [unlocking, setUnlocking] = useState(false)
 
-  // The parent rebuilds this callback on every render, so keeping it in a ref
-  // keeps `save` stable — otherwise every parent render would hand down a new
-  // function and restart anything that depends on it.
-  const saveRef = useRef(onSaveDraft)
-  // Written in an effect, not during render: assigning a ref while rendering
+  // The editor's own values, readable from inside `save` AFTER the request comes
+  // back. A closure cannot answer this: `caption` and `blocks` there are the
+  // values captured when the button was pressed, not what the operator sees now.
+  // Written in an effect, not during render — assigning a ref while rendering
   // breaks under concurrent rendering and offscreen pre-rendering.
+  const editorRef = useRef({ caption, commentText, blocks })
   useEffect(() => {
-    saveRef.current = onSaveDraft
-  }, [onSaveDraft])
+    editorRef.current = { caption, commentText, blocks }
+  }, [caption, commentText, blocks])
+
+  // Same reason: the reset effect below must tell "the operator has unsaved
+  // edits" apart from "the server sent a fresh copy of the same draft".
+  const dirtyRef = useRef(false)
+  useEffect(() => {
+    dirtyRef.current = dirty
+  }, [dirty])
+
+  // Which Content the editor currently holds, so the reset effect can tell a
+  // switch (always reset) from a refresh of the same one (may not).
+  const contentIdRef = useRef(contentId)
 
   /**
    * Save the draft — the ONLY path that writes.
@@ -316,21 +336,62 @@ export function AutoScheduleDraftFields({
     if (!dirty || locked || !canEdit) return
     setStatus('saving')
     setSaving(true)
-    const ok = await saveRef.current({
+    const sent = { caption, commentText, blocks }
+    const outcome = await onSaveDraft({
       caption,
       commentText,
       commentBlocks: blocks,
       expectedRevision: revision,
     })
     setSaving(false)
-    if (!ok) {
+    if (outcome === 'conflict') {
+      // The draft stays exactly as typed — that is the whole point of this
+      // branch. The standing notice takes over from here.
+      setConflict(true)
+      setStatus('idle')
+      return
+    }
+    if (outcome === 'failed') {
       // Back to idle, not to `saved`: the server never confirmed this draft, and
       // the button must not claim it did.
       setStatus('idle')
       return
     }
+    // A clean save clears any earlier notice: this revision is the server's now.
+    setConflict(false)
+    // Typed-while-saving: the request landed, but the editor now holds MORE than
+    // it carried. Marking it clean would claim the newer text was saved too, and
+    // the next refresh would then sync it away — the exact loss this guard
+    // exists to prevent. Compared by VALUE, not by reference: the server's echo
+    // of this very save arrives as freshly parsed arrays, so `===` would report
+    // a difference where there is none. Erring toward "still dirty" only ever
+    // costs a second click.
+    const stillAsSent =
+      editorRef.current.caption === sent.caption &&
+      editorRef.current.commentText === sent.commentText &&
+      blocksEqual(editorRef.current.blocks, sent.blocks)
+    if (!stillAsSent) {
+      setStatus('idle')
+      return
+    }
     setDirty(false)
     setStatus('saved')
+  }
+
+  /**
+   * Take the server's version, discarding what is in the editor.
+   *
+   * Only reachable from the conflict notice, and only as a deliberate choice:
+   * this is the one action here that throws away typed text. `dirty` is dropped
+   * first so the reset effect below is allowed to adopt the fetched copy.
+   */
+  const discardLocalDraft = () => {
+    setConflict(false)
+    setDirty(false)
+    setStatus('idle')
+    setCaption(publication?.caption ?? '')
+    setCommentText(publication?.commentText ?? '')
+    setBlocks(seedCommentBlocks(publication?.commentBlocks, publication?.commentText))
   }
 
   // "Tersimpan" is a claim about the server, so it is dropped as soon as the
@@ -341,10 +402,50 @@ export function AutoScheduleDraftFields({
 
   // Reset when another Content is chosen: without this the editor would keep
   // showing the previous Content's copy as if it were this one's.
+  //
+  // Three cases have to be told apart, and only the first two may overwrite what
+  // the operator sees:
+  //
+  //  1. SWITCH — a different Content. Always adopt, whatever the editor holds.
+  //  2. ECHO — the server returning the row this very save just wrote. The
+  //     values already match the editor, so there is nothing to adopt; treating
+  //     it as external would clear the "Tersimpan" the save just earned.
+  //  3. REFRESH with unsaved edits — `Periksa Status`, auto-post or unlock all
+  //     hand down a NEW object (and a new `commentBlocks` array, since jsonb is
+  //     parsed fresh). Adopting here is what used to wipe typed-but-unsaved
+  //     copy, so the local draft wins until it is saved.
+  //
+  // Read through refs rather than as deps: this must observe the LATEST editor
+  // state without re-running every time a keystroke changes it. Both refs are
+  // written by effects declared ABOVE this one, so they are already current for
+  // this commit.
   useEffect(() => {
-    setCaption(publication?.caption ?? '')
-    setCommentText(publication?.commentText ?? '')
-    setBlocks(seedCommentBlocks(publication?.commentBlocks, publication?.commentText))
+    const switched = contentIdRef.current !== contentId
+    contentIdRef.current = contentId
+
+    // This component is not remounted when another Content is chosen (it is the
+    // same element with a different prop), so a notice about ONE Content's
+    // conflict must not follow the operator to the next one.
+    if (switched) setConflict(false)
+
+    const nextCaption = publication?.caption ?? ''
+    const nextText = publication?.commentText ?? ''
+    const nextBlocks = seedCommentBlocks(publication?.commentBlocks, publication?.commentText)
+    const editor = editorRef.current
+
+    if (
+      !switched &&
+      editor.caption === nextCaption &&
+      editor.commentText === nextText &&
+      blocksEqual(editor.blocks, nextBlocks)
+    ) {
+      return
+    }
+    if (!switched && dirtyRef.current) return
+
+    setCaption(nextCaption)
+    setCommentText(nextText)
+    setBlocks(nextBlocks)
     setDirty(false)
     setStatus('idle')
   }, [contentId, publication?.caption, publication?.commentText, publication?.commentBlocks])
@@ -381,6 +482,43 @@ export function AutoScheduleDraftFields({
           Materi dikunci karena sudah dipublikasikan — semua platform memakai versi ini.
           {isAdmin ? ' Admin dapat membuka kunci untuk memperbaiki kesalahan.' : ''}
         </p>
+      )}
+
+      {/* The conflict notice. It sits ABOVE the fields and does not go away on
+          its own: the next Simpan would overwrite whoever saved first, and that
+          decision has to be visible while it is being made. `Alert` (ReUI,
+          variant `warning`) rather than a bare paragraph so it reads as a state
+          of the form, not as helper text for a field. */}
+      {conflict && canEdit && !locked && (
+        <Alert variant="warning">
+          <TriangleAlertIcon />
+          {/* Short on purpose: the primitive's `AlertTitle` is `line-clamp-1`,
+              and this alert sits in the editor column, which is often ~174px
+              wide beside the fixed 340px media column. A longer sentence would
+              be cut off with an ellipsis — the detail belongs in the
+              description, which wraps. */}
+          <AlertTitle>Materi sudah diubah</AlertTitle>
+          {/* The buttons sit INSIDE the description, not in `AlertAction`.
+              `AlertAction` places them in a third grid column (`sm:col-start-3`,
+              plus a `row-end-3` the parent sets) — correct for a wide alert, but
+              this editor column is often ~220px wide (fixed 340px media column
+              beside a resizable pane), where that leaves the sentence about one
+              character per line. The parent's rule outranks any class passed
+              here, so the placement cannot be overridden from this side; the
+              description slot is what stacks them under the text. */}
+          <AlertDescription>
+            Tulisanmu belum tersimpan dan masih utuh di bawah. Menyimpan sekarang akan
+            menimpa versi terbaru.
+            <div className="mt-1 flex flex-wrap gap-2">
+              <Button type="button" variant="outline" size="xs" onClick={discardLocalDraft}>
+                Lihat versi terbaru
+              </Button>
+              <Button type="button" size="xs" onClick={() => void save()} disabled={saving}>
+                Simpan &amp; timpa
+              </Button>
+            </div>
+          </AlertDescription>
+        </Alert>
       )}
 
       <FieldGroup>
@@ -674,7 +812,7 @@ function TiktokSourceRow({ upload }: { upload?: SourceUpload }) {
           </Badge>
         </div>
       </AccordionTrigger>
-      <AccordionContent className="px-2 pt-0 pb-4">
+      <AccordionContent className="h-auto! px-2 pt-0 pb-4">
         {/* Same stepper as the target rows — same box, same indicator styles,
             same `Post`-era typography (title 16px `leading-none`, date 12px,
             8px apart). A hand-rolled `<span>` imitation here would drift the
@@ -734,7 +872,7 @@ function NoQueueRow({ platform }: { platform: string }) {
           others — the audit 2026-09-16 found that difference louder than any
           label. Inside: one quiet line, no stepper (there is no step), so the
           box reads as intentionally empty rather than broken. */}
-      <AccordionContent className="px-2 pt-0 pb-4">
+      <AccordionContent className="h-auto! px-2 pt-0 pb-4">
         <div className="bg-muted/60 rounded-lg p-4">
           <p className="text-muted-foreground text-xs">
             Belum ada pekerjaan antrean untuk platform ini.
@@ -809,7 +947,7 @@ function PlatformAccordionRow({
           <Badge variant={badge.variant} size="sm">{badge.label}</Badge>
         </div>
       </AccordionTrigger>
-      <AccordionContent className="px-2 pt-0 pb-4">
+      <AccordionContent className="h-auto! px-2 pt-0 pb-4">
         {/* No indent: the body used to be flush text under the trigger,
             which needed `pl-11` to clear the platform icon. Now that the
             stepper brings its own box, that indent only pushed the box
@@ -830,15 +968,12 @@ function PlatformBody({
   row,
   busy,
   canEdit,
-  canEditThisRow,
   onAutoPost,
   onManual,
 }: {
   row: PublicationRowView
   busy: boolean
   canEdit: boolean
-  /** False for a step nobody can act on (see `PlatformRowBody`). */
-  canEditThisRow?: boolean
   onAutoPost: (rowId: string) => void
   onManual: (rowId: string, kind: StageKind) => void
 }) {
@@ -853,7 +988,10 @@ function PlatformBody({
   const activeStep = firstUnfinished === -1 ? kinds.length : firstUnfinished + 1
   const mainCompleted = bykind.get('main')?.status === 'completed'
 
-  const showActions = canEditThisRow ?? canEdit
+  // The body's only action gate. There used to be a `canEditThisRow` override
+  // here, but no caller ever passed it, so the fallback was the only behaviour
+  // it had — one flag says the same thing.
+  const showActions = canEdit
   const autoDisabled = busy || !canEdit || !row.auto.ready || row.overall.tone === 'done'
 
   return (
@@ -941,7 +1079,15 @@ function PlatformBody({
                         last survives. */}
                     <div className="mt-0.5 flex flex-col gap-2 text-left">
                       <StepperTitle className="text-base leading-none">{STAGE_TITLES[kind]}</StepperTitle>
-                      <StepperDescription className="text-xs">{stageSubtitle(stage)}</StepperDescription>
+                      {/* A failed step states its reason HERE, in the error
+                          colour — this subtitle is now the only place the
+                          message appears (the duplicate paragraph below the box
+                          was removed 2026-09-17). */}
+                      <StepperDescription
+                        className={cn('text-xs', stage?.status === 'failed' && 'text-destructive')}
+                      >
+                        {stageSubtitle(stage)}
+                      </StepperDescription>
                     </div>
                   </StepperTrigger>
                   {/* Beside its own step, not under the box: the action belongs
@@ -1029,22 +1175,18 @@ function PlatformBody({
       {/* The per-step result links used to render here as underlined URLs.
           Removed 2026-09-16 by request: the Open button beside each step opens
           the same URL in one click, so the links read the same thing twice.
-          The failure messages below stay — they are not duplicated anywhere.
+
+          The failure paragraphs that sat here are gone too (2026-09-17): each
+          step already prints its own `failureMessage` as its subtitle, so the
+          block below the box said the same sentence a second time — and, worse,
+          it was an ALWAYS-MOUNTED wrapper. Empty, it still counted as a flex
+          child of the `gap-3` column, adding 12px of dead space under every
+          target row that TikTok and the no-queue rows did not have. The
+          subtitle now carries the error colour instead (see PlatformBody).
 
           One consequence, deliberate: a completed stage WITHOUT a URL keeps its
           Post menu (its only path to the Perbaiki dialog), and with these links
           gone nothing else renders for it in the body besides the stepper. */}
-      <div className="flex flex-col gap-1 text-sm">
-        {kinds.map((kind) => {
-          const stage = bykind.get(kind)
-          if (stage?.status !== 'failed' || !stage.failureMessage) return null
-          return (
-            <p key={`err-${kind}`} className="text-destructive">
-              {STAGE_TITLES[kind]}: {stage.failureMessage}
-            </p>
-          )
-        })}
-      </div>
 
       {/* The failure reason used to sit here as its own paragraph. Removed by
           request — `auto.reasonCode` now drives the badge inside the dropdown, so
@@ -1067,9 +1209,4 @@ function ConnectionBadge({ reasonCode }: { reasonCode: string }) {
       {label}
     </Badge>
   )
-}
-
-/** Exposed for the panel to build the manual dialog's default time. */
-export function defaultManualTime(): string {
-  return toDatetimeLocalValue(new Date().toISOString())
 }

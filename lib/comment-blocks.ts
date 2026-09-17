@@ -141,6 +141,33 @@ export function hasChip(nodes: readonly ReadableNode[], linkAttr: string): boole
   return nodes.some((n) => n.nodeType === NODE_ELEMENT && n.hasAttribute?.(linkAttr) === true)
 }
 
+/**
+ * Whether two comment-block lists say the same thing.
+ *
+ * Compared by VALUE, because a stored list round-trips through jsonb: the
+ * database hands back a freshly parsed array every time, so `===` between the
+ * editor's copy and the stored copy is false even when every block is identical.
+ * The editor uses this to tell "the server echoed back what I just saved" from
+ * "the server has different content", and to tell "the draft still matches what
+ * was saved" from "the operator typed something new while the save was in
+ * flight" — both would be answered wrongly by reference comparison.
+ *
+ * `productId` is normalised with `?? null`: the wire form drops an empty id
+ * (`{ kind: 'links' }`), while a chip may still carry `productId: null`.
+ */
+export function blocksEqual(a: CommentBlock[], b: CommentBlock[]): boolean {
+  if (a === b) return true
+  if (a.length !== b.length) return false
+  return a.every((block, index) => {
+    const other = b[index]
+    if (!other || other.kind !== block.kind) return false
+    if (block.kind === 'text') {
+      return other.kind === 'text' && other.value === block.value
+    }
+    return other.kind === 'links' && (other.productId ?? null) === (block.productId ?? null)
+  })
+}
+
 /** What a comment box should show, in render order. */
 export interface BoxLine {
   /** True for a locked link chip, false for plain editable text. */
