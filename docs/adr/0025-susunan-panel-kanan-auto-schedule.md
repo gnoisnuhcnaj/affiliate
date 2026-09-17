@@ -40,7 +40,12 @@ yang sama dua kali.
 
 Tombol aksi duduk **di samping langkah yang ia kerjakan**, di dalam item Stepper-nya — satu
 tombol `Post` per langkah, bukan satu tombol bersama di bawah kotak (diubah 2026-09-15;
-lihat ADR-0026). Tautan hasil dan pesan gagal tetap **di luar** kotak, di bawahnya.
+lihat ADR-0026). Tautan hasil tetap **di luar** kotak, di bawahnya.
+
+> Diubah 2026-09-17: pesan gagal **tidak lagi** diulang di bawah kotak. Ia sudah menjadi
+> subtitle langkah yang gagal, dan paragraf duplikatnya sekaligus menjadi pembungkus yang
+> selalu ter-mount — dalam kolom `gap-3` ia menambah 12px ruang mati di setiap baris target
+> yang tidak dimiliki baris TikTok maupun baris tanpa antrean. Lihat ADR-0027.
 
 ## Arah baris item Stepper harus dioverride dengan `!`
 

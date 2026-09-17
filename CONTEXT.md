@@ -108,6 +108,7 @@ _Avoid_: Auto Posting (nama kerja awal), penjadwalan (itu kesan nama ini, bukan 
 
 **Materi Publikasi Bersama**:
 Satu caption dan satu teks komentar yang disiapkan untuk seluruh platform tujuan dari satu Content. Caption tidak diberi link affiliate otomatis; komentar memuat daftar nama produk dan Link Affiliate semua produk sesuai urutannya yang tidak dapat dihapus. Materi beserta daftar link dikunci ketika publikasi pertama dimulai atau hasil manual pertama dicatat, supaya platform berikutnya menggunakan versi yang sama. Istilah disepakati 2026-09-10 untuk pengembangan panel Auto Schedule.
+Penyuntingannya dijaga **revisi**: simpan yang membawa revisi usang ditolak, dan draft yang belum tersimpan tidak pernah dibuang diam-diam — operator diberi peringatan menetap untuk memilih antara melihat versi terbaru atau menimpanya (ADR-0027).
 _Avoid_: caption per platform, template global (itu aturan pembentukan teks, bukan materi satu Content)
 
 **Komentar Sendiri**:
