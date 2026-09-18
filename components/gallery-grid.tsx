@@ -75,7 +75,7 @@ function CreationBadge({ method }: { method?: CreationMethod | null }) {
   )
 }
 
-function CardOverlay({ photo, now }: { photo: GalleryPhoto; now: Date | null }) {
+export function CardOverlay({ photo, now }: { photo: GalleryPhoto; now: Date | null }) {
   // null until the client settles "today" — the badge simply isn't rendered
   // for that first paint, which keeps server and client markup identical.
   const freshness = now ? freshnessLabel(photo.uploadedAt, now) : null
@@ -105,11 +105,12 @@ function CardOverlay({ photo, now }: { photo: GalleryPhoto; now: Date | null }) 
 /**
  * The card's visuals — cover media, slide-count pill, bottom overlay.
  *
- * Extracted so BOTH modes render the same card: the preview morph and the
- * Workspace morph differ only in what they open, and the overlay the user asked
- * to keep must not be duplicated into two copies that drift.
+ * Extracted so every surface renders the same card: the preview morph, the
+ * Workspace morph, and the Workspace's left-panel rows. The overlay the user
+ * asked to keep must not exist in two copies that drift — the panel row used to
+ * carry only a bare thumbnail, which is why it looked like a different thing.
  */
-function GalleryCardMedia({ photo, now }: { photo: GalleryPhoto; now: Date | null }) {
+export function GalleryCardMedia({ photo, now }: { photo: GalleryPhoto; now: Date | null }) {
   return (
     <>
       {/* A carousel's cover may be a video — render it as one. */}

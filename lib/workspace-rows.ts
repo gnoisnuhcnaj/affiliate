@@ -1,6 +1,7 @@
 import { PLATFORM_CHIP_ORDER } from './auto-schedule'
 import type { GroupableContent, GroupableRow } from './queue-grouping'
 import type { PublishedUpload } from './queue-build'
+import type { GalleryPhoto } from '@/components/gallery-grid'
 
 /**
  * The Workspace's left panel, as a pure function.
@@ -60,7 +61,25 @@ export interface WorkspaceRow {
    */
   primaryProductName: string
   primaryBrand: string
+  /**
+   * The same shape the gallery card renders from.
+   *
+   * Carried so the panel row can use the gallery's OWN card component instead
+   * of a lookalike: a Content must not appear as a different thing depending on
+   * which surface shows it, and a second rendering is exactly how the two drift
+   * (the row used to show a bare thumbnail with no overlay).
+   */
+  photo: GalleryPhotoLike
 }
+
+/**
+ * The gallery's own card type, reused rather than re-declared.
+ *
+ * A loosened copy would compile today and drift the moment `GalleryPhoto` gains
+ * a field — and the whole point of carrying this is that the panel renders the
+ * SAME card component, so the types have to be the same type.
+ */
+export type GalleryPhotoLike = GalleryPhoto
 
 export interface GroupableContentLike extends GroupableContent {
   /** The Content's jenis — carried so the centre pane can branch on a reel. */
@@ -68,6 +87,10 @@ export interface GroupableContentLike extends GroupableContent {
   /** PRIMARY product identity (position 1). Empty when the Content has none. */
   primaryProductName?: string
   primaryBrand?: string
+  /** How the asset was produced — shown as a badge on the card. */
+  creationMethod?: GalleryPhoto['creationMethod']
+  /** When it was uploaded — drives the freshness badge. */
+  uploadedAt?: string
 }
 
 export function buildWorkspaceRows(
@@ -91,6 +114,21 @@ export function buildWorkspaceRows(
       jenis: item.jenis ?? (item.videoFilename ? 'reel' : (item.slideFilenames?.length ?? 0) > 0 ? 'carousel' : 'single_photo'),
       primaryProductName: item.primaryProductName ?? '',
       primaryBrand: item.primaryBrand ?? '',
+      photo: {
+        id: item.id,
+        filename: item.filename,
+        jenis: item.jenis ?? (item.videoFilename ? 'reel' : (item.slideFilenames?.length ?? 0) > 0 ? 'carousel' : 'single_photo'),
+        judul: null,
+        contentCode: item.contentCode,
+        creationMethod: item.creationMethod ?? null,
+        videoFilename: item.videoFilename,
+        // The gallery's card counts these for its slide pill, so they have to be
+        // the REAL slides — an empty list silently dropped the pill.
+        slideFilenames: item.slideFilenames ?? [],
+        products: [],
+        picName: item.picName ?? '',
+        uploadedAt: item.uploadedAt ?? '',
+      },
       // A reel stores its media in the video column and leaves the photo column
       // empty, so a preview that only read `filename` would render it blank.
       previewFilename: item.filename || item.videoFilename || '',

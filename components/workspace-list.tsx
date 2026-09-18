@@ -1,8 +1,9 @@
 'use client'
 
-import { CircleAlert, CircleCheck, CircleX, Clock, Images } from 'lucide-react'
+import { CircleAlert, CircleCheck, CircleX, Clock } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { mediaKindFor, mediaProxyUrl } from '@/lib/photos'
+import { GalleryCardMedia, type GalleryPhoto } from './gallery-grid'
+import { useBusinessNow } from './use-business-now'
 import type { ChipState, WorkspaceRow } from '@/lib/workspace-rows'
 
 /**
@@ -52,6 +53,10 @@ export function WorkspaceList({
   selectedId: string | null
   onSelect: (contentId: string) => void
 }) {
+  // Null until the client settles "today", so the freshness badge never causes
+  // a hydration mismatch (same rule as the grid).
+  const now = useBusinessNow()
+
   if (rows.length === 0) {
     return <p className="text-sm text-muted-foreground">Belum ada konten di library.</p>
   }
@@ -60,7 +65,6 @@ export function WorkspaceList({
     <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
       {rows.map((row) => {
         const selected = row.contentId === selectedId
-        const isVideo = mediaKindFor(row.previewFilename) === 'video'
         return (
           <button
             key={row.contentId}
@@ -72,41 +76,13 @@ export function WorkspaceList({
               selected ? 'border-foreground/30 bg-muted' : 'border-transparent hover:bg-muted/50',
             )}
           >
-            {row.previewFilename ? (
-              isVideo ? (
-                // A reel's media lives behind /videos; `preload="metadata"`
-                // fetches only the header and the browser paints the first
-                // frame as a poster — an <img> would 404 on it.
-                <video
-                  src={mediaProxyUrl(row.previewFilename)}
-                  muted
-                  playsInline
-                  preload="metadata"
-                  aria-label={`Pratinjau ${row.contentCode ?? ''}`}
-                  className="aspect-[4/5] w-full rounded-lg bg-black object-cover"
-                />
-              ) : (
-                /* eslint-disable-next-line @next/next/no-img-element */
-                <img
-                  src={mediaProxyUrl(row.previewFilename)}
-                  alt=""
-                  loading="lazy"
-                  decoding="async"
-                  className="aspect-[4/5] w-full rounded-lg object-cover"
-                />
-              )
-            ) : (
-              <div className="aspect-[4/5] w-full rounded-lg bg-muted-foreground/10" />
-            )}
-
-            <div className="flex items-center gap-1.5 px-0.5">
-              <span className="truncate font-mono text-xs font-medium">{row.contentCode ?? '—'}</span>
-              {row.mediaFilenames.length > 1 && (
-                <span className="inline-flex items-center gap-0.5 text-[10px] text-muted-foreground">
-                  <Images className="size-3" aria-hidden="true" />
-                  {row.mediaFilenames.length}
-                </span>
-              )}
+            {/* The SAME card as the gallery's — media, slide-count pill, and
+                the ID/jenis/metode/freshness overlay — because a Content should
+                not look like a different thing depending on where you see it.
+                `relative` + `overflow-hidden` is what the overlay anchors to
+                and what keeps it inside the rounded corner. */}
+            <div className="relative w-full overflow-hidden rounded-lg">
+              <GalleryCardMedia photo={row.photo} now={now} />
             </div>
 
             {/* Every platform, always, in the project's fixed order: the eye

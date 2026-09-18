@@ -3,6 +3,7 @@ import type { DbConnection } from '@/db'
 import { accounts, contentProducts, contentSlides, contents, unggahans } from '@/db/schema'
 import { memberNameMap, picDisplayName } from './pic'
 import type { PublishedUpload } from './queue-build'
+import { parseCreationMethod, type CreationMethod } from './photos'
 
 /**
  * Reading the WHOLE library for the Workspace list.
@@ -28,6 +29,8 @@ export async function listAllLibraryContents(db: DbConnection): Promise<
     filename: string
     videoFilename: string | null
     jenis: string
+    creationMethod: CreationMethod | null
+    uploadedAt: string
     slideFilenames: string[]
     picName: string | null
     publishedUploads: PublishedUpload[]
@@ -43,6 +46,8 @@ export async function listAllLibraryContents(db: DbConnection): Promise<
         filename: contents.filename,
         videoFilename: contents.videoFilename,
         jenis: contents.jenis,
+        creationMethod: contents.creationMethod,
+        uploadedAt: contents.uploadedAt,
         picMemberId: contents.picMemberId,
         picName: contents.picName,
       })
@@ -112,6 +117,11 @@ export async function listAllLibraryContents(db: DbConnection): Promise<
     filename: r.filename,
     videoFilename: r.videoFilename,
     jenis: r.jenis,
+    // The column is free text; the card's badge only understands the three
+    // known methods, so anything else reads as "Belum diisi" rather than
+    // reaching a lookup that would render nothing.
+    creationMethod: parseCreationMethod(r.creationMethod),
+    uploadedAt: r.uploadedAt,
     slideFilenames: slidesByContent.get(r.id) ?? [],
     publishedUploads: uploadsByContent.get(r.id) ?? [],
     primaryProductName: primaryByContent.get(r.id)?.productName ?? '',
