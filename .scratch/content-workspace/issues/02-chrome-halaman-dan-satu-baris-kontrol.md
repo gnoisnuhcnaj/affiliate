@@ -12,15 +12,15 @@ lebar sebagai dua tab berlabel.
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** selesai — QC: sidebar 64px, judul hilang, tanpa overflow
 
-- [ ] Judul halaman dan subheading tidak lagi tampil
-- [ ] Sidebar menampilkan ikon saja, dan keadaan itu berlaku di seluruh halaman dashboard
-- [ ] Tombol pilih tampilan Gallery/List tetap berfungsi tetapi tampil sebagai ikon tanpa
+- [x] Judul halaman dan subheading tidak lagi tampil
+- [x] Sidebar menampilkan ikon saja, dan keadaan itu berlaku di seluruh halaman dashboard
+- [x] Tombol pilih tampilan Gallery/List tetap berfungsi tetapi tampil sebagai ikon tanpa
       label teks
-- [ ] Tombol tambah Content duduk sejajar dengan tombol pilih tampilan pada baris yang sama
-- [ ] Seluruh filter (cari, brand, PIC, metode, reset, penghitung) tetap berfungsi dan
+- [x] Tombol tambah Content duduk sejajar dengan tombol pilih tampilan pada baris yang sama
+- [x] Seluruh filter (cari, brand, PIC, metode, reset, penghitung) tetap berfungsi dan
       berada pada baris yang sama, membungkus saat lebar tidak cukup
-- [ ] Tidak ada elemen yang meluber secara horizontal pada 1280px
-- [ ] `pnpm lint` dan pemeriksaan tipe bersih
-- [ ] Diverifikasi di peramban (QC), bukan hanya dari kode
+- [x] Tidak ada elemen yang meluber secara horizontal pada 1280px
+- [x] `pnpm lint` dan pemeriksaan tipe bersih
+- [x] Diverifikasi di peramban (QC), bukan hanya dari kode

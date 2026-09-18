@@ -18,21 +18,21 @@ yang juga tidak ada di sana.
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** selesai — 13 tes, endpoint + payload bersama, terbukti dengan data nyata
 
-- [ ] Endpoint baru mengembalikan seluruh item library, termasuk yang tidak punya satu pun
+- [x] Endpoint baru mengembalikan seluruh item library, termasuk yang tidak punya satu pun
       baris antrean
-- [ ] Setiap baris membawa keadaan tiap platform tujuan dalam urutan platform yang sudah
+- [x] Setiap baris membawa keadaan tiap platform tujuan dalam urutan platform yang sudah
       ditetapkan proyek — bukan urutan yang ditentukan di sini
-- [ ] Content yang belum pernah tayang di sebuah platform dibedakan dari Content yang sudah
+- [x] Content yang belum pernah tayang di sebuah platform dibedakan dari Content yang sudah
       tayang di sana tetapi tidak punya baris antrean; yang kedua tidak dilaporkan sebagai
       gagal
-- [ ] Content yang belum pernah tayang di platform sumber tetap muncul dengan keadaannya
+- [x] Content yang belum pernah tayang di platform sumber tetap muncul dengan keadaannya
       sendiri, bukan disembunyikan
-- [ ] Reel memakai kunci video sebagai media pratinjaunya, bukan kolom foto yang kosong
-- [ ] Aturan penyusunan baris dan keadaan chip hidup di modul murni, dan komponen panel kiri
+- [x] Reel memakai kunci video sebagai media pratinjaunya, bukan kolom foto yang kosong
+- [x] Aturan penyusunan baris dan keadaan chip hidup di modul murni, dan komponen panel kiri
       memakai modul yang sama — bukan salinannya
-- [ ] Tes murni menutup: Content tanpa antrean tetap muncul, Content ber-antrean tetap
+- [x] Tes murni menutup: Content tanpa antrean tetap muncul, Content ber-antrean tetap
       dikelompokkan seperti sebelumnya, urutan chip mengikuti urutan platform proyek, reel
       memakai kunci video, dan platform yang sudah tayang tanpa baris tidak terbaca gagal
-- [ ] `pnpm test`, `pnpm lint`, dan pemeriksaan tipe bersih
+- [x] `pnpm test`, `pnpm lint`, dan pemeriksaan tipe bersih

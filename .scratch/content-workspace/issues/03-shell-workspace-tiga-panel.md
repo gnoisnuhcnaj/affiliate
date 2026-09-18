@@ -14,17 +14,17 @@ Panel kiri dan kanan untuk sementara kosong — tiket berikutnya mengisinya.
 
 **Blocked by:** 02 — Chrome halaman
 
-**Status:** ready-for-agent
+**Status:** selesai — QC: morph, 3 panel 251/780/338, terkunci satu Content
 
-- [ ] Menekan thumbnail membuka tiga panel, dan kartunya melebar dari thumbnail yang ditekan
-- [ ] Menutup Workspace mengembalikan ke galeri, dan pilihan Content ikut dikosongkan
-- [ ] Lebar tiga panel tetap dan tidak dapat digeser; tidak ada gagang geser
-- [ ] Panel tengah menampilkan kartu 9:16 yang tingginya mengikuti tinggi panel
-- [ ] Strip slide tampil di kiri kartu dan berpindah slide di dalam Content yang sama
-- [ ] Tidak ada panah, tidak ada swipe antar-Content, tidak ada pagination
-- [ ] Kartu tidak menawarkan aksi apa pun — tidak ada tombol Edit maupun tombol laporan
-- [ ] Galeri tetap ter-mount di belakang Workspace, sehingga morph punya tempat kembali
-- [ ] Pilihan Content tercermin di URL sehingga dapat dibagikan, dan dikosongkan saat kembali
-- [ ] Berpindah ke Content lain di dalam Workspace terjadi seketika, tanpa animasi
-- [ ] Diverifikasi di peramban (QC), termasuk bahwa tidak ada cara berpindah Content dari
+- [x] Menekan thumbnail membuka tiga panel, dan kartunya melebar dari thumbnail yang ditekan
+- [x] Menutup Workspace mengembalikan ke galeri, dan pilihan Content ikut dikosongkan
+- [x] Lebar tiga panel tetap dan tidak dapat digeser; tidak ada gagang geser
+- [x] Panel tengah menampilkan kartu 9:16 yang tingginya mengikuti tinggi panel
+- [x] Strip slide tampil di kiri kartu dan berpindah slide di dalam Content yang sama
+- [x] Tidak ada panah, tidak ada swipe antar-Content, tidak ada pagination
+- [x] Kartu tidak menawarkan aksi apa pun — tidak ada tombol Edit maupun tombol laporan
+- [x] Galeri tetap ter-mount di belakang Workspace, sehingga morph punya tempat kembali
+- [x] Pilihan Content tercermin di URL sehingga dapat dibagikan, dan dikosongkan saat kembali
+- [x] Berpindah ke Content lain di dalam Workspace terjadi seketika, tanpa animasi
+- [x] Diverifikasi di peramban (QC), termasuk bahwa tidak ada cara berpindah Content dari
       panel tengah

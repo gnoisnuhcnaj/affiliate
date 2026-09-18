@@ -14,17 +14,17 @@ tidak menghitung keadaannya sendiri.
 
 **Blocked by:** 01 — Aturan baris Workspace dan endpoint; 03 — Shell Workspace
 
-**Status:** ready-for-agent
+**Status:** selesai — QC: 4 kartu, 18 chip, tab bertahan saat ganti Content
 
-- [ ] Panel kiri menampilkan seluruh library, bukan hanya Content yang ber-antrean
-- [ ] Setiap kartu menampilkan thumbnail, ID Content, dan empat chip platform
-- [ ] Urutan chip sama di setiap kartu, mengikuti urutan platform yang ditetapkan proyek
-- [ ] Kartu reel menampilkan bingkai videonya, bukan kotak kosong
-- [ ] Keadaan tiap chip membedakan setidaknya: selesai, menunggu, dikirim, gagal, dan tidak
+- [x] Panel kiri menampilkan seluruh library, bukan hanya Content yang ber-antrean
+- [x] Setiap kartu menampilkan thumbnail, ID Content, dan empat chip platform
+- [x] Urutan chip sama di setiap kartu, mengikuti urutan platform yang ditetapkan proyek
+- [x] Kartu reel menampilkan bingkai videonya, bukan kotak kosong
+- [x] Keadaan tiap chip membedakan setidaknya: selesai, menunggu, dikirim, gagal, dan tidak
       ada antrean
-- [ ] Memilih kartu menggantikan Content di panel tengah
-- [ ] Kartu yang dipilih ditandai dengan jelas
-- [ ] Daftar urut terbaru dulu dan urutannya tidak berubah sendiri saat status berubah
-- [ ] Daftar dapat digulir tanpa membuat halaman ikut bergulir
-- [ ] Tidak ada filter di panel ini — bentuknya belum diputuskan (ADR-0030)
-- [ ] Diverifikasi di peramban (QC)
+- [x] Memilih kartu menggantikan Content di panel tengah
+- [x] Kartu yang dipilih ditandai dengan jelas
+- [x] Daftar urut terbaru dulu dan urutannya tidak berubah sendiri saat status berubah
+- [x] Daftar dapat digulir tanpa membuat halaman ikut bergulir
+- [x] Tidak ada filter di panel ini — bentuknya belum diputuskan (ADR-0030)
+- [x] Diverifikasi di peramban (QC)

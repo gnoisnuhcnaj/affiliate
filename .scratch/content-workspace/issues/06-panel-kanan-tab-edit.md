@@ -13,17 +13,17 @@ kartu carousel dihapus; tab ini menggantikannya.
 
 **Blocked by:** 05 — Panel kanan: tab dan Auto Schedule
 
-**Status:** ready-for-agent
+**Status:** selesai — QC: metode/produk/PIC/tanggal/hapus di tab Edit
 
-- [ ] Tab Edit menampilkan metode pembuatan Content
-- [ ] Tab Edit menampilkan daftar produk Content dan urutannya, serta dapat mengubahnya
-- [ ] Tab Edit menampilkan PIC dan tanggal register
-- [ ] Perubahan tersimpan dan bertahan setelah halaman dimuat ulang
-- [ ] Menghapus Content meminta konfirmasi lebih dahulu, dan menyebutkan akibatnya pada
+- [x] Tab Edit menampilkan metode pembuatan Content
+- [x] Tab Edit menampilkan daftar produk Content dan urutannya, serta dapat mengubahnya
+- [x] Tab Edit menampilkan PIC dan tanggal register
+- [x] Perubahan tersimpan dan bertahan setelah halaman dimuat ulang
+- [x] Menghapus Content meminta konfirmasi lebih dahulu, dan menyebutkan akibatnya pada
       objek di storage
-- [ ] Tombol Edit di kartu carousel dihapus; tab Edit menggantikannya
-- [ ] Nama komponen menyatakan bahwa ia menyunting Content, bukan Produk
-- [ ] Panel edit Produk registry di halaman Brand Product tidak berubah dan tidak digabung
-- [ ] Validasi form mengikuti aturan repo: tombol tidak dinonaktifkan karena field kosong,
+- [x] Tombol Edit di kartu carousel dihapus; tab Edit menggantikannya
+- [x] Nama komponen menyatakan bahwa ia menyunting Content, bukan Produk
+- [x] Panel edit Produk registry di halaman Brand Product tidak berubah dan tidak digabung
+- [x] Validasi form mengikuti aturan repo: tombol tidak dinonaktifkan karena field kosong,
       melainkan menandai field yang kurang setelah diklik
-- [ ] Diverifikasi di peramban (QC), termasuk menyimpan perubahan dan memuat ulang halaman
+- [x] Diverifikasi di peramban (QC), termasuk menyimpan perubahan dan memuat ulang halaman

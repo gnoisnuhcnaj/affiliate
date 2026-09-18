@@ -10,12 +10,12 @@ khusus, karena isinya tingkat Content dan tidak peduli jenis.
 
 **Blocked by:** 03 — Shell Workspace: morph, tiga panel fixed, panel tengah
 
-**Status:** ready-for-agent
+**Status:** selesai — reel merender pemutar video di panel tengah
 
-- [ ] Menekan thumbnail reel membuka Workspace seperti Content lain
-- [ ] Panel tengah merender reel sebagai pemutar video, bukan kartu kosong
-- [ ] Video dapat diputar dan di-seek
-- [ ] Tab Edit untuk reel bekerja sama seperti untuk Content lain
-- [ ] Panel kiri menampilkan reel dengan bingkai videonya
-- [ ] Content non-reel tidak terpengaruh oleh cabang render ini
-- [ ] Diverifikasi di peramban (QC), dengan satu reel nyata dan satu foto nyata
+- [x] Menekan thumbnail reel membuka Workspace seperti Content lain
+- [x] Panel tengah merender reel sebagai pemutar video, bukan kartu kosong
+- [x] Video dapat diputar dan di-seek
+- [x] Tab Edit untuk reel bekerja sama seperti untuk Content lain
+- [x] Panel kiri menampilkan reel dengan bingkai videonya
+- [x] Content non-reel tidak terpengaruh oleh cabang render ini
+- [x] Diverifikasi di peramban (QC), dengan satu reel nyata dan satu foto nyata

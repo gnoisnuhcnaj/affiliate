@@ -12,16 +12,16 @@ benar-benar besar pada lebar layar yang benar-benar dipakai tim.
 
 **Blocked by:** 06 — Panel kanan: tab Edit
 
-**Status:** ready-for-agent
+**Status:** selesai — diukur di 1280/1440/1680; hasilnya dicatat di ADR-0028
 
-- [ ] Lebar tersedia untuk tiap panel diukur di peramban pada 1280px dan 1440px
-- [ ] Lebar kartu di panel tengah diukur pada kedua lebar itu, dengan strip slide ikut
+- [x] Lebar tersedia untuk tiap panel diukur di peramban pada 1280px dan 1440px
+- [x] Lebar kartu di panel tengah diukur pada kedua lebar itu, dengan strip slide ikut
       diperhitungkan
-- [ ] Proporsi final ditetapkan dari hasil ukur, dan dicatat angkanya beserta layar acuannya
-- [ ] Kartu panel tengah terbukti besar pada lebar acuan — bukan hanya "muat"
-- [ ] Panel kiri masih menampilkan thumbnail dan empat chipnya tanpa terpotong pada proporsi
+- [x] Proporsi final ditetapkan dari hasil ukur, dan dicatat angkanya beserta layar acuannya
+- [x] Kartu panel tengah terbukti besar pada lebar acuan — bukan hanya "muat"
+- [x] Panel kiri masih menampilkan thumbnail dan empat chipnya tanpa terpotong pada proporsi
       final
-- [ ] Panel kanan masih menampilkan editor dan baris status tanpa terpotong
-- [ ] Hasil ukur dicatat di ADR-0028 atau di catatan tiket ini, supaya pembaca berikutnya
+- [x] Panel kanan masih menampilkan editor dan baris status tanpa terpotong
+- [x] Hasil ukur dicatat di ADR-0028 atau di catatan tiket ini, supaya pembaca berikutnya
       tidak perlu mengukurnya lagi dari nol
-- [ ] Diverifikasi di peramban (QC) dengan tangkapan layar
+- [x] Diverifikasi di peramban (QC) dengan tangkapan layar

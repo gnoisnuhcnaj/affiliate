@@ -44,6 +44,33 @@ Konsekuensi yang diterima: proporsi salah tidak bisa diperbaiki operator, hanya 
 kode. Karena itu angkanya **wajib diukur ulang di peramban** setelah panel jadi, mengikuti
 peringatan ADR-0025 — jangan menebak.
 
+### Hasil ukur (2026-09-18, diukur di peramban)
+
+Diukur pada tinggi 900px, dengan sidebar sudah menjadi rail ikon:
+
+| Viewport | Kiri | Tengah | Kanan | Kartu | Strip |
+|---|---|---|---|---|---|
+| 1280 | 222px (18.0%) | 690px (56.0%) | 296px (24.0%) | 442×786, rasio 0.563 | 144px |
+| 1440 | 251px (18.0%) | 780px (56.0%) | 338px (24.3%) | 442×786 | 144px |
+| 1680 | 294px (18.0%) | 914px (56.0%) | 400px (24.5%) | 442×786 | 144px |
+
+Rasio kartu **0.563 = 9/16 persis** di ketiga lebar, tanpa overflow halaman maupun panel.
+Angka 18/56/26 yang dipatok di atas karena itu **tidak perlu diubah** — yang dicatat di
+sini adalah hasil ukurnya, supaya pembaca berikutnya tidak mengukurnya lagi dari nol.
+
+Dua hal yang hanya terlihat karena diukur, dan sudah diperbaiki:
+
+- **Tinggi kartu tidak boleh dihitung dari viewport.** `h-full` saja tidak cukup: rantai
+  tingginya putus di setiap induk yang `items-center`, karena anak flex yang di-center
+  tidak meregang dan tingginya jatuh ke default aspect-ratio (terukur 1340px di dalam
+  panel 786px). Yang bekerja: `items-stretch` pada panel tengah, `h-full` pada baris
+  carousel, dan satu kelas untuk pembungkus luar `CarouselContent` — yang sebelumnya
+  tidak menerima kelas sama sekali, sehingga `h-full` tidak punya jalan masuk.
+- **Strip slide membaca `extraFilenames`, bukan `slideFilenames`.** Keduanya ada dan
+  artinya berbeda: yang pertama slot milik produk (yang dibaca `CarouselBody`), yang
+  kedua daftar slide galeri. Mengisi yang salah membuat strip tidak pernah muncul dan
+  slide 2..N tidak terjangkau.
+
 ### Carousel terkunci satu Content
 
 Di `/content` lama, `products` berisi **seluruh library** dan panah/swipe memindahkan

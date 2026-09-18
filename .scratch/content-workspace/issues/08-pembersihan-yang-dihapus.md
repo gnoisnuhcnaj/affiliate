@@ -13,15 +13,15 @@ terakhirnya dan tidak lagi dapat diubah dari UI (ADR-0028/0029).
 
 **Blocked by:** 05 — Panel kanan: tab dan Auto Schedule; 06 — Panel kanan: tab Edit
 
-**Status:** ready-for-agent
+**Status:** selesai — Quick Report, kolom aksi, tombol Edit kartu, Caption Template
 
-- [ ] Quick Report tidak lagi muncul di carousel
-- [ ] Quick Report tidak lagi muncul di baris tabel
-- [ ] Kolom aksi melayang di kanan kartu carousel dihapus
-- [ ] Tombol Edit di kartu carousel dihapus
-- [ ] Pagination di bawah kartu carousel dihapus
-- [ ] Tombol Caption Template dihapus dari halaman Content
-- [ ] Tidak ada kode mati yang tersisa dari komponen yang kehilangan pemanggilnya
-- [ ] Tidak ada tombol tersisa di halaman yang membuka jalan buntu
-- [ ] `pnpm test`, `pnpm lint`, dan pemeriksaan tipe bersih
-- [ ] Diverifikasi di peramban (QC)
+- [x] Quick Report tidak lagi muncul di carousel
+- [x] Quick Report tidak lagi muncul di baris tabel
+- [x] Kolom aksi melayang di kanan kartu carousel dihapus
+- [x] Tombol Edit di kartu carousel dihapus
+- [x] Pagination di bawah kartu carousel dihapus
+- [x] Tombol Caption Template dihapus dari halaman Content
+- [x] Tidak ada kode mati yang tersisa dari komponen yang kehilangan pemanggilnya
+- [x] Tidak ada tombol tersisa di halaman yang membuka jalan buntu
+- [x] `pnpm test`, `pnpm lint`, dan pemeriksaan tipe bersih
+- [x] Diverifikasi di peramban (QC)
