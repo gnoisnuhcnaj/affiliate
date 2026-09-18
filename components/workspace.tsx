@@ -8,12 +8,14 @@ import { WorkspaceContent } from './workspace-content'
 import { WorkspaceList } from './workspace-list'
 import { WorkspaceOverview, WorkspaceTabs, useWorkspaceTab } from './workspace-tabs'
 import { ContentEditPanel } from './content-edit-panel'
+import { AutoScheduleManualDialog, type ManualTarget } from './auto-schedule-manual-dialog'
 import { AutoScheduleDraftFields, AutoSchedulePlatformRows } from './auto-schedule-publication'
 import type { PublicationRowView } from './auto-schedule-publication'
 import type { PublicationView } from '@/lib/publication-draft'
 import type { CommentBlock } from '@/db/schema'
 import type { ProductForCarousel } from './product-carousel-modal'
 import type { SaveOutcome, SourceUpload } from './auto-schedule-types'
+import type { StageKind } from '@/lib/publication-stages'
 import type { WorkspaceRow } from '@/lib/workspace-rows'
 import { WORKSPACE_API, AUTO_SCHEDULE_PUBLICATIONS_API, AUTO_SCHEDULE_APPROVE_API, AUTO_SCHEDULE_AUTO_POST_API } from '@/lib/api-paths'
 
@@ -32,6 +34,10 @@ import { WORKSPACE_API, AUTO_SCHEDULE_PUBLICATIONS_API, AUTO_SCHEDULE_APPROVE_AP
 
 interface WorkspaceResponse {
   contents: WorkspaceRow[]
+  /** Row progress + availability, keyed into the list by row id. */
+  rows: PublicationRowView[]
+  /** The TikTok source publication per contentId. Absent = never out on TikTok. */
+  sourceUploads: Record<string, SourceUpload>
   engineConfigured: boolean
   canEdit: boolean
 }
@@ -39,6 +45,8 @@ interface WorkspaceResponse {
 export function Workspace({
   initialContentId,
   initialRows,
+  initialRowViews,
+  initialSourceUploads,
   canEdit,
   onClose,
   onContentChange,
@@ -46,6 +54,10 @@ export function Workspace({
   initialContentId: string
   /** Rows already fetched by the page, so the first paint needs no round trip. */
   initialRows?: WorkspaceRow[]
+  /** Queue rows with stage progress, also from the page. */
+  initialRowViews?: PublicationRowView[]
+  /** TikTok source per contentId, also from the page. */
+  initialSourceUploads?: Record<string, SourceUpload>
   canEdit: boolean
   onClose: () => void
   /** Keeps `?item=` in step with the selection. */
@@ -56,14 +68,23 @@ export function Workspace({
   const [selectedId, setSelectedId] = useState(initialContentId)
   const [tab, setTab] = useWorkspaceTab()
   const [publication, setPublication] = useState<PublicationView | null>(null)
-  const [rowViews, setRowViews] = useState<PublicationRowView[]>([])
-  const [sourceUpload, setSourceUpload] = useState<SourceUpload | undefined>(undefined)
+  const [allRows, setAllRows] = useState<PublicationRowView[]>(initialRowViews ?? [])
+  const [sourceUploads, setSourceUploads] = useState<Record<string, SourceUpload>>(initialSourceUploads ?? {})
   const [busy, setBusy] = useState(false)
+  const [manualTarget, setManualTarget] = useState<ManualTarget | null>(null)
 
   const selected = useMemo(
     () => rows.find((r) => r.contentId === selectedId) ?? null,
     [rows, selectedId],
   )
+
+  // The rows that belong to the SELECTED Content, and its TikTok source.
+  const rowViews = useMemo(() => {
+    const ids = new Set(selected?.rows.map((r) => r.id) ?? [])
+    return allRows.filter((r) => ids.has(r.id))
+  }, [allRows, selected])
+
+  const sourceUpload = sourceUploads[selectedId]
 
   const loadList = useCallback(async () => {
     try {
@@ -71,30 +92,40 @@ export function Workspace({
       if (!res.ok) return
       const data = (await res.json()) as WorkspaceResponse
       setRows(data.contents ?? [])
+      setAllRows(data.rows ?? [])
+      setSourceUploads(data.sourceUploads ?? {})
     } catch {
       // The list keeps whatever it had; a failed refresh must not empty it.
     }
   }, [])
 
-  // The list is fetched once when the page did not already hand one over.
+  // The list is fetched only when the page did not already hand one over. The
+  // page's payload is the SAME assembly the endpoint returns, so a refetch
+  // would produce identical data.
   useEffect(() => {
     if (!initialRows) void loadList()
   }, [initialRows, loadList])
 
+  /**
+   * Only the shared DRAFT needs a request per Content. Row progress and the
+   * TikTok source arrive with the list, because they are per Content too but
+   * cheap to send together — asking for them again on every selection would be
+   * a round trip for data the client already holds.
+   *
+   * The route returns the view ITSELF (not a wrapper), and 404s for a Content
+   * that does not exist — both read as "no draft yet" here, which is what the
+   * editors render as an empty form.
+   */
   const loadDetail = useCallback(async (contentId: string) => {
     try {
       const res = await fetch(`${AUTO_SCHEDULE_PUBLICATIONS_API}/${contentId}`)
-      if (!res.ok) return
-      const data = (await res.json()) as {
-        publication: PublicationView | null
-        rows?: PublicationRowView[]
-        sourceUpload?: SourceUpload
+      if (!res.ok) {
+        setPublication(null)
+        return
       }
-      setPublication(data.publication ?? null)
-      setRowViews(data.rows ?? [])
-      setSourceUpload(data.sourceUpload)
+      setPublication((await res.json()) as PublicationView)
     } catch {
-      // Leave the previous detail in place rather than blanking the pane.
+      // Leave the previous draft in place rather than blanking the pane.
     }
   }, [])
 
@@ -155,11 +186,29 @@ export function Workspace({
     [selectedId, loadDetail, loadList],
   )
 
-  // Manual reporting lives in the old page's dialog; until it moves here the
-  // button routes through the queue page rather than pretending to work.
-  const manual = useCallback(() => {
-    toast.info('Lapor manual masih di halaman Auto Schedule.')
-  }, [])
+  /**
+   * Recording a stage the operator did by hand.
+   *
+   * The dialog is REUSED from the queue page rather than copied: it already
+   * takes its whole target through props, so nothing about it was specific to
+   * that page. What this callback adds is the lookup from a row id to the
+   * platform the dialog needs for its title and its Shopee cart checkbox.
+   */
+  const manual = useCallback(
+    (rowId: string, kind: StageKind) => {
+      const row = rowViews.find((r) => r.id === rowId)
+      if (!row) return
+      const stage = row.stages.find((st) => st.kind === kind)
+      setManualTarget({
+        rowId,
+        platform: row.platform,
+        kind,
+        resultUrl: stage?.resultUrl ?? null,
+        resultAt: stage?.resultAt ?? null,
+      })
+    },
+    [rowViews],
+  )
 
   const sync = useCallback(async () => {
     setBusy(true)
@@ -192,7 +241,8 @@ export function Workspace({
     : null
 
   return (
-    <WorkspacePanes
+    <>
+      <WorkspacePanes
       title={selected?.contentCode ?? null}
       onClose={onClose}
       list={<WorkspaceList rows={rows} selectedId={selectedId} onSelect={select} />}
@@ -204,6 +254,16 @@ export function Workspace({
           overview={() => <WorkspaceOverview />}
           autoSchedule={() => (
             <div className="flex min-w-0 flex-col gap-4">
+              {/* A Content with nothing queued renders four rows that all read
+                  "No Account", which looks like a defect. The cause is usually
+                  singular and specific, so it is named once above them. */}
+              {rowViews.length === 0 && (
+                <p className="text-sm text-muted-foreground">
+                  {sourceUpload
+                    ? 'Belum ada antrean untuk Content ini. Barisnya lahir saat Unggahan TikTok-nya dicatat — periksa apakah Akun TikTok sumbernya sudah diarsipkan, atau tidak ada Akun dengan username yang sama di platform tujuan.'
+                    : 'Content ini belum pernah tayang di TikTok, jadi belum ada yang bisa disalin ke platform lain.'}
+                </p>
+              )}
               <AutoScheduleDraftFields
                 contentId={selectedId}
                 publication={publication}
@@ -239,6 +299,16 @@ export function Workspace({
           }
         />
       }
-    />
+      />
+      <AutoScheduleManualDialog
+        target={manualTarget}
+        onClose={() => setManualTarget(null)}
+        onSaved={() => {
+          setManualTarget(null)
+          void loadDetail(selectedId)
+          void loadList()
+        }}
+      />
+    </>
   )
 }

@@ -18,6 +18,8 @@ import { ContentTableView } from './content-table-view'
 import { type GalleryPhoto } from './gallery-grid'
 import { type UploadableProduct } from './gallery-upload-sheet'
 import type { WorkspaceRow } from '@/lib/workspace-rows'
+import type { WorkspaceRowView } from '@/lib/workspace-server'
+import type { SourceUpload } from './auto-schedule-types'
 
 interface ContentViewSwitcherProps {
   contents: GalleryPhoto[]
@@ -31,8 +33,16 @@ interface ContentViewSwitcherProps {
    * sit opposite the page heading, which no longer exists (ADR-0028).
    */
   headerActions?: React.ReactNode
-  /** Workspace rows (ADR-0028) — the album view hands them to the Workspace. */
-  workspaceRows: WorkspaceRow[]
+  /**
+   * The Workspace's server-built payload (ADR-0028) — the library rows, the
+   * queue rows with their stage progress, and the TikTok source per Content.
+   * Handed straight through to the Workspace so its panes paint complete.
+   */
+  workspace: {
+    contents: WorkspaceRow[]
+    rows: WorkspaceRowView[]
+    sourceUploads: Record<string, SourceUpload>
+  }
   canEdit: boolean
 }
 
@@ -41,7 +51,7 @@ interface ContentViewSwitcherProps {
 // The filter bar shares the tab row (pinned right) so BOTH views consume
 // the same slice — filtering and registry-name resolution (ADR-0001)
 // happen once here, not inside each view.
-export function ContentViewSwitcher({ contents, products, initialItemId, headerActions, workspaceRows, canEdit }: ContentViewSwitcherProps) {
+export function ContentViewSwitcher({ contents, products, initialItemId, headerActions, workspace, canEdit }: ContentViewSwitcherProps) {
   const [activeTab, setActiveTab] = useState<'album' | 'table'>('album')
   const [search, setSearch] = useState('')
   const [brandFilter, setBrandFilter] = useState('all')
@@ -239,7 +249,7 @@ export function ContentViewSwitcher({ contents, products, initialItemId, headerA
         <ContentAlbumView
           photos={filtered}
           autoOpenItemId={initialItemId}
-          workspaceRows={workspaceRows}
+          workspace={workspace}
           canEdit={canEdit}
         />
       </TabsContent>

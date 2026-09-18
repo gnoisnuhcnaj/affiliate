@@ -7,6 +7,8 @@ import { InView } from '@/components/core/in-view'
 import { GalleryGrid, type GalleryPhoto } from './gallery-grid'
 import { Workspace } from './workspace'
 import type { WorkspaceRow } from '@/lib/workspace-rows'
+import type { WorkspaceRowView } from '@/lib/workspace-server'
+import type { SourceUpload } from './auto-schedule-types'
 
 /**
  * The Content page's gallery, plus the Workspace it opens into (ADR-0028).
@@ -24,14 +26,18 @@ import type { WorkspaceRow } from '@/lib/workspace-rows'
 export function ContentAlbumView({
   photos,
   autoOpenItemId,
-  workspaceRows,
+  workspace,
   canEdit,
 }: {
   photos: GalleryPhoto[]
   /** Deep-linked item id passed straight through to the grid. */
   autoOpenItemId?: string | null
-  /** Workspace rows, fetched by the page — so the list paints without a round trip. */
-  workspaceRows: WorkspaceRow[]
+  /** The Workspace payload, built by the page so every pane paints complete. */
+  workspace: {
+    contents: WorkspaceRow[]
+    rows: WorkspaceRowView[]
+    sourceUploads: Record<string, SourceUpload>
+  }
   canEdit: boolean
 }) {
   const router = useRouter()
@@ -82,7 +88,9 @@ export function ContentAlbumView({
           renderWorkspace={(item) => (
             <Workspace
               initialContentId={autoOpenItemId ?? item.id}
-              initialRows={workspaceRows}
+              initialRows={workspace.contents}
+              initialRowViews={workspace.rows}
+              initialSourceUploads={workspace.sourceUploads}
               canEdit={canEdit}
               onClose={close}
               onContentChange={open}

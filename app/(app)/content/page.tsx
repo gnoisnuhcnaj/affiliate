@@ -6,9 +6,7 @@ import { products } from '@/db/schema'
 import { listLibraryItems } from '@/lib/api-library'
 import { listHumanMembers } from '@/lib/api-team'
 import { requirePageAccess } from '@/lib/page-access'
-import { listQueueRowsWithConnection } from '@/lib/api-auto-schedule'
-import { listAllLibraryContents } from '@/lib/workspace-library'
-import { buildWorkspaceRows } from '@/lib/workspace-rows'
+import { buildWorkspacePayload } from '@/lib/workspace-server'
 import { requireAuth, requireRole } from '@/lib/api-auth-middleware'
 
 export const dynamic = 'force-dynamic'
@@ -31,16 +29,17 @@ export default async function ContentPage({ searchParams }: { searchParams: Prom
   // the endpoint uses — so the left pane paints with the gallery instead of
   // flashing empty while a second request lands. The client refetches only when
   // the page did not hand rows over.
-  const [items, allProducts, picMembers, queueRows] = await Promise.all([
+  const [items, allProducts, picMembers, workspace] = await Promise.all([
     listLibraryItems(typedDb),
     typedDb.select().from(products),
     // PIC is a real person — the pick pool is the active human team members,
     // not a circular list of previously-typed names.
     listHumanMembers(typedDb),
-    listQueueRowsWithConnection(typedDb),
+    // The SAME assembly the endpoint uses. Sent to the client so the three
+    // panes paint complete: without the queue rows, a Content with pending work
+    // would show four "No Account" rows until a refetch landed.
+    buildWorkspacePayload(typedDb),
   ])
-
-  const workspaceRows = buildWorkspaceRows(await listAllLibraryContents(typedDb), queueRows)
 
   // Next ID Content number for the "+ New Content" readonly preview — global
   // max numeric prefix of "NNN-S/C/R" + 1 (server assigns the final number).
@@ -61,7 +60,11 @@ export default async function ContentPage({ searchParams }: { searchParams: Prom
           contents={items}
           products={allProducts}
           initialItemId={item ?? null}
-          workspaceRows={workspaceRows}
+          workspace={{
+            contents: workspace.contents,
+            rows: workspace.rows,
+            sourceUploads: workspace.sourceUploads,
+          }}
           canEdit={canEdit}
           headerActions={<NewContentSheet products={allProducts} picMembers={picMembers} nextNumber={nextNumber} />}
         />
