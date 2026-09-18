@@ -14,11 +14,18 @@ import { SiteHeader } from '@/components/site-header'
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
     <SidebarProvider
-      // Open, not the icon rail. The rail was tried for the Workspace's width
-      // and rejected: navigation by icon alone costs more than the pixels it
-      // saves. The Workspace keeps the sidebar visible and sizes itself to the
-      // space beside it instead (see WorkspaceOverlay).
-      defaultOpen
+      // Permanently the icon rail, and it CANNOT be opened.
+      //
+      // The full sidebar was tried for navigation clarity and rejected: the
+      // Workspace needs the width, and the labels cost more than they earn. The
+      // rail keeps every destination one click away, with the name on hover.
+      //
+      // `open` (controlled) rather than `defaultOpen`, because the point is
+      // that nothing may widen it — a toggle would let one click take the
+      // Workspace's width back, and the cookie would then remember that for a
+      // week. The header trigger and Cmd/Ctrl+B are removed to match; leaving
+      // either would be a control that silently does nothing.
+      open={false}
       style={
         {
           // dashboard-01 ships 72 (288px); our flat nav is tighter at 56 (224px)

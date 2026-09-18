@@ -67,13 +67,13 @@ export function WorkspaceList({
     // the pane's whole right padding (`-mr-6`), so the bar's right edge lands
     // on the border line rather than floating 14px inside it.
     //
-    // `pr-3.5` is then the SMALLEST padding that keeps the card's own 24px
+    // `pr-[18px]` is then the SMALLEST padding that keeps the card's own 24px
     // intact: the bar (10px) plus this (14px) together fill the 24px, so the
     // card still stops at the same place from either edge — measured 25/25.
     // Padding for the bar without pulling the scroller out would count it twice
     // and push the card 10px too far left; pulling the scroller out without
     // padding would run the card underneath the bar.
-    <div className="-mr-6 flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-3.5">
+    <div className="-mr-6 flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-[18px]">
       {rows.map((row) => {
         const selected = row.contentId === selectedId
         return (

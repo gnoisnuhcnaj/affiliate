@@ -193,8 +193,13 @@
   }
 
   *::-webkit-scrollbar {
-    width: 10px;
-    height: 10px;
+    /* 6px is the width the thumb USED to render at: a 10px track whose thumb
+       carried a 2px transparent border on each side. Removing that inset made
+       the thumb a full 10px and it read as too heavy (operator). Sizing the
+       TRACK to 6px instead keeps the old visual weight AND the flush fit — the
+       thumb now fills its track with no gap on either side. */
+    width: 6px;
+    height: 6px;
   }
   *::-webkit-scrollbar-track,
   *::-webkit-scrollbar-corner {
