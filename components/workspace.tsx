@@ -232,6 +232,11 @@ export function Workspace({
         videoFilename: selected.jenis === 'reel' ? selected.mediaFilenames[0] : null,
         // The cover is `filename`; the rest are the carousel's slides 2..N.
         slideFilenames: selected.mediaFilenames.slice(1),
+        // `extraFilenames` is what CarouselBody's slide strip actually reads —
+        // it is the product-owned slots list, not the gallery's slide list.
+        // Without it the strip never appears and a carousel's other slides are
+        // unreachable in the Workspace.
+        extraFilenames: selected.mediaFilenames.slice(1),
         products: [],
         productName: selected.primaryProductName,
         brand: selected.primaryBrand,

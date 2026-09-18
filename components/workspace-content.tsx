@@ -19,7 +19,11 @@ export function WorkspaceContent({ product }: { product: ProductForCarousel }) {
   const src = mediaProxyUrl(product.videoFilename ?? product.filename)
 
   return (
-    <div className="flex h-full min-h-0 w-full items-center justify-center">
+    // `items-stretch`, not `items-center`: a centred flex child does not
+    // stretch, so `h-full` on the card would resolve against an auto-height
+    // parent and the card would fall back to its aspect ratio — 1340px tall
+    // inside an 812px pane, measured in the browser.
+    <div className="flex h-full min-h-0 w-full items-stretch justify-center">
       {isReel ? (
         // A reel is one video, not a list of slides: the carousel body renders
         // per-product cards and has nothing to show for it. The video gets the

@@ -387,7 +387,7 @@ export function CarouselBody({
             embla track's min-content (SUM of every product slide), so with
             2+ photo products the whole composition overflowed the dialog
             and the active card hung far outside it. */}
-        <div className="relative flex min-w-0 items-center">
+        <div className={cn('relative flex min-w-0 items-center', chrome?.fillHeight && 'h-full')}>
         {/* Registry action column: the Brand Product page's Edit, floating
             OUTSIDE the photo and top-aligned with the card — mirrored from the
             variant strip that floats LEFT.
@@ -659,9 +659,9 @@ export function CarouselBody({
             startIndex: initialIndex,
             watchDrag: true,
           }}
-          className="w-full min-w-0"
+          className={cn('w-full min-w-0', chrome?.fillHeight && 'h-full')}
         >
-          <CarouselContent>
+          <CarouselContent wrapperClassName={chrome?.fillHeight ? 'h-full' : undefined} className={chrome?.fillHeight ? 'h-full' : undefined}>
             {products.map((product) => (
               <CarouselItem key={product.id} className="basis-full">
                 {/* Card container */}

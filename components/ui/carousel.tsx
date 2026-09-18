@@ -132,13 +132,20 @@ function Carousel({
   )
 }
 
-function CarouselContent({ className, ...props }: React.ComponentProps<"div">) {
+function CarouselContent({ className, wrapperClassName, ...props }: React.ComponentProps<"div"> & {
+  /**
+   * Class for the OUTER clipping box. Needed by the Workspace (ADR-0028),
+   * which sizes the card from its PANE rather than the viewport: `h-full` has
+   * to reach every ancestor, and this one is otherwise unreachable.
+   */
+  wrapperClassName?: string
+}) {
   const { carouselRef, orientation } = useCarousel()
 
   return (
     <div
       ref={carouselRef}
-      className="overflow-hidden"
+      className={cn("overflow-hidden", wrapperClassName)}
       data-slot="carousel-content"
     >
       <div
