@@ -172,8 +172,6 @@ export function ContentViewSwitcher({ contents, products, initialItemId, headerA
           </TabsTrigger>
         </TabsList>
 
-        {headerActions && <div className="flex shrink-0 items-center gap-2">{headerActions}</div>}
-
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <div className="relative">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -242,6 +240,12 @@ export function ContentViewSwitcher({ contents, products, initialItemId, headerA
           <span className="ml-1 whitespace-nowrap text-sm text-muted-foreground">
             {filtered.length} dari {contents.length} konten
           </span>
+
+          {/* Page actions sit at the END of the row, so the row reads
+              left-to-right as view · filters · count · action. Beside the view
+              switcher they pushed the filters right and split one job across
+              two places. */}
+          {headerActions && <div className="flex shrink-0 items-center gap-2">{headerActions}</div>}
         </div>
       </div>
 
