@@ -1,20 +1,70 @@
 'use client'
 
+import { useCallback, useState } from 'react'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { motion } from 'motion/react'
 import { InView } from '@/components/core/in-view'
 import { GalleryGrid, type GalleryPhoto } from './gallery-grid'
+import { Workspace } from './workspace'
+import type { WorkspaceRow } from '@/lib/workspace-rows'
 
-// Gallery view on the Content page. Filtering and registry-name resolution
-// (ADR-0001) already happen in ContentViewSwitcher; this wrapper only adds
-// the motion entrance around GalleryGrid's thumbnail grid + carousel.
+/**
+ * The Content page's gallery, plus the Workspace it opens into (ADR-0028).
+ *
+ * This is where the two halves meet: `GalleryGrid` owns the cards and their
+ * morph triggers, and this component decides what each morph OPENS — the
+ * three-pane Workspace, rendered inside the clicked card's dialog so Motion has
+ * a trigger on both ends of the animation.
+ *
+ * Selection lives in `?item=`, and it is CLEARED on close: the deep link is
+ * worth keeping (it makes "look at this Content" sendable), but a session that
+ * returned to the gallery should start clean rather than reopening what was
+ * last looked at.
+ */
 export function ContentAlbumView({
   photos,
   autoOpenItemId,
+  workspaceRows,
+  canEdit,
 }: {
   photos: GalleryPhoto[]
   /** Deep-linked item id passed straight through to the grid. */
   autoOpenItemId?: string | null
+  /** Workspace rows, fetched by the page — so the list paints without a round trip. */
+  workspaceRows: WorkspaceRow[]
+  canEdit: boolean
 }) {
+  const router = useRouter()
+  const searchParams = useSearchParams()
+  /**
+   * The card that HOSTS the open dialog. Fixed when the Workspace opens, and
+   * deliberately NOT the same thing as the selected Content.
+   *
+   * They have to be separate because the morph lives inside the clicked card:
+   * if the host followed the selection, picking another Content in the left
+   * pane would unmount this Workspace and mount a different one — losing the
+   * open tab, the list scroll, and the "instant switch" the design calls for.
+   * The host stays put; the selection moves inside it.
+   */
+  const [hostItemId, setHostItemId] = useState<string | null>(autoOpenItemId ?? null)
+
+  const open = useCallback((contentId: string) => {
+    setHostItemId((current) => current ?? contentId)
+    // replace, not push: picking through the list should not build a history
+    // of every Content that was glanced at.
+    const next = new URLSearchParams(searchParams.toString())
+    next.set('item', contentId)
+    router.replace(`/content?${next.toString()}`, { scroll: false })
+  }, [router, searchParams])
+
+  const close = useCallback(() => {
+    setHostItemId(null)
+    const next = new URLSearchParams(searchParams.toString())
+    next.delete('item')
+    const qs = next.toString()
+    router.replace(qs ? `/content?${qs}` : '/content', { scroll: false })
+  }, [router, searchParams])
+
   return (
     <InView
       viewOptions={{ once: true, margin: '0px 0px -80px 0px' }}
@@ -23,10 +73,22 @@ export function ContentAlbumView({
         visible: { opacity: 1, transition: { staggerChildren: 0.06 } },
       }}
     >
-      <motion.div
-        variants={{ hidden: { opacity: 0, y: 8 }, visible: { opacity: 1, y: 0 } }}
-      >
-        <GalleryGrid initialPhotos={photos} autoOpenItemId={autoOpenItemId} />
+      <motion.div variants={{ hidden: { opacity: 0, y: 8 }, visible: { opacity: 1, y: 0 } }}>
+        <GalleryGrid
+          initialPhotos={photos}
+          autoOpenItemId={autoOpenItemId}
+          openItemId={hostItemId}
+          onSelectItem={open}
+          renderWorkspace={(item) => (
+            <Workspace
+              initialContentId={autoOpenItemId ?? item.id}
+              initialRows={workspaceRows}
+              canEdit={canEdit}
+              onClose={close}
+              onContentChange={open}
+            />
+          )}
+        />
       </motion.div>
     </InView>
   )

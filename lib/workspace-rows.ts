@@ -44,6 +44,8 @@ export interface WorkspaceRow {
   contentId: string
   contentCode: string | null
   picName: string | null
+  /** The Content's jenis — 'single_photo' | 'carousel' | 'reel'. */
+  jenis: string
   /** Media key for the card preview — the video for a reel, else the cover. */
   previewFilename: string
   /** Every media key in playback order: cover (or video) first, then slides. */
@@ -51,10 +53,25 @@ export interface WorkspaceRow {
   publishedUploads: PublishedUpload[]
   rows: GroupableRow[]
   chips: WorkspacePlatformChip[]
+  /**
+   * The PRIMARY product's identity (position 1, ADR-0008). Carried because the
+   * centre pane shows it under the photo — the same fields the preview morph's
+   * overlay reads, resolved against the registry by the caller.
+   */
+  primaryProductName: string
+  primaryBrand: string
+}
+
+export interface GroupableContentLike extends GroupableContent {
+  /** The Content's jenis — carried so the centre pane can branch on a reel. */
+  jenis?: string
+  /** PRIMARY product identity (position 1). Empty when the Content has none. */
+  primaryProductName?: string
+  primaryBrand?: string
 }
 
 export function buildWorkspaceRows(
-  contents: GroupableContent[],
+  contents: GroupableContentLike[],
   rows: GroupableRow[],
 ): WorkspaceRow[] {
   const rowsByContent = new Map<string, GroupableRow[]>()
@@ -71,6 +88,9 @@ export function buildWorkspaceRows(
       contentId: item.id,
       contentCode: item.contentCode,
       picName: item.picName ?? null,
+      jenis: item.jenis ?? (item.videoFilename ? 'reel' : (item.slideFilenames?.length ?? 0) > 0 ? 'carousel' : 'single_photo'),
+      primaryProductName: item.primaryProductName ?? '',
+      primaryBrand: item.primaryBrand ?? '',
       // A reel stores its media in the video column and leaves the photo column
       // empty, so a preview that only read `filename` would render it blank.
       previewFilename: item.filename || item.videoFilename || '',

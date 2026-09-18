@@ -1,18 +1,24 @@
-import { CaptionTemplateDialog } from '@/components/caption-template-dialog'
 import { ContentViewSwitcher } from '@/components/content-view-switcher'
 import { NewContentSheet } from '@/components/gallery-upload-sheet'
-import { getCaptionTemplate } from '@/lib/settings'
 import { getDb } from '@/db'
 import type { DbConnection } from '@/db'
 import { products } from '@/db/schema'
 import { listLibraryItems } from '@/lib/api-library'
 import { listHumanMembers } from '@/lib/api-team'
 import { requirePageAccess } from '@/lib/page-access'
+import { listQueueRowsWithConnection } from '@/lib/api-auto-schedule'
+import { listAllLibraryContents } from '@/lib/workspace-library'
+import { buildWorkspaceRows } from '@/lib/workspace-rows'
+import { requireAuth, requireRole } from '@/lib/api-auth-middleware'
 
 export const dynamic = 'force-dynamic'
 
 export default async function ContentPage({ searchParams }: { searchParams: Promise<{ item?: string }> }) {
   await requirePageAccess('/content')
+  // The Workspace's write controls are hidden unless the viewer may edit. Read
+  // paths still gate on their own — this is display only.
+  const gate = await requireAuth().then(() => requireRole('editor'))
+  const canEdit = gate.ok
   const { item } = await searchParams
   const db = await getDb()
   if (!db) return <div className="text-destructive">Database not available</div>
@@ -20,13 +26,21 @@ export default async function ContentPage({ searchParams }: { searchParams: Prom
 
   // None of these depend on each other, so they run concurrently instead of
   // queueing three round-trips before the page can render.
-  const [items, allProducts, picMembers] = await Promise.all([
+  //
+  // The Workspace rows are built HERE, on the server, from the same pure module
+  // the endpoint uses — so the left pane paints with the gallery instead of
+  // flashing empty while a second request lands. The client refetches only when
+  // the page did not hand rows over.
+  const [items, allProducts, picMembers, queueRows] = await Promise.all([
     listLibraryItems(typedDb),
     typedDb.select().from(products),
     // PIC is a real person — the pick pool is the active human team members,
     // not a circular list of previously-typed names.
     listHumanMembers(typedDb),
+    listQueueRowsWithConnection(typedDb),
   ])
+
+  const workspaceRows = buildWorkspaceRows(await listAllLibraryContents(typedDb), queueRows)
 
   // Next ID Content number for the "+ New Content" readonly preview — global
   // max numeric prefix of "NNN-S/C/R" + 1 (server assigns the final number).
@@ -47,12 +61,9 @@ export default async function ContentPage({ searchParams }: { searchParams: Prom
           contents={items}
           products={allProducts}
           initialItemId={item ?? null}
-          headerActions={
-            <>
-              <CaptionTemplateDialog captionTemplate={await getCaptionTemplate(typedDb)} />
-              <NewContentSheet products={allProducts} picMembers={picMembers} nextNumber={nextNumber} />
-            </>
-          }
+          workspaceRows={workspaceRows}
+          canEdit={canEdit}
+          headerActions={<NewContentSheet products={allProducts} picMembers={picMembers} nextNumber={nextNumber} />}
         />
       )}
     </div>

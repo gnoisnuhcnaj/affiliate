@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { buildWorkspaceRows, platformChipState } from '@/lib/workspace-rows'
-import type { GroupableContent, GroupableRow } from '@/lib/queue-grouping'
+import { buildWorkspaceRows, platformChipState, type GroupableContentLike } from '@/lib/workspace-rows'
+import type { GroupableRow } from '@/lib/queue-grouping'
 import type { PublishedUpload } from '@/lib/queue-build'
 
 /**
@@ -14,7 +14,7 @@ import type { PublishedUpload } from '@/lib/queue-build'
  * platform with no queue row is still a chip.
  */
 
-const content = (partial: Partial<GroupableContent> = {}): GroupableContent => ({
+const content = (partial: Partial<GroupableContentLike> = {}): GroupableContentLike => ({
   id: partial.id ?? 'c1',
   contentCode: partial.contentCode ?? '001-S',
   filename: partial.filename ?? 'cover.jpg',
@@ -22,6 +22,11 @@ const content = (partial: Partial<GroupableContent> = {}): GroupableContent => (
   slideFilenames: partial.slideFilenames ?? [],
   picName: partial.picName ?? null,
   publishedUploads: partial.publishedUploads ?? [],
+  // Only forwarded when the test sets them: the default path must prove the
+  // jenis can be derived from the media alone.
+  ...(partial.jenis !== undefined ? { jenis: partial.jenis } : {}),
+  ...(partial.primaryProductName !== undefined ? { primaryProductName: partial.primaryProductName } : {}),
+  ...(partial.primaryBrand !== undefined ? { primaryBrand: partial.primaryBrand } : {}),
 })
 
 const row = (partial: Partial<GroupableRow> = {}): GroupableRow => ({
@@ -151,5 +156,26 @@ describe('buildWorkspaceRows', () => {
     const rows = buildWorkspaceRows([content()], [])
 
     expect(platformChipState(rows[0]!, 'bluesky')).toBe('no-queue')
+  })
+
+  it('carries the jenis and the primary product through to the row', () => {
+    // The centre pane shows the product under the photo and branches on jenis,
+    // so both have to survive the shaping — not be re-derived by the component.
+    const rows = buildWorkspaceRows(
+      [content({ jenis: 'carousel', primaryProductName: 'Aluna Top', primaryBrand: 'livou' })],
+      [],
+    )
+
+    expect(rows[0]?.jenis).toBe('carousel')
+    expect(rows[0]?.primaryProductName).toBe('Aluna Top')
+    expect(rows[0]?.primaryBrand).toBe('livou')
+  })
+
+  it('derives the jenis when the caller does not supply one', () => {
+    // Callers that only have media keys (the grouping path) must still get a
+    // usable jenis rather than undefined.
+    expect(buildWorkspaceRows([content({ videoFilename: 'v.mp4', filename: '' })], [])[0]?.jenis).toBe('reel')
+    expect(buildWorkspaceRows([content({ slideFilenames: ['s2.jpg'] })], [])[0]?.jenis).toBe('carousel')
+    expect(buildWorkspaceRows([content()], [])[0]?.jenis).toBe('single_photo')
   })
 })

@@ -6,6 +6,7 @@ import { Images } from 'lucide-react'
 import { InView } from '@/components/core/in-view'
 import type { ProductForCarousel } from './product-carousel-modal'
 import { ProductCarouselMorph } from './product-carousel-morph'
+import { WorkspaceMorph } from './workspace-morph'
 import { FreshnessBadge, useBusinessNow } from './use-business-now'
 import { freshnessLabel } from '@/lib/day-window'
 import {
@@ -101,13 +102,73 @@ function CardOverlay({ photo, now }: { photo: GalleryPhoto; now: Date | null }) 
   )
 }
 
+/**
+ * The card's visuals — cover media, slide-count pill, bottom overlay.
+ *
+ * Extracted so BOTH modes render the same card: the preview morph and the
+ * Workspace morph differ only in what they open, and the overlay the user asked
+ * to keep must not be duplicated into two copies that drift.
+ */
+function GalleryCardMedia({ photo, now }: { photo: GalleryPhoto; now: Date | null }) {
+  return (
+    <>
+      {/* A carousel's cover may be a video — render it as one. */}
+      {mediaKindFor(photo.filename) === 'video' ? (
+        <video
+          src={mediaProxyUrl(photo.filename)}
+          muted
+          playsInline
+          preload="metadata"
+          aria-label="Video konten"
+          className="aspect-[4/5] w-full bg-black object-cover"
+        />
+      ) : (
+        /* eslint-disable-next-line @next/next/no-img-element */
+        <img
+          src={mediaProxyUrl(photo.filename)}
+          alt="Foto produk"
+          loading="lazy"
+          decoding="async"
+          className="aspect-[4/5] w-full object-cover"
+        />
+      )}
+      {photo.jenis === 'carousel' && (photo.slideFilenames?.length ?? 0) > 0 && (
+        <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-black/60 px-2 py-0.5 text-xs font-medium text-white">
+          <Images className="h-3 w-3" aria-hidden />
+          {1 + (photo.slideFilenames?.length ?? 0)}
+        </span>
+      )}
+      <CardOverlay photo={photo} now={now} />
+    </>
+  )
+}
+
 export function GalleryGrid({
   initialPhotos,
   autoOpenItemId,
+  renderWorkspace,
+  openItemId,
+  onSelectItem,
 }: {
   initialPhotos: GalleryPhoto[]
   /** Deep-linked item whose preview opens on load (?item=…); ignored if absent. */
   autoOpenItemId?: string | null
+  /**
+   * Workspace mode (ADR-0028). When given, a card morphs into the three-pane
+   * Workspace instead of the Content preview, and reels open it too — a reel
+   * has no slides to page through, so a preview was never useful for one.
+   *
+   * The morph trigger must be the card that was clicked: Motion's shared layout
+   * needs a trigger on BOTH ends of the animation. So the caller renders the
+   * Workspace inside this card's morph dialog, and switching Content afterwards
+   * happens INSIDE the already-open dialog — which is what makes it instant
+   * instead of a second morph per click.
+   */
+  renderWorkspace?: (item: GalleryPhoto) => React.ReactNode
+  /** The Content whose Workspace is open, or null. Only that card mounts a dialog. */
+  openItemId?: string | null
+  /** Called with the clicked card's id, before the morph dialog opens. */
+  onSelectItem?: (id: string) => void
 }) {
   const router = useRouter()
 
@@ -152,68 +213,61 @@ export function GalleryGrid({
       }}
     >
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-        {/* Each image card IS its morph dialog: clicking a thumbnail expands it
-            into the carousel starting at that item (its index in the list =
-            the old openCarousel findIndex result). */}
-        {imageItems.map((photo, index) => (
-          <ProductCarouselMorph
-            key={photo.id}
-            products={carouselItems}
-            initialIndex={index}
-            autoOpen={photo.id === autoOpenItemId}
-            onPhotoDeleted={() => router.refresh()}
-            cardVariants={CARD_VARIANTS}
-            cardClassName="group relative overflow-hidden rounded-[20px] border bg-card text-left"
-            card={
-              <>
-                {/* A carousel's cover may be a video — render it as one. */}
-                {mediaKindFor(photo.filename) === 'video' ? (
-                  <video
-                    src={mediaProxyUrl(photo.filename)}
-                    muted
-                    playsInline
-                    preload="metadata"
-                    aria-label="Video konten"
-                    className="aspect-[4/5] w-full bg-black object-cover"
-                  />
-                ) : (
-                  /* eslint-disable-next-line @next/next/no-img-element */
-                  <img
-                    src={mediaProxyUrl(photo.filename)}
-                    alt="Foto produk"
-                    loading="lazy"
-                    decoding="async"
-                    className="aspect-[4/5] w-full object-cover"
-                  />
-                )}
-                {photo.jenis === 'carousel' && (photo.slideFilenames?.length ?? 0) > 0 && (
-                  <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-black/60 px-2 py-0.5 text-xs font-medium text-white">
-                    <Images className="h-3 w-3" aria-hidden />
-                    {1 + (photo.slideFilenames?.length ?? 0)}
-                  </span>
-                )}
-                <CardOverlay photo={photo} now={now} />
-              </>
-            }
-          />
-        ))}
+        {/* Two modes, one card.
 
-        {/* Reels: plain playback cards — no modal, video controls directly. */}
-        {reels.map((photo) => (
-          <div
-            key={photo.id}
-            ref={photo.id === autoOpenItemId ? reelRef : undefined}
-            className="group relative overflow-hidden rounded-[20px] border bg-card text-left"
-          >
-            <video
-              src={`/videos/${photo.videoFilename ?? ''}`}
-              controls
-              preload="metadata"
-              className="aspect-[4/5] w-full bg-black object-cover"
-            />
-            <CardOverlay photo={photo} now={now} />
-          </div>
-        ))}
+            Workspace mode (`renderWorkspace`): EVERY item morphs into the
+            three-pane Workspace (ADR-0028), reels included — a reel has no
+            slides to page through, so the old preview was never useful for one.
+
+            Preview mode: the card keeps its original behaviour — the Content
+            preview carousel for images, an inline player for reels. */}
+        {renderWorkspace
+          ? initialPhotos.map((photo) => (
+              <WorkspaceMorph
+                key={photo.id}
+                label={photo.contentCode ?? ''}
+                cardVariants={CARD_VARIANTS}
+                cardClassName="group relative overflow-hidden rounded-[20px] border bg-card text-left"
+                card={<GalleryCardMedia photo={photo} now={now} />}
+                onSelect={() => onSelectItem?.(photo.id)}
+              >
+                {/* Only the SELECTED card gets a dialog body. Passing it to
+                    every card opened every dialog at once — one overlay per
+                    thumbnail, stacked on top of each other. */}
+                {photo.id === openItemId ? renderWorkspace(photo) : undefined}
+              </WorkspaceMorph>
+            ))
+          : imageItems.map((photo, index) => (
+              <ProductCarouselMorph
+                key={photo.id}
+                products={carouselItems}
+                initialIndex={index}
+                autoOpen={photo.id === autoOpenItemId}
+                onPhotoDeleted={() => router.refresh()}
+                cardVariants={CARD_VARIANTS}
+                cardClassName="group relative overflow-hidden rounded-[20px] border bg-card text-left"
+                card={<GalleryCardMedia photo={photo} now={now} />}
+              />
+            ))}
+
+        {/* Reels as inline players — preview mode only. Workspace mode routes
+            them through the morph above, like every other item. */}
+        {!renderWorkspace &&
+          reels.map((photo) => (
+            <div
+              key={photo.id}
+              ref={photo.id === autoOpenItemId ? reelRef : undefined}
+              className="group relative overflow-hidden rounded-[20px] border bg-card text-left"
+            >
+              <video
+                src={`/videos/${photo.videoFilename ?? ''}`}
+                controls
+                preload="metadata"
+                className="aspect-[4/5] w-full bg-black object-cover"
+              />
+              <CardOverlay photo={photo} now={now} />
+            </div>
+          ))}
       </div>
     </InView>
   )

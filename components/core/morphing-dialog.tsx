@@ -170,6 +170,12 @@ export type MorphingDialogTriggerProps = {
   triggerRef?: React.RefObject<HTMLButtonElement>;
   /** Entrance variants (e.g. an ancestor InView stagger) passed through. */
   variants?: Variants;
+  /**
+   * Called alongside the built-in toggle. The Workspace needs to know WHICH
+   * card was clicked: it renders a dialog body for that card only, so the
+   * caller has to record the selection before the open state flips.
+   */
+  onTrigger?: () => void;
 };
 
 export function MorphingDialogTrigger({
@@ -178,21 +184,24 @@ export function MorphingDialogTrigger({
   style,
   triggerRef,
   variants,
+  onTrigger,
 }: MorphingDialogTriggerProps) {
   const { setIsOpen, isOpen, uniqueId } = useMorphingDialog();
 
   const handleClick = useCallback(() => {
+    onTrigger?.();
     setIsOpen(!isOpen);
-  }, [isOpen, setIsOpen]);
+  }, [isOpen, setIsOpen, onTrigger]);
 
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent) => {
       if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault();
+        onTrigger?.();
         setIsOpen(!isOpen);
       }
     },
-    [isOpen, setIsOpen],
+    [isOpen, setIsOpen, onTrigger],
   );
 
   return (

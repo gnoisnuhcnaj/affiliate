@@ -1,0 +1,283 @@
+'use client'
+
+import { useEffect, useRef, useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { toast } from 'sonner'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
+import { Button } from '@/components/ui/button'
+import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Separator } from '@/components/ui/separator'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import {
+  CREATION_METHODS,
+  CREATION_METHOD_LABELS,
+  parseCreationMethod,
+  type CreationMethod,
+} from '@/lib/photos'
+import type { GalleryPhoto } from './gallery-grid'
+import { ContentProductsTable } from '@/components/content-products-table'
+import type { UploadableProduct } from '@/components/gallery-upload-sheet'
+import { formatDateTime } from '@/lib/format'
+
+/**
+ * Editing ONE Content — its method, its featured products, and deleting it.
+ *
+ * This is the Content-level surface, renamed from `ProductDetailDrawer` when it
+ * moved out of a drawer and into the Workspace's Edit tab (ADR-0029). The old
+ * name invited confusion with `ProductEditPanel`, which edits a PRODUCT from the
+ * registry — a different entity with different fields. The two are deliberately
+ * NOT merged: one Content can carry several products, so merging would need a
+ * "product in focus" concept the domain does not have yet.
+ *
+ * No `Drawer` shell and no open/close state: the tab is the container, so
+ * mounting this component IS entering edit mode — the same rule the drawer had.
+ */
+export interface ContentEditProduct extends GalleryPhoto {
+  productName: string
+  brand: string
+}
+
+export function ContentEditPanel({
+  product,
+  onDeleted,
+}: {
+  product: ContentEditProduct
+  /** Called after a successful delete, so the Workspace can drop the selection. */
+  onDeleted: (product: ContentEditProduct) => void
+}) {
+  const router = useRouter()
+  const [saving, setSaving] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [confirmOpen, setConfirmOpen] = useState(false)
+  const [attempted, setAttempted] = useState(false)
+
+  // Featured products are edited as a WHOLE table via ContentProductsTable (the
+  // same widget as + New Content) and saved through PATCH productIds — a
+  // wholesale snapshot replace per ADR-0008. Labels come from the registry, so
+  // renaming a single snapshot row is not offered.
+  const [selectedProducts, setSelectedProducts] = useState<UploadableProduct[]>([])
+  /**
+   * Metode creation draft. Null means "no change" — which is also how a legacy
+   * row with no method renders — so the initial state cannot overwrite NULL with
+   * a guess.
+   */
+  const [creationMethod, setCreationMethod] = useState<CreationMethod | null>(null)
+  // Registered catalog for the picker, fetched once.
+  const [catalog, setCatalog] = useState<UploadableProduct[]>([])
+  const catalogFetched = useRef(false)
+
+  const primaryRef = product.products[0]
+
+  // Re-seed whenever the Workspace switches to another Content: the panel stays
+  // mounted across selections, so state must follow the prop.
+  /* eslint-disable react-hooks/set-state-in-effect */
+  useEffect(() => {
+    setSelectedProducts(
+      product.products.map((ref) => ({
+        id: ref.productId ?? '',
+        brand: ref.brand,
+        name: ref.productName,
+        shopeeLink: ref.shopeeLink,
+        tiktokLink: ref.tiktokLink,
+      })),
+    )
+    setAttempted(false)
+    // Routed through parseCreationMethod because the field is OPTIONAL on the
+    // prop type — this normalises undefined to null, so a legacy row still reads
+    // as "no change" instead of pre-picking a method nobody chose.
+    setCreationMethod(parseCreationMethod(product.creationMethod))
+  }, [product])
+  /* eslint-enable react-hooks/set-state-in-effect */
+
+  useEffect(() => {
+    if (catalogFetched.current) return
+    catalogFetched.current = true
+    // `alive` guards the late response: switching Content before this lands
+    // would otherwise call setState on a component that is already gone.
+    let alive = true
+    fetch('/api/products')
+      .then((res) => res.json())
+      .then((data) => {
+        if (!alive) return
+        setCatalog(
+          ((data.products ?? []) as Array<{ id: string; brand?: string; name?: string; shopeeLink?: string; tiktokLink?: string | null }>).map((p) => ({
+            id: p.id,
+            brand: p.brand ?? '',
+            name: p.name ?? '',
+            shopeeLink: p.shopeeLink ?? '',
+            tiktokLink: p.tiktokLink ?? null,
+          })),
+        )
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  // PIC is fixed at register/+ New Content time (picked from the staff list) —
+  // display-only here, never part of the PATCH payload.
+  const productsFilled = selectedProducts.length > 0
+
+  const handleSave = async () => {
+    setAttempted(true)
+    if (primaryRef && !productsFilled) return
+    setSaving(true)
+    try {
+      const res = await fetch(`/api/contents/${product.id}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          ...(primaryRef ? { productIds: selectedProducts.map((p) => p.id).filter(Boolean) } : {}),
+          // Only sent when it actually changed. Omitting the key leaves the
+          // stored value alone — so opening a legacy row and saving without
+          // touching this control keeps NULL instead of inventing a method.
+          ...(creationMethod !== null && creationMethod !== product.creationMethod
+            ? { creationMethod }
+            : {}),
+        }),
+      })
+      if (!res.ok) {
+        toast.error('Gagal menyimpan perubahan')
+        return
+      }
+      toast.success('Perubahan disimpan')
+      router.refresh()
+    } catch {
+      toast.error('Gagal menyimpan perubahan')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleDelete = async () => {
+    setDeleting(true)
+    try {
+      const res = await fetch(`/api/contents/${product.id}`, { method: 'DELETE' })
+      if (!res.ok) {
+        toast.error('Gagal menghapus content')
+        return
+      }
+      toast.success('Content dihapus')
+      setConfirmOpen(false)
+      onDeleted(product)
+    } catch {
+      toast.error('Gagal menghapus content')
+    } finally {
+      setDeleting(false)
+    }
+  }
+
+  return (
+    <>
+      <div className="flex flex-col gap-4">
+        <FieldGroup>
+          {/* Metode creation — DELIBERATELY not required here, unlike in
+              + New Content. This panel is the tool for BACKFILLING legacy rows
+              whose method is NULL; making it mandatory would block the very
+              correction it exists for. Leaving it unset sends nothing, so the
+              stored value is untouched. */}
+          <Field>
+            <FieldLabel>Metode Creation</FieldLabel>
+            <Select
+              value={creationMethod ?? undefined}
+              onValueChange={(v) => setCreationMethod(v as CreationMethod)}
+            >
+              <SelectTrigger className="w-full">
+                <SelectValue placeholder="Belum diisi" />
+              </SelectTrigger>
+              <SelectContent>
+                {CREATION_METHODS.map((m) => (
+                  <SelectItem key={m} value={m}>
+                    {CREATION_METHOD_LABELS[m]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+
+          <Field data-invalid={attempted && primaryRef && !productsFilled ? '' : undefined}>
+            <FieldLabel>Produk</FieldLabel>
+            {primaryRef ? (
+              <>
+                <ContentProductsTable
+                  products={catalog}
+                  selected={selectedProducts}
+                  onChange={setSelectedProducts}
+                />
+                {attempted && !productsFilled && (
+                  <FieldError>Minimal satu produk harus dipilih.</FieldError>
+                )}
+              </>
+            ) : (
+              <ContentProductsTable products={[]} selected={selectedProducts} readOnly />
+            )}
+          </Field>
+
+          {!primaryRef && (
+            <p className="text-xs text-muted-foreground">
+              Konten ini belum terhubung ke produk terdaftar — nama dan brand tidak bisa diubah.
+            </p>
+          )}
+
+          <Separator />
+
+          {/* Both values are metadata ABOUT the row (when / who registered it),
+              not editable content data. */}
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field>
+              <FieldLabel>Date Register</FieldLabel>
+              <span className="text-sm text-muted-foreground">{formatDateTime(product.uploadedAt)}</span>
+            </Field>
+
+            <Field>
+              <FieldLabel>PIC Register</FieldLabel>
+              <span className="text-sm">{product.picName || '—'}</span>
+            </Field>
+          </div>
+        </FieldGroup>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button onClick={handleSave} disabled={saving}>
+            {saving ? 'Menyimpan...' : 'Simpan Perubahan'}
+          </Button>
+          <Button variant="destructive" onClick={() => setConfirmOpen(true)} disabled={deleting}>
+            Hapus
+          </Button>
+        </div>
+      </div>
+
+      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Hapus Content ini?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Foto akan dihapus dari storage, dan task yang menunjuk Content ini ikut terhapus.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleting}>Batal</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={handleDelete} disabled={deleting}>
+              Hapus
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  )
+}

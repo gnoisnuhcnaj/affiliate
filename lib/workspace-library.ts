@@ -1,6 +1,6 @@
 import { asc, desc, eq } from 'drizzle-orm'
 import type { DbConnection } from '@/db'
-import { accounts, contentSlides, contents, unggahans } from '@/db/schema'
+import { accounts, contentProducts, contentSlides, contents, unggahans } from '@/db/schema'
 import { memberNameMap, picDisplayName } from './pic'
 import type { PublishedUpload } from './queue-build'
 
@@ -27,18 +27,22 @@ export async function listAllLibraryContents(db: DbConnection): Promise<
     contentCode: string | null
     filename: string
     videoFilename: string | null
+    jenis: string
     slideFilenames: string[]
     picName: string | null
     publishedUploads: PublishedUpload[]
+    primaryProductName: string
+    primaryBrand: string
   }>
 > {
-  const [rows, slides, memberNames, published] = await Promise.all([
+  const [rows, slides, memberNames, published, productRows] = await Promise.all([
     db
       .select({
         id: contents.id,
         contentCode: contents.contentCode,
         filename: contents.filename,
         videoFilename: contents.videoFilename,
+        jenis: contents.jenis,
         picMemberId: contents.picMemberId,
         picName: contents.picName,
       })
@@ -61,7 +65,26 @@ export async function listAllLibraryContents(db: DbConnection): Promise<
       })
       .from(unggahans)
       .leftJoin(accounts, eq(accounts.id, unggahans.socialAccountId)),
+    // The PRIMARY product per Content (position 1, ADR-0008) — what the centre
+    // pane shows under the photo.
+    db
+      .select({
+        contentId: contentProducts.contentId,
+        position: contentProducts.position,
+        productName: contentProducts.productName,
+        brand: contentProducts.brand,
+      })
+      .from(contentProducts)
+      .orderBy(asc(contentProducts.position)),
   ])
+
+  const primaryByContent = new Map<string, { productName: string; brand: string }>()
+  for (const p of productRows) {
+    // Ordered by position, so the first row seen for a Content is its primary.
+    if (!primaryByContent.has(p.contentId)) {
+      primaryByContent.set(p.contentId, { productName: p.productName, brand: p.brand })
+    }
+  }
 
   const slidesByContent = new Map<string, string[]>()
   for (const slide of slides) {
@@ -88,8 +111,11 @@ export async function listAllLibraryContents(db: DbConnection): Promise<
     contentCode: r.contentCode,
     filename: r.filename,
     videoFilename: r.videoFilename,
+    jenis: r.jenis,
     slideFilenames: slidesByContent.get(r.id) ?? [],
     publishedUploads: uploadsByContent.get(r.id) ?? [],
+    primaryProductName: primaryByContent.get(r.id)?.productName ?? '',
+    primaryBrand: primaryByContent.get(r.id)?.brand ?? '',
     // Null rather than '' when nobody is recorded: the card renders an em dash
     // for that, and an empty string would be indistinguishable from a member
     // whose name is genuinely blank.

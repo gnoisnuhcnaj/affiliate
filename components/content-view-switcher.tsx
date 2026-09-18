@@ -17,6 +17,7 @@ import { ContentAlbumView } from './content-album-view'
 import { ContentTableView } from './content-table-view'
 import { type GalleryPhoto } from './gallery-grid'
 import { type UploadableProduct } from './gallery-upload-sheet'
+import type { WorkspaceRow } from '@/lib/workspace-rows'
 
 interface ContentViewSwitcherProps {
   contents: GalleryPhoto[]
@@ -30,6 +31,9 @@ interface ContentViewSwitcherProps {
    * sit opposite the page heading, which no longer exists (ADR-0028).
    */
   headerActions?: React.ReactNode
+  /** Workspace rows (ADR-0028) — the album view hands them to the Workspace. */
+  workspaceRows: WorkspaceRow[]
+  canEdit: boolean
 }
 
 // Same tab pattern as ProductViewSwitcher on the Brand Product page:
@@ -37,7 +41,7 @@ interface ContentViewSwitcherProps {
 // The filter bar shares the tab row (pinned right) so BOTH views consume
 // the same slice — filtering and registry-name resolution (ADR-0001)
 // happen once here, not inside each view.
-export function ContentViewSwitcher({ contents, products, initialItemId, headerActions }: ContentViewSwitcherProps) {
+export function ContentViewSwitcher({ contents, products, initialItemId, headerActions, workspaceRows, canEdit }: ContentViewSwitcherProps) {
   const [activeTab, setActiveTab] = useState<'album' | 'table'>('album')
   const [search, setSearch] = useState('')
   const [brandFilter, setBrandFilter] = useState('all')
@@ -232,7 +236,12 @@ export function ContentViewSwitcher({ contents, products, initialItemId, headerA
       </div>
 
       <TabsContent value="album" className="mt-4">
-        <ContentAlbumView photos={filtered} autoOpenItemId={initialItemId} />
+        <ContentAlbumView
+          photos={filtered}
+          autoOpenItemId={initialItemId}
+          workspaceRows={workspaceRows}
+          canEdit={canEdit}
+        />
       </TabsContent>
 
       <TabsContent value="table" className="mt-4">

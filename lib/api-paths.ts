@@ -3,3 +3,13 @@ export const ACCOUNTS_API = '/api/accounts'
 export const SETTINGS_CAPTION_API = '/api/settings/caption'
 /** Antrean Auto Schedule (ADR-0021) — halaman /auto-schedule. */
 export const AUTO_SCHEDULE_API = '/api/auto-schedule'
+/** Workspace list (ADR-0028) — the whole library with a chip state per platform. */
+export const WORKSPACE_API = '/api/workspace'
+/**
+ * The routes the Workspace shares with the queue page. Named rather than
+ * inlined so a path change cannot half-land — a lesson this repo has already
+ * paid for once (rename photos→contents, three runtime bugs).
+ */
+export const AUTO_SCHEDULE_PUBLICATIONS_API = `${AUTO_SCHEDULE_API}/publications`
+export const AUTO_SCHEDULE_APPROVE_API = `${AUTO_SCHEDULE_API}/approve`
+export const AUTO_SCHEDULE_AUTO_POST_API = `${AUTO_SCHEDULE_API}/auto-post`
