@@ -1,7 +1,7 @@
 # /auto-schedule memakai tata letak dua panel — konvensi baru di repo ini
 
 Tanggal: 2026-09-06
-Status: diterima
+Status: diterima — **sebagian digantikan** oleh [ADR-0028](0028-workspace-menyerap-auto-schedule.md) (2026-09-18): Workspace di `/content` memakai panel **fixed**, bukan resizable. Tata letak dua panel di bawah tetap berlaku untuk `/auto-schedule` yang dibekukan, dan catatan pengukuran `react-resizable-panels` v4 di bagian bawah masih berlaku apa adanya.
 
 ## Konteks
 

@@ -21,7 +21,6 @@ _Avoid_: kode konten, prefix ID (ambigu dengan huruf jenis)
 **Judul**:
 Nama tampilan opsional satu item Content (legacy — tidak lagi wajib dan sudah tidak ada di form). Label tampilan memakai Judul bila ada, lalu fallback "brand · product" dari Produk Utama, terakhir ID Content.
 _Avoid_: nama konten (ambigu), title
-_Avoid_: nama konten (ambigu), title
 
 **Produk Utama**:
 Produk pada posisi pertama daftar produk sebuah Content (baris position 1 di `content_products`). Menyumbang fallback label "brand · product", badge brand di tampilan daftar, serta `{link}` dan link top-level payload Task (lihat ADR-0008).
@@ -90,8 +89,12 @@ Riwayat seluruh komentar yang berhasil disebarkan agent, ditampilkan kanban per 
 Halaman `/content` — galeri tunggal berisi seluruh item **Content** (single_photo/carousel/reel, lihat ADR-0007). Tidak ada registrasi terpisah; tambah aset lewat "+ New Content" (satu antrean media untuk foto dan/atau video, PIC, dan daftar produk; ID Content readonly preview di atas menampilkan jenis hasil turunan).
 _Avoid_: library content (tab lama), materi, aset, postingan
 
+**Workspace**:
+Tiga panel yang menggantikan halaman `/auto-schedule`: **kiri** daftar seluruh library beserta status tiap platform, **tengah** satu Content yang sedang dilihat, **kanan** rinciannya beserta aksinya. Dibuka dengan menekan thumbnail di galeri, dan ditutup kembali ke galeri. Lebar panelnya tetap, tidak bisa digeser (ADR-0028).
+_Avoid_: three-pane, split view, editor
+
 **Preview Morph**:
-Pratinjau besar satu Content yang terbuka saat kartu di halaman Content di-klik (morph dari kartu kecil menjadi panel besar). Tempat aksi tingkat Content: tombol Quick Report & Auto Schedule di kanan-atas, strip slide, dan kartu 9:16.
+Pratinjau besar satu Content yang terbuka saat kartu di halaman Content di-klik (morph dari kartu kecil menjadi panel besar). Isinya kartu 9:16 beserta strip slide di kirinya; **tidak ada aksi di sini** — setiap aksi tingkat Content pindah ke panel kanan, dan strip slide adalah satu-satunya navigasi di dalam satu Content (berpindah Content dilakukan dari daftar, bukan dari carousel).
 _Avoid_: modal, dialog, lightbox, preview pane
 
 **Unggahan**:
@@ -103,8 +106,12 @@ Aksi melaporkan Unggahan yang sudah tayang, langsung dari halaman Content: satu 
 _Avoid_: form unggahan (ambigu dengan New Unggahan), laporan
 
 **Auto Schedule**:
-Menyalin satu Unggahan yang **sudah tayang** ke platform lain (Threads, Facebook, Instagram) lewat mesin Postnify — lengkap dengan akun tujuan, caption hasil render, dan tanggal. Nama ini diwarisi dari ADR-0019 dan sengaja dipertahankan walau tidak ada penjadwalan masa depan di dalamnya: yang dijadwalkan adalah **waktu menyalin**, bukan waktu terbit karya aslinya. Dulu placeholder disabled bertuliskan "Segera hadir"; mesinnya ditetapkan di ADR-0021.
+Menyalin satu Unggahan yang **sudah tayang** ke platform lain (Threads, Facebook, Shopee) lewat mesin Postnify — lengkap dengan akun tujuan, caption hasil render, dan tanggal. Nama ini diwarisi dari ADR-0019 dan sengaja dipertahankan walau tidak ada penjadwalan masa depan di dalamnya: yang dijadwalkan adalah **waktu menyalin**, bukan waktu terbit karya aslinya. Dulu placeholder disabled bertuliskan "Segera hadir"; mesinnya ditetapkan di ADR-0021.
 _Avoid_: Auto Posting (nama kerja awal), penjadwalan (itu kesan nama ini, bukan isinya), cross-post (istilah teknis)
+
+**Platform Sumber**:
+Platform asal sebuah Content — **TikTok**, dan tidak pernah jadi platform tujuan. Content masuk sistem lewat Unggahan TikTok yang dicatat bersamaan dengan pembuatannya; tanpa itu ia tidak terlihat oleh Auto Schedule sama sekali, dan itulah sebabnya baris TikTok di panel status tidak punya tombol Post: yang bisa dilakukan di sana sudah terjadi.
+_Avoid_: platform asal (ambigu dengan Akun Affiliate), source (istilah kode)
 
 **Materi Publikasi Bersama**:
 Satu caption dan satu teks komentar yang disiapkan untuk seluruh platform tujuan dari satu Content. Caption tidak diberi link affiliate otomatis; komentar memuat daftar nama produk dan Link Affiliate semua produk sesuai urutannya yang tidak dapat dihapus. Materi beserta daftar link dikunci ketika publikasi pertama dimulai atau hasil manual pertama dicatat, supaya platform berikutnya menggunakan versi yang sama. Istilah disepakati 2026-09-10 untuk pengembangan panel Auto Schedule.

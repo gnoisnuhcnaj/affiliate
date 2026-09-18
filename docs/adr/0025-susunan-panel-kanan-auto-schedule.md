@@ -1,7 +1,7 @@
 # Panel kanan /auto-schedule disusun berbaris: editor materi menempel pada media, baris platform selebar panel
 
 Tanggal: 2026-09-15
-Status: diterima
+Status: diterima — **sebagian dilonggarkan** oleh [ADR-0028](0028-workspace-menyerap-auto-schedule.md) (2026-09-18): panel kanan Workspace berisi tab (Overview/Auto Schedule/Edit) dan **tidak lagi memuat carousel** — carouselnya pindah ke panel tengah. Susunan dua kolom di bawah tetap berlaku untuk `/auto-schedule`, begitu pula seluruh catatan teknisnya (container query, `StepperItem` `relative`, arah baris dengan `!`).
 
 ## Konteks
 
