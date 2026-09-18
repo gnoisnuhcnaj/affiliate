@@ -478,10 +478,10 @@ export function CarouselBody({
                deliberately unpositioned.
 
             3. Distance from the card. The strip carries `lg:mr-5` (20px), which
-               assumes + New Product's `px-12` gutter. Measured here, that left a
-               118px gap where the variant strip's `mr-[4.25rem]` is 68px — so
-               the anchor is nudged right by the measured 50px difference.
-               Editing the shared component's margin would shift + New Product. */}
+               assumes + New Product's `px-12` gutter. The idle variant strip
+               sits at `mr-8` (32px), so the anchor adds the measured 12px
+               difference instead of editing the shared component — that margin
+               also positions + New Product's strip. */}
         {registryEdit && editOpen && (
           // ZERO-WIDTH anchor — see rule 2 above. ProductPhotoStrip positions
           // ITSELF (lg:absolute lg:top-0 lg:right-full lg:mr-5), so whatever
@@ -493,9 +493,11 @@ export function CarouselBody({
           // idle strip's centered top-1/2) because the strip's own top edge is
           // what we can anchor; its max-h cap equals the card's height, so both
           // positions coincide whenever the queue fills the column.
-          // mr-[3rem] (48px) + the strip's own lg:mr-5 (20px) = 68px — exactly
-          // the idle strip's mr-[4.25rem], so both columns sit on one line.
-          <div className="pointer-events-none absolute top-0 right-full z-10 mr-[3rem] hidden w-0 lg:block">
+          // mr-3 (12px) + the strip's own lg:mr-5 (20px) = 32px — exactly the
+          // idle strip's mr-8, so both columns sit on one line. The two must
+          // keep summing to the same number: they are the same visual column,
+          // just with a different strip inside it.
+          <div className="pointer-events-none absolute top-0 right-full z-10 mr-3 hidden w-0 lg:block">
             <div className="pointer-events-auto overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               <ProductPhotoStrip
                 items={editPhotos}
@@ -532,7 +534,7 @@ export function CarouselBody({
               orderRef.current = next
               setSlotOrder(next)
             }}
-            className={`absolute top-1/2 right-full mr-[4.25rem] flex w-36 -translate-y-1/2 flex-col gap-3 overflow-y-auto [scrollbar-width:none] [--strip-cap:min(calc(100dvh-120px),853px)] max-h-[var(--strip-cap)] [&::-webkit-scrollbar]:hidden ${
+            className={`absolute top-1/2 right-full mr-8 flex w-36 -translate-y-1/2 flex-col gap-3 overflow-y-auto [scrollbar-width:none] [--strip-cap:min(calc(100dvh-120px),853px)] max-h-[var(--strip-cap)] [&::-webkit-scrollbar]:hidden ${
               // Bottom-only half-window padding (embla trick, same as the
               // Register strip) so the LAST slot can land dead-center. No
               // top padding: slot 1 must never sit below the leading edge.
