@@ -69,13 +69,14 @@ export function WorkspacePanes({ list, content, detail, headerActions, title, on
       // viewport minus the sidebar, and its own header plus gutters are a fixed
       // ~114px (measured, not guessed).
       //
-      // 200px is the strip (144) + the gap (32) + the pane's own padding (2x12).
-      // The centre pane is sized to hold exactly that and no more, so it stops
-      // leaving large empty margins on a wide screen while the card stays the
-      // same size — the slack goes to the detail pane, which can use it.
+      // 200px is the strip (144) + the gap to the card (32) + the pane's own
+      // padding (2x24), less the slack the card already has. The centre pane is
+      // sized to hold exactly that and no more, so it stops leaving large empty
+      // margins on a wide screen while the card stays the same size — the slack
+      // goes to the detail pane, which can use it.
       style={
         {
-          '--workspace-centre': 'calc(200px + min(calc(100dvh - 114px), 853px) * 9 / 16)',
+          '--workspace-centre': 'calc(200px + min(calc(100dvh - 138px), 853px) * 9 / 16)',
         } as React.CSSProperties
       }
       className="flex h-full min-h-0 flex-col gap-3"
@@ -92,17 +93,17 @@ export function WorkspacePanes({ list, content, detail, headerActions, title, on
         <div className="ml-auto flex shrink-0 items-center gap-2">{headerActions}</div>
       </div>
 
-      <div className="flex min-h-0 flex-1 gap-3">
+      <div className="flex min-h-0 flex-1 gap-6">
         <section
           style={{ width: PANES.list }}
-          className="flex min-h-0 shrink-0 flex-col overflow-hidden rounded-[20px] border p-3"
+          className="flex min-h-0 shrink-0 flex-col overflow-hidden rounded-[20px] border p-6"
           aria-label="Daftar Content"
         >
           {list}
         </section>
         <section
           style={{ width: 'var(--workspace-centre, 46%)' }}
-          className="flex min-h-0 shrink-0 flex-col items-center justify-center overflow-hidden rounded-[20px] border p-3"
+          className="flex min-h-0 shrink-0 flex-col items-center justify-center overflow-hidden rounded-[20px] border p-6"
           aria-label="Content yang dipilih"
         >
           {content}
@@ -111,7 +112,7 @@ export function WorkspacePanes({ list, content, detail, headerActions, title, on
             window grows the pane that holds the editors rather than adding
             margin around a card that cannot get any bigger. */}
         <section
-          className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[20px] border p-3"
+          className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[20px] border p-6"
           aria-label="Rincian Content"
         >
           {detail}
