@@ -1,0 +1,155 @@
+import { describe, expect, it } from 'vitest'
+import { buildWorkspaceRows, platformChipState } from '@/lib/workspace-rows'
+import type { GroupableContent, GroupableRow } from '@/lib/queue-grouping'
+import type { PublishedUpload } from '@/lib/queue-build'
+
+/**
+ * The Workspace's left panel is a pure function of data that already exists —
+ * the same seam `lib/queue-grouping.ts` uses, so it can be tested without a
+ * database, without HTTP, and without a DOM.
+ *
+ * What separates this from grouping is the question it answers. Grouping asks
+ * "what work is queued?"; the Workspace asks "what is the state of this Content
+ * on EVERY platform?" — so a Content with nothing queued is still a row, and a
+ * platform with no queue row is still a chip.
+ */
+
+const content = (partial: Partial<GroupableContent> = {}): GroupableContent => ({
+  id: partial.id ?? 'c1',
+  contentCode: partial.contentCode ?? '001-S',
+  filename: partial.filename ?? 'cover.jpg',
+  videoFilename: partial.videoFilename ?? null,
+  slideFilenames: partial.slideFilenames ?? [],
+  picName: partial.picName ?? null,
+  publishedUploads: partial.publishedUploads ?? [],
+})
+
+const row = (partial: Partial<GroupableRow> = {}): GroupableRow => ({
+  id: partial.id ?? 'r1',
+  contentId: partial.contentId ?? 'c1',
+  platform: partial.platform ?? 'threads',
+  accountId: partial.accountId ?? 'a1',
+  caption: partial.caption ?? 'caption',
+  productIds: partial.productIds ?? [],
+  scheduledFor: partial.scheduledFor ?? '2026-09-06',
+  status: partial.status ?? 'pending',
+  externalPostId: partial.externalPostId ?? null,
+  publishedUrl: partial.publishedUrl ?? null,
+  failureReason: partial.failureReason ?? null,
+  unggahanId: partial.unggahanId ?? null,
+})
+
+const upload = (partial: Partial<PublishedUpload> = {}): PublishedUpload => ({
+  platform: partial.platform ?? 'threads',
+  accountUsername: partial.accountUsername ?? 'livougroup',
+  accountArchived: partial.accountArchived ?? false,
+  uploadedAt: partial.uploadedAt ?? '2026-09-12',
+  linkUpload: partial.linkUpload ?? 'https://example.com/p/1',
+})
+
+describe('buildWorkspaceRows', () => {
+  it('keeps a Content that has no queue rows at all', () => {
+    // The whole point of the Workspace list: a Content that owes nothing is
+    // still something the operator can open and work on.
+    const rows = buildWorkspaceRows([content()], [])
+
+    expect(rows).toHaveLength(1)
+    expect(rows[0]?.contentId).toBe('c1')
+  })
+
+  it('reads a platform that is already published, but has no queue row, as completed', () => {
+    // The distinction the queue view cannot make: `buildQueue` skips a platform
+    // that already has an Unggahan, so the row list alone reads as "nothing
+    // queued" — which is true, but hides that the work is DONE.
+    const rows = buildWorkspaceRows(
+      [content({ publishedUploads: [upload({ platform: 'threads' })] })],
+      [],
+    )
+
+    expect(platformChipState(rows[0]!, 'threads')).toBe('completed')
+  })
+
+  it('reads a platform with neither a queue row nor an Unggahan as no-queue', () => {
+    const rows = buildWorkspaceRows([content()], [])
+
+    expect(platformChipState(rows[0]!, 'threads')).toBe('no-queue')
+  })
+
+  it('maps a queue row onto its own status', () => {
+    const rows = buildWorkspaceRows(
+      [content()],
+      [
+        row({ id: 'r1', platform: 'threads', status: 'pending' }),
+        row({ id: 'r2', platform: 'shopee', status: 'failed' }),
+      ],
+    )
+
+    expect(platformChipState(rows[0]!, 'threads')).toBe('pending')
+    expect(platformChipState(rows[0]!, 'shopee')).toBe('failed')
+  })
+
+  it('lets a live queue row outrank an older Unggahan for the same platform', () => {
+    // A Content can be reposted: an Unggahan exists AND a fresh row is queued.
+    // The row is the live work, so it is what the chip must report.
+    const rows = buildWorkspaceRows(
+      [content({ publishedUploads: [upload({ platform: 'threads' })] })],
+      [row({ platform: 'threads', status: 'progress' })],
+    )
+
+    expect(platformChipState(rows[0]!, 'threads')).toBe('progress')
+  })
+
+  it('lists every platform in the project order, including ones that owe nothing', () => {
+    // A chip column that changed shape per Content would move every other
+    // column; the eye learns the layout once.
+    const rows = buildWorkspaceRows([content()], [])
+
+    expect(rows[0]?.chips.map((c) => c.platform)).toEqual(['tiktok', 'shopee', 'threads', 'facebook'])
+  })
+
+  it('reads the source platform as no-queue when the Content has no TikTok Unggahan', () => {
+    // The Workspace lists the whole library, so it can hold a Content that was
+    // never out on TikTok — which the queue view could never show. Claiming
+    // that Content is "completed" on the source platform would be a lie.
+    const rows = buildWorkspaceRows([content()], [])
+
+    expect(platformChipState(rows[0]!, 'tiktok')).toBe('no-queue')
+  })
+
+  it('reads the source platform as completed once its Unggahan exists', () => {
+    const rows = buildWorkspaceRows(
+      [content({ publishedUploads: [upload({ platform: 'tiktok' })] })],
+      [],
+    )
+
+    expect(platformChipState(rows[0]!, 'tiktok')).toBe('completed')
+  })
+
+  it('preserves the order it is handed, so the list does not reshuffle', () => {
+    // Newest-first comes from the caller's query. Re-sorting here — by status,
+    // say — would make items jump position while the operator is scrolling.
+    const rows = buildWorkspaceRows(
+      [content({ id: 'c1' }), content({ id: 'c2' }), content({ id: 'c3' })],
+      [],
+    )
+
+    expect(rows.map((r) => r.contentId)).toEqual(['c1', 'c2', 'c3'])
+  })
+
+  it('carries a row that belongs to no listed Content nowhere', () => {
+    // Same rule as grouping: an orphan row must not invent a group.
+    const rows = buildWorkspaceRows([content({ id: 'c1' })], [row({ contentId: 'c-hilang' })])
+
+    expect(rows).toHaveLength(1)
+    expect(rows[0]?.rows).toEqual([])
+  })
+
+  it('reports an unknown platform as no-queue rather than throwing', () => {
+    // A platform outside the fixed order has no chip. Answering instead of
+    // throwing keeps a future platform from crashing the list before anyone
+    // has decided where its column goes.
+    const rows = buildWorkspaceRows([content()], [])
+
+    expect(platformChipState(rows[0]!, 'bluesky')).toBe('no-queue')
+  })
+})
