@@ -51,14 +51,22 @@ export function WorkspaceTabs({
       </TabsList>
 
       {/* `min-h-0` + `overflow-y-auto` per tab: the pane scrolls its own content
-          rather than the page, so the three panes stay put. */}
-      <TabsContent value="overview" className="mt-3 min-h-0 flex-1 overflow-y-auto">
+          rather than the page, so the three panes stay put.
+
+          The scrollbar treatment is the same as the left panel's, for the same
+          two reasons. `-mr-6` pulls the scroller out by the pane's whole right
+          padding so the bar's right edge lands ON the pane's border instead of
+          floating inside it; `pr-3.5` is then the smallest padding that keeps
+          the content's own 24px from the edge (bar 10px + 14px = 24px). Drop
+          either half and the padding goes asymmetric — measured 25/35 on the
+          left panel when it was done the wrong way round. */}
+      <TabsContent value="overview" className="mt-3 -mr-6 min-h-0 flex-1 overflow-y-auto pr-3.5">
         {value === 'overview' ? overview() : null}
       </TabsContent>
-      <TabsContent value="auto-schedule" className="mt-3 min-h-0 flex-1 overflow-y-auto">
+      <TabsContent value="auto-schedule" className="mt-3 -mr-6 min-h-0 flex-1 overflow-y-auto pr-3.5">
         {value === 'auto-schedule' ? autoSchedule() : null}
       </TabsContent>
-      <TabsContent value="edit" className="mt-3 min-h-0 flex-1 overflow-y-auto">
+      <TabsContent value="edit" className="mt-3 -mr-6 min-h-0 flex-1 overflow-y-auto pr-3.5">
         {value === 'edit' ? edit() : null}
       </TabsContent>
     </Tabs>
