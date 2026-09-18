@@ -193,13 +193,15 @@
   }
 
   *::-webkit-scrollbar {
-    /* 6px is the width the thumb USED to render at: a 10px track whose thumb
-       carried a 2px transparent border on each side. Removing that inset made
-       the thumb a full 10px and it read as too heavy (operator). Sizing the
-       TRACK to 6px instead keeps the old visual weight AND the flush fit — the
-       thumb now fills its track with no gap on either side. */
-    width: 6px;
-    height: 6px;
+    /* 8px, so every spacing number in the app is a multiple of 4.
+       History: the thumb used to LOOK 6px, via a 10px track whose thumb carried
+       a 2px transparent border each side. Removing that inset made the thumb a
+       full 10px and it read as too heavy; sizing the track to 6px restored the
+       weight but left 6px, which is not on the 4px scale. 8px sits between the
+       two, keeps the thumb flush to its track, and lets the content padding be
+       16px — so bar + padding is 24 either way and nothing moves. */
+    width: 8px;
+    height: 8px;
   }
   *::-webkit-scrollbar-track,
   *::-webkit-scrollbar-corner {

@@ -67,13 +67,13 @@ export function WorkspaceList({
     // the pane's whole right padding (`-mr-6`), so the bar's right edge lands
     // on the border line rather than floating 14px inside it.
     //
-    // `pr-[18px]` is then the SMALLEST padding that keeps the card's own 24px
+    // `pr-4` is then the SMALLEST padding that keeps the card's own 24px
     // intact: the bar (10px) plus this (14px) together fill the 24px, so the
     // card still stops at the same place from either edge — measured 25/25.
     // Padding for the bar without pulling the scroller out would count it twice
     // and push the card 10px too far left; pulling the scroller out without
     // padding would run the card underneath the bar.
-    <div className="-mr-6 flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-[18px]">
+    <div className="-mr-6 flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-4">
       {rows.map((row) => {
         const selected = row.contentId === selectedId
         return (
@@ -87,7 +87,7 @@ export function WorkspaceList({
               // thumbnail and its chips, so nothing grey can sit outside the
               // image — the grey box the operator saw was this element's own
               // `bg-muted` on the selected row.
-              'relative flex flex-col gap-1.5 rounded-xl text-left transition-colors',
+              'relative flex flex-col gap-2 rounded-xl text-left transition-colors',
             )}
           >
             {/* Selected-row beacon: the same comet that rides the selected
@@ -114,7 +114,7 @@ export function WorkspaceList({
 
             {/* Every platform, always, in the project's fixed order: the eye
                 learns the column once instead of re-reading each card. */}
-            <div className="flex items-center gap-2 px-1.5 pb-1">
+            <div className="flex items-center gap-2 px-2 pb-1">
               {row.chips.map((chip) => (
                 <PlatformChip key={chip.platform} platform={chip.platform} state={chip.state} />
               ))}
