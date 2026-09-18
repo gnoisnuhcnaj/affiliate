@@ -201,11 +201,13 @@
     background: transparent;
   }
   *::-webkit-scrollbar-thumb {
-    /* The transparent border + content-box clip is what insets the thumb; colouring
-       the border instead would fill the whole 10px and lose the floating look. */
+    /* Full width, flush to the track's edges.
+       It used to carry a 2px transparent border with `background-clip:
+       content-box`, which floats the thumb with a gap on BOTH sides — and
+       against a panel border that gap reads as a sliver of empty track between
+       the thumb and the line (operator-reported). The rounding stays; the inset
+       does not. */
     background-color: var(--border);
-    background-clip: content-box;
-    border: 2px solid transparent;
     border-radius: 9999px;
   }
   *::-webkit-scrollbar-thumb:hover {

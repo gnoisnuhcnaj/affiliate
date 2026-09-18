@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import { useTheme } from 'next-themes'
-import { Trash2, X } from 'lucide-react'
+import { Trash2 } from 'lucide-react'
 import { Reorder } from 'motion/react'
 import { toast } from 'sonner'
 import { BorderTrail } from '@/components/core/border-trail'
@@ -781,27 +781,13 @@ export function CarouselBody({
                     </Button>
                   )}
 
-                  {/* Close button: 24px inset, top-right of the card (per the
-                      overlay spec). Quick Report / Auto Schedule moved OUT of
-                      the photo (2026-08-29 revision) — they float RIGHT of the
-                      card as a text-only column. */}
-                  {/* Same reveal rule as the Edit button below: hidden until the
-                      cursor is over the photo, so both controls stop competing
-                      with the picture. max-sm keeps them visible on touch
-                      layouts, where there is no hover to trigger them. */}
-                  <Button
-                    variant="ghost"
-                    size="icon-lg"
-                    aria-label="Tutup"
-                    className={`absolute top-6 right-6 z-20 rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 max-sm:opacity-100 ${
-                      isDarkTheme
-                        ? 'border-black/10 bg-black/25 text-white hover:bg-black/35 hover:text-white!'
-                        : 'border-white/60 bg-white/45 text-black hover:bg-white/55 hover:text-black!'
-                    }`}
-                    onClick={onClose}
-                  >
-                    <X />
-                  </Button>
+                  {/* No close button on the card.
+                      The card is looked AT, not dismissed from: the Workspace
+                      has its own "Kembali ke galeri" in the header, and the
+                      preview morph closes on Escape or an outside click. A
+                      control floating over the photo competed with the picture
+                      and, in the Workspace, its only effect was to close a
+                      dialog the operator had just asked for. */}
 
                   {/* Bottom group (see overlay spec above): 'code' matches the
                       thumbnail's CardOverlay — ID Content over jenis, '—' when a
