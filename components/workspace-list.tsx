@@ -2,7 +2,7 @@
 
 import { CircleAlert, CircleCheck, CircleX, Clock } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { GalleryCardMedia, type GalleryPhoto } from './gallery-grid'
+import { GalleryCardMedia } from './gallery-grid'
 import { useBusinessNow } from './use-business-now'
 import type { ChipState, WorkspaceRow } from '@/lib/workspace-rows'
 
