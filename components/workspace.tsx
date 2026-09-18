@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
+import { useMorphingDialog } from '@/components/core/morphing-dialog'
 import { WorkspacePanes } from './workspace-shell'
 import { WorkspaceContent } from './workspace-content'
 import { WorkspaceList } from './workspace-list'
@@ -50,6 +51,7 @@ export function Workspace({
   canEdit,
   onClose,
   onContentChange,
+  morphLayoutId,
 }: {
   initialContentId: string
   /** Rows already fetched by the page, so the first paint needs no round trip. */
@@ -62,8 +64,22 @@ export function Workspace({
   onClose: () => void
   /** Keeps `?item=` in step with the selection. */
   onContentChange?: (contentId: string) => void
+  /** Shared-layout id, handed to the centre pane so IT morphs. */
+  morphLayoutId?: string
 }) {
   const router = useRouter()
+  // Closing goes through the dialog first, so the morph can play BACK to the
+  // thumbnail. Clearing the parent's selection immediately — which is what
+  // `onClose` does — unmounts this whole subtree, and an unmounted element has
+  // nothing left to animate: the Workspace vanished instead of shrinking, which
+  // is the abrupt close the operator reported.
+  const { setIsOpen } = useMorphingDialog()
+  const close = useCallback(() => {
+    setIsOpen(false)
+    // Long enough for the spring to land; short enough not to feel stuck.
+    window.setTimeout(onClose, 350)
+  }, [setIsOpen, onClose])
+
   const [rows, setRows] = useState<WorkspaceRow[]>(initialRows ?? [])
   const [selectedId, setSelectedId] = useState(initialContentId)
   const [tab, setTab] = useWorkspaceTab()
@@ -248,10 +264,11 @@ export function Workspace({
   return (
     <>
       <WorkspacePanes
-        onClose={onClose}
+        onClose={close}
+        morphLayoutId={morphLayoutId}
         list={<WorkspaceList rows={rows} selectedId={selectedId} onSelect={select} />}
-      content={product ? <WorkspaceContent product={product} /> : null}
-      detail={
+        content={product ? <WorkspaceContent product={product} /> : null}
+        detail={
         <WorkspaceTabs
           value={tab}
           onValueChange={setTab}
@@ -298,7 +315,7 @@ export function Workspace({
           )}
           edit={() =>
             product ? (
-              <ContentEditPanel product={product} onDeleted={() => { void loadList(); onClose() }} />
+              <ContentEditPanel product={product} onDeleted={() => { void loadList(); close() }} />
             ) : null
           }
         />

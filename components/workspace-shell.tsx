@@ -1,11 +1,9 @@
 'use client'
 
-import { createPortal } from 'react-dom'
-import { useEffect, type ReactNode } from 'react'
-import { motion, AnimatePresence, MotionConfig, type Transition } from 'motion/react'
-import { ArrowLeft, X } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { motion } from 'motion/react'
+import { ArrowLeft } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { cn } from '@/lib/utils'
 
 /**
  * The Workspace shell (ADR-0028): three fixed-width panes that a thumbnail
@@ -22,8 +20,6 @@ import { cn } from '@/lib/utils'
  * card per row, so there is nothing to drag for. The percentages are a starting
  * point to be MEASURED in a browser, not a guess to be trusted (ADR-0025).
  */
-
-const MORPH_TRANSITION: Transition = { type: 'spring', stiffness: 300, damping: 32 }
 
 /**
  * Panel widths.
@@ -50,13 +46,30 @@ export interface WorkspaceShellProps {
   /** Header controls rendered on the right of the back control. */
   headerActions?: ReactNode
   onClose: () => void
+  /**
+   * Shared-layout id that makes the CENTRE PANE the morphing element.
+   *
+   * The upstream examples morph the dialog box itself, which works when the box
+   * is a modest card. This box is the whole viewport, so morphing it dragged
+   * every pane along and, on close, shrank the entire Workspace into one
+   * thumbnail. Handing the id to the pane instead makes the card the thing that
+   * travels — the behaviour the reference component is built around.
+   */
+  morphLayoutId?: string
 }
 
 /**
  * The layout itself, with no portal and no motion — so a caller can render it
  * inline. `WorkspaceOverlay` is the morphing host built on top of this.
  */
-export function WorkspacePanes({ list, content, detail, headerActions, onClose }: WorkspaceShellProps) {
+export function WorkspacePanes({
+  list,
+  content,
+  detail,
+  headerActions,
+  onClose,
+  morphLayoutId,
+}: WorkspaceShellProps) {
   return (
     <div
       // The centre pane's width, derived rather than guessed.
@@ -108,7 +121,8 @@ export function WorkspacePanes({ list, content, detail, headerActions, onClose }
         >
           {list}
         </section>
-        <section
+        <motion.section
+          layoutId={morphLayoutId}
           style={
             {
               width: 'var(--workspace-centre, 46%)',
@@ -126,7 +140,7 @@ export function WorkspacePanes({ list, content, detail, headerActions, onClose }
           aria-label="Content yang dipilih"
         >
           {content}
-        </section>
+        </motion.section>
         {/* No width: `flex-1` takes everything the other two leave, so a wider
             window grows the pane that holds the editors rather than adding
             margin around a card that cannot get any bigger. */}
@@ -138,76 +152,5 @@ export function WorkspacePanes({ list, content, detail, headerActions, onClose }
         </section>
       </div>
     </div>
-  )
-}
-
-/**
- * Hosts `WorkspacePanes` in a portal over the gallery, animating in and out.
- *
- * `visible` drives the mount. The portal itself is only rendered after the
- * client has hydrated — reading `document` during the server pass would throw —
- * and that is tracked without a `mounted` state: a state set from an effect
- * body is a cascading render, and the same job is done by a plain ref.
- */
-export function WorkspaceOverlay({
-  visible,
-  onClose,
-  ...panes
-}: Omit<WorkspaceShellProps, 'children'> & { visible: boolean }) {
-  const hydrated = typeof document !== 'undefined'
-
-  // Escape closes the workspace, unless a Radix layer above it (drawer, confirm
-  // dialog) already consumed the key — the same layered-dismissal rule the
-  // carousel's morphing dialog uses.
-  useEffect(() => {
-    if (!visible) return
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (
-        event.key === 'Escape' &&
-        !event.defaultPrevented &&
-        !document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]')
-      ) {
-        onClose()
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [visible, onClose])
-
-  if (!hydrated) return null
-
-  return createPortal(
-    <AnimatePresence initial={false}>
-      {visible && (
-        <motion.div
-          key="workspace"
-          className="fixed inset-0 z-40 flex flex-col bg-background p-4 lg:p-6"
-          initial={{ opacity: 0, scale: 0.98 }}
-          animate={{ opacity: 1, scale: 1 }}
-          exit={{ opacity: 0, scale: 0.98 }}
-          transition={MORPH_TRANSITION}
-        >
-          <MotionConfig transition={MORPH_TRANSITION}>
-            <div className="min-h-0 flex-1">
-              <WorkspacePanes {...panes} onClose={onClose} />
-            </div>
-          </MotionConfig>
-          {/* A second, icon-only close: the back control is a word away in the
-              pane header, and this one sits where a dialog's X always is. */}
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Tutup workspace"
-            className={cn(
-              'absolute right-4 top-4 rounded-md p-1 text-muted-foreground transition-colors',
-              'hover:bg-muted hover:text-foreground',
-            )}
-          >
-            <X className="size-4" aria-hidden="true" />
-          </button>
-        </motion.div>
-      )}
-    </AnimatePresence>,
-    document.body,
   )
 }

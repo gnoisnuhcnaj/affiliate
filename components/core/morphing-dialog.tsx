@@ -227,12 +227,26 @@ export type MorphingDialogContentProps = {
   children: React.ReactNode;
   className?: string;
   style?: React.CSSProperties;
+  /**
+   * The id Motion animates between the trigger and this box.
+   *
+   * Defaults to the shared `dialog-${uniqueId}`, which morphs the CONTENT BOX
+   * itself — right when the box is the thing being enlarged (a small card
+   * opening into a larger one, as the upstream examples do).
+   *
+   * A caller that morphs a DIFFERENT element inside can pass `null` to opt this
+   * box out. The Workspace does: its box is the whole viewport, and shrinking
+   * that back into a thumbnail dragged every pane with it. There the CARD is
+   * the morphing element, so it carries the id instead.
+   */
+  layoutId?: string | null;
 };
 
 export function MorphingDialogContent({
   children,
   className,
   style,
+  layoutId,
 }: MorphingDialogContentProps) {
   const { setIsOpen, isOpen, uniqueId, triggerRef } = useMorphingDialog();
   const containerRef = useRef<HTMLDivElement>(null!);
@@ -309,7 +323,7 @@ export function MorphingDialogContent({
   return (
     <motion.div
       ref={containerRef}
-      layoutId={`dialog-${uniqueId}`}
+      layoutId={layoutId === null ? undefined : (layoutId ?? `dialog-${uniqueId}`)}
       className={cn('overflow-hidden', className)}
       style={style}
       role="dialog"

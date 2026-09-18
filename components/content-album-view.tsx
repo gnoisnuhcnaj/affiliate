@@ -85,17 +85,25 @@ export function ContentAlbumView({
           autoOpenItemId={autoOpenItemId}
           openItemId={hostItemId}
           onSelectItem={open}
-          renderWorkspace={(item) => (
-            <Workspace
-              initialContentId={autoOpenItemId ?? item.id}
-              initialRows={workspace.contents}
-              initialRowViews={workspace.rows}
-              initialSourceUploads={workspace.sourceUploads}
-              canEdit={canEdit}
-              onClose={close}
-              onContentChange={open}
-            />
-          )}
+          // The returned function receives the shared-layout id: the Workspace
+          // hands it to its CENTRE PANE, so the card morphs out of the
+          // thumbnail instead of the whole viewport doing so. Named, not an
+          // anonymous arrow — an arrow returning JSX reads as a component to
+          // the lint rule, and an unnamed one is an error.
+          renderWorkspace={(item) => function workspaceFor(morphLayoutId: string) {
+            return (
+              <Workspace
+                initialContentId={autoOpenItemId ?? item.id}
+                initialRows={workspace.contents}
+                initialRowViews={workspace.rows}
+                initialSourceUploads={workspace.sourceUploads}
+                canEdit={canEdit}
+                onClose={close}
+                onContentChange={open}
+                morphLayoutId={morphLayoutId}
+              />
+            )
+          }}
         />
       </motion.div>
     </InView>

@@ -33,6 +33,9 @@ import {
 
 const MORPH_TRANSITION: Transition = { type: 'spring', stiffness: 300, damping: 32 }
 
+/** The dialog body, or a function of the shared-layout id it should morph. */
+type WorkspaceMorphChildren = ReactNode | ((morphLayoutId: string) => ReactNode)
+
 /**
  * Opens the dialog once, on mount — the trigger was clicked, so this IS the
  * open state.
@@ -54,6 +57,24 @@ function OpenOnMount() {
   return null
 }
 
+/**
+ * Resolves the shared-layout id for the morphing element.
+ *
+ * A child component because `useMorphingDialog()` only works INSIDE the
+ * provider — calling it in `WorkspaceMorph` itself would throw.
+ */
+function WorkspaceBody({ children }: { children: WorkspaceMorphChildren }) {
+  const { uniqueId } = useMorphingDialog()
+  // `children` may be the element itself, or a factory the caller wrote to
+  // receive the id — the shape `renderWorkspace` returns when the caller wants
+  // the id on its own element (the centre pane) instead of on this box.
+  const resolved =
+    typeof children === 'function'
+      ? (children as (morphLayoutId: string) => ReactNode)(`dialog-${uniqueId}`)
+      : children
+  return <>{resolved}</>
+}
+
 export function WorkspaceMorph({
   card,
   cardClassName,
@@ -69,8 +90,13 @@ export function WorkspaceMorph({
   label: string
   /** Records which card was clicked, before the dialog opens. */
   onSelect: () => void
-  /** Rendered only when this card is the selected one; absent = trigger only. */
-  children?: ReactNode
+  /**
+   * Rendered only when this card is the selected one; absent = trigger only.
+   *
+   * Receives the shared-layout id so the caller can put it on the element that
+   * should morph — the centre pane — instead of on this whole box.
+   */
+  children?: WorkspaceMorphChildren
 }) {
   const open = Boolean(children)
   // Mirrors the sidebar's own gap element: full width when expanded, and the
@@ -98,9 +124,15 @@ export function WorkspaceMorph({
             // portal even though the DOM does not.
             style={{ left: sidebarGap, right: 0 }}
             className="fixed inset-y-0 max-w-none gap-0 overflow-visible rounded-none border-0 bg-background p-4 shadow-none ring-0 lg:p-6"
+            // The CENTRE PANE morphs, not this box. This box is the whole
+            // viewport: morphing it dragged all three panes along and, on close,
+            // shrank the entire Workspace into one thumbnail — the "weird morph"
+            // the operator reported. `null` opts the box out; the pane carries
+            // the shared id instead (see WorkspacePanes.morphLayoutId).
+            layoutId={null}
           >
             <MorphingDialogTitle className="sr-only">Workspace: {label}</MorphingDialogTitle>
-            {children}
+            <WorkspaceBody>{children}</WorkspaceBody>
           </MorphingDialogContent>
         </MorphingDialogContainer>
       )}

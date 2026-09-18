@@ -165,7 +165,12 @@ export function GalleryGrid({
    * happens INSIDE the already-open dialog — which is what makes it instant
    * instead of a second morph per click.
    */
-  renderWorkspace?: (item: GalleryPhoto) => React.ReactNode
+  /**
+   * Renders the Workspace for a card. The returned value may be a FUNCTION of
+   * the shared-layout id, so the caller can put that id on the element that
+   * should morph (the centre pane) rather than on the whole dialog box.
+   */
+  renderWorkspace?: (item: GalleryPhoto) => React.ReactNode | ((morphLayoutId: string) => React.ReactNode)
   /** The Content whose Workspace is open, or null. Only that card mounts a dialog. */
   openItemId?: string | null
   /** Called with the clicked card's id, before the morph dialog opens. */
