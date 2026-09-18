@@ -340,7 +340,7 @@ export function MorphingDialogContainer({ children }: MorphingDialogContainerPro
   if (!mounted) return null;
 
   return createPortal(
-    <AnimatePresence initial={false} mode="sync">
+    <AnimatePresence mode="sync">
       {isOpen && (
         <>
           <motion.div

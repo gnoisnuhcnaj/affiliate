@@ -2,6 +2,7 @@
 
 import { CircleAlert, CircleCheck, CircleX, Clock } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { BorderTrail } from '@/components/core/border-trail'
 import { GalleryCardMedia } from './gallery-grid'
 import { useBusinessNow } from './use-business-now'
 import type { ChipState, WorkspaceRow } from '@/lib/workspace-rows'
@@ -86,23 +87,28 @@ export function WorkspaceList({
               // thumbnail and its chips, so nothing grey can sit outside the
               // image — the grey box the operator saw was this element's own
               // `bg-muted` on the selected row.
-              'flex flex-col gap-1.5 rounded-xl text-left transition-colors',
+              'relative flex flex-col gap-1.5 rounded-xl text-left transition-colors',
             )}
           >
+            {/* Selected-row beacon: the same comet that rides the selected
+                thumb in the queue list and the media strip, so "this one is
+                chosen" reads identically everywhere.
+
+                It IS the selection indicator here — the row draws no border and
+                no ring, for the reason the queue card records: every static
+                frame tried there read as a defect.
+
+                ONE instance is ever mounted, for the selected row alone, which
+                is what keeps the animation cheap (see BorderTrail's notes). */}
+            {/* Keyed on the row so a new selection remounts the comet rather
+                than inheriting the previous row's finished animation. */}
+            {selected && <BorderTrail key={row.contentId} size={36} transition={{ type: 'tween', repeat: Infinity, duration: 4, ease: 'linear' }} />}
             {/* The SAME card as the gallery's — media, slide-count pill, and
                 the ID/jenis/metode/freshness overlay — because a Content should
                 not look like a different thing depending on where you see it.
                 `relative` + `overflow-hidden` is what the overlay anchors to
                 and what keeps it inside the rounded corner. */}
-            <div
-              className={cn(
-                // Selection hugs the THUMBNAIL's own edge rather than drawing a
-                // box around it — the ring is the card's border, so there is
-                // still nothing outside the image.
-                'relative w-full overflow-hidden rounded-lg transition-shadow',
-                selected && 'ring-2 ring-foreground/40',
-              )}
-            >
+            <div className="relative w-full overflow-hidden rounded-lg">
               <GalleryCardMedia photo={row.photo} now={now} />
             </div>
 
