@@ -248,7 +248,6 @@ export function Workspace({
   return (
     <>
       <WorkspacePanes
-        title={selected?.contentCode ?? null}
         onClose={onClose}
         list={<WorkspaceList rows={rows} selectedId={selectedId} onSelect={select} />}
       content={product ? <WorkspaceContent product={product} /> : null}

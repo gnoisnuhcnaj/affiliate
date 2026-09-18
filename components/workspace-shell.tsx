@@ -47,10 +47,8 @@ export interface WorkspaceShellProps {
   content: ReactNode
   /** Right pane — the tabbed detail. */
   detail: ReactNode
-  /** Header controls rendered to the right of the title. */
+  /** Header controls rendered on the right of the back control. */
   headerActions?: ReactNode
-  /** A short label for the header — the selected Content's code. */
-  title?: string | null
   onClose: () => void
 }
 
@@ -58,7 +56,7 @@ export interface WorkspaceShellProps {
  * The layout itself, with no portal and no motion — so a caller can render it
  * inline. `WorkspaceOverlay` is the morphing host built on top of this.
  */
-export function WorkspacePanes({ list, content, detail, headerActions, title, onClose }: WorkspaceShellProps) {
+export function WorkspacePanes({ list, content, detail, headerActions, onClose }: WorkspaceShellProps) {
   return (
     <div
       // The centre pane's width, derived rather than guessed.
@@ -88,14 +86,17 @@ export function WorkspacePanes({ list, content, detail, headerActions, title, on
       className="flex h-full min-h-0 flex-col gap-3"
     >
       <div className="flex items-center gap-2">
-        {/* The back control lives in the Workspace header rather than the site
-            header: it belongs to this surface, and the site header is shared by
-            every page. */}
-        <Button variant="ghost" size="sm" onClick={onClose} className="shrink-0">
+        {/* Icon-only back control. It lives in the Workspace header rather than
+            the site header — it belongs to this surface, and the site header is
+            shared by every page.
+
+            No label and no Content code beside it: the code is already on the
+            card's own overlay and on every row in the list, so repeating it here
+            was a third copy of the same fact. The arrow keeps its accessible
+            name, which is where a name is actually needed. */}
+        <Button variant="ghost" size="icon" onClick={onClose} aria-label="Kembali ke galeri" title="Kembali ke galeri" className="shrink-0">
           <ArrowLeft aria-hidden="true" />
-          Kembali ke galeri
         </Button>
-        {title && <span className="truncate font-mono text-sm text-muted-foreground">{title}</span>}
         <div className="ml-auto flex shrink-0 items-center gap-2">{headerActions}</div>
       </div>
 
