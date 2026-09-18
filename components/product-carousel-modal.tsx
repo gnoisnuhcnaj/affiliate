@@ -517,7 +517,13 @@ export function CarouselBody({
             card from the dialog's exact center. Height capped at the card's;
             overflow-y-auto + hidden scrollbar when slots exceed it.
             Click a slot to swap the card's photo without leaving this product
-            (←/→ still switch products). gap-3 = the agreed 12px rhythm. */}
+            (←/→ still switch products). gap-3 = the agreed 12px rhythm.
+
+            The cap has two sources, and which one applies is decided by the
+            host. In a DIALOG the card is sized from the viewport, so the cap is
+            the same viewport formula. In the Workspace (`chrome.fillHeight`)
+            the card is sized from its PANE, so the cap has to be the pane's
+            content box — `--workspace-pane-content`, set by the pane. */}
         {hasVariants && !editOpen && (
           // Motion Reorder.Group IS the strip column: every slot is
           // product-owned and draggable; touch-none keeps a finger drag from
@@ -534,11 +540,19 @@ export function CarouselBody({
               orderRef.current = next
               setSlotOrder(next)
             }}
-            className={`absolute top-1/2 right-full mr-8 flex w-36 -translate-y-1/2 flex-col gap-3 overflow-y-auto [scrollbar-width:none] [--strip-cap:min(calc(100dvh-120px),853px)] max-h-[var(--strip-cap)] [&::-webkit-scrollbar]:hidden ${
-              // Bottom-only half-window padding (embla trick, same as the
-              // Register strip) so the LAST slot can land dead-center. No
-              // top padding: slot 1 must never sit below the leading edge.
-              slots.length > 2 ? 'pb-[calc(var(--strip-cap)/2-8rem)]' : ''
+            className={`absolute top-1/2 right-full mr-8 flex w-36 -translate-y-1/2 flex-col gap-3 overflow-y-auto [scrollbar-width:none] ${chrome?.fillHeight ? '[--strip-cap:var(--workspace-pane-content)]' : '[--strip-cap:min(calc(100dvh-120px),853px)]'} [&::-webkit-scrollbar]:hidden ${
+              // The cap is a HEIGHT, not a max-height.
+              //
+              // `max-h` looked right and did nothing: the strip is absolutely
+              // positioned with `top-1/2 -translate-y-1/2`, so its height came
+              // from its content, and the bottom-only padding trick below then
+              // inflated it past the pane — measured 8px poking above AND below
+              // the padding, then 48px short once that was half-fixed. A real
+              // height makes the cap the thing that decides, and the strip
+              // scrolls inside it.
+              slots.length > 2
+                ? 'h-[var(--strip-cap)] pb-[calc(var(--strip-cap)/2-8rem)]'
+                : 'h-[var(--strip-cap)]'
             }`}
           >
             {slots.map((filename, index) => (

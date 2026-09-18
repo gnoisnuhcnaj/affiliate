@@ -76,7 +76,13 @@ export function WorkspacePanes({ list, content, detail, headerActions, title, on
       // goes to the detail pane, which can use it.
       style={
         {
-          '--workspace-centre': 'calc(200px + min(calc(100dvh - 138px), 853px) * 9 / 16)',
+          // The pane's height, measured in the browser at 1440x900: the
+          // Workspace box is 64..876, so its height is the viewport minus 88px
+          // of chrome (site header + workspace gutters). ONE variable, because
+          // the centre pane's width and the strip's cap both derive from it —
+          // two copies of this number is how they drifted 50px apart.
+          '--workspace-pane-h': 'calc(100dvh - 88px)',
+          '--workspace-centre': 'calc(200px + min(var(--workspace-pane-h), 853px) * 9 / 16)',
         } as React.CSSProperties
       }
       className="flex h-full min-h-0 flex-col gap-3"
@@ -102,7 +108,19 @@ export function WorkspacePanes({ list, content, detail, headerActions, title, on
           {list}
         </section>
         <section
-          style={{ width: 'var(--workspace-centre, 46%)' }}
+          style={
+            {
+              width: 'var(--workspace-centre, 46%)',
+              // The pane's CONTENT box — the pane's height less its own
+              // padding — for the slide strip to cap itself at.
+              //
+              // Deliberately NOT `100%`: inside a flex column a percentage
+              // height resolves against the PARENT's content box, not this
+              // element's, and it came out 48px short with the strip visibly
+              // shorter than the card.
+              '--workspace-pane-content': 'calc(var(--workspace-pane-h) - 3rem)',
+            } as React.CSSProperties
+          }
           className="flex min-h-0 shrink-0 flex-col items-center justify-center overflow-hidden rounded-[20px] border p-6"
           aria-label="Content yang dipilih"
         >
