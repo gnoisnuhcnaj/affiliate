@@ -62,7 +62,14 @@ export function WorkspaceList({
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
+    // `-mr-2.5` pulls the scroller 10px INTO the pane's right padding, which is
+    // exactly the width of the scrollbar — so the bar sits in the padding and
+    // the card keeps its full 24px on BOTH sides.
+    //
+    // No matching `pr`: adding one puts the 10px back and the padding goes
+    // asymmetric again (measured 25px left / 35px right). The scrollbar already
+    // reserves its own space; padding for it as well counts it twice.
+    <div className="-mr-2.5 flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
       {rows.map((row) => {
         const selected = row.contentId === selectedId
         return (
@@ -72,8 +79,11 @@ export function WorkspaceList({
             onClick={() => onSelect(row.contentId)}
             aria-current={selected}
             className={cn(
-              'flex flex-col gap-1.5 rounded-xl border p-2 text-left transition-colors',
-              selected ? 'border-foreground/30 bg-muted' : 'border-transparent hover:bg-muted/50',
+              // No box at all: no background, no border. The row IS the
+              // thumbnail and its chips, so nothing grey can sit outside the
+              // image — the grey box the operator saw was this element's own
+              // `bg-muted` on the selected row.
+              'flex flex-col gap-1.5 rounded-xl text-left transition-colors',
             )}
           >
             {/* The SAME card as the gallery's — media, slide-count pill, and
@@ -81,13 +91,21 @@ export function WorkspaceList({
                 not look like a different thing depending on where you see it.
                 `relative` + `overflow-hidden` is what the overlay anchors to
                 and what keeps it inside the rounded corner. */}
-            <div className="relative w-full overflow-hidden rounded-lg">
+            <div
+              className={cn(
+                // Selection hugs the THUMBNAIL's own edge rather than drawing a
+                // box around it — the ring is the card's border, so there is
+                // still nothing outside the image.
+                'relative w-full overflow-hidden rounded-lg transition-shadow',
+                selected && 'ring-2 ring-foreground/40',
+              )}
+            >
               <GalleryCardMedia photo={row.photo} now={now} />
             </div>
 
             {/* Every platform, always, in the project's fixed order: the eye
                 learns the column once instead of re-reading each card. */}
-            <div className="flex items-center gap-2 px-0.5">
+            <div className="flex items-center gap-2 px-1.5 pb-1">
               {row.chips.map((chip) => (
                 <PlatformChip key={chip.platform} platform={chip.platform} state={chip.state} />
               ))}
