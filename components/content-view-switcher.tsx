@@ -172,7 +172,11 @@ export function ContentViewSwitcher({ contents, products, initialItemId, headerA
           </TabsTrigger>
         </TabsList>
 
-        <div className="ml-auto flex flex-wrap items-center gap-2">
+        {/* No `ml-auto`: the filters sit immediately right of the view switcher,
+            so the row reads as one control strip instead of two clusters with a
+            gap in the middle. The page action keeps `ml-auto` and stays on the
+            right edge. */}
+        <div className="flex flex-wrap items-center gap-2">
           <div className="relative">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
@@ -237,15 +241,9 @@ export function ContentViewSwitcher({ contents, products, initialItemId, headerA
               Reset
             </Button>
           )}
-          <span className="ml-1 whitespace-nowrap text-sm text-muted-foreground">
-            {filtered.length} dari {contents.length} konten
-          </span>
-
-          {/* Page actions sit at the END of the row, so the row reads
-              left-to-right as view · filters · count · action. Beside the view
-              switcher they pushed the filters right and split one job across
-              two places. */}
-          {headerActions && <div className="flex shrink-0 items-center gap-2">{headerActions}</div>}
+          {/* Page actions keep the right edge, so the row reads
+              left-to-right as view · filters · … · action. */}
+          {headerActions && <div className="ml-auto flex shrink-0 items-center gap-2">{headerActions}</div>}
         </div>
       </div>
 
