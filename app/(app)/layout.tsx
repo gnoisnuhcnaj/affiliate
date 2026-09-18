@@ -14,11 +14,11 @@ import { SiteHeader } from '@/components/site-header'
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
     <SidebarProvider
-      // Starts as the icon rail. The Workspace (ADR-0028) needs the width for
-      // three panels, and a rail is still navigation — the tooltip names each
-      // item, and the trigger in the header opens the full sidebar. Toggling it
-      // open is remembered by the provider's own cookie.
-      defaultOpen={false}
+      // Open, not the icon rail. The rail was tried for the Workspace's width
+      // and rejected: navigation by icon alone costs more than the pixels it
+      // saves. The Workspace keeps the sidebar visible and sizes itself to the
+      // space beside it instead (see WorkspaceOverlay).
+      defaultOpen
       style={
         {
           // dashboard-01 ships 72 (288px); our flat nav is tighter at 56 (224px)

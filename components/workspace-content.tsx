@@ -24,12 +24,12 @@ export function WorkspaceContent({ product }: { product: ProductForCarousel }) {
     // parent and the card would fall back to its aspect ratio — 1340px tall
     // inside an 812px pane, measured in the browser.
     //
-    // `pl-44` reserves the slide strip's column (144px strip + 32px gap = 176px,
-    // rounded up) BEFORE the card is centred in what is left. Without it the
-    // card centres in the full pane and the strip — which hangs to its LEFT —
-    // is pushed out of the pane, where `overflow-hidden` silently clips it:
-    // measured 52px cut off at 1280px, 7px at 1440px.
-    <div className="flex h-full min-h-0 w-full items-stretch justify-center pl-44">
+    // `pl-[188px]` = the strip (144) + the gap (32) + the pane's own left
+    // padding (12). The strip is ABSOLUTELY positioned, so it takes no space in
+    // this flex box: without the padding the card would centre in the full pane
+    // and the strip — hanging to its left — would cross the border, where
+    // `overflow-hidden` silently cuts it (measured 74px lost at 1440px).
+    <div className="flex h-full min-h-0 w-full items-stretch justify-start pl-[188px]">
       {isReel ? (
         // A reel is one video, not a list of slides: the carousel body renders
         // per-product cards and has nothing to show for it. The video gets the

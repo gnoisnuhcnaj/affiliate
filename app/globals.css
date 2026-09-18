@@ -57,7 +57,15 @@
   --color-destructive-foreground: var(--destructive-foreground);
 }
 
+/* The sidebar's own measurements, on the ROOT rather than only on the sidebar
+   wrapper where SidebarProvider sets them. The Workspace is portaled to
+   `document.body`, so it cannot see the wrapper's variables — and a `left:
+   var(--sidebar-width)` that resolves to nothing silently becomes `auto`, which
+   put the overlay on top of the sidebar instead of beside it.
+   `--spacing` is Tailwind v4's own root variable, so this resolves anywhere. */
 :root {
+  --sidebar-width: calc(var(--spacing) * 56);
+  --sidebar-width-icon: 3rem;
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, type ReactNode } from 'react'
 import type { Transition, Variants } from 'motion/react'
+import { useSidebar } from '@/components/ui/sidebar'
 import {
   MorphingDialog,
   MorphingDialogContainer,
@@ -72,6 +73,11 @@ export function WorkspaceMorph({
   children?: ReactNode
 }) {
   const open = Boolean(children)
+  // Mirrors the sidebar's own gap element: full width when expanded, and the
+  // icon rail plus its padding when collapsed. Reading the state is what keeps
+  // the two in step without duplicating the breakpoint logic.
+  const { state: sidebarState } = useSidebar()
+  const sidebarGap = sidebarState === 'collapsed' ? 'calc(var(--sidebar-width-icon) + 1rem)' : 'var(--sidebar-width)'
 
   return (
     <MorphingDialog transition={MORPH_TRANSITION}>
@@ -81,7 +87,18 @@ export function WorkspaceMorph({
       </MorphingDialogTrigger>
       {open && (
         <MorphingDialogContainer>
-          <MorphingDialogContent className="h-dvh max-w-none gap-0 overflow-visible rounded-none border-0 bg-background p-4 shadow-none ring-0 lg:p-6">
+          <MorphingDialogContent
+            // The Workspace fills what is LEFT of the sidebar, not the viewport.
+            //
+            // It has to carry that offset itself: the overlay is portaled to
+            // `document.body`, which is OUTSIDE the sidebar wrapper where
+            // `SidebarProvider` sets its CSS vars — so `var(--sidebar-width)`
+            // resolves to nothing here and the overlay would cover the sidebar.
+            // `useSidebar()` still works, because React context crosses the
+            // portal even though the DOM does not.
+            style={{ left: sidebarGap, right: 0 }}
+            className="fixed inset-y-0 max-w-none gap-0 overflow-visible rounded-none border-0 bg-background p-4 shadow-none ring-0 lg:p-6"
+          >
             <MorphingDialogTitle className="sr-only">Workspace: {label}</MorphingDialogTitle>
             {children}
           </MorphingDialogContent>

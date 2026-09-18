@@ -25,8 +25,20 @@ import { cn } from '@/lib/utils'
 
 const MORPH_TRANSITION: Transition = { type: 'spring', stiffness: 300, damping: 32 }
 
-/** Panel widths as percentages of the workspace box. */
-const PANES = { list: '18%', content: '56%', detail: '26%' } as const
+/**
+ * Panel widths.
+ *
+ * The list keeps a percentage; the detail is `flex-1`, so it absorbs whatever
+ * the centre pane does not use. The centre is sized to its CONTENT instead of a
+ * share of the box — the card is 9:16 and its height comes from the pane, so a
+ * percentage left large empty margins on a wide screen while the card stayed
+ * the same size. Fixing it to the widest thing it can hold hands the slack to
+ * the pane that can actually use it.
+ *
+ * `--workspace-centre` is the card's column: the slide strip (144px) + the gap
+ * (32px) + the card, whose width follows from the pane height at 9:16.
+ */
+const PANES = { list: '18%' } as const
 
 export interface WorkspaceShellProps {
   /** Left pane — the library list. */
@@ -48,7 +60,26 @@ export interface WorkspaceShellProps {
  */
 export function WorkspacePanes({ list, content, detail, headerActions, title, onClose }: WorkspaceShellProps) {
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3">
+    <div
+      // The centre pane's width, derived rather than guessed.
+      //
+      // The card is 9:16 and its HEIGHT is the pane's, so its width follows from
+      // that height — then the strip (144px) and the gap (32px) sit to its left.
+      // `100dvh` is the right proxy for the pane height: the Workspace spans the
+      // viewport minus the sidebar, and its own header plus gutters are a fixed
+      // ~114px (measured, not guessed).
+      //
+      // 200px is the strip (144) + the gap (32) + the pane's own padding (2x12).
+      // The centre pane is sized to hold exactly that and no more, so it stops
+      // leaving large empty margins on a wide screen while the card stays the
+      // same size — the slack goes to the detail pane, which can use it.
+      style={
+        {
+          '--workspace-centre': 'calc(200px + min(calc(100dvh - 114px), 853px) * 9 / 16)',
+        } as React.CSSProperties
+      }
+      className="flex h-full min-h-0 flex-col gap-3"
+    >
       <div className="flex items-center gap-2">
         {/* The back control lives in the Workspace header rather than the site
             header: it belongs to this surface, and the site header is shared by
@@ -70,14 +101,16 @@ export function WorkspacePanes({ list, content, detail, headerActions, title, on
           {list}
         </section>
         <section
-          style={{ width: PANES.content }}
+          style={{ width: 'var(--workspace-centre, 46%)' }}
           className="flex min-h-0 shrink-0 flex-col items-center justify-center overflow-hidden rounded-[20px] border p-3"
           aria-label="Content yang dipilih"
         >
           {content}
         </section>
+        {/* No width: `flex-1` takes everything the other two leave, so a wider
+            window grows the pane that holds the editors rather than adding
+            margin around a card that cannot get any bigger. */}
         <section
-          style={{ width: PANES.detail }}
           className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[20px] border p-3"
           aria-label="Rincian Content"
         >
