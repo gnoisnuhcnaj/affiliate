@@ -19,7 +19,7 @@ import {
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { FreshnessBadge, useBusinessNow } from './use-business-now'
 import { freshnessLabel } from '@/lib/day-window'
-import { QuickReportPanel } from './quick-report-popover'
+import { cn } from '@/lib/utils'
 import { alignStripThumb } from '@/lib/strip-align'
 import { STRIP_SPRING, useStripSelectGuard } from '@/lib/strip-reorder'
 import {
@@ -78,15 +78,6 @@ export interface ProductCarouselModalProps {
    */
   renderDrawer?: (product: ProductForCarousel, open: boolean, onClose: () => void) => ReactNode
   /**
-   * Show the Quick Report / Auto Schedule buttons in the floating action
-   * column. They are Content-page concepts (reporting an upload), so the
-   * Brand Product registry passes false.
-   *
-   * This no longer hides the whole column: the column also hosts the registry's
-   * Edit button, so it renders whenever EITHER flag is set. Default true.
-   */
-  showReportActions?: boolean
-  /**
    * Ref to the floating action column. The Radix shell passes it so it can
    * ignore outside-clicks that land there — the column sits outside
    * DialogContent by design. Optional: the morph shell has no overlay to
@@ -101,6 +92,20 @@ export interface ProductCarouselModalProps {
   registryEdit?: {
     brandOptions: string[]
     picMembers: PicMemberOption[]
+  }
+  /**
+   * Content-page modes (ADR-0028), additive and off by default so the Brand
+   * Product surfaces are untouched.
+   */
+  chrome?: {
+    /**
+     * Draw the card at the panel's own height instead of a fixed viewport
+     * calculation. The Workspace centre pane is sized by its layout, not by the
+     * window, so `100dvh` would overflow it.
+     */
+    fillHeight?: boolean
+    /** Hide the arrows and the pagination pill. */
+    hideNavigation?: boolean
   }
 }
 
@@ -117,9 +122,9 @@ export function CarouselBody({
   onPhotoDeleted,
   overlay = 'code',
   renderDrawer,
-  showReportActions = true,
   actionsRef,
   registryEdit,
+  chrome,
 }: ProductCarouselModalProps) {
   const [api, setApi] = useState<CarouselApi | null>(null)
   const [currentSlide, setCurrentSlide] = useState(initialIndex)
@@ -129,8 +134,6 @@ export function CarouselBody({
   // Registry edit opens as a SIDE PANEL in the action column, not a drawer:
   // a drawer covered the photo, leaving no way to see the image being edited.
   const [editOpen, setEditOpen] = useState(false)
-  // Quick Report popover for the slide on screen (preview morph actions).
-  const [reportOpen, setReportOpen] = useState(false)
   // Which slot of the current product's photo strip is shown. Resets to the
   // main photo whenever the product slide changes.
   const [variantIndex, setVariantIndex] = useState(0)
@@ -385,22 +388,15 @@ export function CarouselBody({
             2+ photo products the whole composition overflowed the dialog
             and the active card hung far outside it. */}
         <div className="relative flex min-w-0 items-center">
-        {/* Floating RIGHT column (spec revision 2026-08-29): Quick Report and
-            Auto Schedule live OUTSIDE the photo, top-aligned with the card —
-            mirrored from the variant strip that floats LEFT. Inside the row div
-            so `left-full` anchors to the row (== card box); ml-[4.25rem] is the
-            strip's 68px offset, clearing the carousel's next-arrow (48px).
-            ALWAYS visible (2026-08-29 follow-up: no hover gating — the buttons
-            must be findable without hunting for them). lg:flex: below ~1024px
-            the column (68px offset + ~130px width) would hang past the
-            viewport edge — the same physics as the variant strip, but this
-            column is ALWAYS present, so it gets the safer breakpoint. The X
-            close still covers touch layouts.
-            When reportOpen, the QuickReportPanel replaces the column: mounted
-            inline (NOT a popover — Radix side would flip it left over the
-            photo) with h-full so it stretches to the card's full height,
-            facing right.  */}
-        {(showReportActions || registryEdit) && (
+        {/* Registry action column: the Brand Product page's Edit, floating
+            OUTSIDE the photo and top-aligned with the card — mirrored from the
+            variant strip that floats LEFT.
+
+            Content-page actions used to live here too (Quick Report, Auto
+            Schedule). They moved into the Workspace's right pane (ADR-0028), so
+            this column is registry-only now and the centre pane is left for
+            looking at the Content. */}
+        {registryEdit && (
           // Wrapper carrying actionsRef for BOTH branches (the panel and the
           // button column). The Radix shell reads it to ignore outside-clicks
           // here — the whole column intentionally sits outside DialogContent.
@@ -434,15 +430,6 @@ export function CarouselBody({
               onClose={() => setEditOpen(false)}
             />
           </div>
-        ) : reportOpen && products[currentSlide] ? (
-          <div
-            className={`pointer-events-auto h-full w-full ${isDarkTheme ? 'text-white' : 'text-black'}`}
-          >
-            <QuickReportPanel
-              content={products[currentSlide]}
-              onClose={() => setReportOpen(false)}
-            />
-          </div>
         ) : (
           <div
             // gap-5 (20px) + larger buttons: the two targets sit far enough
@@ -464,42 +451,6 @@ export function CarouselBody({
               >
                 Edit
               </Button>
-            )}
-            {/* Quick Report / Auto Schedule are Content-page concepts. They are
-                gated on their own flag, not on the column's presence — the
-                column also hosts the registry's Edit button. */}
-            {showReportActions && (
-            <>
-            <Button
-              variant="ghost"
-              // h-auto: shadcn's ghost variant pins h-8 (32px), which would win
-              // over the padding and keep the hit area small. Overriding lets
-              // px-6/py-3 + text-base set the real size.
-              className="h-auto rounded-full border px-6 py-3 text-base font-medium shadow-lg backdrop-blur-md backdrop-saturate-150 hover:bg-white/55 hover:text-black! dark:hover:bg-black/35 dark:hover:text-white!"
-              onClick={() => setReportOpen(true)}
-            >
-              Quick Report - TikTok
-            </Button>
-            {/* The trigger wraps a SPAN, not the button: disabled buttons have
-                pointer-events:none, so a direct asChild trigger would never
-                receive the hover and the tooltip would never show.
-                The tooltip opens on a delay and sits BELOW the trigger with a
-                gap: an instant tooltip popping up over the button itself made
-                it unclickable — the cursor's own hover dismissed nothing, and
-                the bubble covered the hit area. */}
-            {/* No longer a disabled placeholder: Auto Schedule is live
-                (ADR-0021), so this now opens its queue. The tooltip and the
-                wrapping SPAN went with the placeholder — they existed only
-                because a disabled button swallows its own hover. A plain link
-                needs neither, and keeping them would just restate the label. */}
-            <Button
-              variant="ghost"
-              asChild
-              className="h-auto rounded-full border px-6 py-3 text-base font-medium shadow-lg backdrop-blur-md backdrop-saturate-150"
-            >
-              <a href="/auto-schedule">Auto Schedule</a>
-            </Button>
-            </>
             )}
           </div>
           )}
@@ -706,7 +657,7 @@ export function CarouselBody({
             align: 'center',
             loop: false,
             startIndex: initialIndex,
-            watchDrag: !reportOpen,
+            watchDrag: true,
           }}
           className="w-full min-w-0"
         >
@@ -717,7 +668,15 @@ export function CarouselBody({
                 {/* 9:16 card, sized by viewport height so it never overflows the screen.
                     Letterbox backdrop flips per theme: black gap on light, white on dark
                     (the contained img leaves these bands transparent). */}
-                <div className="relative mx-auto aspect-[9/16] h-[min(calc(100dvh-120px),853px)] max-w-full overflow-hidden rounded-[38px] bg-black group dark:bg-white">
+                <div
+                  className={cn(
+                    'relative mx-auto aspect-[9/16] max-w-full overflow-hidden rounded-[38px] bg-black group dark:bg-white',
+                    // The Workspace centre pane is sized by its layout, not by
+                    // the window: `100dvh` there would overflow the panel it was
+                    // placed in. `h-full` lets the aspect ratio set the width.
+                    chrome?.fillHeight ? 'h-full' : 'h-[min(calc(100dvh-120px),853px)]',
+                  )}
+                >
                   {/*
                     Photo contained WHOLE inside the 9:16 frame — never
                     cropped or zoomed. Photos whose ratio differs from 9:16
@@ -861,10 +820,12 @@ export function CarouselBody({
                         preview pane, exactly where + New Product puts it. The
                         hidden file input is the trigger — shadcn Button wraps
                         it, matching the repo's exception for file pickers. */}
-                    {/* Edit stays here for the Content page (overlay 'code'),
-                        which still opens the photo drawer. The registry path
-                        moves it to the top-right instead — see below. */}
-                    {!registryEdit && (
+                    {/* The Content page's own preview still edits through this
+                        drawer — it is the only edit path the List tab has. In
+                        the Workspace (`chrome`) the Edit TAB replaces it, and a
+                        button that only moves focus between tabs is noise. The
+                        registry path puts its own Edit at the top-right. */}
+                    {!registryEdit && !chrome && (
                       <Button
                         variant="ghost"
                         className={`h-auto rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 px-4 py-2 text-sm font-medium shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 max-sm:opacity-100 ${
@@ -885,35 +846,49 @@ export function CarouselBody({
 
           {/* Native shadcn arrows, outside the card in the dialog's px-12
               gutters — identical in both modes now that the strip floats and
-              the card never moves (the strip's 68px offset clears them). */}
-          <CarouselPrevious
-            variant="default"
-            size="icon"
-            className="absolute inset-y-0 z-10 hidden sm:flex -left-12 rounded-full shadow-lg bg-white/95 text-black hover:bg-white"
-          />
-          <CarouselNext
-            variant="default"
-            size="icon"
-            className="absolute inset-y-0 z-10 hidden sm:flex -right-12 rounded-full shadow-lg bg-white/95 text-black hover:bg-white"
-          />
+              the card never moves (the strip's 68px offset clears them).
+
+              Hidden in the Workspace (ADR-0028): with the carousel locked to
+              one Content they would still page embla to a neighbour that is not
+              in the array, and the pane has its own way to switch Content. */}
+          {!chrome?.hideNavigation && (
+            <>
+              <CarouselPrevious
+                variant="default"
+                size="icon"
+                className="absolute inset-y-0 z-10 hidden sm:flex -left-12 rounded-full shadow-lg bg-white/95 text-black hover:bg-white"
+              />
+              <CarouselNext
+                variant="default"
+                size="icon"
+                className="absolute inset-y-0 z-10 hidden sm:flex -right-12 rounded-full shadow-lg bg-white/95 text-black hover:bg-white"
+              />
+            </>
+          )}
         </Carousel>
         </div>
 
         {/* Pagination indicator (outside the photo). pt-3 sets the card→pill
             gap at exactly 12px — leading-none + inline-block keep the line box
             from adding phantom height. Same iOS glass pair as the buttons,
-            theme-driven: light → milky, dark → charcoal. */}
-        <div className="pt-3 pb-2 text-center leading-none">
-          <span
-            className={`inline-block px-3 py-1.5 text-xs font-semibold rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 transition-colors ${
-              isDarkTheme
-                ? 'border-black/10 bg-black/25 text-white'
-                : 'border-white/60 bg-white/45 text-black'
-            }`}
-          >
-            {currentSlide + 1} dari {products.length}
-          </span>
-        </div>
+            theme-driven: light → milky, dark → charcoal.
+
+            In the Workspace the pill counts the CURRENT Content's slides, not
+            the number of Contents: the carousel is locked to one Content there,
+            so "1 dari 1" would be the only thing it could ever say. */}
+        {!chrome?.hideNavigation && (
+          <div className="pt-3 pb-2 text-center leading-none">
+            <span
+              className={`inline-block px-3 py-1.5 text-xs font-semibold rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 transition-colors ${
+                isDarkTheme
+                  ? 'border-black/10 bg-black/25 text-white'
+                  : 'border-white/60 bg-white/45 text-black'
+              }`}
+            >
+              {currentSlide + 1} dari {products.length}
+            </span>
+          </div>
+        )}
 
         {/* Detail drawer for the photo on the current slide (overridable) */}
         {products[currentSlide] &&
@@ -950,7 +925,6 @@ export function ProductCarouselModal({
   onPhotoDeleted,
   overlay,
   renderDrawer,
-  showReportActions,
   registryEdit,
 }: ProductCarouselModalProps) {
   // The action column (Quick Report / Auto Schedule / the report panel) floats
@@ -1029,7 +1003,6 @@ export function ProductCarouselModal({
           // Forwarded: every other prop here is, and omitting this one made the
           // body fall back to its default (true) — so Brand Product's List view
           // showed Quick Report even though its caller passed false.
-          showReportActions={showReportActions}
           registryEdit={registryEdit}
           actionsRef={actionsRef}
         />

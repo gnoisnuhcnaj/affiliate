@@ -261,7 +261,6 @@ export function ProductsList({
           products={carouselItems}
           initialIndex={selectedSlideIndex}
           overlay="product"
-          showReportActions={false}
           // Registry surface: Edit opens the side panel beside the photo.
           registryEdit={{ brandOptions, picMembers }}
           onClose={() => setShowCarousel(false)}
