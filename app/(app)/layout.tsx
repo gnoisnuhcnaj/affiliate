@@ -1,6 +1,5 @@
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { AppSidebar } from '@/components/app-sidebar'
-import { SiteHeader } from '@/components/site-header'
 
 /**
  * Dashboard chrome for every authenticated page.
@@ -30,13 +29,17 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         {
           // dashboard-01 ships 72 (288px); our flat nav is tighter at 56 (224px)
           '--sidebar-width': 'calc(var(--spacing) * 56)',
-          '--header-height': 'calc(var(--spacing) * 12)',
         } as React.CSSProperties
       }
     >
       <AppSidebar variant="inset" />
       <SidebarInset>
-        <SiteHeader />
+        {/* No site header. Everything it held moved or went: the theme toggle
+            and Keluar are in the sidebar's footer, the page title was redundant
+            (the rail's active item says where you are), and the sidebar trigger
+            had nothing left to toggle. Removing the bar rather than emptying it
+            is the whole point — an empty 48px strip costs the height it was
+            supposed to give back. */}
         <div className="flex flex-1 flex-col">
           <div className="@container/main flex flex-1 flex-col">
             <div className="flex flex-col gap-4 px-4 py-4 md:gap-6 md:py-6 lg:px-6">{children}</div>

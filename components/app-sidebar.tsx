@@ -1,11 +1,13 @@
 'use client'
 
 import Link from 'next/link'
-import { usePathname } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
+import { useTheme } from 'next-themes'
+import { toast } from 'sonner'
 
-import { BookOpenText, CalendarClock, Flame, GalleryVerticalEnd, Images, LayoutDashboard, Package, Share2, UploadCloud, Users, UsersRound } from 'lucide-react'
+import { BookOpenText, CalendarClock, Flame, GalleryVerticalEnd, Images, LayoutDashboard, LogOut, MoonIcon, Package, Share2, SunIcon, UploadCloud, Users, UsersRound } from 'lucide-react'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
-import { useCurrentUser } from '@/hooks/use-current-user'
+import { clearCurrentUserCache, useCurrentUser } from '@/hooks/use-current-user'
 import { canAccessPage, PAGE_GROUPS } from '@/lib/pages'
 import {
   Sidebar,
@@ -108,6 +110,25 @@ const ROLE_LABEL: Record<string, string> = { admin: 'Admin', editor: 'Editor', v
  */
 function NavUser() {
   const { user } = useCurrentUser()
+  const router = useRouter()
+  const { resolvedTheme, setTheme } = useTheme()
+  const toggleTheme = () => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')
+
+  const logout = async () => {
+    try {
+      const res = await fetch('/api/auth/logout', { method: 'POST' })
+      if (!res.ok) {
+        toast.error('Gagal logout')
+        return
+      }
+      // Drop the cached identity so the next login doesn't inherit this
+      // member's sidebar state.
+      clearCurrentUserCache()
+      router.replace('/login')
+    } catch {
+      toast.error('Gagal logout')
+    }
+  }
 
   return (
     <SidebarMenu>
@@ -122,6 +143,24 @@ function NavUser() {
               {user ? (ROLE_LABEL[user.role] ?? user.role) : 'Mode terbuka (dev)'}
             </span>
           </div>
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+
+      {/* Account controls, moved down here from the site header that no longer
+          exists. Kept as menu buttons so they inherit the rail's icon sizing
+          and tooltips instead of floating as stray buttons. */}
+      <SidebarMenuItem>
+        <SidebarMenuButton tooltip="Ganti tema" onClick={toggleTheme}>
+          <SunIcon className="dark:hidden" aria-hidden="true" />
+          <MoonIcon className="hidden dark:block" aria-hidden="true" />
+          <span>{resolvedTheme === 'dark' ? 'Mode terang' : 'Mode gelap'}</span>
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+
+      <SidebarMenuItem>
+        <SidebarMenuButton tooltip="Keluar" onClick={() => void logout()}>
+          <LogOut aria-hidden="true" />
+          <span>Keluar</span>
         </SidebarMenuButton>
       </SidebarMenuItem>
     </SidebarMenu>
