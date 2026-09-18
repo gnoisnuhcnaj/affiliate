@@ -62,14 +62,17 @@ export function WorkspaceList({
   }
 
   return (
-    // `-mr-2.5` pulls the scroller 10px INTO the pane's right padding, which is
-    // exactly the width of the scrollbar — so the bar sits in the padding and
-    // the card keeps its full 24px on BOTH sides.
+    // The scrollbar sits ON the pane's border: the scroller is pulled out by
+    // the pane's whole right padding (`-mr-6`), so the bar's right edge lands
+    // on the border line rather than floating 14px inside it.
     //
-    // No matching `pr`: adding one puts the 10px back and the padding goes
-    // asymmetric again (measured 25px left / 35px right). The scrollbar already
-    // reserves its own space; padding for it as well counts it twice.
-    <div className="-mr-2.5 flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
+    // `pr-3.5` is then the SMALLEST padding that keeps the card's own 24px
+    // intact: the bar (10px) plus this (14px) together fill the 24px, so the
+    // card still stops at the same place from either edge — measured 25/25.
+    // Padding for the bar without pulling the scroller out would count it twice
+    // and push the card 10px too far left; pulling the scroller out without
+    // padding would run the card underneath the bar.
+    <div className="-mr-6 flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-3.5">
       {rows.map((row) => {
         const selected = row.contentId === selectedId
         return (
