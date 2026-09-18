@@ -23,6 +23,13 @@ interface ContentViewSwitcherProps {
   products: UploadableProduct[]
   /** ?item= deep link — the album view auto-opens that item's preview. */
   initialItemId?: string | null
+  /**
+   * Page-level controls (+ New Content, Caption Template) rendered on the same
+   * row as the view switcher and filters. Passed in rather than rendered above
+   * the switcher so the whole page has ONE control row — the row that used to
+   * sit opposite the page heading, which no longer exists (ADR-0028).
+   */
+  headerActions?: React.ReactNode
 }
 
 // Same tab pattern as ProductViewSwitcher on the Brand Product page:
@@ -30,7 +37,7 @@ interface ContentViewSwitcherProps {
 // The filter bar shares the tab row (pinned right) so BOTH views consume
 // the same slice — filtering and registry-name resolution (ADR-0001)
 // happen once here, not inside each view.
-export function ContentViewSwitcher({ contents, products, initialItemId }: ContentViewSwitcherProps) {
+export function ContentViewSwitcher({ contents, products, initialItemId, headerActions }: ContentViewSwitcherProps) {
   const [activeTab, setActiveTab] = useState<'album' | 'table'>('album')
   const [search, setSearch] = useState('')
   const [brandFilter, setBrandFilter] = useState('all')
@@ -126,19 +133,21 @@ export function ContentViewSwitcher({ contents, products, initialItemId }: Conte
 
   return (
     <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as 'album' | 'table')} className="w-full">
-      {/* Tab group left, filter bar right — one row */}
+      {/* One control row: view switcher, page actions, filters. Wraps rather
+          than scrolling, so nothing is clipped on a narrow window. */}
       <div className="flex flex-wrap items-center gap-3">
-        <TabsList className="grid w-[320px] grid-cols-2">
-          <TabsTrigger value="album" className="flex items-center gap-2">
+        {/* Icons only: the labels cost width the Workspace needs, and the two
+            glyphs are unambiguous once seen. Each keeps an accessible name. */}
+        <TabsList className="grid w-[88px] shrink-0 grid-cols-2">
+          <TabsTrigger value="album" aria-label="Gallery" title="Gallery" className="flex items-center justify-center">
             {/* Album icon */}
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
               <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
               <circle cx="9" cy="9" r="2" />
               <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
             </svg>
-            Gallery
           </TabsTrigger>
-          <TabsTrigger value="table" className="flex items-center gap-2">
+          <TabsTrigger value="table" aria-label="List" title="List" className="flex items-center justify-center">
             {/* List/Table icon */}
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
               <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
@@ -146,9 +155,10 @@ export function ContentViewSwitcher({ contents, products, initialItemId }: Conte
               <line x1="7" x2="17" y1="12" y2="12" />
               <line x1="7" x2="12" y1="16" y2="16" />
             </svg>
-            List
           </TabsTrigger>
         </TabsList>
+
+        {headerActions && <div className="flex shrink-0 items-center gap-2">{headerActions}</div>}
 
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <div className="relative">
@@ -157,11 +167,11 @@ export function ContentViewSwitcher({ contents, products, initialItemId }: Conte
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Cari ID Content, produk..."
-              className="w-48 pl-9"
+              className="w-44 pl-9"
             />
           </div>
           <Select value={brandFilter} onValueChange={setBrandFilter}>
-            <SelectTrigger className="w-[140px]">
+            <SelectTrigger className="w-[124px]">
               <SelectValue placeholder="Brand" />
             </SelectTrigger>
             <SelectContent>
@@ -174,7 +184,7 @@ export function ContentViewSwitcher({ contents, products, initialItemId }: Conte
             </SelectContent>
           </Select>
           <Select value={picFilter} onValueChange={setPicFilter}>
-            <SelectTrigger className="w-[140px]">
+            <SelectTrigger className="w-[124px]">
               <SelectValue placeholder="PIC" />
             </SelectTrigger>
             <SelectContent>
@@ -187,7 +197,7 @@ export function ContentViewSwitcher({ contents, products, initialItemId }: Conte
             </SelectContent>
           </Select>
           <Select value={methodFilter} onValueChange={setMethodFilter}>
-            <SelectTrigger className="w-[160px]">
+            <SelectTrigger className="w-[136px]">
               <SelectValue placeholder="Metode" />
             </SelectTrigger>
             <SelectContent>

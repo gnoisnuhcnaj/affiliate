@@ -35,23 +35,25 @@ export default async function ContentPage({ searchParams }: { searchParams: Prom
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-2xl font-semibold tracking-tight">Content</h2>
-          <p className="text-sm text-muted-foreground">
-            Satu library aset — single photo, carousel, dan reel siap dipakai ulang.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <CaptionTemplateDialog captionTemplate={await getCaptionTemplate(typedDb)} />
-          <NewContentSheet products={allProducts} picMembers={picMembers} nextNumber={nextNumber} />
-        </div>
-      </div>
+      {/* No page heading: the sidebar entry already says where we are, and the
+          Workspace (ADR-0028) needs the vertical space. The controls that used
+          to sit opposite the heading now share one row with the view switcher
+          and the filters. */}
       {items.length === 0 ? (
         <p className="text-sm text-muted-foreground">Belum ada konten. Tambahkan lewat tombol + New Content di atas.</p>
       ) : (
         // Unknown ?item ids simply match no card — silently ignored.
-        <ContentViewSwitcher contents={items} products={allProducts} initialItemId={item ?? null} />
+        <ContentViewSwitcher
+          contents={items}
+          products={allProducts}
+          initialItemId={item ?? null}
+          headerActions={
+            <>
+              <CaptionTemplateDialog captionTemplate={await getCaptionTemplate(typedDb)} />
+              <NewContentSheet products={allProducts} picMembers={picMembers} nextNumber={nextNumber} />
+            </>
+          }
+        />
       )}
     </div>
   )
