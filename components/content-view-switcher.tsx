@@ -241,10 +241,14 @@ export function ContentViewSwitcher({ contents, products, initialItemId, headerA
               Reset
             </Button>
           )}
-          {/* Page actions keep the right edge, so the row reads
-              left-to-right as view · filters · … · action. */}
-          {headerActions && <div className="ml-auto flex shrink-0 items-center gap-2">{headerActions}</div>}
         </div>
+
+        {/* OUTSIDE the filter block, and that is the point: `ml-auto` pushes to
+            the end of its own flex PARENT. Inside the block it only reached the
+            block's right edge, which sits mid-row — measured, the button ended
+            at 903px in a 1440px window. As a sibling it takes the row's real
+            right edge. */}
+        {headerActions && <div className="ml-auto flex shrink-0 items-center gap-2">{headerActions}</div>}
       </div>
 
       <TabsContent value="album" className="mt-4">
