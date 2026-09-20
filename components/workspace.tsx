@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { useMorphingDialog } from '@/components/core/morphing-dialog'
@@ -64,21 +64,51 @@ export function Workspace({
   onClose: () => void
   /** Keeps `?item=` in step with the selection. */
   onContentChange?: (contentId: string) => void
-  /** Shared-layout id, handed to the centre pane so IT morphs. */
+  /** Shared-layout id, handed to the card so IT morphs. */
   morphLayoutId?: string
 }) {
   const router = useRouter()
-  // Closing goes through the dialog first, so the morph can play BACK to the
-  // thumbnail. Clearing the parent's selection immediately — which is what
-  // `onClose` does — unmounts this whole subtree, and an unmounted element has
-  // nothing left to animate: the Workspace vanished instead of shrinking, which
-  // is the abrupt close the operator reported.
-  const { setIsOpen } = useMorphingDialog()
-  const close = useCallback(() => {
-    setIsOpen(false)
+  /**
+   * The dialog's own open state.
+   *
+   * Closing goes through it first so the morph can play BACK to the thumbnail:
+   * clearing the parent's selection immediately — which is what `onClose` does —
+   * unmounts this whole subtree, and an unmounted element has nothing left to
+   * animate. The Workspace vanished instead of shrinking, which is the abrupt
+   * close the operator reported.
+   *
+   * It also drives the shell's chrome fade (`closing` below), so Escape and an
+   * outside click — which close the dialog DIRECTLY, never through `close` —
+   * get the same fade as the back control.
+   */
+  const { isOpen, setIsOpen } = useMorphingDialog()
+
+  /**
+   * Whatever closed the dialog, the parent has to hear about it — once.
+   *
+   * Escape and an outside click never pass through `close`, and without this the
+   * parent's selection would stay set. The grid mounts a dialog only for the
+   * SELECTED card, so the next click on a different card would find the host
+   * still pointing at the old one and open nothing at all.
+   *
+   * `hasOpened` keeps the mount frame out of it: the dialog starts closed, so
+   * `isOpen` is false for one render before the open effect runs, and the parent
+   * must not be told to close before the thing ever opened.
+   */
+  const hasOpened = useRef(false)
+  useEffect(() => {
+    if (isOpen) {
+      hasOpened.current = true
+      return
+    }
+    if (!hasOpened.current) return
     // Long enough for the spring to land; short enough not to feel stuck.
-    window.setTimeout(onClose, 350)
-  }, [setIsOpen, onClose])
+    const timer = window.setTimeout(onClose, 350)
+    return () => window.clearTimeout(timer)
+  }, [isOpen, onClose])
+
+  /** The back control: the notification above is the effect's job. */
+  const close = useCallback(() => setIsOpen(false), [setIsOpen])
 
   const [rows, setRows] = useState<WorkspaceRow[]>(initialRows ?? [])
   const [selectedId, setSelectedId] = useState(initialContentId)
@@ -265,9 +295,12 @@ export function Workspace({
     <>
       <WorkspacePanes
         onClose={close}
-        morphLayoutId={morphLayoutId}
+        // Safe to read directly: the shell only exists while the dialog is open
+        // (MorphingDialogContainer renders its children only then), so a false
+        // `isOpen` here always means an exit is in flight — never a cold mount.
+        closing={!isOpen}
         list={<WorkspaceList rows={rows} selectedId={selectedId} onSelect={select} />}
-        content={product ? <WorkspaceContent product={product} /> : null}
+        content={product ? <WorkspaceContent product={product} morphLayoutId={morphLayoutId} /> : null}
         detail={
         <WorkspaceTabs
           value={tab}

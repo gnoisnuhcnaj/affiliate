@@ -1,7 +1,7 @@
 'use client'
 
 import type { ReactNode } from 'react'
-import { motion } from 'motion/react'
+import { motion, type Transition } from 'motion/react'
 import { ArrowLeft } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
@@ -31,15 +31,46 @@ import { Button } from '@/components/ui/button'
  * the same size. Fixing it to the widest thing it can hold hands the slack to
  * the pane that can actually use it.
  *
+ * 15% is the operator's call, twice narrowed from 18%: the card and its strip do
+ * not need the width, and the detail pane — where the caption and draft are
+ * actually written — does.
+ *
+ * The floor is NOT the chip row (four 14px icons plus gaps need ~96px, which
+ * holds down to ~11%). It is the card's bottom line: ID Content and the method
+ * badge share one row, and the badge never shrinks. Measured, the widest badge
+ * is "Re-edit Asset" at 74px, plus the code (41px), the gap (8px) and the
+ * overlay's padding (32px) — 155px of thumbnail. 14% gives 148px and clipped
+ * 001-S to "00…"; 15% gives 162px and holds. Re-measure before going lower.
+ *
  * `--workspace-centre` is the card's column: the slide strip (144px) + the gap
  * (32px) + the card, whose width follows from the pane height at 9:16.
  */
-const PANES = { list: '18%' } as const
+const PANES = { list: '15%' } as const
+
+/**
+ * Fade for the chrome that does NOT morph: the white scrim, the left list pane
+ * and the right detail pane.
+ *
+ * These used to be opaque and static, so the whole transition happened on a
+ * blank white sheet: the centre pane shrank toward a thumbnail nobody could
+ * see, and the gallery popped back the instant the shell unmounted. Fading them
+ * lets the gallery stay visible underneath, which is what makes the card read
+ * as coming OUT of its thumbnail (the preview morph has always worked this way
+ * — its shell is transparent).
+ *
+ * Faster than the morph spring on purpose: the chrome is scenery, and holding
+ * it any longer would leave the panes half-visible over the shrinking card.
+ */
+const CHROME_FADE: Transition = { duration: 0.22, ease: 'easeOut' }
+
+/** Shared classes for the two side panes, so their fade stays in lockstep. */
+const SIDE_PANE_CLASS =
+  'flex min-h-0 flex-col overflow-hidden rounded-[20px] border bg-background p-6'
 
 export interface WorkspaceShellProps {
   /** Left pane — the library list. */
   list: ReactNode
-  /** Centre pane — the selected Content. */
+  /** Centre pane — the selected Content, which is also the morphing element. */
   content: ReactNode
   /** Right pane — the tabbed detail. */
   detail: ReactNode
@@ -47,20 +78,35 @@ export interface WorkspaceShellProps {
   headerActions?: ReactNode
   onClose: () => void
   /**
-   * Shared-layout id that makes the CENTRE PANE the morphing element.
+   * True while the Workspace is on its way out.
    *
-   * The upstream examples morph the dialog box itself, which works when the box
-   * is a modest card. This box is the whole viewport, so morphing it dragged
-   * every pane along and, on close, shrank the entire Workspace into one
-   * thumbnail. Handing the id to the pane instead makes the card the thing that
-   * travels — the behaviour the reference component is built around.
+   * Drives the chrome fade. It is read from the dialog's own open state by the
+   * caller, so EVERY close path gets it — the back control, Escape and an
+   * outside click all flip that one boolean.
    */
-  morphLayoutId?: string
+  closing?: boolean
 }
 
 /**
- * The layout itself, with no portal and no motion — so a caller can render it
- * inline. `WorkspaceOverlay` is the morphing host built on top of this.
+ * The layout itself, with no portal — so a caller can render it inline.
+ *
+ * The chrome — the white sheet, the three pane frames, the header — is SCENERY:
+ * it fades in behind the card as the card flies out of its thumbnail, and fades
+ * out again as the card flies back, so the gallery stays visible through both
+ * ends of the transition. That is what makes the morph read as a photo leaving
+ * and returning to its thumbnail; with an opaque sheet in the way, the card
+ * travelled across a blank white page and the gallery popped back the instant
+ * the shell unmounted.
+ *
+ * Every chrome element is a SIBLING of the card, never its container. Opacity on
+ * an ancestor multiplies into every descendant, so a fading wrapper would drag
+ * the card down with it — a child can never be more opaque than its parent.
+ *
+ * The CARD itself (strip + 9:16 frame) is rendered by the caller through
+ * `content`, which carries the shared-layout id. It is not in this file because
+ * only the card's own component knows which box is exactly the card's: the
+ * morph lands wherever its box is, and a box even 100px wider than the photo
+ * leaves the card visibly short of the thumbnail it came from.
  */
 export function WorkspacePanes({
   list,
@@ -68,8 +114,14 @@ export function WorkspacePanes({
   detail,
   headerActions,
   onClose,
-  morphLayoutId,
+  closing = false,
 }: WorkspaceShellProps) {
+  const chrome = {
+    initial: { opacity: 0 },
+    animate: { opacity: closing ? 0 : 1 },
+    transition: CHROME_FADE,
+  } as const
+
   return (
     <div
       // The centre pane's width, derived rather than guessed.
@@ -96,9 +148,16 @@ export function WorkspacePanes({
           '--workspace-centre': 'calc(200px + min(var(--workspace-pane-h), 853px) * 9 / 16)',
         } as React.CSSProperties
       }
-      className="flex h-full min-h-0 flex-col gap-3"
+      // The gutter lives HERE rather than on the dialog box, so the sheet below
+      // can cover the whole surface including the gutter. Padding on the dialog
+      // box would leave a ring of gallery showing through at rest.
+      className="relative flex h-full min-h-0 flex-col gap-3 p-4 lg:p-6"
     >
-      <div className="flex items-center gap-2">
+      {/* The sheet the panes sit on — the surface that used to be the dialog's
+          own background, now its own fading layer. */}
+      <motion.div {...chrome} aria-hidden="true" className="absolute inset-0 bg-background" />
+
+      <motion.div {...chrome} className="relative flex items-center gap-2">
         {/* Icon-only back control. It lives in the Workspace header rather than
             the site header — it belongs to this surface, and the site header is
             shared by every page.
@@ -111,18 +170,21 @@ export function WorkspacePanes({
           <ArrowLeft aria-hidden="true" />
         </Button>
         <div className="ml-auto flex shrink-0 items-center gap-2">{headerActions}</div>
-      </div>
+      </motion.div>
 
       <div className="flex min-h-0 flex-1 gap-6">
-        <section
+        <motion.section
+          {...chrome}
           style={{ width: PANES.list }}
-          className="flex min-h-0 shrink-0 flex-col overflow-hidden rounded-[20px] border p-6"
+          className={`relative shrink-0 ${SIDE_PANE_CLASS}`}
           aria-label="Daftar Content"
         >
           {list}
-        </section>
-        <motion.section
-          layoutId={morphLayoutId}
+        </motion.section>
+        {/* The centre pane draws NOTHING itself — no background, no border. What
+            the user reads as "the pane" is the chrome layer below it, a sibling
+            of the card so it can fade while the card stays solid. */}
+        <section
           style={
             {
               width: 'var(--workspace-centre, 46%)',
@@ -136,20 +198,26 @@ export function WorkspacePanes({
               '--workspace-pane-content': 'calc(var(--workspace-pane-h) - 3rem)',
             } as React.CSSProperties
           }
-          className="flex min-h-0 shrink-0 flex-col items-center justify-center overflow-hidden rounded-[20px] border p-6"
+          className="relative flex min-h-0 shrink-0 flex-col items-center justify-center p-6"
           aria-label="Content yang dipilih"
         >
+          <motion.div
+            {...chrome}
+            aria-hidden="true"
+            className="absolute inset-0 rounded-[20px] border bg-background"
+          />
           {content}
-        </motion.section>
+        </section>
         {/* No width: `flex-1` takes everything the other two leave, so a wider
             window grows the pane that holds the editors rather than adding
             margin around a card that cannot get any bigger. */}
-        <section
-          className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[20px] border p-6"
+        <motion.section
+          {...chrome}
+          className={`relative min-w-0 flex-1 ${SIDE_PANE_CLASS}`}
           aria-label="Rincian Content"
         >
           {detail}
-        </section>
+        </motion.section>
       </div>
     </div>
   )

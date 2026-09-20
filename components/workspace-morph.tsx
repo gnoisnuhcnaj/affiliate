@@ -123,12 +123,17 @@ export function WorkspaceMorph({
             // `useSidebar()` still works, because React context crosses the
             // portal even though the DOM does not.
             style={{ left: sidebarGap, right: 0 }}
-            className="fixed inset-y-0 max-w-none gap-0 overflow-visible rounded-none border-0 bg-background p-4 shadow-none ring-0 lg:p-6"
-            // The CENTRE PANE morphs, not this box. This box is the whole
-            // viewport: morphing it dragged all three panes along and, on close,
-            // shrank the entire Workspace into one thumbnail — the "weird morph"
-            // the operator reported. `null` opts the box out; the pane carries
-            // the shared id instead (see WorkspacePanes.morphLayoutId).
+            // No background and no padding of its own: this box is the whole
+            // viewport, so an opaque fill here would hide the gallery for the
+            // entire flight and the card would travel across a blank page. The
+            // white surface lives INSIDE, in `WorkspacePanes`, as a layer that
+            // fades on its own — and the gutter moved there with it, since
+            // padding here would leave a ring the sheet could not cover.
+            className="fixed inset-y-0 max-w-none gap-0 overflow-visible rounded-none border-0 shadow-none ring-0"
+            // The CARD morphs, not this box — see WorkspaceContent. Morphing the
+            // viewport-sized box dragged all three panes along and, on close,
+            // shrank the whole Workspace into one thumbnail: the "weird morph"
+            // the operator reported.
             layoutId={null}
           >
             <MorphingDialogTitle className="sr-only">Workspace: {label}</MorphingDialogTitle>

@@ -1,5 +1,6 @@
 'use client'
 
+import { motion } from 'motion/react'
 import { mediaKindFor, mediaProxyUrl } from '@/lib/photos'
 import { CarouselBody, type ProductForCarousel } from './product-carousel-modal'
 
@@ -13,8 +14,34 @@ import { CarouselBody, type ProductForCarousel } from './product-carousel-modal'
  *
  * `hideNavigation` then removes the controls that would page it anyway, and the
  * slide strip stays as the only navigation inside this Content.
+ *
+ * ## The morph
+ *
+ * The card's own box below is what flies out of the clicked thumbnail and back
+ * into it — the same box the preview morph animates, which is why both read as
+ * "the photo grew out of the thumbnail".
+ *
+ * The id deliberately does NOT go on the pane. The pane is a bordered, padded,
+ * background-painted frame, and morphing THAT dragged a white panel across the
+ * gallery: the panel reached full opacity while still at 75% scale, so the first
+ * thing the eye caught was a white rectangle materialising rather than a photo
+ * growing. This box paints nothing, so the only thing travelling is the photo.
+ *
+ * The box is sized to the CARD (the pane's height at 9:16), not to the pane or
+ * the row it sits in. Motion lands the flight on the box's own edges, so a box
+ * wider than the card — one that also covered the strip's column, say — would
+ * put the photo down 74px to the right of the thumbnail it came from (measured
+ * at 1440x900, where the flight runs at 0.42 scale). The aspect ratio gives the
+ * width for free: same height as the card, same ratio, so same width.
  */
-export function WorkspaceContent({ product }: { product: ProductForCarousel }) {
+export function WorkspaceContent({
+  product,
+  morphLayoutId,
+}: {
+  product: ProductForCarousel
+  /** Shared-layout id for the morph — carried by the card's own box. */
+  morphLayoutId?: string
+}) {
   const isReel = product.jenis === 'reel' || mediaKindFor(product.videoFilename ?? '') === 'video'
   const src = mediaProxyUrl(product.videoFilename ?? product.filename)
 
@@ -32,29 +59,37 @@ export function WorkspaceContent({ product }: { product: ProductForCarousel }) {
     // takes no space in this flex box. Without it the card would centre in the
     // full pane and the strip — hanging to its left — would cross the border,
     // where `overflow-hidden` silently cuts it (measured 74px lost at 1440px).
+    //
+    // This row is NOT the morphing element (see above); the card box below is.
+    // It must not clip either — the strip hangs OUTSIDE that box by design.
     <div className="flex h-full min-h-0 w-full items-stretch justify-start pl-[176px]">
-      {isReel ? (
-        // A reel is one video, not a list of slides: the carousel body renders
-        // per-product cards and has nothing to show for it. The video gets the
-        // same 9:16 box so the pane reads the same whatever the jenis.
-        <div className="relative aspect-[9/16] h-full max-w-full overflow-hidden rounded-[38px] bg-black">
-          <video
-            src={src}
-            controls
-            playsInline
-            preload="metadata"
-            aria-label={`Video ${product.contentCode ?? ''}`}
-            className="h-full w-full object-contain"
+      <motion.div
+        layoutId={morphLayoutId}
+        className="relative aspect-[9/16] h-full max-w-full shrink-0"
+      >
+        {isReel ? (
+          // A reel is one video, not a list of slides: the carousel body renders
+          // per-product cards and has nothing to show for it. The video gets the
+          // same 9:16 box so the pane reads the same whatever the jenis.
+          <div className="relative h-full w-full overflow-hidden rounded-[38px] bg-black">
+            <video
+              src={src}
+              controls
+              playsInline
+              preload="metadata"
+              aria-label={`Video ${product.contentCode ?? ''}`}
+              className="h-full w-full object-contain"
+            />
+          </div>
+        ) : (
+          <CarouselBody
+            products={[product]}
+            initialIndex={0}
+            onClose={() => {}}
+            chrome={{ fillHeight: true, hideNavigation: true }}
           />
-        </div>
-      ) : (
-        <CarouselBody
-          products={[product]}
-          initialIndex={0}
-          onClose={() => {}}
-          chrome={{ fillHeight: true, hideNavigation: true }}
-        />
-      )}
+        )}
+      </motion.div>
     </div>
   )
 }
