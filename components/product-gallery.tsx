@@ -152,9 +152,12 @@ export function ProductGallery({
                       >
                         {product.name}
                       </span>
-                      {/* Brand on the left, freshness badge right beside it —
-                          same recipe as the /content overlay. The badge never
-                          shrinks, so a long brand name can't squeeze it out. */}
+                      {/* Brand on the left, freshness badge right beside it.
+                          NOT the /content recipe any more: there the two badges
+                          moved to the card's corners (see CardOverlay), while
+                          this registry card has no method badge and keeps its
+                          age inline with the brand. The badge never shrinks, so
+                          a long brand name can't squeeze it out. */}
                       <div className="flex items-baseline gap-1.5">
                         {product.brand && (
                           <span

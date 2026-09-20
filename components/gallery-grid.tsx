@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useRef } from 'react'
 import { useRouter } from 'next/navigation'
-import { Images } from 'lucide-react'
 import { InView } from '@/components/core/in-view'
 import type { ProductForCarousel } from './product-carousel-modal'
 import { ProductCarouselMorph } from './product-carousel-morph'
@@ -49,10 +48,63 @@ const CARD_VARIANTS = {
 }
 
 /**
- * Bottom overlay shared by every card variant: ID Content on the first line,
- * jenis below — both left-aligned. The media itself identifies the item;
- * product identity lives in the detail modal.
+ * Thumbnail overlay: ID Content over jenis in the bottom-left, with the two
+ * badges at the CORNERS rather than in the text rows.
+ *
+ *   top-right    — age ("New", "7 days"), the "is this fresh?" glance
+ *   bottom-right — method ("AI Generate", "Belum diisi"), the "how was this
+ *                  made?" glance
+ *
+ * Both moved out of the bottom text rows because they are metadata ABOUT the
+ * asset, not part of its name: sharing a line with jenis made the eye read four
+ * things as one sentence. Corners also survive truncation — the rows now have
+ * the full card width for the code and jenis.
+ *
+ * The media itself identifies the item; product identity lives in the detail
+ * modal.
  */
+/**
+ * The card box, shared by every thumbnail surface.
+ *
+ * `@container/card` is load-bearing, not decoration: the badges inside size
+ * themselves against THIS box (see BADGE_SIZE). It is declared here, on the
+ * card, rather than on the page, because the same page shows two very different
+ * cards at once — the gallery grid and the Workspace's narrow left pane.
+ */
+const CARD_SHELL =
+  'group relative overflow-hidden rounded-[20px] border bg-card text-left @container/card'
+
+/**
+ * Badge geometry, in three tiers.
+ *
+ * One pill serves cards of very different widths: the gallery grid runs ~259px
+ * at a 1470px window, while the Workspace's left pane is ~162px. At the base
+ * size the same 66px pill is 26% of the first and 35% of the second — a label
+ * on one card and a banner on the other. The steps keep it near a quarter of
+ * the card at every size, which is the proportion the gallery was approved at.
+ *
+ * Measured on a real 162px card: 9px/4px = 57px (35%), 8px/4px = 52px (32%),
+ * 8px/2px = 48px (30%), 7px/2px = 42px (26%). The middle tier is the default
+ * landing spot for the left pane; the smallest is there for narrow windows,
+ * where the pane shrinks further.
+ *
+ * Container queries, not media queries: both cards are on screen at the SAME
+ * time, so the viewport cannot tell them apart — the card's own width can. And
+ * because `container-type: inline-size` measures the LAYOUT box, transforms do
+ * not affect it: the badge holds its size for the whole morph flight instead of
+ * resizing frame by frame.
+ */
+const BADGE_SIZE =
+  'px-1.5 py-px text-[10px] font-semibold leading-4 @max-[200px]/card:px-1 @max-[200px]/card:text-[8px] @max-[200px]/card:leading-3 @max-[150px]/card:px-0.5 @max-[150px]/card:text-[7px] @max-[150px]/card:leading-[10px]'
+
+/**
+ * Corner insets, matching the overlay's own padding so all four corners sit at
+ * the same distance from the edge. They step down with the badges: 16px is 6%
+ * of a gallery card but 10% of a left-pane one.
+ */
+const CORNER_INSET = 'right-4 top-4 @max-[200px]/card:right-3 @max-[200px]/card:top-3'
+const OVERLAY_INSET = 'px-4 pb-4 @max-[200px]/card:px-3 @max-[200px]/card:pb-3'
+
 /**
  * Small pill naming how the asset was produced.
  *
@@ -63,13 +115,13 @@ const CARD_VARIANTS = {
 function CreationBadge({ method }: { method?: CreationMethod | null }) {
   if (method === null || method === undefined) {
     return (
-      <span className="shrink-0 whitespace-nowrap rounded-full bg-white/15 px-1.5 py-px text-[10px] font-medium leading-4 text-white/70 shadow-sm">
+      <span className={`shrink-0 whitespace-nowrap rounded-full bg-white/15 font-medium text-white/70 shadow-sm ${BADGE_SIZE}`}>
         Belum diisi
       </span>
     )
   }
   return (
-    <span className="shrink-0 whitespace-nowrap rounded-full bg-white/90 px-1.5 py-px text-[10px] font-semibold leading-4 text-black shadow-sm">
+    <span className={`shrink-0 whitespace-nowrap rounded-full bg-white/90 text-black shadow-sm ${BADGE_SIZE}`}>
       {CREATION_METHOD_LABELS[method]}
     </span>
   )
@@ -80,30 +132,39 @@ export function CardOverlay({ photo, now }: { photo: GalleryPhoto; now: Date | n
   // for that first paint, which keeps server and client markup identical.
   const freshness = now ? freshnessLabel(photo.uploadedAt, now) : null
   return (
-    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent px-4 pb-4">
-      <span className="block truncate font-mono text-sm font-medium text-white drop-shadow-md">
-        {photo.contentCode ?? '—'}
-      </span>
-      {/* Jenis on the left, freshness badge right beside it. The badge shrinks
-          never (whitespace-nowrap) while the text truncates, so a long jenis
-          never squeezes "New" out of the card. */}
-      <div className="flex items-baseline gap-1.5">
-        <span className="truncate text-xs text-white/75 drop-shadow-md">
-          {JENIS_LABELS[photo.jenis] ?? photo.jenis}
-        </span>
-        {/* Metode creation next to jenis: both answer "what is this?" at a
-            glance, so they read as one line of labels. A row with no method
-            gets a dimmed "Belum diisi" instead of nothing — an absent badge
-            would be indistinguishable from "not applicable". */}
-        <CreationBadge method={photo.creationMethod} />
-        <FreshnessBadge label={freshness} />
+    <>
+      {/* Age, top-right. Floats on the photo rather than in a gradient: at the
+          top edge there is no text under it to keep legible. */}
+      <div className={`absolute flex ${CORNER_INSET}`}>
+        <FreshnessBadge label={freshness} className={BADGE_SIZE} />
       </div>
-    </div>
+      <div className={`absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent ${OVERLAY_INSET}`}>
+        {/* `justify-between` puts the method badge on the card's bottom-RIGHT
+            edge while keeping it on the gradient, so it stays legible over any
+            photo. The code truncates instead of pushing the badge out.
+
+            At the narrowest tier the two CANNOT share the row — a 42px badge
+            leaves 20px for the code, which renders "0…". So they stack: the
+            code keeps the full width and the badge drops to its own line,
+            still right-aligned. The gradient grows with the content. */}
+        <div className="flex items-end justify-between gap-2 @max-[150px]/card:flex-col @max-[150px]/card:items-end @max-[150px]/card:gap-1">
+          <div className="min-w-0 @max-[150px]/card:w-full">
+            <span className="block truncate font-mono text-sm font-medium text-white drop-shadow-md">
+              {photo.contentCode ?? '—'}
+            </span>
+            <span className="block truncate text-xs text-white/75 drop-shadow-md">
+              {JENIS_LABELS[photo.jenis] ?? photo.jenis}
+            </span>
+          </div>
+          <CreationBadge method={photo.creationMethod} />
+        </div>
+      </div>
+    </>
   )
 }
 
 /**
- * The card's visuals — cover media, slide-count pill, bottom overlay.
+ * The card's visuals — cover media and the corner overlay.
  *
  * Extracted so every surface renders the same card: the preview morph, the
  * Workspace morph, and the Workspace's left-panel rows. The overlay the user
@@ -132,12 +193,6 @@ export function GalleryCardMedia({ photo, now }: { photo: GalleryPhoto; now: Dat
           decoding="async"
           className="aspect-[4/5] w-full object-cover"
         />
-      )}
-      {photo.jenis === 'carousel' && (photo.slideFilenames?.length ?? 0) > 0 && (
-        <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-black/60 px-2 py-0.5 text-xs font-medium text-white">
-          <Images className="h-3 w-3" aria-hidden />
-          {1 + (photo.slideFilenames?.length ?? 0)}
-        </span>
       )}
       <CardOverlay photo={photo} now={now} />
     </>
@@ -233,7 +288,7 @@ export function GalleryGrid({
                 key={photo.id}
                 label={photo.contentCode ?? ''}
                 cardVariants={CARD_VARIANTS}
-                cardClassName="group relative overflow-hidden rounded-[20px] border bg-card text-left"
+                cardClassName={CARD_SHELL}
                 card={<GalleryCardMedia photo={photo} now={now} />}
                 onSelect={() => onSelectItem?.(photo.id)}
               >
@@ -251,7 +306,7 @@ export function GalleryGrid({
                 autoOpen={photo.id === autoOpenItemId}
                 onPhotoDeleted={() => router.refresh()}
                 cardVariants={CARD_VARIANTS}
-                cardClassName="group relative overflow-hidden rounded-[20px] border bg-card text-left"
+                cardClassName={CARD_SHELL}
                 card={<GalleryCardMedia photo={photo} now={now} />}
               />
             ))}
@@ -263,7 +318,7 @@ export function GalleryGrid({
             <div
               key={photo.id}
               ref={photo.id === autoOpenItemId ? reelRef : undefined}
-              className="group relative overflow-hidden rounded-[20px] border bg-card text-left"
+              className={CARD_SHELL}
             >
               <video
                 src={`/videos/${photo.videoFilename ?? ''}`}

@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { cn } from '@/lib/utils'
 
 /**
  * "Now" for client-rendered date math, or null before the first client paint.
@@ -29,21 +30,23 @@ export function useBusinessNow(): Date | null {
 }
 
 /**
- * Age badge for a freshly created card, shown beside the card's own label.
- * Renders nothing when `label` is null — items past the 7-day window (or with
- * an unreadable date) simply get no badge.
+ * Age badge for a freshly created card. Renders nothing when `label` is null —
+ * items past the 7-day window (or with an unreadable date) simply get no badge.
  *
- * `shrink-0 whitespace-nowrap` is deliberate: the neighbouring label truncates
- * instead, so a long brand name or jenis never squeezes the badge out. Purely
- * decorative — the creation date is already readable in the detail view, so
- * screen readers skip it.
+ * `shrink-0 whitespace-nowrap` is deliberate: when it shares a row with a label,
+ * the label truncates instead, so a long brand name or jenis never squeezes the
+ * badge out. Purely decorative — the creation date is already readable in the
+ * detail view, so screen readers skip it.
  */
-export function FreshnessBadge({ label }: { label: string | null }) {
+export function FreshnessBadge({ label, className }: { label: string | null; className?: string }) {
   if (!label) return null
   return (
     <span
       aria-hidden
-      className="shrink-0 whitespace-nowrap rounded-full bg-primary px-1.5 py-px text-[10px] font-semibold leading-4 text-primary-foreground shadow-sm"
+      className={cn(
+        'shrink-0 whitespace-nowrap rounded-full bg-primary px-1.5 py-px text-[10px] font-semibold leading-4 text-primary-foreground shadow-sm',
+        className,
+      )}
     >
       {label}
     </span>

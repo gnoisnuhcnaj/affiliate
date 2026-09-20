@@ -103,12 +103,17 @@ export function WorkspaceList({
             {/* Keyed on the row so a new selection remounts the comet rather
                 than inheriting the previous row's finished animation. */}
             {selected && <BorderTrail key={row.contentId} size={36} transition={{ type: 'tween', repeat: Infinity, duration: 4, ease: 'linear' }} />}
-            {/* The SAME card as the gallery's — media, slide-count pill, and
-                the ID/jenis/metode/freshness overlay — because a Content should
+            {/* The SAME card as the gallery's — media and the
+                ID/jenis/metode/freshness overlay — because a Content should
                 not look like a different thing depending on where you see it.
                 `relative` + `overflow-hidden` is what the overlay anchors to
-                and what keeps it inside the rounded corner. */}
-            <div className="relative w-full overflow-hidden rounded-lg">
+                and what keeps it inside the rounded corner.
+
+                `@container/card` is what lets the badges inside size themselves
+                against THIS thumbnail: it is ~162px here against ~259px in the
+                gallery, and a pill that reads as a label on one is a banner on
+                the other. See BADGE_SIZE in gallery-grid.tsx. */}
+            <div className="relative w-full overflow-hidden rounded-lg @container/card">
               <GalleryCardMedia photo={row.photo} now={now} />
             </div>
 
