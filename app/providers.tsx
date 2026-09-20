@@ -9,11 +9,22 @@ import { ThemeProvider as NextThemesProvider } from "next-themes"
 // component"). Hydration mismatches are covered by suppressHydrationWarning
 // on <html> in app/layout.tsx instead.
 //
-// Known-benign dev-only warning: even ungated, next-themes 0.4.6 (latest as of
-// 2026-08) renders its inline ThemeScript via createElement("script") inside
-// this client tree, so React 19 logs "Encountered a script tag..." on every
-// hydration. Upstream issue, no release fixes it yet; the script still runs
-// from the SSR HTML and prod output is unaffected. Do not chase it.
+// The "Encountered a script tag" error that used to appear here on every dark
+// load is GONE — and it was never next-themes' fault. Measured 2026-09-19:
+// with a theme mismatch anywhere in the tree, React recovers from the failed
+// hydration by re-rendering on the client, and that re-render is what walks
+// into next-themes' inline <script> and complains. Remove the mismatch and the
+// script-tag error disappears with it:
+//
+//   theme   old NavUser label   script-tag error
+//   light   0 mismatches        0
+//   dark    1 mismatch          1  (3/3 runs)
+//
+// The mismatch was `resolvedTheme` being undefined during SSR — see the label
+// in components/app-sidebar.tsx, which now picks its half with CSS instead.
+// If this error ever returns, look for a NEW mismatch; do not chase the script
+// tag itself, and do not upgrade next-themes for it (0.4.6 is latest, and even
+// 1.0.0-beta.0 still renders the script the same way).
 export function ThemeProvider({
   children,
   ...props

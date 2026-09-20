@@ -111,8 +111,19 @@ const ROLE_LABEL: Record<string, string> = { admin: 'Admin', editor: 'Editor', v
 function NavUser() {
   const { user } = useCurrentUser()
   const router = useRouter()
-  const { resolvedTheme, setTheme } = useTheme()
-  const toggleTheme = () => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')
+  const { setTheme } = useTheme()
+
+  /**
+   * Reads the DOM, not `resolvedTheme`.
+   *
+   * next-themes resolves the theme in a pre-paint script and writes `.dark` on
+   * <html>; `resolvedTheme` only catches up on a later render, so on the first
+   * click it can still be undefined — which made the button a no-op for anyone
+   * already on dark. The class IS what the user sees, so toggling from it can
+   * never disagree with the screen.
+   */
+  const toggleTheme = () =>
+    setTheme(document.documentElement.classList.contains('dark') ? 'light' : 'dark')
 
   const logout = async () => {
     try {
@@ -151,9 +162,25 @@ function NavUser() {
           and tooltips instead of floating as stray buttons. */}
       <SidebarMenuItem>
         <SidebarMenuButton tooltip="Ganti tema" onClick={toggleTheme}>
+          {/* Both the icon and the label are chosen by CSS, not by
+              `resolvedTheme`.
+
+              next-themes cannot know the theme during SSR — it reads
+              localStorage in the inline script that runs before paint — so
+              `resolvedTheme` is undefined on the server and the first client
+              render. Branching on it rendered "Mode gelap" on the server and
+              "Mode terang" in the browser for anyone on dark, which is a
+              hydration mismatch React recovers from by re-rendering this tree.
+
+              The `dark:` variant is exactly equivalent here: next-themes sets
+              `.dark` on <html> from the same resolved value, so CSS picks the
+              right half before React even hydrates — no flicker, no state, no
+              effect. Both halves are always rendered; `display: none` keeps the
+              hidden one out of the accessibility tree. */}
           <SunIcon className="dark:hidden" aria-hidden="true" />
           <MoonIcon className="hidden dark:block" aria-hidden="true" />
-          <span>{resolvedTheme === 'dark' ? 'Mode terang' : 'Mode gelap'}</span>
+          <span className="dark:hidden">Mode gelap</span>
+          <span className="hidden dark:block">Mode terang</span>
         </SidebarMenuButton>
       </SidebarMenuItem>
 
