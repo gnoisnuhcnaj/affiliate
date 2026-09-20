@@ -33,6 +33,7 @@ benar-benar jaring.
 ### Panel fixed, bukan resizable
 
 Tiga panel dipatok **18 / 56 / 26** dan tidak bisa digeser. Ini membalik ADR-0024.
+*(Angka kirinya direvisi jadi 15% pada 2026-09-19 — lihat "Revisi panel kiri" di bawah.)*
 
 Alasannya bukan selera: seluruh kelas masalah yang ADR-0024 catat lenyap bersama
 geserannya. `defaultSize` diabaikan, `minSize` mematikan geseran, `defaultLayout` hanya
@@ -57,6 +58,26 @@ Diukur pada tinggi 900px, dengan sidebar sudah menjadi rail ikon:
 Rasio kartu **0.563 = 9/16 persis** di ketiga lebar, tanpa overflow halaman maupun panel.
 Angka 18/56/26 yang dipatok di atas karena itu **tidak perlu diubah** — yang dicatat di
 sini adalah hasil ukurnya, supaya pembaca berikutnya tidak mengukurnya lagi dari nol.
+*(Sehari kemudian angka kiri itu memang diubah — bukan karena rasio kartunya salah,
+tapi karena panel kiri punya kelebihan ruang untuk isinya. Lihat bagian berikutnya.)*
+
+### Revisi panel kiri (2026-09-19): 18% → 15%
+
+Operator menilai panel kiri terlalu lebar untuk isinya (satu kartu per baris), dan
+menyempitkannya dua kali. Yang membatasi bukan baris chip platform — empat ikon 14px
+butuh ~96px dan masih lega sampai ~11% — melainkan **baris bawah kartu**: ID Content dan
+badge metode harus muat sebaris, dan badge tidak pernah menyusut.
+
+Diukur, badge terlebar adalah "Re-edit Asset" (74px), plus kode (41px), gap (8px) dan
+padding overlay (32px) = **155px thumbnail**. 14% memberi 148px dan memotong 001-S jadi
+"00…"; 15% memberi 162px dan bertahan. **Ukur ulang sebelum menurunkannya lagi.**
+
+| Viewport | Kiri | Thumbnail | Tengah | Kanan | Kartu |
+|---|---|---|---|---|---|
+| 1470 | 204px (13.9%) | 162px | 657px | 450px | 428×760 |
+
+Karena panel kanan `flex-1`, setiap piksel yang dipotong dari kiri berpindah ke kanan;
+panel tengah tidak terpengaruh karena lebarnya dikunci `--workspace-centre`.
 
 Dua hal yang hanya terlihat karena diukur, dan sudah diperbaiki:
 
@@ -70,6 +91,36 @@ Dua hal yang hanya terlihat karena diukur, dan sudah diperbaiki:
   artinya berbeda: yang pertama slot milik produk (yang dibaca `CarouselBody`), yang
   kedua daftar slide galeri. Mengisi yang salah membuat strip tidak pernah muncul dan
   slide 2..N tidak terjangkau.
+
+### Yang membawa morph adalah KARTU, bukan panel
+
+*(Ditambahkan 2026-09-19, setelah dua percobaan gagal.)*
+
+Morph-nya memakai shared layout Motion: satu `layoutId` dipasang di dua elemen — trigger
+(thumbnail galeri) dan tujuan. Elemen yang membawa id itu **adalah** yang terbang.
+
+Dua percobaan pertama salah menaruhnya:
+
+1. Di **kotak dialog**. Kotak itu selebar viewport, jadi seluruh Workspace — ketiga
+   panelnya — tumbuh dari satu thumbnail. Saat ditutup, seluruhnya menyusut jadi thumbnail.
+2. Di **panel tengah**. Panel itu ber-border, ber-padding, dan ber-`bg-background`. Diukur
+   per-frame: panel mencapai opacity 1.00 saat baru 75% skala, jadi yang pertama ditangkap
+   mata adalah kotak putih muncul mendadak, bukan foto membesar.
+
+Yang benar: id di **kotak kartunya sendiri** (9:16, setinggi panel). Diukur, kartu dan
+thumbnail lalu bergerak sebagai satu kotak — selisih 1px sepanjang penerbangan.
+
+Dua konsekuensi yang tidak terlihat sampai diukur:
+
+- **Chrome harus jadi SAUDARA kartu, bukan pembungkusnya.** Opacity induk mengalikan ke
+  anak, jadi pembungkus yang memudar menyeret kartu ikut pudar — anak tidak pernah bisa
+  lebih opaque dari induknya. Scrim putih, tiga panel, dan header karena itu masing-masing
+  lapisan yang memudar sendiri, bukan satu `div` pembungkus.
+- **Kotak dialog tidak boleh punya latar.** `bg-background` di sana menutupi galeri
+  sepanjang transisi, sehingga kartu menyusut di atas layar putih kosong dan galeri muncul
+  mendadak. Latarnya pindah ke dalam shell sebagai lapisan yang memudar.
+
+Gutter juga pindah dari kotak dialog ke shell, supaya scrim menutup gutter juga.
 
 ### Carousel terkunci satu Content
 
