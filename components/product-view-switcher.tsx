@@ -38,16 +38,34 @@ interface ProductViewSwitcherProps {
   extraFilenames: Record<string, string[]>
   /** Active human team members — fed to the edit drawer's PIC Select. */
   picMembers: PicMemberOption[]
+  /**
+   * The page heading, rendered INSIDE this control row.
+   *
+   * It lives here rather than in the page because the heading and the controls
+   * share one line: the switcher owns the row, so a page that rendered the
+   * heading itself would have to nest the whole Tabs tree inside its own flex
+   * box and the two would fight over the wrapping.
+   */
+  title?: string
+  /**
+   * Page-level actions (the "+ New Product" button) pinned to the row's right
+   * edge — the same contract `ContentViewSwitcher` uses, so both pages put
+   * their primary action in the same place.
+   */
+  headerActions?: React.ReactNode
 }
 
-// Same layout as ContentViewSwitcher on the Content page: tab group left,
-// shared filter bar right — BOTH views consume the same filtered slice.
-// Default is Gallery.
+// One control row: page title, view switcher, then the filters immediately
+// beside it, with the page action pushed to the right edge. Same arrangement as
+// ContentViewSwitcher on /content, minus the heading — that page has none
+// (ADR-0028).
 export default function ProductViewSwitcher({
   productsAll,
   productsGallery,
   extraFilenames,
   picMembers,
+  title,
+  headerActions,
 }: ProductViewSwitcherProps) {
   const [activeTab, setActiveTab] = useState<'gallery' | 'table'>('gallery')
   const [search, setSearch] = useState('')
@@ -101,15 +119,22 @@ export default function ProductViewSwitcher({
 
   return (
     <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as 'gallery' | 'table')} className="w-full">
-      {/* One control row, laid out exactly like ContentViewSwitcher on /content:
-          icon-only view switcher, then the filters immediately beside it, then
-          the page action pushed to the right edge with `ml-auto`.
+      {/* ONE row holding everything: page title, icon-only view switcher, the
+          filters immediately beside it, and the page action at the right edge.
 
-          The labels were dropped for the same reason they were on /content —
-          they cost width, and the two glyphs are unambiguous once seen. Each
-          keeps an accessible name so the icons are not silent to a screen
-          reader. */}
+          The heading used to sit on its own row with its subtitle and the "+ New
+          Product" button, and the controls below it — three stacked bands for
+          what is one piece of chrome. Wraps rather than scrolls, so nothing is
+          clipped on a narrow window.
+
+          The switcher labels were dropped for the same reason they were on
+          /content — they cost width, and the two glyphs are unambiguous once
+          seen. Each keeps an accessible name so the icons are not silent to a
+          screen reader. */}
       <div className="flex flex-wrap items-center gap-3">
+        {title && (
+          <h2 className="shrink-0 text-2xl font-semibold tracking-tight">{title}</h2>
+        )}
         <TabsList className="grid w-[88px] shrink-0 grid-cols-2">
           <TabsTrigger value="gallery" aria-label="Gallery" title="Gallery" className="flex items-center justify-center">
             {/* Album icon */}
@@ -175,6 +200,12 @@ export default function ProductViewSwitcher({
             </Button>
           )}
         </div>
+
+        {/* OUTSIDE the filter block, and that is the point: `ml-auto` pushes to
+            the end of its own flex PARENT. Inside the block it only reached the
+            block's right edge, which sits mid-row — the same trap /content
+            records. As a sibling it takes the row's real right edge. */}
+        {headerActions && <div className="ml-auto flex shrink-0 items-center gap-2">{headerActions}</div>}
       </div>
 
       <TabsContent value="gallery" className="mt-4">

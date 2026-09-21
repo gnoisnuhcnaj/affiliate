@@ -62,20 +62,15 @@ export default async function ProductsPage() {
   const productsForGallery = allProducts.filter(p => p.name && p.brand)
 
   return (
+    // No heading row of its own and no subtitle: the title, the view switcher,
+    // the filters and "+ New Product" all share ONE control row, which
+    // ProductViewSwitcher owns. The subtitle ("Master data produk per brand…")
+    // was removed on request — the page name says it, and the extra line only
+    // pushed the grid down.
     <div className="flex flex-col gap-6">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-2xl font-semibold tracking-tight">Brand Product</h2>
-          <p className="text-sm text-muted-foreground">
-            Master data produk per brand — foto & link affiliate sebagai bahan AI generation dan Content.
-          </p>
-        </div>
-        <NewProductDialog picMembers={picMembers} brandOptions={brandOptions} />
-      </div>
-
-      {/* View Toggle using shadcn Tabs */}
       <ProductViewSwitcher
+        title="Brand Product"
+        headerActions={<NewProductDialog picMembers={picMembers} brandOptions={brandOptions} />}
         productsAll={allProducts}
         productsGallery={productsForGallery}
         extraFilenames={extraFilenames}
