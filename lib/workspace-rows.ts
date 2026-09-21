@@ -1,26 +1,44 @@
 import { PLATFORM_CHIP_ORDER } from './auto-schedule'
-import type { GroupableContent, GroupableRow } from './queue-grouping'
-import type { PublishedUpload } from './queue-build'
+import type { QueueRowRecord } from './api-auto-schedule'
+import { needsTiktokBackfill, type PublishedUpload } from './queue-build'
 import type { GalleryPhoto } from '@/components/gallery-grid'
 
 /**
  * The Workspace's left panel, as a pure function.
  *
- * This is deliberately NOT `groupQueueByContent`. Grouping answers "what work is
- * queued?" and therefore DROPS a Content that owes nothing — correct for the
- * queue view, wrong for the Workspace, where every Content in the library is
- * something the operator can open and work on.
+ * It answers "what is the state of this Content on EVERY platform?" — so a
+ * Content with nothing queued is still a row, and a platform with no queue row
+ * is still a chip. (The queue view's own grouping, which answered "what work is
+ * queued?" and dropped everything else, lived in `lib/queue-grouping.ts` until
+ * the /auto-schedule page was removed.)
  *
- * The second difference is what a chip says. Grouping only knows about queue
- * rows, so a platform with no row reads as "nothing queued" whether it is
- * already out there or simply has no account. Here the Unggahan is available, so
- * the two can be told apart — the same distinction the right panel already
- * makes, now available to the list.
+ * What a chip says is the other half. A platform with no row could be already
+ * published or simply have no account, and only the Unggahan tells them apart —
+ * the same distinction the right panel makes, now available to the list.
  *
  * Pure and pure on purpose: the test run is `node` over `tests/**\/*.test.ts`,
  * so rules that only live inside a client component cannot be tested at all in
  * this repo.
  */
+
+/** A queue row, widened: the client needs everything the row stores. */
+export type GroupableRow = QueueRowRecord
+
+/** The Content fields this module reads. */
+export interface GroupableContent {
+  id: string
+  contentCode: string | null
+  /** Cover image key — empty for a reel. */
+  filename: string
+  /** Video key, set only for a reel. */
+  videoFilename: string | null
+  /** Carousel slides 2..N in playback order. Empty for a single photo or reel. */
+  slideFilenames?: string[]
+  /** PIC display name, resolved live from the team roster by the caller. */
+  picName?: string | null
+  /** Platforms this Content already has an Unggahan for — see `WorkspaceRow`. */
+  publishedUploads?: PublishedUpload[]
+}
 
 /**
  * What one platform chip says about a Content.
@@ -52,6 +70,15 @@ export interface WorkspaceRow {
   /** Every media key in playback order: cover (or video) first, then slides. */
   mediaFilenames: string[]
   publishedUploads: PublishedUpload[]
+  /**
+   * The Content still owes a TikTok publication, so it cannot be copied to any
+   * platform yet (see `needsTiktokBackfill`).
+   *
+   * Carried on the row so the list can mark it without the operator opening
+   * each Content in turn — the backlog the old page listed in a card at the
+   * bottom, now visible where the Contents themselves are.
+   */
+  backlog: boolean
   rows: GroupableRow[]
   chips: WorkspacePlatformChip[]
   /**
@@ -138,6 +165,13 @@ export function buildWorkspaceRows(
         ? [item.videoFilename]
         : [item.filename, ...(item.slideFilenames ?? [])].filter((f) => f !== ''),
       publishedUploads: uploads,
+      // The same rule the backlog query reads, so the mark and the list cannot
+      // disagree. A product is required: a Content without one cannot be
+      // marketed either way, and marking it would be noise that never clears.
+      backlog: needsTiktokBackfill({
+        platforms: uploads.map((u) => u.platform),
+        hasProduct: (item.primaryProductName ?? '') !== '',
+      }),
       rows: own,
       chips: PLATFORM_CHIP_ORDER.map((platform) => ({
         platform,

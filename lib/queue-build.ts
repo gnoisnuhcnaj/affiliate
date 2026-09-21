@@ -1,9 +1,8 @@
 import { asc, eq, inArray } from 'drizzle-orm'
 import type { DbConnection } from '@/db'
-import { accounts, contentProducts, contentSlides, contents, products, unggahans } from '@/db/schema'
+import { accounts, contentProducts, contents, products, unggahans } from '@/db/schema'
 import { detectPlatform } from './api-unggahan'
 import { businessDateToday } from './day-window'
-import { memberNameMap, picDisplayName } from './pic'
 import { getCaptionTemplate } from './settings'
 import type { QueueCandidate, QueueAccount } from './auto-schedule'
 /**
@@ -111,145 +110,26 @@ export interface PublishedUpload {
 }
 
 /**
- * The few columns grouping needs, for specific Content ids.
+ * Does this Content still owe a TikTok publication?
  *
- * Reads only what the card shows — identity, code, media keys, PIC, and the
- * Unggahan per platform — rather than whole Content rows, so the queue view
- * never drags the entire library down.
+ * The one rule behind the Workspace's backlog mark. It used to live inside a
+ * `findBacklogContents` query that listed the whole backlog on the old
+ * /auto-schedule page; the page is gone, so the rule is all that is left — and
+ * it stays a pure function so it can be tested without a database.
  *
- * PIC is resolved to a NAME here, not passed through as an id: the card has no
- * roster of its own to join against, and a name that goes stale when a member is
- * renamed would be worse than no name at all. `picDisplayName` joins it live.
- *
- * `publishedUploads` is what lets the panel tell the two reasons a platform can
- * have NO queue row apart: it is already out there (nothing to do), or no Akun
- * matches the source identity (an account still has to be registered).
- * `buildQueue` skips both for different reasons and the row alone cannot say
- * which — see the note on `QueueContentGroup.publishedUploads`.
+ * Two conditions, both necessary:
+ * - **has a product.** A Content with no product cannot be marketed either way,
+ *   so flagging it would be noise that never clears.
+ * - **no TikTok Unggahan.** Auto Schedule copies FROM that publication, so
+ *   without it the Content is invisible to the queue.
  */
-export async function listContentsByIds(
-  db: DbConnection,
-  ids: string[],
-): Promise<
-  Array<{
-    id: string
-    contentCode: string | null
-    filename: string
-    videoFilename: string | null
-    slideFilenames: string[]
-    picName: string | null
-    publishedUploads: PublishedUpload[]
-  }>
-> {
-  if (ids.length === 0) return []
-  const [rows, slides, memberNames, published] = await Promise.all([
-    db
-      .select({
-        id: contents.id,
-        contentCode: contents.contentCode,
-        filename: contents.filename,
-        videoFilename: contents.videoFilename,
-        picMemberId: contents.picMemberId,
-        picName: contents.picName,
-      })
-      .from(contents)
-      .where(inArray(contents.id, ids)),
-    // One query for every slide of every Content, rather than one per Content:
-    // this runs on every queue read.
-    ids.length > 0
-      ? db
-          .select()
-          .from(contentSlides)
-          .where(inArray(contentSlides.contentId, ids))
-          .orderBy(asc(contentSlides.position))
-      : Promise.resolve([]),
-    memberNameMap(db),
-    // Same reasoning as the slides: one query for every Unggahan of every
-    // Content, not one per Content. Joined to the Akun so a finished platform
-    // can name the identity that posted it — an archived one included, since
-    // the row must still say WHO, not just THAT.
-    db
-      .select({
-        contentId: unggahans.contentId,
-        platform: unggahans.platform,
-        uploadedAt: unggahans.uploadedAt,
-        linkUpload: unggahans.linkUpload,
-        accountUsername: accounts.username,
-        accountArchivedAt: accounts.archivedAt,
-      })
-      .from(unggahans)
-      .leftJoin(accounts, eq(accounts.id, unggahans.socialAccountId))
-      .where(inArray(unggahans.contentId, ids)),
-  ])
-
-  const byContent = new Map<string, string[]>()
-  for (const slide of slides) {
-    const list = byContent.get(slide.contentId) ?? []
-    list.push(slide.filename)
-    byContent.set(slide.contentId, list)
-  }
-
-  const uploadsByContent = new Map<string, PublishedUpload[]>()
-  for (const u of published) {
-    const list = uploadsByContent.get(u.contentId) ?? []
-    list.push({
-      platform: u.platform,
-      accountUsername: u.accountUsername ?? null,
-      accountArchived: u.accountArchivedAt !== null,
-      uploadedAt: u.uploadedAt,
-      linkUpload: u.linkUpload,
-    })
-    uploadsByContent.set(u.contentId, list)
-  }
-
-  return rows.map((r) => ({
-    id: r.id,
-    contentCode: r.contentCode,
-    filename: r.filename,
-    videoFilename: r.videoFilename,
-    slideFilenames: byContent.get(r.id) ?? [],
-    publishedUploads: uploadsByContent.get(r.id) ?? [],
-    // Null rather than '' when nobody is recorded: the card renders an em dash
-    // for that, and an empty string would be indistinguishable from a member
-    // whose name is genuinely blank.
-    picName: picDisplayName(r.picMemberId, r.picName, memberNames),
-  }))
-}
-
-export interface BacklogEntry {
-  contentId: string
-  /** ID Content — what the page shows so staff know which item to fix. */
-  contentCode: string | null
-}
-
-/**
- * Content with products but no TikTok Unggahan — the one-time backfill.
- *
- * These cannot be told apart from Content that was simply never uploaded, which
- * is why the list is a prompt to act rather than an accusation: staff fill in
- * the link, and the entry disappears.
- *
- * Content without products is skipped: it cannot be marketed either way, so
- * flagging it would be noise that never clears.
- */
-export async function findBacklogContents(db: DbConnection): Promise<BacklogEntry[]> {
-  const rows = await db.select().from(contents)
-  const entries: BacklogEntry[] = []
-
-  for (const item of rows) {
-    const published = await db.select({ platform: unggahans.platform }).from(unggahans).where(eq(unggahans.contentId, item.id))
-    if (published.some((u) => u.platform === SOURCE_PLATFORM)) continue
-
-    const [featured] = await db
-      .select({ id: contentProducts.id })
-      .from(contentProducts)
-      .where(eq(contentProducts.contentId, item.id))
-      .limit(1)
-    if (!featured) continue
-
-    entries.push({ contentId: item.id, contentCode: item.contentCode })
-  }
-  return entries
+export function needsTiktokBackfill(input: {
+  /** Every platform this Content already has an Unggahan on. */
+  platforms: readonly string[]
+  hasProduct: boolean
+}): boolean {
+  if (!input.hasProduct) return false
+  return !input.platforms.some((platform) => platform === SOURCE_PLATFORM)
 }
 
 /**

@@ -90,7 +90,7 @@ Halaman `/content` — galeri tunggal berisi seluruh item **Content** (single_ph
 _Avoid_: library content (tab lama), materi, aset, postingan
 
 **Workspace**:
-Tiga panel yang menggantikan halaman `/auto-schedule`: **kiri** daftar seluruh library beserta status tiap platform, **tengah** satu Content yang sedang dilihat, **kanan** rinciannya beserta aksinya. Dibuka dengan menekan thumbnail di galeri, dan ditutup kembali ke galeri. Lebar panelnya tetap, tidak bisa digeser (ADR-0028).
+Tiga panel yang menggantikan halaman `/auto-schedule`: **kiri** daftar seluruh library beserta status tiap platform, **tengah** satu Content yang sedang dilihat, **kanan** rinciannya beserta aksinya. Dibuka dengan menekan thumbnail di galeri, dan ditutup kembali ke galeri. Lebar panelnya tetap, tidak bisa digeser (ADR-0028). Kartu di panel kiri membawa mark **"Isi TikTok"** bila Content itu masih berutang Unggahan TikTok — menekannya membuka dialog pencatatan, bukan Workspace-nya.
 _Avoid_: three-pane, split view, editor
 
 **Preview Morph**:

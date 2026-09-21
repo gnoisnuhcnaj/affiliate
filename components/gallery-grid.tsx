@@ -93,8 +93,12 @@ const CARD_SHELL =
  * because `container-type: inline-size` measures the LAYOUT box, transforms do
  * not affect it: the badge holds its size for the whole morph flight instead of
  * resizing frame by frame.
+ *
+ * Exported because the Workspace's left pane draws one more pill in this
+ * vocabulary — the "Isi TikTok" backlog mark — and it must sit at the same size
+ * as the card's own badges, on the same card.
  */
-const BADGE_SIZE =
+export const BADGE_SIZE =
   'px-1.5 py-px text-[10px] font-semibold leading-4 @max-[200px]/card:px-1 @max-[200px]/card:text-[8px] @max-[200px]/card:leading-3 @max-[150px]/card:px-0.5 @max-[150px]/card:text-[7px] @max-[150px]/card:leading-[10px]'
 
 /**

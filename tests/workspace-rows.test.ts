@@ -1,17 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { buildWorkspaceRows, platformChipState, type GroupableContentLike } from '@/lib/workspace-rows'
-import type { GroupableRow } from '@/lib/queue-grouping'
+import { buildWorkspaceRows, platformChipState, type GroupableContentLike, type GroupableRow } from '@/lib/workspace-rows'
 import type { PublishedUpload } from '@/lib/queue-build'
 
 /**
- * The Workspace's left panel is a pure function of data that already exists —
- * the same seam `lib/queue-grouping.ts` uses, so it can be tested without a
- * database, without HTTP, and without a DOM.
+ * The Workspace's left panel is a pure function of data that already exists, so
+ * it can be tested without a database, without HTTP, and without a DOM.
  *
- * What separates this from grouping is the question it answers. Grouping asks
- * "what work is queued?"; the Workspace asks "what is the state of this Content
- * on EVERY platform?" — so a Content with nothing queued is still a row, and a
- * platform with no queue row is still a chip.
+ * It answers "what is the state of this Content on EVERY platform?" — so a
+ * Content with nothing queued is still a row, and a platform with no queue row
+ * is still a chip.
  */
 
 const content = (partial: Partial<GroupableContentLike> = {}): GroupableContentLike => ({
@@ -158,6 +155,13 @@ describe('buildWorkspaceRows', () => {
     expect(platformChipState(rows[0]!, 'bluesky')).toBe('no-queue')
   })
 
+  it('carries the PIC name through, and reports a missing one as null', () => {
+    // The card shows the name beside the code; "unknown" and "nobody recorded"
+    // both render as no name, so null is the honest value rather than ''.
+    expect(buildWorkspaceRows([content({ picName: 'Budi' })], [])[0]?.picName).toBe('Budi')
+    expect(buildWorkspaceRows([content()], [])[0]?.picName).toBeNull()
+  })
+
   it('carries the jenis and the primary product through to the row', () => {
     // The centre pane shows the product under the photo and branches on jenis,
     // so both have to survive the shaping — not be re-derived by the component.
@@ -177,5 +181,31 @@ describe('buildWorkspaceRows', () => {
     expect(buildWorkspaceRows([content({ videoFilename: 'v.mp4', filename: '' })], [])[0]?.jenis).toBe('reel')
     expect(buildWorkspaceRows([content({ slideFilenames: ['s2.jpg'] })], [])[0]?.jenis).toBe('carousel')
     expect(buildWorkspaceRows([content()], [])[0]?.jenis).toBe('single_photo')
+  })
+})
+
+/**
+ * The backlog mark the left panel draws, read off the row rather than a second
+ * query. The rule itself is tested in `tests/queue-build.test.ts`; these pin
+ * that the row carries it.
+ */
+describe('buildWorkspaceRows backlog flag', () => {
+  it('marks a Content that has a product but never went out on TikTok', () => {
+    const rows = buildWorkspaceRows([content({ primaryProductName: 'Serum Glowing' })], [])
+    expect(rows[0]?.backlog).toBe(true)
+  })
+
+  it('does not mark a Content whose TikTok publication exists', () => {
+    const rows = buildWorkspaceRows(
+      [content({ primaryProductName: 'Serum Glowing', publishedUploads: [upload({ platform: 'tiktok' })] })],
+      [],
+    )
+    expect(rows[0]?.backlog).toBe(false)
+  })
+
+  it('does not mark a Content with no product — it cannot be marketed anyway', () => {
+    // The default helper leaves primaryProductName unset, which is the empty
+    // string the rule reads as "no product".
+    expect(buildWorkspaceRows([content()], [])[0]?.backlog).toBe(false)
   })
 })

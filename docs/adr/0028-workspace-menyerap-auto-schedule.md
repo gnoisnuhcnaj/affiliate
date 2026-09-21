@@ -30,6 +30,8 @@ dari kartu yang ditekan.
 lalu dihapus. Selama masa itu ia tidak disentuh — pembekuannya disengaja, supaya jaringnya
 benar-benar jaring.
 
+**Penghapusan itu sudah terjadi (2026-09-21).** Lihat "Penghapusan /auto-schedule" di bawah.
+
 ### Panel fixed, bukan resizable
 
 Tiga panel dipatok **18 / 56 / 26** dan tidak bisa digeser. Ini membalik ADR-0024.
@@ -157,6 +159,52 @@ kodenya.
   dashboard, bukan hanya `/content`.
 - **Instagram tidak muncul di panel status.** Ia ada di registry Unggahan tetapi bukan
   platform tujuan Auto Schedule, jadi Unggahan Instagram hanya terlihat di `/uploaded`.
-- **Celah akses selama transisi.** `/auto-schedule` tetap tunduk pada Akses Halaman
-  (ADR-0011) sedangkan tab di `/content` tidak; kunci `/auto-schedule` yang sudah ada
-  dipakai untuk menggerbangi tab itu sampai halaman lamanya dihapus.
+- **Celah akses selama transisi.** *(Selesai 2026-09-21 — lihat "Penghapusan
+  /auto-schedule".)* `/auto-schedule` tetap tunduk pada Akses Halaman (ADR-0011)
+  sedangkan tab di `/content` tidak; kunci `/auto-schedule` yang sudah ada dipakai untuk
+  menggerbangi tab itu sampai halaman lamanya dihapus.
+
+## Penghapusan /auto-schedule (2026-09-21)
+
+Jaring pengamannya dilepas. Yang dihapus, dan yang sengaja tetap hidup:
+
+**Dihapus.** Halaman `app/(app)/auto-schedule/` beserta lima komponen yang hanya dipakai
+di sana (`auto-schedule-panel`, `-detail`, `-content-card`, `-summary`,
+`media-preview-carousel`), dan dua route API yang kehilangan pemanggilnya —
+`GET /api/auto-schedule` dan `PATCH /api/auto-schedule/[id]`. Rantai kode matinya ikut
+dibersihkan: `lib/queue-grouping.ts` (dengan tipe `GroupableRow`/`GroupableContent` pindah
+ke `lib/workspace-rows.ts`), `listContentsByIds` dan `findBacklogContents` di
+`lib/queue-build.ts`, serta tipe `QueueRowView`/`QueueContentGroupView`/`STATUS_*` di
+`components/auto-schedule-types.ts`. `listContentsByIds` adalah near-duplicate dari
+`listAllLibraryContents` — dua pembaca library yang bisa berbeda diam-diam.
+
+**Tetap hidup, sengaja.** `lib/auto-schedule.ts` (aturan murni antrean),
+`lib/api-auto-schedule.ts` (penulis tabel antrean), komponen yang dipakai ulang Workspace
+(`AutoScheduleDraftFields`, `AutoSchedulePlatformRows`, `AutoScheduleManualDialog`),
+`auto-schedule-types.ts` (sisa tipe yang dipakai), dan route `approve` / `auto-post` /
+`publications` / `report-manual` / `refresh`. **`POST /api/auto-schedule/refresh`
+dipertahankan** sesuai ADR-0023: ia jaring manual (mis. setelah Akun baru ditambahkan),
+bukan bagian alur halaman.
+
+**Gate tab pensiun, bukan dipindahkan.** Rancangan awal memakai kunci halaman
+`/auto-schedule` untuk menggerbangi tab itu. Kunci itu **tidak** dipindahkan ke registry:
+registry yang merender navigasi sidebar (ADR-0011), jadi mempertahankannya akan
+menghasilkan link ke route yang sudah tidak ada. Tab Auto Schedule kini bagian dari
+`/content` dan tunduk pada kunci `/content`. Konsekuensinya diterima: anggota yang dulu
+sengaja tidak diberi `/auto-schedule` tetapi punya `/content` kini melihat tab itu.
+Kunci `/auto-schedule` dihapus dari `lib/pages.ts`, dan anggota yang `allowedPages`-nya
+**hanya** berisi kunci itu akan kehilangan akses `/content` — perlu diperiksa di produksi
+sebelum deploy.
+
+**Backlog TikTok pindah ke kartu.** Halaman lama punya kartu "N Content belum punya
+unggahan TikTok" dengan tombol Isi Link TikTok. Di Workspace, Content yang masih berutang
+Unggahan TikTok membawa mark **"Isi TikTok"** di sudut kiri atas kartunya, yang membuka
+dialog yang sama (`TiktokBackfillDialog`, dulu `AutoScheduleBacklogDialog`). Aturannya
+diekstrak jadi `needsTiktokBackfill` (`lib/queue-build.ts`) supaya mark dan daftar tidak
+bisa berbeda, dan `WorkspaceRow.backlog` membawanya.
+
+**Mark itu SAUDARA tombol baris, bukan anaknya.** Percobaan pertama menaruhnya di slot
+`badge` kartu — yang berada DI DALAM tombol baris. Terukur di peramban: klik mark membuka
+Workspace di bawahnya sekaligus menutup dialog yang baru dibuka, karena satu klik menjadi
+dua aksi. Mark kini diposisikan absolut di atas kartu, di luar tombol baris.
+

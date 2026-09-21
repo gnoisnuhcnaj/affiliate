@@ -8,9 +8,8 @@ import {
   contentProducts,
   products,
   unggahans,
-  autoScheduleQueue,
 } from '@/db/schema'
-import { buildCandidatesForContent, findBacklogContents, validateTiktokPublication } from '@/lib/queue-build'
+import { buildCandidatesForContent, needsTiktokBackfill, validateTiktokPublication } from '@/lib/queue-build'
 
 type Db = Awaited<ReturnType<typeof createTestDb>>
 
@@ -132,37 +131,27 @@ describe('buildCandidatesForContent', () => {
   })
 })
 
-describe('findBacklogContents', () => {
-  it('flags Content with no TikTok Unggahan as needing a backfill', async () => {
-    const db = await createTestDb()
-    const contentId = await seedContent(db, '014-C')
-    await seedProduct(db, contentId, 'p1', 'Serum Glowing', 'Livou')
-    const backlog = await findBacklogContents(db)
-    expect(backlog.map((b) => b.contentId)).toEqual([contentId])
+/**
+ * The rule behind the Workspace's backlog mark. Pure, so it is tested without a
+ * database — it used to be reachable only through the `findBacklogContents`
+ * query that listed the backlog on the old /auto-schedule page.
+ */
+describe('needsTiktokBackfill', () => {
+  it('flags a Content with a product and no TikTok Unggahan', () => {
+    expect(needsTiktokBackfill({ platforms: [], hasProduct: true })).toBe(true)
+    // Another platform does not stand in for TikTok — the copy starts FROM
+    // TikTok, so only a TikTok Unggahan clears the backlog.
+    expect(needsTiktokBackfill({ platforms: ['shopee', 'threads'], hasProduct: true })).toBe(true)
   })
 
-  it('does NOT flag Content that already went out on TikTok', async () => {
-    const db = await createTestDb()
-    const contentId = await seedContent(db, '012-C')
-    const tiktok = await seedAccount(db, 'tiktok')
-    await seedProduct(db, contentId, 'p1', 'Serum Glowing', 'Livou')
-    await seedUnggahan(db, contentId, tiktok, 'tiktok')
-
-    expect(await findBacklogContents(db)).toEqual([])
+  it('does not flag a Content that already went out on TikTok', () => {
+    expect(needsTiktokBackfill({ platforms: ['tiktok'], hasProduct: true })).toBe(false)
+    expect(needsTiktokBackfill({ platforms: ['shopee', 'tiktok'], hasProduct: true })).toBe(false)
   })
 
-  it('reports the ID Content so the page can show what to fix', async () => {
-    const db = await createTestDb()
-    const contentId = await seedContent(db, '099-S')
-    await seedProduct(db, contentId, 'p1', 'Serum Glowing', 'Livou')
-    const [entry] = await findBacklogContents(db)
-    expect(entry?.contentCode).toBe('099-S')
-  })
-
-  it('ignores Content that has no products — it cannot be marketed anyway', async () => {
-    const db = await createTestDb()
-    await seedContent(db, '015-C')
-    expect(await findBacklogContents(db)).toEqual([])
+  it('never flags a Content with no product — it cannot be marketed anyway', () => {
+    expect(needsTiktokBackfill({ platforms: [], hasProduct: false })).toBe(false)
+    expect(needsTiktokBackfill({ platforms: ['tiktok'], hasProduct: false })).toBe(false)
   })
 })
 

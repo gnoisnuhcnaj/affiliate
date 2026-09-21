@@ -10,6 +10,7 @@ import { WorkspaceList } from './workspace-list'
 import { WorkspaceOverview, WorkspaceTabs, useWorkspaceTab } from './workspace-tabs'
 import { ContentEditPanel } from './content-edit-panel'
 import { AutoScheduleManualDialog, type ManualTarget } from './auto-schedule-manual-dialog'
+import { TiktokBackfillDialog } from './tiktok-backfill-dialog'
 import { AutoScheduleDraftFields, AutoSchedulePlatformRows } from './auto-schedule-publication'
 import type { PublicationRowView } from './auto-schedule-publication'
 import type { PublicationView } from '@/lib/publication-draft'
@@ -118,6 +119,14 @@ export function Workspace({
   const [sourceUploads, setSourceUploads] = useState<Record<string, SourceUpload>>(initialSourceUploads ?? {})
   const [busy, setBusy] = useState(false)
   const [manualTarget, setManualTarget] = useState<ManualTarget | null>(null)
+  /**
+   * The Content whose TikTok publication is being filled in.
+   *
+   * Held as an ID, not the row: the dialog reads the Content's code off the
+   * row it looks up, so a refetch that replaces `rows` cannot leave the dialog
+   * holding a stale copy.
+   */
+  const [backfillTarget, setBackfillTarget] = useState<string | null>(null)
 
   const selected = useMemo(
     () => rows.find((r) => r.contentId === selectedId) ?? null,
@@ -131,6 +140,14 @@ export function Workspace({
   }, [allRows, selected])
 
   const sourceUpload = sourceUploads[selectedId]
+
+  // The backlog form's target, looked up on every render so it always names the
+  // Content's CURRENT code.
+  const backfillEntry = useMemo(() => {
+    if (!backfillTarget) return null
+    const row = rows.find((r) => r.contentId === backfillTarget)
+    return { contentId: backfillTarget, contentCode: row?.contentCode ?? null }
+  }, [backfillTarget, rows])
 
   const loadList = useCallback(async () => {
     try {
@@ -299,7 +316,14 @@ export function Workspace({
         // (MorphingDialogContainer renders its children only then), so a false
         // `isOpen` here always means an exit is in flight — never a cold mount.
         closing={!isOpen}
-        list={<WorkspaceList rows={rows} selectedId={selectedId} onSelect={select} />}
+        list={
+          <WorkspaceList
+            rows={rows}
+            selectedId={selectedId}
+            onSelect={select}
+            onBackfill={setBackfillTarget}
+          />
+        }
         content={product ? <WorkspaceContent product={product} morphLayoutId={morphLayoutId} /> : null}
         detail={
         <WorkspaceTabs
@@ -360,6 +384,17 @@ export function Workspace({
         onSaved={() => {
           setManualTarget(null)
           void loadDetail(selectedId)
+          void loadList()
+        }}
+      />
+      {/* The backlog form, reached from the mark on a card. Saving it is what
+          makes the Content eligible, so the list is refetched — the mark has to
+          clear without a page reload. */}
+      <TiktokBackfillDialog
+        entry={backfillEntry}
+        onClose={() => setBackfillTarget(null)}
+        onSaved={() => {
+          setBackfillTarget(null)
           void loadList()
         }}
       />

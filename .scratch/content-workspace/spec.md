@@ -231,7 +231,7 @@ persis sama: fungsi murni, data masuk, data keluar.
   filter status (`Perlu Tindakan`/`Dikirim`/`Selesai`/`Semua`) dan facet konten.
 - **Isi tab Overview.** Kosong sampai didesain.
 - **Layar sempit.** Halaman ini desktop-only; batasan yang diterima.
-- **Menghapus `/auto-schedule`.** Tiket tersendiri setelah Workspace aman.
+- **Menghapus `/auto-schedule`.** ✅ Selesai 2026-09-21 — lihat "Penghapusan /auto-schedule" di ADR-0028.
 - **Menggabungkan `ContentEditPanel` dengan `ProductEditPanel`.** Menuntut konsep "produk
   yang sedang disorot" yang belum ada di domain.
 - **Instagram di panel status.** Bukan platform tujuan Auto Schedule.

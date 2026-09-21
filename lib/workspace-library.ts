@@ -8,15 +8,11 @@ import { parseCreationMethod, type CreationMethod } from './photos'
 /**
  * Reading the WHOLE library for the Workspace list.
  *
- * Separate from `listContentsByIds` in `lib/queue-build.ts`, and the difference
- * is the point: that one takes ids because the queue only ever needs the
- * Contents that HAVE rows. The Workspace shows every Content, so narrowing by
- * id is exactly the filter it must not apply — a Content with nothing queued is
- * still something the operator can open and work on.
- *
- * It lives in its own module rather than beside its sibling because that file
- * carries a change from another piece of work; adding here keeps the two
- * independent.
+ * The whole library, unfiltered, and that is the point: the queue's own reader
+ * took ids because it only ever needed the Contents that HAVE rows. The
+ * Workspace shows every Content, so narrowing by id is exactly the filter it
+ * must not apply — a Content with nothing queued is still something the
+ * operator can open and work on.
  *
  * Ordering is newest-first, matching the gallery. The Workspace list is what
  * replaces the gallery's own list, so the two must not disagree about what

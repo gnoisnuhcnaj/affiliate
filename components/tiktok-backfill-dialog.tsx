@@ -19,7 +19,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { toast } from 'sonner'
-import { ACCOUNTS_API, AUTO_SCHEDULE_API } from '@/lib/api-paths'
+import { ACCOUNTS_API, AUTO_SCHEDULE_BACKFILL_API } from '@/lib/api-paths'
 import { samePlatform, toAccountOptions, type PickerAccountOption } from '@/lib/account-options'
 import { businessDateToday } from '@/lib/day-window'
 import type { BacklogEntry } from './auto-schedule-types'
@@ -31,10 +31,14 @@ import type { BacklogEntry } from './auto-schedule-types'
  * part of the form, so it has no TikTok Unggahan — and Auto Schedule copies FROM
  * that publication, making the Content invisible to the queue until this is done.
  *
+ * Opened from the Workspace list, where each Content still owing a TikTok
+ * publication carries a mark — the same backlog the old /auto-schedule page
+ * listed in a card at the bottom, now reachable from the Content itself.
+ *
  * Validation follows the repo rule: submitting an incomplete form is allowed and
  * shows a FieldError per missing field, rather than disabling the button.
  */
-export function AutoScheduleBacklogDialog({
+export function TiktokBackfillDialog({
   entry,
   onClose,
   onSaved,
@@ -82,7 +86,7 @@ export function AutoScheduleBacklogDialog({
     }
     setSaving(true)
     try {
-      const res = await fetch(`${AUTO_SCHEDULE_API}/backfill-tiktok`, {
+      const res = await fetch(AUTO_SCHEDULE_BACKFILL_API, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({

@@ -2,7 +2,7 @@
 
 import { cn } from '@/lib/utils'
 import { BorderTrail } from '@/components/core/border-trail'
-import { GalleryCardMedia } from './gallery-grid'
+import { BADGE_SIZE, GalleryCardMedia } from './gallery-grid'
 import { useBusinessNow } from './use-business-now'
 import { logoInvertsOnDark, platformLogo } from '@/lib/platform-logo'
 import type { ChipState, WorkspaceRow } from '@/lib/workspace-rows'
@@ -117,10 +117,13 @@ export function WorkspaceList({
   rows,
   selectedId,
   onSelect,
+  onBackfill,
 }: {
   rows: WorkspaceRow[]
   selectedId: string | null
   onSelect: (contentId: string) => void
+  /** Open the TikTok backfill for a Content that still owes one. */
+  onBackfill: (contentId: string) => void
 }) {
   // Null until the client settles "today", so the freshness badge never causes
   // a hydration mismatch (same rule as the grid).
@@ -145,19 +148,30 @@ export function WorkspaceList({
       {rows.map((row) => {
         const selected = row.contentId === selectedId
         return (
-          <button
-            key={row.contentId}
-            type="button"
-            onClick={() => onSelect(row.contentId)}
-            aria-current={selected}
-            className={cn(
-              // No box at all: no background, no border. The row IS the
-              // thumbnail and its chips, so nothing grey can sit outside the
-              // image — the grey box the operator saw was this element's own
-              // `bg-muted` on the selected row.
-              'relative flex flex-col gap-2 rounded-xl text-left transition-colors',
-            )}
-          >
+          // A wrapper, not the button itself: the backlog mark below is a SECOND
+          // control, and a button inside a button is invalid — measured, the
+          // badge's own click then bubbled into the row's, so it opened the
+          // Workspace underneath the dialog and a second click closed the dialog
+          // it had just opened. A sibling is what makes the two independent.
+          //
+          // `@container/card` sits on the WRAPPER as well as on the card inside
+          // it: the mark is positioned against this box, and its size tiers
+          // (`BADGE_SIZE`) must resolve against the same width the card's own
+          // badges do. The wrapper is exactly as wide as the card (`w-full`), so
+          // the two containers agree.
+          <div key={row.contentId} className="relative @container/card">
+            <button
+              type="button"
+              onClick={() => onSelect(row.contentId)}
+              aria-current={selected}
+              className={cn(
+                // No box at all: no background, no border. The row IS the
+                // thumbnail and its chips, so nothing grey can sit outside the
+                // image — the grey box the operator saw was this element's own
+                // `bg-muted` on the selected row.
+                'relative flex w-full flex-col gap-2 rounded-xl text-left transition-colors',
+              )}
+            >
             {/* Selected-row beacon: the same comet that rides the selected
                 thumb in the queue list and the media strip, so "this one is
                 chosen" reads identically everywhere.
@@ -192,7 +206,31 @@ export function WorkspaceList({
                 <PlatformChip key={chip.platform} platform={chip.platform} state={chip.state} />
               ))}
             </div>
-          </button>
+            </button>
+
+            {/* The Content still owes a TikTok publication, so nothing can be
+                copied to any platform yet — the same backlog the old page listed
+                in a card at the bottom, now where the Contents themselves are,
+                so it is found by scanning instead of by opening each one.
+
+                Positioned over the thumbnail's top-left corner, matching
+                `CORNER_INSET_LEFT` inside the card. It cannot ride the card's
+                `badge` slot: that slot is inside the row button, and a nested
+                button's click does both things at once (see the wrapper note).
+
+                `bg-destructive` with a readable label, not a warning glyph: the
+                block is not a state the Content is in, it is work somebody has
+                to do — pick an Akun and paste the link. */}
+            {row.backlog && (
+              <button
+                type="button"
+                onClick={() => onBackfill(row.contentId)}
+                className={`absolute left-4 top-4 rounded-full bg-destructive font-semibold text-white shadow-sm @max-[200px]/card:left-3 @max-[200px]/card:top-3 ${BADGE_SIZE}`}
+              >
+                Isi TikTok
+              </button>
+            )}
+          </div>
         )
       })}
     </div>

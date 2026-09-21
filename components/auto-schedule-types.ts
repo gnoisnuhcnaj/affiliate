@@ -1,52 +1,9 @@
-import type { QueueStatus } from '@/lib/auto-schedule'
-
 /**
  * Shapes shared by the Auto Schedule panes.
  *
- * Mirrors `lib/queue-grouping.ts`, which builds the payload on the server; the
- * grouping rules are tested there, so this file only names what arrives.
+ * Mirrors what the server sends; the shaping rules are tested in
+ * `lib/workspace-rows.ts`, so this file only names what arrives.
  */
-
-export interface QueueRowView {
-  id: string
-  contentId: string
-  platform: string
-  accountId: string
-  caption: string
-  productIds: string[]
-  scheduledFor: string
-  status: QueueStatus
-  publishedUrl: string | null
-  failureReason: string | null
-  externalPostId: string | null
-  unggahanId: string | null
-}
-
-export interface QueueContentGroupView {
-  contentId: string
-  contentCode: string | null
-  /**
-   * PIC display name for the Content, or null when none is recorded.
-   *
-   * Resolved server-side from the team roster (lib/pic.ts), so the name follows
-   * a rename without the client holding a roster of its own.
-   */
-  picName: string | null
-  /** Media key for the card preview — the video for a reel, else the cover. */
-  previewFilename: string
-  /** Every media key in playback order — the right pane shows these as a carousel. */
-  mediaFilenames: string[]
-  /**
-   * Platforms this Content is already out on, with the Akun and date.
-   *
-   * The panel reads this to tell WHY a platform has no queue row: already
-   * published (nothing to do) versus no Akun matching the source identity (an
-   * account still has to be registered). Only the second needs action, and
-   * without this both render identically.
-   */
-  publishedUploads: PublishedUploadView[]
-  rows: QueueRowView[]
-}
 
 /**
  * One platform a Content is already out on.
@@ -110,19 +67,3 @@ export interface SourceUpload {
  * operator is asked, in a standing notice, whether to overwrite.
  */
 export type SaveOutcome = 'saved' | 'failed' | 'conflict'
-
-export const STATUS_LABELS: Record<QueueStatus, string> = {
-  pending: 'Menunggu',
-  progress: 'Dikirim',
-  completed: 'Tayang',
-  failed: 'Gagal',
-}
-
-export const STATUS_VARIANTS: Record<QueueStatus, 'secondary' | 'outline' | 'default' | 'destructive'> = {
-  pending: 'secondary',
-  progress: 'outline',
-  completed: 'default',
-  failed: 'destructive',
-}
-
-

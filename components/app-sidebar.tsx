@@ -5,7 +5,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import { useTheme } from 'next-themes'
 import { toast } from 'sonner'
 
-import { BookOpenText, CalendarClock, Flame, GalleryVerticalEnd, Images, LayoutDashboard, LogOut, MoonIcon, Package, Share2, SunIcon, UploadCloud, Users, UsersRound } from 'lucide-react'
+import { BookOpenText, Flame, GalleryVerticalEnd, Images, LayoutDashboard, LogOut, MoonIcon, Package, Share2, SunIcon, UploadCloud, Users, UsersRound } from 'lucide-react'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { clearCurrentUserCache, useCurrentUser } from '@/hooks/use-current-user'
 import { canAccessPage, PAGE_GROUPS } from '@/lib/pages'
@@ -40,7 +40,6 @@ const NAV_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   '/content': Images,
   '/brand-product': Package,
   '/uploaded': UploadCloud,
-  '/auto-schedule': CalendarClock,
   '/auto-comment': Share2,
   '/hunting': Flame,
   '/accounts': Users,
