@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import {
@@ -87,9 +87,9 @@ export function ProductDetailDrawer({
    * overwrite NULL with a guess.
    */
   const [creationMethod, setCreationMethod] = useState<CreationMethod | null>(null)
-  // Registered catalog for the picker, fetched once when the drawer opens.
+  // Registered catalog for the picker — refetched on every open (see the
+  // effect below for why a "fetched once" ref was the bug).
   const [catalog, setCatalog] = useState<UploadableProduct[]>([])
-  const catalogFetched = useRef(false)
 
   const primaryRef = product?.products[0]
 
@@ -119,11 +119,25 @@ export function ProductDetailDrawer({
   }, [open, product])
   /* eslint-enable react-hooks/set-state-in-effect */
 
-  // The picker needs the full registered catalog, fetched once per session
-  // when the drawer first opens (same widget as + New Content).
+  /**
+   * The registered catalog, refetched every time the drawer opens.
+   *
+   * Deliberately NOT guarded by a "fetched once" ref, which is what it used to
+   * be. Two things were wrong with that guard:
+   *
+   * 1. **It broke under StrictMode.** React double-invokes effects in dev: the
+   *    first pass set the ref and started a fetch, the cleanup then marked that
+   *    fetch dead, and the second pass saw the ref already set and returned
+   *    early. The one response that arrived was discarded, so the catalog stayed
+   *    EMPTY for the drawer's whole life.
+   * 2. **It went stale in production too.** Opening the drawer is a fresh visit,
+   *    and skipping the fetch meant a product added earlier in the session never
+   *    appeared in the picker. Same bug as `ContentEditPanel` (measured there
+   *    2026-09-21: picker said "Tidak ada produk cocok" while `/api/products`
+   *    returned two products).
+   */
   useEffect(() => {
-    if (!open || catalogFetched.current) return
-    catalogFetched.current = true
+    if (!open) return
     // `alive` guards the late response: closing the drawer before this lands
     // would otherwise call setState on an unmounted component.
     let alive = true

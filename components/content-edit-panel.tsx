@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import {
@@ -86,9 +86,9 @@ export function ContentEditPanel({
    * a guess.
    */
   const [creationMethod, setCreationMethod] = useState<CreationMethod | null>(null)
-  // Registered catalog for the picker, fetched once.
+  // Registered catalog for the picker — refetched on every mount (see the
+  // effect below for why a "fetched once" ref was the bug).
   const [catalog, setCatalog] = useState<UploadableProduct[]>([])
-  const catalogFetched = useRef(false)
 
   const primaryRef = product.products[0]
 
@@ -113,9 +113,29 @@ export function ContentEditPanel({
   }, [product])
   /* eslint-enable react-hooks/set-state-in-effect */
 
+  /**
+   * The registered catalog, refetched EVERY time this panel mounts.
+   *
+   * Deliberately NOT guarded by a "fetched once" ref, which is what it used to
+   * be. Two things were wrong with that guard:
+   *
+   * 1. **It broke under StrictMode.** React double-invokes effects in dev: the
+   *    first pass set the ref and started a fetch, the cleanup then marked that
+   *    fetch dead, and the second pass saw the ref already set and returned
+   *    early. The one response that arrived was discarded, so the catalog stayed
+   *    EMPTY for the panel's whole life — measured 2026-09-21, the picker said
+   *    "Tidak ada produk cocok" while `/api/products` returned two products and
+   *    exactly one request had been made.
+   * 2. **It went stale in production too.** The Edit tab unmounts when you leave
+   *    it (Radix `TabsContent`), so a mount is a fresh visit — and skipping the
+   *    fetch meant a product added during the session never appeared. That is
+   *    the reported symptom: "+ New Content sees it, the Edit panel does not",
+   *    because that sheet gets its catalog from server props.
+   *
+   * Refetching on mount is also the CHEAP option: one small JSON request per
+   * visit to this tab, and it is what keeps the picker honest.
+   */
   useEffect(() => {
-    if (catalogFetched.current) return
-    catalogFetched.current = true
     // `alive` guards the late response: switching Content before this lands
     // would otherwise call setState on a component that is already gone.
     let alive = true
