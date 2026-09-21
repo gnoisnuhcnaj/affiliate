@@ -4,6 +4,7 @@ import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
 import { accountHistory, accounts, teamMembers } from '@/db/schema'
 import { logActivity } from './activity-log'
+import { pruneOrphanQueueRows } from './api-auto-schedule'
 import { decryptSecret, encryptSecret } from './crypto'
 import { memberNameMap, picDisplayName } from './pic'
 
@@ -123,6 +124,26 @@ export async function listAccounts(db: DbConnection): Promise<AccountView[]> {
   return all.map((row) => toView(row, memberNames))
 }
 
+/**
+ * Normalise a platform name to the canonical lowercase form.
+ *
+ * Platform names are matched by exact string in several places that cannot all
+ * be made case-insensitive — `SOURCE_PLATFORM = 'tiktok'` in the queue builder,
+ * `API_SERVABLE_PLATFORMS` in the dispatch rules, `sameIdentity` when pairing a
+ * source account with its targets. An account stored as "Tiktok" therefore
+ * EXISTS in the registry but is invisible to every one of those: it never
+ * appears in a TikTok picker, never becomes a queue source, never gets copied
+ * to. That is exactly what happened to a real account before this existed.
+ *
+ * Lowercasing at the write boundary is the fix that holds, because it is the
+ * one place every account passes through. The column stays free text — the
+ * registry deliberately allows platforms this app does not know yet — so this
+ * normalises the SPELLING, not the vocabulary.
+ */
+function normalizePlatform(value: string): string {
+  return value.trim().toLowerCase()
+}
+
 /** True when an ACTIVE (non-archived) account other than excludeId owns platform+username. */
 async function activeDuplicate(
   db: DbConnection,
@@ -152,7 +173,7 @@ async function activeDuplicate(
  * active account with the same platform + username exists.
  */
 export async function createAccount(db: DbConnection, body: AccountInput): Promise<string | 'duplicate' | 'bad_pic'> {
-  const platform = body.platform!.trim()
+  const platform = normalizePlatform(body.platform!)
   const username = body.username!.trim()
   if (await activeDuplicate(db, platform, username)) return 'duplicate'
 
@@ -212,7 +233,10 @@ export async function updateAccount(
   if (!row) return 'not_found'
 
   const nextUsername = body.username !== undefined ? body.username.trim() : row.username
-  const nextPlatform = body.platform !== undefined ? body.platform.trim() : row.platform
+  // Normalised on the way in, so editing an account cannot reintroduce the
+  // spelling the create path just stopped accepting — including the case where
+  // someone fixes "Tiktok" by re-typing it as "Tiktok" again.
+  const nextPlatform = body.platform !== undefined ? normalizePlatform(body.platform) : row.platform
   if (
     nextUsername.toLowerCase() !== row.username.toLowerCase() ||
     nextPlatform.toLowerCase() !== row.platform.toLowerCase()
@@ -286,6 +310,11 @@ export async function archiveAccount(db: DbConnection, id: string): Promise<'ok'
   const archivedAt = new Date().toISOString()
   await db.update(accounts).set({ archivedAt }).where(eq(accounts.id, id))
   await writeHistory(db, id, 'archivedAt', null, archivedAt)
+  // Retiring an Akun retires the work that could only go out through it. The
+  // queue rows are cleared HERE, at the moment the orphan is created, rather
+  // than left for a later refresh: until then the panel would show a row
+  // naming an account the registry no longer offers, with no way to post it.
+  await pruneOrphanQueueRows(db)
   return 'ok'
 }
 

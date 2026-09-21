@@ -51,7 +51,7 @@ import {
 import { useCurrentUser } from '@/hooks/use-current-user'
 import { AUTO_SCHEDULE_API } from '@/lib/api-paths'
 import { PLATFORM_CHIP_ORDER } from '@/lib/auto-schedule'
-import type { SaveOutcome, SourceUpload } from './auto-schedule-types'
+import type { PublishedUploadView, SaveOutcome, SourceUpload } from './auto-schedule-types'
 import { cn } from '@/lib/utils'
 import { logoInvertsOnDark, platformLogo } from '@/lib/platform-logo'
 import { CommentComposer } from './comment-composer'
@@ -59,7 +59,17 @@ import { blocksEqual } from '@/lib/comment-blocks'
 import type { CommentBlock } from '@/db/schema'
 import { formatWibDate, formatWib } from '@/lib/wib-time'
 import { seedCommentBlocks, type PublicationView } from '@/lib/publication-draft'
-import type { StageKind, StageRecord } from '@/lib/publication-stages'
+// A VALUE import, not a type one: `stagesForPlatform` is the single source of
+// truth for how many steps a platform owes, and a second copy here would drift.
+// Safe in a client component — `publication-draft` above already pulls the same
+// drizzle-backed modules in.
+import {
+  overallLabel,
+  stagesForPlatform,
+  type StageKind,
+  type StageRecord,
+  type StageStatus,
+} from '@/lib/publication-stages'
 
 /**
  * The publication panel, in two exports that the panel places separately:
@@ -81,6 +91,14 @@ export interface PublicationRowView {
   platform: string
   accountId: string
   accountUsername?: string | null
+  /**
+   * The Akun is archived — retired, not gone.
+   *
+   * The name is still shown; what this changes is that nothing may be posted
+   * through it, so the Post button is disabled. Distinct from a row with no
+   * account at all, which has no Post button to disable.
+   */
+  accountArchived?: boolean
   stages: StageRecord[]
   overall: { label: string; tone: 'idle' | 'working' | 'partial' | 'done' | 'failed' | 'unknown' | 'legacy' }
   auto: {
@@ -740,6 +758,7 @@ function pickRowForPlatform(rows: PublicationRowView[], platform: string): Publi
 export function AutoSchedulePlatformRows({
   rows,
   sourceUpload,
+  publishedUploads,
   busy,
   canEdit,
   onAutoPost,
@@ -748,6 +767,13 @@ export function AutoSchedulePlatformRows({
   rows: PublicationRowView[]
   /** The Content's TikTok publication, when it has one. */
   sourceUpload?: SourceUpload
+  /**
+   * Platforms this Content is already out on, with the Akun that posted them —
+   * what lets a row with no queue show the same facts a finished queue row
+   * does, instead of going blank. Omitted, every such row reads as "no
+   * account", which would accuse the finished ones.
+   */
+  publishedUploads?: PublishedUploadView[]
   busy: boolean
   canEdit: boolean
   onAutoPost: (rowId: string) => void
@@ -764,17 +790,28 @@ export function AutoSchedulePlatformRows({
           // See pickRowForPlatform: one platform CAN carry several rows
           // (different accounts), and order-of-arrival must not decide.
           const row = pickRowForPlatform(rows, platform)
-          return row ? (
-            <PlatformAccordionRow
-              key={row.id}
-              row={row}
-              busy={busy}
-              canEdit={canEdit}
-              onAutoPost={onAutoPost}
-              onManual={onManual}
+          if (row) {
+            return (
+              <PlatformAccordionRow
+                key={row.id}
+                row={row}
+                busy={busy}
+                canEdit={canEdit}
+                onAutoPost={onAutoPost}
+                onManual={onManual}
+              />
+            )
+          }
+          // No queue row: either already out there, or no Akun to post from.
+          // The two are told apart by whether an Unggahan exists — and the
+          // published one is rendered with the Akun and date it was posted
+          // with, so it reads as FINISHED rather than as an empty row.
+          return (
+            <NoQueueRow
+              key={platform}
+              platform={platform}
+              upload={(publishedUploads ?? []).find((u) => u.platform === platform)}
             />
-          ) : (
-            <NoQueueRow key={platform} platform={platform} />
           )
         })}
       </Accordion>
@@ -792,6 +829,17 @@ export function AutoSchedulePlatformRows({
  *
  * The actions are withheld (no `Post` button) for the same reason: every action
  * this panel offers would be a lie here.
+ *
+ * An ARCHIVED source Akun is still NAMED — `Arsip Akun` retires an account, it
+ * does not erase it (CONTEXT.md). Hiding the name would lose the one fact the
+ * operator needs to fix it: which identity has to be reactivated.
+ *
+ * The BADGE, though, stays a work status. `Archived` described the ACCOUNT, and
+ * a badge answers "how far along is this work" — two different questions. The
+ * account's state is told where it belongs: the `@name` stays visible, and the
+ * step's description carries "akunnya sudah diarsipkan". Putting it in the badge
+ * also hid the real answer, since an archived Akun whose comment is still owed
+ * must read as work in progress, not as an account attribute.
  */
 function TiktokSourceRow({ upload }: { upload?: SourceUpload }) {
   const logo = platformLogo('tiktok')
@@ -804,9 +852,19 @@ function TiktokSourceRow({ upload }: { upload?: SourceUpload }) {
         <div className="flex min-w-0 items-center gap-3">
           <PlatformIconTile platform="tiktok" logo={logo} />
           <span className="min-w-0 truncate capitalize">tiktok</span>
+          {/* The source Akun, named here as well as on every target row below.
+              This is the identity the other platforms are matched against, so
+              leaving it out made the SOURCE the one row that never said where
+              the Content came from. */}
+          {upload?.accountUsername && (
+            <span className="min-w-0 truncate text-xs font-normal text-muted-foreground">
+              @{upload.accountUsername}
+            </span>
+          )}
           {/* TikTok folds into `Completed` (agreed 2026-09-16): its publication
               is a finished fact, and a one-row vocabulary term would exist for
-              nobody else. */}
+              nobody else. An archived Akun does not change that — the post went
+              out, which is what this badge reports. */}
           <Badge variant={BADGE_STATES.completed.variant} size="sm">
             {BADGE_STATES.completed.label}
           </Badge>
@@ -828,8 +886,25 @@ function TiktokSourceRow({ upload }: { upload?: SourceUpload }) {
             }}
           >
             <StepperNav className="w-full">
-              <StepperItem step={1} completed className="relative items-start">
-                <StepperTrigger className="items-start gap-2.5 pb-0">
+              {/* `group-data-[orientation=vertical]/stepper-nav:flex-row!` is the
+                  same override the target rows carry, and for the same reason:
+                  the primitive stacks a vertical stepper's children, so without
+                  it the Open button drops to its own line under the step
+                  instead of sitting beside it. The `!` is what actually wins —
+                  the primitive's rule has equal specificity and is emitted
+                  later. */}
+              <StepperItem
+                step={1}
+                completed
+                className="group-data-[orientation=vertical]/stepper-nav:flex-row! relative items-start"
+              >
+                {/* `min-w-0 flex-1` is what pushes the Open button to the right
+                    edge, exactly as on the target rows below. Without it the
+                    trigger shrinks to its text, and since the item is `flex-row`
+                    the button lands immediately after the title — centred, not
+                    aligned with every other platform's. `min-w-0` lets a long
+                    date truncate instead of forcing the row wider. */}
+                <StepperTrigger className="min-w-0 flex-1 items-start gap-2.5 pb-0">
                   <StepperIndicator className="data-[state=completed]:bg-success data-[state=completed]:text-white">
                     1
                   </StepperIndicator>
@@ -840,6 +915,32 @@ function TiktokSourceRow({ upload }: { upload?: SourceUpload }) {
                     </StepperDescription>
                   </div>
                 </StepperTrigger>
+                {/* The same `Open` the target rows and the no-queue rows offer —
+                    this was the one finished row without it, which made the
+                    SOURCE of every copy the only platform the operator could not
+                    click through to. A sibling of `StepperTrigger`, never a
+                    child: nesting a button inside a button is invalid.
+
+                    Shown for an archived Akun too. Archiving retires the
+                    identity, not the post; looking at a publication is a read,
+                    exactly as on the no-queue rows, which do not gate their
+                    Open on it either.
+
+                    Gated only on the URL existing: the column is required on an
+                    Unggahan, but a legacy row can still carry an empty one. */}
+                {upload?.linkUpload && (
+                  <Button asChild size="sm" variant="outline">
+                    <a
+                      href={upload.linkUpload}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="no-underline hover:no-underline"
+                    >
+                      Open
+                      <ExternalLinkIcon aria-hidden="true" />
+                    </a>
+                  </Button>
+                )}
               </StepperItem>
             </StepperNav>
           </Stepper>
@@ -849,33 +950,194 @@ function TiktokSourceRow({ upload }: { upload?: SourceUpload }) {
   )
 }
 
-/** A platform in the fixed order that owes nothing — dimmed, and locked open. */
-function NoQueueRow({ platform }: { platform: string }) {
+/**
+ * A platform in the fixed order with no queue row — in one of TWO very
+ * different situations, which is why it takes the Content's Unggahan:
+ *
+ * - ALREADY OUT THERE. The Content has an Unggahan for this platform, so
+ *   `buildQueue` skipped it and there is genuinely nothing to do. This is the
+ *   SAME fact `TiktokSourceRow` renders — a publication that happened — so it
+ *   renders the same way: an undimmed row with a `Completed` badge, a finished
+ *   stepper naming the Akun and the date, and an `Open` at the right edge.
+ *   Dimming it said "nothing here" about a platform that is done, and the
+ *   operator read that as "not finished" — the opposite of the truth.
+ * - NO AKUN. Nothing matches the source identity on this platform, so no row
+ *   could be built. This one NEEDS ACTION (someone has to register the account),
+ *   and the old rendering hid it behind the same dimmed "nothing here" as the
+ *   finished case. It keeps the dimming — there is still no work queued — but
+ *   carries a badge naming the reason.
+ *
+ * The dimming is now the thing that tells the two apart, which is what it
+ * should always have been: dim means "no queue AND no publication", not merely
+ * "no queue".
+ *
+ * Only a caller that knows which platforms are published can ask for this; a
+ * caller that does not pass it gets the "No Akun" rendering, which is the
+ * conservative one — it names a missing account rather than claiming a
+ * publication it cannot see.
+ */
+function NoQueueRow({ platform, upload }: { platform: string; upload?: PublishedUploadView }) {
   const logo = platformLogo(platform)
+  // Published: identical treatment to the TikTok source row, because it is the
+  // identical situation. Not a shared component — the two take different input
+  // shapes (a SourceUpload vs a PublishedUploadView) and unifying those would
+  // mean reshaping one of the callers for no gain in behaviour.
+  if (upload) {
+    // HOW MANY steps this platform owes comes from `stagesForPlatform`, the same
+    // rule the queue builder and every other row use. Threads and Facebook owe
+    // Posting AND Comment; Shopee owes only Posting. Hardcoding one step here
+    // (as an earlier revision did) made a Threads row claim `Completed` on the
+    // strength of its post alone — the exact bug the stage model exists to
+    // prevent.
+    const kinds = stagesForPlatform(platform)
+    // What is KNOWN for certain: the Unggahan proves the main post went out.
+    // Nothing else is recorded outside the queue row, so a second step can only
+    // be reported as still owed, never as done — claiming otherwise would invent
+    // a completion nobody recorded.
+    const stages = kinds.map((kind) => ({
+      kind,
+      status: (kind === 'main' ? 'completed' : 'pending') as StageStatus,
+    }))
+    const badge = badgeFor(overallLabel(stages).tone)
+    // Which step the stepper highlights: the first one still owed, or the last
+    // when nothing is. Hardcoding 1 (as an earlier revision did) highlighted a
+    // step that was already done on every multi-step platform.
+    const firstUnfinished = stages.findIndex((s) => s.status !== 'completed')
+    const activeStep = firstUnfinished === -1 ? kinds.length : firstUnfinished + 1
+    return (
+      <AccordionItem
+        value={platform}
+        className="bg-card border-border rounded-lg border px-2 **:data-[slot=accordion-content]:p-0! **:data-[slot=accordion-content]:[&_a]:no-underline!"
+      >
+        <AccordionTrigger className="items-center px-1 py-3 font-semibold hover:no-underline">
+          <div className="flex min-w-0 items-center gap-3">
+            <PlatformIconTile platform={platform} logo={logo} />
+            <span className="min-w-0 truncate capitalize">{platform}</span>
+            {/* The Akun, on the SAME slot every other row uses for it — so the
+                eye reads one column down the whole panel and finds the identity
+                in the same place whether the row is waiting, running, or done.
+                An archived Akun is still named: it posted this, and the name is
+                how the operator finds it again (see TiktokSourceRow). */}
+            {upload.accountUsername && (
+              <span className="min-w-0 truncate text-xs font-normal text-muted-foreground">
+                @{upload.accountUsername}
+              </span>
+            )}
+            {/* The badge is a WORK status, from the same `overallLabel` every
+                other row uses, so it cannot disagree with the steps below it.
+                An archived Akun does NOT override it: `Archived` describes the
+                account, and this slot answers "how far along is this work".
+                Overriding hid the real answer — a retired account whose comment
+                is still owed must read as work in progress. The account's state
+                rides on the step description instead. */}
+            <Badge variant={badge.variant} size="sm">
+              {badge.label}
+            </Badge>
+          </div>
+        </AccordionTrigger>
+        <AccordionContent className="h-auto! px-2 pt-0 pb-4">
+          {/* The same stepper every other row has, so a platform that finished
+              without ever entering the queue looks like one that finished
+              through it — which is what it is. `value` is 1 with no
+              `onValueChange`: completed by fact, not by clicking. */}
+          <div className="bg-muted/60 rounded-lg p-4">
+            <Stepper
+              orientation="vertical"
+              value={activeStep}
+              indicators={{ completed: <CheckIcon className="size-3.5" /> }}
+            >
+              <StepperNav className="w-full">
+                {kinds.map((kind, index) => {
+                  const done = kind === 'main'
+                  const isLast = index === kinds.length - 1
+                  return (
+                    <StepperItem
+                      key={kind}
+                      step={index + 1}
+                      completed={done}
+                      className={cn(
+                        'group-data-[orientation=vertical]/stepper-nav:flex-row! relative items-start',
+                        !isLast && 'not-last:flex-1',
+                      )}
+                    >
+                      {/* `min-w-0 flex-1` pushes Open to the right edge, as on
+                          every other row. Without it the trigger shrinks to its
+                          text and the button lands against the title instead. */}
+                      <StepperTrigger
+                        className={cn('min-w-0 flex-1 items-start gap-2.5', isLast ? 'pb-0' : 'pb-6')}
+                      >
+                        <StepperIndicator
+                          className={cn(
+                            done && 'data-[state=completed]:bg-success data-[state=completed]:text-white',
+                          )}
+                        >
+                          {index + 1}
+                        </StepperIndicator>
+                        <div className="mt-0.5 flex flex-col gap-2 text-left">
+                          <StepperTitle className="text-base leading-none">{STAGE_TITLES[kind]}</StepperTitle>
+                          <StepperDescription className="text-xs">
+                            {done
+                              ? `${formatWibDate(upload.uploadedAt)}${upload.accountArchived ? ' · akunnya sudah diarsipkan' : ''}`
+                              : 'Menunggu'}
+                          </StepperDescription>
+                        </div>
+                      </StepperTrigger>
+                      {/* The `Open` rides the MAIN step — it links to the post,
+                          which is what the main step produced. Placed on the
+                          first step so it lands on the same line as before.
+                          Gated only on the URL existing: the column is required
+                          on an Unggahan, but a legacy row can carry an empty
+                          one. Shown for an archived Akun too — looking at a post
+                          is a read, and archiving retires posting, not reading. */}
+                      {done && upload.linkUpload && (
+                        <Button asChild size="sm" variant="outline">
+                          <a
+                            href={upload.linkUpload}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="no-underline hover:no-underline"
+                          >
+                            Open
+                            <ExternalLinkIcon aria-hidden="true" />
+                          </a>
+                        </Button>
+                      )}
+                    </StepperItem>
+                  )
+                })}
+              </StepperNav>
+            </Stepper>
+          </div>
+        </AccordionContent>
+      </AccordionItem>
+    )
+  }
+
+  // No Akun: no queue row, and nothing published either. Dimmed, because there
+  // really is nothing here to act on — and the badge names why, which the
+  // dimming alone cannot.
   return (
     <AccordionItem
       value={platform}
-      className="bg-card border-border rounded-lg border px-2 opacity-60 **:data-[slot=accordion-content]:p-0!"
+      className="bg-card border-border rounded-lg border px-2 opacity-60 **:data-[slot=accordion-content]:p-0! **:data-[slot=accordion-content]:[&_a]:no-underline!"
     >
       <AccordionTrigger className="items-center px-1 py-3 font-semibold hover:no-underline">
         <div className="flex min-w-0 items-center gap-3">
           <PlatformIconTile platform={platform} logo={logo} />
           <span className="min-w-0 truncate capitalize">{platform}</span>
-          {/* No badge by request (2026-09-16): the vocabulary is four states,
-              and "platform owes nothing" is not one of them. The 60% dimming
-              already reads as "nothing here" — a badge would put this row in
-              the same words as a row that is genuinely waiting for work. */}
+          <Badge variant="destructive-light" size="sm">
+            No Account
+          </Badge>
         </div>
       </AccordionTrigger>
       {/* The same muted box every sibling has. An earlier revision left the
           body empty, which made this row a different height from all the
           others — the audit 2026-09-16 found that difference louder than any
-          label. Inside: one quiet line, no stepper (there is no step), so the
-          box reads as intentionally empty rather than broken. */}
+          label. */}
       <AccordionContent className="h-auto! px-2 pt-0 pb-4">
         <div className="bg-muted/60 rounded-lg p-4">
           <p className="text-muted-foreground text-xs">
-            Belum ada pekerjaan antrean untuk platform ini.
+            Belum ada Akun dengan username yang sama di platform ini. Daftarkan Akunnya agar ikut terjadwal.
           </p>
         </div>
       </AccordionContent>
@@ -931,6 +1193,13 @@ function PlatformAccordionRow({
         <div className="flex min-w-0 items-center gap-3">
           <PlatformIconTile platform={row.platform} logo={logo} />
           <span className="min-w-0 truncate capitalize">{row.platform}</span>
+          {/* The Akun this platform will post through, beside the platform name
+              so "which identity goes out here" is answered where the platform
+              is named. Joined server-side from the row's own `accountId`.
+
+              It was always rendered; the data only arrived on 2026-09-18 —
+              before that `accountUsername` was never sent, so this slot was
+              silently empty on every row. */}
           {row.accountUsername && (
             <span className="min-w-0 truncate text-xs font-normal text-muted-foreground">
               @{row.accountUsername}
@@ -1126,7 +1395,25 @@ function PlatformBody({
                   ) : showActions && (
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
-                        <Button type="button" size="sm" variant="outline" disabled={busy}>
+                        {/* Disabled only when the Akun is ARCHIVED — retired, so
+                            nothing may go out through it.
+
+                            Deliberately NOT `!row.auto.ready`: that flag also
+                            covers "Shopee cannot be posted by the engine" and
+                            "the account was never linked", and for BOTH of
+                            those Manual is the only way to record the result
+                            (see ADR-0022 — Shopee is uploaded by hand on a
+                            phone). Disabling on `ready` would remove the one
+                            path those platforms have.
+
+                            A row with NO account at all never reaches here: it
+                            has no queue row, so it renders as `NoQueueRow`. */}
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={busy || row.accountArchived === true}
+                        >
                           Post
                           <ChevronDownIcon aria-hidden="true" />
                         </Button>

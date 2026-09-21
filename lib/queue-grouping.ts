@@ -1,5 +1,6 @@
 import type { QueueRowRecord } from './api-auto-schedule'
 import { PLATFORM_CHIP_ORDER, type QueueStatus } from './auto-schedule'
+import type { PublishedUpload } from './queue-build'
 
 /**
  * Grouping the Antrean Auto Schedule by Content — pure, and pure on purpose.
@@ -23,15 +24,43 @@ export interface GroupableContent {
   videoFilename: string | null
   /** Carousel slides 2..N in playback order. Empty for a single photo or reel. */
   slideFilenames?: string[]
+  /**
+   * PIC display name, resolved live from the team roster by the caller.
+   *
+   * Optional so a caller that has no roster to join against can still group
+   * rows — the card renders an em dash for that, which is also what a Content
+   * with no PIC recorded shows. The two are deliberately the same rendering:
+   * from the card's point of view "unknown" and "nobody" both mean "no name to
+   * show", and inventing a second placeholder would imply a difference the
+   * reader cannot act on.
+   */
+  picName?: string | null
+  /**
+   * Platforms this Content already has an Unggahan for, WITH the Akun and date.
+   *
+   * The panel needs this to tell the two causes of a missing queue row apart:
+   * a platform can be absent because the work is DONE (already published there)
+   * or because no Akun matches the source identity (an account has to be
+   * registered first). `buildQueue` skips both, so the row list alone cannot
+   * distinguish them — and only the second one needs action.
+   *
+   * Optional for the same reason as `picName`: a caller that does not supply it
+   * simply gets the old, undifferentiated rendering.
+   */
+  publishedUploads?: PublishedUpload[]
 }
 
 export interface QueueContentGroup {
   contentId: string
   contentCode: string | null
+  /** PIC display name for the Content, or null when none is recorded. */
+  picName: string | null
   /** Media key for the card preview — the video for a reel, else the cover. */
   previewFilename: string
   /** Every media key in playback order: cover (or video) first, then slides. */
   mediaFilenames: string[]
+  /** Platforms already carrying an Unggahan — see `GroupableContent`. */
+  publishedUploads: PublishedUpload[]
   rows: QueueRowRecord[]
 }
 
@@ -86,6 +115,8 @@ export function groupQueueByContent(
     groups.set(item.id, {
       contentId: item.id,
       contentCode: item.contentCode,
+      picName: item.picName ?? null,
+      publishedUploads: item.publishedUploads ?? [],
       // A reel stores its media in the video column and leaves the photo column
       // empty, so a preview that only read `filename` would render every reel
       // as a blank card.

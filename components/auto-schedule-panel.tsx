@@ -342,7 +342,9 @@ export function AutoSchedulePanel() {
                 {filter === 'action' ? 'Tidak ada yang perlu ditindaklanjuti.' : 'Tidak ada antrean.'}
               </p>
             ) : (
-              <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
+              // `gap-4` (16px) between cards, matched to the Workspace list so
+              // the two left panes breathe the same amount.
+              <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
                 {visible.map((group) => (
                   <AutoScheduleContentCard
                     key={group.contentId}
@@ -370,7 +372,7 @@ export function AutoSchedulePanel() {
               // in `grid-cols-[340px_minmax(0,1fr)]`, so passing them as two
               // children would put the platform rows in a cell of their own —
               // a third column that does not exist, wrapping under the media.
-              <AutoScheduleDetail group={selected} onBack={() => setSelectedId(null)}>
+              <AutoScheduleDetail group={selected}>
                 <div className="flex min-w-0 flex-col gap-4">
                   <AutoScheduleDraftFields
                     contentId={selected.contentId}
@@ -390,6 +392,7 @@ export function AutoSchedulePanel() {
                   <AutoSchedulePlatformRows
                     rows={rowViews.filter((r) => selected.rows.some((s) => s.id === r.id))}
                     sourceUpload={sourceUploads[selected.contentId]}
+                    publishedUploads={selected.publishedUploads}
                     busy={busy}
                     canEdit={canEdit}
                     onAutoPost={(rowId) => void autoPost(rowId)}

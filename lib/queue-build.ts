@@ -3,9 +3,9 @@ import type { DbConnection } from '@/db'
 import { accounts, contentProducts, contentSlides, contents, products, unggahans } from '@/db/schema'
 import { detectPlatform } from './api-unggahan'
 import { businessDateToday } from './day-window'
+import { memberNameMap, picDisplayName } from './pic'
 import { getCaptionTemplate } from './settings'
 import type { QueueCandidate, QueueAccount } from './auto-schedule'
-
 /**
  * Turning stored data into queue candidates (ADR-0021).
  *
@@ -93,10 +93,39 @@ export async function buildAllCandidates(db: DbConnection): Promise<QueueCandida
 }
 
 /**
+ * One platform this Content is already out on.
+ *
+ * Carries the Akun and the date, not just the platform name, because the panel
+ * renders a finished platform exactly as it renders a finished queue row: with
+ * the identity that posted it and when. A bare platform list left those rows
+ * blank while the TikTok row above them named its account, which read as if the
+ * work had vanished rather than completed.
+ */
+export interface PublishedUpload {
+  platform: string
+  accountUsername: string | null
+  accountArchived: boolean
+  /** ISO date, day precision — an Unggahan records the day, not a time. */
+  uploadedAt: string
+  linkUpload: string
+}
+
+/**
  * The few columns grouping needs, for specific Content ids.
  *
- * Reads only what the card shows — identity, code, and media keys — rather than
- * whole Content rows, so the queue view never drags the entire library down.
+ * Reads only what the card shows — identity, code, media keys, PIC, and the
+ * Unggahan per platform — rather than whole Content rows, so the queue view
+ * never drags the entire library down.
+ *
+ * PIC is resolved to a NAME here, not passed through as an id: the card has no
+ * roster of its own to join against, and a name that goes stale when a member is
+ * renamed would be worse than no name at all. `picDisplayName` joins it live.
+ *
+ * `publishedUploads` is what lets the panel tell the two reasons a platform can
+ * have NO queue row apart: it is already out there (nothing to do), or no Akun
+ * matches the source identity (an account still has to be registered).
+ * `buildQueue` skips both for different reasons and the row alone cannot say
+ * which — see the note on `QueueContentGroup.publishedUploads`.
  */
 export async function listContentsByIds(
   db: DbConnection,
@@ -108,16 +137,20 @@ export async function listContentsByIds(
     filename: string
     videoFilename: string | null
     slideFilenames: string[]
+    picName: string | null
+    publishedUploads: PublishedUpload[]
   }>
 > {
   if (ids.length === 0) return []
-  const [rows, slides] = await Promise.all([
+  const [rows, slides, memberNames, published] = await Promise.all([
     db
       .select({
         id: contents.id,
         contentCode: contents.contentCode,
         filename: contents.filename,
         videoFilename: contents.videoFilename,
+        picMemberId: contents.picMemberId,
+        picName: contents.picName,
       })
       .from(contents)
       .where(inArray(contents.id, ids)),
@@ -130,6 +163,23 @@ export async function listContentsByIds(
           .where(inArray(contentSlides.contentId, ids))
           .orderBy(asc(contentSlides.position))
       : Promise.resolve([]),
+    memberNameMap(db),
+    // Same reasoning as the slides: one query for every Unggahan of every
+    // Content, not one per Content. Joined to the Akun so a finished platform
+    // can name the identity that posted it — an archived one included, since
+    // the row must still say WHO, not just THAT.
+    db
+      .select({
+        contentId: unggahans.contentId,
+        platform: unggahans.platform,
+        uploadedAt: unggahans.uploadedAt,
+        linkUpload: unggahans.linkUpload,
+        accountUsername: accounts.username,
+        accountArchivedAt: accounts.archivedAt,
+      })
+      .from(unggahans)
+      .leftJoin(accounts, eq(accounts.id, unggahans.socialAccountId))
+      .where(inArray(unggahans.contentId, ids)),
   ])
 
   const byContent = new Map<string, string[]>()
@@ -139,7 +189,31 @@ export async function listContentsByIds(
     byContent.set(slide.contentId, list)
   }
 
-  return rows.map((r) => ({ ...r, slideFilenames: byContent.get(r.id) ?? [] }))
+  const uploadsByContent = new Map<string, PublishedUpload[]>()
+  for (const u of published) {
+    const list = uploadsByContent.get(u.contentId) ?? []
+    list.push({
+      platform: u.platform,
+      accountUsername: u.accountUsername ?? null,
+      accountArchived: u.accountArchivedAt !== null,
+      uploadedAt: u.uploadedAt,
+      linkUpload: u.linkUpload,
+    })
+    uploadsByContent.set(u.contentId, list)
+  }
+
+  return rows.map((r) => ({
+    id: r.id,
+    contentCode: r.contentCode,
+    filename: r.filename,
+    videoFilename: r.videoFilename,
+    slideFilenames: byContent.get(r.id) ?? [],
+    publishedUploads: uploadsByContent.get(r.id) ?? [],
+    // Null rather than '' when nobody is recorded: the card renders an em dash
+    // for that, and an empty string would be indistinguishable from a member
+    // whose name is genuinely blank.
+    picName: picDisplayName(r.picMemberId, r.picName, memberNames),
+  }))
 }
 
 export interface BacklogEntry {

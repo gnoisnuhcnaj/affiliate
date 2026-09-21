@@ -1,10 +1,10 @@
 'use client'
 
-import { CircleAlert, CircleCheck, CircleX, Clock } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { BorderTrail } from '@/components/core/border-trail'
 import { GalleryCardMedia } from './gallery-grid'
 import { useBusinessNow } from './use-business-now'
+import { logoInvertsOnDark, platformLogo } from '@/lib/platform-logo'
 import type { ChipState, WorkspaceRow } from '@/lib/workspace-rows'
 
 /**
@@ -20,24 +20,92 @@ import type { ChipState, WorkspaceRow } from '@/lib/workspace-rows'
  * lived in this component could not be tested at all in this repo.
  */
 
-const CHIP: Record<ChipState, { icon: typeof CircleCheck; tone: string; label: string }> = {
-  completed: { icon: CircleCheck, tone: 'text-success', label: 'Terunggah' },
-  pending: { icon: Clock, tone: 'text-warning', label: 'Menunggu' },
-  // Mid-flight, and it will land on one of the other three. Its own glyph would
-  // imply a stable state it is not.
-  progress: { icon: Clock, tone: 'text-warning', label: 'Dikirim' },
-  failed: { icon: CircleAlert, tone: 'text-destructive', label: 'Gagal' },
+/**
+ * One chip: the platform's own brand mark inside a ring coloured by status.
+ *
+ * The mark, not a Lucide glyph. An icon that merely suggests "a shop" or "a
+ * share arrow" does not represent the brand, and this row is scanned platform
+ * by platform — the mark is the fastest thing to recognise (see
+ * `lib/platform-logo.ts`, which holds the same rule for every other surface).
+ *
+ * The ring carries the STATUS, so the four statuses stay readable without a
+ * label. Colours follow the right-hand panel's badges one for one
+ * (`TONE_TO_BADGE` in `auto-schedule-publication.tsx`), so the same state never
+ * reads as two different colours depending on where the operator looks:
+ *
+ * - completed → success (green) — same as `Completed`
+ * - pending   → warning (yellow) — same as `Waiting`
+ * - progress  → info (violet) — same as `In progress`
+ * - failed    → destructive (red) — same as `Failed`
+ * - no-queue  → destructive (red) — the panel renders this as `No Account`,
+ *   which is also red. Kept deliberately in step with it rather than neutral:
+ *   the operator learns one colour vocabulary, not two.
+ *
+ * The size is one step up from the icon it replaces — 18px against 14px — and
+ * the ring carries `p-0.5`, so the mark sits INSIDE the circle with a 2px gap
+ * rather than butting against the border. Both were asked for together: a
+ * bigger mark AND breathing room, which only works if the ring grows with it.
+ * At 14px the two pull against each other — enlarging the mark would eat the
+ * gap, and adding the gap would shrink the mark.
+ */
+const CHIP_RING: Record<ChipState, string> = {
+  completed: 'border-success',
+  pending: 'border-warning',
+  progress: 'border-info',
+  failed: 'border-destructive',
+  'no-queue': 'border-destructive',
+}
+
+/** What each ring colour means, for the tooltip and the screen-reader text. */
+const CHIP_LABEL: Record<ChipState, string> = {
+  completed: 'Terunggah',
+  pending: 'Menunggu',
+  progress: 'Dikirim',
+  failed: 'Gagal',
   // Deliberately not "no account": a missing row can mean the platform is
   // already published, or that no Akun matches — the honest claim is that
   // nothing is queued.
-  'no-queue': { icon: CircleX, tone: 'text-muted-foreground', label: 'Tidak ada antrean' },
+  'no-queue': 'Tidak ada antrean',
 }
 
 function PlatformChip({ platform, state }: { platform: string; state: ChipState }) {
-  const { icon: Icon, tone, label } = CHIP[state]
+  const logo = platformLogo(platform)
+  const label = CHIP_LABEL[state]
   return (
-    <span title={`${platform} · ${label}`} className="inline-flex items-center gap-1">
-      <Icon className={cn('size-3.5 shrink-0', tone)} aria-hidden="true" />
+    <span
+      title={`${platform} · ${label}`}
+      className={cn(
+        // `rounded-full` turns the square mark into a circle, which is what the
+        // ring is drawn around. `overflow-hidden` is what actually clips the
+        // square logo to it — without it the mark paints over the rounded
+        // corners and the chip reads as a square again.
+        //
+        // `p-0.5` is the gap between ring and mark. It lives on the RING, not
+        // on the image: padding on the image would shrink the painted logo
+        // without ever moving it away from the border, which is the opposite of
+        // what the gap is for.
+        'inline-flex size-4.5 shrink-0 items-center justify-center overflow-hidden rounded-full border p-0.5',
+        CHIP_RING[state],
+      )}
+    >
+      {logo ? (
+        // `size-full` now fills the ring's CONTENT box — 18px minus the 1px
+        // border and the 2px padding on each side, so a 12px mark.
+        /* eslint-disable-next-line @next/next/no-img-element */
+        <img
+          src={logo}
+          alt=""
+          className={cn(
+            'size-full rounded-full object-cover',
+            logoInvertsOnDark(platform) ? 'dark:invert' : '',
+          )}
+        />
+      ) : (
+        // An unknown platform gets no invented mark — `platformLogo` returns
+        // null on purpose so the caller decides. A neutral dot keeps the chip
+        // in the row without pretending to be a brand.
+        <span className="size-1.5 rounded-full bg-muted-foreground" aria-hidden="true" />
+      )}
       <span className="sr-only">
         {platform}: {label}
       </span>
@@ -73,7 +141,7 @@ export function WorkspaceList({
     // Padding for the bar without pulling the scroller out would count it twice
     // and push the card 10px too far left; pulling the scroller out without
     // padding would run the card underneath the bar.
-    <div className="-mr-6 flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-4">
+    <div className="-mr-6 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pr-4">
       {rows.map((row) => {
         const selected = row.contentId === selectedId
         return (

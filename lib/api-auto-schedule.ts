@@ -2,7 +2,7 @@ import { and, asc, eq, inArray, isNull } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
 import { accounts, autoScheduleQueue, contentProducts, unggahans } from '@/db/schema'
-import { buildQueue, isApiServable, QUEUE_STATUSES, type QueueRow, type QueueStatus } from './auto-schedule'
+import { buildQueue, findOrphanQueueRows, isApiServable, QUEUE_STATUSES, type QueueRow, type QueueStatus } from './auto-schedule'
 import { createUnggahan, updateUnggahan, validateUnggahan, type UnggahanInput } from './api-unggahan'
 import { businessDateToday } from './day-window'
 import { buildCandidatesForContent, validateTiktokPublication } from './queue-build'
@@ -94,6 +94,16 @@ export async function listQueueRowsWithConnection(db: DbConnection): Promise<
       connectionStatus: string | null
       accountPlatform: string | null
       accountArchived: boolean
+      /**
+       * The Akun's username, joined here because the panel shows it.
+       *
+       * Read from the row's OWN `accountId`, so it is the account this platform
+       * will actually post through — not the source account it was matched
+       * from. Those are the same identity today (`sameIdentity` in
+       * lib/auto-schedule.ts matches on username), but the stored id is what
+       * history must follow, and a rename would separate them.
+       */
+      accountUsername: string | null
     }
   >
 > {
@@ -104,6 +114,7 @@ export async function listQueueRowsWithConnection(db: DbConnection): Promise<
       connectionStatus: accounts.postnifyStatus,
       accountPlatform: accounts.platform,
       archivedAt: accounts.archivedAt,
+      accountUsername: accounts.username,
     })
     .from(autoScheduleQueue)
     .leftJoin(accounts, eq(accounts.id, autoScheduleQueue.accountId))
@@ -114,6 +125,7 @@ export async function listQueueRowsWithConnection(db: DbConnection): Promise<
     connectionStatus: entry.connectionStatus ?? null,
     accountPlatform: entry.accountPlatform ?? null,
     accountArchived: entry.archivedAt !== null,
+    accountUsername: entry.accountUsername ?? null,
   }))
 }
 
@@ -161,6 +173,57 @@ export async function recordFailure(db: DbConnection, id: string, reason: string
     .where(eq(autoScheduleQueue.id, id))
 }
 
+/**
+ * Remove the queue rows that have no live Akun left to post through.
+ *
+ * The write half of `findOrphanQueueRows`: the rules decide, this deletes.
+ * Returns the rows it removed so a caller can report what changed rather than
+ * claiming a clean-up it did not do.
+ *
+ * Stages cascade with their row (`autoScheduleStages.queueId` is
+ * `onDelete: 'cascade'`), so a deleted row leaves nothing behind to point at a
+ * queue that no longer exists.
+ *
+ * Deliberately NOT folded into `upsertQueueRows`: that function's whole
+ * guarantee is that it only ever ADDS, which is what makes it safe to call on
+ * every Unggahan write. A delete hiding inside it would turn "record this
+ * publication" into "and remove things", which no caller asked for.
+ */
+export async function pruneOrphanQueueRows(db: DbConnection): Promise<number> {
+  const [rows, registry] = await Promise.all([
+    db
+      .select({
+        id: autoScheduleQueue.id,
+        accountId: autoScheduleQueue.accountId,
+        platform: autoScheduleQueue.platform,
+        status: autoScheduleQueue.status,
+      })
+      .from(autoScheduleQueue),
+    // The FULL registry, archived rows included: `findOrphanQueueRows` needs to
+    // tell "archived" from "never existed", and a filtered read cannot.
+    db.select({ id: accounts.id, archived: accounts.archivedAt }).from(accounts),
+  ])
+
+  const orphans = findOrphanQueueRows(
+    rows.map((row) => ({
+      id: row.id,
+      accountId: row.accountId,
+      platform: row.platform,
+      status: row.status as QueueStatus,
+    })),
+    registry.map((account) => ({ id: account.id, archived: account.archived !== null })),
+  )
+  if (orphans.length === 0) return 0
+
+  await db.delete(autoScheduleQueue).where(
+    inArray(
+      autoScheduleQueue.id,
+      orphans.map((row) => row.id),
+    ),
+  )
+  return orphans.length
+}
+
 export async function deleteQueueRow(db: DbConnection, id: string): Promise<void> {
   await db.delete(autoScheduleQueue).where(eq(autoScheduleQueue.id, id))
 }
@@ -204,6 +267,19 @@ export async function countActiveRowsForContent(db: DbConnection, contentId: str
  * is read (never written) here so the panel can render TikTok's single step with
  * the date the Content actually went out there.
  *
+ * Carries the AKUN too, joined live: TikTok is the source every other platform
+ * is matched against, so "which identity is this Content coming from?" is the
+ * question the whole row exists to answer. Without it the row showed a date and
+ * nothing else, while every target row beneath it named its account.
+ *
+ * The username is read through the row's own `socialAccountId`, the same field
+ * `buildCandidatesForContent` uses to pick the source — so the name shown and
+ * the identity matched against are guaranteed to be the same account.
+ *
+ * `accountArchived` is read WITHOUT filtering the join: an archived Akun is
+ * retired, not gone, and the row must still name it — that is the whole point
+ * of showing "Archived" beside a name instead of an anonymous "No Account".
+ *
  * One query for every Content, rather than one per Content: this runs on every
  * queue read. Contents without a TikTok Unggahan simply do not appear in the
  * map — the panel decides what a missing source means.
@@ -211,23 +287,39 @@ export async function countActiveRowsForContent(db: DbConnection, contentId: str
 export async function listSourceUploads(
   db: DbConnection,
   contentIds: string[],
-): Promise<Map<string, { linkUpload: string; uploadedAt: string }>> {
+): Promise<
+  Map<
+    string,
+    { linkUpload: string; uploadedAt: string; accountUsername: string | null; accountArchived: boolean }
+  >
+> {
   if (contentIds.length === 0) return new Map()
   const rows = await db
     .select({
       contentId: unggahans.contentId,
       linkUpload: unggahans.linkUpload,
       uploadedAt: unggahans.uploadedAt,
+      accountUsername: accounts.username,
+      accountArchivedAt: accounts.archivedAt,
     })
     .from(unggahans)
+    .leftJoin(accounts, eq(accounts.id, unggahans.socialAccountId))
     .where(and(inArray(unggahans.contentId, contentIds), eq(unggahans.platform, 'tiktok')))
 
-  const byContent = new Map<string, { linkUpload: string; uploadedAt: string }>()
+  const byContent = new Map<
+    string,
+    { linkUpload: string; uploadedAt: string; accountUsername: string | null; accountArchived: boolean }
+  >()
   for (const row of rows) {
     // First wins: a duplicate TikTok Unggahan is already refused on write
     // (see `backfillTiktokPublication`), so this only guards legacy rows.
     if (!byContent.has(row.contentId)) {
-      byContent.set(row.contentId, { linkUpload: row.linkUpload, uploadedAt: row.uploadedAt })
+      byContent.set(row.contentId, {
+        linkUpload: row.linkUpload,
+        uploadedAt: row.uploadedAt,
+        accountUsername: row.accountUsername ?? null,
+        accountArchived: row.accountArchivedAt !== null,
+      })
     }
   }
   return byContent

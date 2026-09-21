@@ -12,6 +12,12 @@ const content = (partial: Partial<GroupableContent> = {}): GroupableContent => (
   filename: partial.filename ?? 'cover.jpg',
   videoFilename: partial.videoFilename ?? null,
   slideFilenames: partial.slideFilenames ?? [],
+  // Passed through rather than defaulted to a name: most tests are about
+  // grouping, not attribution, and a default would make every one of them
+  // assert a PIC nobody asked for.
+  picName: partial.picName ?? null,
+  // Empty by default — a Content with nothing published yet.
+  publishedUploads: partial.publishedUploads ?? [],
 })
 
 const row = (partial: Partial<GroupableRow> = {}): GroupableRow => ({
@@ -167,6 +173,45 @@ describe('groupQueueByContent', () => {
   })
 
   it('returns no group for a Content with no queue rows', () => {
+    expect(groupQueueByContent([content()], [])).toEqual([])
+  })
+
+  it('carries the PIC name through to the group', () => {
+    const groups = groupQueueByContent([content({ picName: 'Budi' })], [row()])
+
+    expect(groups[0]?.picName).toBe('Budi')
+  })
+
+  it('reports a missing PIC as null, not as an empty name', () => {
+    // The card renders both as an em dash, but only one of them is a value the
+    // caller can distinguish from "recorded, and genuinely blank".
+    expect(groupQueueByContent([content()], [row()])[0]?.picName).toBeNull()
+  })
+
+  it('carries the published uploads through to the group', () => {
+    // This is what lets a row with no queue show WHO posted it and WHEN,
+    // instead of going blank — and what tells "already out there" apart from
+    // "no account to post from".
+    const upload = {
+      platform: 'facebook',
+      accountUsername: 'livougroup',
+      accountArchived: false,
+      uploadedAt: '2026-09-12',
+      linkUpload: 'https://facebook.com/p/1',
+    }
+    const groups = groupQueueByContent([content({ publishedUploads: [upload] })], [row()])
+
+    expect(groups[0]?.publishedUploads).toEqual([upload])
+  })
+
+  it('reports no published uploads as an empty list, not undefined', () => {
+    // The panel calls `.find()` on this; undefined would throw where an empty
+    // list simply answers "not published anywhere yet".
+    expect(groupQueueByContent([content()], [row()])[0]?.publishedUploads).toEqual([])
+  })
+
+  it('still drops an ordinary Content with no rows', () => {
+    // A Content that owes nothing stays out of the queue view.
     expect(groupQueueByContent([content()], [])).toEqual([])
   })
 

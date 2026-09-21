@@ -139,7 +139,7 @@ export async function listStagesInOrder(
  * decided when the stages were created, so a label that re-derived it from the
  * platform could only ever disagree with the rows it is describing.
  */
-export function overallLabel(stages: StageRecord[]): {
+export function overallLabel(stages: Array<{ kind: StageKind; status: StageStatus }>): {
   label: string
   tone: 'idle' | 'working' | 'partial' | 'done' | 'failed' | 'unknown' | 'legacy'
 } {

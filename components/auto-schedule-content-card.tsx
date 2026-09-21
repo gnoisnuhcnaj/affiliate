@@ -241,9 +241,24 @@ export function AutoScheduleContentCard({
             when a "No Content" label sat above it; with the label gone it just
             pushed the code 8px down.) */}
         <Field className="gap-0 p-0">
-          <FieldTitle className="font-mono text-base leading-none">
-            {group.contentCode ?? '—'}
-          </FieldTitle>
+          {/* Code and PIC on ONE line: both identify the Content, and the row
+              has the width for them — the code is 5 characters, so the name
+              starts well inside the card and `min-w-0 truncate` absorbs a long
+              one instead of wrapping the row.
+
+              The name is pushed right with `ml-auto`, which also keeps the code
+              exactly where it has always sat. A PIC that is not recorded adds
+              nothing at all (see QueueContentGroup.picName). */}
+          <div className="flex min-w-0 items-baseline gap-2">
+            <FieldTitle className="font-mono text-base leading-none">
+              {group.contentCode ?? '—'}
+            </FieldTitle>
+            {group.picName && (
+              <span className="ml-auto min-w-0 truncate text-xs text-muted-foreground">
+                {group.picName}
+              </span>
+            )}
+          </div>
         </Field>
 
         {/* Chips beside the cover, in the fixed platform order, wrapping.

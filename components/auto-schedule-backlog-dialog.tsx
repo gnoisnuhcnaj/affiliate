@@ -20,7 +20,7 @@ import {
 } from '@/components/ui/select'
 import { toast } from 'sonner'
 import { ACCOUNTS_API, AUTO_SCHEDULE_API } from '@/lib/api-paths'
-import { toAccountOptions, type PickerAccountOption } from '@/lib/account-options'
+import { samePlatform, toAccountOptions, type PickerAccountOption } from '@/lib/account-options'
 import { businessDateToday } from '@/lib/day-window'
 import type { BacklogEntry } from './auto-schedule-types'
 
@@ -65,7 +65,7 @@ export function AutoScheduleBacklogDialog({
         const res = await fetch(ACCOUNTS_API)
         if (!res.ok) return
         const data = (await res.json()) as { accounts?: Array<{ id: string; username: string; platform: string; archivedAt: string | null }> }
-        setAccounts(toAccountOptions((data.accounts ?? []).filter((a) => a.platform === 'tiktok')))
+        setAccounts(toAccountOptions((data.accounts ?? []).filter((a) => samePlatform(a.platform, 'tiktok'))))
       } catch {
         // The picker is an aid; a failed fetch must not block the form.
       }

@@ -179,6 +179,72 @@ export function buildQueue(candidates: QueueCandidate[]): QueueRow[] {
   return rows
 }
 
+/** A stored queue row, in the few fields the orphan rules read. */
+export interface StoredQueueRow {
+  id: string
+  accountId: string
+  platform: string
+  status: QueueStatus
+}
+
+/** One Akun as the orphan rules see it. `archived` is carried, not filtered. */
+export interface QueueAccountRef {
+  id: string
+  archived: boolean
+}
+
+/**
+ * Stored queue rows that no longer have a live Akun behind them.
+ *
+ * `buildQueue` already refuses to CREATE a row for an archived Akun, but it
+ * only ever inserts — so a row born before its Akun was archived stays in the
+ * queue for good, naming an identity the registry no longer shows. This is the
+ * other half of that rule.
+ *
+ * Only rows with NOTHING RECORDED are removed. Everything else is kept, and
+ * each exclusion is for its own reason:
+ *
+ * - `completed` — HISTORY. A finished target's stages are the ONLY record of
+ *   which steps were done. An Unggahan proves the main post went out; it says
+ *   nothing about the self-comment, so deleting the row would make "posting
+ *   done, comment owed" indistinguishable from "posting done, comment done".
+ *   Threads and Facebook owe BOTH steps before they may read `Completed`
+ *   (`stagesForPlatform`), and this is the data that decides it.
+ * - `progress` — IN FLIGHT. The engine may be holding a real post, and this row
+ *   is the only record of it. Archiving an Akun retires an identity; it does not
+ *   un-send a post, and `syncRows` still needs the row to learn its outcome.
+ * - `pending` / `failed` — genuinely unworkable. Nothing was recorded, and the
+ *   identity that would have done it is retired, so the work can never happen.
+ *   This is the case the rule exists for: such a row would sit in the panel
+ *   naming an account the registry no longer offers, with no way to post it.
+ *
+ * A row whose Akun is simply MISSING is treated as retired — there is no
+ * identity to post through, which is the same practical outcome as archived.
+ * A row on a platform the queue no longer targets is also removed, unless it is
+ * completed or in flight.
+ */
+export function findOrphanQueueRows(
+  rows: StoredQueueRow[],
+  registry: QueueAccountRef[],
+): StoredQueueRow[] {
+  const byId = new Map(registry.map((account) => [account.id, account]))
+  return rows.filter((row) => {
+    // History, and the only record of which steps were done. Kept whatever the
+    // Akun's state — the work happened, and an archived identity does not
+    // un-happen it.
+    if (row.status === 'completed') return false
+    // In flight: the engine may be holding a real post, and `syncRows` still
+    // needs this row to learn what became of it.
+    if (row.status === 'progress') return false
+    const account = byId.get(row.accountId)
+    // Retired, or no longer in the registry at all.
+    if (!account || account.archived) return true
+    // A live Akun, but a platform the queue no longer targets — the row can
+    // never be advanced, so it is an orphan too.
+    return !(AUTO_SCHEDULE_PLATFORMS as readonly string[]).includes(row.platform)
+  })
+}
+
 export interface ApproveDeps {
   client: PostnifyClientLike
   /**

@@ -24,7 +24,7 @@ import {
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { toAccountOptions, type PickerAccountOption } from '@/lib/account-options'
+import { samePlatform, toAccountOptions, type PickerAccountOption } from '@/lib/account-options'
 import { ACCOUNTS_API } from '@/lib/api-paths'
 import { AFFILIATE_PLATFORMS } from '@/db/schema'
 
@@ -383,7 +383,7 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
               </SelectTrigger>
               <SelectContent>
                 {affiliateOptions
-                  .filter((a) => a.platform === 'shopee')
+                  .filter((a) => samePlatform(a.platform, 'shopee'))
                   .map((a) => (
                     <SelectItem key={a.id} value={a.id}>
                       {a.name}
@@ -391,7 +391,7 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
                   ))}
               </SelectContent>
             </Select>
-            {affiliateOptions.filter((a) => a.platform === 'shopee').length === 0 && (
+            {affiliateOptions.filter((a) => samePlatform(a.platform, 'shopee')).length === 0 && (
               <p className="text-xs text-muted-foreground">
                 Belum ada Akun Affiliate Shopee — daftarkan dulu di halaman Akun.
               </p>
@@ -419,7 +419,7 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
               </SelectTrigger>
               <SelectContent>
                 {affiliateOptions
-                  .filter((a) => a.platform === 'tiktok')
+                  .filter((a) => samePlatform(a.platform, 'tiktok'))
                   .map((a) => (
                     <SelectItem key={a.id} value={a.id}>
                       {a.name}
@@ -427,7 +427,7 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
                   ))}
               </SelectContent>
             </Select>
-            {affiliateOptions.filter((a) => a.platform === 'tiktok').length === 0 && (
+            {affiliateOptions.filter((a) => samePlatform(a.platform, 'tiktok')).length === 0 && (
               <p className="text-xs text-muted-foreground">
                 Belum ada Akun Affiliate TikTok — daftarkan dulu di halaman Akun.
               </p>

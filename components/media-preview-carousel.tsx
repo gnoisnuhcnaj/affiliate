@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import {
   Carousel,
   CarouselContent,
@@ -20,8 +20,21 @@ import { cn } from '@/lib/utils'
  *
  * A single item renders as one slide with no strip: an embla carousel with one
  * snap point is only a drag target that goes nowhere.
+ *
+ * `overlay` is drawn INSIDE the 9:16 stage, over the media — the same placement
+ * `/content` uses for a Content's code (`gallery-grid.tsx`, CardOverlay). It is
+ * a slot rather than fixed markup because what identifies a Content is the
+ * caller's business: Auto Schedule puts the code and PIC there, and a different
+ * caller may want neither.
  */
-export function MediaPreviewCarousel({ filenames }: { filenames: string[] }) {
+export function MediaPreviewCarousel({
+  filenames,
+  overlay,
+}: {
+  filenames: string[]
+  /** Rendered over the bottom of every slide. */
+  overlay?: ReactNode
+}) {
   const [mainApi, setMainApi] = useState<CarouselApi>()
   const [thumbApi, setThumbApi] = useState<CarouselApi>()
   const [selectedIndex, setSelectedIndex] = useState(0)
@@ -69,9 +82,15 @@ export function MediaPreviewCarousel({ filenames }: { filenames: string[] }) {
               {/* 9:16 with a BLACK stage and `object-contain` inside, matching the
                   /content carousel: a 4:5 photo keeps its own shape and is
                   letterboxed top and bottom rather than being cropped — the
-                  preview must show what will actually be posted. */}
+                  preview must show what will actually be posted.
+
+                  The overlay is a SIBLING of the media, not a child: a gradient
+                  behind a video's own controls would sit under them, and the
+                  video is `object-contain` inside a black box — the overlay has
+                  to cover the BOX, not the letterboxed picture inside it. */}
               <div className="relative aspect-[9/16] w-full overflow-hidden rounded-xl bg-black">
                 <MediaSlide filename={filename} index={index} contain />
+                {overlay}
               </div>
             </CarouselItem>
           ))}
