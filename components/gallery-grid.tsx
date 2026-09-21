@@ -105,9 +105,13 @@ export const BADGE_SIZE =
  * Corner insets, matching the overlay's own padding so all four corners sit at
  * the same distance from the edge. They step down with the badges: 16px is 6%
  * of a gallery card but 10% of a left-pane one.
+ *
+ * Exported alongside `BADGE_SIZE`: the Brand Product gallery draws the same
+ * freshness pill in the same corner, and sharing these is what keeps the two
+ * surfaces from drifting apart by a few pixels.
  */
-const CORNER_INSET = 'right-4 top-4 @max-[200px]/card:right-3 @max-[200px]/card:top-3'
-const OVERLAY_INSET = 'px-4 pb-4 @max-[200px]/card:px-3 @max-[200px]/card:pb-3'
+export const CORNER_INSET = 'right-4 top-4 @max-[200px]/card:right-3 @max-[200px]/card:top-3'
+export const OVERLAY_INSET = 'px-4 pb-4 @max-[200px]/card:px-3 @max-[200px]/card:pb-3'
 
 /**
  * Small pill naming how the asset was produced.

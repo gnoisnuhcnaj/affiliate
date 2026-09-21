@@ -10,6 +10,7 @@ import { type PicMemberOption } from './gallery-upload-sheet'
 import type { ProductAffiliateLinks } from '@/lib/api-products'
 import { FreshnessBadge, useBusinessNow } from './use-business-now'
 import { freshnessLabel } from '@/lib/day-window'
+import { BADGE_SIZE, CORNER_INSET, OVERLAY_INSET } from './gallery-grid'
 
 export interface ProductForGallery {
   id: string
@@ -130,7 +131,12 @@ export function ProductGallery({
                 // Registry surface: Edit opens the side panel beside the photo.
                 registryEdit={{ brandOptions, picMembers }}
                 cardVariants={CARD_VARIANTS}
-                cardClassName="group relative overflow-hidden rounded-[20px] border bg-card text-left"
+                // `@container/card` matches the /content card: `BADGE_SIZE`
+                // (imported from gallery-grid) sizes itself against the CARD's
+                // width, not the viewport — the same page shows this grid and
+                // the narrower Workspace pane at once, so only the card can
+                // tell them apart.
+                cardClassName="group relative overflow-hidden rounded-[20px] border bg-card text-left @container/card"
                 card={
                   <>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -141,8 +147,18 @@ export function ProductGallery({
                       decoding="async"
                       className="aspect-[4/5] w-full object-cover"
                     />
+                    {/* Age, top-right — the SAME corner and the same pill as the
+                        /content card (`CardOverlay` in gallery-grid.tsx). It
+                        used to sit inline beside the brand under the photo,
+                        which put two different vocabularies on one card: a
+                        corner badge here, an inline one there, for the same
+                        fact. Corners also survive truncation, so the brand no
+                        longer competes with the badge for width. */}
+                    <div className={`absolute flex ${CORNER_INSET}`}>
+                      <FreshnessBadge label={freshness ?? null} className={BADGE_SIZE} />
+                    </div>
                     {/* Overlay gradient for better text readability */}
-                    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent px-4 pb-4">
+                    <div className={`absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent ${OVERLAY_INSET}`}>
                       {/* Same two-line recipe as the /content grid (CardOverlay
                           in gallery-grid.tsx): a leading medium label over a
                           smaller dimmed subtitle, both truncated. */}
@@ -152,23 +168,16 @@ export function ProductGallery({
                       >
                         {product.name}
                       </span>
-                      {/* Brand on the left, freshness badge right beside it.
-                          NOT the /content recipe any more: there the two badges
-                          moved to the card's corners (see CardOverlay), while
-                          this registry card has no method badge and keeps its
-                          age inline with the brand. The badge never shrinks, so
-                          a long brand name can't squeeze it out. */}
-                      <div className="flex items-baseline gap-1.5">
-                        {product.brand && (
-                          <span
-                            className="truncate text-xs text-white/75 drop-shadow-md"
-                            title={product.brand}
-                          >
-                            {product.brand}
-                          </span>
-                        )}
-                        <FreshnessBadge label={freshness ?? null} />
-                      </div>
+                      {/* Brand keeps the row to itself now that the age pill has
+                          moved to the corner — the full width for a long name. */}
+                      {product.brand && (
+                        <span
+                          className="block truncate text-xs text-white/75 drop-shadow-md"
+                          title={product.brand}
+                        >
+                          {product.brand}
+                        </span>
+                      )}
                     </div>
                   </>
                 }

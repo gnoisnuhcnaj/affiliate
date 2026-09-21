@@ -91,10 +91,6 @@ export default function ProductViewSwitcher({
     [productsAll, search, brandFilter, picFilter],
   )
 
-  // Count reflects the active view's own list (album skips rows without name/brand)
-  const shownCount = activeTab === 'gallery' ? filteredGallery.length : filteredAll.length
-  const totalCount = activeTab === 'gallery' ? productsGallery.length : productsAll.length
-
   const hasFilter = search.trim() !== '' || brandFilter !== 'all' || picFilter !== 'all'
 
   const resetFilters = () => {
@@ -105,19 +101,25 @@ export default function ProductViewSwitcher({
 
   return (
     <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as 'gallery' | 'table')} className="w-full">
-      {/* Tab group left, filter bar right — one row */}
+      {/* One control row, laid out exactly like ContentViewSwitcher on /content:
+          icon-only view switcher, then the filters immediately beside it, then
+          the page action pushed to the right edge with `ml-auto`.
+
+          The labels were dropped for the same reason they were on /content —
+          they cost width, and the two glyphs are unambiguous once seen. Each
+          keeps an accessible name so the icons are not silent to a screen
+          reader. */}
       <div className="flex flex-wrap items-center gap-3">
-        <TabsList className="grid w-[320px] grid-cols-2">
-          <TabsTrigger value="gallery" className="flex items-center gap-2">
+        <TabsList className="grid w-[88px] shrink-0 grid-cols-2">
+          <TabsTrigger value="gallery" aria-label="Gallery" title="Gallery" className="flex items-center justify-center">
             {/* Album icon */}
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
               <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
               <circle cx="9" cy="9" r="2" />
               <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
             </svg>
-            Gallery
           </TabsTrigger>
-          <TabsTrigger value="table" className="flex items-center gap-2">
+          <TabsTrigger value="table" aria-label="List" title="List" className="flex items-center justify-center">
             {/* List/Table icon */}
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
               <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
@@ -125,11 +127,13 @@ export default function ProductViewSwitcher({
               <line x1="7" x2="17" y1="12" y2="12" />
               <line x1="7" x2="12" y1="16" y2="16" />
             </svg>
-            List
           </TabsTrigger>
         </TabsList>
 
-        <div className="ml-auto flex flex-wrap items-center gap-2">
+        {/* No `ml-auto`: the filters sit immediately right of the view switcher,
+            so the row reads as one control strip instead of two clusters with a
+            gap in the middle. */}
+        <div className="flex flex-wrap items-center gap-2">
           <div className="relative">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
@@ -170,9 +174,6 @@ export default function ProductViewSwitcher({
               Reset
             </Button>
           )}
-          <span className="ml-1 whitespace-nowrap text-sm text-muted-foreground">
-            {shownCount} dari {totalCount} produk
-          </span>
         </div>
       </div>
 
