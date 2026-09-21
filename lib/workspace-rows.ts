@@ -1,6 +1,7 @@
 import { PLATFORM_CHIP_ORDER } from './auto-schedule'
 import type { QueueRowRecord } from './api-auto-schedule'
 import { needsTiktokBackfill, type PublishedUpload } from './queue-build'
+import type { WorkspaceProductRef } from './workspace-library'
 import type { GalleryPhoto } from '@/components/gallery-grid'
 
 /**
@@ -89,6 +90,11 @@ export interface WorkspaceRow {
   primaryProductName: string
   primaryBrand: string
   /**
+   * EVERY featured product, in position order — the Edit tab replaces the whole
+   * list at once (`PATCH productIds`, ADR-0008), so it needs all of them.
+   */
+  products: WorkspaceProductRef[]
+  /**
    * The same shape the gallery card renders from.
    *
    * Carried so the panel row can use the gallery's OWN card component instead
@@ -114,9 +120,15 @@ export interface GroupableContentLike extends GroupableContent {
   /** PRIMARY product identity (position 1). Empty when the Content has none. */
   primaryProductName?: string
   primaryBrand?: string
+  /**
+   * EVERY featured product in position order — what the Edit tab's table seeds
+   * from. Sending only the primary left that table empty, so a Content with
+   * products read as "none chosen" and the picker looked broken.
+   */
+  products?: WorkspaceProductRef[]
   /** How the asset was produced — shown as a badge on the card. */
   creationMethod?: GalleryPhoto['creationMethod']
-  /** When it was uploaded — drives the freshness badge. */
+  /** When it was uploaded — drives the freshness badge and Date Register. */
   uploadedAt?: string
 }
 
@@ -141,6 +153,7 @@ export function buildWorkspaceRows(
       jenis: item.jenis ?? (item.videoFilename ? 'reel' : (item.slideFilenames?.length ?? 0) > 0 ? 'carousel' : 'single_photo'),
       primaryProductName: item.primaryProductName ?? '',
       primaryBrand: item.primaryBrand ?? '',
+      products: item.products ?? [],
       photo: {
         id: item.id,
         filename: item.filename,

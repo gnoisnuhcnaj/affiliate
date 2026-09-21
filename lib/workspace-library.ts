@@ -6,6 +6,21 @@ import type { PublishedUpload } from './queue-build'
 import { parseCreationMethod, type CreationMethod } from './photos'
 
 /**
+ * One featured product of a Content, as the Edit tab's table needs it.
+ *
+ * `id` is the PRODUCT id (null once the product was deleted — the FK is
+ * `set null`), which is what `PATCH productIds` replaces wholesale. The name and
+ * brand ride along so a deleted product still shows what it was.
+ */
+export interface WorkspaceProductRef {
+  id: string
+  productName: string
+  brand: string
+  shopeeLink: string
+  tiktokLink: string | null
+}
+
+/**
  * Reading the WHOLE library for the Workspace list.
  *
  * The whole library, unfiltered, and that is the point: the queue's own reader
@@ -32,6 +47,15 @@ export async function listAllLibraryContents(db: DbConnection): Promise<
     publishedUploads: PublishedUpload[]
     primaryProductName: string
     primaryBrand: string
+    /**
+     * EVERY featured product, in position order — not just the primary.
+     *
+     * The Edit tab replaces the whole list through `PATCH productIds`
+     * (ADR-0008), so it needs the full set to seed its table. Sending only the
+     * primary left the table empty, which read as "no products chosen" and
+     * made the picker look broken.
+     */
+    products: WorkspaceProductRef[]
   }>
 > {
   const [rows, slides, memberNames, published, productRows] = await Promise.all([
@@ -66,25 +90,40 @@ export async function listAllLibraryContents(db: DbConnection): Promise<
       })
       .from(unggahans)
       .leftJoin(accounts, eq(accounts.id, unggahans.socialAccountId)),
-    // The PRIMARY product per Content (position 1, ADR-0008) — what the centre
-    // pane shows under the photo.
+    // EVERY featured product per Content (position 1 = primary, ADR-0008) —
+    // what the centre pane shows AND what the Edit tab's table seeds from.
     db
       .select({
         contentId: contentProducts.contentId,
         position: contentProducts.position,
+        productId: contentProducts.productId,
         productName: contentProducts.productName,
         brand: contentProducts.brand,
+        shopeeLink: contentProducts.shopeeLink,
+        tiktokLink: contentProducts.tiktokLink,
       })
       .from(contentProducts)
       .orderBy(asc(contentProducts.position)),
   ])
 
   const primaryByContent = new Map<string, { productName: string; brand: string }>()
+  const productsByContent = new Map<string, WorkspaceProductRef[]>()
   for (const p of productRows) {
     // Ordered by position, so the first row seen for a Content is its primary.
     if (!primaryByContent.has(p.contentId)) {
       primaryByContent.set(p.contentId, { productName: p.productName, brand: p.brand })
     }
+    const list = productsByContent.get(p.contentId) ?? []
+    list.push({
+      // A deleted product leaves `productId` null; the empty string is what the
+      // table's row key and the picker treat as "no longer in the registry".
+      id: p.productId ?? '',
+      productName: p.productName,
+      brand: p.brand,
+      shopeeLink: p.shopeeLink,
+      tiktokLink: p.tiktokLink,
+    })
+    productsByContent.set(p.contentId, list)
   }
 
   const slidesByContent = new Map<string, string[]>()
@@ -122,6 +161,7 @@ export async function listAllLibraryContents(db: DbConnection): Promise<
     publishedUploads: uploadsByContent.get(r.id) ?? [],
     primaryProductName: primaryByContent.get(r.id)?.productName ?? '',
     primaryBrand: primaryByContent.get(r.id)?.brand ?? '',
+    products: productsByContent.get(r.id) ?? [],
     // Null rather than '' when nobody is recorded: the card renders an em dash
     // for that, and an empty string would be indistinguishable from a member
     // whose name is genuinely blank.

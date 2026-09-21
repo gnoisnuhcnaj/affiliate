@@ -54,9 +54,18 @@ export interface ContentEditProduct extends GalleryPhoto {
 
 export function ContentEditPanel({
   product,
+  onSaved,
   onDeleted,
 }: {
   product: ContentEditProduct
+  /**
+   * Called after a successful save.
+   *
+   * The Workspace's rows are CLIENT state (`loadList`), so `router.refresh()`
+   * alone leaves them stale — the panel would re-seed from the values it had
+   * before the save. The caller refetches here instead.
+   */
+  onSaved?: () => void
   /** Called after a successful delete, so the Workspace can drop the selection. */
   onDeleted: (product: ContentEditProduct) => void
 }) {
@@ -157,6 +166,7 @@ export function ContentEditPanel({
         return
       }
       toast.success('Perubahan disimpan')
+      onSaved?.()
       router.refresh()
     } catch {
       toast.error('Gagal menyimpan perubahan')
@@ -252,12 +262,16 @@ export function ContentEditPanel({
           </div>
         </FieldGroup>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Button onClick={handleSave} disabled={saving}>
-            {saving ? 'Menyimpan...' : 'Simpan Perubahan'}
-          </Button>
+        {/* Delete LEFT, Save RIGHT. The destructive action is separated from the
+            one the operator reaches for most, so a mis-aimed click lands on
+            Save rather than on Delete — and Delete still opens a confirm.
+            `justify-between` keeps them at the pane's two edges. */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <Button variant="destructive" onClick={() => setConfirmOpen(true)} disabled={deleting}>
-            Hapus
+            Delete
+          </Button>
+          <Button onClick={handleSave} disabled={saving}>
+            {saving ? 'Saving...' : 'Save'}
           </Button>
         </div>
       </div>

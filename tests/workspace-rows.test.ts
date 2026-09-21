@@ -24,6 +24,7 @@ const content = (partial: Partial<GroupableContentLike> = {}): GroupableContentL
   ...(partial.jenis !== undefined ? { jenis: partial.jenis } : {}),
   ...(partial.primaryProductName !== undefined ? { primaryProductName: partial.primaryProductName } : {}),
   ...(partial.primaryBrand !== undefined ? { primaryBrand: partial.primaryBrand } : {}),
+  ...(partial.products !== undefined ? { products: partial.products } : {}),
 })
 
 const row = (partial: Partial<GroupableRow> = {}): GroupableRow => ({
@@ -207,5 +208,38 @@ describe('buildWorkspaceRows backlog flag', () => {
     // The default helper leaves primaryProductName unset, which is the empty
     // string the rule reads as "no product".
     expect(buildWorkspaceRows([content()], [])[0]?.backlog).toBe(false)
+  })
+})
+
+/**
+ * The full product list, which the Edit tab replaces wholesale through
+ * `PATCH productIds` (ADR-0008). Carrying only the PRIMARY left that table
+ * empty — a Content with products read as "none chosen" (measured 2026-09-21).
+ */
+describe('buildWorkspaceRows products', () => {
+  it('carries EVERY featured product, not just the primary', () => {
+    const rows = buildWorkspaceRows(
+      [
+        content({
+          primaryProductName: 'Aluna Top',
+          primaryBrand: 'livou',
+          products: [
+            { id: 'p1', productName: 'Aluna Top', brand: 'livou', shopeeLink: 'https://s/1', tiktokLink: null },
+            { id: 'p2', productName: 'Serum Glowing', brand: 'livou', shopeeLink: 'https://s/2', tiktokLink: 'https://t/2' },
+          ],
+        }),
+      ],
+      [],
+    )
+
+    expect(rows[0]?.products).toHaveLength(2)
+    expect(rows[0]?.products[0]?.id).toBe('p1')
+    expect(rows[0]?.products[1]?.productName).toBe('Serum Glowing')
+  })
+
+  it('reports no products as an empty list, not undefined', () => {
+    // The Edit tab calls `.map()` on this; undefined would throw where an empty
+    // list simply means "this Content has no products".
+    expect(buildWorkspaceRows([content()], [])[0]?.products).toEqual([])
   })
 })

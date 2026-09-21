@@ -285,28 +285,59 @@ export function Workspace({
     }
   }, [selectedId, loadDetail, loadList, router])
 
-  const product: ProductForCarousel | null = selected
-    ? {
-        id: selected.contentId,
-        filename: selected.mediaFilenames[0] ?? '',
-        jenis: selected.jenis,
-        judul: null,
-        contentCode: selected.contentCode,
-        videoFilename: selected.jenis === 'reel' ? selected.mediaFilenames[0] : null,
-        // The cover is `filename`; the rest are the carousel's slides 2..N.
-        slideFilenames: selected.mediaFilenames.slice(1),
-        // `extraFilenames` is what CarouselBody's slide strip actually reads —
-        // it is the product-owned slots list, not the gallery's slide list.
-        // Without it the strip never appears and a carousel's other slides are
-        // unreachable in the Workspace.
-        extraFilenames: selected.mediaFilenames.slice(1),
-        products: [],
-        productName: selected.primaryProductName,
-        brand: selected.primaryBrand,
-        picName: selected.picName ?? '',
-        uploadedAt: '',
-      }
-    : null
+  /**
+   * The Edit tab's subject, shaped from the selected row.
+   *
+   * `useMemo` is load-bearing, not tidiness: `ContentEditPanel` re-seeds its
+   * draft from this prop in an effect keyed on it, so a NEW object every render
+   * would reset the operator's unsaved choices on any parent re-render.
+   *
+   * Every field the panel reads has to be carried through, and three were not
+   * (2026-09-21): `creationMethod` was missing entirely, `products` was a
+   * hardcoded `[]`, and `uploadedAt` was `''`. The panel therefore opened with
+   * an empty product table, a blank Date Register and "Belum diisi" for the
+   * method — on a Content whose stored row had all three. It looked like saving
+   * had discarded them; the PATCH was fine all along, only the re-seed was
+   * wrong.
+   */
+  const product: ProductForCarousel | null = useMemo(
+    () =>
+      selected
+        ? {
+            id: selected.contentId,
+            filename: selected.mediaFilenames[0] ?? '',
+            jenis: selected.jenis,
+            judul: null,
+            contentCode: selected.contentCode,
+            videoFilename: selected.jenis === 'reel' ? selected.mediaFilenames[0] : null,
+            // The cover is `filename`; the rest are the carousel's slides 2..N.
+            slideFilenames: selected.mediaFilenames.slice(1),
+            // `extraFilenames` is what CarouselBody's slide strip actually reads
+            // — it is the product-owned slots list, not the gallery's slide list.
+            // Without it the strip never appears and a carousel's other slides
+            // are unreachable in the Workspace.
+            extraFilenames: selected.mediaFilenames.slice(1),
+            // The Edit tab replaces the whole list through PATCH productIds, so
+            // it needs EVERY product, not just the primary.
+            products: selected.products.map((p) => ({
+              productId: p.id || null,
+              productName: p.productName,
+              brand: p.brand,
+              shopeeLink: p.shopeeLink,
+              tiktokLink: p.tiktokLink,
+              affiliateLink: p.shopeeLink,
+            })),
+            productName: selected.primaryProductName,
+            brand: selected.primaryBrand,
+            picName: selected.picName ?? '',
+            creationMethod: selected.photo.creationMethod ?? null,
+            // Date Register reads this. It was hardcoded to '' — the panel then
+            // rendered nothing where the registration date belongs.
+            uploadedAt: selected.photo.uploadedAt,
+          }
+        : null,
+    [selected],
+  )
 
   return (
     <>
@@ -372,7 +403,22 @@ export function Workspace({
           )}
           edit={() =>
             product ? (
-              <ContentEditPanel product={product} onDeleted={() => { void loadList(); close() }} />
+              <ContentEditPanel
+                product={product}
+                // `router.refresh()` alone does NOT update this panel: the rows
+                // it renders from are client state (`loadList`), and a server
+                // refresh only re-renders server components. Without this the
+                // panel kept showing the PREVIOUS method/products after a
+                // successful save — the stored row was correct, the re-seed was
+                // stale (measured 2026-09-21).
+                onSaved={() => {
+                  void loadList()
+                }}
+                onDeleted={() => {
+                  void loadList()
+                  close()
+                }}
+              />
             ) : null
           }
         />
