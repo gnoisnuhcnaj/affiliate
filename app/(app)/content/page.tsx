@@ -46,17 +46,34 @@ export default async function ContentPage({ searchParams }: { searchParams: Prom
   const nextNumber =
     items.reduce((max, i) => Math.max(max, Number.parseInt(i.contentCode ?? '', 10) || 0), 0) + 1
 
+  const newContentButton = (
+    <NewContentSheet products={allProducts} picMembers={picMembers} nextNumber={nextNumber} />
+  )
+
   return (
     <div className="flex flex-col gap-6">
-      {/* No page heading: the sidebar entry already says where we are, and the
-          Workspace (ADR-0028) needs the vertical space. The controls that used
-          to sit opposite the heading now share one row with the view switcher
-          and the filters. */}
+      {/* The heading lives INSIDE the control row rather than above it: the
+          switcher owns that row, so a heading rendered here would have to wrap
+          the whole Tabs tree in its own flex box and the two would fight over
+          wrapping. It carries the page name only — the sidebar already says
+          where we are, and ADR-0028 removed the old subheading to keep the
+          Workspace's vertical space. */}
       {items.length === 0 ? (
-        <p className="text-sm text-muted-foreground">Belum ada konten. Tambahkan lewat tombol + New Content di atas.</p>
+        // The empty state keeps the heading AND the button. It used to say
+        // "tambahkan lewat tombol + New Content di atas" while rendering no
+        // button at all — the one state where the control row is missing is
+        // exactly the one that needs it most.
+        <div className="flex flex-col gap-6">
+          <h2 className="text-2xl font-semibold tracking-tight">Content</h2>
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="text-sm text-muted-foreground">Belum ada konten.</p>
+            <div className="ml-auto flex shrink-0 items-center gap-2">{newContentButton}</div>
+          </div>
+        </div>
       ) : (
         // Unknown ?item ids simply match no card — silently ignored.
         <ContentViewSwitcher
+          title="Content"
           contents={items}
           products={allProducts}
           initialItemId={item ?? null}
@@ -66,7 +83,7 @@ export default async function ContentPage({ searchParams }: { searchParams: Prom
             sourceUploads: workspace.sourceUploads,
           }}
           canEdit={canEdit}
-          headerActions={<NewContentSheet products={allProducts} picMembers={picMembers} nextNumber={nextNumber} />}
+          headerActions={newContentButton}
         />
       )}
     </div>

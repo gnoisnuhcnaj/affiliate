@@ -34,6 +34,18 @@ interface ContentViewSwitcherProps {
    */
   headerActions?: React.ReactNode
   /**
+   * The page heading, rendered INSIDE this control row.
+   *
+   * It lives here rather than in the page because the heading and the controls
+   * share one line: the switcher owns the row, so a page that rendered the
+   * heading itself would have to nest the whole Tabs tree inside its own flex
+   * box and the two would fight over the wrapping. Same contract as
+   * `ProductViewSwitcher` on the Brand Product page.
+   *
+   * Optional: a page that wants no heading simply omits it.
+   */
+  title?: string
+  /**
    * The Workspace's server-built payload (ADR-0028) — the library rows, the
    * queue rows with their stage progress, and the TikTok source per Content.
    * Handed straight through to the Workspace so its panes paint complete.
@@ -51,7 +63,7 @@ interface ContentViewSwitcherProps {
 // The filter bar shares the tab row (pinned right) so BOTH views consume
 // the same slice — filtering and registry-name resolution (ADR-0001)
 // happen once here, not inside each view.
-export function ContentViewSwitcher({ contents, products, initialItemId, headerActions, workspace, canEdit }: ContentViewSwitcherProps) {
+export function ContentViewSwitcher({ contents, products, initialItemId, headerActions, title, workspace, canEdit }: ContentViewSwitcherProps) {
   const [activeTab, setActiveTab] = useState<'album' | 'table'>('album')
   const [search, setSearch] = useState('')
   const [brandFilter, setBrandFilter] = useState('all')
@@ -147,9 +159,12 @@ export function ContentViewSwitcher({ contents, products, initialItemId, headerA
 
   return (
     <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as 'album' | 'table')} className="w-full">
-      {/* One control row: view switcher, page actions, filters. Wraps rather
-          than scrolling, so nothing is clipped on a narrow window. */}
+      {/* One control row: page title, view switcher, filters, page actions.
+          Wraps rather than scrolling, so nothing is clipped on a narrow window. */}
       <div className="flex flex-wrap items-center gap-3">
+        {title && (
+          <h2 className="shrink-0 text-2xl font-semibold tracking-tight">{title}</h2>
+        )}
         {/* Icons only: the labels cost width the Workspace needs, and the two
             glyphs are unambiguous once seen. Each keeps an accessible name. */}
         <TabsList className="grid w-[88px] shrink-0 grid-cols-2">
