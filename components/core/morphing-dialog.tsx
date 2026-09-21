@@ -91,6 +91,39 @@ const PORTAL_OVERLAY_SELECTOR =
 const LAYER_ABOVE_OVERLAY_SELECTOR =
   '[data-slot="dialog-overlay"], [data-slot="alert-dialog-overlay"], [data-vaul-overlay]'
 
+/**
+ * The element the user actually aimed at, by COORDINATE.
+ *
+ * Needed because `event.target` lies while a modal Radix layer is closing.
+ * Radix's dismissable layer sets `pointer-events: none` on `<body>` while its
+ * layer is open, so the browser hit-tests the press against an inert page and
+ * settles on `<html>`. Radix then clears the property in its own CAPTURE-phase
+ * listener — before this dialog's bubble listener runs — so by the time this
+ * hook inspects the event, the page is live again but `event.target` is still
+ * the frozen `<html>` from press time.
+ *
+ * Measured 2026-09-21 on the Workspace, with a platform row's Post menu open:
+ * pressing at a point that `elementFromPoint` resolved to an `<img>` INSIDE the
+ * Workspace still delivered `target = <html>`. `contains(<html>)` is false and
+ * `closest(PORTAL_OVERLAY_SELECTOR)` finds nothing, so the dialog was torn down
+ * — the "semua panel auto morph balik" report. The same held for the Select in
+ * the Edit tab.
+ *
+ * Re-resolving the point is reliable precisely BECAUSE Radix has already
+ * restored the page: the coordinates are the user's, and the hit-test at
+ * inspection time reflects what they clicked.
+ *
+ * Returns null when the point cannot be resolved, so the caller falls back to
+ * `event.target` rather than guessing.
+ */
+function elementAtPoint(event: MouseEvent | TouchEvent): Element | null {
+  const touch = 'touches' in event ? (event.touches[0] ?? event.changedTouches[0]) : undefined
+  const x = touch ? touch.clientX : (event as MouseEvent).clientX
+  const y = touch ? touch.clientY : (event as MouseEvent).clientY
+  if (typeof x !== 'number' || typeof y !== 'number') return null
+  return document.elementFromPoint(x, y)
+}
+
 function useClickOutside(
   ref: React.RefObject<HTMLDivElement | null>,
   onClickOutside: () => void,
@@ -103,19 +136,30 @@ function useClickOutside(
       if (target instanceof Element && target.closest(LAYER_ABOVE_OVERLAY_SELECTOR)) {
         return
       }
-      if (
-        ref.current &&
-        !ref.current.contains(target) &&
-        !(target instanceof Element && target.closest(PORTAL_OVERLAY_SELECTOR))
-      ) {
+      // INSIDE if either the event's target or the coordinate hit-test lands in
+      // this dialog. Both are checked because each can be the wrong one: the
+      // target is frozen at press time (see `elementAtPoint`), and the hit-test
+      // can miss when the press began on a layer that has since unmounted.
+      const hit = elementAtPoint(event)
+      const inside =
+        (ref.current && (ref.current.contains(target) || (hit !== null && ref.current.contains(hit)))) ||
+        false
+      // A portal surface is a legitimate part of this dialog even though it is
+      // not a DOM descendant.
+      const onPortalSurface =
+        (target instanceof Element && target.closest(PORTAL_OVERLAY_SELECTOR)) ||
+        (hit instanceof Element && hit.closest(PORTAL_OVERLAY_SELECTOR))
+      if (!inside && !onPortalSurface) {
         onClickOutside()
       }
     };
-    document.addEventListener('mousedown', handleClick);
-    document.addEventListener('touchstart', handleClick);
+    // Capture, so this runs before Radix's own bubble-phase handlers can mutate
+    // the page under us.
+    document.addEventListener('mousedown', handleClick, true);
+    document.addEventListener('touchstart', handleClick, true);
     return () => {
-      document.removeEventListener('mousedown', handleClick);
-      document.removeEventListener('touchstart', handleClick);
+      document.removeEventListener('mousedown', handleClick, true);
+      document.removeEventListener('touchstart', handleClick, true);
     };
   }, [ref, onClickOutside]);
 }
