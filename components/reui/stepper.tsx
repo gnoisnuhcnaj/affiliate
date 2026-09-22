@@ -18,12 +18,13 @@ import { cn } from "@/lib/utils"
 
 // Types
 type StepperOrientation = "horizontal" | "vertical"
-type StepState = "active" | "completed" | "inactive" | "loading"
+type StepState = "active" | "completed" | "inactive" | "loading" | "failed"
 type StepIndicators = {
   active?: React.ReactNode
   completed?: React.ReactNode
   inactive?: React.ReactNode
   loading?: React.ReactNode
+  failed?: React.ReactNode
 }
 
 interface StepperContextValue {
@@ -171,11 +172,21 @@ interface StepperItemProps extends React.HTMLAttributes<HTMLDivElement> {
   completed?: boolean
   disabled?: boolean
   loading?: boolean
+  /**
+   * This step failed.
+   *
+   * Wins over `completed`/`loading` when set, and is reported as
+   * `data-state="failed"` so a caller can colour the indicator, the title and
+   * the separator from one attribute instead of threading a second prop
+   * through every part.
+   */
+  failed?: boolean
 }
 
 function StepperItem({
   step,
   completed = false,
+  failed = false,
   disabled = false,
   loading = false,
   className,
@@ -185,11 +196,13 @@ function StepperItem({
   const { activeStep } = useStepper()
 
   const state: StepState =
-    completed || step < activeStep
-      ? "completed"
-      : activeStep === step
-        ? "active"
-        : "inactive"
+    failed
+      ? "failed"
+      : completed || step < activeStep
+        ? "completed"
+        : activeStep === step
+          ? "active"
+          : "inactive"
 
   const isLoading = loading && step === activeStep
 
@@ -326,7 +339,7 @@ function StepperIndicator({
       data-slot="stepper-indicator"
       data-state={state}
       className={cn(
-        "border-background bg-accent text-accent-foreground data-[state=completed]:bg-primary data-[state=completed]:text-primary-foreground data-[state=active]:bg-primary data-[state=active]:text-primary-foreground relative flex size-6 shrink-0 items-center justify-center overflow-hidden",
+        "border-background bg-accent text-accent-foreground data-[state=completed]:bg-primary data-[state=completed]:text-primary-foreground data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=failed]:bg-destructive data-[state=failed]:text-white relative flex size-6 shrink-0 items-center justify-center overflow-hidden",
         "rounded-full text-xs",
         className
       )}
@@ -334,10 +347,12 @@ function StepperIndicator({
       <div className="absolute">
         {indicators &&
         ((isLoading && indicators.loading) ||
+          (state === "failed" && indicators.failed) ||
           (state === "completed" && indicators.completed) ||
           (state === "active" && indicators.active) ||
           (state === "inactive" && indicators.inactive))
           ? (isLoading && indicators.loading) ||
+            (state === "failed" && indicators.failed) ||
             (state === "completed" && indicators.completed) ||
             (state === "active" && indicators.active) ||
             (state === "inactive" && indicators.inactive)

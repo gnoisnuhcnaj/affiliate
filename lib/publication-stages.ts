@@ -262,3 +262,29 @@ function toStage(row: typeof autoScheduleStages.$inferSelect): StageRecord {
     cartConfirmed: row.cartConfirmed,
   }
 }
+
+/**
+ * The three things a step can be, derived from its stage.
+ *
+ * Pure and here rather than inside `auto-schedule-publication.tsx` for the same
+ * reason the rest of this module exists: the test run is `node` over
+ * `tests/**\/*.test.ts`, so a rule that lives in a client component cannot be
+ * tested at all. The failed-vs-manual distinction below is exactly the kind of
+ * rule that must not drift.
+ *
+ * `failed` is true ONLY for an automatic dispatch that failed. A manual
+ * recording that failed is the operator's own input to correct, and telling
+ * them to "coba lagi" would point at the wrong action — so it keeps the
+ * ordinary rendering and states its reason in the subtitle.
+ */
+export function stepState(
+  stage: Pick<StageRecord, 'status' | 'method'> | undefined,
+  isLast: boolean,
+): { completed: boolean; loading: boolean; failed: boolean; isLast: boolean } {
+  return {
+    completed: stage?.status === 'completed',
+    loading: stage?.status === 'submitting' || stage?.status === 'progress',
+    failed: stage?.status === 'failed' && stage.method === 'auto',
+    isLast,
+  }
+}

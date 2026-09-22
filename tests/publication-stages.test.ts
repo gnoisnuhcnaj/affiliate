@@ -10,6 +10,7 @@ import {
   listStages,
   overallLabel,
   stagesForPlatform,
+  stepState,
   type StageRecord,
 } from '@/lib/publication-stages'
 import { upsertQueueRows } from '@/lib/api-auto-schedule'
@@ -179,5 +180,57 @@ describe('listStages', () => {
     const db = await createTestDb()
 
     expect(await listStages(db, [nanoid()])).toEqual([])
+  })
+})
+
+/**
+ * How one step renders. Extracted to the pure module so it CAN be tested — a
+ * rule that lives in a client component cannot be reached by this repo's test
+ * run at all.
+ */
+describe('stepState', () => {
+  const stage = (status: StageRecord['status'], method: StageRecord['method']) =>
+    ({ status, method }) as Pick<StageRecord, 'status' | 'method'>
+
+  it('reads a completed stage as completed', () => {
+    expect(stepState(stage('completed', 'auto'), false).completed).toBe(true)
+  })
+
+  it('reads both in-flight statuses as loading', () => {
+    // The two names the engine uses while work is out: `submitting` is the
+    // moment of dispatch, `progress` is everything after it. Both must show the
+    // spinner, or the step goes blank in the middle of a run.
+    expect(stepState(stage('submitting', 'auto'), false).loading).toBe(true)
+    expect(stepState(stage('progress', 'auto'), false).loading).toBe(true)
+  })
+
+  it('marks an AUTOMATIC failure as failed — the retryable case', () => {
+    expect(stepState(stage('failed', 'auto'), false).failed).toBe(true)
+  })
+
+  it('does NOT mark a MANUAL failure as failed', () => {
+    // "Gagal auto, coba lagi" points at retrying the engine, which is not what
+    // a failed manual recording needs — the operator has to fix what they
+    // typed. It keeps the ordinary rendering and states its own reason.
+    expect(stepState(stage('failed', 'manual'), false).failed).toBe(false)
+    expect(stepState(stage('failed', null), false).failed).toBe(false)
+  })
+
+  it('treats a missing stage as neither done, running, nor failed', () => {
+    const s = stepState(undefined, false)
+    expect([s.completed, s.loading, s.failed]).toEqual([false, false, false])
+  })
+
+  it('passes isLast through, which drives the trailing padding', () => {
+    expect(stepState(stage('pending', null), true).isLast).toBe(true)
+    expect(stepState(stage('pending', null), false).isLast).toBe(false)
+  })
+
+  it('never reports a failed step as completed or loading', () => {
+    // The three are mutually exclusive: `failed` wins the state machine, so a
+    // stale flag from a previous attempt must not keep the step green or spin.
+    const s = stepState(stage('failed', 'auto'), false)
+    expect(s.completed).toBe(false)
+    expect(s.loading).toBe(false)
   })
 })

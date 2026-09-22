@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import {
   CheckIcon,
@@ -66,6 +66,7 @@ import { seedCommentBlocks, type PublicationView } from '@/lib/publication-draft
 import {
   overallLabel,
   stagesForPlatform,
+  stepState,
   type StageKind,
   type StageRecord,
   type StageStatus,
@@ -216,16 +217,32 @@ const STAGE_TITLES: Record<StageKind, string> = {
  * simply not surfaced here any more. This is a label change only: the instant is
  * still rendered in Jakarta time, so the hour never shifted.
  */
-function stageSubtitle(stage: StageRecord | undefined): string {
+function stageSubtitle(stage: StageRecord | undefined): ReactNode {
   if (!stage) return 'Belum ada data'
   if (stage.status === 'completed') {
     return stage.timePrecision === 'date'
       ? formatWibDate(stage.resultAt)
       : formatWib(stage.resultAt, { zone: false })
   }
-  if (stage.status === 'failed') return stage.failureMessage ?? 'Gagal'
+  if (stage.status === 'failed') {
+    // A failed AUTOMATIC dispatch is retryable from the same menu, so it says
+    // so. A failed MANUAL recording is not a retry — the operator has to fix
+    // what they typed — and telling them to "try again" would be wrong.
+    return stage.method === 'auto'
+      ? 'Gagal auto, coba lagi'
+      : (stage.failureMessage ?? 'Gagal')
+  }
   if (stage.status === 'unknown') return 'Perlu diperiksa'
-  if (stage.status === 'submitting' || stage.status === 'progress') return 'Sedang diproses'
+  // In flight. The spinner beside this text is what makes it read as activity
+  // rather than a static label — see the step renderer.
+  if (stage.status === 'submitting' || stage.status === 'progress') {
+    return (
+      <span className="inline-flex items-center gap-1.5">
+        <Spinner className="size-3" />
+        Uploading
+      </span>
+    )
+  }
   if (stage.status === 'legacy_unverified') return 'Data lama belum ditinjau'
   if (stage.status === 'not_applicable') return 'Tidak berlaku'
   return 'Menunggu'
@@ -251,14 +268,6 @@ const STEP_ORDER: StageKind[] = ['main', 'comment']
  */
 function autoSupportsStage(kind: StageKind): boolean {
   return kind === 'main'
-}
-
-function stepState(stage: StageRecord | undefined, isLast: boolean) {
-  return {
-    completed: stage?.status === 'completed',
-    loading: stage?.status === 'submitting' || stage?.status === 'progress',
-    isLast,
-  }
 }
 
 /**
@@ -883,6 +892,7 @@ function TiktokSourceRow({ upload }: { upload?: SourceUpload }) {
             value={1}
             indicators={{
               completed: <CheckIcon className="size-3.5" />,
+              failed: <TriangleAlertIcon className="size-3.5" />,
             }}
           >
             <StepperNav className="w-full">
@@ -1044,7 +1054,7 @@ function NoQueueRow({ platform, upload }: { platform: string; upload?: Published
             <Stepper
               orientation="vertical"
               value={activeStep}
-              indicators={{ completed: <CheckIcon className="size-3.5" /> }}
+              indicators={{ completed: <CheckIcon className="size-3.5" />, failed: <TriangleAlertIcon className="size-3.5" /> }}
             >
               <StepperNav className="w-full">
                 {kinds.map((kind, index) => {
@@ -1101,6 +1111,13 @@ function NoQueueRow({ platform, upload }: { platform: string; upload?: Published
                             <ExternalLinkIcon aria-hidden="true" />
                           </a>
                         </Button>
+                      )}
+                      {/* The connector to the next step — the same one the queue
+                          rows draw, and for the same reason: without it two
+                          steps read as two unrelated lines. Threads and Facebook
+                          owe two steps, so this row needs it too. */}
+                      {!isLast && (
+                        <StepperSeparator className="bg-border group-data-[state=completed]/step:bg-success absolute inset-y-0 top-7 left-3 -order-1 m-0 -translate-x-1/2 group-data-[orientation=vertical]/stepper-nav:h-[calc(100%-2rem)]" />
                       )}
                     </StepperItem>
                   )
@@ -1295,7 +1312,7 @@ function PlatformBody({
           <StepperNav className="w-full">
             {kinds.map((kind, index) => {
               const stage = bykind.get(kind)
-              const { completed, loading, isLast } = stepState(stage, index === kinds.length - 1)
+              const { completed, loading, failed, isLast } = stepState(stage, index === kinds.length - 1)
               // A comment can only be recorded once its main post exists — the
               // same precondition `recordManualStage` enforces. Mirroring it here
               // keeps the menu from opening a dialog whose save is refused.
@@ -1306,6 +1323,7 @@ function PlatformBody({
                   step={index + 1}
                   completed={completed}
                   loading={loading}
+                  failed={failed}
                   // The row direction overrides the primitive's own
                   // `group-data-[orientation=vertical]/stepper-nav:flex-col`
                   // with the SAME variant prefix — a plain `flex-row` would lose
@@ -1330,8 +1348,13 @@ function PlatformBody({
                       isLast ? 'pb-0' : 'pb-6',
                     )}
                   >
+                    {/* A failed step shows `!` instead of its number, and the
+                        primitive paints the circle red from `data-state`.
+                        The number is what a step that still HAS a next action
+                        should show; a failed one has an action too — retry —
+                        so the glyph states the state, not the position. */}
                     <StepperIndicator className="data-[state=completed]:bg-success data-[state=completed]:text-white">
-                      {index + 1}
+                      {failed ? <TriangleAlertIcon className="size-3.5" /> : index + 1}
                     </StepperIndicator>
                     {/* `cn` uses twMerge, so the size given here REPLACES the
                         primitive's own `text-sm` rather than fighting it — no
@@ -1353,7 +1376,7 @@ function PlatformBody({
                           message appears (the duplicate paragraph below the box
                           was removed 2026-09-17). */}
                       <StepperDescription
-                        className={cn('text-xs', stage?.status === 'failed' && 'text-destructive')}
+                        className={cn('text-xs', failed && 'text-destructive')}
                       >
                         {stageSubtitle(stage)}
                       </StepperDescription>
@@ -1449,8 +1472,16 @@ function PlatformBody({
                       </DropdownMenuContent>
                     </DropdownMenu>
                   )}
+                  {/* The connector between this step's circle and the next.
+                      `bg-border` rather than the primitive's `bg-muted`: the
+                      stepper sits in a `bg-muted/60` box, so a `bg-muted` line
+                      on a `bg-muted/60` ground is very nearly the same colour —
+                      measured, the line was invisible and the steps read as
+                      unrelated. `border` is the token that contrasts with both
+                      surfaces. It turns green with the step, and red when the
+                      step failed, so the path shows where the run broke. */}
                   {!isLast && (
-                    <StepperSeparator className="group-data-[state=completed]/step:bg-success absolute inset-y-0 top-7 left-3 -order-1 m-0 -translate-x-1/2 group-data-[orientation=vertical]/stepper-nav:h-[calc(100%-2rem)]" />
+                    <StepperSeparator className="bg-border group-data-[state=completed]/step:bg-success group-data-[state=failed]/step:bg-destructive absolute inset-y-0 top-7 left-3 -order-1 m-0 -translate-x-1/2 group-data-[orientation=vertical]/stepper-nav:h-[calc(100%-2rem)]" />
                   )}
                 </StepperItem>
               )
