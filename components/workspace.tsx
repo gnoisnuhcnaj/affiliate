@@ -363,16 +363,14 @@ export function Workspace({
           overview={() => <WorkspaceOverview />}
           autoSchedule={() => (
             <div className="flex min-w-0 flex-col gap-4">
-              {/* A Content with nothing queued renders four rows that all read
-                  "No Account", which looks like a defect. The cause is usually
-                  singular and specific, so it is named once above them. */}
-              {rowViews.length === 0 && (
-                <p className="text-sm text-muted-foreground">
-                  {sourceUpload
-                    ? 'Belum ada antrean untuk Content ini. Barisnya lahir saat Unggahan TikTok-nya dicatat — periksa apakah Akun TikTok sumbernya sudah diarsipkan, atau tidak ada Akun dengan username yang sama di platform tujuan.'
-                    : 'Content ini belum pernah tayang di TikTok, jadi belum ada yang bisa disalin ke platform lain.'}
-                </p>
-              )}
+              {/* No explanatory paragraph above the rows (removed 2026-09-22 by
+                  request). It tried to name one cause for "no queue rows", but
+                  the causes are several and it could not tell them apart — it
+                  said "tidak ada Akun" even when the Akun existed and was
+                  merely archived, which sends the operator to register a new
+                  account instead of reactivating the one they have.
+                  Each row now speaks for itself: a platform with no queue row
+                  renders its own reason inside its own box. */}
               <AutoScheduleDraftFields
                 contentId={selectedId}
                 publication={publication}

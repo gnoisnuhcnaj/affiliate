@@ -1158,8 +1158,14 @@ function NoQueueRow({ platform, upload }: { platform: string; upload?: Published
           label. */}
       <AccordionContent className="h-auto! px-2 pt-0 pb-4">
         <div className="bg-muted/60 rounded-lg p-4">
+          {/* Both causes named, because they have DIFFERENT fixes: an archived
+              Akun is reactivated, a missing one is registered. Saying only
+              "daftarkan" sent the operator to create an account they already
+              had — the same misleading shortcut the paragraph above the rows
+              used to make (removed 2026-09-22). */}
           <p className="text-muted-foreground text-xs">
-            Belum ada Akun dengan username yang sama di platform ini. Daftarkan Akunnya agar ikut terjadwal.
+            Belum ada Akun aktif dengan username yang sama di platform ini. Kalau Akunnya sudah ada,
+            aktifkan kembali yang terarsip; kalau belum, daftarkan dulu agar ikut terjadwal.
           </p>
         </div>
       </AccordionContent>
