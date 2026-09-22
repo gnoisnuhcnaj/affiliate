@@ -428,6 +428,24 @@ export function AutoScheduleDraftFields({
   // compute, and an effect here would cascade a second render for nothing.
   const shownStatus: SaveStatus = dirty && status === 'saved' ? 'idle' : status
 
+  /**
+   * Move the save control to the field the caret just entered.
+   *
+   * The pill is shown beside whichever field holds the caret, but `status` is
+   * ONE value for the shared draft — so saving the comment and then clicking
+   * into Caption showed Caption's pill already green "Tersimpan", a claim about
+   * a field nobody had touched. Arriving at a DIFFERENT field drops the claim,
+   * and the pill reads "Simpan" until that field is saved itself.
+   *
+   * Reset on ARRIVAL rather than on blur: clicking the pill blurs its own field
+   * first, and dropping the state then would hide the control before the click
+   * could land.
+   */
+  const focusField = (next: 'caption' | 'comment') => {
+    if (next !== focusedField && status === 'saved') setStatus('idle')
+    setFocusedField(next)
+  }
+
   // Reset when another Content is chosen: without this the editor would keep
   // showing the previous Content's copy as if it were this one's.
   //
@@ -567,7 +585,7 @@ export function AutoScheduleDraftFields({
                 setCaption(e.target.value)
                 setDirty(true)
               }}
-              onFocus={() => setFocusedField('caption')}
+              onFocus={() => focusField('caption')}
               // Not cleared on blur: the control must survive the click on the
               // button below, which blurs this field first. It is hidden when
               // the OTHER field takes the caret, which reads the same.
@@ -601,7 +619,7 @@ export function AutoScheduleDraftFields({
                 setBlocks(next)
                 setDirty(true)
               }}
-              onFocus={() => setFocusedField('comment')}
+              onFocus={() => focusField('comment')}
             />
             {/* Same reserved slot as Caption — see the note there. */}
             <div className="h-9 shrink-0" aria-hidden="true" />
