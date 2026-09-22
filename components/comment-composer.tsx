@@ -8,6 +8,7 @@ import {
   commentBoxLines,
   LINK_ATTR,
   missingChipIds,
+  needsFlatLineBreak,
   readBlocks,
   shouldBlockDeletion,
 } from '@/lib/comment-blocks'
@@ -148,6 +149,21 @@ export function CommentComposer({
     if (blocked) event.preventDefault()
   }
 
+  /**
+   * Answer Enter with a flat `<br>` rather than the browser's block split.
+   *
+   * Left alone, Enter wraps everything after the caret in a `<div>`, and every
+   * chip below the caret stops being a direct child of the box. The flat reader
+   * then cannot see them, so `readBack` redraws the box and the caret lands at
+   * the very top — the operator's cursor is thrown away from where they were
+   * typing. `insertLineBreak` produces the `<br>` this model expects.
+   */
+  const insertFlatLineBreak = (event: React.KeyboardEvent<HTMLDivElement>): void => {
+    if (!needsFlatLineBreak(event.key)) return
+    event.preventDefault()
+    document.execCommand('insertLineBreak')
+  }
+
   return (
     <div
       ref={boxRef}
@@ -161,6 +177,7 @@ export function CommentComposer({
       onFocus={onFocus}
       onKeyDown={(e) => {
         guardDeletion(e)
+        insertFlatLineBreak(e)
       }}
       // A pasted link or rich HTML would smuggle in nodes this model cannot
       // read back, so paste is reduced to plain text.

@@ -79,6 +79,24 @@ export function readBlocks(nodes: readonly ReadableNode[]): CommentBlock[] {
 }
 
 /**
+ * Whether Enter must be re-routed to a flat line break.
+ *
+ * A contenteditable answers Enter by splitting its content into BLOCKS — it
+ * wraps everything after the caret in a `<div>`. The comment box is a FLAT
+ * list, though: a chip is only readable while it is a direct child of the box,
+ * so the moment a chip below the caret ends up inside that wrapper it looks
+ * lost, the box is redrawn, and the caret jumps to the top. The operator sees
+ * Enter throw the cursor away from where they were typing.
+ *
+ * The fix is to insert a `<br>` instead of letting the browser split blocks,
+ * which keeps every chip a direct child. Expressed as a plain predicate so the
+ * rule is testable without a browser; the component does the `execCommand`.
+ */
+export function needsFlatLineBreak(key: string): boolean {
+  return key === 'Enter'
+}
+
+/**
  * Whether a deletion must be refused because it would remove a chip.
  *
  * The test is deliberately narrow: only a chip AT the caret is protected. Asking

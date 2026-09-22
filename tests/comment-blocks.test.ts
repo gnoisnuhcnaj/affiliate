@@ -6,6 +6,7 @@ import {
   commentBoxLines,
   LINK_ATTR,
   missingChipIds,
+  needsFlatLineBreak,
   NODE_ELEMENT,
   NODE_TEXT,
   readBlocks,
@@ -86,6 +87,22 @@ describe('readBlocks', () => {
   it('keeps text the operator typed around the anchor', () => {
     const blocks = readBlocks([text('sebelum'), text(CARET_ANCHOR), chip('p1')])
     expect(blocks[0]).toEqual({ kind: 'text', value: 'sebelum' })
+  })
+})
+
+describe('needsFlatLineBreak', () => {
+  it('re-routes Enter, which the browser would answer with a block wrapper', () => {
+    // In a contenteditable, Enter wraps everything after the caret in a <div>.
+    // Every chip below the caret then stops being a direct child of the box,
+    // and the flat reader cannot see it — so the box is redrawn and the caret
+    // jumps to the top. Inserting a flat <br> instead keeps the shape.
+    expect(needsFlatLineBreak('Enter')).toBe(true)
+  })
+
+  it('leaves every other key to the browser', () => {
+    expect(needsFlatLineBreak('a')).toBe(false)
+    expect(needsFlatLineBreak('Backspace')).toBe(false)
+    expect(needsFlatLineBreak('ArrowDown')).toBe(false)
   })
 })
 
