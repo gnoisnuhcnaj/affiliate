@@ -64,6 +64,7 @@ import { seedCommentBlocks, type PublicationView } from '@/lib/publication-draft
 // Safe in a client component — `publication-draft` above already pulls the same
 // drizzle-backed modules in.
 import {
+  blockedStepSubtitle,
   overallLabel,
   stagesForPlatform,
   stepState,
@@ -1088,7 +1089,7 @@ function NoQueueRow({ platform, upload }: { platform: string; upload?: Published
                           <StepperDescription className="text-xs">
                             {done
                               ? `${formatWibDate(upload.uploadedAt)}${upload.accountArchived ? ' · akunnya sudah diarsipkan' : ''}`
-                              : 'Menunggu'}
+                              : blockedStepSubtitle(upload.accountArchived)}
                           </StepperDescription>
                         </div>
                       </StepperTrigger>

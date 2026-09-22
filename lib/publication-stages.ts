@@ -288,3 +288,26 @@ export function stepState(
     isLast,
   }
 }
+
+/**
+ * The subtitle for the step of a row with NO queue row that is NOT yet done.
+ *
+ * Such a row has no stage records at all: the only facts are the Unggahan (the
+ * main post went out) and whether the Akun that posted it is archived. So a
+ * second step can only ever be reported as still owed.
+ *
+ * "Menunggu" is the WRONG word when the Akun is retired — nothing is coming,
+ * because the identity that would do the work no longer exists. This is the
+ * 002-C case: its Threads Akun was archived 2026-09-04, before the Content's
+ * TikTok Unggahan was recorded on 2026-09-21, so no queue row was ever built
+ * and the comment step has no button at all. Saying "waiting" there promises a
+ * turn that will never come.
+ *
+ * Returns the text, not a state the caller maps again: one function, one
+ * wording, and the exact string the operator reads is what the test pins. It
+ * lives here rather than in the component because a rule inside a client
+ * component cannot be reached by this repo's test run.
+ */
+export function blockedStepSubtitle(accountArchived: boolean): string {
+  return accountArchived ? 'Tidak bisa dilanjutkan — akunnya sudah diarsipkan' : 'Menunggu'
+}

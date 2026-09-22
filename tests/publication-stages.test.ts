@@ -5,6 +5,7 @@ import { accounts, autoScheduleQueue, contents } from '@/db/schema'
 import { eq } from 'drizzle-orm'
 import {
   activeStepIndex,
+  blockedStepSubtitle,
   ensureStages,
   getStage,
   listStages,
@@ -232,5 +233,33 @@ describe('stepState', () => {
     const s = stepState(stage('failed', 'auto'), false)
     expect(s.completed).toBe(false)
     expect(s.loading).toBe(false)
+  })
+})
+
+/**
+ * What a step says when its row has NO queue row and the step is not done.
+ *
+ * Such a row carries no stage records — only the Unggahan and whether the Akun
+ * that posted it is archived. This is the 002-C case: its Threads Akun was
+ * archived before the Content's TikTok Unggahan was recorded, so no queue row
+ * was ever built and the comment step has no button at all.
+ */
+describe('blockedStepSubtitle', () => {
+  it('says the step is blocked when the Akun is archived', () => {
+    // "Menunggu" would promise a turn that never comes — the identity that
+    // would do the work no longer exists.
+    expect(blockedStepSubtitle(true)).toBe('Tidak bisa dilanjutkan — akunnya sudah diarsipkan')
+  })
+
+  it('still says "Menunggu" when the Akun is live', () => {
+    // Nothing is wrong here: the work is simply not done yet, and a live Akun
+    // means it genuinely can still happen.
+    expect(blockedStepSubtitle(false)).toBe('Menunggu')
+  })
+
+  it('never claims the step is waiting for a retired Akun', () => {
+    // The whole point of the wording: an archived Akun and a live one must not
+    // read the same, or the operator waits for something that cannot arrive.
+    expect(blockedStepSubtitle(true)).not.toContain('Menunggu')
   })
 })
