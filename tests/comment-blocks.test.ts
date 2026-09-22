@@ -187,10 +187,43 @@ describe('commentBoxLines', () => {
     ])
   })
 
-  it('renders only the named product when a block targets one', () => {
+  it('renders the named product in the position its block asked for', () => {
     const lines = commentBoxLines([{ kind: 'links', productId: 'p2' }], featured)
-    expect(lines).toHaveLength(1)
     expect(lines[0]?.label).toContain('Vitamin C')
+  })
+
+  it('still renders every other product after a targeted block', () => {
+    // A block names ONE product to place it; it does not remove the rest.
+    // `composeCommentBlocks` appends the products no block named, so rendering
+    // fewer chips here than the comment will carry is what let the box hold
+    // one chip while the draft required two — and the missing-chip guard then
+    // rejected every keystroke, so the comment could not be edited at all.
+    const lines = commentBoxLines([{ kind: 'links', productId: 'p2' }], featured)
+    expect(lines.map((l) => l.label)).toEqual([
+      'Vitamin C: https://aff.shopee/vitc',
+      'Serum Glowing: https://aff.shopee/serum',
+    ])
+  })
+
+  it('renders a product exactly once when several blocks name it', () => {
+    // Two blocks pointing at the same product must not draw two chips for it:
+    // `missingChipIds` is satisfied by either, but the operator would see the
+    // link twice and the comment would read as a duplicate.
+    const lines = commentBoxLines(
+      [{ kind: 'links', productId: 'p1' }, { kind: 'links', productId: 'p1' }],
+      featured,
+    )
+    expect(lines.map((l) => l.label)).toEqual([
+      'Serum Glowing: https://aff.shopee/serum',
+      'Vitamin C: https://aff.shopee/vitc',
+    ])
+  })
+
+  it('gives every featured product a chip when no block names one', () => {
+    // The contract the composer's missing-chip guard reads: the box must be
+    // able to hold one chip per product the comment will carry.
+    const lines = commentBoxLines([{ kind: 'links' }], featured)
+    expect(lines.filter((l) => l.chip)).toHaveLength(featured.length)
   })
 
   it('says so when a product has no affiliate link yet', () => {

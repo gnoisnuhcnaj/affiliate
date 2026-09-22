@@ -181,12 +181,31 @@ export interface BoxLine {
  *
  * Kept separate from the DOM so the ordering rules — one link per line, never a
  * trailing space — can be tested without a browser.
+ *
+ * A links block NAMES one product to place it, and does not remove the rest:
+ * every featured product ends up in the box, each exactly once, with the named
+ * ones in the position their block asked for. That mirrors
+ * `composeCommentBlocks`, which appends the products no block named — the two
+ * must agree, because the composer reads the box back and refuses any edit that
+ * would leave a chip missing. When they disagreed, a draft naming one of two
+ * products rendered one chip, the guard saw the other as lost on every
+ * keystroke, and the comment could not be edited at all.
  */
 export function commentBoxLines(
   blocks: CommentBlock[],
   featured: Array<{ productId: string | null; productName: string; affiliateUrl: string }>,
 ): BoxLine[] {
   const out: BoxLine[] = []
+  // Products already drawn, so a second block naming the same one does not
+  // duplicate its chip — and so the leftovers appended below are exactly the
+  // ones no block has placed yet.
+  const drawn = new Set<string | null>()
+  const chipLine = (link: (typeof featured)[number]): BoxLine => ({
+    chip: true,
+    productId: link.productId,
+    label: `${link.productName}: ${link.affiliateUrl || 'link affiliate belum ada'}`,
+  })
+
   for (const block of blocks) {
     if (block.kind === 'text') {
       if (block.value.trim() !== '') {
@@ -198,12 +217,19 @@ export function commentBoxLines(
       ? featured.filter((l) => l.productId === block.productId)
       : featured
     for (const link of targeted) {
-      out.push({
-        chip: true,
-        productId: link.productId,
-        label: `${link.productName}: ${link.affiliateUrl || 'link affiliate belum ada'}`,
-      })
+      if (drawn.has(link.productId)) continue
+      drawn.add(link.productId)
+      out.push(chipLine(link))
     }
+  }
+
+  // The links are mandatory, so a product no block named is still drawn rather
+  // than dropped — the same guarantee `composeCommentBlocks` makes when it
+  // appends them.
+  for (const link of featured) {
+    if (drawn.has(link.productId)) continue
+    drawn.add(link.productId)
+    out.push(chipLine(link))
   }
   return out
 }
