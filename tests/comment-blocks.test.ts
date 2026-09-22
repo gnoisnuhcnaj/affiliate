@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   blocksEqual,
   CARET_ANCHOR,
+  chipsLostAnchors,
   commentBoxLines,
   LINK_ATTR,
   missingChipIds,
@@ -232,6 +233,39 @@ describe('commentBoxLines', () => {
       [{ productId: 'p1', productName: 'Tanpa Link', affiliateUrl: '' }],
     )
     expect(lines[0]?.label).toContain('belum ada')
+  })
+})
+
+describe('chipsLostAnchors', () => {
+  /** A chip with a caret anchor on each side, the way the box renders it. */
+  function anchoredChip(productId: string) {
+    return [text(CARET_ANCHOR), chip(productId), text(CARET_ANCHOR)]
+  }
+
+  it('reports nothing when every chip still has both anchors', () => {
+    expect(chipsLostAnchors(anchoredChip('p1'))).toBe(false)
+  })
+
+  it('reports a chip whose leading anchor was deleted', () => {
+    // Delete at the left edge of a chip eats the anchor, not the chip — and
+    // without the anchor the browser has nowhere to put a caret on that side,
+    // so a click there lands AFTER the chip and the text appears on the wrong
+    // side. The chip itself is still present, so `missingChipIds` sees nothing.
+    expect(chipsLostAnchors([chip('p1'), text(CARET_ANCHOR)])).toBe(true)
+  })
+
+  it('reports a chip whose trailing anchor was deleted', () => {
+    expect(chipsLostAnchors([text(CARET_ANCHOR), chip('p1')])).toBe(true)
+  })
+
+  it('ignores text and breaks around an anchored chip', () => {
+    expect(
+      chipsLostAnchors([text('halo'), br(), ...anchoredChip('p1'), br(), text('dadah')]),
+    ).toBe(false)
+  })
+
+  it('reports nothing for a box with no chips at all', () => {
+    expect(chipsLostAnchors([text('cuma teks')])).toBe(false)
   })
 })
 

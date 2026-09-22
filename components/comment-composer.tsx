@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react'
 import type { CommentBlock } from '@/db/schema'
 import {
   CARET_ANCHOR,
+  chipsLostAnchors,
   commentBoxLines,
   LINK_ATTR,
   missingChipIds,
@@ -80,7 +81,15 @@ export function CommentComposer({
     // A chip can still be lost even with deletions blocked — a drag, a
     // selection spanning it, or a browser quirk. Restoring here is what makes
     // "cannot be deleted" true rather than merely likely.
-    if (missingChipIds(Array.from(box.childNodes), requiredIds).length > 0) {
+    //
+    // The same redraw covers a chip that survived but lost the caret anchor
+    // beside it: `Delete` at a chip's left edge eats the anchor, and without it
+    // a click on that side lands past the chip. The chip being present means
+    // `missingChipIds` reports nothing, so this needs its own check.
+    if (
+      missingChipIds(Array.from(box.childNodes), requiredIds).length > 0 ||
+      chipsLostAnchors(Array.from(box.childNodes))
+    ) {
       shownRef.current = ''
       box.replaceChildren(...renderBlocks(blocks, featured))
       return
@@ -204,10 +213,16 @@ function renderBlocks(blocks: CommentBlock[], featured: PublicationLink[]): Node
   for (const line of commentBoxLines(blocks, featured)) {
     if (!first) nodes.push(document.createElement('br'))
     if (line.chip) {
+      // An anchor on EACH side of the chip. A caret cannot sit inside a
+      // non-editable chip, so without a text node to land in the browser picks
+      // the nearest editable position — and for a click just LEFT of a chip
+      // that turned out to be the far side of the chip, so the operator typed
+      // and watched the text appear to the right of the link instead. The
+      // leading anchor is what gives the browser somewhere to put the caret on
+      // the near side. Both are stripped on read-back, so neither reaches the
+      // stored comment.
+      nodes.push(document.createTextNode(CARET_ANCHOR))
       nodes.push(linkChip(line))
-      // A caret cannot sit inside a non-editable chip, and an empty text node
-      // holds no caret either — so without this anchor there is nowhere to
-      // click to the right of a chip and carry on typing.
       nodes.push(document.createTextNode(CARET_ANCHOR))
     } else {
       nodes.push(document.createTextNode(line.label))

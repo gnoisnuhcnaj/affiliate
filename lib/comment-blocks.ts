@@ -141,6 +141,37 @@ export function hasChip(nodes: readonly ReadableNode[], linkAttr: string): boole
   return nodes.some((n) => n.nodeType === NODE_ELEMENT && n.hasAttribute?.(linkAttr) === true)
 }
 
+/** Whether a node is the zero-width caret anchor rather than content. */
+function isAnchor(node: ReadableNode | undefined): boolean {
+  return node?.nodeType === NODE_TEXT && (node.textContent ?? '').includes(CARET_ANCHOR)
+}
+
+/**
+ * Whether any chip has lost a caret anchor beside it.
+ *
+ * The anchors are what let the browser place a caret on either side of a chip:
+ * without one on a given side, a click there lands on the far side of the chip
+ * instead, and the operator's typing appears in the wrong place. `Delete` at a
+ * chip's left edge eats the anchor rather than the chip, so the damage is
+ * invisible to `missingChipIds` — this is the check that catches it.
+ *
+ * Matched with `includes`, not equality: the browser merges the anchor into
+ * whatever text node the operator types in, so "OK" and the anchor arrive as
+ * one node. Equality would call that a lost anchor and redraw the box on every
+ * keystroke, which is the bug that made typing come out backwards.
+ *
+ * Reported as a plain boolean because the repair is always the same: redraw the
+ * box from the blocks, which restores both anchors.
+ */
+export function chipsLostAnchors(nodes: readonly ReadableNode[]): boolean {
+  for (let i = 0; i < nodes.length; i += 1) {
+    const node = nodes[i]!
+    if (node.nodeType !== NODE_ELEMENT || !node.hasAttribute?.(LINK_ATTR)) continue
+    if (!isAnchor(nodes[i - 1]) || !isAnchor(nodes[i + 1])) return true
+  }
+  return false
+}
+
 /**
  * Whether two comment-block lists say the same thing.
  *
