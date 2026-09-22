@@ -15,7 +15,7 @@ export function computeOverallStatus(
   const applicable = stages.filter((s) => kinds.includes(s.kind) && s.status !== 'not_applicable')
   if (applicable.length === 0) return 'pending'
 
-  if (applicable.some((s) => s.status === 'unknown' || s.status === 'legacy_unverified')) return 'progress'
+  if (applicable.some((s) => s.status === 'unknown')) return 'progress'
   if (applicable.some((s) => s.status === 'submitting' || s.status === 'progress')) return 'progress'
   if (applicable.some((s) => s.status === 'failed')) {
     // A failed comment after a successful post is still outstanding work, and

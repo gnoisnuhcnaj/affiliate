@@ -30,6 +30,7 @@ import {
 
 /** Shared with NewUnggahanDialog (single source lives there for now). */
 import { PLATFORM_LABELS } from './new-unggahan-dialog'
+import { toDatetimeLocalValue } from '@/lib/wib-time'
 
 /** Minimal content shape the Quick Report needs (GalleryPhoto satisfies it). */
 export interface QuickReportContent {
@@ -53,6 +54,11 @@ interface MemberOption {
   id: string
   name: string
   type: string
+}
+
+/** "Now" as a `datetime-local` value, in WIB. */
+function nowDatetimeLocal(): string {
+  return toDatetimeLocalValue(new Date().toISOString())
 }
 
 function todayIso(): string {
@@ -87,7 +93,7 @@ function emptySection(): QuickReportSection {
     platform: QUICK_REPORT_PLATFORM,
     socialAccountId: '',
     linkUpload: '',
-    uploadedAt: todayIso(),
+    uploadedAt: nowDatetimeLocal(),
     productIds: [],
   }
 }
@@ -425,10 +431,10 @@ export function QuickReportPanel({
                     </Field>
 
                     <Field data-invalid={sectionErrors?.uploadedAt ? true : undefined}>
-                      <FieldLabel htmlFor={`qr-date-${section.id}`}>Tanggal upload</FieldLabel>
+                      <FieldLabel htmlFor={`qr-date-${section.id}`}>Tanggal &amp; jam (WIB)</FieldLabel>
                       <Input
                         id={`qr-date-${section.id}`}
-                        type="date"
+                        type="datetime-local"
                         value={section.uploadedAt}
                         onChange={(e) => updateSection(section.id, { uploadedAt: e.target.value })}
                         aria-invalid={sectionErrors?.uploadedAt ? true : undefined}

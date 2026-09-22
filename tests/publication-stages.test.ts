@@ -6,6 +6,7 @@ import { eq } from 'drizzle-orm'
 import {
   activeStepIndex,
   blockedStepSubtitle,
+  doneStepSubtitle,
   ensureStages,
   getStage,
   listStages,
@@ -149,11 +150,6 @@ describe('overallLabel', () => {
     expect(done.tone).toBe('done')
   })
 
-  it('surfaces legacy rows that cannot prove their second stage', () => {
-    const label = overallLabel([stage('main', 'completed'), stage('comment', 'legacy_unverified')])
-
-    expect(label.tone).toBe('legacy')
-  })
 })
 
 describe('activeStepIndex', () => {
@@ -261,5 +257,33 @@ describe('blockedStepSubtitle', () => {
     // The whole point of the wording: an archived Akun and a live one must not
     // read the same, or the operator waits for something that cannot arrive.
     expect(blockedStepSubtitle(true)).not.toContain('Menunggu')
+  })
+})
+
+/**
+ * What a DONE step says on a row with no queue row.
+ *
+ * Only the Unggahan is known, and it carries a time at whatever precision it was
+ * recorded with — older rows hold a day, newer ones an instant. The clock must
+ * appear when there is one and be omitted when there is not, or the line prints
+ * an hour nobody entered.
+ */
+describe('doneStepSubtitle', () => {
+  it('shows the clock when the record has one', () => {
+    // 13:00Z is 20.00 WIB. Pinned so a timezone regression cannot pass silently.
+    expect(doneStepSubtitle('2026-09-10T13:00:00.000Z')).toBe('10 Sep 2026, 20.00')
+  })
+
+  it('shows the DAY alone when the record has no clock', () => {
+    // A day-only value rendered with a clock would print 07.00 WIB — midnight
+    // UTC, invented by `new Date('2026-08-30')`. That hour was never recorded.
+    expect(doneStepSubtitle('2026-08-30')).toBe('30 Agu 2026')
+    expect(doneStepSubtitle('2026-08-30')).not.toMatch(/\d{2}\.\d{2}/)
+  })
+
+  it('never invents a clock for a day-only record', () => {
+    for (const day of ['2026-01-01', '2026-06-15', '2026-12-31']) {
+      expect(doneStepSubtitle(day)).not.toContain(',')
+    }
   })
 })

@@ -94,3 +94,22 @@ export function toDatetimeLocalValue(iso: string | null): string {
   }).format(date)
   return parts.replace(', ', 'T')
 }
+
+/**
+ * True when an ISO string carries a TIME, not just a calendar date.
+ *
+ * The stored forms differ by age: Unggahan recorded before the form asked for a
+ * clock hold `2026-08-30` (day precision), while later ones hold a full instant
+ * like `2026-09-10T13:00:00.000Z`. Rendering the first with `formatWib` would
+ * print "30 Agu 2026, 07.00" — an hour nobody ever recorded, invented by the
+ * midnight that `new Date('2026-08-30')` assumes.
+ *
+ * So the caller asks which precision it has, and only shows a clock when one is
+ * really there. `parseManualTime` already classifies the same way when writing.
+ */
+export function hasClockTime(iso: string | null | undefined): boolean {
+  if (!iso) return false
+  // A date-only string is exactly `YYYY-MM-DD`; anything longer carries a time
+  // (or at least a `T`), which is what the form started requiring.
+  return /^\d{4}-\d{2}-\d{2}T/.test(iso)
+}

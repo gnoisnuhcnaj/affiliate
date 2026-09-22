@@ -65,6 +65,7 @@ import { seedCommentBlocks, type PublicationView } from '@/lib/publication-draft
 // drizzle-backed modules in.
 import {
   blockedStepSubtitle,
+  doneStepSubtitle,
   overallLabel,
   stagesForPlatform,
   stepState,
@@ -102,7 +103,7 @@ export interface PublicationRowView {
    */
   accountArchived?: boolean
   stages: StageRecord[]
-  overall: { label: string; tone: 'idle' | 'working' | 'partial' | 'done' | 'failed' | 'unknown' | 'legacy' }
+  overall: { label: string; tone: 'idle' | 'working' | 'partial' | 'done' | 'failed' | 'unknown' }
   auto: {
     ready: boolean
     supportedStages: 'none' | 'main' | 'main_and_comment'
@@ -244,7 +245,6 @@ function stageSubtitle(stage: StageRecord | undefined): ReactNode {
       </span>
     )
   }
-  if (stage.status === 'legacy_unverified') return 'Data lama belum ditinjau'
   if (stage.status === 'not_applicable') return 'Tidak berlaku'
   return 'Menunggu'
 }
@@ -846,10 +846,14 @@ export function AutoSchedulePlatformRows({
  *
  * The BADGE, though, stays a work status. `Archived` described the ACCOUNT, and
  * a badge answers "how far along is this work" — two different questions. The
- * account's state is told where it belongs: the `@name` stays visible, and the
- * step's description carries "akunnya sudah diarsipkan". Putting it in the badge
- * also hid the real answer, since an archived Akun whose comment is still owed
- * must read as work in progress, not as an account attribute.
+ * account's state is told where it belongs: the `@name` stays visible, and a
+ * step that CANNOT proceed says so (see `blockedStepSubtitle`). Putting it in
+ * the badge also hid the real answer, since an archived Akun whose comment is
+ * still owed must read as work in progress, not as an account attribute.
+ *
+ * A DONE step no longer repeats the archive state at all (2026-09-22, by
+ * request): the work happened, so the retired identity is history rather than a
+ * problem, and the line carries its date and clock alone.
  */
 function TiktokSourceRow({ upload }: { upload?: SourceUpload }) {
   const logo = platformLogo('tiktok')
@@ -922,7 +926,7 @@ function TiktokSourceRow({ upload }: { upload?: SourceUpload }) {
                   <div className="mt-0.5 flex flex-col gap-2 text-left">
                     <StepperTitle className="text-base leading-none">Posting</StepperTitle>
                     <StepperDescription className="text-xs">
-                      {upload ? formatWibDate(upload.uploadedAt) : 'Tanggal tayang belum tercatat'}
+                      {upload ? doneStepSubtitle(upload.uploadedAt) : 'Tanggal tayang belum tercatat'}
                     </StepperDescription>
                   </div>
                 </StepperTrigger>
@@ -1088,7 +1092,7 @@ function NoQueueRow({ platform, upload }: { platform: string; upload?: Published
                           <StepperTitle className="text-base leading-none">{STAGE_TITLES[kind]}</StepperTitle>
                           <StepperDescription className="text-xs">
                             {done
-                              ? `${formatWibDate(upload.uploadedAt)}${upload.accountArchived ? ' · akunnya sudah diarsipkan' : ''}`
+                              ? doneStepSubtitle(upload.uploadedAt)
                               : blockedStepSubtitle(upload.accountArchived)}
                           </StepperDescription>
                         </div>

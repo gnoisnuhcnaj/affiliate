@@ -2,6 +2,7 @@ import { and, asc, eq, inArray } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
 import { autoScheduleStages } from '@/db/schema'
+import { formatWib, formatWibDate, hasClockTime } from './wib-time'
 import { AUTO_SCHEDULE_PLATFORMS, type AutoSchedulePlatform } from './auto-schedule'
 import type { AffiliatePlatform, PublicationSnapshot } from '@/db/schema'
 
@@ -26,7 +27,6 @@ export const STAGE_STATUSES = [
   'failed',
   'unknown',
   'not_applicable',
-  'legacy_unverified',
 ] as const
 export type StageStatus = (typeof STAGE_STATUSES)[number]
 
@@ -141,7 +141,7 @@ export async function listStagesInOrder(
  */
 export function overallLabel(stages: Array<{ kind: StageKind; status: StageStatus }>): {
   label: string
-  tone: 'idle' | 'working' | 'partial' | 'done' | 'failed' | 'unknown' | 'legacy'
+  tone: 'idle' | 'working' | 'partial' | 'done' | 'failed' | 'unknown'
 } {
   // A `cart` stage can still be present on rows written before Shopee became a
   // single-step target. It is never a step of its own, so it is filtered out for
@@ -149,9 +149,6 @@ export function overallLabel(stages: Array<{ kind: StageKind; status: StageStatu
   const relevant = stages.filter((s) => s.kind !== 'cart')
   const applicable = relevant.filter((s) => s.status !== 'not_applicable')
 
-  if (applicable.some((s) => s.status === 'legacy_unverified')) {
-    return { label: 'Data lama perlu ditinjau', tone: 'legacy' }
-  }
   if (applicable.some((s) => s.status === 'unknown')) {
     return { label: 'Perlu diperiksa', tone: 'unknown' }
   }
@@ -194,7 +191,7 @@ export function activeStepIndex(stages: StageRecord[], platform: string): number
 
 /** Distinguishes a stage that can be retried from one whose outcome is unsettled. */
 export function isSettled(status: StageStatus): boolean {
-  return status === 'completed' || status === 'not_applicable' || status === 'legacy_unverified'
+  return status === 'completed' || status === 'not_applicable'
 }
 
 export function isSchedulablePlatform(platform: string): platform is AutoSchedulePlatform {
@@ -310,4 +307,21 @@ export function stepState(
  */
 export function blockedStepSubtitle(accountArchived: boolean): string {
   return accountArchived ? 'Tidak bisa dilanjutkan — akunnya sudah diarsipkan' : 'Menunggu'
+}
+
+/**
+ * The subtitle for a step whose work is DONE, on a row with no queue row.
+ *
+ * Only the Unggahan is known here, and it carries the time at whatever
+ * precision it was recorded with. Older rows hold a day (`2026-08-30`), newer
+ * ones an instant (`2026-09-10T13:00:00.000Z`) — see `hasClockTime`. The clock
+ * is shown when there is one and omitted when there is not, so the line never
+ * prints an hour the operator never entered.
+ *
+ * The Akun's archived state is deliberately NOT mentioned: the step is done, so
+ * the retired identity is history rather than a problem. It stays visible on the
+ * row above, which is where a blocked step needs it.
+ */
+export function doneStepSubtitle(uploadedAt: string): string {
+  return hasClockTime(uploadedAt) ? formatWib(uploadedAt, { zone: false }) : formatWibDate(uploadedAt)
 }

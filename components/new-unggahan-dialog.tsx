@@ -34,6 +34,7 @@ import {
 } from '@/lib/api-unggahan'
 import { generateUnggahanCaption } from '@/lib/products'
 import { JENIS_LABELS } from '@/lib/photos'
+import { toDatetimeLocalValue } from '@/lib/wib-time'
 
 /** UI labels for the five publication platforms (SOCIAL_PLATFORMS). */
 export const PLATFORM_LABELS: Record<string, string> = {
@@ -106,9 +107,17 @@ export interface UnggahanData {
 
 const PLATFORM_KEYS = Object.keys(PLATFORM_LABELS)
 
-function todayIso(): string {
-  const now = new Date()
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+/**
+ * "Now" as a `datetime-local` value, in WIB.
+ *
+ * Routed through `toDatetimeLocalValue` rather than formatted from local time:
+ * the operator types a Jakarta wall clock, so the field has to be seeded with
+ * one. Building it from `getFullYear()`/`getMonth()` would seed whatever
+ * timezone the laptop is in — the same class of bug the WIB helpers exist to
+ * prevent.
+ */
+function nowDatetimeLocal(): string {
+  return toDatetimeLocalValue(new Date().toISOString())
 }
 
 /**
@@ -159,7 +168,7 @@ export function NewUnggahanDialog({
     setPlatform(unggahan?.platform ?? '')
     setSocialAccountId(unggahan?.socialAccountId ?? '')
     setLinkUpload(unggahan?.linkUpload ?? '')
-    setUploadedAt(unggahan?.uploadedAt || todayIso())
+    setUploadedAt(unggahan?.uploadedAt || nowDatetimeLocal())
     setCaption(unggahan?.caption ?? '')
     setMusic(unggahan?.music ?? '')
     setNotes(unggahan?.notes ?? '')
@@ -413,16 +422,20 @@ export function NewUnggahanDialog({
               {attempted && !filled.platform && <FieldError>Pilih platform.</FieldError>}
             </Field>
 
+            {/* A CLOCK, not just a day. The recorded time is what the step
+                subtitles print, and a day-only value can only ever render as
+                midnight — an hour nobody entered. Older Unggahan keep their
+                day-only value (see `hasClockTime`); new ones carry the time. */}
             <Field data-invalid={attempted && !filled.date ? true : undefined}>
-              <FieldLabel htmlFor="unggah-date">Tanggal upload</FieldLabel>
+              <FieldLabel htmlFor="unggah-date">Tanggal &amp; jam (WIB)</FieldLabel>
               <Input
                 id="unggah-date"
-                type="date"
+                type="datetime-local"
                 value={uploadedAt}
                 onChange={(e) => setUploadedAt(e.target.value)}
                 aria-invalid={attempted && !filled.date ? true : undefined}
               />
-              {attempted && !filled.date && <FieldError>Tanggal wajib diisi.</FieldError>}
+              {attempted && !filled.date && <FieldError>Tanggal dan jam wajib diisi.</FieldError>}
             </Field>
           </div>
 

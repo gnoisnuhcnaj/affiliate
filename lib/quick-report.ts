@@ -89,10 +89,17 @@ export function validateQuickReportSections(
       }
     }
 
+    // Accepts BOTH precisions: `2026-09-10T13:00` (a clock, what the form now
+    // asks for) and `2026-09-10` (day only, from rows recorded before the clock
+    // was required). The trailing `T...` is optional rather than mandated so an
+    // edit of an older row does not force a time the operator never knew.
     const date = section.uploadedAt.trim()
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(new Date(date).getTime())) {
+    if (!/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?/.test(date) || Number.isNaN(new Date(date).getTime())) {
       errors.uploadedAt = 'Tanggal upload tidak valid.'
-    } else if (date > options.todayIso) {
+    } else if (date.slice(0, 10) > options.todayIso) {
+      // Compared by CALENDAR DAY: a clock later today is not "the future" for
+      // this rule, which is about not reporting a publication that has not
+      // happened yet. Comparing the full string would reject 14:00 today.
       errors.uploadedAt = 'Tanggal masa depan bukan wilayah Quick Report — gunakan Auto Schedule.'
     }
 

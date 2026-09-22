@@ -21,8 +21,13 @@ import {
 import { toast } from 'sonner'
 import { ACCOUNTS_API, AUTO_SCHEDULE_BACKFILL_API } from '@/lib/api-paths'
 import { samePlatform, toAccountOptions, type PickerAccountOption } from '@/lib/account-options'
-import { businessDateToday } from '@/lib/day-window'
+import { toDatetimeLocalValue } from '@/lib/wib-time'
 import type { BacklogEntry } from './auto-schedule-types'
+
+/** "Now" as a `datetime-local` value, in WIB. */
+function nowDatetimeLocal(): string {
+  return toDatetimeLocalValue(new Date().toISOString())
+}
 
 /**
  * Fill in the TikTok publication an old Content is missing.
@@ -50,7 +55,7 @@ export function TiktokBackfillDialog({
   const [accounts, setAccounts] = useState<PickerAccountOption[]>([])
   const [accountId, setAccountId] = useState('')
   const [link, setLink] = useState('')
-  const [uploadedAt, setUploadedAt] = useState(businessDateToday())
+  const [uploadedAt, setUploadedAt] = useState(nowDatetimeLocal())
   const [attempted, setAttempted] = useState(false)
   const [saving, setSaving] = useState(false)
 
@@ -58,7 +63,7 @@ export function TiktokBackfillDialog({
     if (!entry) return
     setAccountId('')
     setLink('')
-    setUploadedAt(businessDateToday())
+    setUploadedAt(nowDatetimeLocal())
     setAttempted(false)
   }, [entry])
 
@@ -147,11 +152,15 @@ export function TiktokBackfillDialog({
             {attempted && !filled.link && <FieldError>Link TikTok wajib diisi</FieldError>}
           </Field>
 
+          {/* A clock, not just a day — the recorded time is what the step
+              subtitles print, and a day-only value can only ever render as
+              midnight. Seeded in WIB, because the operator types a Jakarta
+              wall clock. */}
           <Field>
-            <FieldLabel htmlFor="backfill-date">Tanggal upload</FieldLabel>
+            <FieldLabel htmlFor="backfill-date">Tanggal &amp; jam (WIB)</FieldLabel>
             <Input
               id="backfill-date"
-              type="date"
+              type="datetime-local"
               value={uploadedAt}
               onChange={(e) => setUploadedAt(e.target.value)}
             />
