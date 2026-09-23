@@ -50,3 +50,34 @@ mengarang endpoint.
   menampilkan alasan jujur, bukan status sukses palsu.
 - Tidak ada rekayasa endpoint komentar, tidak ada `setTimeout` di UI sebagai
   pengganti orkestrasi, dan tidak ada unggahan nyata untuk membuktikan UI hijau.
+
+---
+
+## Koreksi 2026-09-23 — endpoint komentar ADA, tapi di surface lain
+
+Temuan butir 1 di atas ("tidak ada satu pun endpoint komentar yang terekspos")
+berlaku untuk surface yang kita pakai (`/public/v1/*` + API key), tetapi
+**secara umum keliru**: spec OpenAPI Postnify di
+`https://platform.postnify.com/api/docs-json` (diakses 2026-09-23, 175 path)
+memuat:
+
+| Endpoint | Method | Catatan |
+|---|---|---|
+| `/posts/{id}/comments` | POST | `PostsController_createComment` — **tulis komentar**. Tag `Posts`, auth session (JWT). Body tidak terdokumentasi di spec. |
+| `/public/posts/{id}/comments` | GET | `PublicController_getComments` — baca komentar, terbuka tanpa auth (200 `{"comments":[]}`). |
+
+Probe autentikasi dengan API key (id post palsu — tidak menulis apa pun):
+
+- `GET /public/v1/posts` + key → **200** (kontrol: key valid di surface ini).
+- `GET /api/posts` + key dalam 6 varian header (raw, Bearer, X-API-Key,
+  ApiKey, Api-Key, query `api_key`) → **401 semua**.
+- `POST /api/posts/<fake>/comments` + key → **401**, sama dengan tanpa auth.
+
+Kesimpulan: **API key hanya di-resolve di `/public/v1/*`, dan di sana tidak ada
+comment endpoint.** Menulis komentar butuh kredensial login
+(`POST /auth/login` → JWT) — surface yang tidak kita autentikasi hari ini.
+
+Dampak keputusan (permintaan user 2026-09-23): item `Auto` MUNCUL di langkah
+comment (disabled + badge "Not connected"), bukan disembunyikan.
+`COMMENT_AUTOMATION_SUPPORTED` tetap `false`. Aktivasi penuh = PR terpisah
+berbasis `POSTNIFY_EMAIL`/`POSTNIFY_PASSWORD` → login → `POST /posts/{id}/comments`.

@@ -48,6 +48,16 @@ selesai tetap bisa terbaca "belum selesai" kalau keranjangnya tidak ikut tertutu
   `Auto Post` hanya muncul di langkah `main`, karena mesin posting tidak punya
   endpoint komentar. Menampilkannya di langkah komentar akan menawarkan
   panggilan yang tidak bisa dilakukan server.
+  **Koreksi 2026-09-23:** Postnify ternyata PUNYA endpoint komentar
+  (`POST /posts/{id}/comments`, terlihat di spec OpenAPI mereka di
+  `/api/docs-json`), tetapi ia ada di surface session-login — API key kita
+  hanya di-resolve di `/public/v1/*` (semua varian header diprobe: 401).
+  Karena itu, atas permintaan 2026-09-23, item `Auto` kini MUNCUL di langkah
+  komentar juga, tetapi selalu disabled dengan badge "Not connected";
+  aktivasi penuh dijadikan PR terpisah yang menukar API key dengan kredensial
+  login Postnify. Pernyataan "tidak punya endpoint komentar" di atas dibaca
+  sebagai "tidak punya endpoint komentar yang bisa dijangkau dengan yang kita
+  pegang".
 
 ## Alternatif yang ditolak
 
