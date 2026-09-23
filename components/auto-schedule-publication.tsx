@@ -261,15 +261,31 @@ function stageSubtitle(stage: StageRecord | undefined): ReactNode {
 const STEP_ORDER: StageKind[] = ['main', 'comment']
 
 /**
- * Whether the engine can dispatch this stage on its own.
+ * Whether the engine can dispatch this stage on its own, TODAY.
  *
- * Only the main post. The provider exposes no comment endpoint, so a comment is
- * a manual recording by definition — offering "Auto" on that step would
- * promise a call the server cannot make.
+ * Only the main post. The Auto ITEM still renders on every step (by request,
+ * 2026-09-23) so the comment step shows what will exist — but it arrives
+ * disabled with the "Not connected" badge, because the call cannot be made:
+ * the provider's comment endpoint (`POST /posts/{id}/comments`, verified in
+ * its OpenAPI spec 2026-09-23) lives on the session-auth surface, and our
+ * API key is only honoured on `/public/v1/*` (probed: 401 on every header
+ * variant). Activating it is a separate PR that trades the API key for login
+ * credentials — until then, promising a working Auto here would be a lie.
  */
 function autoSupportsStage(kind: StageKind): boolean {
   return kind === 'main'
 }
+
+/**
+ * The reasonCode the comment step's Auto badge carries while the engine has
+ * no path to that endpoint.
+ *
+ * Deliberately NOT `comment_unsupported` — that is the ROW-level code of a
+ * healthy connection (it sits in `CONNECTED_CODES` and would read green).
+ * Any code outside that set reads "Not connected", which is the honest state
+ * of the comment dispatch.
+ */
+const COMMENT_AUTO_PENDING = 'comment_engine_pending'
 
 /**
  * The caption and comment for one Content, saved by an explicit button.
@@ -1483,13 +1499,27 @@ function PlatformBody({
                           visibly narrower than the two-item one beside it. */}
                       <DropdownMenuContent align="end" className="w-auto min-w-40">
                         <DropdownMenuGroup>
-                          {autoSupportsStage(kind) && (
-                            <DropdownMenuItem disabled={autoDisabled} onSelect={() => onAutoPost(row.id)}>
-                              <SendIcon aria-hidden="true" />
-                              <span className="flex-1">Auto</span>
-                              <ConnectionBadge reasonCode={row.auto.reasonCode} />
-                            </DropdownMenuItem>
-                          )}
+                          {/* The Auto item renders on EVERY step, by request
+                              (2026-09-23) — including Comment, where it is
+                              disabled with the "Not connected" badge instead of
+                              being absent. `autoSupportsStage` is now the DISABLE
+                              gate, not the render gate: showing the future action
+                              greyed out states what is coming (the login-credential
+                              PR), while hiding it left people hunting for a button
+                              that never appeared. Only `main` is dispatchable
+                              today — see the comment on autoSupportsStage. */}
+                          <DropdownMenuItem
+                            disabled={autoDisabled || !autoSupportsStage(kind)}
+                            onSelect={() => onAutoPost(row.id)}
+                          >
+                            <SendIcon aria-hidden="true" />
+                            <span className="flex-1">Auto</span>
+                            <ConnectionBadge
+                              reasonCode={
+                                autoSupportsStage(kind) ? row.auto.reasonCode : COMMENT_AUTO_PENDING
+                              }
+                            />
+                          </DropdownMenuItem>
                           <DropdownMenuItem
                             disabled={manualDisabled}
                             onSelect={() => onManual(row.id, kind)}

@@ -43,11 +43,17 @@ export interface AvailabilityRow {
 }
 
 /**
- * Comment automation stays OFF until the provider actually exposes it.
+ * Comment automation stays OFF until its auth path ships.
  *
- * The app's provider has no comment endpoint (see
- * .scratch/auto-schedule-publication/provider-contract-findings.md). Flipping
- * this on without that evidence would post to a URL nobody verified.
+ * CORRECTION 2026-09-23: the provider DOES expose a comment endpoint —
+ * `POST /posts/{id}/comments` exists in its OpenAPI spec
+ * (platform.postnify.com/api/docs-json) — but it lives on the SESSION-auth
+ * surface, and our API key is only honoured on `/public/v1/*` (every header
+ * variant probed returns 401 there). The earlier finding of "no comment
+ * endpoint" (.scratch/auto-schedule-publication/provider-contract-findings.md)
+ * meant "none reachable with what we hold". Flipping this on requires a
+ * separate PR that logs in with Postnify credentials instead; until then the
+ * UI shows the comment Auto item disabled with a "Not connected" badge.
  */
 export const COMMENT_AUTOMATION_SUPPORTED = false
 
