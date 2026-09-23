@@ -360,6 +360,12 @@ export const unggahans = pgTable(
     caption: text('caption'), // caption actually posted on this publication
     music: text('music'), // sound/music used on this publication (title or link)
     notes: text('notes'),
+    // Cart attestation, TikTok only: an assertion by staff that every featured
+    // product went into the TikTok cart, recorded at backfill time. Nullable —
+    // publications recorded before this column existed have no attestation,
+    // and claiming one for them would invent history. (Shopee's equivalent
+    // lives on auto_schedule_stages, whose queue rows TikTok never gets.)
+    cartConfirmed: boolean('cart_confirmed'),
     // PIC as a real person (team member). Nullable: legacy rows keep the
     // Agent/Staff badge fallback; members are deactivated, never deleted, so
     // attribution history stays resolvable without an onDelete rule.

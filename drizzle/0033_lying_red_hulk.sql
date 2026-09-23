@@ -1,0 +1,1 @@
+ALTER TABLE "unggahans" ADD COLUMN "cart_confirmed" boolean;

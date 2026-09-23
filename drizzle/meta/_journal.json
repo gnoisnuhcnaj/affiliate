@@ -232,6 +232,13 @@
       "when": 1789138430291,
       "tag": "0032_lowly_red_skull",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1790177045949,
+      "tag": "0033_lying_red_hulk",
+      "breakpoints": true
     }
   ]
 }
