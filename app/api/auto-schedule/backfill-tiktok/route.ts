@@ -17,7 +17,7 @@ export async function POST(request: Request) {
   if (!auth.ok) return auth.response
 
   const body = (await request.json().catch(() => null)) as
-    | { contentId?: unknown; accountId?: unknown; link?: unknown; uploadedAt?: unknown }
+    | { contentId?: unknown; accountId?: unknown; link?: unknown; uploadedAt?: unknown; cartConfirmed?: unknown }
     | null
 
   const contentId = typeof body?.contentId === 'string' ? body.contentId.trim() : ''
@@ -36,6 +36,7 @@ export async function POST(request: Request) {
       accountId,
       link,
       uploadedAt,
+      cartConfirmed: typeof body?.cartConfirmed === 'boolean' ? body.cartConfirmed : undefined,
     })
     // Filling the backlog is what finally makes the Content eligible, so its
     // rows are built here — otherwise the Content would clear from the backlog

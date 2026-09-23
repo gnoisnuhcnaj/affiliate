@@ -37,10 +37,16 @@ import { CarouselBody, type ProductForCarousel } from './product-carousel-modal'
 export function WorkspaceContent({
   product,
   morphLayoutId,
+  onCardClick,
 }: {
   product: ProductForCarousel
   /** Shared-layout id for the morph — carried by the card's own box. */
   morphLayoutId?: string
+  /**
+   * Click on the card's photo (not its controls) closes the Workspace — the
+   * dialog morphs back into the thumbnail it grew from (request 2026-09-23).
+   */
+  onCardClick?: () => void
 }) {
   const isReel = product.jenis === 'reel' || mediaKindFor(product.videoFilename ?? '') === 'video'
   const src = mediaProxyUrl(product.videoFilename ?? product.filename)
@@ -71,17 +77,45 @@ export function WorkspaceContent({
           // A reel is one video, not a list of slides: the carousel body renders
           // per-product cards and has nothing to show for it. The video gets the
           // same 9:16 box so the pane reads the same whatever the jenis.
+          //
+          // The click-to-close layer sits UNDER the video element (z-0 vs its
+          // z-10): the native controls and the play surface keep every click,
+          // and only the letterboxed margins — the black bars around the video,
+          // which belong to the card rather than the media — close the dialog.
+          // Wiring the whole box would have made pause/play close it too.
           <div className="relative h-full w-full overflow-hidden rounded-[38px] bg-black">
+            <button
+              type="button"
+              aria-label="Kembali ke galeri"
+              onClick={onCardClick}
+              className="absolute inset-0 z-0 cursor-pointer"
+              tabIndex={-1}
+            />
             <video
               src={src}
               controls
               playsInline
               preload="metadata"
               aria-label={`Video ${product.contentCode ?? ''}`}
-              className="h-full w-full object-contain"
+              className="relative z-10 h-full w-full object-contain"
             />
           </div>
         ) : (
+          // The photo gets the same treatment through CSS instead of a wrapper:
+          // CarouselBody's internals own their clicks (variant picker, keyboard
+          // cycling), so intercepting at the box level would swallow them. The
+          // button is a transparent layer OVER the photo but UNDER nothing —
+          // CarouselBody renders no interactive control over the photo area
+          // itself (its overlay chrome is display-only here), so the layer only
+          // takes the clicks the photo otherwise ignored.
+          <button
+            type="button"
+            aria-label="Kembali ke galeri"
+            onClick={onCardClick}
+            className="absolute inset-0 z-10 cursor-pointer"
+          />
+        )}
+        {!isReel && (
           <CarouselBody
             products={[product]}
             initialIndex={0}

@@ -272,6 +272,27 @@ describe('recordManualStage — comment', () => {
       }),
     ).rejects.toThrow(/lebih awal/i)
   })
+
+  it('refuses a comment link from another platform — same gate as the main post', async () => {
+    const db = await createTestDb()
+    const { contentId, queueId } = await seedTarget(db, 'threads')
+    await seedPublicationWithLinks(db, contentId)
+
+    await recordManualStage(db, queueId, {
+      kind: 'main',
+      url: 'https://www.threads.com/@u/post/abc',
+      publishedAtInput: '2026-09-10T14:30',
+      expectedRevision: 3,
+    })
+
+    await expect(
+      recordManualStage(db, queueId, {
+        kind: 'comment',
+        url: 'https://www.tiktok.com/@u/video/123',
+        publishedAtInput: '2026-09-10T15:00',
+      }),
+    ).rejects.toThrow(/Link harus berasal dari threads/)
+  })
 })
 
 describe('recordManualStage — Shopee cart', () => {

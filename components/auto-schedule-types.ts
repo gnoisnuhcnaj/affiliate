@@ -26,6 +26,13 @@ export interface PublishedUploadView {
 export interface BacklogEntry {
   contentId: string
   contentCode: string | null
+  /**
+   * Products whose cart must be ticked off, one per featured product (request
+   * 2026-09-23). Empty for a Content with no registry-linked products — the
+   * cart section hides then, and the unggahan is recorded without an
+   * attestation rather than a lie of "all confirmed" over an empty list.
+   */
+  products: Array<{ id: string; name: string }>
 }
 
 /**

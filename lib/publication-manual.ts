@@ -79,10 +79,13 @@ export async function recordManualStage(
   if (invalidUrl) throw new Error(invalidUrl)
 
   // The link must belong to the platform this row is about, else a TikTok URL
-  // could be recorded as a Threads publication.
+  // could be recorded as a Threads publication. Applied to BOTH stages: the
+  // main post and its self-comment go out through the same identity, so a
+  // comment link from another platform is the same lie. Unrecognized hosts
+  // (shorteners like shp.ee/bit.ly) pass so staff's link still lands — the
+  // gate rejects only what clearly belongs elsewhere.
   const detected = detectPlatform(input.url)
-  const mainOk = detected === row.platform || detected === null
-  if (input.kind === 'main' && !mainOk) {
+  if (detected !== null && detected !== row.platform) {
     throw new Error(`Link harus berasal dari ${row.platform}`)
   }
 

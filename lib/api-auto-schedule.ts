@@ -2,10 +2,10 @@ import { and, asc, eq, inArray, isNull } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
 import { accounts, autoScheduleQueue, contentProducts, unggahans } from '@/db/schema'
-import { buildQueue, findOrphanQueueRows, isApiServable, QUEUE_STATUSES, type QueueRow, type QueueStatus } from './auto-schedule'
+import { buildQueue, findOrphanQueueRows, isApiServable, QUEUE_STATUSES, reconcileQueueRows, type QueueCandidate, type QueueRow, type QueueStatus } from './auto-schedule'
 import { createUnggahan, updateUnggahan, validateUnggahan, type UnggahanInput } from './api-unggahan'
 import { businessDateToday } from './day-window'
-import { buildCandidatesForContent, validateTiktokPublication } from './queue-build'
+import { buildAllCandidates, buildCandidatesForContent, validateTiktokPublication } from './queue-build'
 
 /**
  * Persistence for the Antrean Auto Schedule (ADR-0021).
@@ -72,6 +72,54 @@ export async function upsertQueueRows(db: DbConnection, rows: QueueRow[]): Promi
       failureReason: null,
     })),
   )
+}
+
+/**
+ * Apply `reconcileQueueRows` to the stored queue: fix rows built under an
+ * older identity, and drop the ones no Akun can serve.
+ *
+ * Only rows with NOTHING recorded qualify — see `reconcileQueueRows` for why
+ * history must not be re-pointed. Everything else is left where it is, exactly
+ * as `upsertQueueRows` leaves it.
+ */
+export async function reconcileStoredQueueRows(
+  db: DbConnection,
+  candidates: QueueCandidate[],
+): Promise<{ repointed: number; deleted: number }> {
+  const untouched = await db
+    .select({
+      id: autoScheduleQueue.id,
+      contentId: autoScheduleQueue.contentId,
+      platform: autoScheduleQueue.platform,
+      accountId: autoScheduleQueue.accountId,
+    })
+    .from(autoScheduleQueue)
+    .where(
+      and(
+        eq(autoScheduleQueue.status, 'pending'),
+        isNull(autoScheduleQueue.externalPostId),
+        isNull(autoScheduleQueue.publishedUrl),
+        isNull(autoScheduleQueue.failureReason),
+        isNull(autoScheduleQueue.unggahanId),
+      ),
+    )
+
+  const actions = reconcileQueueRows(untouched, candidates)
+  let repointed = 0
+  let deleted = 0
+  for (const action of actions) {
+    if (action.kind === 'repoint') {
+      await db
+        .update(autoScheduleQueue)
+        .set({ accountId: action.accountId, updatedAt: new Date().toISOString() })
+        .where(eq(autoScheduleQueue.id, action.id))
+      repointed++
+    } else {
+      await db.delete(autoScheduleQueue).where(eq(autoScheduleQueue.id, action.id))
+      deleted++
+    }
+  }
+  return { repointed, deleted }
 }
 
 export async function listQueueRows(db: DbConnection): Promise<QueueRowRecord[]> {
@@ -340,7 +388,7 @@ export async function listSourceUploads(
 export async function backfillTiktokPublication(
   db: DbConnection,
   contentId: string,
-  input: { accountId: string; link: string; uploadedAt: string },
+  input: { accountId: string; link: string; uploadedAt: string; cartConfirmed?: boolean },
 ): Promise<string> {
   const link = input.link.trim()
 
@@ -376,6 +424,9 @@ export async function backfillTiktokPublication(
     socialAccountId: input.accountId,
     linkUpload: link,
     uploadedAt: input.uploadedAt,
+    // Stored on the unggahan itself (column added 2026-09-23): TikTok has no
+    // queue stage to hold the attestation, and the record IS the fact here.
+    cartConfirmed: input.cartConfirmed,
     productIds,
   })
 }
@@ -542,11 +593,37 @@ export async function recordConnectionStatuses(
  * Safe to call repeatedly — `upsertQueueRows` skips rows the Content already
  * has, so a caption someone edited or a status they advanced survives. That
  * guarantee is what makes calling this on every write safe at all.
+ *
+ * Reconciliation runs first, so a row built under an older identity is moved
+ * (or dropped) before the insert could add a second row beside it.
  */
 export async function buildQueueForContent(db: DbConnection, contentId: string): Promise<void> {
   const candidates = await buildCandidatesForContent(db, contentId)
   if (candidates.length === 0) return
+  await reconcileStoredQueueRows(db, candidates)
   await upsertQueueRows(db, buildQueue(candidates))
+}
+
+/**
+ * Rebuild the WHOLE queue: reconcile stale rows, insert what is missing, prune
+ * orphans.
+ *
+ * The full-build counterpart to `buildQueueForContent`, for writes whose blast
+ * radius is every Content — adding an Akun can qualify any of them, not just
+ * one. The refresh endpoint and account creation both reach this, so "the
+ * registry changed" always produces the same queue however it was reached.
+ */
+export async function rebuildQueue(
+  db: DbConnection,
+): Promise<{ rows: number; pruned: number; repointed: number; deleted: number }> {
+  const candidates = await buildAllCandidates(db)
+  const reconciled = await reconcileStoredQueueRows(db, candidates)
+  const rows = buildQueue(candidates)
+  await upsertQueueRows(db, rows)
+  // After the inserts, so a row this build just created for a live Akun is
+  // never a candidate for removal.
+  const pruned = await pruneOrphanQueueRows(db)
+  return { rows: rows.length, pruned, ...reconciled }
 }
 
 function toRecord(row: typeof autoScheduleQueue.$inferSelect): QueueRowRecord {

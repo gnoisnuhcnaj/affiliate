@@ -142,11 +142,16 @@ export function Workspace({
   const sourceUpload = sourceUploads[selectedId]
 
   // The backlog form's target, looked up on every render so it always names the
-  // Content's CURRENT code.
+  // Content's CURRENT code. The cart list rides along from the row's products
+  // (already on the library payload) so the dialog needs no fetch of its own.
   const backfillEntry = useMemo(() => {
     if (!backfillTarget) return null
     const row = rows.find((r) => r.contentId === backfillTarget)
-    return { contentId: backfillTarget, contentCode: row?.contentCode ?? null }
+    return {
+      contentId: backfillTarget,
+      contentCode: row?.contentCode ?? null,
+      products: (row?.products ?? []).map((p) => ({ id: p.id, name: p.productName })),
+    }
   }, [backfillTarget, rows])
 
   const loadList = useCallback(async () => {
@@ -255,22 +260,35 @@ export function Workspace({
    * The dialog is REUSED from the queue page rather than copied: it already
    * takes its whole target through props, so nothing about it was specific to
    * that page. What this callback adds is the lookup from a row id to the
-   * platform the dialog needs for its title and its Shopee cart checkbox.
+   * platform the dialog needs for its title and its per-product cart list.
+   *
+   * The cart list comes from `publication.links` (the same links the draft
+   * editor shows), filtered to products that HAVE an affiliate link — a link
+   * missing from the registry is the missing-link problem, not a cart problem,
+   * and asking the operator to tick a product they cannot even link would
+   * conflate the two.
    */
   const manual = useCallback(
     (rowId: string, kind: StageKind) => {
       const row = rowViews.find((r) => r.id === rowId)
       if (!row) return
       const stage = row.stages.find((st) => st.kind === kind)
+      const products =
+        row.platform === 'shopee' && kind === 'main'
+          ? (publication?.links ?? [])
+              .filter((l) => !l.missing && l.productId)
+              .map((l) => ({ id: l.productId as string, name: l.productName }))
+          : undefined
       setManualTarget({
         rowId,
         platform: row.platform,
         kind,
         resultUrl: stage?.resultUrl ?? null,
         resultAt: stage?.resultAt ?? null,
+        products,
       })
     },
-    [rowViews],
+    [rowViews, publication],
   )
 
   const sync = useCallback(async () => {
@@ -355,7 +373,15 @@ export function Workspace({
             onBackfill={setBackfillTarget}
           />
         }
-        content={product ? <WorkspaceContent product={product} morphLayoutId={morphLayoutId} /> : null}
+        content={
+          product ? (
+            <WorkspaceContent
+              product={product}
+              morphLayoutId={morphLayoutId}
+              onCardClick={close}
+            />
+          ) : null
+        }
         detail={
         <WorkspaceTabs
           value={tab}

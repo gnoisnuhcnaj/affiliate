@@ -9,6 +9,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import {
@@ -56,6 +57,9 @@ export function TiktokBackfillDialog({
   const [accountId, setAccountId] = useState('')
   const [link, setLink] = useState('')
   const [uploadedAt, setUploadedAt] = useState(nowDatetimeLocal())
+  // Ticked product ids for the cart confirmation. Empty when the Content
+  // carries no products — the section hides and no attestation is sent.
+  const [cartItems, setCartItems] = useState<Set<string>>(new Set())
   const [attempted, setAttempted] = useState(false)
   const [saving, setSaving] = useState(false)
 
@@ -64,6 +68,7 @@ export function TiktokBackfillDialog({
     setAccountId('')
     setLink('')
     setUploadedAt(nowDatetimeLocal())
+    setCartItems(new Set())
     setAttempted(false)
   }, [entry])
 
@@ -81,11 +86,16 @@ export function TiktokBackfillDialog({
     })()
   }, [entry])
 
-  const filled = { account: accountId !== '', link: link.trim().length > 0 }
+  const products = entry?.products ?? []
+  const filled = {
+    account: accountId !== '',
+    link: link.trim().length > 0,
+    cart: products.length === 0 || products.every((p) => cartItems.has(p.id)),
+  }
 
   const save = async () => {
     if (!entry) return
-    if (!filled.account || !filled.link) {
+    if (!filled.account || !filled.link || !filled.cart) {
       setAttempted(true)
       return
     }
@@ -99,6 +109,7 @@ export function TiktokBackfillDialog({
           accountId,
           link: link.trim(),
           uploadedAt,
+          ...(products.length > 0 ? { cartConfirmed: true } : {}),
         }),
       })
       if (!res.ok) {
@@ -165,6 +176,42 @@ export function TiktokBackfillDialog({
               onChange={(e) => setUploadedAt(e.target.value)}
             />
           </Field>
+
+          {products.length > 0 && (
+            <Field data-invalid={attempted && !filled.cart}>
+              <FieldLabel>Keranjang produk</FieldLabel>
+              {/* One tick per product, matching the Shopee manual dialog (request
+                  2026-09-23): the operator confirms each item they put in the
+                  TikTok cart, and an unticked name says WHICH item is missing. */}
+              <div className="flex flex-col gap-2">
+                {products.map((product) => {
+                  const checked = cartItems.has(product.id)
+                  return (
+                    <div key={product.id} className="flex items-start gap-2">
+                      <Checkbox
+                        id={`backfill-cart-${product.id}`}
+                        checked={checked}
+                        onCheckedChange={(v) =>
+                          setCartItems((prev) => {
+                            const next = new Set(prev)
+                            if (v === true) next.add(product.id)
+                            else next.delete(product.id)
+                            return next
+                          })
+                        }
+                      />
+                      <FieldLabel htmlFor={`backfill-cart-${product.id}`} className="font-normal">
+                        {product.name}
+                      </FieldLabel>
+                    </div>
+                  )
+                })}
+              </div>
+              {attempted && !filled.cart && (
+                <FieldError>Semua produk harus dicentang</FieldError>
+              )}
+            </Field>
+          )}
         </FieldGroup>
 
         <DialogFooter>

@@ -266,6 +266,12 @@ export interface UnggahanInput {
   notes?: string
   /** PIC team member id; null keeps the row without a person attribution. */
   picMemberId?: string | null
+  /**
+   * Cart attestation, TikTok backfill only (Shopee's lives on
+   * auto_schedule_stages): staff assert every featured product went into the
+   * cart. Undefined keeps the row without an attestation.
+   */
+  cartConfirmed?: boolean
   /** Products marketed by this publication, in selection order. */
   productIds: string[]
 }
@@ -298,6 +304,7 @@ export async function createUnggahan(db: DbConnection, input: UnggahanInput): Pr
     music: input.music?.trim() || null,
     notes: input.notes?.trim() || null,
     picMemberId: input.picMemberId ?? null,
+    ...(input.cartConfirmed !== undefined ? { cartConfirmed: input.cartConfirmed } : {}),
   })
   await setUnggahanProducts(db, id, input.productIds)
   return id
@@ -316,6 +323,7 @@ export async function updateUnggahan(db: DbConnection, id: string, updates: Part
   if (updates.music !== undefined) set.music = updates.music.trim() || null
   if (updates.notes !== undefined) set.notes = updates.notes.trim() || null
   if (updates.picMemberId !== undefined) set.picMemberId = updates.picMemberId
+  if (updates.cartConfirmed !== undefined) set.cartConfirmed = updates.cartConfirmed
   if (Object.keys(set).length > 0) {
     await db.update(unggahans).set(set).where(eq(unggahans.id, id))
   }
