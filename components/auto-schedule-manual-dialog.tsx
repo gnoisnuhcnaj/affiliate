@@ -326,7 +326,11 @@ export function AutoScheduleManualDialog({
               a native date field puts the year last and buries it behind three
               more clicks, and this form is mostly corrections to records made
               months ago. */}
-          <div className="grid grid-cols-2 gap-4">
+          {/* Date gets the wide column; the time column is only as wide as two
+              two-digit numbers need (2026-09-24) — the Selects were each
+              squeezed to 76px in a half-width column, and "23" is not a value
+              that deserves a resize handle. */}
+          <div className="grid grid-cols-[1fr_auto] gap-4">
             <Field data-invalid={attempted && !filled.date}>
               <FieldLabel htmlFor="manual-date">Tanggal</FieldLabel>
               <MonthYearPicker
@@ -358,7 +362,7 @@ export function AutoScheduleManualDialog({
                     id="manual-hour"
                     aria-label="Jam"
                     aria-invalid={attempted && !filled.time}
-                    className="w-full"
+                    className="w-16"
                   >
                     <SelectValue placeholder="--" />
                   </SelectTrigger>
@@ -382,7 +386,7 @@ export function AutoScheduleManualDialog({
                     id="manual-time"
                     aria-label="Menit"
                     aria-invalid={attempted && !filled.time}
-                    className="w-full"
+                    className="w-16"
                   >
                     <SelectValue placeholder="--" />
                   </SelectTrigger>
