@@ -12,7 +12,6 @@ import {
   Share2Icon,
   TriangleAlertIcon,
 } from 'lucide-react'
-import { toast } from 'sonner'
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion'
 import { Badge } from '@/components/reui/badge'
 import { IconTile } from '@/components/reui/icon-tile'
@@ -38,18 +37,7 @@ import {
   StepperTitle,
   StepperTrigger,
 } from '@/components/reui/stepper'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
 import { useCurrentUser } from '@/hooks/use-current-user'
-import { AUTO_SCHEDULE_API } from '@/lib/api-paths'
 import { PLATFORM_CHIP_ORDER } from '@/lib/auto-schedule'
 import type { PublishedUploadView, SaveOutcome, SourceUpload } from './auto-schedule-types'
 import { cn } from '@/lib/utils'
@@ -301,7 +289,6 @@ export function AutoScheduleDraftFields({
   publication,
   canEdit,
   onSaveDraft,
-  onUnlocked,
 }: {
   contentId: string
   publication: PublicationView | null
@@ -317,7 +304,6 @@ export function AutoScheduleDraftFields({
     commentBlocks: CommentBlock[]
     expectedRevision: number
   }) => Promise<SaveOutcome>
-  onUnlocked: () => Promise<void>
 }) {
   const [caption, setCaption] = useState(publication?.caption ?? '')
   const [commentText, setCommentText] = useState(publication?.commentText ?? '')
@@ -342,8 +328,6 @@ export function AutoScheduleDraftFields({
   // Unlocking is admin-only in the API too; this only decides whether to offer it.
   const { user } = useCurrentUser()
   const isAdmin = user?.role === 'admin'
-  const [confirmUnlock, setConfirmUnlock] = useState(false)
-  const [unlocking, setUnlocking] = useState(false)
 
   // The editor's own values, readable from inside `save` AFTER the request comes
   // back. A closure cannot answer this: `caption` and `blocks` there are the
@@ -516,27 +500,6 @@ export function AutoScheduleDraftFields({
 
   const links = publication?.links ?? []
 
-  const runUnlock = async () => {
-    setUnlocking(true)
-    try {
-      const res = await fetch(`${AUTO_SCHEDULE_API}/publications/${contentId}/unlock`, {
-        method: 'POST',
-      })
-      if (!res.ok) {
-        const data = (await res.json().catch(() => null)) as { error?: string } | null
-        toast.error(data?.error ?? 'Gagal membuka kunci materi')
-        return
-      }
-      toast.success('Kunci dibuka — materi bisa disunting lagi')
-      await onUnlocked()
-    } catch {
-      toast.error('Gagal membuka kunci materi')
-    } finally {
-      setUnlocking(false)
-      setConfirmUnlock(false)
-    }
-  }
-
   return (
     <div className="flex flex-col gap-4">
       {locked && (
@@ -652,30 +615,8 @@ export function AutoScheduleDraftFields({
           </FieldContent>
         </Field>
 
-        {locked && isAdmin && (
-          <Button size="sm" variant="outline" onClick={() => setConfirmUnlock(true)} disabled={unlocking}>
-            {unlocking ? 'Membuka...' : 'Buka Kunci'}
-          </Button>
-        )}
       </FieldGroup>
 
-      <AlertDialog open={confirmUnlock} onOpenChange={setConfirmUnlock}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Buka kunci materi?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Materi ini sudah dipakai untuk publikasi. Setelah dibuka, caption dan komentar bisa
-              diubah lagi — tetapi apa yang sudah tayang tidak akan mengikuti perubahan baru.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={unlocking}>Batal</AlertDialogCancel>
-            <AlertDialogAction onClick={() => void runUnlock()} disabled={unlocking}>
-              {unlocking ? 'Membuka...' : 'Buka Kunci'}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </div>
   )
 }
@@ -807,6 +748,7 @@ export function AutoSchedulePlatformRows({
   publishedUploads,
   busy,
   canEdit,
+  materialReady,
   onAutoPost,
   onManual,
 }: {
@@ -822,6 +764,15 @@ export function AutoSchedulePlatformRows({
   publishedUploads?: PublishedUploadView[]
   busy: boolean
   canEdit: boolean
+  /**
+   * The draft has a caption, and for the comment stage a written word (2026-09-24).
+   *
+   * False gates BOTH Post buttons. A post whose caption is empty goes out saying
+   * nothing, and a comment made of nothing but affiliate chips adds no text to
+   * the post it sits under - the operator has to write something, and the chips
+   * alone are not that.
+   */
+  materialReady: boolean
   onAutoPost: (rowId: string) => void
   onManual: (rowId: string, kind: StageKind) => void
 }) {
@@ -843,6 +794,7 @@ export function AutoSchedulePlatformRows({
                 row={row}
                 busy={busy}
                 canEdit={canEdit}
+                materialReady={materialReady}
                 onAutoPost={onAutoPost}
                 onManual={onManual}
               />
@@ -1237,12 +1189,15 @@ function PlatformAccordionRow({
   row,
   busy,
   canEdit,
+  materialReady,
   onAutoPost,
   onManual,
 }: {
   row: PublicationRowView
   busy: boolean
   canEdit: boolean
+  /** See `AutoSchedulePlatformRows` - gates both Post buttons on this row. */
+  materialReady: boolean
   onAutoPost: (rowId: string) => void
   onManual: (rowId: string, kind: StageKind) => void
 }) {
@@ -1289,6 +1244,7 @@ function PlatformAccordionRow({
           row={row}
           busy={busy}
           canEdit={canEdit}
+          materialReady={materialReady}
           onAutoPost={onAutoPost}
           onManual={onManual}
         />
@@ -1301,12 +1257,15 @@ function PlatformBody({
   row,
   busy,
   canEdit,
+  materialReady,
   onAutoPost,
   onManual,
 }: {
   row: PublicationRowView
   busy: boolean
   canEdit: boolean
+  /** See `AutoSchedulePlatformRows` - gates both Post buttons in this body. */
+  materialReady: boolean
   onAutoPost: (rowId: string) => void
   onManual: (rowId: string, kind: StageKind) => void
 }) {
@@ -1325,7 +1284,10 @@ function PlatformBody({
   // here, but no caller ever passed it, so the fallback was the only behaviour
   // it had — one flag says the same thing.
   const showActions = canEdit
-  const autoDisabled = busy || !canEdit || !row.auto.ready || row.overall.tone === 'done'
+  // The caption has to exist before anything goes out: an empty post publishes
+  // successfully and says nothing, and the operator only finds out at the
+  // platform. `materialReady` carries that check down from the draft editor.
+  const autoDisabled = busy || !canEdit || !materialReady || !row.auto.ready || row.overall.tone === 'done'
 
   return (
     <div className="flex flex-col gap-3">
@@ -1363,7 +1325,10 @@ function PlatformBody({
               // A comment can only be recorded once its main post exists — the
               // same precondition `recordManualStage` enforces. Mirroring it here
               // keeps the menu from opening a dialog whose save is refused.
-              const manualDisabled = busy || (kind === 'comment' && !mainCompleted)
+              // A comment additionally needs WORDS of its own, not just the
+              // affiliate chips the composer inserts - hence the separate
+              // flag the draft editor computes for the comment stage.
+              const manualDisabled = busy || !materialReady || (kind === 'comment' && !mainCompleted)
               return (
                 <StepperItem
                   key={kind}
@@ -1478,11 +1443,15 @@ function PlatformBody({
 
                             A row with NO account at all never reaches here: it
                             has no queue row, so it renders as `NoQueueRow`. */}
+                        {/* `materialReady` here, not only on the menu items
+                            below: the gate has to stop the click that OPENS the
+                            menu, or a dead dropdown opens over an otherwise
+                            disabled-looking form. */}
                         <Button
                           type="button"
                           size="sm"
                           variant="outline"
-                          disabled={busy || row.accountArchived === true}
+                          disabled={busy || row.accountArchived === true || !materialReady}
                         >
                           Post
                           <ChevronDownIcon aria-hidden="true" />

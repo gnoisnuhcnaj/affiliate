@@ -282,3 +282,23 @@ export function commentBoxLines(
   }
   return out
 }
+
+/**
+ * Does this comment carry any words the operator actually wrote?
+ *
+ * NOT "is it non-empty". The comment body is a list of blocks: `text` blocks
+ * are the operator's words, `links` blocks are the affiliate chips the composer
+ * inserted for them. A comment made of nothing but chips carries no writing, so
+ * it says nothing on the post — which is why the Post buttons stay disabled for
+ * one (request 2026-09-24).
+ *
+ * Whitespace does not count: a single space typed between two chips reads as a
+ * text block here, and a comment that is only that is still empty to a reader.
+ * `CARET_ANCHOR` is stripped the same way — it is a caret aid, never content.
+ */
+export function hasWrittenText(blocks: readonly CommentBlock[]): boolean {
+  return blocks.some((block) => {
+    if (block.kind !== 'text') return false
+    return block.value.replaceAll(CARET_ANCHOR, '').trim().length > 0
+  })
+}

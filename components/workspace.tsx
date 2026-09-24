@@ -19,6 +19,7 @@ import type { ProductForCarousel } from './product-carousel-modal'
 import type { SaveOutcome, SourceUpload } from './auto-schedule-types'
 import type { StageKind } from '@/lib/publication-stages'
 import type { WorkspaceRow } from '@/lib/workspace-rows'
+import { hasWrittenText } from '@/lib/comment-blocks'
 import { WORKSPACE_API, AUTO_SCHEDULE_PUBLICATIONS_API, AUTO_SCHEDULE_APPROVE_API, AUTO_SCHEDULE_AUTO_POST_API } from '@/lib/api-paths'
 
 /**
@@ -140,6 +141,24 @@ export function Workspace({
   }, [allRows, selected])
 
   const sourceUpload = sourceUploads[selectedId]
+
+  /**
+   * Is there anything to actually post?
+   *
+   * The Post buttons stay disabled while this is false (request 2026-09-24).
+   * A caption is required for the post; the comment stage additionally needs
+   * a WORD of its own, because a comment made only of affiliate chips adds no
+   * text under the post. `hasWrittenText` ignores link blocks and whitespace,
+   * so chips alone do not pass.
+   *
+   * Derived from the SAVED draft, not the editor's live state: the server
+   * posts what was saved, so the gate must read the same thing the server will.
+   * Unsaved typing does not enable the button.
+   */
+  const materialReady = useMemo(() => {
+    if (!publication) return false
+    return publication.caption.trim().length > 0 && hasWrittenText(publication.commentBlocks)
+  }, [publication])
 
   // The backlog form's target, looked up on every render so it always names the
   // Content's CURRENT code. The cart list rides along from the row's products
@@ -402,9 +421,6 @@ export function Workspace({
                 publication={publication}
                 canEdit={canEdit}
                 onSaveDraft={saveDraft}
-                onUnlocked={async () => {
-                  await loadDetail(selectedId)
-                }}
               />
               <AutoSchedulePlatformRows
                 rows={rowViews}
@@ -412,6 +428,7 @@ export function Workspace({
                 publishedUploads={selected?.publishedUploads}
                 busy={busy}
                 canEdit={canEdit}
+                materialReady={materialReady}
                 onAutoPost={autoPost}
                 onManual={manual}
               />
