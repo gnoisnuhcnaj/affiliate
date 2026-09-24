@@ -362,7 +362,11 @@ export function AutoScheduleManualDialog({
                   >
                     <SelectValue placeholder="--" />
                   </SelectTrigger>
-                  <SelectContent>
+                  {/* z-[70] like the calendar: the shared SelectContent ships
+                      z-50 while this form is z-[60] to clear the Workspace, so
+                      the list painted UNDERNEATH the form and every click below
+                      the dialog's bottom edge landed on the Workspace instead. */}
+                  <SelectContent className="z-[70]">
                     {HOURS.map((h) => (
                       <SelectItem key={h} value={h}>
                         {h}
@@ -382,7 +386,7 @@ export function AutoScheduleManualDialog({
                   >
                     <SelectValue placeholder="--" />
                   </SelectTrigger>
-                  <SelectContent>
+                  <SelectContent className="z-[70]">
                     {MINUTES.map((m) => (
                       <SelectItem key={m} value={m}>
                         {m}
