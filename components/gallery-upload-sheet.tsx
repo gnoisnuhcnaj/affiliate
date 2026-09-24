@@ -418,8 +418,12 @@ export function NewContentSheet({
             <div className="flex items-start justify-between gap-3 border-b p-6 pb-4">
               <div className="min-w-0">
                 <DialogTitle className="text-lg">+ New Content</DialogTitle>
-                <DialogDescription>
-                  Pilih produk, metode creation, dan PIC, lalu unggah foto atau video — jenis konten ditentukan otomatis.
+                {/* No description: it listed the fields in order, which the
+                    form below already shows, and named the auto-derived jenis
+                    before the operator has chosen a file. The primitive stays,
+                    empty, so its aria wiring is intact (2026-09-24). */}
+                <DialogDescription className="sr-only">
+                  Isi data content, lalu unggah foto atau video.
                 </DialogDescription>
               </div>
               <Button
@@ -446,11 +450,15 @@ export function NewContentSheet({
                     readOnly
                     className="bg-muted font-mono"
                   />
-                  <p className="text-xs text-muted-foreground">
-                    {jenis === null
-                      ? 'Unggah foto atau video dulu — jenis konten ditentukan otomatis dari file yang dipilih.'
-                      : `Jenis: ${JENIS_LABELS[jenis]} — ${queue.length} media (${videoCount} video). Nomor final ditetapkan otomatis saat upload.`}
-                  </p>
+                  {/* The "unggah dulu" case is left silent (2026-09-24): with no
+                      file picked there is nothing to say, and the empty drop
+                      zone already says it. Once a file exists the line carries
+                      real information — what the upload will become. */}
+                  {jenis !== null && (
+                    <p className="text-xs text-muted-foreground">
+                      {`Jenis: ${JENIS_LABELS[jenis]} — ${queue.length} media (${videoCount} video). Nomor final ditetapkan otomatis saat upload.`}
+                    </p>
+                  )}
                 </Field>
 
                 {/* Metode creation — an attribute of the asset itself, so it
@@ -509,6 +517,7 @@ export function NewContentSheet({
                     products={products}
                     selected={selectedProducts}
                     onChange={setSelectedProducts}
+                    showEmptyHint={false}
                   />
                   {products.length === 0 && (
                     <p className="text-xs text-muted-foreground">

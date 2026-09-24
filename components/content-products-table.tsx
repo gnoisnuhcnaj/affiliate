@@ -42,6 +42,7 @@ export function ContentProductsTable({
   selected,
   onChange,
   readOnly = false,
+  showEmptyHint = true,
 }: {
   /** Full registered catalog to pick from. */
   products: UploadableProduct[]
@@ -51,6 +52,15 @@ export function ContentProductsTable({
   onChange?: (next: UploadableProduct[]) => void
   /** List-only mode for detail views — hides reorder/remove and the picker. */
   readOnly?: boolean
+  /**
+   * Show "Belum ada produk dipilih." under an empty table (2026-09-24).
+   *
+   * Off in the New Content form, where the field already has a label and the
+   * operator is mid-task; a third piece of prose under an empty table only
+   * restates what the empty table shows. Detail views keep it — there it is the
+   * whole answer to "why is this list empty?".
+   */
+  showEmptyHint?: boolean
 }) {
   const [pickerOpen, setPickerOpen] = useState(false)
   // Controlled so a fresh open always starts from an unfiltered list.
@@ -140,7 +150,7 @@ export function ContentProductsTable({
           </Table>
         </div>
       ) : (
-        <p className="text-xs text-muted-foreground">Belum ada produk dipilih.</p>
+        showEmptyHint && <p className="text-xs text-muted-foreground">Belum ada produk dipilih.</p>
       )}
 
       {/* Combobox picker — opens straight into the full catalog grouped by
