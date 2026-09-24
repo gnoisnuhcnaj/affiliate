@@ -8,13 +8,13 @@ import {
   unggahans,
   type PublicationSnapshot,
 } from '@/db/schema'
-import { createUnggahan, detectPlatform, updateUnggahan, validateUnggahan } from './api-unggahan'
+import { createUnggahan, updateUnggahan, validateUnggahan } from './api-unggahan'
 import { getQueueRow } from './api-auto-schedule'
 import { composeCommentBlocks, listPublicationLinks } from './publication-draft'
 import { syncRowStatus } from './publication-dispatch'
 import { ensureStages, stagesForPlatform, type StageKind } from './publication-stages'
 import { parseManualTime } from './wib-time'
-import { requireSafeLink } from './link-validation'
+import { detectPlatformByMarker, requireSafeLink } from './link-validation'
 
 /**
  * Manual recording of one stage (CONTEXT.md, Lapor Manual).
@@ -71,7 +71,7 @@ export async function recordManualStage(
   // comment link from another platform is the same lie. Unrecognized hosts
   // (shorteners like shp.ee/bit.ly) pass so staff's link still lands — the
   // gate rejects only what clearly belongs elsewhere.
-  const detected = detectPlatform(input.url)
+  const detected = detectPlatformByMarker(input.url)
   if (detected !== null && detected !== row.platform) {
     throw new Error(`Link harus berasal dari ${row.platform}`)
   }

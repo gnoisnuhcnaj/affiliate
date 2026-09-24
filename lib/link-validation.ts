@@ -46,3 +46,66 @@ export function requireSafeLink(url: string): string | null {
   if (!parsed.hostname) return 'Link tidak valid'
   return null
 }
+
+/**
+ * Readable markers per platform, matched as a plain substring.
+ *
+ * NOT a host allowlist, on request 2026-09-24: staff paste whatever the share
+ * sheet produced, and Shopee appears as `.co.id`, `.com`, a country domain
+ * (`shopee.com.br`), a Tokopedia storefront selling the same programme, or its
+ * own shortener. A host list rejects the valid ones and keeps chasing new
+ * variants forever; the only thing this check is really for is catching a link
+ * pasted into the wrong field.
+ *
+ * `shp.ee` is Shopee's shortener and carries no readable "shopee", so it is
+ * listed separately — the same treatment `lib/products.ts` gives it.
+ * `tokopedia` is Shopee-on-Tokopedia, agreed 2026-08-31.
+ */
+const PLATFORM_MARKERS: Record<string, readonly string[]> = {
+  shopee: ['shopee', 'shp.ee', 'tokopedia'],
+  threads: ['threads'],
+  facebook: ['facebook', 'fb.watch', 'fb.com'],
+  instagram: ['instagram'],
+  tiktok: ['tiktok', 'tiktokv'],
+}
+
+/**
+ * The platform a link plainly belongs to, or null when it names none.
+ *
+ * The HOST decides when it says anything. A path that merely mentions a
+ * platform is not evidence of where the link goes: `facebook.com/shopee` is
+ * a Facebook post about Shopee, and reading "shopee" out of its path would
+ * let it through a Shopee field. The hostname is what the browser will
+ * actually visit.
+ *
+ * The whole string is only consulted as a fallback, for the redirect shape
+ * where the real destination is only in the query (`some-redirect.com/?url=
+ * shopee.co.id`). There the host is a redirector, not the destination.
+ *
+ * Null is the common case and must stay permissive: an unrecognized host
+ * (bit.ly, a shortener of unknown origin) says nothing about which platform
+ * it belongs to, and refusing it would reject links that are fine. The
+ * caller treats null as "no claim either way" and lets the row's own
+ * platform stand.
+ */
+export function detectPlatformByMarker(url: string): string | null {
+  const normalized = url.trim().toLowerCase()
+  if (!normalized) return null
+
+  const match = (haystack: string) => {
+    for (const [platform, markers] of Object.entries(PLATFORM_MARKERS)) {
+      if (markers.some((marker) => haystack.includes(marker))) return platform
+    }
+    return null
+  }
+
+  let host: string | null = null
+  try {
+    const parsed = new URL(normalized)
+    if (parsed.hostname) host = parsed.hostname.toLowerCase()
+  } catch {
+    host = null
+  }
+
+  return (host && match(host)) || match(normalized)
+}

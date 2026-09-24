@@ -15,8 +15,7 @@ import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field
 import { Input } from '@/components/ui/input'
 import { toast } from 'sonner'
 import { AUTO_SCHEDULE_API } from '@/lib/api-paths'
-import { detectPlatform } from '@/lib/api-unggahan'
-import { requireSafeLink } from '@/lib/link-validation'
+import { detectPlatformByMarker, requireSafeLink } from '@/lib/link-validation'
 import { toDatetimeLocalValue } from '@/lib/wib-time'
 import { platformLogo } from '@/lib/platform-logo'
 import { Pattern as MonthYearPicker } from './examples/c-calendar-26'
@@ -150,9 +149,11 @@ export function AutoScheduleManualDialog({
     if (!target) return null
     const shapeError = requireSafeLink(url)
     if (shapeError) return shapeError
-    // Unrecognized hosts (shorteners like shp.ee) pass on purpose, so only a
-    // host that clearly names another platform is refused.
-    const detected = detectPlatform(url.trim())
+    // Substring match, not a domain list (2026-09-24): Shopee appears as
+    // .co.id, .com, a country domain, a Tokopedia storefront, or its own
+    // shp.ee shortener. Only a link that NAMES another platform is refused;
+    // one that names none (bit.ly) simply has no claim either way.
+    const detected = detectPlatformByMarker(url)
     if (detected !== null && detected !== target.platform) {
       return `Link harus berasal dari ${target.platform}`
     }
@@ -287,7 +288,7 @@ export function AutoScheduleManualDialog({
                   // pair would otherwise mark it touched before a keystroke.
                   if (urlEdited) setUrlTouched(true)
                 }}
-                placeholder={target ? `${target.platform}.co.id/...` : 'shopee.co.id/...'}
+                placeholder={target ? `link ${target.platform}...` : 'link...'}
                 aria-invalid={showUrlError}
                 id="manual-url"
               />
