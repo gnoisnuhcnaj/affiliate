@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { format } from 'date-fns'
 import {
   Dialog,
   DialogContent,
@@ -17,6 +18,7 @@ import { AUTO_SCHEDULE_API } from '@/lib/api-paths'
 import { detectPlatform } from '@/lib/api-unggahan'
 import { toDatetimeLocalValue } from '@/lib/wib-time'
 import { platformLogo } from '@/lib/platform-logo'
+import { Pattern as MonthYearPicker } from './examples/c-calendar-26'
 import type { StageKind } from '@/lib/publication-stages'
 
 /**
@@ -144,6 +146,18 @@ export function AutoScheduleManualDialog({
   const valid = filled.url && filled.date && filled.time && filled.cart
   const publishedAt = `${publishedDate}T${publishedTime}`
 
+  /**
+   * The stored "YYYY-MM-DD" back into a Date for the calendar.
+   *
+   * Parsed as UTC midnight rather than local midnight on purpose: `new Date("2026-09-19")`
+   * is UTC, and in any zone west of Greenwich that renders as the 18th in WIB.
+   */
+  const selectedDate = useMemo(() => {
+    if (!filled.date) return undefined
+    const parsed = new Date(`${publishedDate}T00:00:00Z`)
+    return Number.isNaN(parsed.getTime()) ? undefined : parsed
+  }, [publishedDate, filled.date])
+
   const save = async () => {
     if (!target) return
     if (!valid) {
@@ -203,7 +217,16 @@ export function AutoScheduleManualDialog({
           This dialog is reachable only from inside the Workspace, so it always
           has to win. */}
       <DialogContent className="z-[60]">
-        <DialogTitle>{dialogTitle}</DialogTitle>
+        {/* The logo names the shop the record is about, so it sits with the
+            title rather than inside the link field — the field is for typing,
+            and the title is what the eye lands on first. */}
+        <DialogTitle className="flex items-center gap-2">
+          {logo && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={logo} alt="" aria-hidden className="size-5 shrink-0" />
+          )}
+          {dialogTitle}
+        </DialogTitle>
         {/* Nothing here: the form says what it wants, and a paragraph about
             recording work done by hand only repeated the button that opened
             this (removed 2026-09-24). `DialogDescription` is kept but empty so
@@ -216,22 +239,12 @@ export function AutoScheduleManualDialog({
           <Field data-invalid={attempted && !filled.url}>
             <FieldLabel>Link {target?.kind === 'comment' ? 'komentar' : 'postingan'}</FieldLabel>
             <div className="relative">
-              {logo && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={logo}
-                  alt=""
-                  aria-hidden
-                  className="absolute left-2.5 top-1/2 size-4 -translate-y-1/2"
-                />
-              )}
               <Input
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
                 placeholder="https://..."
                 aria-invalid={attempted && !filled.url}
                 id="manual-url"
-                className={logo ? 'pl-8' : undefined}
               />
             </div>
             {attempted && url.trim().length === 0 && <FieldError>Link wajib diisi</FieldError>}
@@ -240,16 +253,25 @@ export function AutoScheduleManualDialog({
             )}
           </Field>
 
-          {/* Date and time side by side, time on the right (2026-09-24). */}
+          {/* Date and time side by side, time on the right (2026-09-24). The
+              date is the ReUI month/year picker rather than a native input:
+              a native date field puts the year last and buries it behind three
+              more clicks, and this form is mostly corrections to records made
+              months ago. */}
           <div className="grid grid-cols-2 gap-4">
             <Field data-invalid={attempted && !filled.date}>
               <FieldLabel htmlFor="manual-date">Tanggal</FieldLabel>
-              <Input
-                type="date"
-                value={publishedDate}
-                onChange={(e) => setPublishedDate(e.target.value)}
-                aria-invalid={attempted && !filled.date}
+              <MonthYearPicker
                 id="manual-date"
+                date={selectedDate}
+                onSelect={(next) => {
+                  if (!next) return
+                  setPublishedDate(format(next, 'yyyy-MM-dd'))
+                  // Picking a day when the form was never filled in must not
+                  // silently move the clock — the time was seeded when the
+                  // dialog opened and belongs to that moment, not to the pick.
+                }}
+                invalid={attempted && !filled.date}
               />
               {attempted && !filled.date && <FieldError>Tanggal wajib diisi</FieldError>}
             </Field>
@@ -277,28 +299,35 @@ export function AutoScheduleManualDialog({
                 {cartGroups.map(([brand, items]) => (
                   <div key={brand} className="flex flex-col gap-1.5">
                     <p className="text-xs font-medium text-muted-foreground">{brand}</p>
-                    {items.map((product) => {
-                      const checked = cartItems?.has(product.id) ?? false
-                      return (
-                        <div key={product.id} className="flex items-center gap-2">
-                          <Checkbox
-                            id={`manual-cart-${product.id}`}
-                            checked={checked}
-                            onCheckedChange={(v) =>
-                              setCartItems((prev) => {
-                                const next = new Set(prev ?? [])
-                                if (v === true) next.add(product.id)
-                                else next.delete(product.id)
-                                return next
-                              })
-                            }
-                          />
-                          <FieldLabel htmlFor={`manual-cart-${product.id}`} className="font-normal">
-                            {product.name}
-                          </FieldLabel>
-                        </div>
-                      )
-                    })}
+                    {/* Wraps to the next row only when a name no longer fits
+                        (2026-09-24): a strict two-column grid split "Aluna Top"
+                        and "Row Pants" onto separate rows because the second
+                        column started where the first ended, leaving the row
+                        half empty. */}
+                    <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+                      {items.map((product) => {
+                        const checked = cartItems?.has(product.id) ?? false
+                        return (
+                          <div key={product.id} className="flex items-center gap-2">
+                            <Checkbox
+                              id={`manual-cart-${product.id}`}
+                              checked={checked}
+                              onCheckedChange={(v) =>
+                                setCartItems((prev) => {
+                                  const next = new Set(prev ?? [])
+                                  if (v === true) next.add(product.id)
+                                  else next.delete(product.id)
+                                  return next
+                                })
+                              }
+                            />
+                            <FieldLabel htmlFor={`manual-cart-${product.id}`} className="font-normal">
+                              {product.name}
+                            </FieldLabel>
+                          </div>
+                        )
+                      })}
+                    </div>
                   </div>
                 ))}
               </div>
