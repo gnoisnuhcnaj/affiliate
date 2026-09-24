@@ -1,6 +1,7 @@
 import { asc, desc, eq, inArray } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
+import { detectPlatformByMarker } from './link-validation'
 import {
   SOCIAL_PLATFORMS,
   accounts,
@@ -146,10 +147,12 @@ export function validateUnggahan(body: {
   if (body.linkUpload !== undefined && body.linkUpload.trim() !== '') {
     const normalized = normalizePostUrl(body.linkUpload)
     if (normalized === null) return 'Link upload harus URL postingan yang valid'
-    // Detection is a UX assist, never a gate: reject ONLY when the host clearly
-    // belongs to another known platform. Unrecognized hosts (shorteners like
-    // shp.ee/bit.ly) pass so staff's manual platform choice stands.
-    const detected = detectPlatform(normalized)
+    // Detection is a UX assist, never a gate: reject ONLY when the link clearly
+    // belongs to another known platform. Marker match, not a host list
+    // (2026-09-24) — `shopee.com`, `shopee.com.br` and the `shp.ee` shortener
+    // are all Shopee, and a host list rejects them while chasing variants
+    // forever. Unrecognized hosts (bit.ly) pass so staff's choice stands.
+    const detected = detectPlatformByMarker(normalized)
     if (detected !== null && detected !== body.platform) {
       return 'Link bukan berasal dari platform yang dipilih'
     }
