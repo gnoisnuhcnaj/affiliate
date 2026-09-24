@@ -430,7 +430,7 @@ export function AutoScheduleManualDialog({
                         key={h}
                         value={h}
                         showIndicator={false}
-                        className="justify-center data-[state=checked]:bg-accent data-[state=checked]:text-accent-foreground"
+                        className="justify-center data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground"
                       >
                         {h}
                       </SelectItem>
@@ -465,7 +465,7 @@ export function AutoScheduleManualDialog({
                         key={m}
                         value={m}
                         showIndicator={false}
-                        className="justify-center data-[state=checked]:bg-accent data-[state=checked]:text-accent-foreground"
+                        className="justify-center data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground"
                       >
                         {m}
                       </SelectItem>
