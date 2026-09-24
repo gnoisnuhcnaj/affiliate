@@ -11,6 +11,13 @@ import {
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { toast } from 'sonner'
@@ -61,6 +68,14 @@ const TITLES: Record<StageKind, string> = {
   comment: 'Manual Comment',
   cart: 'Manual Cart',
 }
+
+/**
+ * Hour and minute options, zero-padded so they sort and compare as text.
+ *
+ * 24-hour clock, matching the WIB instants this app stores — 0–23 and 0–59.
+ */
+const HOURS = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'))
+const MINUTES = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'))
 
 export function AutoScheduleManualDialog({
   target,
@@ -177,6 +192,16 @@ export function AutoScheduleManualDialog({
   const showUrlError = (urlTouched || attempted) && urlError !== null
   const valid = filled.url && filled.date && filled.time && filled.cart
   const publishedAt = `${publishedDate}T${publishedTime}`
+
+  // The two Selects read and write ONE stored "HH:mm" string; this is the
+  // split between them.
+  //
+  // Radix Select refuses an empty string as an item value, so each half is
+  // passed `undefined` when unchosen — that renders the placeholder instead of
+  // a blank row, and it is why a half-picked time must not be written back as
+  // "":30" or "14:".
+  const hourValue = publishedTime.slice(0, 2) || undefined
+  const minuteValue = publishedTime.slice(3, 5) || undefined
 
   /**
    * The stored "YYYY-MM-DD" back into a Date for the calendar.
@@ -319,14 +344,53 @@ export function AutoScheduleManualDialog({
               {attempted && !filled.date && <FieldError>Tanggal wajib diisi</FieldError>}
             </Field>
             <Field data-invalid={attempted && !filled.time}>
-              <FieldLabel htmlFor="manual-time">Jam</FieldLabel>
-              <Input
-                type="time"
-                value={publishedTime}
-                onChange={(e) => setPublishedTime(e.target.value)}
-                aria-invalid={attempted && !filled.time}
-                id="manual-time"
-              />
+              <FieldLabel>Jam</FieldLabel>
+              {/* Two lists, not a native time input (2026-09-24): the native
+                  control is a spinner pair with no visible options, so
+                  "14.30" had to be typed blind. Hour 0–23 and minute 0–59,
+                  each readable in one glance. */}
+              <div className="grid grid-cols-2 gap-2">
+                <Select
+                  value={hourValue}
+                  onValueChange={(v) => setPublishedTime(`${v}:${minuteValue ?? '00'}`)}
+                >
+                  <SelectTrigger
+                    id="manual-hour"
+                    aria-label="Jam"
+                    aria-invalid={attempted && !filled.time}
+                    className="w-full"
+                  >
+                    <SelectValue placeholder="--" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {HOURS.map((h) => (
+                      <SelectItem key={h} value={h}>
+                        {h}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Select
+                  value={minuteValue}
+                  onValueChange={(v) => setPublishedTime(`${hourValue ?? '00'}:${v}`)}
+                >
+                  <SelectTrigger
+                    id="manual-time"
+                    aria-label="Menit"
+                    aria-invalid={attempted && !filled.time}
+                    className="w-full"
+                  >
+                    <SelectValue placeholder="--" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {MINUTES.map((m) => (
+                      <SelectItem key={m} value={m}>
+                        {m}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
               {attempted && !filled.time && <FieldError>Jam wajib diisi</FieldError>}
             </Field>
           </div>
