@@ -287,22 +287,29 @@ export async function savePublication(
     expectedRevision: number
   },
 ): Promise<PublicationDraft> {
-  const current = await getOrCreatePublication(db, contentId)
   // Checked before the write, not after: an UPDATE that matches nothing cannot
-  // say whether it was refused for being stale or for being locked, and telling
-  // those two apart is the difference between "reload and retry" and "stop".
-  if (current.lockedAt) throw new Error('Materi publikasi sudah terkunci dan tidak bisa diubah')
+  // say whether it was refused for being stale, and telling that apart is the
+  // difference between "reload and retry" and "stop".
+  await getOrCreatePublication(db, contentId)
 
   // Only well-formed blocks are stored: a malformed list would silently drop the
   // links at send time, which is the one thing this model must not do.
   const blocks = sanitizeCommentBlocks(input.commentBlocks)
 
+  // The lock is CLEARED in this same UPDATE rather than by calling
+  // `unlockPublication` first: that helper bumps the revision, which would make
+  // the caller's `expectedRevision` stale before the real write and turn every
+  // save of a locked draft into "reload and retry". Clearing it here keeps the
+  // revision arithmetic to the single increment below.
   const updated = await db
     .update(autoSchedulePublications)
     .set({
       caption: input.caption,
       commentText: input.commentText,
       ...(blocks ? { commentBlocks: blocks } : {}),
+      lockedAt: null,
+      lockedByMemberId: null,
+      snapshot: null,
       revision: input.expectedRevision + 1,
       updatedAt: new Date().toISOString(),
     })

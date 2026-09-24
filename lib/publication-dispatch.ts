@@ -4,7 +4,7 @@ import type { DbConnection } from '@/db'
 import { accounts, autoSchedulePublications, autoScheduleQueue, autoScheduleStages } from '@/db/schema'
 import { API_SERVABLE_PLATFORMS } from './auto-schedule'
 import { getQueueRow } from './api-auto-schedule'
-import { composeCommentBlocks, listPublicationLinks } from './publication-draft'
+import { listPublicationLinks } from './publication-draft'
 import { computeOverallStatus } from './publication-status'
 import { ensureStages, getStage, stagesForPlatform, type StageKind } from './publication-stages'
 
@@ -221,8 +221,8 @@ export async function startAutoMain(
     }
   }
 
-  const locked = await lockDraft(db, row.contentId, deps.expectedRevision)
-  if (!locked.ok) return { ok: false, error: locked.error }
+  const draft = await readDraft(db, row.contentId, deps.expectedRevision)
+  if (!draft.ok) return { ok: false, error: draft.error }
 
   const claim = await claimStage(db, queueId, 'main')
   if (!claim.ok) return { ok: false, error: 'Tahap ini sedang diproses atau sudah selesai' }
@@ -231,7 +231,7 @@ export async function startAutoMain(
   try {
     const submitted = await deps.client.submitMain({
       integrationId: String(account?.postnifyIntegrationId),
-      caption: locked.caption,
+      caption: draft.caption,
       mediaKeys: [],
       scheduledAt: nowIso(),
     })
@@ -342,12 +342,16 @@ export async function syncRowStatus(db: DbConnection, queueId: string, platform:
 }
 
 /**
- * Freeze the shared copy, once.
+ * The shared copy as it stands right now.
  *
- * Returns the caption to send so the caller cannot accidentally use an unlocked
- * draft that a concurrent editor just changed.
+ * Nothing is frozen (2026-09-24). The draft is always editable, so the caption
+ * that goes out is whatever is saved at the moment this stage is dispatched —
+ * which means two platforms dispatched at different times can carry different
+ * wording. That was precisely what freezing existed to prevent; the tradeoff is
+ * accepted, and the caller still gets the revision guard so a concurrent edit is
+ * reported rather than silently shipped.
  */
-async function lockDraft(
+async function readDraft(
   db: DbConnection,
   contentId: string,
   expectedRevision?: number,
@@ -359,38 +363,8 @@ async function lockDraft(
     .limit(1)
   if (!draft) return { ok: false, error: 'Materi publikasi belum ada' }
 
-  if (!draft.lockedAt) {
-    if (expectedRevision !== undefined && expectedRevision !== draft.revision) {
-      return { ok: false, error: 'Materi publikasi sudah berubah — muat ulang lalu coba lagi' }
-    }
-    const links = await listPublicationLinks(db, contentId)
-    const lockedAt = new Date().toISOString()
-    await db
-      .update(autoSchedulePublications)
-      .set({
-        lockedAt,
-        snapshot: {
-          caption: draft.caption,
-          commentText: composeCommentBlocks(
-            draft.commentBlocks,
-            links.filter((l) => !l.missing),
-            draft.commentText,
-          ),
-          products: links
-            .filter((l) => !l.missing)
-            .map((l) => ({
-              productId: l.productId,
-              productName: l.productName,
-              affiliatePlatform: 'shopee' as const,
-              affiliateAccountId: l.affiliateAccountId,
-              affiliateUrl: l.affiliateUrl,
-            })),
-          mediaKeys: [],
-          revision: draft.revision,
-        },
-        updatedAt: lockedAt,
-      })
-      .where(eq(autoSchedulePublications.id, draft.id))
+  if (expectedRevision !== undefined && expectedRevision !== draft.revision) {
+    return { ok: false, error: 'Materi publikasi sudah berubah — muat ulang lalu coba lagi' }
   }
   return { ok: true, caption: draft.caption }
 }

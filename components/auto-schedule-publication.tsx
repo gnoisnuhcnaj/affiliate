@@ -37,7 +37,6 @@ import {
   StepperTitle,
   StepperTrigger,
 } from '@/components/reui/stepper'
-import { useCurrentUser } from '@/hooks/use-current-user'
 import { PLATFORM_CHIP_ORDER } from '@/lib/auto-schedule'
 import type { PublishedUploadView, SaveOutcome, SourceUpload } from './auto-schedule-types'
 import { cn } from '@/lib/utils'
@@ -322,12 +321,9 @@ export function AutoScheduleDraftFields({
   // by a toast that has already scrolled away.
   const [conflict, setConflict] = useState(false)
 
-  const locked = Boolean(publication?.lockedAt)
   const revision = publication?.revision ?? 1
 
   // Unlocking is admin-only in the API too; this only decides whether to offer it.
-  const { user } = useCurrentUser()
-  const isAdmin = user?.role === 'admin'
 
   // The editor's own values, readable from inside `save` AFTER the request comes
   // back. A closure cannot answer this: `caption` and `blocks` there are the
@@ -363,7 +359,7 @@ export function AutoScheduleDraftFields({
    * the draft marked unsaved rather than silently pretending otherwise.
    */
   const save = async () => {
-    if (!dirty || locked || !canEdit) return
+    if (!dirty || !canEdit) return
     setStatus('saving')
     setSaving(true)
     const sent = { caption, commentText, blocks }
@@ -502,21 +498,12 @@ export function AutoScheduleDraftFields({
 
   return (
     <div className="flex flex-col gap-4">
-      {locked && (
-        // Without this the editors simply look broken: they are disabled with no
-        // stated reason.
-        <p className="text-sm text-muted-foreground" role="status">
-          Materi dikunci karena sudah dipublikasikan — semua platform memakai versi ini.
-          {isAdmin ? ' Admin dapat membuka kunci untuk memperbaiki kesalahan.' : ''}
-        </p>
-      )}
-
       {/* The conflict notice. It sits ABOVE the fields and does not go away on
           its own: the next Simpan would overwrite whoever saved first, and that
           decision has to be visible while it is being made. `Alert` (ReUI,
           variant `warning`) rather than a bare paragraph so it reads as a state
           of the form, not as helper text for a field. */}
-      {conflict && canEdit && !locked && (
+      {conflict && canEdit && (
         <Alert variant="warning">
           <TriangleAlertIcon />
           {/* Short on purpose: the primitive's `AlertTitle` is `line-clamp-1`,
@@ -560,7 +547,7 @@ export function AutoScheduleDraftFields({
             <Textarea
               id="pub-caption"
               value={caption}
-              disabled={locked || !canEdit}
+              disabled={!canEdit}
               aria-label="Caption bersama"
               onChange={(e) => {
                 setCaption(e.target.value)
@@ -578,7 +565,7 @@ export function AutoScheduleDraftFields({
                 it sat before. Height = the pill's own: h-7 from Button
                 size="sm" plus the overlay's pt-2. */}
             <div className="h-9 shrink-0" aria-hidden="true" />
-            {canEdit && !locked && (
+            {canEdit && (
               <SaveControl
                 expanded={focusedField === 'caption'}
                 status={shownStatus}
@@ -595,7 +582,7 @@ export function AutoScheduleDraftFields({
             <CommentComposer
               blocks={blocks}
               links={links}
-              disabled={locked || !canEdit}
+              disabled={!canEdit}
               onChange={(next) => {
                 setBlocks(next)
                 setDirty(true)
@@ -604,7 +591,7 @@ export function AutoScheduleDraftFields({
             />
             {/* Same reserved slot as Caption — see the note there. */}
             <div className="h-9 shrink-0" aria-hidden="true" />
-            {canEdit && !locked && (
+            {canEdit && (
               <SaveControl
                 expanded={focusedField === 'comment'}
                 status={shownStatus}

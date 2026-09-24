@@ -158,7 +158,11 @@ describe('recordManualStage — main post', () => {
     expect(created).toHaveLength(1)
   })
 
-  it('locks the shared draft on the first successful record', async () => {
+  it('leaves the draft editable after recording (2026-09-24)', async () => {
+    // Was: the record froze the draft and wrote a product snapshot. Nothing is
+    // frozen now — the draft stays editable so a correction can be saved
+    // straight after recording. The Unggahan still carries the caption, which
+    // is what actually went out.
     const db = await createTestDb()
     const { contentId, queueId } = await seedTarget(db, 'threads')
     await seedPublicationWithLinks(db, contentId)
@@ -176,9 +180,8 @@ describe('recordManualStage — main post', () => {
       .where(eq(autoSchedulePublications.contentId, contentId))
       .limit(1)
 
-    expect(draft?.lockedAt).not.toBeNull()
-    const snapshot = draft?.snapshot as { products: unknown[] } | null
-    expect(snapshot?.products).toHaveLength(1)
+    expect(draft?.lockedAt).toBeNull()
+    expect(draft?.snapshot).toBeNull()
   })
 
   it('refuses a URL that belongs to another platform', async () => {

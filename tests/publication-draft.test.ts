@@ -332,23 +332,24 @@ describe('unlockPublication', () => {
     expect(unlocked.revision).toBe(draft.revision + 1)
   })
 
-  it('lets a save through once unlocked', async () => {
+  it('saves over a locked draft, unlocking it in the same write (2026-09-24)', async () => {
+    // The lock no longer refuses the save: it is cleared as part of writing the
+    // new copy, so a draft that was frozen by an earlier publication becomes
+    // editable again the moment it is saved.
     const db = await createTestDb()
     const contentId = await seedContent(db)
     await getOrCreatePublication(db, contentId)
     await lock(db, contentId)
 
-    await expect(
-      savePublication(db, contentId, { caption: 'x', commentText: '', expectedRevision: 1 }),
-    ).rejects.toThrow(/terkunci/)
-
-    await unlockPublication(db, contentId)
+    // The test's `lock` helper only sets the column; it does not bump the
+    // revision, so the draft is still at 1 and that is what the caller sends.
     const saved = await savePublication(db, contentId, {
       caption: 'diperbaiki',
       commentText: '',
-      expectedRevision: 2,
+      expectedRevision: 1,
     })
     expect(saved.caption).toBe('diperbaiki')
+    expect(saved.lockedAt).toBeNull()
   })
 
   it('is a no-op on a draft that was never locked', async () => {
@@ -381,7 +382,9 @@ describe('savePublication', () => {
     ).rejects.toThrow(/sudah berubah/i)
   })
 
-  it('refuses to save a locked draft', async () => {
+  it('no longer refuses a save on a locked draft (2026-09-24)', async () => {
+    // Was: `rejects.toThrow(/terkunci/i)`. The draft is always editable now, so
+    // the guard is gone — this pins that it does NOT come back.
     const db = await createTestDb()
     const contentId = await seedContent(db)
     const draft = await getOrCreatePublication(db, contentId)
@@ -390,8 +393,12 @@ describe('savePublication', () => {
       .set({ lockedAt: new Date().toISOString() })
       .where(eq(autoSchedulePublications.contentId, contentId))
 
-    await expect(
-      savePublication(db, contentId, { caption: 'x', commentText: 'y', expectedRevision: draft.revision }),
-    ).rejects.toThrow(/terkunci/i)
+    const saved = await savePublication(db, contentId, {
+      caption: 'x',
+      commentText: 'y',
+      expectedRevision: draft.revision,
+    })
+    expect(saved.caption).toBe('x')
+    expect(saved.lockedAt).toBeNull()
   })
 })

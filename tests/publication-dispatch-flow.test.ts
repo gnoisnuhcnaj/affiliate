@@ -164,18 +164,24 @@ describe('startAutoMain', () => {
     expect(stage?.externalId).toBe('post-1')
   })
 
-  it('locks the shared copy once the engine has accepted the post', async () => {
+  it('sends the current copy and leaves the draft editable (2026-09-24)', async () => {
+    // Was: `expect(draft?.lockedAt).not.toBeNull()` — the dispatch used to freeze
+    // the copy. Nothing is frozen now, so a draft stays editable after the post
+    // goes out; this pins that the lock is NOT taken here.
     const db = await createTestDb()
     const { contentId, queueId } = await seedTarget(db)
+    const engine = client()
 
-    await startAutoMain(db, queueId, { client: client(), engineConfigured: true })
+    const result = await startAutoMain(db, queueId, { client: engine, engineConfigured: true })
 
+    expect(result.ok).toBe(true)
     const [draft] = await db
       .select()
       .from(autoSchedulePublications)
       .where(eq(autoSchedulePublications.contentId, contentId))
       .limit(1)
-    expect(draft?.lockedAt).not.toBeNull()
+    expect(draft?.lockedAt).toBeNull()
+    expect(draft?.snapshot).toBeNull()
   })
 
   it('refuses to dispatch when the account is not connected', async () => {

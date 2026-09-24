@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import type { DbConnection } from '@/db'
 import {
   accounts,
@@ -6,11 +6,9 @@ import {
   autoScheduleQueue,
   autoScheduleStages,
   unggahans,
-  type PublicationSnapshot,
 } from '@/db/schema'
 import { createUnggahan, updateUnggahan, validateUnggahan } from './api-unggahan'
 import { getQueueRow } from './api-auto-schedule'
-import { composeCommentBlocks, listPublicationLinks } from './publication-draft'
 import { syncRowStatus } from './publication-dispatch'
 import { ensureStages, stagesForPlatform, type StageKind } from './publication-stages'
 import { parseManualTime } from './wib-time'
@@ -107,10 +105,12 @@ export async function recordManualStage(
     throw new Error('Konfirmasi dulu bahwa semua produk sudah masuk keranjang')
   }
 
-  // Freeze the copy if this is the first stage being recorded. The snapshot is
-  // taken BEFORE the write so a failure here cannot leave a locked draft whose
-  // snapshot never arrived.
-  const locked = await lockDraftIfNeeded(db, row.contentId, input.expectedRevision)
+  // Read the CURRENT copy for this record. Nothing is frozen any more
+  // (2026-09-24): the draft is always editable, so whatever is saved when a
+  // stage is recorded is what that publication carries. Platforms recorded at
+  // different times can therefore carry different wording, which was exactly
+  // what freezing existed to prevent — accepted deliberately.
+  const draft = await readDraft(db, row.contentId)
 
   if (input.kind === 'main') {
     const invalidUnggahan = validateUnggahan({
@@ -126,7 +126,7 @@ export async function recordManualStage(
   let unggahanId: string | null = null
   if (input.kind === 'main') {
     unggahanId = row.unggahanId
-    const caption = locked?.caption ?? row.caption
+    const caption = draft?.caption ?? row.caption
     if (unggahanId) {
       await updateUnggahan(db, unggahanId, {
         linkUpload: input.url.trim(),
@@ -197,7 +197,7 @@ export async function recordManualStage(
     kind: input.kind,
     status: 'completed',
     unggahanId,
-    lockedAt: locked?.lockedAt ?? null,
+    lockedAt: null,
   }
 }
 
@@ -208,62 +208,17 @@ export async function recordManualStage(
  * supplied, when that revision is still current — so a stale editor cannot
  * lock a copy the operator never saw.
  */
-async function lockDraftIfNeeded(
+/** The draft as it stands right now, or null when none was ever created. */
+async function readDraft(
   db: DbConnection,
   contentId: string,
-  expectedRevision?: number,
-): Promise<{ caption: string; lockedAt: string } | null> {
+): Promise<{ caption: string } | null> {
   const [draft] = await db
     .select()
     .from(autoSchedulePublications)
     .where(eq(autoSchedulePublications.contentId, contentId))
     .limit(1)
-  if (!draft) return null
-  if (draft.lockedAt) return { caption: draft.caption, lockedAt: draft.lockedAt }
-
-  const where =
-    expectedRevision === undefined
-      ? eq(autoSchedulePublications.contentId, contentId)
-      : and(
-          eq(autoSchedulePublications.contentId, contentId),
-          eq(autoSchedulePublications.revision, expectedRevision),
-        )
-
-  const links = await listPublicationLinks(db, contentId)
-  const snapshot: PublicationSnapshot = {
-    caption: draft.caption,
-    commentText: composeCommentBlocks(
-      draft.commentBlocks,
-      links.filter((l) => !l.missing),
-      draft.commentText,
-    ),
-    products: links
-      .filter((l) => !l.missing)
-      .map((l) => ({
-        productId: l.productId,
-        productName: l.productName,
-        affiliatePlatform: 'shopee',
-        affiliateAccountId: l.affiliateAccountId,
-        affiliateUrl: l.affiliateUrl,
-      })),
-    mediaKeys: [],
-    revision: draft.revision,
-  }
-  const lockedAt = new Date().toISOString()
-
-  const updated = await db
-    .update(autoSchedulePublications)
-    .set({ lockedAt, snapshot, updatedAt: lockedAt })
-    .where(where)
-    .returning()
-
-  if (updated.length === 0) {
-    if (expectedRevision !== undefined) {
-      throw new Error('Materi publikasi sudah berubah — muat ulang lalu catat ulang')
-    }
-    return null
-  }
-  return { caption: draft.caption, lockedAt }
+  return draft ? { caption: draft.caption } : null
 }
 
 /** Convenience for the reconciliation path: the stage a row is waiting on. */
