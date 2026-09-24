@@ -78,8 +78,53 @@ export function formatWibDate(iso: string | null): string {
   }).format(date)
 }
 
-/** Value for a `datetime-local` input, rendered in WIB rather than local time. */
-export function toDatetimeLocalValue(iso: string | null): string {
+/**
+ * Long-form date, e.g. "24 September 2026" — no slashes, no dots.
+ *
+ * Requested 2026-09-24: the short form ("24 Sep 2026") is fine in a dense table
+ * but reads cramped on a summary line. `formatToParts` is joined with a single
+ * space because `Intl` with `month: 'long'` inserts narrow no-break spaces
+ * before the day number in some locales, and the label is compared as plain text
+ * elsewhere.
+ */
+export function formatWibLong(iso: string | null): string {
+  if (!iso) return '—'
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return '—'
+  const parts = new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Jakarta',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  }).formatToParts(date)
+  const pick = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((part) => part.type === type)?.value ?? ''
+  return [pick('day'), pick('month'), pick('year')].filter(Boolean).join(' ')
+}
+
+/**
+ * Clock time only, e.g. "14.30" — paired with `formatWibLong` to render a
+ * summary line as "24 September 2026, 14.30".
+ *
+ * A dot separates the digits because that is how Indonesian time is written,
+ * and a colon in a dense label reads as a stray separator next to the date.
+ */
+export function formatWibTime(iso: string | null): string {
+  if (!iso) return '—'
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return '—'
+  const parts = new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Jakarta',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(date)
+  const pick = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((part) => part.type === type)?.value ?? ''
+  return `${pick('hour')}.${pick('minute')}`
+}
+
+/** Value for a `datetime-local` input, rendered in WIB rather than local time. */export function toDatetimeLocalValue(iso: string | null): string {
   if (!iso) return ''
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return ''

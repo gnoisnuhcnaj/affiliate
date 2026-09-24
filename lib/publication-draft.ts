@@ -32,6 +32,8 @@ export const PUBLICATION_AFFILIATE_PLATFORM: AffiliatePlatform = 'shopee'
 export interface PublicationLink {
   productId: string | null
   productName: string
+  /** Registry brand, so the UI can group a cart list by it (2026-09-24). */
+  brand: string
   affiliateAccountId: string | null
   affiliateUrl: string
   /** True when the product has no registered affiliate link. */
@@ -133,6 +135,7 @@ export async function listPublicationLinks(db: DbConnection, contentId: string):
     return {
       productId: entry.productId,
       productName,
+      brand: product?.brand ?? '',
       affiliateAccountId: affiliate?.affiliateAccountId ?? null,
       affiliateUrl: affiliate?.link ?? '',
       missing: !affiliate?.link,

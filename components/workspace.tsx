@@ -277,7 +277,7 @@ export function Workspace({
         row.platform === 'shopee' && kind === 'main'
           ? (publication?.links ?? [])
               .filter((l) => !l.missing && l.productId)
-              .map((l) => ({ id: l.productId as string, name: l.productName }))
+              .map((l) => ({ id: l.productId as string, name: l.productName, brand: l.brand }))
           : undefined
       setManualTarget({
         rowId,

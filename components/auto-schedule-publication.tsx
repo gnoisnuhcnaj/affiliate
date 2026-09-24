@@ -57,7 +57,7 @@ import { logoInvertsOnDark, platformLogo } from '@/lib/platform-logo'
 import { CommentComposer } from './comment-composer'
 import { blocksEqual } from '@/lib/comment-blocks'
 import type { CommentBlock } from '@/db/schema'
-import { formatWibDate, formatWib } from '@/lib/wib-time'
+import { formatWibLong, formatWibTime } from '@/lib/wib-time'
 import { seedCommentBlocks, type PublicationView } from '@/lib/publication-draft'
 // A VALUE import, not a type one: `stagesForPlatform` is the single source of
 // truth for how many steps a platform owes, and a second copy here would drift.
@@ -222,9 +222,11 @@ const STAGE_TITLES: Record<StageKind, string> = {
 function stageSubtitle(stage: StageRecord | undefined): ReactNode {
   if (!stage) return 'Belum ada data'
   if (stage.status === 'completed') {
+    // Long month name, no slashes (requested 2026-09-24): "24 September 2026,
+    // 14:30" reads better on a summary line than "24 Sep 2026, 14:30".
     return stage.timePrecision === 'date'
-      ? formatWibDate(stage.resultAt)
-      : formatWib(stage.resultAt, { zone: false })
+      ? formatWibLong(stage.resultAt)
+      : `${formatWibLong(stage.resultAt)}, ${formatWibTime(stage.resultAt)}`
   }
   if (stage.status === 'failed') {
     // A failed AUTOMATIC dispatch is retryable from the same menu, so it says

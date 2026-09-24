@@ -16,6 +16,7 @@ import { toast } from 'sonner'
 import { AUTO_SCHEDULE_API } from '@/lib/api-paths'
 import { detectPlatform } from '@/lib/api-unggahan'
 import { toDatetimeLocalValue } from '@/lib/wib-time'
+import { platformLogo } from '@/lib/platform-logo'
 import type { StageKind } from '@/lib/publication-stages'
 
 /**
@@ -42,7 +43,7 @@ export interface ManualTarget {
    * One entry per featured product — the operator ticks each item instead of
    * attesting "all" with one box (request 2026-09-23).
    */
-  products?: Array<{ id: string; name: string }>
+  products?: Array<{ id: string; name: string; brand: string }>
 }
 
 /**
@@ -69,7 +70,11 @@ export function AutoScheduleManualDialog({
   onSaved: () => void
 }) {
   const [url, setUrl] = useState('')
-  const [publishedAt, setPublishedAt] = useState('')
+  // Date and time are separate fields (2026-09-24): one `datetime-local` made
+  // both halves unreadable, and the operator types the day far more often than
+  // the minute. Stored back as the single "YYYY-MM-DDTHH:mm" the API takes.
+  const [publishedDate, setPublishedDate] = useState('')
+  const [publishedTime, setPublishedTime] = useState('')
   // Ticked product ids for the cart confirmation. `null` when the dialog's
   // target carries no cart requirement — only a Shopee main record does.
   const [cartItems, setCartItems] = useState<Set<string> | null>(null)
@@ -81,13 +86,35 @@ export function AutoScheduleManualDialog({
   useEffect(() => {
     if (!target) return
     setUrl(target.resultUrl ?? '')
-    setPublishedAt(target.resultAt ? toDatetimeLocalValue(target.resultAt) : toDatetimeLocalValue(new Date().toISOString()))
+    const seeded = target.resultAt ? target.resultAt : new Date().toISOString()
+    const local = toDatetimeLocalValue(seeded)
+    setPublishedDate(local.slice(0, 10))
+    setPublishedTime(local.slice(11, 16))
     setCartItems(target.products ? new Set() : null)
     setAttempted(false)
   }, [target])
 
   const isShopeeMain = target?.platform === 'shopee' && target?.kind === 'main'
   const cartProducts = isShopeeMain ? (target?.products ?? []) : []
+  const logo = platformLogo(target?.platform)
+
+  /**
+   * The cart list grouped by brand, in the order brands first appear.
+   *
+   * A brandless product gets its own group rather than a shared blank heading,
+   * so a missing brand in the registry cannot silently merge two vendors into
+   * one list.
+   */
+  const cartGroups = (() => {
+    const groups = new Map<string, typeof cartProducts>()
+    for (const product of cartProducts) {
+      const key = product.brand.trim() || 'Tanpa brand'
+      const bucket = groups.get(key)
+      if (bucket) bucket.push(product)
+      else groups.set(key, [product])
+    }
+    return [...groups.entries()]
+  })()
 
   /**
    * The link's platform mismatch, live — the same gate the server applies
@@ -110,10 +137,12 @@ export function AutoScheduleManualDialog({
 
   const filled = {
     url: url.trim().length > 0 && !urlMismatch,
-    time: publishedAt.trim().length > 0,
+    date: publishedDate.trim().length > 0,
+    time: publishedTime.trim().length > 0,
     cart: !isShopeeMain || (cartItems?.size ?? 0) === cartProducts.length,
   }
-  const valid = filled.url && filled.time && filled.cart
+  const valid = filled.url && filled.date && filled.time && filled.cart
+  const publishedAt = `${publishedDate}T${publishedTime}`
 
   const save = async () => {
     if (!target) return
@@ -186,60 +215,92 @@ export function AutoScheduleManualDialog({
         <FieldGroup>
           <Field data-invalid={attempted && !filled.url}>
             <FieldLabel>Link {target?.kind === 'comment' ? 'komentar' : 'postingan'}</FieldLabel>
-            <Input
-              value={url}
-              onChange={(e) => setUrl(e.target.value)}
-              placeholder="https://..."
-              aria-invalid={attempted && !filled.url}
-              id="manual-url"
-            />
+            <div className="relative">
+              {logo && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={logo}
+                  alt=""
+                  aria-hidden
+                  className="absolute left-2.5 top-1/2 size-4 -translate-y-1/2"
+                />
+              )}
+              <Input
+                value={url}
+                onChange={(e) => setUrl(e.target.value)}
+                placeholder="https://..."
+                aria-invalid={attempted && !filled.url}
+                id="manual-url"
+                className={logo ? 'pl-8' : undefined}
+              />
+            </div>
             {attempted && url.trim().length === 0 && <FieldError>Link wajib diisi</FieldError>}
             {attempted && url.trim().length > 0 && urlMismatch && (
               <FieldError>Link harus berasal dari {target?.platform}</FieldError>
             )}
           </Field>
 
-          <Field data-invalid={attempted && !filled.time}>
-            <FieldLabel>Tanggal & jam (WIB)</FieldLabel>
-            <Input
-              type="datetime-local"
-              value={publishedAt}
-              onChange={(e) => setPublishedAt(e.target.value)}
-              aria-invalid={attempted && !filled.time}
-              id="manual-time"
-            />
-            {attempted && !filled.time && <FieldError>Tanggal dan jam wajib diisi</FieldError>}
-          </Field>
+          {/* Date and time side by side, time on the right (2026-09-24). */}
+          <div className="grid grid-cols-2 gap-4">
+            <Field data-invalid={attempted && !filled.date}>
+              <FieldLabel htmlFor="manual-date">Tanggal</FieldLabel>
+              <Input
+                type="date"
+                value={publishedDate}
+                onChange={(e) => setPublishedDate(e.target.value)}
+                aria-invalid={attempted && !filled.date}
+                id="manual-date"
+              />
+              {attempted && !filled.date && <FieldError>Tanggal wajib diisi</FieldError>}
+            </Field>
+            <Field data-invalid={attempted && !filled.time}>
+              <FieldLabel htmlFor="manual-time">Jam</FieldLabel>
+              <Input
+                type="time"
+                value={publishedTime}
+                onChange={(e) => setPublishedTime(e.target.value)}
+                aria-invalid={attempted && !filled.time}
+                id="manual-time"
+              />
+              {attempted && !filled.time && <FieldError>Jam wajib diisi</FieldError>}
+            </Field>
+          </div>
 
           {isShopeeMain && (
             <Field data-invalid={attempted && !filled.cart}>
               <FieldLabel>Keranjang produk</FieldLabel>
-              {/* One tick per product, not one "all" attestation (request
-                  2026-09-23): the operator confirms each item they actually put
-                  in the cart, and an unticked name says WHICH item is missing. */}
-              <div className="flex flex-col gap-2">
-                {cartProducts.map((product) => {
-                  const checked = cartItems?.has(product.id) ?? false
-                  return (
-                    <div key={product.id} className="flex items-start gap-2">
-                      <Checkbox
-                        id={`manual-cart-${product.id}`}
-                        checked={checked}
-                        onCheckedChange={(v) =>
-                          setCartItems((prev) => {
-                            const next = new Set(prev ?? [])
-                            if (v === true) next.add(product.id)
-                            else next.delete(product.id)
-                            return next
-                          })
-                        }
-                      />
-                      <FieldLabel htmlFor={`manual-cart-${product.id}`} className="font-normal">
-                        {product.name}
-                      </FieldLabel>
-                    </div>
-                  )
-                })}
+              {/* Grouped by brand (2026-09-24): a Content often carries several
+                  products from one brand, and a flat list made "which one did I
+                  miss?" a scan of every line. Brandless products keep their own
+                  group rather than being filed under a blank heading. */}
+              <div className="flex flex-col gap-3">
+                {cartGroups.map(([brand, items]) => (
+                  <div key={brand} className="flex flex-col gap-1.5">
+                    <p className="text-xs font-medium text-muted-foreground">{brand}</p>
+                    {items.map((product) => {
+                      const checked = cartItems?.has(product.id) ?? false
+                      return (
+                        <div key={product.id} className="flex items-center gap-2">
+                          <Checkbox
+                            id={`manual-cart-${product.id}`}
+                            checked={checked}
+                            onCheckedChange={(v) =>
+                              setCartItems((prev) => {
+                                const next = new Set(prev ?? [])
+                                if (v === true) next.add(product.id)
+                                else next.delete(product.id)
+                                return next
+                              })
+                            }
+                          />
+                          <FieldLabel htmlFor={`manual-cart-${product.id}`} className="font-normal">
+                            {product.name}
+                          </FieldLabel>
+                        </div>
+                      )
+                    })}
+                  </div>
+                ))}
               </div>
               {attempted && !filled.cart && (
                 <FieldError>Semua produk harus dicentang</FieldError>
