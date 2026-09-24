@@ -370,7 +370,13 @@ export function AutoScheduleManualDialog({
                       z-50 while this form is z-[60] to clear the Workspace, so
                       the list painted UNDERNEATH the form and every click below
                       the dialog's bottom edge landed on the Workspace instead. */}
-                  <SelectContent className="z-[70] min-w-16 max-h-56">
+                  {/* side="top", not Radix's automatic choice (2026-09-24): the trigger sits
+                      low in the form, so Radix opened the list DOWNWARD and it
+                      hung out below the dialog - out of the card that opened
+                      it. max-h-44 is sized to the gap between the trigger and
+                      the dialog's top edge, so a 24-hour list fits above
+                      without spilling out of the card. */}
+                  <SelectContent side="top" align="start" className="z-[70] min-w-16 max-h-44">
                     {HOURS.map((h) => (
                       <SelectItem key={h} value={h}>
                         {h}
@@ -390,7 +396,13 @@ export function AutoScheduleManualDialog({
                   >
                     <SelectValue placeholder="--" />
                   </SelectTrigger>
-                  <SelectContent className="z-[70] min-w-16 max-h-56">
+                  {/* side="top", not Radix's automatic choice (2026-09-24): the trigger sits
+                      low in the form, so Radix opened the list DOWNWARD and it
+                      hung out below the dialog - out of the card that opened
+                      it. max-h-44 is sized to the gap between the trigger and
+                      the dialog's top edge, so a 24-hour list fits above
+                      without spilling out of the card. */}
+                  <SelectContent side="top" align="start" className="z-[70] min-w-16 max-h-44">
                     {MINUTES.map((m) => (
                       <SelectItem key={m} value={m}>
                         {m}
