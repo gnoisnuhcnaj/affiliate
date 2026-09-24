@@ -330,7 +330,7 @@ export function AutoScheduleManualDialog({
               two-digit numbers need (2026-09-24) — the Selects were each
               squeezed to 76px in a half-width column, and "23" is not a value
               that deserves a resize handle. */}
-          <div className="grid grid-cols-[1fr_auto] gap-4">
+          <div className="grid grid-cols-[1fr_auto] gap-6">
             <Field data-invalid={attempted && !filled.date}>
               <FieldLabel htmlFor="manual-date">Tanggal</FieldLabel>
               <MonthYearPicker
@@ -370,7 +370,7 @@ export function AutoScheduleManualDialog({
                       z-50 while this form is z-[60] to clear the Workspace, so
                       the list painted UNDERNEATH the form and every click below
                       the dialog's bottom edge landed on the Workspace instead. */}
-                  <SelectContent className="z-[70] min-w-16">
+                  <SelectContent className="z-[70] min-w-16 max-h-56">
                     {HOURS.map((h) => (
                       <SelectItem key={h} value={h}>
                         {h}
@@ -390,7 +390,7 @@ export function AutoScheduleManualDialog({
                   >
                     <SelectValue placeholder="--" />
                   </SelectTrigger>
-                  <SelectContent className="z-[70] min-w-16">
+                  <SelectContent className="z-[70] min-w-16 max-h-56">
                     {MINUTES.map((m) => (
                       <SelectItem key={m} value={m}>
                         {m}
