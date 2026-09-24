@@ -18,32 +18,44 @@ const ALLOWED_PROTOCOLS = new Set(['http:', 'https:'])
 /**
  * Why a link cannot be recorded, or null when it is acceptable.
  *
- * `http` is accepted alongside `https` because operators paste what their
- * browser showed, and a Shopee share sometimes arrives as `http://` — making
- * them retype the scheme helped nobody.
+ * The scheme is OPTIONAL (2026-09-24). Staff type and paste `shopee.co.id/x`
+ * far more often than the full `https://…`, and making them add it served
+ * nothing — so a bare host is read as `https://` + that host, exactly what
+ * `normalizePostUrl` in lib/api-unggahan.ts already did for stored uploads.
+ * Both sides must agree on what gets stored, and this is that shape.
  *
  * What is still refused is any scheme that would EXECUTE on click:
  * `javascript:alert(1)` and `data:text/html,…` in a field later rendered as
- * an anchor are a stored-XSS vector. So this is a scheme allowlist, not a
- * rule loosened to "any URL parses".
+ * an anchor are a stored-XSS vector. So the scheme, when one IS written, goes
+ * through an allowlist — it is not "any URL parses".
  *
- * A bare `shopee.co.id/produk` is NOT accepted — `new URL` reads that as a
- * relative path with no host, which would store a link that resolves against
- * our own domain. Prepending a scheme is the caller's job; the form's
- * placeholder and FieldError say so.
+ * `javascript:alert(1)` therefore still fails: the retry below only fires for
+ * input with no scheme at all, detected by `new URL` throwing on a bare host,
+ * never for input that parses with a protocol.
  */
 export function requireSafeLink(url: string): string | null {
   const trimmed = url.trim()
   if (!trimmed) return 'Link wajib diisi'
+
   let parsed: URL
   try {
     parsed = new URL(trimmed)
   } catch {
+    // No scheme — the shape staff actually type. Retry as https, the same
+    // fallback normalizePostUrl uses.
+    try {
+      parsed = new URL(`https://${trimmed}`)
+    } catch {
+      return 'Link tidak valid'
+    }
+  }
+
+  if (!ALLOWED_PROTOCOLS.has(parsed.protocol)) return 'Link harus diawali http:// atau https://'
+  // A scheme with no host names nothing: `http://` parses with an empty host,
+  // and `http:///x` collapses to the host `x`.
+  if (!parsed.hostname || !parsed.hostname.includes('.')) {
     return 'Link tidak valid'
   }
-  if (!ALLOWED_PROTOCOLS.has(parsed.protocol)) return 'Link harus diawali http:// atau https://'
-  // A scheme with no host is not a link to anything: `http:///x` parses.
-  if (!parsed.hostname) return 'Link tidak valid'
   return null
 }
 
@@ -101,10 +113,16 @@ export function detectPlatformByMarker(url: string): string | null {
 
   let host: string | null = null
   try {
-    const parsed = new URL(normalized)
-    if (parsed.hostname) host = parsed.hostname.toLowerCase()
+    host = new URL(normalized).hostname.toLowerCase()
   } catch {
-    host = null
+    // A bare host has no scheme; retry the way requireSafeLink does, so the
+    // HOST rule applies to `facebook.com/shopee` whether or not the operator
+    // typed `https://` in front of it.
+    try {
+      host = new URL(`https://${normalized}`).hostname.toLowerCase()
+    } catch {
+      host = null
+    }
   }
 
   return (host && match(host)) || match(normalized)

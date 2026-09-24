@@ -27,10 +27,20 @@ describe('requireSafeLink', () => {
     expect(requireSafeLink('   ')).toBe('Link wajib diisi')
   })
 
-  it('rejects a bare host with no scheme', () => {
-    // `new URL('shopee.co.id/x')` succeeds as a RELATIVE path with no host,
-    // so this would store a link that resolves against our own domain.
-    expect(requireSafeLink('shopee.co.id/produk')).toBe('Link tidak valid')
+  it('accepts a bare host with no scheme (2026-09-24)', () => {
+    // Staff type and paste `shopee.co.id/x` far more than the full
+    // `https://…`. `new URL` reads it as a relative path, so the value is
+    // re-parsed as `https://shopee.co.id/x` — the same fallback
+    // normalizePostUrl applies to stored uploads, so both sides store the
+    // same shape.
+    expect(requireSafeLink('shopee.co.id/produk')).toBeNull()
+    expect(requireSafeLink('shopee.com/p')).toBeNull()
+  })
+
+  it('still rejects a bare word with no dot — not a public host', () => {
+    // "https://p/CODE" names no domain; normalizePostUrl refuses these too.
+    expect(requireSafeLink('CdgDummySeed01')).toBe('Link tidak valid')
+    expect(requireSafeLink('https://p/CODE')).toBe('Link tidak valid')
   })
 
   it('rejects text that is not a URL at all', () => {
@@ -53,6 +63,18 @@ describe('requireSafeLink', () => {
   it('rejects a scheme with no host', () => {
     // `http://` alone parses with an empty hostname.
     expect(requireSafeLink('http://')).toBe('Link tidak valid')
+  })
+
+  it('does not let the no-scheme retry smuggle a dangerous scheme through', () => {
+    // The retry only fires when `new URL` THROWS. `javascript:alert(1)`
+    // parses (with a protocol), so it reaches the allowlist and is refused
+    // there instead — the fallback is not a way around it.
+    expect(requireSafeLink('javascript:alert(1)')).toBe(
+      'Link harus diawali http:// atau https://',
+    )
+    expect(requireSafeLink('data:text/html,<script>alert(1)</script>')).toBe(
+      'Link harus diawali http:// atau https://',
+    )
   })
 
   it('is not fooled by uppercase schemes', () => {
@@ -109,6 +131,15 @@ describe('detectPlatformByMarker', () => {
     // platform it belongs to, and refusing it would reject a fine link.
     expect(detectPlatformByMarker('https://bit.ly/abc123')).toBeNull()
     expect(detectPlatformByMarker('')).toBeNull()
+  })
+
+  it('reads a bare host the same whether or not the scheme is written', () => {
+    // The host-first rule must survive the no-scheme retry, or
+    // `facebook.com/shopee` would pass a Shopee field while its https twin
+    // was refused.
+    expect(detectPlatformByMarker('facebook.com/shopee')).toBe('facebook')
+    expect(detectPlatformByMarker('shopee.co.id/p')).toBe('shopee')
+    expect(detectPlatformByMarker('https://shopee.co.id/p')).toBe('shopee')
   })
 
   it('is not fooled by the marker appearing in a path of another platform', () => {
