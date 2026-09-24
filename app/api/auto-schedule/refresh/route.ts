@@ -1,15 +1,17 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
 import { requireRole } from '@/lib/api-auth-middleware'
-import { upsertQueueRows, pruneOrphanQueueRows } from '@/lib/api-auto-schedule'
-import { buildQueue } from '@/lib/auto-schedule'
-import { buildAllCandidates } from '@/lib/queue-build'
+import { rebuildQueue } from '@/lib/api-auto-schedule'
 
 /**
  * POST /api/auto-schedule/refresh — rebuild the queue from current data.
  *
  * Rows that exist already are left untouched, so this is safe to call at any
  * time: a caption someone edited or a status they advanced survives a refresh.
+ * The exception is a row with NOTHING recorded that names an Akun the current
+ * build would not choose — it is re-pointed, or removed when no Akun matches,
+ * because leaving it would credit a platform with an identity that no longer
+ * posts there (see `reconcileQueueRows`).
  *
  * It ALSO removes rows whose Akun has since been archived. That is the one case
  * a refresh must not leave alone: the row names an identity the registry no
@@ -26,15 +28,8 @@ export async function POST() {
 
   try {
     const db = await getDbOrThrow()
-    const candidates = await buildAllCandidates(db)
-    // buildQueue copies each candidate's products onto its rows, so the
-    // Unggahan created later has something to market.
-    const rows = buildQueue(candidates)
-    await upsertQueueRows(db, rows)
-    // After the insert, so a row this build just created for a live Akun is
-    // never a candidate for removal.
-    const pruned = await pruneOrphanQueueRows(db)
-    return NextResponse.json({ rows: rows.length, pruned })
+    const result = await rebuildQueue(db)
+    return NextResponse.json(result)
   } catch (error) {
     console.error('POST auto-schedule/refresh failed:', error)
     return NextResponse.json({ error: 'Failed to refresh auto schedule queue' }, { status: 500 })

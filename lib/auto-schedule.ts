@@ -133,34 +133,56 @@ function sameIdentity(a: QueueAccount, b: QueueAccount): boolean {
  * A row appears for each target platform that has an account sharing the
  * source account's username and does not already carry an Unggahan.
  */
-export function buildQueue(candidates: QueueCandidate[]): QueueRow[] {
-  const rows: QueueRow[] = []
-  for (const candidate of candidates) {
-    // Without a TikTok Unggahan there is nothing to copy — and this is the one
-    // condition the system can actually see.
-    if (!candidate.existingPlatforms.includes('tiktok')) continue
-    if (!candidate.sourceAccount) continue
+/**
+ * The Akun a Content copies to on `platform`, or nothing when no Akun shares
+ * the source identity there.
+ *
+ * ONE account per platform, chosen deterministically. The registry can hold
+ * two Akun for the same platform and username (two Threads rows, say).
+ * `.find()` on an unordered array picked whichever the database happened to
+ * return first, so two builds could choose two different accounts — which is
+ * how one Content ended up with two Threads rows. Sorting by id makes the same
+ * input always yield the same account.
+ *
+ * Shared with `reconcileQueueRows` on purpose: a stored row and a fresh build
+ * must resolve to the SAME account, or a rebuild would "fix" a row by moving
+ * it to whichever one they each happened to prefer.
+ */
+function pickQueueTarget(candidate: QueueCandidate, platform: string): QueueAccount | undefined {
+  const source = candidate.sourceAccount
+  if (!source) return undefined
+  return candidate.accounts
+    .filter((account) => account.platform === platform && sameIdentity(account, source))
+    .sort((a, b) => a.id.localeCompare(b.id))[0]
+}
 
-    const scheduledFor = candidate.today ?? businessDateToday()
-    const caption = renderCaption(candidate.captionTemplate, candidate.productNames, candidate.primaryLink)
-
-    for (const platform of AUTO_SCHEDULE_PLATFORMS) {
+/** Which platforms a Content is still allowed to grow a row on, source excluded. */
+function targetablePlatforms(candidate: QueueCandidate): AutoSchedulePlatform[] {
+  // Without a TikTok Unggahan there is nothing to copy — and this is the one
+  // condition the system can actually see.
+  if (!candidate.existingPlatforms.includes('tiktok')) return []
+  if (!candidate.sourceAccount) return []
+  return AUTO_SCHEDULE_PLATFORMS.filter(
+    (platform) =>
       // The source platform is never a target, stated outright. Relying on
       // `existingPlatforms` alone would only be correct by accident: the row
       // would be skipped because the Content happens to already have an
       // Unggahan there, not because copying back onto the source is forbidden.
-      if (platform === candidate.sourceAccount.platform) continue
-      if (candidate.existingPlatforms.includes(platform)) continue
-      // ONE account per platform, chosen deterministically.
-      //
-      // The registry can hold two Akun for the same platform and username (two
-      // Threads rows, say). `.find()` on an unordered array picked whichever
-      // the database happened to return first, so two builds could choose two
-      // different accounts — which is how one Content ended up with two Threads
-      // rows. Sorting by id makes the same input always yield the same account.
-      const target = candidate.accounts
-        .filter((account) => account.platform === platform && sameIdentity(account, candidate.sourceAccount!))
-        .sort((a, b) => a.id.localeCompare(b.id))[0]
+      platform !== candidate.sourceAccount!.platform && !candidate.existingPlatforms.includes(platform),
+  )
+}
+
+export function buildQueue(candidates: QueueCandidate[]): QueueRow[] {
+  const rows: QueueRow[] = []
+  for (const candidate of candidates) {
+    const platforms = targetablePlatforms(candidate)
+    if (platforms.length === 0) continue
+
+    const scheduledFor = candidate.today ?? businessDateToday()
+    const caption = renderCaption(candidate.captionTemplate, candidate.productNames, candidate.primaryLink)
+
+    for (const platform of platforms) {
+      const target = pickQueueTarget(candidate, platform)
       if (!target) continue
       rows.push({
         contentId: candidate.contentId,
@@ -177,6 +199,62 @@ export function buildQueue(candidates: QueueCandidate[]): QueueRow[] {
     }
   }
   return rows
+}
+
+/** A stored row nothing has been recorded against yet — see `reconcileQueueRows`. */
+export interface ReconcilableQueueRow {
+  id: string
+  contentId: string
+  platform: string
+  accountId: string
+}
+
+export type QueueReconcileAction =
+  | { kind: 'repoint'; id: string; accountId: string }
+  | { kind: 'delete'; id: string }
+
+/**
+ * Bring stored rows in line with what `buildQueue` would choose NOW.
+ *
+ * The build only ever inserts (`upsertQueueRows` skips anything already there),
+ * so a row written under an older identity survived forever: copy a Content
+ * while the source Akun was `LivouGroup Default`, switch the source to
+ * `sliceoflivou`, and the Shopee row keeps naming the retired identity while
+ * the panel credits that platform with a name that no longer matches. Adding
+ * the matching Akun did not help either — the stale row still sat there, and a
+ * fresh build would have INSERTED A SECOND ROW beside it, because the dedupe
+ * key includes `accountId`.
+ *
+ * Only rows the caller says are untouched are reconciled: rewriting
+ * `accountId` under a row that already attempted something would move history
+ * onto a different identity, and preserving that history is the whole reason
+ * the id is stored instead of re-deriving from the username.
+ *
+ * Runs BEFORE the insert, never after — otherwise the insert lands first and
+ * the row it just added becomes the one reconciled.
+ */
+export function reconcileQueueRows(
+  stored: ReconcilableQueueRow[],
+  candidates: QueueCandidate[],
+): QueueReconcileAction[] {
+  const actions: QueueReconcileAction[] = []
+  for (const candidate of candidates) {
+    for (const platform of targetablePlatforms(candidate)) {
+      const matches = stored.filter(
+        (row) => row.contentId === candidate.contentId && row.platform === platform,
+      )
+      if (matches.length === 0) continue
+      const target = pickQueueTarget(candidate, platform)
+      for (const row of matches) {
+        // No Akun shares the source identity on this platform, so the row names
+        // one that can never post this Content. Deleting it is what lets the
+        // panel say "No Account" instead of crediting the platform wrongly.
+        if (!target) actions.push({ kind: 'delete', id: row.id })
+        else if (target.id !== row.accountId) actions.push({ kind: 'repoint', id: row.id, accountId: target.id })
+      }
+    }
+  }
+  return actions
 }
 
 /** A stored queue row, in the few fields the orphan rules read. */

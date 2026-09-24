@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   buildQueue,
   approveRows,
+  reconcileQueueRows,
   syncRows,
   readyToRecord,
   AUTO_SCHEDULE_PLATFORMS,
@@ -206,6 +207,63 @@ describe('buildQueue', () => {
 
     const platforms = rows.map((r) => r.platform)
     expect(platforms).toHaveLength(new Set(platforms).size)
+  })
+})
+
+describe('reconcileQueueRows', () => {
+  // The real case, 004-C: the row was built while the source Akun was
+  // `LivouGroup Default`, the source has since become `sliceoflivou`, and the
+  // Shopee row keeps naming an identity that no longer posts there.
+  function sourceIs(username: string, withMatchingShopee: boolean): QueueCandidate {
+    return candidate({
+      sourceAccount: { id: 'acc-tiktok', username, platform: 'tiktok' },
+      accounts: [
+        { id: 'acc-tiktok', username, platform: 'tiktok' },
+        ...(withMatchingShopee ? [{ id: 'shopee-match', username, platform: 'shopee' }] : []),
+        { id: 'shopee-old', username: 'LivouGroup Default', platform: 'shopee' },
+      ],
+    })
+  }
+
+  const staleShopee = { id: 'row-1', contentId: CONTENT.id, platform: 'shopee', accountId: 'shopee-old' }
+
+  it('re-points a row whose account no longer matches the source identity', () => {
+    expect(reconcileQueueRows([staleShopee], [sourceIs('sliceoflivou', true)])).toEqual([
+      { kind: 'repoint', id: 'row-1', accountId: 'shopee-match' },
+    ])
+  })
+
+  it('drops the row when no Akun shares the source identity there', () => {
+    // Before the Shopee Akun was registered: naming `LivouGroup Default` would
+    // credit the platform with an identity that cannot post this Content.
+    expect(reconcileQueueRows([staleShopee], [sourceIs('sliceoflivou', false)])).toEqual([
+      { kind: 'delete', id: 'row-1' },
+    ])
+  })
+
+  it('leaves a row alone when it already names the Akun a fresh build would pick', () => {
+    expect(reconcileQueueRows([{ ...staleShopee, accountId: 'shopee-match' }], [sourceIs('sliceoflivou', true)])).toEqual([])
+  })
+
+  it('never touches a platform that already has an Unggahan', () => {
+    const c = sourceIs('sliceoflivou', true)
+    c.existingPlatforms = ['tiktok', 'shopee']
+    expect(reconcileQueueRows([staleShopee], [c])).toEqual([])
+  })
+
+  it('does nothing for Content that was never on TikTok', () => {
+    const c = sourceIs('sliceoflivou', true)
+    c.existingPlatforms = []
+    expect(reconcileQueueRows([staleShopee], [c])).toEqual([])
+  })
+
+  it('never re-points the source platform itself', () => {
+    const row = { id: 'row-tt', contentId: CONTENT.id, platform: 'tiktok', accountId: 'acc-tiktok' }
+    expect(reconcileQueueRows([row], [sourceIs('sliceoflivou', true)])).toEqual([])
+  })
+
+  it('ignores rows belonging to another Content', () => {
+    expect(reconcileQueueRows([{ ...staleShopee, contentId: 'other' }], [sourceIs('sliceoflivou', true)])).toEqual([])
   })
 })
 

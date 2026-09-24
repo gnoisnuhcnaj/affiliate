@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
 import { requireRole } from '@/lib/api-auth-middleware'
 import { createAccount, credentialsUnavailableResponse, listAccounts, validateAccount, type AccountInput } from '@/lib/api-accounts'
+import { rebuildQueue } from '@/lib/api-auto-schedule'
 import { credentialsSecretConfigured } from '@/lib/crypto'
 
 export const dynamic = 'force-dynamic'
@@ -46,6 +47,21 @@ export async function POST(request: Request) {
     if (result === 'bad_pic') {
       return NextResponse.json({ error: 'PIC tidak ditemukan di anggota tim' }, { status: 400 })
     }
+
+    // Registering an Akun changes which platform rows the queue CAN build, so
+    // it rebuilds here the same way creating an Unggahan does (ADR-0023):
+    // without this the Content keeps showing "No Account" for a platform that
+    // now has a matching Akun, and nothing else would ever rebuild it.
+    //
+    // Failure is logged, not returned — the Akun already exists, and a 500 here
+    // would tell the caller it failed when it did not (a retry then 409s). The
+    // queue is derived data: it can be rebuilt later.
+    try {
+      await rebuildQueue(db)
+    } catch (error) {
+      console.error('queue rebuild after account create failed:', error)
+    }
+
     return NextResponse.json({ id: result }, { status: 201 })
   } catch (error) {
     console.error('POST accounts failed:', error)
