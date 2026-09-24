@@ -77,6 +77,31 @@ const TITLES: Record<StageKind, string> = {
 const HOURS = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'))
 const MINUTES = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'))
 
+/**
+ * Put the selected value in the MIDDLE of an open list (2026-09-24).
+ *
+ * Radix scrolls it just into view with `block: "nearest"`, which for hour 18
+ * in a 24-row list lands it at 92% of the way down — the operator opens the
+ * hour list to check the current value and has to look at the very bottom
+ * edge to find it. Centring says "this one" at a glance.
+ *
+ * Runs on `requestAnimationFrame` because Radix measures and scrolls inside
+ * its own open animation; scrolling in the same tick would be overwritten by
+ * that. Clamped to the scrollable range, since the first and last rows cannot
+ * be centred without blank space appearing above or below them.
+ */
+function centreSelectedOption(container: HTMLElement | null): void {
+  if (!container) return
+  requestAnimationFrame(() => {
+    const viewport = container.querySelector<HTMLElement>('[data-radix-select-viewport]')
+    const selected = viewport?.querySelector<HTMLElement>('[data-state="checked"]')
+    if (!viewport || !selected) return
+    const max = viewport.scrollHeight - viewport.clientHeight
+    const target = selected.offsetTop - (viewport.clientHeight - selected.offsetHeight) / 2
+    viewport.scrollTop = Math.min(Math.max(target, 0), max)
+  })
+}
+
 export function AutoScheduleManualDialog({
   target,
   onClose,
@@ -127,6 +152,25 @@ export function AutoScheduleManualDialog({
     setAttempted(false)
     setUrlEdited(false)
     setUrlTouched(false)
+  }, [target])
+
+  // Re-centre whichever list Radix just opened (2026-09-24).
+  //
+  // The list is PORTALLED to <body>, so watching the Select element itself
+  // would never see it appear; the observer watches the document and acts on
+  // any list that transitions to open. The helper's own `requestAnimationFrame`
+  // waits out Radix's open animation before measuring — scrolling in the same
+  // tick would simply be overwritten by Radix's own scroll-to-selected.
+  useEffect(() => {
+    if (!target) return
+    const observer = new MutationObserver(() => {
+      const open = document.querySelector<HTMLElement>(
+        '[data-slot="select-content"][data-state="open"]',
+      )
+      if (open) centreSelectedOption(open)
+    })
+    observer.observe(document.body, { childList: true, subtree: true })
+    return () => observer.disconnect()
   }, [target])
 
   const isShopeeMain = target?.platform === 'shopee' && target?.kind === 'main'
