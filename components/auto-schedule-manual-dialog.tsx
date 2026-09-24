@@ -163,11 +163,20 @@ export function AutoScheduleManualDialog({
   // tick would simply be overwritten by Radix's own scroll-to-selected.
   useEffect(() => {
     if (!target) return
+    // Remember which list has already been centred. The observer watches the
+    // whole document with `subtree`, so moving the highlight with the keyboard
+    // or scrolling fires it again — and re-centring on each of those snapped
+    // the list back to the middle the moment the operator tried to look at a
+    // different hour. Once per LIST, not once per mutation.
+    let centred: Element | null = null
     const observer = new MutationObserver(() => {
       const open = document.querySelector<HTMLElement>(
         '[data-slot="select-content"][data-state="open"]',
       )
-      if (open) centreSelectedOption(open)
+      if (open && open !== centred) {
+        centred = open
+        centreSelectedOption(open)
+      }
     })
     observer.observe(document.body, { childList: true, subtree: true })
     return () => observer.disconnect()
