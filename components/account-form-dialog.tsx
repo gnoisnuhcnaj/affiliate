@@ -14,12 +14,22 @@ import {
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { Textarea } from '@/components/ui/textarea'
 import { type PicMemberOption } from './gallery-upload-sheet'
+import { Autocomplete } from './autocomplete-combobox'
 import type { AccountView } from '@/lib/api-accounts'
+import { USERNAME_SOURCE_PLATFORM, usernamesForPlatform } from '@/lib/account-options'
 import { ACCOUNTS_API } from '@/lib/api-paths'
 
-const PLATFORM_SUGGESTIONS = ['threads', 'facebook', 'instagram', 'tiktok', 'shopee']
+/** Shown in this order; the stored value stays the lowercase key. */
+const PLATFORM_SUGGESTIONS: ReadonlyArray<readonly [string, string]> = [
+  ['tiktok', 'Tiktok'],
+  ['shopee', 'Shopee'],
+  ['threads', 'Threads'],
+  ['facebook', 'Facebook'],
+  ['instagram', 'Instagram'],
+]
 
 /**
  * Controlled create/edit dialog for one registry Akun. `account === null` =
@@ -29,11 +39,14 @@ const PLATFORM_SUGGESTIONS = ['threads', 'facebook', 'instagram', 'tiktok', 'sho
  */
 export function AccountFormDialog({
   account,
+  accounts = [],
   open,
   onOpenChange,
   onChanged,
 }: {
   account: AccountView | null
+  /** The registry, so a new Akun can reuse a username that already exists on another platform. */
+  accounts?: AccountView[]
   open: boolean
   onOpenChange: (open: boolean) => void
   onChanged?: () => void
@@ -85,13 +98,40 @@ export function AccountFormDialog({
     setAttempted(false)
   }, [open, account])
 
+  // The five known platforms, plus the account's own when it was saved as
+  // something else — otherwise editing it would show a selection that matches
+  // nothing and saving would silently change its platform.
+  const platformOptions: ReadonlyArray<readonly [string, string]> =
+    account && !PLATFORM_SUGGESTIONS.some(([value]) => value === account.platform)
+      ? [...PLATFORM_SUGGESTIONS, [account.platform, account.platform]]
+      : PLATFORM_SUGGESTIONS
+
+  // Only while creating: editing an existing Akun must keep its own username.
+  // TikTok is where a username is born, so it offers nothing to pick and the
+  // name is typed fresh. Every other platform only extends a username TikTok
+  // already holds.
+  const usernameSuggestions = account ? [] : usernamesForPlatform(accounts, platform)
+  const canCreateUsername = platform.trim().toLowerCase() === USERNAME_SOURCE_PLATFORM
+  const takenOnTiktok = accounts
+    .filter((row) => !row.archivedAt && row.platform.trim().toLowerCase() === USERNAME_SOURCE_PLATFORM)
+    .map((row) => row.username.trim().toLowerCase())
+
   const platformFilled = platform.trim().length > 0
   const usernameFilled = username.trim().length > 0
   const emailFilled = email.trim().length > 0
   // Create requires a password; editing keeps blank = unchanged.
   const passwordRequired = !account
+  // A non-TikTok platform may only reuse a TikTok username, and TikTok itself
+  // may only take one it does not already hold. Compared loosely, the same
+  // way the queue matches identities, so "SliceOfLivou" still counts.
+  const typed = username.trim().toLowerCase()
+  const usernameAllowed =
+    !!account ||
+    (canCreateUsername
+      ? !takenOnTiktok.includes(typed)
+      : usernameSuggestions.some((option) => option.toLowerCase() === typed))
   const missingRequired =
-    !platformFilled || !usernameFilled || !emailFilled || (passwordRequired && password.length === 0)
+    !platformFilled || !usernameFilled || !usernameAllowed || !emailFilled || (passwordRequired && password.length === 0)
 
   const handleSubmit = async () => {
     if (missingRequired) {
@@ -150,34 +190,98 @@ export function AccountFormDialog({
         </DialogHeader>
         <FieldGroup>
           <Field data-invalid={(attempted && !platformFilled) || undefined}>
-            <FieldLabel htmlFor="account-platform">Platform</FieldLabel>
-            <Input
-              id="account-platform"
+            <FieldLabel id="account-platform-label">Platform</FieldLabel>
+            {/* Picking only — a typed platform could be spelled any way, and the
+                queue matches the five known ones exactly. An Akun saved before
+                this list existed keeps its own value rather than being forced
+                onto one of the five. */}
+            {/* The shared toggle paints its selected state the same muted fill
+                as its hover, so the choice disappeared into the row. Its text
+                color is also locked with !important, which inline style and
+                plain utilities both lose to — hence a stylesheet keyed on our
+                own attribute rather than another utility class. */}
+            <style>{`
+              @layer utilities {
+                [data-slot="toggle-group-item"][data-picked],
+                [data-slot="toggle-group-item"][data-picked]:hover {
+                  background-color: #2563eb !important;
+                  color: #ffffff !important;
+                }
+              }
+            `}</style>
+            <ToggleGroup
+              type="single"
+              variant="outline"
+              size="sm"
+              spacing={2}
+              className="flex-wrap"
               value={platform}
-              onChange={(e) => setPlatform(e.target.value)}
-              placeholder="Mis. threads atau gmail"
+              onValueChange={(value) => {
+                if (!value) return
+                setPlatform(value)
+                // Switching platform changes what a legal username IS: TikTok
+                // takes a typed name, every other platform only accepts one
+                // TikTok already holds. Carrying the old value over showed a
+                // name the new platform could not have — validation caught it
+                // on submit, but the field looked filled and answerable while
+                // it was not. Editing keeps its own username: that one is
+                // already stored, so the new platform's rule does not apply.
+                if (!account) setUsername('')
+              }}
+              aria-labelledby="account-platform-label"
               aria-invalid={attempted && !platformFilled ? true : undefined}
-            />
-            <div className="flex flex-wrap gap-1">
-              {PLATFORM_SUGGESTIONS.map((p) => (
-                <Button key={p} type="button" variant="outline" size="xs" onClick={() => setPlatform(p)}>
-                  {p}
-                </Button>
+            >
+              {platformOptions.map(([value, label]) => (
+                <ToggleGroupItem
+                  key={value}
+                  value={value}
+                  data-picked={platform === value ? '' : undefined}
+                >
+                  {label}
+                </ToggleGroupItem>
               ))}
-            </div>
-            {attempted && !platformFilled && <FieldError>Platform wajib diisi.</FieldError>}
+            </ToggleGroup>
+            {attempted && !platformFilled && <FieldError>Platform wajib dipilih.</FieldError>}
           </Field>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field data-invalid={(attempted && !usernameFilled) || undefined}>
+            <Field data-invalid={(attempted && (!usernameFilled || !usernameAllowed)) || undefined}>
               <FieldLabel htmlFor="account-username">Username</FieldLabel>
-              <Input
-                id="account-username"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="@livougroup"
-                aria-invalid={attempted && !usernameFilled ? true : undefined}
-              />
+              {account ? (
+                <Input
+                  id="account-username"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="@livougroup"
+                  aria-invalid={attempted && !usernameFilled ? true : undefined}
+                />
+              ) : (
+                // TikTok has no list: a username is born there, so it is typed, and
+                // one it already holds is refused below. Everywhere else the
+                // list is the active TikTok usernames and nothing can be typed,
+                // because a username born anywhere else can never be a source.
+                <Autocomplete
+                  options={usernameSuggestions}
+                  value={username || null}
+                  onChange={(value) => setUsername(value ?? '')}
+                  placeholder={
+                    !platform.trim()
+                      ? 'Pilih platform dulu'
+                      : canCreateUsername
+                        ? 'Ketik username baru'
+                        : 'Pilih username dari TikTok'
+                  }
+                  allowCreate={canCreateUsername}
+                  invalid={attempted && (!usernameFilled || !usernameAllowed)}
+                />
+              )}
               {attempted && !usernameFilled && <FieldError>Username wajib diisi.</FieldError>}
+              {attempted && usernameFilled && !usernameAllowed && (
+                <FieldError>
+                  {canCreateUsername
+                    ? 'Username ini sudah terdaftar di TikTok.'
+                    : 'Username harus sudah terdaftar di TikTok.'}
+                </FieldError>
+              )}
             </Field>
             <Field data-invalid={(attempted && !emailFilled) || undefined}>
               <FieldLabel htmlFor="account-email">Email</FieldLabel>

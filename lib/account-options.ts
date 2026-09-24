@@ -42,3 +42,48 @@ export function toAccountOptions(rows: RegistryAccountRef[], platforms?: readonl
     .filter((a) => !a.archivedAt && (!platforms || platforms.some((p) => samePlatform(a.platform, p))))
     .map((a) => ({ id: a.id, name: a.username, platform: a.platform }))
 }
+
+/**
+ * The only platform a username may be born on.
+ *
+ * Auto Schedule copies a Content FROM its TikTok Unggahan onto every other
+ * platform that holds an Akun with the same username (sameIdentity in
+ * lib/auto-schedule.ts). A username that does not exist on TikTok can never
+ * be a source, so letting another platform invent one would register an Akun
+ * the queue can never reach.
+ */
+export const USERNAME_SOURCE_PLATFORM = 'tiktok'
+
+/**
+ * Usernames worth offering when registering an Akun on `platform`.
+ *
+ * Only active TikTok usernames qualify — that is the identity being extended.
+ * A username the chosen platform already holds on an ACTIVE row is left out,
+ * because that is the only row the server rejects as a duplicate. An archived
+ * row does not count: registering again beside it is allowed.
+ *
+ * TikTok itself gets nothing to pick. It is where a username is born, so the
+ * names it already holds are exactly the duplicates, and the only thing left
+ * to do there is type a new one.
+ */
+export function usernamesForPlatform(rows: RegistryAccountRef[], platform: string): string[] {
+  const chosen = platform.trim().toLowerCase()
+  if (!chosen || chosen === USERNAME_SOURCE_PLATFORM) return []
+
+  const taken = new Set(
+    rows
+      .filter((row) => !row.archivedAt && samePlatform(row.platform, chosen))
+      .map((row) => row.username.trim().toLowerCase()),
+  )
+
+  const seen = new Set<string>()
+  const offered: string[] = []
+  for (const row of rows) {
+    if (row.archivedAt || !samePlatform(row.platform, USERNAME_SOURCE_PLATFORM)) continue
+    const key = row.username.trim().toLowerCase()
+    if (!key || taken.has(key) || seen.has(key)) continue
+    seen.add(key)
+    offered.push(row.username.trim())
+  }
+  return offered.sort((a, b) => a.localeCompare(b))
+}

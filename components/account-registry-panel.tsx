@@ -323,7 +323,13 @@ export function AccountRegistryPanel() {
         </div>
       )}
 
-      <AccountFormDialog account={editing} open={dialogOpen} onOpenChange={setDialogOpen} onChanged={() => void load()} />
+      <AccountFormDialog
+        account={editing}
+        accounts={accounts ?? []}
+        open={dialogOpen}
+        onOpenChange={setDialogOpen}
+        onChanged={() => void load()}
+      />
       <AccountHistoryDialog account={historyFor} open={historyFor !== null} onOpenChange={(o) => !o && setHistoryFor(null)} />
       <AccountLimitDialog account={limitFor} open={limitFor !== null} onOpenChange={(o) => !o && setLimitFor(null)} onChanged={() => void load()} />
 
