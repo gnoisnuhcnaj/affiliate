@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { useTouchedField } from '@/hooks/use-touched-field'
 import {
   Dialog,
   DialogContent,
@@ -42,7 +43,8 @@ function nowDatetimeLocal(): string {
  * listed in a card at the bottom, now reachable from the Content itself.
  *
  * Validation follows the repo rule: submitting an incomplete form is allowed and
- * shows a FieldError per missing field, rather than disabling the button.
+ * shows a FieldError per missing field, rather than disabling the button. Blur
+ * reveals each message early (2026-09-24).
  */
 export function TiktokBackfillDialog({
   entry,
@@ -63,6 +65,22 @@ export function TiktokBackfillDialog({
   const [attempted, setAttempted] = useState(false)
   const [saving, setSaving] = useState(false)
 
+  // Blur reveals the problem, submit still forces it (2026-09-24). The account
+  // and cart are picked rather than typed, so they use `markTouched` — a
+  // deliberate pick IS the completion, and there is no typing phase to blur
+  // out of. `reset` is destructured because the hook returns a fresh object
+  // every render, so depending on `accountField` itself would re-run the reset
+  // effect below on every keystroke.
+  const accountField = useTouchedField(setAccountId)
+  const linkField = useTouchedField(setLink)
+  // The cart is a checkbox group driven straight into `cartItems`, so the hook
+  // is used for its flags alone — `markTouched` on the first tick, never
+  // `handlers`, and a no-op setter so the signature is satisfied.
+  const cartField = useTouchedField(() => {})
+  const { reset: resetAccountField } = accountField
+  const { reset: resetLinkField } = linkField
+  const { reset: resetCartField } = cartField
+
   useEffect(() => {
     if (!entry) return
     setAccountId('')
@@ -70,7 +88,10 @@ export function TiktokBackfillDialog({
     setUploadedAt(nowDatetimeLocal())
     setCartItems(new Set())
     setAttempted(false)
-  }, [entry])
+    resetAccountField()
+    resetLinkField()
+    resetCartField()
+  }, [entry, resetAccountField, resetLinkField, resetCartField])
 
   useEffect(() => {
     if (!entry) return
@@ -134,10 +155,19 @@ export function TiktokBackfillDialog({
         </DialogDescription>
 
         <FieldGroup>
-          <Field data-invalid={attempted && !filled.account}>
+          <Field data-invalid={accountField.invalid(!filled.account, attempted)}>
             <FieldLabel>Akun TikTok</FieldLabel>
-            <Select value={accountId || undefined} onValueChange={setAccountId}>
-              <SelectTrigger className="w-full" aria-invalid={attempted && !filled.account}>
+            <Select
+              value={accountId || undefined}
+              onValueChange={(value) => {
+                accountField.handlers.onChange(value)
+                // No typing phase here, so `handlers.onBlur` could never fire:
+                // `edited` only turns true within this tick. The pick itself is
+                // the completion.
+                accountField.markTouched()
+              }}
+            >
+              <SelectTrigger className="w-full" aria-invalid={accountField.invalid(!filled.account, attempted)}>
                 <SelectValue placeholder="Pilih akun TikTok" />
               </SelectTrigger>
               <SelectContent>
@@ -148,19 +178,22 @@ export function TiktokBackfillDialog({
                 ))}
               </SelectContent>
             </Select>
-            {attempted && !filled.account && <FieldError>Akun TikTok wajib dipilih</FieldError>}
+            {accountField.show(!filled.account, attempted) && (
+              <FieldError>Akun TikTok wajib dipilih</FieldError>
+            )}
           </Field>
 
-          <Field data-invalid={attempted && !filled.link}>
+          <Field data-invalid={linkField.invalid(!filled.link, attempted)}>
             <FieldLabel htmlFor="backfill-link">Link TikTok</FieldLabel>
             <Input
               id="backfill-link"
               value={link}
-              onChange={(e) => setLink(e.target.value)}
+              onChange={(e) => linkField.handlers.onChange(e.target.value)}
+              onBlur={linkField.handlers.onBlur}
               placeholder="Tempel URL postingan TikTok..."
-              aria-invalid={attempted && !filled.link}
+              aria-invalid={linkField.invalid(!filled.link, attempted)}
             />
-            {attempted && !filled.link && <FieldError>Link TikTok wajib diisi</FieldError>}
+            {linkField.show(!filled.link, attempted) && <FieldError>Link TikTok wajib diisi</FieldError>}
           </Field>
 
           {/* A clock, not just a day — the recorded time is what the step
@@ -178,7 +211,7 @@ export function TiktokBackfillDialog({
           </Field>
 
           {products.length > 0 && (
-            <Field data-invalid={attempted && !filled.cart}>
+            <Field data-invalid={cartField.invalid(!filled.cart, attempted)}>
               <FieldLabel>Keranjang produk</FieldLabel>
               {/* One tick per product, matching the Shopee manual dialog (request
                   2026-09-23): the operator confirms each item they put in the
@@ -191,14 +224,17 @@ export function TiktokBackfillDialog({
                       <Checkbox
                         id={`backfill-cart-${product.id}`}
                         checked={checked}
-                        onCheckedChange={(v) =>
+                        onCheckedChange={(v) => {
                           setCartItems((prev) => {
                             const next = new Set(prev)
                             if (v === true) next.add(product.id)
                             else next.delete(product.id)
                             return next
                           })
-                        }
+                          // Ticking is the whole interaction, so the group counts
+                          // as touched from the first tick — no blur to wait for.
+                          cartField.markTouched()
+                        }}
                       />
                       <FieldLabel htmlFor={`backfill-cart-${product.id}`} className="font-normal">
                         {product.name}
@@ -207,7 +243,7 @@ export function TiktokBackfillDialog({
                   )
                 })}
               </div>
-              {attempted && !filled.cart && (
+              {cartField.show(!filled.cart, attempted) && (
                 <FieldError>Semua produk harus dicentang</FieldError>
               )}
             </Field>

@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { useTouchedField } from '@/hooks/use-touched-field'
 import { toast } from 'sonner'
 import {
   AlertDialog,
@@ -45,14 +46,19 @@ export function RevealPasswordDialog({
   const [busy, setBusy] = useState(false)
   const [revealed, setRevealed] = useState<string | null>(null)
 
+  const nameFilled = name.trim().length > 0
+  // Blur reveals the problem, not the submit button (2026-09-24).
+  const nameField = useTouchedField(setName)
+
   useEffect(() => {
     if (!open) return
     setName('')
     setAttempted(false)
+    nameField.reset()
     setRevealed(null)
-  }, [open])
-
-  const nameFilled = name.trim().length > 0
+    // `nameField` is stable — `useTouchedField` memoises both handlers and
+    // `reset`, so listing it costs nothing and keeps the deps honest.
+  }, [open, nameField])
 
   const handleConfirm = async () => {
     if (!nameFilled) {
@@ -89,16 +95,19 @@ export function RevealPasswordDialog({
               <AlertDialogTitle>{title}</AlertDialogTitle>
               <AlertDialogDescription>{description}</AlertDialogDescription>
             </AlertDialogHeader>
-            <Field data-invalid={(attempted && !nameFilled) || undefined}>
+            <Field data-invalid={nameField.invalid(!nameFilled, attempted)}>
               <FieldLabel htmlFor="reveal-name">Namamu</FieldLabel>
               <Input
                 id="reveal-name"
                 value={name}
-                onChange={(e) => setName(e.target.value)}
+                onChange={(e) => nameField.handlers.onChange(e.target.value)}
+                onBlur={nameField.handlers.onBlur}
                 placeholder="Mis. Rina"
-                aria-invalid={attempted && !nameFilled ? true : undefined}
+                aria-invalid={nameField.invalid(!nameFilled, attempted)}
               />
-              {attempted && !nameFilled && <FieldError>Ketik namamu dulu untuk konfirmasi.</FieldError>}
+              {nameField.show(!nameFilled, attempted) && (
+                <FieldError>Ketik namamu dulu untuk konfirmasi.</FieldError>
+              )}
             </Field>
             <AlertDialogFooter>
               <AlertDialogCancel>Batal</AlertDialogCancel>

@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { useTouchedField } from '@/hooks/use-touched-field'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -28,8 +29,10 @@ export function CaptionTemplateDialog({ captionTemplate }: { captionTemplate: st
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [attempted, setAttempted] = useState(false)
   const [value, setValue] = useState(captionTemplate)
+  const [attempted, setAttempted] = useState(false)
+  // Blur reveals the message; the Save button stays enabled (2026-09-24).
+  const templateField = useTouchedField(setValue)
 
   const invalid = value.trim().length === 0
 
@@ -71,19 +74,20 @@ export function CaptionTemplateDialog({ captionTemplate }: { captionTemplate: st
         </DialogDescription>
 
         <FieldGroup>
-          <Field data-invalid={attempted && invalid}>
+          <Field data-invalid={templateField.invalid(invalid, attempted)}>
             <FieldLabel htmlFor="caption-template">Template</FieldLabel>
             <Textarea
               id="caption-template"
               value={value}
-              onChange={(e) => setValue(e.target.value)}
-              aria-invalid={attempted && invalid}
+              onChange={(e) => templateField.handlers.onChange(e.target.value)}
+              onBlur={templateField.handlers.onBlur}
+              aria-invalid={templateField.invalid(invalid, attempted)}
               rows={4}
             />
             <p className="text-sm text-muted-foreground">
               <code>{'{produk}'}</code> = nama produk Content, <code>{'{link}'}</code> = link affiliate produk utama.
             </p>
-            {attempted && invalid && <FieldError>Template caption wajib diisi</FieldError>}
+            {templateField.show(invalid, attempted) && <FieldError>Template caption wajib diisi</FieldError>}
           </Field>
 
           <Field>

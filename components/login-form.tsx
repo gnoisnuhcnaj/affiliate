@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { useTouchedField } from '@/hooks/use-touched-field'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -21,8 +22,13 @@ export function LoginForm({ authEnabled }: { authEnabled: boolean }) {
   const [attempted, setAttempted] = useState(false)
   const [saving, setSaving] = useState(false)
 
-  const missingUsername = attempted && username.trim() === ''
-  const missingPassword = attempted && password.trim() === ''
+  // Blur reveals the problem, submit still forces it (2026-09-24). Two fields,
+  // so two pairs of flags — `attempted` remains the shared "show everything"
+  // switch the submit path sets.
+  const usernameField = useTouchedField(setUsername)
+  const passwordField = useTouchedField(setPassword)
+  const missingUsername = usernameField.show(username.trim() === '', attempted)
+  const missingPassword = passwordField.show(password.trim() === '', attempted)
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -75,7 +81,8 @@ export function LoginForm({ authEnabled }: { authEnabled: boolean }) {
                 autoComplete="username"
                 autoCapitalize="none"
                 value={username}
-                onChange={(e) => setUsername(e.target.value)}
+                onChange={(e) => usernameField.handlers.onChange(e.target.value)}
+                onBlur={usernameField.handlers.onBlur}
                 aria-invalid={missingUsername}
                 autoFocus
               />
@@ -88,7 +95,8 @@ export function LoginForm({ authEnabled }: { authEnabled: boolean }) {
                 type="password"
                 autoComplete="current-password"
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                onChange={(e) => passwordField.handlers.onChange(e.target.value)}
+                onBlur={passwordField.handlers.onBlur}
                 aria-invalid={missingPassword}
               />
               {missingPassword && <p className="text-sm text-destructive">Password wajib diisi.</p>}

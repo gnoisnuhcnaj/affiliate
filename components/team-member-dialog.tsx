@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { useTouchedField } from '@/hooks/use-touched-field'
 import { toast } from 'sonner'
 import {
   AlertDialog,
@@ -76,6 +77,15 @@ export function TeamMemberDialog({
   const [confirmArchive, setConfirmArchive] = useState(false)
   const [archiving, setArchiving] = useState(false)
 
+  // Blur reveals the problem, submit still forces it (2026-09-24). Tipe and
+  // Akses Halaman are picks/checkboxes with no typing phase, so they mark
+  // themselves touched instead of waiting on a blur.
+  const nameField = useTouchedField(setName)
+  const typeField = useTouchedField(() => {})
+  const usernameField = useTouchedField(setUsername)
+  const pagesField = useTouchedField(() => {})
+  const passwordField = useTouchedField(setPassword)
+
   // Reseed the form each time the dialog opens for a different target.
   useEffect(() => {
     if (!open) return
@@ -90,6 +100,14 @@ export function TeamMemberDialog({
     setAttempted(false)
     setConfirmArchive(false)
     setArchiving(false)
+    nameField.reset()
+    typeField.reset()
+    usernameField.reset()
+    pagesField.reset()
+    passwordField.reset()
+    // The field objects are stable, but listing them keeps the effect honest
+    // about what it touches.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, member])
 
   const nameFilled = name.trim().length > 0
@@ -98,6 +116,12 @@ export function TeamMemberDialog({
   const invalidUsername = username.trim() !== '' && !/^[a-z0-9._-]{3,20}$/.test(username.trim())
   const invalidPassword = password !== '' && password.length < 8
   const noPages = !isAgent && !allPages && pages.length === 0
+
+  const missingName = nameField.show(!nameFilled, attempted)
+  const missingType = typeField.show(!typeFilled, attempted)
+  const badUsername = usernameField.show(invalidUsername, attempted)
+  const missingPages = pagesField.show(noPages, attempted)
+  const badPassword = passwordField.show(invalidPassword, attempted)
 
   const handleSubmit = async () => {
     if (!nameFilled || !typeFilled || invalidUsername || invalidPassword || noPages) {
@@ -178,21 +202,29 @@ export function TeamMemberDialog({
           </DialogDescription>
         </DialogHeader>
         <FieldGroup>
-          <Field data-invalid={(attempted && !nameFilled) || undefined}>
+          <Field data-invalid={nameField.invalid(!nameFilled, attempted)}>
             <FieldLabel htmlFor="team-name">Nama</FieldLabel>
             <Input
               id="team-name"
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => nameField.handlers.onChange(e.target.value)}
+              onBlur={nameField.handlers.onBlur}
               placeholder="Rina"
-              aria-invalid={attempted && !nameFilled ? true : undefined}
+              aria-invalid={nameField.invalid(!nameFilled, attempted)}
             />
-            {attempted && !nameFilled && <FieldError>Nama wajib diisi.</FieldError>}
+            {missingName && <FieldError>Nama wajib diisi.</FieldError>}
           </Field>
-          <Field data-invalid={(attempted && !typeFilled) || undefined}>
+          <Field data-invalid={typeField.invalid(!typeFilled, attempted)}>
             <FieldLabel>Tipe</FieldLabel>
-            <Select value={type ?? undefined} onValueChange={setType}>
-              <SelectTrigger className="w-full" aria-invalid={attempted && !typeFilled ? true : undefined}>
+            {/* A pick, not typing — it marks the field left itself. */}
+            <Select
+              value={type ?? undefined}
+              onValueChange={(v) => {
+                setType(v)
+                typeField.markTouched()
+              }}
+            >
+              <SelectTrigger className="w-full" aria-invalid={typeField.invalid(!typeFilled, attempted)}>
                 <SelectValue placeholder="Pilih tipe anggota" />
               </SelectTrigger>
               <SelectContent>
@@ -203,21 +235,22 @@ export function TeamMemberDialog({
                 ))}
               </SelectContent>
             </Select>
-            {attempted && !typeFilled && <FieldError>Pilih tipe terlebih dahulu.</FieldError>}
+            {missingType && <FieldError>Pilih tipe terlebih dahulu.</FieldError>}
           </Field>
           {!isAgent && (
             <>
-              <Field data-invalid={(attempted && invalidUsername) || undefined}>
+              <Field data-invalid={usernameField.invalid(invalidUsername, attempted)}>
                 <FieldLabel htmlFor="team-username">Username (login)</FieldLabel>
                 <Input
                   id="team-username"
                   value={username}
-                  onChange={(e) => setUsername(e.target.value)}
+                  onChange={(e) => usernameField.handlers.onChange(e.target.value)}
+                  onBlur={usernameField.handlers.onBlur}
                   placeholder="rina"
                   autoCapitalize="none"
-                  aria-invalid={attempted && invalidUsername ? true : undefined}
+                  aria-invalid={usernameField.invalid(invalidUsername, attempted)}
                 />
-                {attempted && invalidUsername && (
+                {badUsername && (
                   <FieldError>Username 3-20 karakter: huruf kecil, angka, titik, garis bawah, atau strip.</FieldError>
                 )}
               </Field>
@@ -236,13 +269,19 @@ export function TeamMemberDialog({
                   </SelectContent>
                 </Select>
               </Field>
-              <Field data-invalid={(attempted && noPages) || undefined}>
+              <Field data-invalid={pagesField.invalid(noPages, attempted)}>
                 <FieldLabel>Akses Halaman</FieldLabel>
+                {/* Toggling "semua halaman" off is the deliberate act that
+                    exposes the (empty) page list — mark it touched there, and
+                    on every page checkbox too, since none of it is typed. */}
                 <label className="flex items-center gap-2 text-sm font-normal">
                   <Checkbox
                     id="team-all-pages"
                     checked={allPages}
-                    onCheckedChange={(v) => setAllPages(v === true)}
+                    onCheckedChange={(v) => {
+                      setAllPages(v === true)
+                      pagesField.markTouched()
+                    }}
                   />
                   Akses semua halaman
                 </label>
@@ -261,11 +300,12 @@ export function TeamMemberDialog({
                             <label key={page.key} className="flex items-center gap-2 text-sm font-normal">
                               <Checkbox
                                 checked={checked}
-                                onCheckedChange={(v) =>
+                                onCheckedChange={(v) => {
                                   setPages((prev) =>
                                     v === true ? [...prev, page.key] : prev.filter((k) => k !== page.key),
                                   )
-                                }
+                                  pagesField.markTouched()
+                                }}
                               />
                               {page.label}
                             </label>
@@ -275,20 +315,21 @@ export function TeamMemberDialog({
                     ))}
                   </div>
                 )}
-                {attempted && noPages && <FieldError>Pilih minimal satu halaman.</FieldError>}
+                {missingPages && <FieldError>Pilih minimal satu halaman.</FieldError>}
               </Field>
-              <Field data-invalid={(attempted && invalidPassword) || undefined}>
+              <Field data-invalid={passwordField.invalid(invalidPassword, attempted)}>
                 <FieldLabel htmlFor="team-password">Password {member ? '(kosongkan = tidak diubah)' : ''}</FieldLabel>
                 <Input
                   id="team-password"
                   type="password"
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  onChange={(e) => passwordField.handlers.onChange(e.target.value)}
+                  onBlur={passwordField.handlers.onBlur}
                   placeholder="Minimal 8 karakter"
                   autoComplete="new-password"
-                  aria-invalid={attempted && invalidPassword ? true : undefined}
+                  aria-invalid={passwordField.invalid(invalidPassword, attempted)}
                 />
-                {attempted && invalidPassword && <FieldError>Password minimal 8 karakter.</FieldError>}
+                {badPassword && <FieldError>Password minimal 8 karakter.</FieldError>}
               </Field>
             </>
           )}

@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { useTouchedField } from '@/hooks/use-touched-field'
 import {
   Dialog,
   DialogContent,
@@ -35,11 +36,14 @@ export function AccountEngineLinkDialog({
   const [integrationId, setIntegrationId] = useState('')
   const [attempted, setAttempted] = useState(false)
   const [saving, setSaving] = useState(false)
+  // Blur speaks up; the Save button stays enabled (2026-09-24).
+  const idField = useTouchedField(setIntegrationId)
 
   useEffect(() => {
     if (!account) return
     setIntegrationId('')
     setAttempted(false)
+    idField.reset()
   }, [account])
 
   const filled = integrationId.trim().length > 0
@@ -81,16 +85,17 @@ export function AccountEngineLinkDialog({
           terhubung setelah koneksinya diperiksa.
         </DialogDescription>
 
-        <Field data-invalid={attempted && !filled}>
+        <Field data-invalid={idField.invalid(!filled, attempted)}>
           <FieldLabel htmlFor="engine-integration-id">Integration id</FieldLabel>
           <Input
             id="engine-integration-id"
             value={integrationId}
-            onChange={(e) => setIntegrationId(e.target.value)}
+            onChange={(e) => idField.handlers.onChange(e.target.value)}
+            onBlur={idField.handlers.onBlur}
             placeholder="Tempel id integration..."
-            aria-invalid={attempted && !filled}
+            aria-invalid={idField.invalid(!filled, attempted)}
           />
-          {attempted && !filled && <FieldError>Integration id wajib diisi</FieldError>}
+          {idField.show(!filled, attempted) && <FieldError>Integration id wajib diisi</FieldError>}
         </Field>
 
         <DialogFooter>

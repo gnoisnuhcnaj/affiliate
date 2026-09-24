@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
+import { useTouchedField } from '@/hooks/use-touched-field'
 import { toast } from 'sonner'
 import { Check, ChevronsUpDown, Sparkles, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -159,6 +160,16 @@ export function NewUnggahanDialog({
   const [productPickerOpen, setProductPickerOpen] = useState(false)
   const [contentPickerOpen, setContentPickerOpen] = useState(false)
 
+  // Blur reveals the problem, submit still forces it (2026-09-24). The four
+  // pickers (content, platform, product, akun) have no typing phase, so a
+  // deliberate pick marks them touched; only the two Inputs blur.
+  const contentField = useTouchedField(() => {})
+  const platformField = useTouchedField(() => {})
+  const dateField = useTouchedField(setUploadedAt)
+  const productsField = useTouchedField(() => {})
+  const accountField = useTouchedField(() => {})
+  const linkField = useTouchedField(setLinkUpload)
+
   // Reseed whenever the dialog opens for a different target.
   useEffect(() => {
     if (!open) return
@@ -173,6 +184,15 @@ export function NewUnggahanDialog({
     setMusic(unggahan?.music ?? '')
     setNotes(unggahan?.notes ?? '')
     setAttempted(false)
+    contentField.reset()
+    platformField.reset()
+    dateField.reset()
+    productsField.reset()
+    accountField.reset()
+    linkField.reset()
+    // The field objects are stable, but listing them keeps the effect honest
+    // about what it touches.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, unggahan])
 
   // New rows default PIC to whoever is logged in (staff or agent identity);
@@ -226,6 +246,8 @@ export function NewUnggahanDialog({
 
   const toggleProduct = (id: string) => {
     setSelectedProductIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+    // Toggling is the completion here — same reasoning as the other pickers.
+    productsField.markTouched()
   }
 
   /** Fill the caption from the selected products' live links; stays editable. */
@@ -273,8 +295,11 @@ export function NewUnggahanDialog({
     const normalized = normalizePostUrl(value)
     if (normalized === null) return
     const detected = detectPlatform(normalized)
-    if (detected && !platform) setPlatform(detected)
-    else if (detected && platform !== detected) setPlatform(detected)
+    if (detected && !platform) {
+      setPlatform(detected)
+      // A detected platform is a fill just as much as a picked one.
+      platformField.markTouched()
+    } else if (detected && platform !== detected) setPlatform(detected)
     const handle = suggestSocialAccountHandle(normalized)
     if (!handle) return
     const match = accounts.find(
@@ -292,6 +317,13 @@ export function NewUnggahanDialog({
     link: !unggahan || linkUpload.trim().length > 0,
     date: uploadedAt.trim().length > 0,
   }
+
+  const missingContent = contentField.show(!filled.content, attempted)
+  const missingPlatform = platformField.show(!filled.platform, attempted)
+  const missingDate = dateField.show(!filled.date, attempted)
+  const missingProducts = productsField.show(!filled.products, attempted)
+  const missingAccount = accountField.show(!filled.account, attempted)
+  const missingLink = linkField.show(!filled.link, attempted)
 
   const handleSubmit = async () => {
     if (!filled.products || !filled.content || !filled.platform || !filled.account || !filled.link || !filled.date) {
@@ -348,7 +380,7 @@ export function NewUnggahanDialog({
           </DialogDescription>
         </DialogHeader>
         <FieldGroup>
-          <Field data-invalid={attempted && !filled.content ? true : undefined}>
+          <Field data-invalid={contentField.invalid(!filled.content, attempted)}>
             <FieldLabel>Content</FieldLabel>
             <Popover open={contentPickerOpen} onOpenChange={setContentPickerOpen}>
               <PopoverTrigger asChild>
@@ -357,7 +389,7 @@ export function NewUnggahanDialog({
                   role="combobox"
                   aria-expanded={contentPickerOpen}
                   className="w-full justify-between font-normal"
-                  aria-invalid={attempted && !filled.content ? true : undefined}
+                  aria-invalid={contentField.invalid(!filled.content, attempted)}
                 >
                   {chosenItem ? chosenItem.contentCode ?? chosenItem.name : 'Pilih content...'}
                   <ChevronsUpDown className="ml-auto size-4 shrink-0 opacity-50" />
@@ -378,6 +410,8 @@ export function NewUnggahanDialog({
                             if (c.id !== itemId) setSelectedProductIds([])
                             setItemId(c.id)
                             setContentPickerOpen(false)
+                            // A committed pick is the completion — no blur to wait for.
+                            contentField.markTouched()
                           }}
                         >
                           <Check className={`mr-2 size-4 ${c.id === itemId ? 'opacity-100' : 'opacity-0'}`} />
@@ -389,7 +423,7 @@ export function NewUnggahanDialog({
                 </Command>
               </PopoverContent>
             </Popover>
-            {attempted && !filled.content && <FieldError>Content wajib dipilih.</FieldError>}
+            {missingContent && <FieldError>Content wajib dipilih.</FieldError>}
           </Field>
 
           {/* Auto-derived from the chosen item — display only, never picked. */}
@@ -405,10 +439,18 @@ export function NewUnggahanDialog({
           </Field>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field data-invalid={attempted && !filled.platform ? true : undefined}>
+            <Field data-invalid={platformField.invalid(!filled.platform, attempted)}>
               <FieldLabel>Platform</FieldLabel>
-              <Select value={platform} onValueChange={setPlatform}>
-                <SelectTrigger className="w-full" aria-invalid={attempted && !filled.platform ? true : undefined}>
+              {/* Also filled by link auto-detection, so the pick marks it touched
+                  and applyLinkDetection does the same when it fills one. */}
+              <Select
+                value={platform}
+                onValueChange={(v) => {
+                  setPlatform(v)
+                  platformField.markTouched()
+                }}
+              >
+                <SelectTrigger className="w-full" aria-invalid={platformField.invalid(!filled.platform, attempted)}>
                   <SelectValue placeholder="Otomatis dari URL" />
                 </SelectTrigger>
                 <SelectContent>
@@ -419,27 +461,28 @@ export function NewUnggahanDialog({
                   ))}
                 </SelectContent>
               </Select>
-              {attempted && !filled.platform && <FieldError>Pilih platform.</FieldError>}
+              {missingPlatform && <FieldError>Pilih platform.</FieldError>}
             </Field>
 
             {/* A CLOCK, not just a day. The recorded time is what the step
                 subtitles print, and a day-only value can only ever render as
                 midnight — an hour nobody entered. Older Unggahan keep their
                 day-only value (see `hasClockTime`); new ones carry the time. */}
-            <Field data-invalid={attempted && !filled.date ? true : undefined}>
+            <Field data-invalid={dateField.invalid(!filled.date, attempted)}>
               <FieldLabel htmlFor="unggah-date">Tanggal &amp; jam (WIB)</FieldLabel>
               <Input
                 id="unggah-date"
                 type="datetime-local"
                 value={uploadedAt}
-                onChange={(e) => setUploadedAt(e.target.value)}
-                aria-invalid={attempted && !filled.date ? true : undefined}
+                onChange={(e) => dateField.handlers.onChange(e.target.value)}
+                onBlur={dateField.handlers.onBlur}
+                aria-invalid={dateField.invalid(!filled.date, attempted)}
               />
-              {attempted && !filled.date && <FieldError>Tanggal dan jam wajib diisi.</FieldError>}
+              {missingDate && <FieldError>Tanggal dan jam wajib diisi.</FieldError>}
             </Field>
           </div>
 
-          <Field data-invalid={attempted && !filled.products ? true : undefined}>
+          <Field data-invalid={productsField.invalid(!filled.products, attempted)}>
             <FieldLabel>Product</FieldLabel>
             <Popover open={productPickerOpen} onOpenChange={setProductPickerOpen}>
               <PopoverTrigger asChild>
@@ -449,7 +492,7 @@ export function NewUnggahanDialog({
                   aria-expanded={productPickerOpen}
                   disabled={!itemId}
                   className="w-full justify-between font-normal"
-                  aria-invalid={attempted && !filled.products ? true : undefined}
+                  aria-invalid={productsField.invalid(!filled.products, attempted)}
                 >
                   {selectedProductIds.length > 0
                     ? `${selectedProductIds.length} produk dipilih`
@@ -510,17 +553,20 @@ export function NewUnggahanDialog({
                 ))}
               </div>
             )}
-            {attempted && !filled.products && <FieldError>Pilih minimal satu produk.</FieldError>}
+            {missingProducts && <FieldError>Pilih minimal satu produk.</FieldError>}
           </Field>
 
-          <Field data-invalid={attempted && !filled.account ? true : undefined}>
+          <Field data-invalid={accountField.invalid(!filled.account, attempted)}>
             <FieldLabel>Akun Sosmed</FieldLabel>
             <Select
               value={socialAccountId || undefined}
-              onValueChange={setSocialAccountId}
+              onValueChange={(v) => {
+                setSocialAccountId(v)
+                accountField.markTouched()
+              }}
               disabled={!platform}
             >
-              <SelectTrigger className="w-full" aria-invalid={attempted && !filled.account ? true : undefined}>
+              <SelectTrigger className="w-full" aria-invalid={accountField.invalid(!filled.account, attempted)}>
                 <SelectValue placeholder={platform ? 'Pilih akun' : 'Pilih platform dulu'} />
               </SelectTrigger>
               <SelectContent>
@@ -534,7 +580,7 @@ export function NewUnggahanDialog({
             {platform && matchingAccounts.length === 0 && (
               <p className="text-xs text-muted-foreground">Belum ada akun {PLATFORM_LABELS[platform]} terdaftar di /Akun.</p>
             )}
-            {attempted && !filled.account && <FieldError>Akun sosmed wajib dipilih.</FieldError>}
+            {missingAccount && <FieldError>Akun sosmed wajib dipilih.</FieldError>}
           </Field>
 
           <Field>
@@ -605,15 +651,20 @@ export function NewUnggahanDialog({
                 <Input id="unggah-notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
               </Field>
 
-              <Field data-invalid={(attempted && !filled.link) || undefined}>
+              <Field data-invalid={linkField.invalid(!filled.link, attempted)}>
                 <FieldLabel htmlFor="unggah-link">Link upload</FieldLabel>
                 <Input
                   id="unggah-link"
                   value={linkUpload}
-                  onChange={(e) => setLinkUpload(e.target.value)}
-                  onBlur={() => applyLinkDetection(linkUpload)}
+                  onChange={(e) => linkField.handlers.onChange(e.target.value)}
+                  // Detection reads the field's committed value, so the touched
+                  // flag has to be raised on the same blur.
+                  onBlur={() => {
+                    linkField.handlers.onBlur()
+                    applyLinkDetection(linkUpload)
+                  }}
                   placeholder="Tempel URL postingan..."
-                  aria-invalid={attempted && !filled.link ? true : undefined}
+                  aria-invalid={linkField.invalid(!filled.link, attempted)}
                 />
                 {/* Same normalization as applyLinkDetection, so a bare pasted
                     link reports the platform it really belongs to instead of
@@ -631,7 +682,7 @@ export function NewUnggahanDialog({
                     <p className="text-xs text-destructive">URL belum dikenali sebagai salah satu dari 5 platform.</p>
                   )
                 })()}
-                {attempted && !filled.link && <FieldError>Link upload wajib diisi.</FieldError>}
+                {missingLink && <FieldError>Link upload wajib diisi.</FieldError>}
               </Field>
             </div>
           )}

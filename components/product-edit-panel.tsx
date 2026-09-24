@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { useTouchedField } from '@/hooks/use-touched-field'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { Autocomplete } from './autocomplete-combobox'
@@ -118,6 +119,20 @@ export function ProductEditPanel({
     product.tiktokLink ?? '',
   ].join('|')
 
+  // Blur reveals the problem, submit still forces it (2026-09-24). The brand
+  // and PIC are committed by picking rather than by finishing a typing pass —
+  // `Autocomplete` exposes no onBlur and the Select has no typing phase — so
+  // both use `markTouched` on the pick itself. The TikTok link is optional and
+  // already reports its own format error, so it keeps no touched state.
+  const nameField = useTouchedField(setName)
+  const brandField = useTouchedField((value) => setBrand(value || null))
+  const shopeeField = useTouchedField(setShopeeLink)
+  const picField = useTouchedField(setPicMemberId)
+  const { reset: resetNameField } = nameField
+  const { reset: resetBrandField } = brandField
+  const { reset: resetShopeeField } = shopeeField
+  const { reset: resetPicField } = picField
+
   if (seededFrom !== seedKey) {
     setSeededFrom(seedKey)
     setName(product.productName)
@@ -126,6 +141,12 @@ export function ProductEditPanel({
     setTiktokLink(product.tiktokLink ?? '')
     setPicMemberId(product.picMemberId)
     setAttempted(false)
+    // The drafts just went back to the stored values, so any message the
+    // operator already earned for them is stale too.
+    resetNameField()
+    resetBrandField()
+    resetShopeeField()
+    resetPicField()
   }
 
   const shopeeError = platformLinkError('shopee', shopeeLink)
@@ -147,6 +168,11 @@ export function ProductEditPanel({
     setTiktokLink(product.tiktokLink ?? '')
     setPicMemberId(product.picMemberId)
     setAttempted(false)
+    // Re-seeding the values invalidates whatever the operator had been told.
+    resetNameField()
+    resetBrandField()
+    resetShopeeField()
+    resetPicField()
     // Drop the unsent files and their blob URLs, and un-mark removals.
     for (const p of photos) {
       if (p.file) URL.revokeObjectURL(p.url)
@@ -266,29 +292,35 @@ export function ProductEditPanel({
           {/* Brand first, then the name: the operator picks (or types) the brand
               they are cataloguing under and only then identifies the product
               inside it — the same top-down order the brand filter implies. */}
-          <Field data-invalid={(attempted && !brand?.trim()) || undefined}>
+          <Field data-invalid={brandField.invalid(!brand?.trim(), attempted)}>
             <FieldLabel>Brand</FieldLabel>
             <Autocomplete
               options={brandOptions}
               value={brand}
-              onChange={setBrand}
+              onChange={(value) => {
+                brandField.handlers.onChange(value ?? '')
+                // The combobox commits on pick/Enter and has no onBlur of its
+                // own to hand us, so the commit is what marks it touched.
+                brandField.markTouched()
+              }}
               placeholder="Pilih brand atau ketik yang baru"
               allowCreate
-              invalid={attempted && !brand?.trim()}
+              invalid={brandField.show(!brand?.trim(), attempted)}
             />
-            {attempted && !brand?.trim() && <FieldError>Brand wajib diisi.</FieldError>}
+            {brandField.show(!brand?.trim(), attempted) && <FieldError>Brand wajib diisi.</FieldError>}
           </Field>
 
-          <Field data-invalid={(attempted && !name.trim()) || undefined}>
+          <Field data-invalid={nameField.invalid(!name.trim(), attempted)}>
             <FieldLabel htmlFor="edit-panel-name">Nama Produk</FieldLabel>
             <Input
               id="edit-panel-name"
               value={name}
-              onChange={(e) => setName(e.target.value)}
-              aria-invalid={(attempted && !name.trim()) || undefined}
+              onChange={(e) => nameField.handlers.onChange(e.target.value)}
+              onBlur={nameField.handlers.onBlur}
+              aria-invalid={nameField.invalid(!name.trim(), attempted)}
               disabled={saving}
             />
-            {attempted && !name.trim() && <FieldError>Nama produk wajib diisi.</FieldError>}
+            {nameField.show(!name.trim(), attempted) && <FieldError>Nama produk wajib diisi.</FieldError>}
           </Field>
 
           {/* The rule separates identity (brand + name, above) from the
@@ -296,21 +328,25 @@ export function ProductEditPanel({
               no longer draws its own, so the pair below stays single. */}
           <Separator />
 
-          <Field data-invalid={(attempted && (shopeeError !== null || !shopeeLink.trim())) || undefined}>
+          <Field data-invalid={shopeeError !== null || undefined}>
             <FieldLabel htmlFor="edit-panel-shopee">Link produk Shopee</FieldLabel>
             <div className="flex items-center gap-2">
               <Input
                 id="edit-panel-shopee"
                 value={shopeeLink}
-                onChange={(e) => setShopeeLink(e.target.value)}
-                aria-invalid={(attempted && (shopeeError !== null || !shopeeLink.trim())) || undefined}
+                onChange={(e) => shopeeField.handlers.onChange(e.target.value)}
+                onBlur={shopeeField.handlers.onBlur}
+                aria-invalid={shopeeField.invalid(shopeeError !== null || !shopeeLink.trim(), attempted)}
                 className="flex-1 truncate font-mono text-xs"
                 placeholder="Belum diisi"
                 disabled={saving}
               />
             </div>
+            {/* The format error is not part of the touched pattern — it has
+                always shown the moment it exists, and gating it would only hide
+                a problem the operator is looking at. */}
             {shopeeError !== null && <FieldError>{shopeeError}</FieldError>}
-            {attempted && !shopeeLink.trim() && !shopeeError && (
+            {shopeeField.show(!shopeeLink.trim(), attempted) && !shopeeError && (
               <FieldError>Link produk Shopee wajib diisi.</FieldError>
             )}
           </Field>
@@ -346,10 +382,17 @@ export function ProductEditPanel({
               </span>
             </Field>
 
-            <Field data-invalid={(attempted && !picMemberId) || undefined}>
+            <Field data-invalid={picField.invalid(!picMemberId, attempted)}>
               <FieldLabel>PIC Register</FieldLabel>
-              <Select value={picMemberId ?? undefined} onValueChange={setPicMemberId} disabled={saving}>
-                <SelectTrigger className="w-full" aria-invalid={(attempted && !picMemberId) || undefined}>
+              <Select
+                value={picMemberId ?? undefined}
+                onValueChange={(value) => {
+                  picField.handlers.onChange(value)
+                  picField.markTouched()
+                }}
+                disabled={saving}
+              >
+                <SelectTrigger className="w-full" aria-invalid={picField.invalid(!picMemberId, attempted)}>
                   <SelectValue placeholder="Pilih PIC" />
                 </SelectTrigger>
                 <SelectContent>
@@ -360,7 +403,7 @@ export function ProductEditPanel({
                   ))}
                 </SelectContent>
               </Select>
-              {attempted && !picMemberId && <FieldError>PIC wajib dipilih.</FieldError>}
+              {picField.show(!picMemberId, attempted) && <FieldError>PIC wajib dipilih.</FieldError>}
             </Field>
           </div>
         </FieldGroup>

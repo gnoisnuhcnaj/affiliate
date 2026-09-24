@@ -39,6 +39,14 @@ export function AffiliateLinkSection({ productId }: { productId: string }) {
   const [linkDraft, setLinkDraft] = useState('')
   const [accountDraft, setAccountDraft] = useState<string | null>(null)
   const [attempted, setAttempted] = useState(false)
+  /**
+   * Has this editor been visited? (2026-09-24)
+   *
+   * ONE message covers both controls here ("Isi link dan pilih akun"), so one
+   * flag for the pair — a per-field hook would ask for each on its own, which
+   * is not what this editor asks. Leaving either control speaks up.
+   */
+  const [touched, setTouched] = useState(false)
   const [saving, setSaving] = useState(false)
   // Same predicate as the register form, the list's Aksi button, and the server
   // gate — so this section never offers an edit or delete the API would refuse
@@ -80,6 +88,7 @@ export function AffiliateLinkSection({ productId }: { productId: string }) {
     setLinkDraft(existing?.link ?? '')
     setAccountDraft(existing?.accountId ?? null)
     setAttempted(false)
+    setTouched(false)
   }
 
   const saveLink = async () => {
@@ -133,12 +142,25 @@ export function AffiliateLinkSection({ productId }: { productId: string }) {
           <div className="flex flex-col gap-2">
             <Input
               value={linkDraft}
-              onChange={(e) => setLinkDraft(e.target.value)}
+              onChange={(e) => {
+                setLinkDraft(e.target.value)
+                setTouched(true)
+              }}
+              onBlur={() => setTouched(true)}
               placeholder={`https://${platform}.example/...`}
-              aria-invalid={(attempted && !linkDraft.trim()) || undefined}
+              aria-invalid={((touched || attempted) && !linkDraft.trim()) || undefined}
             />
-            <Select value={accountDraft ?? undefined} onValueChange={setAccountDraft}>
-              <SelectTrigger className="w-full" aria-invalid={(attempted && !accountDraft) || undefined}>
+            <Select
+              value={accountDraft ?? undefined}
+              onValueChange={(v) => {
+                setAccountDraft(v)
+                setTouched(true)
+              }}
+            >
+              <SelectTrigger
+                className="w-full"
+                aria-invalid={((touched || attempted) && !accountDraft) || undefined}
+              >
                 <SelectValue placeholder="Pilih akun affiliate" />
               </SelectTrigger>
               <SelectContent>
@@ -154,7 +176,7 @@ export function AffiliateLinkSection({ productId }: { productId: string }) {
                 Belum ada Akun Affiliate {label}. Tambahkan dulu di halaman Akun.
               </p>
             )}
-            {attempted && (!linkDraft.trim() || !accountDraft) && (
+            {(touched || attempted) && (!linkDraft.trim() || !accountDraft) && (
               <p className="text-sm text-destructive">Isi link dan pilih akun affiliate.</p>
             )}
             <div className="flex gap-2">

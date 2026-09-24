@@ -8,6 +8,7 @@ import { type PicMemberOption } from '@/components/gallery-upload-sheet'
 import { affiliateLinkLabel } from '@/lib/affiliate-labels'
 import { canEditAffiliateLinks } from '@/lib/pages'
 import { useCurrentUser } from '@/hooks/use-current-user'
+import { useTouchedField } from '@/hooks/use-touched-field'
 import { platformLinkError } from '@/lib/products'
 import { GlowEffect } from '@/components/core/glow-effect'
 import { ProductPhotoPicker } from '@/components/product-photo-picker'
@@ -114,6 +115,35 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
   const shopeeAffiliateValid = Boolean(affiliateShopeeLink.trim()) === Boolean(affiliateShopeeAccountId)
   const tiktokAffiliateValid = Boolean(affiliateTiktokLink.trim()) === Boolean(affiliateTiktokAccountId)
 
+  // Blur reveals the problem, submit still forces it (2026-09-24) — the button
+  // is never disabled for an empty form, only the timing of the message moves.
+  // The four picks (brand, PIC, two owner accounts) have no typing phase, so
+  // their deliberate pick is the completion: `markTouched` there, blur
+  // everywhere else.
+  // The photo queue is the one exception: it has neither an input nor a
+  // natural focusable to leave — it is a file picker + drag strip — so there
+  // is no blur to hook and its message stays submit-only.
+  const photoField = useTouchedField(() => {})
+  const brandField = useTouchedField(() => {})
+  const nameField = useTouchedField(setName)
+  const shopeeField = useTouchedField(setShopeeLink)
+  const tiktokField = useTouchedField(setTiktokLink)
+  const affiliateShopeeField = useTouchedField(setAffiliateShopeeLink)
+  const affiliateTiktokField = useTouchedField(setAffiliateTiktokLink)
+  const picField = useTouchedField(() => {})
+
+  const missingPhoto = photoField.show(!photoFilled, attempted)
+  const missingBrand = brandField.show(!brandFilled, attempted)
+  const missingName = nameField.show(!nameFilled, attempted)
+  const missingShopee = shopeeField.show(!shopeeFilled, attempted)
+  const badShopeeLink = shopeeField.show(shopeeLinkError, attempted)
+  const badTiktokLink = tiktokField.show(tiktokLinkError, attempted)
+  const badShopeePair = affiliateShopeeField.show(!shopeeAffiliateValid, attempted)
+  const badShopeeAffiliateLink = affiliateShopeeField.show(shopeeAffiliateLinkError, attempted)
+  const badTiktokPair = affiliateTiktokField.show(!tiktokAffiliateValid, attempted)
+  const badTiktokAffiliateLink = affiliateTiktokField.show(tiktokAffiliateLinkError, attempted)
+  const missingPic = picField.show(!picFilled, attempted)
+
   // Every pick APPENDS to the queue and the preview jumps to the newest slide.
   const handlePickFiles = useCallback((picked: FileList | null) => {
     if (!picked || picked.length === 0) return
@@ -182,6 +212,14 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
     setAffiliateTiktokLink('')
     setAffiliateTiktokAccountId(null)
     setAttempted(false)
+    photoField.reset()
+    brandField.reset()
+    nameField.reset()
+    shopeeField.reset()
+    tiktokField.reset()
+    affiliateShopeeField.reset()
+    affiliateTiktokField.reset()
+    picField.reset()
   }
 
   const handleOpenChange = (next: boolean) => {
@@ -271,7 +309,7 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
           <ProductPhotoPicker
             previewUrl={previewUrl}
             onPickFiles={handlePickFiles}
-            invalid={attempted && !photoFilled}
+            invalid={missingPhoto}
             label="foto produk"
             multiple
             fileCount={photos.length}
@@ -313,72 +351,89 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto p-6 pb-2">
           <FieldGroup>
-          <Field data-invalid={attempted && !brandFilled}>
+          <Field data-invalid={brandField.invalid(!brandFilled, attempted)}>
             <FieldLabel>Nama brand</FieldLabel>
             <Autocomplete
               options={brandOptions}
               value={brand}
-              onChange={setBrand}
+              // A committed brand is a deliberate pick, so the field counts as
+              // left the moment one lands — no blur to wait for.
+              onChange={(v) => {
+                setBrand(v)
+                brandField.markTouched()
+              }}
               placeholder="Pilih brand atau ketik yang baru"
               allowCreate
-              invalid={attempted && !brandFilled}
+              invalid={brandField.invalid(!brandFilled, attempted)}
             />
-            {attempted && !brandFilled && (
+            {missingBrand && (
               <FieldError>Pilih brand dari daftar, atau ketik nama baru lalu pilih “Baru: …”.</FieldError>
             )}
           </Field>
-          <Field data-invalid={attempted && !nameFilled}>
+          <Field data-invalid={nameField.invalid(!nameFilled, attempted)}>
             <FieldLabel htmlFor="name">Nama produk</FieldLabel>
             <Input
               id="name"
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => nameField.handlers.onChange(e.target.value)}
+              onBlur={nameField.handlers.onBlur}
               placeholder="Yellow Dress"
-              aria-invalid={(attempted && !nameFilled) || undefined}
+              aria-invalid={nameField.invalid(!nameFilled, attempted)}
             />
-            {attempted && !nameFilled && <FieldError>Nama produk wajib diisi.</FieldError>}
+            {missingName && <FieldError>Nama produk wajib diisi.</FieldError>}
           </Field>
-          <Field data-invalid={attempted && (!shopeeFilled || !shopeeLinkValid)}>
+          <Field data-invalid={shopeeField.invalid(!shopeeFilled || !shopeeLinkValid, attempted)}>
             <FieldLabel htmlFor="shopee">Link produk Shopee</FieldLabel>
             <Input
               id="shopee"
               value={shopeeLink}
-              onChange={(e) => setShopeeLink(e.target.value)}
+              onChange={(e) => shopeeField.handlers.onChange(e.target.value)}
+              onBlur={shopeeField.handlers.onBlur}
               placeholder="https://shopee.co.id/..."
-              aria-invalid={(attempted && (!shopeeFilled || !shopeeLinkValid)) || undefined}
+              aria-invalid={shopeeField.invalid(!shopeeFilled || !shopeeLinkValid, attempted)}
             />
-            {attempted && !shopeeFilled && <FieldError>Link produk Shopee wajib diisi.</FieldError>}
-            {attempted && shopeeFilled && shopeeLinkError && <FieldError>{shopeeLinkError}</FieldError>}
+            {missingShopee && <FieldError>Link produk Shopee wajib diisi.</FieldError>}
+            {badShopeeLink && <FieldError>{shopeeLinkError}</FieldError>}
           </Field>
-          <Field data-invalid={attempted && !tiktokLinkValid}>
+          <Field data-invalid={tiktokField.invalid(!tiktokLinkValid, attempted)}>
             <FieldLabel htmlFor="tiktok">Link produk TikTok (opsional)</FieldLabel>
             <Input
               id="tiktok"
               value={tiktokLink}
-              onChange={(e) => setTiktokLink(e.target.value)}
+              onChange={(e) => tiktokField.handlers.onChange(e.target.value)}
+              onBlur={tiktokField.handlers.onBlur}
               placeholder="https://www.tiktok.com/shop/..."
-              aria-invalid={(attempted && !tiktokLinkValid) || undefined}
+              aria-invalid={tiktokField.invalid(!tiktokLinkValid, attempted)}
             />
-            {attempted && tiktokLinkError && <FieldError>{tiktokLinkError}</FieldError>}
+            {badTiktokLink && <FieldError>{tiktokLinkError}</FieldError>}
           </Field>
 
           {showAffiliateFields && (
           <>
           {/* Optional affiliate links with their owner account — pairwise: link needs its account */}
-          <Field data-invalid={attempted && !shopeeAffiliateValid}>
+          <Field data-invalid={affiliateShopeeField.invalid(!shopeeAffiliateValid, attempted)}>
             <FieldLabel htmlFor="affiliate-shopee">{affiliateLinkLabel('shopee')} (opsional)</FieldLabel>
             <Input
               id="affiliate-shopee"
               value={affiliateShopeeLink}
-              onChange={(e) => setAffiliateShopeeLink(e.target.value)}
+              onChange={(e) => affiliateShopeeField.handlers.onChange(e.target.value)}
+              onBlur={affiliateShopeeField.handlers.onBlur}
               placeholder="https://s.shopee.co.id/..."
-              aria-invalid={attempted && !shopeeAffiliateValid ? true : undefined}
+              aria-invalid={affiliateShopeeField.invalid(!shopeeAffiliateValid, attempted)}
             />
+            {/* The account half of the pair is a pick, not typing — it marks the
+                pair touched itself, since the link's blur already ran. */}
             <Select
               value={affiliateShopeeAccountId ?? undefined}
-              onValueChange={setAffiliateShopeeAccountId}
+              onValueChange={(v) => {
+                setAffiliateShopeeAccountId(v)
+                affiliateShopeeField.markTouched()
+              }}
             >
-              <SelectTrigger className="w-full" aria-invalid={attempted && !shopeeAffiliateValid ? true : undefined}>
+              <SelectTrigger
+                className="w-full"
+                aria-invalid={affiliateShopeeField.invalid(!shopeeAffiliateValid, attempted)}
+              >
                 <SelectValue placeholder="Pilih akun affiliate pemilik link" />
               </SelectTrigger>
               <SelectContent>
@@ -396,25 +451,36 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
                 Belum ada Akun Affiliate Shopee — daftarkan dulu di halaman Akun.
               </p>
             )}
-            {attempted && !shopeeAffiliateValid && (
-              <FieldError>Link dan akun affiliate harus diisi berpasangan.</FieldError>
-            )}
-            {attempted && shopeeAffiliateLinkError && <FieldError>{shopeeAffiliateLinkError}</FieldError>}
+            {badShopeePair && <FieldError>Link dan akun affiliate harus diisi berpasangan.</FieldError>}
+            {badShopeeAffiliateLink && <FieldError>{shopeeAffiliateLinkError}</FieldError>}
           </Field>
-          <Field data-invalid={attempted && (!tiktokAffiliateValid || tiktokAffiliateLinkError !== null)}>
+          <Field
+            data-invalid={affiliateTiktokField.invalid(
+              !tiktokAffiliateValid || tiktokAffiliateLinkError !== null,
+              attempted,
+            )}
+          >
             <FieldLabel htmlFor="affiliate-tiktok">{affiliateLinkLabel('tiktok')} (opsional)</FieldLabel>
             <Input
               id="affiliate-tiktok"
               value={affiliateTiktokLink}
-              onChange={(e) => setAffiliateTiktokLink(e.target.value)}
+              onChange={(e) => affiliateTiktokField.handlers.onChange(e.target.value)}
+              onBlur={affiliateTiktokField.handlers.onBlur}
               placeholder="https://vt.tiktok.com/..."
-              aria-invalid={attempted && !tiktokAffiliateValid ? true : undefined}
+              aria-invalid={affiliateTiktokField.invalid(!tiktokAffiliateValid, attempted)}
             />
+            {/* Same pairing as Shopee: the account pick marks the pair touched. */}
             <Select
               value={affiliateTiktokAccountId ?? undefined}
-              onValueChange={setAffiliateTiktokAccountId}
+              onValueChange={(v) => {
+                setAffiliateTiktokAccountId(v)
+                affiliateTiktokField.markTouched()
+              }}
             >
-              <SelectTrigger className="w-full" aria-invalid={attempted && !tiktokAffiliateValid ? true : undefined}>
+              <SelectTrigger
+                className="w-full"
+                aria-invalid={affiliateTiktokField.invalid(!tiktokAffiliateValid, attempted)}
+              >
                 <SelectValue placeholder="Pilih akun affiliate pemilik link" />
               </SelectTrigger>
               <SelectContent>
@@ -432,17 +498,21 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
                 Belum ada Akun Affiliate TikTok — daftarkan dulu di halaman Akun.
               </p>
             )}
-            {attempted && !tiktokAffiliateValid && (
-              <FieldError>Link dan akun affiliate harus diisi berpasangan.</FieldError>
-            )}
-            {attempted && tiktokAffiliateLinkError && <FieldError>{tiktokAffiliateLinkError}</FieldError>}
+            {badTiktokPair && <FieldError>Link dan akun affiliate harus diisi berpasangan.</FieldError>}
+            {badTiktokAffiliateLink && <FieldError>{tiktokAffiliateLinkError}</FieldError>}
           </Field>
           </>
           )}
-          <Field data-invalid={attempted && !picFilled}>
+          <Field data-invalid={picField.invalid(!picFilled, attempted)}>
             <FieldLabel>PIC yang meregister</FieldLabel>
-            <Select value={picMemberId ?? undefined} onValueChange={setPicMemberId}>
-              <SelectTrigger className="w-full" aria-invalid={(attempted && !picFilled) || undefined}>
+            <Select
+              value={picMemberId ?? undefined}
+              onValueChange={(v) => {
+                setPicMemberId(v)
+                picField.markTouched()
+              }}
+            >
+              <SelectTrigger className="w-full" aria-invalid={picField.invalid(!picFilled, attempted)}>
                 <SelectValue placeholder="Pilih PIC" />
               </SelectTrigger>
               <SelectContent>
@@ -453,7 +523,7 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
                 ))}
               </SelectContent>
             </Select>
-            {attempted && !picFilled && <FieldError>PIC wajib dipilih.</FieldError>}
+            {missingPic && <FieldError>PIC wajib dipilih.</FieldError>}
           </Field>
           </FieldGroup>
           </div>

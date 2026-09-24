@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
+import { useTouchedField } from '@/hooks/use-touched-field'
 import { format } from 'date-fns'
 import {
   Dialog,
@@ -121,22 +122,9 @@ export function AutoScheduleManualDialog({
   // target carries no cart requirement — only a Shopee main record does.
   const [cartItems, setCartItems] = useState<Set<string> | null>(null)
   const [attempted, setAttempted] = useState(false)
-  /**
-   * Has the operator engaged with the link field (2026-09-24)?
-   *
-   * The error used to wait for `attempted`, which meant typing a bad link and
-   * tabbing away showed nothing — the verdict only came on Simpan. Blur is
-   * the natural moment: it says "you're done with this field, here's what I
-   * think of it", and it fires on the way to the date, which is exactly when
-   * the operator is looking.
-   *
-   * TWO flags, not one, because the dialog autofocuses its first field on
-   * open: a bare `onBlur` fired immediately and greeted an untouched form
-   * with "Link wajib diisi". `urlEdited` is the gate — it only becomes true
-   * from a keystroke or paste, never from Radix moving focus on its own.
-   */
-  const [urlEdited, setUrlEdited] = useState(false)
-  const [urlTouched, setUrlTouched] = useState(false)
+  // Blur speaks up on a bad link; Simpan still forces the message (2026-09-24).
+  // The two flags behind this live in hooks/use-touched-field.ts.
+  const urlField = useTouchedField(setUrl)
   const [saving, setSaving] = useState(false)
 
   // Re-seed when a different target opens, or a re-open would show the previous
@@ -150,8 +138,7 @@ export function AutoScheduleManualDialog({
     setPublishedTime(local.slice(11, 16))
     setCartItems(target.products ? new Set() : null)
     setAttempted(false)
-    setUrlEdited(false)
-    setUrlTouched(false)
+    urlField.reset()
   }, [target])
 
   // Re-centre whichever list Radix just opened (2026-09-24).
@@ -234,15 +221,8 @@ export function AutoScheduleManualDialog({
     time: publishedTime.trim().length > 0,
     cart: !isShopeeMain || (cartItems?.size ?? 0) === cartProducts.length,
   }
-  /**
-   * Whether to SHOW the link error. The verdict is always live; this only
-   * decides when the operator is allowed to see it.
-   *
-   * `urlTouched` (they left the field) or `attempted` (they pressed Simpan) —
-   * never on first paint, or the form would greet an empty field with "Link
-   * wajib diisi" before a single keystroke.
-   */
-  const showUrlError = (urlTouched || attempted) && urlError !== null
+  // The verdict is always live; this decides when the operator may see it.
+  const showUrlError = urlField.show(urlError, attempted)
   const valid = filled.url && filled.date && filled.time && filled.cart
   const publishedAt = `${publishedDate}T${publishedTime}`
 
@@ -356,16 +336,8 @@ export function AutoScheduleManualDialog({
             <div className="relative">
               <Input
                 value={url}
-                onChange={(e) => {
-                  setUrl(e.target.value)
-                  setUrlEdited(true)
-                }}
-                onBlur={() => {
-                  // Only after the operator actually put something in. Radix
-                  // autofocuses this field on open, and that focus-in/focus-out
-                  // pair would otherwise mark it touched before a keystroke.
-                  if (urlEdited) setUrlTouched(true)
-                }}
+                onChange={(e) => urlField.handlers.onChange(e.target.value)}
+                onBlur={urlField.handlers.onBlur}
                 placeholder={target ? `link ${target.platform}...` : 'link...'}
                 aria-invalid={showUrlError}
                 id="manual-url"

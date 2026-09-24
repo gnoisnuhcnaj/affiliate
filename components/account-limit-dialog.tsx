@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { useTouchedField } from '@/hooks/use-touched-field'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {
@@ -35,11 +36,14 @@ export function AccountLimitDialog({
   const [saving, setSaving] = useState(false)
   const [attempted, setAttempted] = useState(false)
   const [value, setValue] = useState('')
+  // Blur speaks up; the Save button stays enabled (2026-09-24).
+  const limitField = useTouchedField(setValue)
 
   useEffect(() => {
     if (!open) return
     setValue(account?.dailyLimit === null || account?.dailyLimit === undefined ? '' : String(account.dailyLimit))
     setAttempted(false)
+    limitField.reset()
   }, [open, account])
 
   const invalid = value.trim() !== '' && (!Number.isInteger(Number(value)) || Number(value) < 0)
@@ -85,18 +89,19 @@ export function AccountLimitDialog({
             untuk mencabut status itu.
           </DialogDescription>
         </DialogHeader>
-        <Field data-invalid={(attempted && invalid) || undefined}>
+        <Field data-invalid={limitField.invalid(invalid, attempted)}>
           <FieldLabel htmlFor="account-limit-value">Batas harian (komentar per hari)</FieldLabel>
           <Input
             id="account-limit-value"
             type="number"
             min={0}
             value={value}
-            onChange={(e) => setValue(e.target.value)}
+            onChange={(e) => limitField.handlers.onChange(e.target.value)}
+            onBlur={limitField.handlers.onBlur}
             placeholder="Mis. 50"
-            aria-invalid={attempted && invalid ? true : undefined}
+            aria-invalid={limitField.invalid(invalid, attempted)}
           />
-          {attempted && invalid && <FieldError>Batas harian harus angka bulat ≥ 0.</FieldError>}
+          {limitField.show(invalid, attempted) && <FieldError>Batas harian harus angka bulat ≥ 0.</FieldError>}
         </Field>
         <DialogFooter>
           <Button onClick={handleSave} disabled={saving}>

@@ -56,6 +56,15 @@ export function CommerceInputDialog({
 }) {
   const [values, setValues] = useState<CommerceValues>(initialValues(null))
   const [attempted, setAttempted] = useState(false)
+  /**
+   * Has any of the three fields been visited? (2026-09-24)
+   *
+   * The message here is about the GROUP ("isi minimal satu angka"), not about
+   * one field, so one flag for all three — a per-field hook would demand that
+   * each individual box be filled, which is not what this form asks. Blur on
+   * any of them speaks up.
+   */
+  const [touched, setTouched] = useState(false)
   const [saving, setSaving] = useState(false)
   const busyRef = useRef(false)
 
@@ -63,6 +72,7 @@ export function CommerceInputDialog({
     if (open) {
       setValues(initialValues(unggahan?.latestMetrics))
       setAttempted(false)
+      setTouched(false)
       setSaving(false)
       busyRef.current = false
     }
@@ -71,7 +81,7 @@ export function CommerceInputDialog({
   if (!unggahan) return null
 
   const anyFilled = Object.values(values).some((v) => v.trim() !== '')
-  const showEmptyError = attempted && !anyFilled
+  const showEmptyError = (touched || attempted) && !anyFilled
 
   const handleSubmit = async () => {
     if (busyRef.current) return
@@ -130,7 +140,11 @@ export function CommerceInputDialog({
                 placeholder={field.placeholder}
                 value={values[field.key]}
                 aria-invalid={showEmptyError || undefined}
-                onChange={(e) => setValues((prev) => ({ ...prev, [field.key]: e.target.value }))}
+                onChange={(e) => {
+                  setValues((prev) => ({ ...prev, [field.key]: e.target.value }))
+                  setTouched(true)
+                }}
+                onBlur={() => setTouched(true)}
               />
             </Field>
           ))}

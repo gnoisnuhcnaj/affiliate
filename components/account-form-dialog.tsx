@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { useTouchedField } from '@/hooks/use-touched-field'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {
@@ -65,6 +66,21 @@ export function AccountFormDialog({
   // other PIC selects (listHumanMembers on the server).
   const [picMembers, setPicMembers] = useState<PicMemberOption[]>([])
 
+  // Blur reveals the problem, submit still forces it (2026-09-24). Platform is
+  // a ToggleGroup and the create-mode username an Autocomplete — both commit by
+  // picking, with no typing phase to blur out of — so they use `markTouched` on
+  // the commit. `reset` is destructured because the hook returns a fresh object
+  // every render, so depending on the object itself would re-run the reset
+  // effect below on every keystroke.
+  const platformField = useTouchedField(setPlatform)
+  const usernameField = useTouchedField(setUsername)
+  const emailField = useTouchedField(setEmail)
+  const passwordField = useTouchedField(setPassword)
+  const { reset: resetPlatformField } = platformField
+  const { reset: resetUsernameField } = usernameField
+  const { reset: resetEmailField } = emailField
+  const { reset: resetPasswordField } = passwordField
+
   // Fetch the member pool once while the dialog is open.
   useEffect(() => {
     if (!open) return
@@ -96,7 +112,11 @@ export function AccountFormDialog({
     setPicMemberId(account?.picMemberId ?? '')
     setStatus(account?.status ?? 'active')
     setAttempted(false)
-  }, [open, account])
+    resetPlatformField()
+    resetUsernameField()
+    resetEmailField()
+    resetPasswordField()
+  }, [open, account, resetPlatformField, resetUsernameField, resetEmailField, resetPasswordField])
 
   // The five known platforms, plus the account's own when it was saved as
   // something else — otherwise editing it would show a selection that matches
@@ -189,7 +209,7 @@ export function AccountFormDialog({
           </DialogDescription>
         </DialogHeader>
         <FieldGroup>
-          <Field data-invalid={(attempted && !platformFilled) || undefined}>
+          <Field data-invalid={platformField.invalid(!platformFilled, attempted)}>
             <FieldLabel id="account-platform-label">Platform</FieldLabel>
             {/* Picking only — a typed platform could be spelled any way, and the
                 queue matches the five known ones exactly. An Akun saved before
@@ -218,7 +238,10 @@ export function AccountFormDialog({
               value={platform}
               onValueChange={(value) => {
                 if (!value) return
-                setPlatform(value)
+                platformField.handlers.onChange(value)
+                // A toggle has no typing phase, so the pick itself is what
+                // marks the field touched.
+                platformField.markTouched()
                 // Switching platform changes what a legal username IS: TikTok
                 // takes a typed name, every other platform only accepts one
                 // TikTok already holds. Carrying the old value over showed a
@@ -226,10 +249,14 @@ export function AccountFormDialog({
                 // on submit, but the field looked filled and answerable while
                 // it was not. Editing keeps its own username: that one is
                 // already stored, so the new platform's rule does not apply.
-                if (!account) setUsername('')
+                if (!account) {
+                  setUsername('')
+                  // The old name is gone, so any message earned for it is too.
+                  usernameField.reset()
+                }
               }}
               aria-labelledby="account-platform-label"
-              aria-invalid={attempted && !platformFilled ? true : undefined}
+              aria-invalid={platformField.invalid(!platformFilled, attempted)}
             >
               {platformOptions.map(([value, label]) => (
                 <ToggleGroupItem
@@ -241,18 +268,19 @@ export function AccountFormDialog({
                 </ToggleGroupItem>
               ))}
             </ToggleGroup>
-            {attempted && !platformFilled && <FieldError>Platform wajib dipilih.</FieldError>}
+            {platformField.show(!platformFilled, attempted) && <FieldError>Platform wajib dipilih.</FieldError>}
           </Field>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field data-invalid={(attempted && (!usernameFilled || !usernameAllowed)) || undefined}>
+            <Field data-invalid={usernameField.invalid(!usernameFilled || !usernameAllowed, attempted)}>
               <FieldLabel htmlFor="account-username">Username</FieldLabel>
               {account ? (
                 <Input
                   id="account-username"
                   value={username}
-                  onChange={(e) => setUsername(e.target.value)}
+                  onChange={(e) => usernameField.handlers.onChange(e.target.value)}
+                  onBlur={usernameField.handlers.onBlur}
                   placeholder="@livougroup"
-                  aria-invalid={attempted && !usernameFilled ? true : undefined}
+                  aria-invalid={usernameField.invalid(!usernameFilled, attempted)}
                 />
               ) : (
                 // TikTok has no list: a username is born there, so it is typed, and
@@ -262,7 +290,12 @@ export function AccountFormDialog({
                 <Autocomplete
                   options={usernameSuggestions}
                   value={username || null}
-                  onChange={(value) => setUsername(value ?? '')}
+                  onChange={(value) => {
+                    usernameField.handlers.onChange(value ?? '')
+                    // The combobox commits on pick/Enter and has no onBlur of
+                    // its own to hand us, so the commit marks it touched.
+                    usernameField.markTouched()
+                  }}
                   placeholder={
                     !platform.trim()
                       ? 'Pilih platform dulu'
@@ -271,11 +304,11 @@ export function AccountFormDialog({
                         : 'Pilih username dari TikTok'
                   }
                   allowCreate={canCreateUsername}
-                  invalid={attempted && (!usernameFilled || !usernameAllowed)}
+                  invalid={usernameField.show(!usernameFilled || !usernameAllowed, attempted)}
                 />
               )}
-              {attempted && !usernameFilled && <FieldError>Username wajib diisi.</FieldError>}
-              {attempted && usernameFilled && !usernameAllowed && (
+              {usernameField.show(!usernameFilled, attempted) && <FieldError>Username wajib diisi.</FieldError>}
+              {usernameField.show(usernameFilled && !usernameAllowed, attempted) && (
                 <FieldError>
                   {canCreateUsername
                     ? 'Username ini sudah terdaftar di TikTok.'
@@ -283,31 +316,35 @@ export function AccountFormDialog({
                 </FieldError>
               )}
             </Field>
-            <Field data-invalid={(attempted && !emailFilled) || undefined}>
+            <Field data-invalid={emailField.invalid(!emailFilled, attempted)}>
               <FieldLabel htmlFor="account-email">Email</FieldLabel>
               <Input
                 id="account-email"
                 type="email"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => emailField.handlers.onChange(e.target.value)}
+                onBlur={emailField.handlers.onBlur}
                 placeholder="akun@email.com"
-                aria-invalid={attempted && !emailFilled ? true : undefined}
+                aria-invalid={emailField.invalid(!emailFilled, attempted)}
               />
-              {attempted && !emailFilled && <FieldError>Email wajib diisi.</FieldError>}
+              {emailField.show(!emailFilled, attempted) && <FieldError>Email wajib diisi.</FieldError>}
             </Field>
           </div>
-          <Field data-invalid={(attempted && passwordRequired && password.length === 0) || undefined}>
+          <Field data-invalid={passwordField.invalid(passwordRequired && password.length === 0, attempted)}>
             <FieldLabel htmlFor="account-password">Password {account ? '(biarkan kosong untuk tetap)' : ''}</FieldLabel>
             <Input
               id="account-password"
               type="password"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={(e) => passwordField.handlers.onChange(e.target.value)}
+              onBlur={passwordField.handlers.onBlur}
               placeholder={account ? '••••••••' : ''}
               autoComplete="new-password"
-              aria-invalid={attempted && passwordRequired && password.length === 0 ? true : undefined}
+              aria-invalid={passwordField.invalid(passwordRequired && password.length === 0, attempted)}
             />
-            {attempted && passwordRequired && password.length === 0 && <FieldError>Password wajib diisi.</FieldError>}
+            {passwordField.show(passwordRequired && password.length === 0, attempted) && (
+              <FieldError>Password wajib diisi.</FieldError>
+            )}
             {account && hasPasswordNote(account.hasPassword)}
           </Field>
           {account && (

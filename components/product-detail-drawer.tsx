@@ -74,6 +74,14 @@ export function ProductDetailDrawer({
   const [deleting, setDeleting] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [attempted, setAttempted] = useState(false)
+  /**
+   * Has the product table been touched? (2026-09-24)
+   *
+   * The picker is a table of buttons, not an input, so there is no blur to
+   * hang the message on: adding or removing a row IS the touch. One flag for
+   * the table, because the message is about the table ("minimal satu produk").
+   */
+  const [productsTouched, setProductsTouched] = useState(false)
 
   // Form state (edit mode). Featured products are EDITED as a whole table via
   // ContentProductsTable (same widget as + New Content) and saved through
@@ -109,6 +117,7 @@ export function ProductDetailDrawer({
       )
       setEditing(true)
       setAttempted(false)
+      setProductsTouched(false)
       // Seed from the stored value so the control shows what is saved. Routed
       // through parseCreationMethod because the field is OPTIONAL on the prop
       // type (some callers omit it) — this normalises undefined to null, so a
@@ -265,16 +274,19 @@ export function ProductDetailDrawer({
                   products mini-table with its brand-grouped picker. Editing
                   saves a wholesale snapshot replace (PATCH productIds) —
                   labels come from the registry per ADR-0008. */}
-              <Field data-invalid={editing && attempted && primaryRef && !productsFilled ? '' : undefined}>
+              <Field data-invalid={editing && (productsTouched || attempted) && primaryRef && !productsFilled ? '' : undefined}>
                 <FieldLabel>Produk</FieldLabel>
                 {editing && primaryRef ? (
                   <>
                     <ContentProductsTable
                       products={catalog}
                       selected={selectedProducts}
-                      onChange={setSelectedProducts}
+                      onChange={(next) => {
+                        setSelectedProducts(next)
+                        setProductsTouched(true)
+                      }}
                     />
-                    {attempted && !productsFilled && (
+                    {(productsTouched || attempted) && !productsFilled && (
                       <FieldError>Minimal satu produk harus dipilih.</FieldError>
                     )}
                   </>

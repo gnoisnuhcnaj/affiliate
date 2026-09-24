@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { useTouchedField } from '@/hooks/use-touched-field'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
@@ -148,19 +149,10 @@ export function NewContentSheet({
    */
   const [tiktokAccountId, setTiktokAccountId] = useState<string | null>(null)
   const [tiktokLink, setTiktokLink] = useState('')
-  /**
-   * Has the operator left the TikTok link field? (2026-09-24)
-   *
-   * The verdict was shown only after Upload was pressed, so a wrong link sat
-   * there looking fine until someone tried to submit. Blur is the moment to
-   * speak: the operator has finished with the field and is moving on.
-   *
-   * Keyed on `tiktokLinkEdited` rather than focus alone — Radix autofocuses the
-   * first field on open, and counting that would greet an untouched form with
-   * "Link TikTok wajib diisi".
-   */
-  const [tiktokLinkEdited, setTiktokLinkEdited] = useState(false)
-  const [tiktokLinkTouched, setTiktokLinkTouched] = useState(false)
+  // Blur reveals a wrong link; Upload still forces the message (2026-09-24).
+  // The shared hook holds the two flags — see hooks/use-touched-field.ts for
+  // why focus alone is not enough.
+  const tiktokLinkField = useTouchedField(setTiktokLink)
   // Registry rows are fetched with the sheet, like Quick Report does — this
   // form has no account list of its own.
   const [tiktokAccounts, setTiktokAccounts] = useState<PickerAccountOption[]>([])
@@ -212,7 +204,7 @@ export function NewContentSheet({
    * decides when the operator is allowed to see it — after they leave the
    * field, or after pressing Upload, never on first paint.
    */
-  const showTiktokLinkError = (tiktokLinkTouched || attempted) && !filled.tiktokLink
+  const showTiktokLinkError = tiktokLinkField.show(!filled.tiktokLink, attempted)
   // Produk ≥1, Metode Creation, and PIC are required for EVERY jenis; media is
   // universal now. The TikTok pair is required because Auto Schedule copies
   // FROM that publication — see the comment on tiktokAccountId above.
@@ -283,8 +275,7 @@ export function NewContentSheet({
     setSelectedProducts([])
     setCreationMethod(null)
     setAttempted(false)
-    setTiktokLinkEdited(false)
-    setTiktokLinkTouched(false)
+    tiktokLinkField.reset()
   }
 
   const handleOpenChange = (next: boolean) => {
@@ -583,13 +574,8 @@ export function NewContentSheet({
                   <Input
                     id="new-content-tiktok-link"
                     value={tiktokLink}
-                    onChange={(e) => {
-                      setTiktokLink(e.target.value)
-                      setTiktokLinkEdited(true)
-                    }}
-                    onBlur={() => {
-                      if (tiktokLinkEdited) setTiktokLinkTouched(true)
-                    }}
+                    onChange={(e) => tiktokLinkField.handlers.onChange(e.target.value)}
+                    onBlur={tiktokLinkField.handlers.onBlur}
                     placeholder="Tempel URL postingan TikTok..."
                     aria-invalid={showTiktokLinkError || undefined}
                   />
