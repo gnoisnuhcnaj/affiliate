@@ -45,10 +45,18 @@ export interface ManualTarget {
   products?: Array<{ id: string; name: string }>
 }
 
+/**
+ * The dialog title for each stage, appended to the platform name.
+ *
+ * "Manual" is the word that matters to the operator — it is what the row's
+ * menu item says, so the title now names the same action ("Shopee Manual
+ * Posting") rather than describing the step in the abstract ("Postingan
+ * utama", which is the stepper's label, not the action being taken).
+ */
 const TITLES: Record<StageKind, string> = {
-  main: 'Postingan utama',
-  comment: 'Komentar sendiri',
-  cart: 'Keranjang produk',
+  main: 'Manual Posting',
+  comment: 'Manual Comment',
+  cart: 'Manual Cart',
 }
 
 export function AutoScheduleManualDialog({
@@ -141,15 +149,38 @@ export function AutoScheduleManualDialog({
 
   const correcting = Boolean(target?.resultUrl)
 
+  /**
+   * "{Platform} Manual Posting" — the platform first, then the action, which is
+   * what the row menu called it.
+   *
+   * Correcting an existing record says so: the operator picked "Perbaiki" from
+   * the same menu, and the form is otherwise identical, so a plain title would
+   * read as a second publication.
+   */
+  const dialogTitle = !target
+    ? ''
+    : `${target.platform[0].toUpperCase()}${target.platform.slice(1)} ${TITLES[target.kind]}` +
+      (correcting ? ' (koreksi)' : '')
+
   return (
     <Dialog open={target !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent>
-        <DialogTitle>
-          {correcting ? 'Perbaiki' : 'Catat'} {target ? TITLES[target.kind] : ''} — {target?.platform}
-        </DialogTitle>
-        <DialogDescription>
-          Mencatat hasil yang sudah kamu kerjakan sendiri. Waktu dalam WIB. Koreksi memperbaiki catatan
-          yang sama, bukan menambah publikasi baru.
+      {/* Above the Workspace, not beside it.
+          The Workspace is itself a modal Dialog whose portalled container is
+          appended to <body> LATER than this one (it mounts when the card is
+          selected, this dialog only once "Manual" is picked), and both sit at
+          z-50. At equal z-index the later sibling paints on top, so the
+          Workspace covered this form completely — it looked like clicking
+          "Manual" did nothing.
+          This dialog is reachable only from inside the Workspace, so it always
+          has to win. */}
+      <DialogContent className="z-[60]">
+        <DialogTitle>{dialogTitle}</DialogTitle>
+        {/* Nothing here: the form says what it wants, and a paragraph about
+            recording work done by hand only repeated the button that opened
+            this (removed 2026-09-24). `DialogDescription` is kept but empty so
+            the primitive keeps its aria wiring. */}
+        <DialogDescription className="sr-only">
+          {correcting ? 'Memperbaiki catatan yang sudah tercatat.' : 'Mencatat hasil yang sudah kamu kerjakan sendiri.'}
         </DialogDescription>
 
         <FieldGroup>
