@@ -14,6 +14,7 @@ import { composeCommentBlocks, listPublicationLinks } from './publication-draft'
 import { syncRowStatus } from './publication-dispatch'
 import { ensureStages, stagesForPlatform, type StageKind } from './publication-stages'
 import { parseManualTime } from './wib-time'
+import { requireHttps } from './link-validation'
 
 /**
  * Manual recording of one stage (CONTEXT.md, Lapor Manual).
@@ -46,20 +47,6 @@ export interface ManualStageResult {
   status: string
   unggahanId: string | null
   lockedAt: string | null
-}
-
-function requireHttps(url: string): string | null {
-  const trimmed = url.trim()
-  if (!trimmed) return 'Link wajib diisi'
-  let parsed: URL
-  try {
-    parsed = new URL(trimmed)
-  } catch {
-    return 'Link tidak valid'
-  }
-  // Anything but https would let a pasted javascript: or data: URL through.
-  if (parsed.protocol !== 'https:') return 'Link harus berupa https'
-  return null
 }
 
 export async function recordManualStage(

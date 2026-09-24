@@ -16,6 +16,7 @@ import { Input } from '@/components/ui/input'
 import { toast } from 'sonner'
 import { AUTO_SCHEDULE_API } from '@/lib/api-paths'
 import { detectPlatform } from '@/lib/api-unggahan'
+import { requireHttps } from '@/lib/link-validation'
 import { toDatetimeLocalValue } from '@/lib/wib-time'
 import { platformLogo } from '@/lib/platform-logo'
 import { Pattern as MonthYearPicker } from './examples/c-calendar-26'
@@ -119,26 +120,29 @@ export function AutoScheduleManualDialog({
   })()
 
   /**
-   * The link's platform mismatch, live — the same gate the server applies
-   * (recordManualStage): a host that clearly belongs to another platform is
-   * refused before submit, while unrecognized hosts (shp.ee, bit.ly) pass so a
-   * pasted shortener still works. Both stages are gated: the comment goes out
-   * through the same identity as the post.
+   * Why the link field is unhappy, or null when it is fine.
+   *
+   * One message, computed live, in the ORDER the rules apply — so the field
+   * explains itself while typing instead of waiting for a round trip. The
+   * first two rules come from the server's own `requireHttps`, imported rather
+   * than copied: when the client re-implemented only "wrong platform", an
+   * `http://` link passed the form, POSTed, and returned as a toast.
    */
-  const urlMismatch = (() => {
-    if (!target || url.trim().length === 0) return false
-    try {
-      const parsed = new URL(url.trim())
-      if (parsed.protocol !== 'https:') return false
-    } catch {
-      return false
-    }
+  const urlError = (() => {
+    if (!target) return null
+    const httpsError = requireHttps(url)
+    if (httpsError) return httpsError
+    // Unrecognized hosts (shorteners like shp.ee) pass on purpose, so only a
+    // host that clearly names another platform is refused.
     const detected = detectPlatform(url.trim())
-    return detected !== null && detected !== target.platform
+    if (detected !== null && detected !== target.platform) {
+      return `Link harus berasal dari ${target.platform}`
+    }
+    return null
   })()
 
   const filled = {
-    url: url.trim().length > 0 && !urlMismatch,
+    url: url.trim().length > 0 && urlError === null,
     date: publishedDate.trim().length > 0,
     time: publishedTime.trim().length > 0,
     cart: !isShopeeMain || (cartItems?.size ?? 0) === cartProducts.length,
@@ -252,10 +256,7 @@ export function AutoScheduleManualDialog({
                 id="manual-url"
               />
             </div>
-            {attempted && url.trim().length === 0 && <FieldError>Link wajib diisi</FieldError>}
-            {attempted && url.trim().length > 0 && urlMismatch && (
-              <FieldError>Link harus berasal dari {target?.platform}</FieldError>
-            )}
+            {attempted && urlError && <FieldError>{urlError}</FieldError>}
           </Field>
 
           {/* Date and time side by side, time on the right (2026-09-24). The
