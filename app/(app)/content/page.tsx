@@ -58,37 +58,24 @@ export default async function ContentPage({ searchParams }: { searchParams: Prom
           wrapping. It carries the page name only — the sidebar already says
           where we are, and ADR-0028 removed the old subheading to keep the
           Workspace's vertical space. */}
-      {items.length === 0 ? (
-        // The empty state keeps the heading AND the button, because it used to
-        // say "tambahkan lewat tombol + New Content di atas" while rendering no
-        // button at all — the one state where the control row is missing is
-        // exactly the one that needs it most.
-        //
-        // One row, not a heading above one: Brand Product puts its title in the
-        // same control row, and a separate line here left the title 56px above
-        // the button for no reason. Only the view switcher is absent — there is
-        // no list to switch between.
-        <div className="flex flex-wrap items-center gap-3">
-          <h2 className="shrink-0 text-2xl font-semibold tracking-tight">Content</h2>
-          <p className="text-sm text-muted-foreground">Belum ada konten.</p>
-          <div className="ml-auto flex shrink-0 items-center gap-2">{newContentButton}</div>
-        </div>
-      ) : (
-        // Unknown ?item ids simply match no card — silently ignored.
-        <ContentViewSwitcher
-          title="Content"
-          contents={items}
-          products={allProducts}
-          initialItemId={item ?? null}
-          workspace={{
-            contents: workspace.contents,
-            rows: workspace.rows,
-            sourceUploads: workspace.sourceUploads,
-          }}
-          canEdit={canEdit}
-          headerActions={newContentButton}
-        />
-      )}
+      {/* No separate empty state (2026-09-24). It used to drop the view
+          switcher and the filters entirely whenever the library was empty, so
+          the page lost its whole control row exactly when someone lands there
+          to find out why. The switcher renders the same header either way;
+          only the list below it changes. */}
+      <ContentViewSwitcher
+        title="Content"
+        contents={items}
+        products={allProducts}
+        initialItemId={item ?? null}
+        workspace={{
+          contents: workspace.contents,
+          rows: workspace.rows,
+          sourceUploads: workspace.sourceUploads,
+        }}
+        canEdit={canEdit}
+        headerActions={newContentButton}
+      />
     </div>
   )
 }
