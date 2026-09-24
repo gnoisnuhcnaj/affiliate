@@ -376,9 +376,18 @@ export function AutoScheduleManualDialog({
                       it. max-h-44 is sized to the gap between the trigger and
                       the dialog's top edge, so a 24-hour list fits above
                       without spilling out of the card. */}
-                  <SelectContent side="top" align="start" className="z-[70] min-w-16 max-h-44">
+                  <SelectContent
+                    side="top"
+                    align="start"
+                    className="z-[70] min-w-16 max-h-44 [&>[data-slot=select-scroll-up-button]]:hidden [&>[data-slot=select-scroll-down-button]]:hidden"
+                  >
                     {HOURS.map((h) => (
-                      <SelectItem key={h} value={h}>
+                      <SelectItem
+                        key={h}
+                        value={h}
+                        showIndicator={false}
+                        className="justify-center data-[state=checked]:bg-accent data-[state=checked]:text-accent-foreground"
+                      >
                         {h}
                       </SelectItem>
                     ))}
@@ -402,9 +411,18 @@ export function AutoScheduleManualDialog({
                       it. max-h-44 is sized to the gap between the trigger and
                       the dialog's top edge, so a 24-hour list fits above
                       without spilling out of the card. */}
-                  <SelectContent side="top" align="start" className="z-[70] min-w-16 max-h-44">
+                  <SelectContent
+                    side="top"
+                    align="start"
+                    className="z-[70] min-w-16 max-h-44 [&>[data-slot=select-scroll-up-button]]:hidden [&>[data-slot=select-scroll-down-button]]:hidden"
+                  >
                     {MINUTES.map((m) => (
-                      <SelectItem key={m} value={m}>
+                      <SelectItem
+                        key={m}
+                        value={m}
+                        showIndicator={false}
+                        className="justify-center data-[state=checked]:bg-accent data-[state=checked]:text-accent-foreground"
+                      >
                         {m}
                       </SelectItem>
                     ))}
