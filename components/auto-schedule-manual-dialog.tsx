@@ -16,7 +16,7 @@ import { Input } from '@/components/ui/input'
 import { toast } from 'sonner'
 import { AUTO_SCHEDULE_API } from '@/lib/api-paths'
 import { detectPlatform } from '@/lib/api-unggahan'
-import { requireHttps } from '@/lib/link-validation'
+import { requireSafeLink } from '@/lib/link-validation'
 import { toDatetimeLocalValue } from '@/lib/wib-time'
 import { platformLogo } from '@/lib/platform-logo'
 import { Pattern as MonthYearPicker } from './examples/c-calendar-26'
@@ -142,14 +142,14 @@ export function AutoScheduleManualDialog({
    *
    * One message, computed live, in the ORDER the rules apply — so the field
    * explains itself while typing instead of waiting for a round trip. The
-   * first two rules come from the server's own `requireHttps`, imported rather
-   * than copied: when the client re-implemented only "wrong platform", an
-   * `http://` link passed the form, POSTed, and returned as a toast.
+   * shape rules come from the server's own `requireSafeLink`, imported rather
+   * than copied: when the client re-implemented only "wrong platform", a bad
+   * link passed the form, POSTed, and came back as a toast.
    */
   const urlError = (() => {
     if (!target) return null
-    const httpsError = requireHttps(url)
-    if (httpsError) return httpsError
+    const shapeError = requireSafeLink(url)
+    if (shapeError) return shapeError
     // Unrecognized hosts (shorteners like shp.ee) pass on purpose, so only a
     // host that clearly names another platform is refused.
     const detected = detectPlatform(url.trim())
@@ -287,7 +287,7 @@ export function AutoScheduleManualDialog({
                   // pair would otherwise mark it touched before a keystroke.
                   if (urlEdited) setUrlTouched(true)
                 }}
-                placeholder="https://..."
+                placeholder={target ? `${target.platform}.co.id/...` : 'shopee.co.id/...'}
                 aria-invalid={showUrlError}
                 id="manual-url"
               />

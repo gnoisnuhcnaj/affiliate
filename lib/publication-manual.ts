@@ -14,7 +14,7 @@ import { composeCommentBlocks, listPublicationLinks } from './publication-draft'
 import { syncRowStatus } from './publication-dispatch'
 import { ensureStages, stagesForPlatform, type StageKind } from './publication-stages'
 import { parseManualTime } from './wib-time'
-import { requireHttps } from './link-validation'
+import { requireSafeLink } from './link-validation'
 
 /**
  * Manual recording of one stage (CONTEXT.md, Lapor Manual).
@@ -62,7 +62,7 @@ export async function recordManualStage(
     throw new Error(`Tahap ${input.kind} tidak berlaku untuk ${row.platform}`)
   }
 
-  const invalidUrl = requireHttps(input.url)
+  const invalidUrl = requireSafeLink(input.url)
   if (invalidUrl) throw new Error(invalidUrl)
 
   // The link must belong to the platform this row is about, else a TikTok URL

@@ -12,13 +12,27 @@
  * server's rejection are literally the same rule.
  */
 
+/** Schemes a pasted link may use. `http` is here on purpose (2026-09-24). */
+const ALLOWED_PROTOCOLS = new Set(['http:', 'https:'])
+
 /**
  * Why a link cannot be recorded, or null when it is acceptable.
  *
- * https-only is not politeness: a `javascript:` or `data:` URL in a field
- * later rendered as a link would be an injection vector.
+ * `http` is accepted alongside `https` because operators paste what their
+ * browser showed, and a Shopee share sometimes arrives as `http://` — making
+ * them retype the scheme helped nobody.
+ *
+ * What is still refused is any scheme that would EXECUTE on click:
+ * `javascript:alert(1)` and `data:text/html,…` in a field later rendered as
+ * an anchor are a stored-XSS vector. So this is a scheme allowlist, not a
+ * rule loosened to "any URL parses".
+ *
+ * A bare `shopee.co.id/produk` is NOT accepted — `new URL` reads that as a
+ * relative path with no host, which would store a link that resolves against
+ * our own domain. Prepending a scheme is the caller's job; the form's
+ * placeholder and FieldError say so.
  */
-export function requireHttps(url: string): string | null {
+export function requireSafeLink(url: string): string | null {
   const trimmed = url.trim()
   if (!trimmed) return 'Link wajib diisi'
   let parsed: URL
@@ -27,6 +41,8 @@ export function requireHttps(url: string): string | null {
   } catch {
     return 'Link tidak valid'
   }
-  if (parsed.protocol !== 'https:') return 'Link harus berupa https'
+  if (!ALLOWED_PROTOCOLS.has(parsed.protocol)) return 'Link harus diawali http:// atau https://'
+  // A scheme with no host is not a link to anything: `http:///x` parses.
+  if (!parsed.hostname) return 'Link tidak valid'
   return null
 }
