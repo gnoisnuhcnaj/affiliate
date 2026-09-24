@@ -59,13 +59,20 @@ export function useMorphingDialog() {
 
 // Inlined from upstream hooks/useClickOutside.ts (file 404s at that path),
 // with one deviation: the composition nests PORTALED children (vaul detail
-// drawer, Radix dropdown/popover pickers, confirm AlertDialog) that mount to
-// <body> — OUTSIDE containerRef. Upstream's plain !contains(target) test reads
-// every click inside them as "outside" and slams the whole carousel shut the
-// moment the user fills a drawer field (repro'd 2026-08-27). Overlay markers
-// below identify those legit portal surfaces so their clicks don't dismiss.
+// drawer, Radix dropdown/popover pickers, confirm AlertDialog, a plain Radix
+// Dialog) that mount to <body> — OUTSIDE containerRef. Upstream's plain
+// !contains(target) test reads every click inside them as "outside" and slams
+// the whole carousel shut the moment the user fills a drawer field (repro'd
+// 2026-08-27). Overlay markers below identify those legit portal surfaces so
+// their clicks don't dismiss.
+//
+// `[role="dialog"]` covers the Manual Posting form (repro'd 2026-09-24:
+// clicking a field inside it tore the Workspace down to its thumbnail).
+// Deliberately NOT matched: `[data-slot="dialog-overlay"]` — a click on that
+// backdrop belongs to the form's own dismiss, and must still reach the
+// Workspace so both close.
 const PORTAL_OVERLAY_SELECTOR =
-  '[data-vaul-drawer], [data-radix-popper-content-wrapper], [role="alertdialog"]'
+  '[data-vaul-drawer], [data-radix-popper-content-wrapper], [role="alertdialog"], [role="dialog"]'
 /**
  * The OVERLAYS of a modal layer stacked ABOVE this dialog.
  *
