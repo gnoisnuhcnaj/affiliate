@@ -235,6 +235,11 @@ export function AutoScheduleManualDialog({
           {correcting ? 'Memperbaiki catatan yang sudah tercatat.' : 'Mencatat hasil yang sudah kamu kerjakan sendiri.'}
         </DialogDescription>
 
+        {/* An empty line between the title and the first field, so the title
+            reads as its own block instead of a label for the link field
+            (requested 2026-09-24). */}
+        <div className="h-2" aria-hidden />
+
         <FieldGroup>
           <Field data-invalid={attempted && !filled.url}>
             <FieldLabel>Link {target?.kind === 'comment' ? 'komentar' : 'postingan'}</FieldLabel>

@@ -6,7 +6,7 @@
  *
  * 1. CONTROLLED. Upstream owns its own `date` state, so the form could never
  *    read what the operator picked. Here `date` and `onSelect` are props.
- * 2. Indonesian long month, no comma: "19 September 2026". Upstream's
+ * 2. Indonesian short month, no comma: "19 Sep 2026". Upstream's
  *    `format(date, "LLL dd, y")` renders "Sep 19, 2026" — the user's order and
  *    a comma both wrong for this dashboard.
  * 3. `id` forwarded, so the field label can point at the trigger.
@@ -52,8 +52,8 @@ import {
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { CalendarIcon, ChevronDownIcon } from "lucide-react"
 
-/** "19 September 2026" — long month, no comma, no slashes. */
-const DISPLAY_FORMAT = "d MMMM yyyy"
+/** "19 Sep 2026" — short month, no comma, no slashes. */
+const DISPLAY_FORMAT = "d MMM yyyy"
 
 export function Pattern({
   date,
