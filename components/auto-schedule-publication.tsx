@@ -26,6 +26,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Field, FieldContent, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Textarea } from '@/components/ui/textarea'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { Spinner } from '@/components/ui/spinner'
 import {
   Stepper,
@@ -1433,16 +1434,32 @@ function PlatformBody({
                         {/* `materialReady` here, not only on the menu items
                             below: the gate has to stop the click that OPENS the
                             menu, or a dead dropdown opens over an otherwise
-                            disabled-looking form. */}
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={busy || row.accountArchived === true || !materialReady}
-                        >
-                          Post
-                          <ChevronDownIcon aria-hidden="true" />
-                        </Button>
+                            disabled-looking form.
+
+                            The Tooltip wraps a SPAN, not the Button: a disabled
+                            button has pointer-events:none, so a tooltip hung
+                            directly on it never receives the hover — the same
+                            trap the dropdown items in content-table-view.tsx
+                            already handle. The span takes the hover and the
+                            button inside stays disabled. */}
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <span className="inline-flex">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={busy || row.accountArchived === true || !materialReady}
+                              >
+                                Post
+                                <ChevronDownIcon aria-hidden="true" />
+                              </Button>
+                            </span>
+                          </TooltipTrigger>
+                          <TooltipContent>
+                            {!materialReady ? 'Isi Caption & Comment dulu' : null}
+                          </TooltipContent>
+                        </Tooltip>
                       </DropdownMenuTrigger>
                       {/* The primitive's `w-(--radix-dropdown-menu-trigger-width)`
                           is too narrow for a label plus a badge, so the width is
