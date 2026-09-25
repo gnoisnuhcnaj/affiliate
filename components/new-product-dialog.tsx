@@ -25,6 +25,7 @@ import {
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Separator } from '@/components/ui/separator'
 import { samePlatform, toAccountOptions, type PickerAccountOption } from '@/lib/account-options'
 import { ACCOUNTS_API } from '@/lib/api-paths'
 import { AFFILIATE_PLATFORMS } from '@/db/schema'
@@ -402,6 +403,14 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
             />
             {missingName && <FieldError>Nama produk wajib diisi.</FieldError>}
           </Field>
+
+          {/* Same three-group layout as the Edit panel (product-edit-panel.tsx):
+              identity, then the catalogue links, then the affiliate links. The
+              rules make each group readable as a unit instead of six stacked
+              fields with no hint which links belong together — and the two
+              forms must not drift apart. */}
+          <Separator />
+
           <Field data-invalid={shopeeField.invalid(!shopeeFilled || !shopeeLinkValid, attempted)}>
             <FieldLabel htmlFor="shopee">Link produk Shopee</FieldLabel>
             <Input
@@ -427,6 +436,8 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
             />
             {badTiktokLink && <FieldError>{tiktokLinkError}</FieldError>}
           </Field>
+
+          <Separator />
 
           {showAffiliateFields && (
           <>
@@ -516,6 +527,7 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
           </Field>
           </>
           )}
+          <Separator />
           <Field data-invalid={picField.invalid(!picFilled, attempted)}>
             <FieldLabel>PIC yang meregister</FieldLabel>
             <Select
