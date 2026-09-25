@@ -13,6 +13,7 @@ import { ACCOUNTS_API } from '@/lib/api-paths'
 import { AFFILIATE_PLATFORMS, type AffiliatePlatform } from '@/db/schema'
 import { affiliateLinkLabel, affiliatePlatformName } from '@/lib/affiliate-labels'
 import { canEditAffiliateLinks } from '@/lib/pages'
+import { useTouchedField } from '@/hooks/use-touched-field'
 import { useCurrentUser } from '@/hooks/use-current-user'
 
 // Platform display name comes from lib/affiliate-labels so every screen
@@ -40,13 +41,22 @@ export function AffiliateLinkSection({ productId }: { productId: string }) {
   const [accountDraft, setAccountDraft] = useState<string | null>(null)
   const [attempted, setAttempted] = useState(false)
   /**
-   * Has this editor been visited? (2026-09-24)
+   * Visibility gate for the ONE message this editor shows.
    *
-   * ONE message covers both controls here ("Isi link dan pilih akun"), so one
-   * flag for the pair — a per-field hook would ask for each on its own, which
-   * is not what this editor asks. Leaving either control speaks up.
+   * It covers both controls ("Isi link dan pilih akun"), so it is a single
+   * field rather than one per control — a per-field pair would ask for each on
+   * its own, which is not what this editor asks. The hook still owns WHEN the
+   * message may appear: the link has a typing phase and speaks on blur, while
+   * the Select has none, so a deliberate pick is its own completion
+   * (`markTouched`, no `edited` gate).
+   *
+   * This used to be a bare `useState` set from every `onBlur`. That fires on
+   * focus moving alone, so tabbing past the row greeted an untouched editor
+   * with "Isi link…" — and the message a form has to work for is the one that
+   * shows up when it is least wanted. The gate is the point of the hook; see
+   * hooks/use-touched-field.ts for why it exists at all.
    */
-  const [touched, setTouched] = useState(false)
+  const linkField = useTouchedField(setLinkDraft)
   const [saving, setSaving] = useState(false)
   // Same predicate as the register form, the list's Aksi button, and the server
   // gate — so this section never offers an edit or delete the API would refuse
@@ -88,7 +98,10 @@ export function AffiliateLinkSection({ productId }: { productId: string }) {
     setLinkDraft(existing?.link ?? '')
     setAccountDraft(existing?.accountId ?? null)
     setAttempted(false)
-    setTouched(false)
+    // Clear the gate when the editor opens on ANOTHER platform: switching from
+    // a half-filled Shopee row to TikTok must not greet the new row with the
+    // previous row's complaint.
+    linkField.reset()
   }
 
   const saveLink = async () => {
@@ -142,24 +155,23 @@ export function AffiliateLinkSection({ productId }: { productId: string }) {
           <div className="flex flex-col gap-2">
             <Input
               value={linkDraft}
-              onChange={(e) => {
-                setLinkDraft(e.target.value)
-                setTouched(true)
-              }}
-              onBlur={() => setTouched(true)}
+              onChange={(e) => linkField.handlers.onChange(e.target.value)}
+              onBlur={linkField.handlers.onBlur}
               placeholder={`https://${platform}.example/...`}
-              aria-invalid={((touched || attempted) && !linkDraft.trim()) || undefined}
+              aria-invalid={linkField.invalid(!linkDraft.trim(), attempted)}
             />
             <Select
               value={accountDraft ?? undefined}
               onValueChange={(v) => {
                 setAccountDraft(v)
-                setTouched(true)
+                // A Select has no typing phase, so `markTouched` rather than
+                // `onBlur` — see the hook's own note on the difference.
+                linkField.markTouched()
               }}
             >
               <SelectTrigger
                 className="w-full"
-                aria-invalid={((touched || attempted) && !accountDraft) || undefined}
+                aria-invalid={linkField.invalid(!accountDraft, attempted)}
               >
                 <SelectValue placeholder="Pilih akun affiliate" />
               </SelectTrigger>
@@ -176,7 +188,7 @@ export function AffiliateLinkSection({ productId }: { productId: string }) {
                 Belum ada Akun Affiliate {label}. Tambahkan dulu di halaman Akun.
               </p>
             )}
-            {(touched || attempted) && (!linkDraft.trim() || !accountDraft) && (
+            {linkField.show(!linkDraft.trim() || !accountDraft, attempted) && (
               <p className="text-sm text-destructive">Isi link dan pilih akun affiliate.</p>
             )}
             <div className="flex gap-2">
