@@ -211,11 +211,18 @@ export function AffiliateLinkSection({ productId }: { productId: string }) {
               value={accountDraft ?? undefined}
               onValueChange={setAccountDraft}
             >
+              {/* Carries the LINK's format error as well as its own. The two
+                  controls are one row, and a red link sitting above a grey
+                  account Select read as "the account is fine" — which it may
+                  be, while the row is still not submittable. The account's OWN
+                  emptiness stays save-only, though: an empty Select is where
+                  the operator is about to go, not a fault (see
+                  `showRequiredMessage`). */}
               <SelectTrigger
                 className="w-full"
-                // Only after Save. An empty account field is the next thing to
-                // fill, not a fault to report — see `showRequiredMessage`.
-                aria-invalid={attempted && !accountDraft ? true : undefined}
+                aria-invalid={
+                  (linkFormatError !== null || (attempted && !accountDraft)) || undefined
+                }
               >
                 <SelectValue placeholder="Pilih akun affiliate" />
               </SelectTrigger>

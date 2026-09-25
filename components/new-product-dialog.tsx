@@ -463,7 +463,7 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
             >
               <SelectTrigger
                 className="w-full"
-                aria-invalid={badShopeePair ? true : undefined}
+                aria-invalid={(badShopeePair || shopeeAffiliateLinkError !== null) || undefined}
               >
                 <SelectValue placeholder="Pilih akun affiliate pemilik link" />
               </SelectTrigger>
@@ -503,7 +503,7 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
             >
               <SelectTrigger
                 className="w-full"
-                aria-invalid={badTiktokPair ? true : undefined}
+                aria-invalid={(badTiktokPair || tiktokAffiliateLinkError !== null) || undefined}
               >
                 <SelectValue placeholder="Pilih akun affiliate pemilik link" />
               </SelectTrigger>
