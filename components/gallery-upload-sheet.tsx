@@ -25,7 +25,6 @@ import {
   formatContentCode,
   isPhotoType,
   isVideoType,
-  JENIS_LABELS,
   CREATION_METHODS,
   CREATION_METHOD_LABELS,
   validatePhoto,
@@ -136,7 +135,6 @@ export function NewContentSheet({
 
   // Jenis is DERIVED from the queue — never chosen, never stored as state.
   const jenis = deriveJenis(queue)
-  const videoCount = queue.filter((q) => q.kind === 'video').length
 
   // Required-field map — drives both gating and FieldErrors.
   const filled = {
@@ -383,15 +381,6 @@ export function NewContentSheet({
                     readOnly
                     className="bg-muted font-mono"
                   />
-                  {/* The "unggah dulu" case is left silent (2026-09-24): with no
-                      file picked there is nothing to say, and the empty drop
-                      zone already says it. Once a file exists the line carries
-                      real information — what the upload will become. */}
-                  {jenis !== null && (
-                    <p className="text-xs text-muted-foreground">
-                      {`Jenis: ${JENIS_LABELS[jenis]} — ${queue.length} media (${videoCount} video). Nomor final ditetapkan otomatis saat upload.`}
-                    </p>
-                  )}
                 </Field>
 
                 {/* Metode creation — an attribute of the asset itself, so it
@@ -469,23 +458,6 @@ export function NewContentSheet({
                 {attempted && !filled.media && (
                   <FieldError>Unggah minimal satu foto atau video.</FieldError>
                 )}
-
-                {/* The TikTok publication is recorded AFTER the Content exists,
-                    from the panel's own TikTok row (by request 2026-09-25). It
-                    used to be a required field here, which made uploading a
-                    photo and reporting a TikTok post one single step — and put
-                    three of those four fields (Akun, link, jam) in front of an
-                    operator who had not posted anything yet.
-
-                    A Content without one is not orphaned: the panel marks it
-                    "Isi TikTok" and every target platform below stays dimmed
-                    until the source publication exists, which is the state
-                    `buildCandidatesForContent` already treats as not-ready
-                    (`lib/queue-build.ts`). */}
-                <p className="text-xs text-muted-foreground">
-                  Content tersimpan tanpa unggahan TikTok. Catat postingannya dari baris TikTok di panel
-                  Workspace — platform lain menunggu sampai itu terisi.
-                </p>
               </FieldGroup>
             </div>
             <DialogFooter className="border-t p-6 pt-4">
