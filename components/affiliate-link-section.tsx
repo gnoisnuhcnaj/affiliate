@@ -204,7 +204,7 @@ export function AffiliateLinkSection({ productId }: { productId: string }) {
               value={linkDraft}
               onChange={(e) => linkField.handlers.onChange(e.target.value)}
               onBlur={linkField.handlers.onBlur}
-              placeholder={`https://${platform}.example/...`}
+              placeholder={platform === 'shopee' ? 's.shopee.co.id/...' : 'vt.tiktok.com/...'}
               aria-invalid={linkFormatError !== null || linkField.invalid(!linkDraft.trim(), attempted) || undefined}
             />
             <Select

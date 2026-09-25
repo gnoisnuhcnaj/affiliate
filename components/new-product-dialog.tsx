@@ -418,7 +418,7 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
               value={shopeeLink}
               onChange={(e) => shopeeField.handlers.onChange(e.target.value)}
               onBlur={shopeeField.handlers.onBlur}
-              placeholder="https://shopee.co.id/..."
+              placeholder="shopee.co.id/..."
               aria-invalid={shopeeField.invalid(!shopeeFilled || !shopeeLinkValid, attempted)}
             />
             {missingShopee && <FieldError>Link produk Shopee wajib diisi.</FieldError>}
@@ -431,7 +431,7 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
               value={tiktokLink}
               onChange={(e) => tiktokField.handlers.onChange(e.target.value)}
               onBlur={tiktokField.handlers.onBlur}
-              placeholder="https://www.tiktok.com/shop/..."
+              placeholder="tiktok.com/shop/..."
               aria-invalid={tiktokField.invalid(!tiktokLinkValid, attempted)}
             />
             {badTiktokLink && <FieldError>{tiktokLinkError}</FieldError>}
@@ -449,7 +449,7 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
               value={affiliateShopeeLink}
               onChange={(e) => affiliateShopeeField.handlers.onChange(e.target.value)}
               onBlur={affiliateShopeeField.handlers.onBlur}
-              placeholder="https://s.shopee.co.id/..."
+              placeholder="s.shopee.co.id/..."
               aria-invalid={badShopeePair || undefined}
             />
             {/* The account half of the pair is a pick, and that pick is progress
@@ -492,7 +492,7 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
               value={affiliateTiktokLink}
               onChange={(e) => affiliateTiktokField.handlers.onChange(e.target.value)}
               onBlur={affiliateTiktokField.handlers.onBlur}
-              placeholder="https://vt.tiktok.com/..."
+              placeholder="vt.tiktok.com/..."
               aria-invalid={badTiktokPair || badTiktokAffiliateLink || undefined}
             />
             {/* Same pairing as Shopee, and the same reason for not flagging the
