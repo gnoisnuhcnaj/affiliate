@@ -77,7 +77,9 @@ const REGISTERED_PRODUCTS = [
     brand: '🧪 Livou',
     name: 'Tas Selempang Kanvas',
     shopeeLink: 'https://shopee.co.id/dummy/reg-tas-kanvas',
-    tiktokLink: '',
+    // Kosong di sini sejak awal, tapi upload gallery Mandatory memintanya
+    // (2026-09-18) — produk tanpa link TikTok tidak bisa masuk Content sama sekali.
+    tiktokLink: 'https://www.tiktok.com/shop/dummy-reg-tas',
   },
 ] as const
 
@@ -368,6 +370,39 @@ function solidPng(width: number, height: number, [r, g, b]: [number, number, num
 
 // ---------- main flow ----------
 
+/**
+ * Register one Akun in the unified registry, tolerating a duplicate.
+ *
+ * Extracted because gallery upload now needs a TikTok Akun (2026-09-18) and the
+ * social accounts are seeded in a later step: the same account is registered
+ * twice, and only the 409 path makes that harmless.
+ */
+async function registerAccount(account: (typeof SOCIAL_ACCOUNTS)[number]): Promise<void> {
+  try {
+    await api('POST', '/api/accounts', account)
+    console.log(`  + ${account.username} (${account.platform}, ${account.handledBy})`)
+  } catch (error) {
+    if (String(error).includes('409')) {
+      console.log(`  ~ ${account.username} @${account.platform} sudah ada, skip`)
+    } else {
+      throw error
+    }
+  }
+}
+
+/** The id of the seeded TikTok Akun, by the same username the seed registers. */
+async function resolveTiktokAccountId(): Promise<string> {
+  const account = SOCIAL_ACCOUNTS.find((a) => a.platform === 'tiktok')
+  if (!account) throw new Error('SOCIAL_ACCOUNTS tidak punya akun tiktok')
+  const registry = await api<{ accounts: Array<{ id: string; username: string; platform: string }> }>(
+    'GET',
+    '/api/accounts',
+  )
+  const found = registry.accounts.find((a) => a.username === account.username && a.platform === 'tiktok')
+  if (!found) throw new Error(`Akun TikTok "${account.username}" tidak ditemukan setelah didaftarkan`)
+  return found.id
+}
+
 async function main() {
   // 0. Session login (skip saat auth disabled) + sanity check + agent heartbeat
   sessionCookie = await loginSession()
@@ -396,13 +431,27 @@ async function main() {
   step('PIC demo')
   const picMemberId = await ensureDemoPic()
 
+  // Akun TikTok lebih dulu: gallery upload mewajibkan `tiktokAccountId`
+  // (2026-09-18), sementara akun sosmed di langkah 8 dibuat belakangan. Sisanya
+  // tetap di langkah 8 agar urutannya tidak berubah.
+  await registerAccount(SOCIAL_ACCOUNTS.find((a) => a.platform === 'tiktok')!)
+  const tiktokAccountId = await resolveTiktokAccountId()
+
   step('Registry produk')
-  const existingProducts = await api<{ products: Array<{ id: string; brand: string; name: string }> }>('GET', '/api/products')
+  const existingProducts = await api<{ products: Array<{ id: string; brand: string; name: string; tiktokLink: string | null }> }>('GET', '/api/products')
   const productIdByName = new Map<string, string>()
   for (const product of REGISTERED_PRODUCTS) {
     const found = existingProducts.products.find((p) => p.brand === product.brand && p.name === product.name)
     if (found) {
-      console.log(`  ~ ${product.brand} — ${product.name} sudah terdaftar, skip`)
+      // Produk yang ter-seed versi lama bisa terlahir tanpa tiktokLink, dan
+      // gallery upload sekarang mewajibkannya. Melengkapi yang kosong membuat
+      // seed bisa dijalankan ulang pada database lama tanpa reset.
+      if (!found.tiktokLink && product.tiktokLink) {
+        await api('PATCH', `/api/products/${found.id}`, { tiktokLink: product.tiktokLink })
+        console.log(`  ~ ${product.name} — lengkapi tiktokLink`)
+      } else {
+        console.log(`  ~ ${product.brand} — ${product.name} sudah terdaftar, skip`)
+      }
       productIdByName.set(product.name, found.id)
       continue
     }
@@ -431,6 +480,15 @@ async function main() {
   // product) + 1 multi-product demo content (ADR-0008 — produk wajib ≥1).
   step('Gallery foto')
   const existing = await api<{ contents: Array<{ id: string; products: Array<{ productId: string | null }> }> }>('GET', '/api/contents')
+  // The registry's LIVE tiktokLink, read rather than assumed: a product seeded
+  // on an older run may have been edited since, and the upload must carry
+  // whatever the registry says now. Re-read because the loop above may have
+  // just completed a link this very run.
+  const registryAfterSeed = await api<{ products: Array<{ id: string; tiktokLink: string | null }> }>('GET', '/api/products')
+  const tiktokLinkById = new Map(
+    registryAfterSeed.products.map((p) => [p.id, p.tiktokLink ?? '']),
+  )
+  const tiktokLinkFor = (productId: string): string => tiktokLinkById.get(productId) ?? ''
   const uploadOne = async (
     filename: string,
     bytes: Buffer,
@@ -442,6 +500,16 @@ async function main() {
     // Jenis is derived server-side from this queue: one photo → single_photo.
     form.append('mediaKinds', 'photo')
     form.append('pic', picMemberId)
+    // Wajib sejak 2026-09-03 (f994a60). Sayang sekali nilai tetap: menunjukkan
+    // Metode Creation di /uploaded, jadi data dummy yang tidak menyalinnya
+    // membuat kolom itu kosong di setiap baris.
+    form.append('creationMethod', 'ai_generate')
+    // Wajib sejak 2026-09-18: satu Akun mengunci upload pertama (ADR-0028).
+    form.append('tiktokAccountId', tiktokAccountId)
+    // Link TikTok dari produk UTAMA, bukan produk mana pun. Gallery mengunci
+    // satu publication per Content, jadi link yang relevan adalah milik
+    // produk yang jadi andalan utama — sama seperti kolomnya di /content.
+    form.append('tiktokLink', tiktokLinkFor(productIds[0]))
     for (const pid of productIds) form.append('productIds', pid)
     const res = await fetch(`${BASE_URL}/api/contents`, {
       method: 'POST',
@@ -500,7 +568,9 @@ async function main() {
   // 4. Global caption template (ADR-0012) — tasks are built straight from
   // Content now, so there is no album to attach photos to anymore.
   step('Template caption')
-  await api('PATCH', '/api/settings/caption', { value: CAPTION_TEMPLATE })
+  // The body key is `captionTemplate`, not `value` — the route reads that one
+  // name and rejects anything else as empty.
+  await api('PATCH', '/api/settings/caption', { captionTemplate: CAPTION_TEMPLATE })
   console.log(`  = "${CAPTION_TEMPLATE}"`)
 
   // 5. Hunts via the agent API (each report auto-generates a task on an
@@ -565,16 +635,7 @@ async function main() {
   // (idempotent: 409 on duplicate username+platform)
   step('Akun Sosmed')
   for (const account of SOCIAL_ACCOUNTS) {
-    try {
-      await api('POST', '/api/accounts', account)
-      console.log(`  + ${account.username} (${account.platform}, ${account.handledBy})`)
-    } catch (error) {
-      if (String(error).includes('409')) {
-        console.log(`  ~ ${account.username} @${account.platform} sudah ada, skip`)
-      } else {
-        throw error
-      }
-    }
+    await registerAccount(account)
   }
   const socialAccounts = await api<{
     accounts: Array<{ id: string; username: string; platform: string }>

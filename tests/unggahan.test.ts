@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { nanoid } from 'nanoid'
 import { createTestDb } from './helpers/test-db'
-import { accounts, contentProducts, contents, products } from '@/db/schema'
+import { accounts, autoScheduleQueue, contentProducts, contents, products, publicationAttempts } from '@/db/schema'
 import { deleteLibraryItem } from '@/lib/api-library'
 import {
   createUnggahan,
@@ -241,6 +241,62 @@ describe('createUnggahan + listUnggahans', () => {
     expect(view?.uploadedAt).toBeTruthy() // defaulted to today
   })
 
+  it('reports the Content creation method and the publication method', async () => {
+    const db = await createTestDb()
+    // A creation method lives on the Content, so it only reaches /uploaded by
+    // being read through the library join rather than off the Unggahan.
+    const itemId = await seedItem(db, { creationMethod: 'ai_generate' })
+    const accountId = await seedAccount(db)
+    const productId = await seedProduct(db)
+
+    const manual = await createUnggahan(db, {
+      contentId: itemId,
+      platform: 'tiktok',
+      socialAccountId: accountId,
+      linkUpload: 'https://www.tiktok.com/@a/video/1',
+      productIds: [productId],
+    })
+    const auto = await createUnggahan(db, {
+      contentId: itemId,
+      platform: 'threads',
+      socialAccountId: accountId,
+      linkUpload: 'https://www.threads.com/@a/post/1',
+      productIds: [productId],
+      method: 'auto',
+    })
+
+    const views = await listUnggahans(db)
+    const manualView = views.find((u) => u.id === manual)
+    const autoView = views.find((u) => u.id === auto)
+
+    expect(manualView?.creationMethod).toBe('ai_generate')
+    // Omitting the method is how every manual path spells it — the column's
+    // default IS 'manual', so a caller never has to name it.
+    expect(manualView?.method).toBe('manual')
+    expect(autoView?.method).toBe('auto')
+  })
+
+  it('reports no comment and no failed attempts on a plain manual upload', async () => {
+    const db = await createTestDb()
+    const itemId = await seedItem(db)
+    const accountId = await seedAccount(db)
+    const productId = await seedProduct(db)
+
+    const id = await createUnggahan(db, {
+      contentId: itemId,
+      platform: 'tiktok',
+      socialAccountId: accountId,
+      linkUpload: 'https://www.tiktok.com/@a/video/2',
+      productIds: [productId],
+    })
+
+    const view = (await listUnggahans(db)).find((u) => u.id === id)
+    // An empty array, not an absent key: the table renders a count from this,
+    // and a missing field would read as "unknown" rather than "none".
+    expect(view?.failedAttempts).toEqual([])
+    expect(view?.commentText).toBeNull()
+  })
+
   it('stores a bare pasted link as a full https URL', async () => {
     const db = await createTestDb()
     const itemId = await seedItem(db, { judul: 'Poster Gajian' })
@@ -294,6 +350,64 @@ describe('createUnggahan + listUnggahans', () => {
     expect(second).toBeTruthy()
     expect((await listUnggahans(db)).length).toBe(2)
   })
+
+  it('carries failed attempts through the queue row onto the publication', async () => {
+    const db = await createTestDb()
+    const itemId = await seedItem(db)
+    const accountId = await seedAccount(db, '@a', 'threads')
+    const productId = await seedProduct(db)
+
+    const id = await createUnggahan(db, {
+      contentId: itemId,
+      platform: 'threads',
+      socialAccountId: accountId,
+      linkUpload: 'https://www.threads.com/@a/post/1',
+      productIds: [productId],
+      method: 'auto',
+    })
+
+    // Attempts hang off the queue row and reach the publication through its
+    // back-reference — the two tables never touch each other directly.
+    const queueId = nanoid()
+    await db.insert(autoScheduleQueue).values({
+      id: queueId,
+      contentId: itemId,
+      platform: 'threads',
+      accountId,
+      caption: 'caption',
+      productIds: JSON.stringify([productId]),
+      scheduledFor: '2026-09-10',
+      unggahanId: id,
+    })
+    await db.insert(publicationAttempts).values([
+      {
+        id: nanoid(),
+        queueId,
+        kind: 'main',
+        attemptNumber: 1,
+        failureCode: 'dispatch_failed',
+        failureMessage: 'koneksi putus',
+        failedAt: '2026-09-10T01:00:00.000Z',
+      },
+      {
+        id: nanoid(),
+        queueId,
+        kind: 'main',
+        attemptNumber: 2,
+        failureCode: 'dispatch_failed',
+        failureMessage: 'koneksi putus lagi',
+        failedAt: '2026-09-10T02:00:00.000Z',
+      },
+    ])
+
+    const view = (await listUnggahans(db)).find((u) => u.id === id)
+    expect(view?.failedAttempts).toHaveLength(2)
+    // Newest first, so the table's badge and the dialog's first line agree on
+    // which failure was last.
+    expect(view?.failedAttempts[0]?.attemptNumber).toBe(2)
+    expect(view?.failedAttempts[0]?.failureMessage).toBe('koneksi putus lagi')
+  })
+
 })
 
 describe('updateUnggahan', () => {

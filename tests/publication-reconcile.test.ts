@@ -136,6 +136,26 @@ describe('reconcileInFlight', () => {
     expect(created).toHaveLength(1)
   })
 
+  it('stamps method=auto on the Unggahan the engine produced', async () => {
+    const db = await createTestDb()
+    const { contentId, queueId } = await seedTarget(db)
+    await startAutoMain(db, queueId, { client: client(), engineConfigured: true })
+
+    await reconcileInFlight(db, {
+      async submitMain() {
+        return { kind: 'accepted', postId: 'x' }
+      },
+      async fetchState() {
+        return { state: 'PUBLISHED', releaseURL: 'https://www.threads.com/@u/post/abc', publishedAt: '2026-09-10T07:30:00.000Z' }
+      },
+    })
+
+    // Stamped on the Unggahan itself, not derived from a join with the queue row:
+    // that row is a work item which can be pruned, and the publication is not.
+    const [row] = await db.select().from(unggahans).where(eq(unggahans.contentId, contentId))
+    expect(row?.method).toBe('auto')
+  })
+
   it('leaves a post in flight when the engine has no URL yet', async () => {
     const db = await createTestDb()
     const { contentId, queueId } = await seedTarget(db)

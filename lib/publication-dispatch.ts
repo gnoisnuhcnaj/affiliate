@@ -1,7 +1,13 @@
 import { and, eq, isNull } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
-import { accounts, autoSchedulePublications, autoScheduleQueue, autoScheduleStages } from '@/db/schema'
+import {
+  accounts,
+  autoSchedulePublications,
+  autoScheduleQueue,
+  autoScheduleStages,
+  publicationAttempts,
+} from '@/db/schema'
 import { API_SERVABLE_PLATFORMS } from './auto-schedule'
 import { getQueueRow } from './api-auto-schedule'
 import { listPublicationLinks } from './publication-draft'
@@ -177,6 +183,36 @@ export async function claimStage(
 }
 
 /**
+ * Append one FAILED attempt to the log.
+ *
+ * Called wherever a stage is marked failed or uncertain, and never on success —
+ * the log answers "what went wrong on the way", so a clean attempt is not a
+ * fact worth a row. The stage's own failure columns are cleared by the next
+ * `claimStage`, which is exactly why this cannot live there.
+ *
+ * `uncertain` is recorded like any other failure because it is one from the
+ * operator's side: the post may or may not exist, and that has to be visible
+ * later. The distinct `failureCode` is what tells the two apart.
+ */
+async function recordFailedAttempt(
+  db: DbConnection,
+  queueId: string,
+  kind: StageKind,
+  attemptNumber: number,
+  failureCode: string,
+  failureMessage: string,
+): Promise<void> {
+  await db.insert(publicationAttempts).values({
+    id: nanoid(),
+    queueId,
+    kind,
+    attemptNumber,
+    failureCode,
+    failureMessage,
+  })
+}
+
+/**
  * Dispatch the main post for one queue row.
  *
  * Locks the shared copy and writes the claim BEFORE calling the provider, so a
@@ -254,18 +290,25 @@ export async function startAutoMain(
     // `uncertain` means the request may have reached the provider. Calling that
     // a failure would invite a retry that duplicates a real post.
     const uncertain = (error as Error & { uncertain?: boolean }).uncertain === true
+    const failureCode = uncertain ? 'uncertain_dispatch' : 'dispatch_failed'
+    const failureMessage = error instanceof Error ? error.message : String(error)
     await db
       .update(autoScheduleStages)
       .set({
         status: uncertain ? 'unknown' : 'failed',
-        failureCode: uncertain ? 'uncertain_dispatch' : 'dispatch_failed',
-        failureMessage: error instanceof Error ? error.message : String(error),
+        failureCode,
+        failureMessage,
         updatedAt: new Date().toISOString(),
       })
       .where(and(eq(autoScheduleStages.queueId, queueId), eq(autoScheduleStages.kind, 'main')))
+    // The claim already stamped the attempt number, so this is attempt N as the
+    // engine saw it — not a fresh read that could race a retry.
+    if (claim.attemptNumber !== undefined) {
+      await recordFailedAttempt(db, queueId, 'main', claim.attemptNumber, failureCode, failureMessage)
+    }
     await syncRowStatus(db, queueId, row.platform)
 
-    return { ok: false, error: error instanceof Error ? error.message : String(error), stage: uncertain ? 'unknown' : 'failed' }
+    return { ok: false, error: failureMessage, stage: uncertain ? 'unknown' : 'failed' }
   }
 }
 
@@ -295,15 +338,27 @@ export async function reconcileFromResponse(
   if (stage.status === 'completed' && stage.method === 'manual') return { kind: 'unchanged' }
 
   if (response.kind === 'failed') {
+    const failureMessage = response.message ?? 'Mesin posting melaporkan kegagalan'
     await db
       .update(autoScheduleStages)
       .set({
         status: 'failed',
         failureCode: 'provider_failed',
-        failureMessage: response.message ?? 'Mesin posting melaporkan kegagalan',
+        failureMessage,
         updatedAt: new Date().toISOString(),
       })
       .where(eq(autoScheduleStages.id, stage.id))
+    // This rejection arrives long after the claim, so the stage's own
+    // attemptNumber is read back rather than carried through a function
+    // boundary that may have been called for any of several dispatches.
+    await recordFailedAttempt(
+      db,
+      queueId,
+      'main',
+      stage.attemptNumber,
+      'provider_failed',
+      failureMessage,
+    )
     await syncRowStatus(db, queueId, row.platform)
     return { kind: 'failed' }
   }

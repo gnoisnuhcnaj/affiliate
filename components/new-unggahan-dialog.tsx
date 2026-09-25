@@ -99,11 +99,30 @@ export interface UnggahanData {
   /** PIC person; null on legacy rows shows the Agent/Staff badge fallback. */
   picMemberId?: string | null
   picName?: string | null
+  /** How this went out; enriched by the list API for the table. */
+  method?: 'auto' | 'manual'
+  /** How the CONTENT asset was made; enriched for the table. */
+  creationMethod?: string | null
+  /** The comment text that went out; null = this publication has no comment. */
+  commentText?: string | null
+  /** Cart attestation; null = nobody ever confirmed one. */
+  cartConfirmed?: boolean | null
+  /** Failed automatic attempts, newest first; empty for manual-only rows. */
+  failedAttempts?: AttemptData[]
   /** Enriched by the list API for the dashboard table; unused by this dialog. */
   latestMetrics?: Record<string, number> | null
   latestDelta?: Record<string, number> | null
   latestMeasuredAt?: string | null
   refreshStatus?: string
+}
+
+/** One failed attempt at one stage — see `publication_attempts`. */
+export interface AttemptData {
+  kind: string
+  attemptNumber: number
+  failureCode: string | null
+  failureMessage: string | null
+  failedAt: string
 }
 
 const PLATFORM_KEYS = Object.keys(PLATFORM_LABELS)

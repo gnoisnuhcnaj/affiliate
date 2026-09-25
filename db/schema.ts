@@ -370,6 +370,31 @@ export const unggahans = pgTable(
     // Agent/Staff badge fallback; members are deactivated, never deleted, so
     // attribution history stays resolvable without an onDelete rule.
     picMemberId: text('pic_member_id').references(() => teamMembers.id),
+    /**
+     * How the publication actually went out: 'auto' | 'manual' (POST_METHODS).
+     *
+     * NOT NULL with a 'manual' default because that is the truth for the
+     * overwhelming majority of rows: Quick Report, Lapor Manual, and the TikTok
+     * backfill are all a person at the keyboard. Only the engine path writes
+     * 'auto', and it writes it on the Unggahan itself — NOT by reading the
+     * queue stage later. A join would have been the obvious cheaper option, but
+     * a queue row is a work item that can be deleted, archived, or re-pointed
+     * while the publication it produced is permanent, so the answer has to
+     * live where the publication lives.
+     */
+    method: text('method').notNull().default('manual'),
+    /**
+     * The Komentar Sendiri text that actually went out, captured when the
+     * comment stage is recorded.
+     *
+     * Nullable rather than empty-string: null means "this publication has no
+     * comment" (every TikTok and Shopee row, plus every legacy row), which is a
+     * real fact about the publication — an empty string could not tell that
+     * apart from "recorded but blank". The shared draft is deliberately NOT
+     * frozen (2026-09-24), so it may be edited long after a post went out; this
+     * column is the only record of what was really sent.
+     */
+    commentText: text('comment_text'),
     // Latest measurement, denormalized for the tracking table. Delta is
     // computed server-side against the previous snapshot.
     latestMetrics: jsonb('latest_metrics'), // { views?, likes?, comments?, shares?, sales?, klikEtalase?, revenue? }
@@ -585,6 +610,43 @@ export const autoScheduleStages = pgTable(
   (table) => [
     uniqueIndex('auto_schedule_stages_queue_kind_idx').on(table.queueId, table.kind),
     index('auto_schedule_stages_status_idx').on(table.status),
+  ],
+)
+
+/**
+ * One FAILED attempt at one stage of one queue row — the append-only log
+ * `autoScheduleStages` cannot be.
+ *
+ * The stage row holds only the LAST attempt: `claimStage` bumps
+ * `attemptNumber` and overwrites `failureCode`/`failureMessage` in place, so a
+ * dispatch that failed twice and then succeeded leaves an attemptNumber of 3
+ * with empty failure columns — the two failures are gone. This table is what
+ * makes "gagal 2× sebelum berhasil" answerable after the fact.
+ *
+ * Deliberately keyed to the QUEUE ROW, not the Unggahan: a stage can fail long
+ * before any Unggahan exists (the post has not gone out yet), and a stage can
+ * fail on a target that never produces one. Cascade on the queue row is right
+ * for both — a row that is deleted has no publication left to explain, and
+ * `auto_schedule_queue.unggahan_id` is `set null`, so the Unggahan itself still
+ * survives its queue row.
+ */
+export const publicationAttempts = pgTable(
+  'publication_attempts',
+  {
+    id: text('id').primaryKey(),
+    queueId: text('queue_id')
+      .notNull()
+      .references(() => autoScheduleQueue.id, { onDelete: 'cascade' }),
+    /** Which stage failed — 'main' | 'comment' | 'cart'. */
+    kind: text('kind').notNull(),
+    /** Which try this was, matching the stage's attemptNumber at failure time. */
+    attemptNumber: integer('attempt_number').notNull(),
+    failureCode: text('failure_code'),
+    failureMessage: text('failure_message'),
+    failedAt: text('failed_at').notNull().$defaultFn(nowIso),
+  },
+  (table) => [
+    index('publication_attempts_queue_idx').on(table.queueId, table.failedAt),
   ],
 )
 

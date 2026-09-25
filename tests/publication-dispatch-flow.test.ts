@@ -11,6 +11,7 @@ import {
   contentProducts,
   productAffiliateLinks,
   products,
+  publicationAttempts,
 } from '@/db/schema'
 import { upsertQueueRows } from '@/lib/api-auto-schedule'
 import { ensureStages, getStage } from '@/lib/publication-stages'
@@ -308,6 +309,105 @@ describe('reconcileFromResponse', () => {
     const main = await getStage(db, queueId, 'main')
     expect(main?.resultUrl).toBe('https://manual.example/post')
     expect(main?.method).toBe('manual')
+  })
+})
+
+/**
+ * The stage row can only hold the LAST attempt, so these pin the one thing that
+ * makes history survive a retry: every failure leaves its own row behind, and
+ * none of them is erased by the attempt after it.
+ */
+describe('publication attempt log', () => {
+  async function attemptsFor(db: Db, queueId: string) {
+    return db
+      .select()
+      .from(publicationAttempts)
+      .where(eq(publicationAttempts.queueId, queueId))
+  }
+
+  it('records each failure separately when a dispatch is retried', async () => {
+    const db = await createTestDb()
+    const { queueId } = await seedTarget(db)
+    const fail = client({
+      async submitMain() {
+        throw new Error('provider menolak')
+      },
+    })
+
+    await startAutoMain(db, queueId, { client: fail, engineConfigured: true })
+    await startAutoMain(db, queueId, { client: fail, engineConfigured: true })
+
+    const log = await attemptsFor(db, queueId)
+    expect(log).toHaveLength(2)
+    expect(log.map((a) => a.attemptNumber).sort()).toEqual([1, 2])
+    // The stage's own failure columns can only show the latest; the log is the
+    // reason the first failure is still answerable at all.
+    expect(log[0]?.failureMessage).toBe('provider menolak')
+  })
+
+  it('keeps earlier failures after a later attempt succeeds', async () => {
+    const db = await createTestDb()
+    const { queueId } = await seedTarget(db)
+    const fail = client({
+      async submitMain() {
+        throw new Error('ditolak')
+      },
+    })
+    await startAutoMain(db, queueId, { client: fail, engineConfigured: true })
+    await startAutoMain(db, queueId, { client: client(), engineConfigured: true })
+
+    const stage = await getStage(db, queueId, 'main')
+    expect(stage?.status).toBe('progress')
+    // The successful claim wiped the stage's failure columns — the log is what
+    // still answers "gagal berapa kali sebelum berhasil".
+    expect(stage?.failureMessage).toBeNull()
+    expect(await attemptsFor(db, queueId)).toHaveLength(1)
+  })
+
+  it('logs an uncertain dispatch, since it is a failure the operator must see', async () => {
+    const db = await createTestDb()
+    const { queueId } = await seedTarget(db)
+    const engine = client({
+      async submitMain() {
+        const error = new Error('timeout')
+        ;(error as Error & { uncertain?: boolean }).uncertain = true
+        throw error
+      },
+    })
+
+    await startAutoMain(db, queueId, { client: engine, engineConfigured: true })
+
+    const log = await attemptsFor(db, queueId)
+    expect(log).toHaveLength(1)
+    expect(log[0]?.failureCode).toBe('uncertain_dispatch')
+  })
+
+  it('records a late provider rejection against the attempt that claimed the stage', async () => {
+    const db = await createTestDb()
+    const { queueId } = await seedTarget(db)
+    await startAutoMain(db, queueId, { client: client(), engineConfigured: true })
+
+    await reconcileFromResponse(db, queueId, {
+      kind: 'failed',
+      url: null,
+      publishedAt: null,
+      message: 'kiriman ditolak oleh mesin posting',
+    })
+
+    const log = await attemptsFor(db, queueId)
+    expect(log).toHaveLength(1)
+    expect(log[0]?.failureCode).toBe('provider_failed')
+    expect(log[0]?.failureMessage).toBe('kiriman ditolak oleh mesin posting')
+    // The dispatch itself succeeded, so this is attempt 1 that the provider
+    // later rejected — not a second dispatch.
+    expect(log[0]?.attemptNumber).toBe(1)
+  })
+
+  it('records nothing when a dispatch succeeds first time', async () => {
+    const db = await createTestDb()
+    const { queueId } = await seedTarget(db)
+    await startAutoMain(db, queueId, { client: client(), engineConfigured: true })
+    expect(await attemptsFor(db, queueId)).toHaveLength(0)
   })
 })
 

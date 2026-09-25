@@ -121,6 +121,11 @@ async function ensureUnggahan(
     uploadedAt: publishedAt ?? row.scheduledFor,
     caption: row.caption,
     productIds: row.productIds,
+    // This module only ever runs on the engine's confirmation, so the
+    // publication is automatic by definition. Stamped HERE rather than left to
+    // a later join with the queue row: this row outlives that work item, and
+    // the method must still be answerable when the queue row is gone.
+    method: 'auto',
   })
 
   await db

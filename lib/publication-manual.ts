@@ -6,10 +6,12 @@ import {
   autoScheduleQueue,
   autoScheduleStages,
   unggahans,
+  type CommentBlock,
 } from '@/db/schema'
 import { createUnggahan, updateUnggahan, validateUnggahan } from './api-unggahan'
 import { getQueueRow } from './api-auto-schedule'
 import { syncRowStatus } from './publication-dispatch'
+import { composeCommentBlocks, listPublicationLinks } from './publication-draft'
 import { ensureStages, stagesForPlatform, type StageKind } from './publication-stages'
 import { parseManualTime } from './wib-time'
 import { detectPlatformByMarker, requireSafeLink } from './link-validation'
@@ -172,6 +174,20 @@ export async function recordManualStage(
     })
     .where(eq(autoScheduleStages.id, target.id))
 
+  // Capture the comment that just went out. The shared draft stays editable
+  // after this point (2026-09-24), so this column is the only place the text
+  // that was actually posted is kept — reading it from the draft later would
+  // report what the copy says NOW, which may be nothing like it.
+  //
+  // Keyed on `row.unggahanId` (the row's own main-post record) rather than the
+  // local `unggananId`, which is null here: creating an Unggahan is a main-stage
+  // concern, and the comment stage never creates one of its own.
+  if (input.kind === 'comment' && row.unggahanId && draft) {
+    await updateUnggahan(db, row.unggahanId, {
+      commentText: await composePostedComment(db, row.contentId, draft),
+    })
+  }
+
   // A legacy Shopee row still carries a cart stage from before Shopee became a
   // single-step target. The main recording has always closed it, and must keep
   // doing so: otherwise such a row keeps a stage that can never be completed by
@@ -202,23 +218,57 @@ export async function recordManualStage(
 }
 
 /**
- * Freeze the shared copy the first time any stage is recorded.
+ * The draft as it stands right now, or null when none was ever created.
  *
- * Only succeeds when the draft is not already locked and, when a revision is
- * supplied, when that revision is still current — so a stale editor cannot
- * lock a copy the operator never saw.
+ * The comment parts come back too, not the caption alone: recording the comment
+ * stage is the one moment the text can still be captured as it is SENT (see
+ * `recordManualStage`), and a narrower read would mean the composition had to be
+ * re-queried there.
  */
-/** The draft as it stands right now, or null when none was ever created. */
 async function readDraft(
   db: DbConnection,
   contentId: string,
-): Promise<{ caption: string } | null> {
+): Promise<{ caption: string; commentText: string; commentBlocks: CommentBlock[] } | null> {
   const [draft] = await db
     .select()
     .from(autoSchedulePublications)
     .where(eq(autoSchedulePublications.contentId, contentId))
     .limit(1)
-  return draft ? { caption: draft.caption } : null
+  return draft
+    ? {
+        caption: draft.caption,
+        commentText: draft.commentText,
+        commentBlocks: draft.commentBlocks,
+      }
+    : null
+}
+
+/**
+ * The comment as it reads on the platform: the operator's free text with the
+ * affiliate links resolved in place.
+ *
+ * Reuses `composeCommentBlocks` rather than assembling the string here, so the
+ * capture follows exactly the one composition path the editor previewed — a
+ * second assembly is the kind of drift that makes a stored record disagree
+ * with the copy.
+ *
+ * The links are resolved LIVE, which is the app-wide rule (CLAUDE.md, Effective
+ * affiliate link) and the same one `caption` already follows. The one thing
+ * this cannot claim: staff paste the comment BEFORE recording it, so a link
+ * re-registered in between would be captured as the new one. That is the same
+ * limit the caption column has always had, not a new one.
+ */
+async function composePostedComment(
+  db: DbConnection,
+  contentId: string,
+  draft: { commentText: string; commentBlocks: CommentBlock[] },
+): Promise<string> {
+  const links = await listPublicationLinks(db, contentId)
+  return composeCommentBlocks(
+    draft.commentBlocks,
+    links.filter((l) => !l.missing),
+    draft.commentText,
+  )
 }
 
 /** Convenience for the reconciliation path: the stage a row is waiting on. */

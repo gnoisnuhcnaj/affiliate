@@ -5,9 +5,11 @@ import { detectPlatformByMarker } from './link-validation'
 import {
   SOCIAL_PLATFORMS,
   accounts,
+  autoScheduleQueue,
   contentProducts,
   contents,
   products,
+  publicationAttempts,
   teamMembers,
   unggahanProducts,
   unggahans,
@@ -166,6 +168,14 @@ export function validateUnggahan(body: {
   return null
 }
 
+export interface AttemptView {
+  kind: string
+  attemptNumber: number
+  failureCode: string | null
+  failureMessage: string | null
+  failedAt: string
+}
+
 export interface UnggahanView {
   id: string
   itemId: string
@@ -180,6 +190,16 @@ export interface UnggahanView {
   /** PIC as a real person; null on legacy rows (badge fallback in the UI). */
   picMemberId: string | null
   picName: string | null
+  /** How this publication went out: 'auto' | 'manual'. */
+  method: 'auto' | 'manual'
+  /** How the CONTENT asset was produced; null on legacy Content rows. */
+  creationMethod: string | null
+  /** The Komentar Sendiri text that went out; null when it has no comment. */
+  commentText: string | null
+  /** Cart attestation; null when nobody ever confirmed one. */
+  cartConfirmed: boolean | null
+  /** Failed automatic attempts of this publication, newest first. */
+  failedAttempts: AttemptView[]
   /** Products marketed by this publication, in selection order. */
   products: { id: string; name: string }[]
   linkUpload: string
@@ -198,7 +218,7 @@ export interface UnggahanView {
 export async function listUnggahans(db: DbConnection): Promise<UnggahanView[]> {
   // Every lookup below only needs `db` (or an id it already has), so they run
   // concurrently instead of queueing six round-trips on every /uploaded render.
-  const [rows, photoRows, accountRows, productRows, assetProductRows, memberRows] = await Promise.all([
+  const [rows, photoRows, accountRows, productRows, assetProductRows, memberRows, attemptRows] = await Promise.all([
     db.select().from(unggahans).orderBy(desc(unggahans.uploadedAt), desc(unggahans.createdAt)),
     db.select().from(contents),
     db.select().from(accounts),
@@ -209,6 +229,22 @@ export async function listUnggahans(db: DbConnection): Promise<UnggahanView[]> {
       .orderBy(asc(unggahanProducts.position)),
     db.select().from(contentProducts).orderBy(asc(contentProducts.position)),
     db.select({ id: teamMembers.id, name: teamMembers.name }).from(teamMembers),
+    // Attempts hang off the queue row, not the Unggahan — a stage can fail long
+    // before any publication exists. The join through `auto_schedule_queue`
+    // bridges the two, and an Unggahan with no queue row (every TikTok and
+    // Quick Report one) simply has no attempts to show.
+    db
+      .select({
+        unggahanId: autoScheduleQueue.unggahanId,
+        kind: publicationAttempts.kind,
+        attemptNumber: publicationAttempts.attemptNumber,
+        failureCode: publicationAttempts.failureCode,
+        failureMessage: publicationAttempts.failureMessage,
+        failedAt: publicationAttempts.failedAt,
+      })
+      .from(publicationAttempts)
+      .innerJoin(autoScheduleQueue, eq(autoScheduleQueue.id, publicationAttempts.queueId))
+      .orderBy(desc(publicationAttempts.failedAt)),
   ])
   const photoById = new Map(photoRows.map((p) => [p.id, p]))
   const accountById = new Map(accountRows.map((a) => [a.id, a]))
@@ -224,6 +260,21 @@ export async function listUnggahans(db: DbConnection): Promise<UnggahanView[]> {
     const list = productsByUnggahan.get(row.unggahanId) ?? []
     list.push({ id: row.id, name: row.name })
     productsByUnggahan.set(row.unggahanId, list)
+  }
+  // `null` here is the queue row's nullable back-reference, not a publication
+  // with no attempts — those two must not collapse into an empty list each.
+  const attemptsByUnggahan = new Map<string, AttemptView[]>()
+  for (const row of attemptRows) {
+    if (!row.unggahanId) continue
+    const list = attemptsByUnggahan.get(row.unggahanId) ?? []
+    list.push({
+      kind: row.kind,
+      attemptNumber: row.attemptNumber,
+      failureCode: row.failureCode,
+      failureMessage: row.failureMessage,
+      failedAt: row.failedAt,
+    })
+    attemptsByUnggahan.set(row.unggahanId, list)
   }
 
   return rows.map((u) => {
@@ -243,6 +294,11 @@ export async function listUnggahans(db: DbConnection): Promise<UnggahanView[]> {
       handledBy: accountById.get(u.socialAccountId)?.handledBy ?? 'human',
       picMemberId: u.picMemberId,
       picName: u.picMemberId ? (memberNameById.get(u.picMemberId) ?? null) : null,
+      method: u.method as 'auto' | 'manual',
+      creationMethod: item?.creationMethod ?? null,
+      commentText: u.commentText,
+      cartConfirmed: u.cartConfirmed,
+      failedAttempts: attemptsByUnggahan.get(u.id) ?? [],
       products: productsByUnggahan.get(u.id) ?? [],
       linkUpload: u.linkUpload,
       uploadedAt: u.uploadedAt,
@@ -267,6 +323,18 @@ export interface UnggahanInput {
   caption?: string
   music?: string
   notes?: string
+  /**
+   * How this went out. Omitted by every manual path, which is correct: the
+   * column's default IS 'manual', and naming it at each of the three manual
+   * call sites would say the same thing three times.
+   */
+  method?: 'auto' | 'manual'
+  /**
+   * The Komentar Sendiri text that went out, captured when the comment stage is
+   * recorded. Only ever SET, never read back from the draft on edit — the draft
+   * is editable after the post, so re-deriving from it would rewrite history.
+   */
+  commentText?: string | null
   /** PIC team member id; null keeps the row without a person attribution. */
   picMemberId?: string | null
   /**
@@ -307,6 +375,7 @@ export async function createUnggahan(db: DbConnection, input: UnggahanInput): Pr
     music: input.music?.trim() || null,
     notes: input.notes?.trim() || null,
     picMemberId: input.picMemberId ?? null,
+    ...(input.method !== undefined ? { method: input.method } : {}),
     ...(input.cartConfirmed !== undefined ? { cartConfirmed: input.cartConfirmed } : {}),
   })
   await setUnggahanProducts(db, id, input.productIds)
@@ -327,6 +396,8 @@ export async function updateUnggahan(db: DbConnection, id: string, updates: Part
   if (updates.notes !== undefined) set.notes = updates.notes.trim() || null
   if (updates.picMemberId !== undefined) set.picMemberId = updates.picMemberId
   if (updates.cartConfirmed !== undefined) set.cartConfirmed = updates.cartConfirmed
+  if (updates.method !== undefined) set.method = updates.method
+  if (updates.commentText !== undefined) set.commentText = updates.commentText?.trim() || null
   if (Object.keys(set).length > 0) {
     await db.update(unggahans).set(set).where(eq(unggahans.id, id))
   }

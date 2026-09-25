@@ -13,6 +13,7 @@ import {
   Plus,
   RefreshCw,
   Trash2,
+  TriangleAlert,
 } from 'lucide-react'
 import type { DateRange } from 'react-day-picker'
 import {
@@ -48,10 +49,11 @@ import {
   metricLabel,
   orderedMetricKeys,
 } from '@/lib/metrics-format'
-import { JENIS_LABELS, libraryItemLabel } from '@/lib/photos'
+import { JENIS_LABELS, CREATION_METHOD_LABELS, libraryItemLabel, type CreationMethod } from '@/lib/photos'
 import { businessDateToday } from '@/lib/day-window'
 import { toAccountOptions } from '@/lib/account-options'
 import { ACCOUNTS_API } from '@/lib/api-paths'
+import { AttemptHistoryDialog } from './attempt-history-dialog'
 import { CommerceInputDialog } from './commerce-input-dialog'
 import { MetricsHistoryDialog } from './metrics-history-dialog'
 import {
@@ -139,6 +141,7 @@ export function UnggahanPanel() {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [commerceTarget, setCommerceTarget] = useState<UnggahanData | null>(null)
   const [historyTarget, setHistoryTarget] = useState<UnggahanData | null>(null)
+  const [attemptTarget, setAttemptTarget] = useState<UnggahanData | null>(null)
   const [bulkRefreshing, setBulkRefreshing] = useState(false)
 
   // Filters
@@ -438,7 +441,7 @@ export function UnggahanPanel() {
 
       {filtered.length > 0 && (
         <div className="overflow-x-auto rounded-lg border">
-          <Table className="min-w-[2150px]">
+          <Table className="min-w-[2560px]">
             <TableHeader>
               <TableRow>
                 <TableHead className="w-10">
@@ -451,22 +454,29 @@ export function UnggahanPanel() {
                 <TableHead>Status</TableHead>
                 <TableHead>Content</TableHead>
                 <TableHead>Jenis</TableHead>
+                <TableHead>Metode Creation</TableHead>
                 <TableHead>Platform</TableHead>
+                <TableHead>Metode Post</TableHead>
                 <TableHead>Akun Sosmed</TableHead>
                 <TableHead>Product</TableHead>
                 <TableHead>PIC</TableHead>
                 <TableHead>Link Upload</TableHead>
                 <TableHead>Tanggal Upload</TableHead>
                 <TableHead>Caption</TableHead>
+                <TableHead>Komentar</TableHead>
                 <TableHead>Musik</TableHead>
+                {/* The table has its own "Komentar" column (the Komentar Sendiri
+                    that went out), so the engagement metric keeps its own name
+                    here. `metricLabel` stays untouched — the metrics dialog has
+                    no such column and should keep reading "Komentar". */}
                 {METRIC_COLUMNS.map((key) => (
                   <TableHead key={key} className="text-right whitespace-nowrap">
-                    {metricLabel(key)}
+                    {key === 'comments' ? 'Komentar (metrik)' : metricLabel(key)}
                   </TableHead>
                 ))}
                 {extraMetricKeys.map((key) => (
                   <TableHead key={key} className="text-right whitespace-nowrap">
-                    {metricLabel(key)}
+                    {key === 'comments' ? 'Komentar (metrik)' : metricLabel(key)}
                   </TableHead>
                 ))}
                 <TableHead>Update Terakhir</TableHead>
@@ -518,10 +528,34 @@ export function UnggahanPanel() {
                         <span className="text-muted-foreground">—</span>
                       )}
                     </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      {u.creationMethod ? (
+                        <span className="text-sm">{CREATION_METHOD_LABELS[u.creationMethod as CreationMethod] ?? u.creationMethod}</span>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
+                    </TableCell>
                     <TableCell>
                       <Badge variant="secondary">{PLATFORM_LABELS[u.platform] ?? u.platform}</Badge>
                     </TableCell>
-                    <TableCell className="whitespace-nowrap">{u.accountName}</TableCell>
+                    <TableCell>
+                      <Badge variant={u.method === 'auto' ? 'default' : 'outline'}>
+                        {u.method === 'auto' ? 'Auto' : 'Manual'}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      <div className="flex items-center gap-1.5">
+                        <span>{u.accountName}</span>
+                        {/* A staff attestation, never a platform fact — so it is
+                            labelled as one. Absent (null) stays silent: an old
+                            publication simply never had one. */}
+                        {u.cartConfirmed === true && (
+                          <Badge variant="outline" className="text-xs">
+                            Cart ✓
+                          </Badge>
+                        )}
+                      </div>
+                    </TableCell>
                     <TableCell className="max-w-44">
                       {u.products && u.products.length > 0 ? (
                         <span
@@ -572,6 +606,15 @@ export function UnggahanPanel() {
                         <span className="text-muted-foreground">—</span>
                       )}
                     </TableCell>
+                    <TableCell className="max-w-52">
+                      {u.commentText ? (
+                        <span className="line-clamp-2 text-sm" title={u.commentText}>
+                          {u.commentText}
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
+                    </TableCell>
                     <TableCell className="max-w-36">
                       {u.music ? (
                         <span className="truncate block text-sm" title={u.music}>
@@ -609,6 +652,23 @@ export function UnggahanPanel() {
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="inline-flex justify-end gap-1">
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          title={
+                            u.failedAttempts && u.failedAttempts.length > 0
+                              ? `${u.failedAttempts.length} percobaan otomatis gagal`
+                              : 'Riwayat percobaan otomatis'
+                          }
+                          onClick={() => setAttemptTarget(u)}
+                        >
+                          <TriangleAlert />
+                          {u.failedAttempts && u.failedAttempts.length > 0 && (
+                            <span className="text-xs text-amber-600 dark:text-amber-400">
+                              {u.failedAttempts.length}
+                            </span>
+                          )}
+                        </Button>
                         <Button
                           variant="ghost"
                           size="icon-sm"
@@ -677,6 +737,12 @@ export function UnggahanPanel() {
         unggahan={historyTarget}
         open={historyTarget !== null}
         onOpenChange={(open) => !open && setHistoryTarget(null)}
+      />
+
+      <AttemptHistoryDialog
+        unggahan={attemptTarget}
+        open={attemptTarget !== null}
+        onOpenChange={(open) => !open && setAttemptTarget(null)}
       />
 
       <AlertDialog open={!!pendingDelete} onOpenChange={(open) => !open && setPendingDelete(null)}>

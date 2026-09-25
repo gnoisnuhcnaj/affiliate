@@ -377,6 +377,80 @@ describe('recordManualStage — Shopee cart', () => {
 })
 
 /**
+ * The comment column and the method column are both historical records, and
+ * both have one wrong way to be filled: re-deriving them from the live draft
+ * later, which reports what the copy says NOW rather than what went out.
+ */
+describe('recordManualStage — what actually went out', () => {
+  it('captures the composed comment on the Unggahan when the stage is recorded', async () => {
+    const db = await createTestDb()
+    const { contentId, queueId } = await seedTarget(db, 'threads')
+    await seedPublicationWithLinks(db, contentId)
+
+    await recordManualStage(db, queueId, {
+      kind: 'main',
+      url: 'https://www.threads.com/@u/post/abc',
+      publishedAtInput: '2026-09-10T14:30',
+    })
+    await recordManualStage(db, queueId, {
+      kind: 'comment',
+      url: 'https://www.threads.com/@u/post/abc/reply/1',
+      publishedAtInput: '2026-09-10T15:00',
+    })
+
+    const [row] = await db.select().from(unggahans).where(eq(unggahans.contentId, contentId))
+    // The free text AND the resolved affiliate link, exactly as composeCommentBlocks
+    // builds it — a stored half-comment would be a worse record than none.
+    expect(row?.commentText).toBe('Teks komentar\n\nSerum Glowing: https://aff.shopee/serum')
+  })
+
+  it('leaves the captured comment alone when the draft is edited afterwards', async () => {
+    const db = await createTestDb()
+    const { contentId, queueId } = await seedTarget(db, 'threads')
+    await seedPublicationWithLinks(db, contentId)
+
+    await recordManualStage(db, queueId, {
+      kind: 'main',
+      url: 'https://www.threads.com/@u/post/abc',
+      publishedAtInput: '2026-09-10T14:30',
+    })
+    await recordManualStage(db, queueId, {
+      kind: 'comment',
+      url: 'https://www.threads.com/@u/post/abc/reply/1',
+      publishedAtInput: '2026-09-10T15:00',
+    })
+
+    // The draft is deliberately editable after a post goes out (2026-09-24).
+    await db
+      .update(autoSchedulePublications)
+      .set({ commentText: 'Teks yang hanya berlaku untuk unggahan BERIKUTNYA' })
+      .where(eq(autoSchedulePublications.contentId, contentId))
+
+    const [row] = await db.select().from(unggahans).where(eq(unggahans.contentId, contentId))
+    expect(row?.commentText).toContain('Teks komentar')
+    expect(row?.commentText).not.toContain('BERIKUTNYA')
+  })
+
+  it('records method=manual for a hand-posted publication', async () => {
+    const db = await createTestDb()
+    const { contentId, queueId } = await seedTarget(db, 'threads')
+    await seedPublicationWithLinks(db, contentId)
+
+    await recordManualStage(db, queueId, {
+      kind: 'main',
+      url: 'https://www.threads.com/@u/post/abc',
+      publishedAtInput: '2026-09-10T14:30',
+    })
+
+    const [row] = await db.select().from(unggahans).where(eq(unggahans.contentId, contentId))
+    expect(row?.method).toBe('manual')
+    // A main post alone leaves the comment column null, not empty: null is the
+    // honest "this publication has no comment", which an empty string cannot say.
+    expect(row?.commentText).toBeNull()
+  })
+})
+
+/**
  * The queue row mirrors the stages so the left pane's counters agree with the
  * right pane's stepper. Without this sync a fully recorded target still counts
  * as "Menunggu", and the queue looks like it owes work it no longer owes.
