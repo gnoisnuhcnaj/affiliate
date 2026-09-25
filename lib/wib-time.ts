@@ -29,10 +29,30 @@ export function parseManualTime(input: string): ParsedManualTime | null {
   if (!value) return null
 
   if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    return { iso: new Date(`${value}T00:00:00${WIB_OFFSET}`).toISOString(), precision: 'date' }
+    const day = new Date(`${value}T00:00:00${WIB_OFFSET}`)
+    // The same guard the clocked branch below has, and for the same reason: a
+    // well-shaped but impossible date (`2026-13-45`) yields an Invalid Date,
+    // and `toISOString` on that THROWS a RangeError rather than returning
+    // "Invalid Date". Without this the caller gets an exception where the
+    // contract promises null (found 2026-09-25, when parsePublicationDate
+    // started delegating here).
+    if (Number.isNaN(day.getTime())) return null
+    return { iso: day.toISOString(), precision: 'date' }
   }
 
-  const match = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}):(\d{2})/.exec(value)
+  // An input that already carries a zone is an instant, not a wall clock: it
+  // is what a correction or another writer stores, and re-reading its digits as
+  // WIB would shift it (measured 2026-09-25: `07:30Z` came back as 00.30 WIB).
+  // Checked BEFORE the wall-clock branch, and the wall-clock pattern now
+  // anchors its end — the old prefix regex matched a whole ISO string and threw
+  // the zone away.
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(value)) {
+    const instant = new Date(value)
+    if (Number.isNaN(instant.getTime())) return null
+    return { iso: instant.toISOString(), precision: 'instant' }
+  }
+
+  const match = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}):(\d{2})$/.exec(value)
   if (!match) return null
   const [, date, hour, minute] = match
   const parsed = new Date(`${date}T${hour}:${minute}:00${WIB_OFFSET}`)

@@ -431,6 +431,10 @@ export function Workspace({
                 materialReady={materialReady}
                 onAutoPost={autoPost}
                 onManual={manual}
+                // The source row's Post → Manual opens the SAME dialog the
+                // "Isi TikTok" mark in the left list opens, so a Content can be
+                // reported from either side and the recording is one code path.
+                onManualSource={() => setBackfillTarget(selectedId)}
               />
               <button
                 type="button"

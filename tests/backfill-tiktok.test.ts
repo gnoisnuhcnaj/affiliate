@@ -63,6 +63,42 @@ describe('backfillTiktokPublication', () => {
     expect(rows[0]?.linkUpload).toBe('https://www.tiktok.com/@janjushop/video/555')
   })
 
+  it('keeps the clock time the operator entered, not just the day', async () => {
+    const db = await createTestDb()
+    const contentId = await seedContent(db)
+    await seedProduct(db, contentId)
+    const accountId = await seedAccount(db)
+
+    // The dialog asks for "Tanggal & jam (WIB)" with a datetime-local input, so
+    // the value arriving here carries both. A route that accepted only
+    // YYYY-MM-DD silently replaced it with today — the operator's hour vanished
+    // and every row in the panel read as a day with no time.
+    await backfillTiktokPublication(db, contentId, {
+      accountId,
+      link: 'https://www.tiktok.com/@janjushop/video/560',
+      uploadedAt: '2026-09-05T14:30',
+    })
+
+    const rows = await db.select().from(unggahans).where(eq(unggahans.contentId, contentId))
+    expect(rows[0]?.uploadedAt).toBe('2026-09-05T14:30')
+  })
+
+  it('still accepts a day-only value, so an older edit is not forced to invent a time', async () => {
+    const db = await createTestDb()
+    const contentId = await seedContent(db)
+    await seedProduct(db, contentId)
+    const accountId = await seedAccount(db)
+
+    await backfillTiktokPublication(db, contentId, {
+      accountId,
+      link: 'https://www.tiktok.com/@janjushop/video/561',
+      uploadedAt: '2026-09-05',
+    })
+
+    const rows = await db.select().from(unggahans).where(eq(unggahans.contentId, contentId))
+    expect(rows[0]?.uploadedAt).toBe('2026-09-05')
+  })
+
   it('markets the Content products, so the Unggahan is not hollow', async () => {
     const db = await createTestDb()
     const contentId = await seedContent(db)

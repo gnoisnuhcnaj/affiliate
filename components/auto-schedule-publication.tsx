@@ -165,6 +165,12 @@ function connectionBadge(reasonCode: string): {
   label: string
   variant: 'success-light' | 'destructive-light'
 } {
+  // The source platform is not a TARGET — the engine never posts there, so
+  // "Not connected" would describe a link that was never supposed to exist.
+  // Naming the actual reason beats implying a connection is missing (2026-09-25).
+  if (reasonCode === SOURCE_UNSUPPORTED) {
+    return { label: 'Not supported', variant: 'destructive-light' }
+  }
   return CONNECTED_CODES.has(reasonCode)
     ? { label: 'Connected', variant: 'success-light' }
     : { label: 'Not connected', variant: 'destructive-light' }
@@ -276,6 +282,17 @@ function autoSupportsStage(kind: StageKind): boolean {
  * of the comment dispatch.
  */
 const COMMENT_AUTO_PENDING = 'comment_engine_pending'
+
+/**
+ * The reasonCode the TikTok source row's Auto badge carries (2026-09-25).
+ *
+ * A different reason from `COMMENT_AUTO_PENDING` and from every row-level code:
+ * the engine cannot post to TikTok at all, so no account integration would ever
+ * make this one connect. `connectionBadge` names it "Not supported" rather than
+ * the default "Not connected", which would send the operator to check an
+ * integration link that is not the problem.
+ */
+const SOURCE_UNSUPPORTED = 'source_platform_unsupported'
 
 /**
  * The caption and comment for one Content, saved by an explicit button.
@@ -739,6 +756,7 @@ export function AutoSchedulePlatformRows({
   materialReady,
   onAutoPost,
   onManual,
+  onManualSource,
 }: {
   rows: PublicationRowView[]
   /** The Content's TikTok publication, when it has one. */
@@ -763,6 +781,14 @@ export function AutoSchedulePlatformRows({
   materialReady: boolean
   onAutoPost: (rowId: string) => void
   onManual: (rowId: string, kind: StageKind) => void
+  /**
+   * Record the TikTok source publication (2026-09-25).
+   *
+   * A separate callback because the source is not a queue row: it has no id to
+   * dispatch, and the dialog it opens is the backfill form rather than the
+   * per-stage manual recorder the other rows use.
+   */
+  onManualSource: () => void
 }) {
   return (
     <div className="flex flex-col gap-1">
@@ -770,7 +796,15 @@ export function AutoSchedulePlatformRows({
       <Accordion type="single" collapsible className="w-full space-y-3 border-0">
         {PLATFORM_CHIP_ORDER.map((platform) => {
           if (platform === 'tiktok') {
-            return <TiktokSourceRow key={platform} upload={sourceUpload} />
+            return (
+              <TiktokSourceRow
+                key={platform}
+                upload={sourceUpload}
+                canEdit={canEdit}
+                busy={busy}
+                onManualSource={onManualSource}
+              />
+            )
           }
           // See pickRowForPlatform: one platform CAN carry several rows
           // (different accounts), and order-of-arrival must not decide.
@@ -797,6 +831,11 @@ export function AutoSchedulePlatformRows({
               key={platform}
               platform={platform}
               upload={(publishedUploads ?? []).find((u) => u.platform === platform)}
+              // No source publication means no copy job can exist at all
+              // (`buildCandidatesForContent` returns early without one), so
+              // "No Account" would be the wrong reason to read here — the
+              // account is beside the question.
+              awaitingSource={!sourceUpload}
             />
           )
         })}
@@ -806,15 +845,19 @@ export function AutoSchedulePlatformRows({
 }
 
 /**
- * TikTok: the Content's own publication, shown as a single finished step.
+ * TikTok: the Content's own publication, shown as a single step.
  *
  * It has no queue row and never will — copying starts FROM TikTok, so there is
- * nothing to dispatch and nothing to record by hand. The step is `completed`
- * unconditionally because a card only exists once the Content is already out
- * there; the date is the day it went out, which is the only fact worth showing.
+ * nothing to dispatch. What CHANGED on 2026-09-25 is when the publication is
+ * recorded: the upload form no longer asks for it (ADR-0032), so a Content can
+ * sit here with nothing recorded yet. The row is therefore lit in both states —
+ * it is the one row that is never greyed, because it is the only place the
+ * recording can happen — and the step reads `completed` only once an Unggahan
+ * exists.
  *
- * The actions are withheld (no `Post` button) for the same reason: every action
- * this panel offers would be a lie here.
+ * The `Post` menu appears only in that empty state. With a publication already
+ * recorded there is nothing left to offer but `Open`, which every finished row
+ * already has.
  *
  * An ARCHIVED source Akun is still NAMED — `Arsip Akun` retires an account, it
  * does not erase it (CONTEXT.md). Hiding the name would lose the one fact the
@@ -831,7 +874,18 @@ export function AutoSchedulePlatformRows({
  * request): the work happened, so the retired identity is history rather than a
  * problem, and the line carries its date and clock alone.
  */
-function TiktokSourceRow({ upload }: { upload?: SourceUpload }) {
+function TiktokSourceRow({
+  upload,
+  canEdit,
+  busy,
+  onManualSource,
+}: {
+  upload?: SourceUpload
+  canEdit: boolean
+  busy: boolean
+  /** Record the source publication. Wired to the existing backfill dialog. */
+  onManualSource: () => void
+}) {
   const logo = platformLogo('tiktok')
   return (
     <AccordionItem
@@ -851,13 +905,23 @@ function TiktokSourceRow({ upload }: { upload?: SourceUpload }) {
               @{upload.accountUsername}
             </span>
           )}
-          {/* TikTok folds into `Completed` (agreed 2026-09-16): its publication
-              is a finished fact, and a one-row vocabulary term would exist for
-              nobody else. An archived Akun does not change that — the post went
-              out, which is what this badge reports. */}
-          <Badge variant={BADGE_STATES.completed.variant} size="sm">
-            {BADGE_STATES.completed.label}
-          </Badge>
+          {/* `Completed` only once the publication EXISTS (2026-09-25). The
+              step used to be marked completed unconditionally on the reasoning
+              that "a card only exists once the Content is out there" — true
+              while the TikTok pair was a required field on the upload form,
+              and false now that a Content is created first and reported
+              afterwards. A green Completed badge over "Tanggal tayang belum
+              tercatat" claimed work that had not happened, and contradicted
+              the greyed platforms right below it. */}
+          {upload ? (
+            <Badge variant={BADGE_STATES.completed.variant} size="sm">
+              {BADGE_STATES.completed.label}
+            </Badge>
+          ) : (
+            <Badge variant={BADGE_STATES.waiting.variant} size="sm">
+              Belum tayang
+            </Badge>
+          )}
         </div>
       </AccordionTrigger>
       <AccordionContent className="h-auto! px-2 pt-0 pb-4">
@@ -886,7 +950,7 @@ function TiktokSourceRow({ upload }: { upload?: SourceUpload }) {
                   later. */}
               <StepperItem
                 step={1}
-                completed
+                completed={!!upload}
                 className="group-data-[orientation=vertical]/stepper-nav:flex-row! relative items-start"
               >
                 {/* `min-w-0 flex-1` is what pushes the Open button to the right
@@ -932,6 +996,28 @@ function TiktokSourceRow({ upload }: { upload?: SourceUpload }) {
                     </a>
                   </Button>
                 )}
+                {/* The Post menu, offered on the SOURCE row too since
+                    2026-09-25. It used to be withheld here on the grounds that
+                    every action would be a lie — true while the TikTok pair was
+                    a required field on the upload form, because then this row
+                    could only exist after the publication was already recorded.
+                    Now that a Content is created first and reported afterwards,
+                    the row that OWNS the recording has to carry the control that
+                    records it, or the form has no home at all.
+
+                    Auto stays disabled and says why: `API_SERVABLE_PLATFORMS`
+                    is Threads and Facebook only, so an enabled Auto here would
+                    promise a dispatch the engine cannot make. Showing it greyed
+                    matches how the Comment step presents its own pending Auto
+                    (`COMMENT_AUTO_PENDING`). */}
+                {!upload && canEdit && (
+                  <PostMenu
+                    busy={busy}
+                    autoReasonCode={SOURCE_UNSUPPORTED}
+                    autoDisabled
+                    onManual={onManualSource}
+                  />
+                )}
               </StepperItem>
             </StepperNav>
           </Stepper>
@@ -967,7 +1053,16 @@ function TiktokSourceRow({ upload }: { upload?: SourceUpload }) {
  * conservative one — it names a missing account rather than claiming a
  * publication it cannot see.
  */
-function NoQueueRow({ platform, upload }: { platform: string; upload?: PublishedUploadView }) {
+function NoQueueRow({
+  platform,
+  upload,
+  awaitingSource,
+}: {
+  platform: string
+  upload?: PublishedUploadView
+  /** The Content has no TikTok source publication yet (2026-09-25). */
+  awaitingSource?: boolean
+}) {
   const logo = platformLogo(platform)
   // Published: identical treatment to the TikTok source row, because it is the
   // identical situation. Not a shared component — the two take different input
@@ -1114,6 +1209,15 @@ function NoQueueRow({ platform, upload }: { platform: string; upload?: Published
   // No Akun: no queue row, and nothing published either. Dimmed, because there
   // really is nothing here to act on — and the badge names why, which the
   // dimming alone cannot.
+  //
+  // `awaitingSource` is a THIRD state, not a flavour of this one: the Content
+  // has no TikTok publication yet, so `buildCandidatesForContent` never built a
+  // row to begin with. Reporting "No Account" there sends the operator to
+  // register an account for a platform they cannot post to until TikTok is
+  // recorded, and the fix they need is one row above.
+  const badge = awaitingSource
+    ? { label: 'Menunggu TikTok', variant: 'secondary' as const }
+    : { label: 'No Account', variant: 'destructive-light' as const }
   return (
     <AccordionItem
       value={platform}
@@ -1123,9 +1227,27 @@ function NoQueueRow({ platform, upload }: { platform: string; upload?: Published
         <div className="flex min-w-0 items-center gap-3">
           <PlatformIconTile platform={platform} logo={logo} />
           <span className="min-w-0 truncate capitalize">{platform}</span>
-          <Badge variant="destructive-light" size="sm">
-            No Account
-          </Badge>
+          {awaitingSource ? (
+            /* The badge carries the whole message, and the dimmed row gives it
+               no hover of its own, so the explanation rides along in the
+               tooltip — otherwise the operator sees a greyed platform with no
+               idea what would un-grey it. A span takes the hover because the
+               AccordionTrigger button under it would swallow it. */
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span className="inline-flex">
+                  <Badge variant={badge.variant} size="sm">
+                    {badge.label}
+                  </Badge>
+                </span>
+              </TooltipTrigger>
+              <TooltipContent>Harus upload di TikTok terlebih dahulu</TooltipContent>
+            </Tooltip>
+          ) : (
+            <Badge variant={badge.variant} size="sm">
+              {badge.label}
+            </Badge>
+          )}
         </div>
       </AccordionTrigger>
       {/* The same muted box every sibling has. An earlier revision left the
@@ -1134,15 +1256,22 @@ function NoQueueRow({ platform, upload }: { platform: string; upload?: Published
           label. */}
       <AccordionContent className="h-auto! px-2 pt-0 pb-4">
         <div className="bg-muted/60 rounded-lg p-4">
-          {/* Both causes named, because they have DIFFERENT fixes: an archived
-              Akun is reactivated, a missing one is registered. Saying only
-              "daftarkan" sent the operator to create an account they already
-              had — the same misleading shortcut the paragraph above the rows
-              used to make (removed 2026-09-22). */}
-          <p className="text-muted-foreground text-xs">
-            Belum ada Akun aktif dengan username yang sama di platform ini. Kalau Akunnya sudah ada,
-            aktifkan kembali yang terarsip; kalau belum, daftarkan dulu agar ikut terjadwal.
-          </p>
+          {awaitingSource ? (
+            <p className="text-muted-foreground text-xs">
+              Platform ini menyalin dari unggahan TikTok. Catat dulu postingannya di baris TikTok
+              di atas — setelah itu baris ini bisa dijadwalkan.
+            </p>
+          ) : (
+            /* Both causes named, because they have DIFFERENT fixes: an archived
+                Akun is reactivated, a missing one is registered. Saying only
+                "daftarkan" sent the operator to create an account they already
+                had — the same misleading shortcut the paragraph above the rows
+                used to make (removed 2026-09-22). */
+            <p className="text-muted-foreground text-xs">
+              Belum ada Akun aktif dengan username yang sama di platform ini. Kalau Akunnya sudah
+              ada, aktifkan kembali yang terarsip; kalau belum, daftarkan dulu agar ikut terjadwal.
+            </p>
+          )}
         </div>
       </AccordionContent>
     </AccordionItem>
@@ -1416,95 +1545,36 @@ function PlatformBody({
                       </a>
                     </Button>
                   ) : showActions && (
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        {/* Disabled only when the Akun is ARCHIVED — retired, so
-                            nothing may go out through it.
+                    /* Disabled only when the Akun is ARCHIVED — retired, so
+                       nothing may go out through it.
 
-                            Deliberately NOT `!row.auto.ready`: that flag also
-                            covers "Shopee cannot be posted by the engine" and
-                            "the account was never linked", and for BOTH of
-                            those Manual is the only way to record the result
-                            (see ADR-0022 — Shopee is uploaded by hand on a
-                            phone). Disabling on `ready` would remove the one
-                            path those platforms have.
+                       Deliberately NOT `!row.auto.ready`: that flag also
+                       covers "Shopee cannot be posted by the engine" and
+                       "the account was never linked", and for BOTH of
+                       those Manual is the only way to record the result
+                       (see ADR-0022 — Shopee is uploaded by hand on a
+                       phone). Disabling on `ready` would remove the one
+                       path those platforms have.
 
-                            A row with NO account at all never reaches here: it
-                            has no queue row, so it renders as `NoQueueRow`. */}
-                        {/* `materialReady` here, not only on the menu items
-                            below: the gate has to stop the click that OPENS the
-                            menu, or a dead dropdown opens over an otherwise
-                            disabled-looking form.
+                       A row with NO account at all never reaches here: it
+                       has no queue row, so it renders as `NoQueueRow`.
 
-                            The Tooltip wraps a SPAN, not the Button: a disabled
-                            button has pointer-events:none, so a tooltip hung
-                            directly on it never receives the hover — the same
-                            trap the dropdown items in content-table-view.tsx
-                            already handle. The span takes the hover and the
-                            button inside stays disabled. */}
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <span className="inline-flex">
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                disabled={busy || row.accountArchived === true || !materialReady}
-                              >
-                                Post
-                                <ChevronDownIcon aria-hidden="true" />
-                              </Button>
-                            </span>
-                          </TooltipTrigger>
-                          <TooltipContent>
-                            {!materialReady ? 'Isi Caption & Comment dulu' : null}
-                          </TooltipContent>
-                        </Tooltip>
-                      </DropdownMenuTrigger>
-                      {/* The primitive's `w-(--radix-dropdown-menu-trigger-width)`
-                          is too narrow for a label plus a badge, so the width is
-                          freed and a floor is set instead. The floor is `min-w-40`
-                          (160px), not the `min-w-52` (208px) the old two-word labels
-                          needed: measured, the widest row here — icon + "Auto" +
-                          the 72px connection badge — needs ~148px, so 208px left the
-                          comment step's single "Manual" sitting in ~110px of empty
-                          space. The floor is kept rather than dropped so both steps'
-                          menus stay the same width as each other; letting each size
-                          purely to its content would make the one-item menu (90px)
-                          visibly narrower than the two-item one beside it. */}
-                      <DropdownMenuContent align="end" className="w-auto min-w-40">
-                        <DropdownMenuGroup>
-                          {/* The Auto item renders on EVERY step, by request
-                              (2026-09-23) — including Comment, where it is
-                              disabled with the "Not connected" badge instead of
-                              being absent. `autoSupportsStage` is now the DISABLE
-                              gate, not the render gate: showing the future action
-                              greyed out states what is coming (the login-credential
-                              PR), while hiding it left people hunting for a button
-                              that never appeared. Only `main` is dispatchable
-                              today — see the comment on autoSupportsStage. */}
-                          <DropdownMenuItem
-                            disabled={autoDisabled || !autoSupportsStage(kind)}
-                            onSelect={() => onAutoPost(row.id)}
-                          >
-                            <SendIcon aria-hidden="true" />
-                            <span className="flex-1">Auto</span>
-                            <ConnectionBadge
-                              reasonCode={
-                                autoSupportsStage(kind) ? row.auto.reasonCode : COMMENT_AUTO_PENDING
-                              }
-                            />
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            disabled={manualDisabled}
-                            onSelect={() => onManual(row.id, kind)}
-                          >
-                            <PenLineIcon aria-hidden="true" />
-                            Manual
-                          </DropdownMenuItem>
-                        </DropdownMenuGroup>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
+                       `materialReady` gates the TRIGGER, not only the menu
+                       items: the gate has to stop the click that OPENS the
+                       menu, or a dead dropdown opens over an otherwise
+                       disabled-looking form. */
+                    <PostMenu
+                      busy={busy}
+                      triggerDisabled={row.accountArchived === true || !materialReady}
+                      autoReasonCode={
+                        autoSupportsStage(kind) ? row.auto.reasonCode : COMMENT_AUTO_PENDING
+                      }
+                      autoDisabled={autoDisabled || !autoSupportsStage(kind)}
+                      manualDisabled={manualDisabled}
+                      onAuto={() => onAutoPost(row.id)}
+                      onManual={() => onManual(row.id, kind)}
+                      disabledReason={!materialReady ? 'Isi Caption & Comment dulu' : null}
+                    />
                   )}
                   {/* The connector between this step's circle and the next.
                       `bg-border` rather than the primitive's `bg-muted`: the
@@ -1560,5 +1630,94 @@ function ConnectionBadge({ reasonCode }: { reasonCode: string }) {
     <Badge variant={variant} size="sm">
       {label}
     </Badge>
+  )
+}
+
+/**
+ * The `Post` dropdown: an Auto item that names why it cannot run, and a Manual
+ * one that always can.
+ *
+ * Shared by the target rows and the TikTok source row, which is the point — the
+ * source row's menu was a hand-built copy of the target one when it was added
+ * (2026-09-25), and two copies of a four-hunk JSX shape drift the moment any
+ * part of it is restyled.
+ *
+ * `autoDisabled` is separate from `autoReasonCode` because the two say
+ * different things: the code names the CAUSE, the flag marks the item unusable
+ * for it. The source row passes both (the engine has no TikTok path at all);
+ * a target row passes the flag only while its account is still unlinked.
+ */
+function PostMenu({
+  busy,
+  triggerDisabled = false,
+  autoReasonCode,
+  autoDisabled = false,
+  manualDisabled = false,
+  onAuto,
+  onManual,
+  disabledReason,
+}: {
+  busy: boolean
+  /** Extra gate on the trigger itself (archived Akun, empty copy). */
+  triggerDisabled?: boolean
+  autoReasonCode: string
+  autoDisabled?: boolean
+  manualDisabled?: boolean
+  /** Omitted where the engine cannot post to this platform at all. */
+  onAuto?: () => void
+  onManual: () => void
+  /** Why the whole menu is inert, when it is; null renders an empty tooltip. */
+  disabledReason?: string | null
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        {/* A disabled Radix trigger has pointer-events:none, so a tooltip hung
+            on it never receives the hover — the same trap the dropdown items in
+            content-table-view.tsx already handle. The span takes the hover and
+            the button inside stays disabled. */}
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <span className="inline-flex">
+              <Button type="button" size="sm" variant="outline" disabled={busy || triggerDisabled}>
+                Post
+                <ChevronDownIcon aria-hidden="true" />
+              </Button>
+            </span>
+          </TooltipTrigger>
+          <TooltipContent>{disabledReason ?? null}</TooltipContent>
+        </Tooltip>
+      </DropdownMenuTrigger>
+      {/* The primitive's `w-(--radix-dropdown-menu-trigger-width)` is too narrow
+          for a label plus a badge, so the width is freed and a floor is set
+          instead — measured at ~148px for icon + "Auto" + the 72px connection
+          badge, so 208px left the comment step's single "Manual" sitting in
+          ~110px of empty space. The floor is kept rather than dropped so both
+          steps' menus stay the same width as each other; letting each size
+          purely to its content would make the one-item menu (90px) visibly
+          narrower than the two-item one beside it. */}
+      <DropdownMenuContent align="end" className="w-auto min-w-40">
+        <DropdownMenuGroup>
+          {/* The Auto item renders on EVERY step, by request (2026-09-23) —
+              including Comment, where it is disabled with the "Not connected"
+              badge instead of being absent. The disable gate is not the render
+              gate: showing the future action greyed out states what is coming,
+              while hiding it left people hunting for a button that never
+              appeared. */}
+          <DropdownMenuItem
+            disabled={autoDisabled || !onAuto}
+            onSelect={() => onAuto?.()}
+          >
+            <SendIcon aria-hidden="true" />
+            <span className="flex-1">Auto</span>
+            <ConnectionBadge reasonCode={autoReasonCode} />
+          </DropdownMenuItem>
+          <DropdownMenuItem disabled={manualDisabled} onSelect={() => onManual()}>
+            <PenLineIcon aria-hidden="true" />
+            Manual
+          </DropdownMenuItem>
+        </DropdownMenuGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }

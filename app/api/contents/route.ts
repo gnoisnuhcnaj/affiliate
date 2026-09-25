@@ -129,11 +129,11 @@ async function createMediaItem(
     /** Validated at the request boundary; every new asset declares one. */
     creationMethod: CreationMethod
     /**
-     * The TikTok publication this Content came from, validated upstream.
-     * Registered in the SAME transaction as the Content — there is no separate
-     * "report your TikTok upload" step that could be forgotten.
+     * The TikTok publication, when the request carried one. Null since
+     * 2026-09-25: a Content may be created before it is posted anywhere, and
+     * the panel records the source publication afterwards.
      */
-    tiktok: { accountId: string; link: string }
+    tiktok: { accountId: string; link: string } | null
   },
 ) {
   const filenames: string[] = []
@@ -196,23 +196,29 @@ async function createMediaItem(
       )
     }
     await tx.insert(contentProducts).values(productRows)
-    // The TikTok Unggahan, created with the Content rather than reported later.
-    // Products come from the Content's own featured list; TikTok's one-brand
-    // rule lives in the picker UI, as it does everywhere else (CONTEXT.md).
-    await createUnggahan(tx, {
-      contentId: id,
-      platform: 'tiktok',
-      socialAccountId: meta.tiktok.accountId,
-      linkUpload: meta.tiktok.link,
-      uploadedAt: businessDateToday(),
-      productIds: featured.map((p) => p.id),
-    })
+    // The TikTok Unggahan, in the SAME transaction as the Content when the
+    // request carried one. Products come from the Content's own featured list;
+    // TikTok's one-brand rule lives in the picker UI, as it does everywhere
+    // else (CONTEXT.md).
+    if (meta.tiktok) {
+      await createUnggahan(tx, {
+        contentId: id,
+        platform: 'tiktok',
+        socialAccountId: meta.tiktok.accountId,
+        linkUpload: meta.tiktok.link,
+        uploadedAt: businessDateToday(),
+        productIds: featured.map((p) => p.id),
+      })
+    }
   })
 
   // After the transaction, not inside it: the queue build reads what was just
   // committed, and running it inside would make its reads race the same writes.
-  // A Content is born eligible — TikTok is required here (ADR-0022) — so its
-  // rows must exist the moment it does, with no button to press (ADR-0023).
+  // A Content created WITH a TikTok publication is born eligible (ADR-0022), so
+  // its rows must exist the moment it does, with no button to press (ADR-0023).
+  // One created WITHOUT builds nothing yet: `buildCandidatesForContent` requires
+  // the source publication, and the backfill endpoint rebuilds once it is
+  // recorded — so the queue is never left stale-but-present.
   await buildQueueForContent(db, id)
 
   const cover = filenames[0] ?? ''
@@ -282,18 +288,21 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Metode creation wajib dipilih' }, { status: 400 })
     }
 
-    // The TikTok publication this Content came from. Required, and validated
-    // here rather than trusted from the client: Auto Schedule copies FROM it, so
-    // a wrong or missing link silently makes the Content invisible downstream.
-    // Shared with the form through validateTiktokPublication so both ends
-    // accept exactly the same input.
-    const tiktokError = validateTiktokPublication({
-      accountId: String(form.get('tiktokAccountId') ?? ''),
-      link: String(form.get('tiktokLink') ?? ''),
-    })
-    if (tiktokError) return NextResponse.json({ error: tiktokError }, { status: 400 })
+    // The TikTok publication, OPTIONAL since 2026-09-25. It used to be two
+    // required fields, which asked an operator to report a post before they had
+    // made one; the panel's TikTok row is now where it is recorded.
+    //
+    // Validated rather than trusted when present: half a pair is not a
+    // publication, and accepting `accountId` with no `link` (or the reverse)
+    // would create an Unggahan whose platform and history disagree. Both
+    // together, or neither.
     const tiktokAccountId = String(form.get('tiktokAccountId') ?? '').trim()
     const tiktokLink = String(form.get('tiktokLink') ?? '').trim()
+    const tiktokProvided = tiktokAccountId !== '' || tiktokLink !== ''
+    if (tiktokProvided) {
+      const tiktokError = validateTiktokPublication({ accountId: tiktokAccountId, link: tiktokLink })
+      if (tiktokError) return NextResponse.json({ error: tiktokError }, { status: 400 })
+    }
 
     // ID Content numbers come from the server (race-safe enough at this team
     // size; the UNIQUE index rejects the rare concurrent collision).
@@ -301,7 +310,7 @@ export async function POST(request: Request) {
     return createMediaItem(media, jenis, db, featured.products, contentNumber, {
       pic,
       creationMethod,
-      tiktok: { accountId: tiktokAccountId, link: tiktokLink },
+      tiktok: tiktokProvided ? { accountId: tiktokAccountId, link: tiktokLink } : null,
     })
   } catch (error) {
     console.error('POST photos failed:', error)

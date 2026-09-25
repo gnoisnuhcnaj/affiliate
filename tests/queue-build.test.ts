@@ -9,7 +9,7 @@ import {
   products,
   unggahans,
 } from '@/db/schema'
-import { buildCandidatesForContent, needsTiktokBackfill, validateTiktokPublication } from '@/lib/queue-build'
+import { buildCandidatesForContent, needsTiktokBackfill, parsePublicationDate, validateTiktokPublication } from '@/lib/queue-build'
 
 type Db = Awaited<ReturnType<typeof createTestDb>>
 
@@ -183,5 +183,43 @@ describe('validateTiktokPublication', () => {
 
   it('rejects something that is not a URL at all', () => {
     expect(validateTiktokPublication({ accountId: 'a', link: 'bukan-url' })).toMatch(/TikTok/)
+  })
+})
+
+describe('parsePublicationDate', () => {
+  // The fallback is a bare day, matching `businessDateToday()`.
+  const TODAY = '2026-09-25'
+  const TODAY_ISO = '2026-09-24T17:00:00.000Z' // midnight WIB
+
+  it('stores the operator clock as a UTC instant, so it reads back in WIB', () => {
+    // The regression: storing '2026-09-05T14:30' verbatim makes `new Date`
+    // read it as UTC, and `formatWib` then renders 21.30 — seven hours late.
+    // Measured under TZ=UTC, which is what the Dockerfile runs.
+    expect(parsePublicationDate('2026-09-05T14:30', TODAY)).toBe('2026-09-05T07:30:00.000Z')
+  })
+
+  it('keeps a bare day at WIB midnight rather than UTC midnight', () => {
+    // UTC midnight would be 07:00 WIB — a publication that went out on the 5th
+    // would be filed under the 5th only by luck, and sorted against its
+    // clocked siblings inconsistently.
+    expect(parsePublicationDate('2026-09-05', TODAY)).toBe('2026-09-04T17:00:00.000Z')
+  })
+
+  it('accepts an instant that already carries a zone, unchanged', () => {
+    expect(parsePublicationDate('2026-09-05T07:30:00.000Z', TODAY)).toBe('2026-09-05T07:30:00.000Z')
+  })
+
+  it('falls back to today, also as a WIB instant', () => {
+    expect(parsePublicationDate('', TODAY)).toBe(TODAY_ISO)
+    expect(parsePublicationDate(null, TODAY)).toBe(TODAY_ISO)
+    expect(parsePublicationDate(undefined, TODAY)).toBe(TODAY_ISO)
+    expect(parsePublicationDate('nonsense', TODAY)).toBe(TODAY_ISO)
+    expect(parsePublicationDate('05/09/2026', TODAY)).toBe(TODAY_ISO)
+  })
+
+  it('falls back on a well-shaped but impossible date', () => {
+    // `2026-13-45` matches the pattern but is not a date; parseManualTime
+    // returns null for it, and the fallback takes over.
+    expect(parsePublicationDate('2026-13-45', TODAY)).toBe(TODAY_ISO)
   })
 })

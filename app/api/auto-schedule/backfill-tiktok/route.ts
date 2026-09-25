@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
 import { requireRole } from '@/lib/api-auth-middleware'
 import { backfillTiktokPublication, buildQueueForContent } from '@/lib/api-auto-schedule'
+import { parsePublicationDate } from '@/lib/queue-build'
 import { businessDateToday } from '@/lib/day-window'
 
 /**
@@ -23,10 +24,15 @@ export async function POST(request: Request) {
   const contentId = typeof body?.contentId === 'string' ? body.contentId.trim() : ''
   const accountId = typeof body?.accountId === 'string' ? body.accountId.trim() : ''
   const link = typeof body?.link === 'string' ? body.link.trim() : ''
-  const uploadedAt =
-    typeof body?.uploadedAt === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.uploadedAt)
-      ? body.uploadedAt
-      : businessDateToday()
+  // Accepts BOTH precisions, exactly like `validateUnggahan`: a bare day from a
+  // row recorded before the clock was asked for, and `YYYY-MM-DDTHH:mm` from
+  // the dialog's datetime-local input. The old inline regex anchored on the day
+  // alone, so the clock the operator typed failed it and was silently replaced
+  // by today's date — which is why no TikTok row ever showed a time.
+  const uploadedAt = parsePublicationDate(
+    typeof body?.uploadedAt === 'string' ? body.uploadedAt : '',
+    businessDateToday(),
+  )
 
   if (!contentId) return NextResponse.json({ error: 'Content wajib dipilih' }, { status: 400 })
 

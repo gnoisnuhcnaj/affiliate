@@ -3,6 +3,7 @@ import type { DbConnection } from '@/db'
 import { accounts, contentProducts, contents, products, unggahans } from '@/db/schema'
 import { detectPlatform } from './api-unggahan'
 import { businessDateToday } from './day-window'
+import { parseManualTime } from './wib-time'
 import { getCaptionTemplate } from './settings'
 import type { QueueCandidate, QueueAccount } from './auto-schedule'
 /**
@@ -130,6 +131,37 @@ export function needsTiktokBackfill(input: {
 }): boolean {
   if (!input.hasProduct) return false
   return !input.platforms.some((platform) => platform === SOURCE_PLATFORM)
+}
+
+/**
+ * Read the publication date off a request body into the instant we store.
+ *
+ * Both `YYYY-MM-DD` and `YYYY-MM-DDTHH:mm` are accepted, and the result is a
+ * UTC ISO instant — the same shape `recordManualStage` and `parseManualTime`
+ * already write, so every row in the panel reads its clock the same way.
+ *
+ * The conversion is NOT optional. `new Date('2026-09-05T14:30')` carries no
+ * zone, so it is read as UTC and rendered back through `formatWib` as
+ * **21.30** — seven hours late, on a UTC server (what the Dockerfile runs).
+ * Storing the operator's string verbatim was the obvious choice and the wrong
+ * one; measured, not assumed (2026-09-25).
+ *
+ * The bare-day form is kept as a stored instant too, not as the raw string:
+ * `recordManualStage` does the same, and mixing the two shapes in one column
+ * is what made this bug invisible in the first place.
+ *
+ * This had been a third copy of the date rule (the others being
+ * `validateQuickReportSections` and `parseManualTime`), inline in the backfill
+ * route — where anchoring on the day alone made it reject every value that
+ * carried an hour, silently replacing the operator's time with today's date.
+ * Delegating is what keeps that from happening a fourth time.
+ */
+export function parsePublicationDate(raw: string | null | undefined, fallback: string): string {
+  const value = (raw ?? '').trim()
+  const parsed = parseManualTime(value)
+  if (parsed) return parsed.iso
+  const fallbackDay = parseManualTime(fallback)
+  return fallbackDay ? fallbackDay.iso : fallback
 }
 
 /**

@@ -431,12 +431,6 @@ async function main() {
   step('PIC demo')
   const picMemberId = await ensureDemoPic()
 
-  // Akun TikTok lebih dulu: gallery upload mewajibkan `tiktokAccountId`
-  // (2026-09-18), sementara akun sosmed di langkah 8 dibuat belakangan. Sisanya
-  // tetap di langkah 8 agar urutannya tidak berubah.
-  await registerAccount(SOCIAL_ACCOUNTS.find((a) => a.platform === 'tiktok')!)
-  const tiktokAccountId = await resolveTiktokAccountId()
-
   step('Registry produk')
   const existingProducts = await api<{ products: Array<{ id: string; brand: string; name: string; tiktokLink: string | null }> }>('GET', '/api/products')
   const productIdByName = new Map<string, string>()
@@ -480,15 +474,6 @@ async function main() {
   // product) + 1 multi-product demo content (ADR-0008 — produk wajib ≥1).
   step('Gallery foto')
   const existing = await api<{ contents: Array<{ id: string; products: Array<{ productId: string | null }> }> }>('GET', '/api/contents')
-  // The registry's LIVE tiktokLink, read rather than assumed: a product seeded
-  // on an older run may have been edited since, and the upload must carry
-  // whatever the registry says now. Re-read because the loop above may have
-  // just completed a link this very run.
-  const registryAfterSeed = await api<{ products: Array<{ id: string; tiktokLink: string | null }> }>('GET', '/api/products')
-  const tiktokLinkById = new Map(
-    registryAfterSeed.products.map((p) => [p.id, p.tiktokLink ?? '']),
-  )
-  const tiktokLinkFor = (productId: string): string => tiktokLinkById.get(productId) ?? ''
   const uploadOne = async (
     filename: string,
     bytes: Buffer,
@@ -504,12 +489,10 @@ async function main() {
     // Metode Creation di /uploaded, jadi data dummy yang tidak menyalinnya
     // membuat kolom itu kosong di setiap baris.
     form.append('creationMethod', 'ai_generate')
-    // Wajib sejak 2026-09-18: satu Akun mengunci upload pertama (ADR-0028).
-    form.append('tiktokAccountId', tiktokAccountId)
-    // Link TikTok dari produk UTAMA, bukan produk mana pun. Gallery mengunci
-    // satu publication per Content, jadi link yang relevan adalah milik
-    // produk yang jadi andalan utama — sama seperti kolomnya di /content.
-    form.append('tiktokLink', tiktokLinkFor(productIds[0]))
+    // No TikTok pair here: the upload form dropped those fields on 2026-09-25,
+    // and the source publication is recorded from the panel's TikTok row. The
+    // backfill call further down fills it in, so the demo data still reaches
+    // the queue the same way an operator would.
     for (const pid of productIds) form.append('productIds', pid)
     const res = await fetch(`${BASE_URL}/api/contents`, {
       method: 'POST',
@@ -564,6 +547,44 @@ async function main() {
       '🧪 Konten Multi-Produk',
     )
   }
+
+  // 3b. TikTok source publications. The upload form no longer asks for them
+  // (2026-09-25) — a Content is created first and its source publication is
+  // recorded afterwards from the panel's TikTok row. The seed does the same
+  // through the same endpoint, so the demo data exercises the real path and
+  // each Content ends up eligible for Auto Schedule.
+  //
+  // The account is registered here rather than at step 8 for the same reason
+  // the form moved the field: the backfill needs an Akun id, and step 8 runs
+  // after the hunts. Registering first also makes the 409 below harmless — the
+  // later loop simply finds it already there.
+  step('Unggahan TikTok (sumber Auto Schedule)')
+  await registerAccount(SOCIAL_ACCOUNTS.find((a) => a.platform === 'tiktok')!)
+  const tiktokAccountId = await resolveTiktokAccountId()
+  const galleryAfterUpload = await api<{ contents: Array<{ id: string; products: Array<{ productId: string | null }> }> }>('GET', '/api/contents')
+  let backfilled = 0
+  for (const [index, photo] of galleryAfterUpload.contents.entries()) {
+    // A Content with no product cannot be marketed, so there is no publication
+    // to record for it; the queue would refuse the row anyway.
+    if (photo.products.length === 0) continue
+    try {
+      await api('POST', '/api/auto-schedule/backfill-tiktok', {
+        contentId: photo.id,
+        accountId: tiktokAccountId,
+        link: `https://www.tiktok.com/@livoudummy/video/7412345678${String(index).padStart(3, '0')}`,
+        // Carries a clock, so the panel renders a time and not just a day —
+        // the same precision the dialog asks an operator for.
+        uploadedAt: `2026-09-${String(10 + (index % 14)).padStart(2, '0')}T14:30`,
+        cartConfirmed: true,
+      })
+      backfilled++
+    } catch (error) {
+      // Already backfilled on an earlier run — the endpoint refuses a duplicate
+      // TikTok Unggahan for one Content, which is the correct outcome here.
+      if (!String(error).includes('sudah')) throw error
+    }
+  }
+  console.log(`  + ${backfilled} unggahan TikTok dicatat`)
 
   // 4. Global caption template (ADR-0012) — tasks are built straight from
   // Content now, so there is no album to attach photos to anymore.
