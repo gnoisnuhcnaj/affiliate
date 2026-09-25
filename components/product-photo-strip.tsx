@@ -85,7 +85,19 @@ export function ProductPhotoStrip<T extends { url: string; kind?: 'photo' | 'vid
       // variant strip, TOP-ALIGNED with the card's upper edge, capped height,
       // scrolls if the queue outgrows the cap. mr-5 mirrors the carousel's
       // effective visual gap (its 4.25rem margin minus its px-12 gutter).
-      className="mt-3 w-full overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:absolute lg:top-0 lg:right-full lg:mr-5 lg:mt-0 lg:w-36 lg:overflow-y-auto lg:[--strip-cap:min(calc(100dvh-120px),853px)] lg:max-h-[var(--strip-cap)]"
+      //
+      // The cap is spelled out LONGHAND in every `lg:` class rather than set
+      // once as `--strip-cap` and read back with `var()`. Safari does not
+      // reliably resolve a custom property declared inside a media query when
+      // `var()` consumes it in another rule there: `max-height` silently
+      // computed to `none`, the strip grew to the full queue height (4 media =
+      // 1284px), and — being absolutely positioned in an `overflow-visible`
+      // wrapper — it covered the preview card and the form beside it. Same
+      // dialog, Chromium only: Ego looked fine (2026-09-25).
+      //
+      // The pb on the Group below repeats the same expression for the same
+      // reason; that one cannot read a variable either.
+      className="mt-3 w-full overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:absolute lg:top-0 lg:right-full lg:mr-5 lg:mt-0 lg:w-36 lg:overflow-y-auto lg:max-h-[min(calc(100dvh-120px),853px)]"
     >
       {/* The Reorder.Group IS the flex track. axis mirrors the CSS breakpoint
           explicitly (horizontal <lg, vertical ≥lg) — same pinned-direction
@@ -111,7 +123,10 @@ export function ProductPhotoStrip<T extends { url: string; kind?: 'photo' | 'vid
           )
         }}
         className={`flex w-full gap-3 lg:flex-col ${
-          items.length > 2 ? 'lg:pb-[calc(var(--strip-cap)/2-8rem)]' : ''
+          // Same expression as the container's max-h, spelled out again: see the
+          // Safari note there. Half the cap minus half a thumb is what lets the
+          // LAST slide scroll to dead-centre (lib/strip-align.ts).
+          items.length > 2 ? 'lg:pb-[calc(min(100dvh-120px,853px)/2-8rem)]' : ''
         }`}
       >
         {items.length === 0 && (
