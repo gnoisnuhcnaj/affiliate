@@ -117,10 +117,12 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
 
   // Blur reveals the problem, submit still forces it (2026-09-24) — the button
   // is never disabled for an empty form, only the timing of the message moves.
-  // The four picks (brand, PIC, two owner accounts) have no typing phase, so
-  // their deliberate pick is the completion: `markTouched` there, blur
-  // everywhere else.
-  // The photo queue is the one exception: it has neither an input nor a
+  // The brand and PIC picks have no typing phase and no pair to keep half-
+  // filled, so their deliberate pick is the completion: `markTouched` there,
+  // blur everywhere else. The two owner-account Selects are the exception —
+  // they are half of a PAIR, and the note on `badShopeePair` says why that
+  // changes their rule.
+  // The photo queue is the other exception: it has neither an input nor a
   // natural focusable to leave — it is a file picker + drag strip — so there
   // is no blur to hook and its message stays submit-only.
   const photoField = useTouchedField(() => {})
@@ -138,11 +140,29 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
   const missingShopee = shopeeField.show(!shopeeFilled, attempted)
   const badShopeeLink = shopeeField.show(shopeeLinkError, attempted)
   const badTiktokLink = tiktokField.show(tiktokLinkError, attempted)
-  const badShopeePair = affiliateShopeeField.show(!shopeeAffiliateValid, attempted)
   const badShopeeAffiliateLink = affiliateShopeeField.show(shopeeAffiliateLinkError, attempted)
-  const badTiktokPair = affiliateTiktokField.show(!tiktokAffiliateValid, attempted)
   const badTiktokAffiliateLink = affiliateTiktokField.show(tiktokAffiliateLinkError, attempted)
   const missingPic = picField.show(!picFilled, attempted)
+
+  /**
+   * Whether each pair's "harus diisi berpasangan" message may speak yet.
+   *
+   * A half-filled pair is not a mistake the operator has made — it is a row
+   * they are in the middle of. Typing an affiliate link and moving on to the
+   * account Select must NOT report the missing account, because that Select is
+   * exactly where they are about to go. Same the other way round: picking the
+   * account first is progress, not a fault, so the link input being empty is
+   * not reported either.
+   *
+   * So the pair's message becomes submit-only: `attempted` forces it, and
+   * nothing else does. Both halves of a pair sit adjacent, so the one signal
+   * that matters is whether the row was DECLARED finished (2026-09-25).
+   *
+   * This mirrors `affiliate-link-section.tsx`, which fixes the same pair for
+   * one product; the two must not drift.
+   */
+  const badShopeePair = attempted && !shopeeAffiliateValid
+  const badTiktokPair = attempted && !tiktokAffiliateValid
 
   // Every pick APPENDS to the queue and the preview jumps to the newest slide.
   const handlePickFiles = useCallback((picked: FileList | null) => {
@@ -411,7 +431,7 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
           {showAffiliateFields && (
           <>
           {/* Optional affiliate links with their owner account — pairwise: link needs its account */}
-          <Field data-invalid={affiliateShopeeField.invalid(!shopeeAffiliateValid, attempted)}>
+          <Field data-invalid={badShopeePair || undefined}>
             <FieldLabel htmlFor="affiliate-shopee">{affiliateLinkLabel('shopee')} (opsional)</FieldLabel>
             <Input
               id="affiliate-shopee"
@@ -419,20 +439,20 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
               onChange={(e) => affiliateShopeeField.handlers.onChange(e.target.value)}
               onBlur={affiliateShopeeField.handlers.onBlur}
               placeholder="https://s.shopee.co.id/..."
-              aria-invalid={affiliateShopeeField.invalid(!shopeeAffiliateValid, attempted)}
+              aria-invalid={badShopeePair || undefined}
             />
-            {/* The account half of the pair is a pick, not typing — it marks the
-                pair touched itself, since the link's blur already ran. */}
+            {/* The account half of the pair is a pick, and that pick is progress
+                TOWARD a valid pair — not a mistake in one. Flagging here greeted
+                a correct link with "harus diisi berpasangan" the instant focus
+                landed on the control being filled (reported 2026-09-25). The
+                pair message now waits for Save. */}
             <Select
               value={affiliateShopeeAccountId ?? undefined}
-              onValueChange={(v) => {
-                setAffiliateShopeeAccountId(v)
-                affiliateShopeeField.markTouched()
-              }}
+              onValueChange={setAffiliateShopeeAccountId}
             >
               <SelectTrigger
                 className="w-full"
-                aria-invalid={affiliateShopeeField.invalid(!shopeeAffiliateValid, attempted)}
+                aria-invalid={badShopeePair ? true : undefined}
               >
                 <SelectValue placeholder="Pilih akun affiliate pemilik link" />
               </SelectTrigger>
@@ -454,12 +474,7 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
             {badShopeePair && <FieldError>Link dan akun affiliate harus diisi berpasangan.</FieldError>}
             {badShopeeAffiliateLink && <FieldError>{shopeeAffiliateLinkError}</FieldError>}
           </Field>
-          <Field
-            data-invalid={affiliateTiktokField.invalid(
-              !tiktokAffiliateValid || tiktokAffiliateLinkError !== null,
-              attempted,
-            )}
-          >
+          <Field data-invalid={badTiktokPair || badTiktokAffiliateLink || undefined}>
             <FieldLabel htmlFor="affiliate-tiktok">{affiliateLinkLabel('tiktok')} (opsional)</FieldLabel>
             <Input
               id="affiliate-tiktok"
@@ -467,19 +482,17 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
               onChange={(e) => affiliateTiktokField.handlers.onChange(e.target.value)}
               onBlur={affiliateTiktokField.handlers.onBlur}
               placeholder="https://vt.tiktok.com/..."
-              aria-invalid={affiliateTiktokField.invalid(!tiktokAffiliateValid, attempted)}
+              aria-invalid={badTiktokPair || badTiktokAffiliateLink || undefined}
             />
-            {/* Same pairing as Shopee: the account pick marks the pair touched. */}
+            {/* Same pairing as Shopee, and the same reason for not flagging the
+                pick: it moves the pair toward valid, not away. */}
             <Select
               value={affiliateTiktokAccountId ?? undefined}
-              onValueChange={(v) => {
-                setAffiliateTiktokAccountId(v)
-                affiliateTiktokField.markTouched()
-              }}
+              onValueChange={setAffiliateTiktokAccountId}
             >
               <SelectTrigger
                 className="w-full"
-                aria-invalid={affiliateTiktokField.invalid(!tiktokAffiliateValid, attempted)}
+                aria-invalid={badTiktokPair ? true : undefined}
               >
                 <SelectValue placeholder="Pilih akun affiliate pemilik link" />
               </SelectTrigger>
