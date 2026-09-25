@@ -186,7 +186,14 @@ export function CommentComposer({
         const text = e.clipboardData.getData('text/plain')
         document.execCommand('insertText', false, text)
       }}
-      className="min-h-24 w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+      /* Matches the Caption textarea exactly — min-h-20, rounded-lg, px-2.5.
+         The two sit stacked in one column, and three quiet differences (16px
+         of extra height, a tighter radius, wider padding) read as "this is a
+         different kind of field" rather than as the second half of the same
+         copy (2026-09-26). `shadow-xs` stays: it is what lifts a
+         contenteditable off the panel, and dropping it would flatten the
+         editing surface. */
+      className="min-h-20 w-full rounded-lg border border-input bg-transparent px-2.5 py-2 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
       aria-disabled={disabled || undefined}
     />
   )
