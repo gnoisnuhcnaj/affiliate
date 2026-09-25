@@ -98,7 +98,7 @@ Pratinjau besar satu Content yang terbuka saat kartu di halaman Content di-klik 
 _Avoid_: modal, dialog, lightbox, preview pane
 
 **Unggahan**:
-Satu publikasi satu Content ke satu platform oleh satu Akun (peran publikasi organik; dulu "Akun Sosmed"), dengan link unggahan, riwayat metriknya, dan minimal satu Produk yang dipasarkan. Aturan brand: unggahan ke TikTok hanya boleh memasarkan produk dari satu brand; platform lain bebas mencampur brand. Metrik terdiri dari engagement publik (hasil scraping) dan metrik commerce (sales, klik etalase — dari dashboard platform).
+Satu publikasi satu Content ke satu platform oleh satu Akun (peran publikasi organik; dulu "Akun Sosmed"), dengan link unggahan, riwayat metriknya, dan minimal satu Produk yang dipasarkan. Aturan brand: unggahan ke TikTok hanya boleh memasarkan produk dari satu brand; platform lain bebas mencampur brand. Metrik terdiri dari engagement publik (hasil scraping) dan metrik commerce (sales, klik etalase — dari dashboard platform). Setiap Unggahan mencatat **metode post** (`auto` = mesin Postnify, `manual` = staf) dan, bila punya Komentar Sendiri, **teks komentar yang benar-benar tayang** — bukan draft, yang boleh diedit setelah publikasi.
 _Avoid_: post, Posting (itu komentar agent), share, konten
 
 **Quick Report**:
@@ -137,6 +137,10 @@ _Avoid_: jadwal, tugas (itu Task milik agent), antrian
 **Lapor Manual**:
 Mencatat hasil publikasi yang sudah dilakukan staf di platform, bukan menjalankan unggahan atau menjadwalkannya. Dalam alur dua tahap yang disepakati 2026-09-10, Postingan Utama boleh dicatat lebih dahulu dan Komentar Sendiri menyusul, masing-masing dengan URL serta tanggal/jam WIB; tahap otomatis yang gagal juga boleh diselesaikan manual. Shopee meminta hasil Postingan Utama dan konfirmasi Keranjang Produk, tanpa komentar. Koreksi hasil memperbaiki catatan yang sama, bukan menambah publikasi kedua atau membuka kembali Materi Publikasi Bersama yang sudah terkunci.
 _Avoid_: unggah manual (itu perbuatannya, bukan catatannya), input unggahan (itu form `/uploaded`)
+
+**Percobaan Gagal**:
+Satu catatan append-only bahwa sebuah tahap Antrean Auto Schedule gagal di percobaan ke-N, lengkap dengan kode dan pesan kegagalannya. Berbeda dari `attemptNumber` di baris tahap — yang hanya menyisakan percobaan TERAKHIR, jadi retry yang akhirnya berhasil menghapus jejaknya. Percobaan Gagal yang tidak pernah berhasil tetap terbaca di halaman `/uploaded`.
+_Avoid_: retry (itu perbuatannya), status tahap (itu keadaan sekarang, bukan sejarahnya)
 
 **Persona**:
 Karakter yang dimainkan sebuah Akun di platform-nya (mis. "ibu rumah tangga 30-an, suka promo") agar gaya posting konsisten antar penanggung jawab.
