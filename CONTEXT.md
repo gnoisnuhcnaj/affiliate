@@ -110,7 +110,7 @@ Menyalin satu Unggahan yang **sudah tayang** ke platform lain (Threads, Facebook
 _Avoid_: Auto Posting (nama kerja awal), penjadwalan (itu kesan nama ini, bukan isinya), cross-post (istilah teknis)
 
 **Platform Sumber**:
-Platform asal sebuah Content — **TikTok**, dan tidak pernah jadi platform tujuan. Content masuk sistem lewat Unggahan TikTok yang dicatat bersamaan dengan pembuatannya; tanpa itu ia tidak terlihat oleh Auto Schedule sama sekali, dan itulah sebabnya baris TikTok di panel status tidak punya tombol Post: yang bisa dilakukan di sana sudah terjadi.
+Platform asal sebuah Content — **TikTok**, dan tidak pernah jadi platform tujuan. Unggahan TikTok dicatat **setelah** Content dibuat, dari baris TikTok di panel Workspace — form upload tidak lagi menanyakannya (ADR-0032). Tanpa Unggahan itu, Auto Schedule tidak melihat Content sama sekali: platform-platform di bawahnya tampil abu-abu dengan tooltip "Harus upload di TikTok terlebih dahulu", karena tidak ada yang bisa disalin tanpa sumber.
 _Avoid_: platform asal (ambigu dengan Akun Affiliate), source (istilah kode)
 
 **Materi Publikasi Bersama**:

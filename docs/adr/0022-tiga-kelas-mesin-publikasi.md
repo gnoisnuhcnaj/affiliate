@@ -32,8 +32,16 @@ dashboard.** Jadi pada saat Content dibuat, link unggahan TikTok **sudah tersedi
 
 Karena itu, aturan berikut tetap berlaku dan tidak diubah oleh ADR ini:
 
-- Akun TikTok dan link TikTok **wajib** saat membuat Content (tiket 05).
-- Unggahan TikTok dibuat dalam transaksi yang sama dengan Content.
+- ~~Akun TikTok dan link TikTok **wajib** saat membuat Content (tiket 05).~~
+  **Digantikan ADR-0032 (2026-09-25):** keduanya dihapus dari form upload dan
+  dicatat belakangan dari baris TikTok di panel Workspace, lewat
+  `POST /api/auto-schedule/backfill-tiktok`. Catatan: Quick Report yang masih
+  hidup di `/content` menulis lewat `POST /api/unggahan`, **bukan**
+  `POST /api/contents`, jadi jalur optional di `POST /api/contents` kini tidak
+  punya klien yang mengirimnya (kecuali seed). `validateTiktokPublication`
+  dipindah ke route backfill.
+- Unggahan TikTok dibuat dalam transaksi yang sama dengan Content — **hanya bila
+  request `/api/contents` itu membawa pasangan tersebut** (ADR-0032).
 - `validateTiktokPublication` memeriksa host link.
 
 ## Keputusan: tiga kelas mesin
