@@ -47,9 +47,16 @@ export function AffiliateLinkSection({ productId }: { productId: string }) {
    * It covers both controls ("Isi link dan pilih akun"), so it is a single
    * field rather than one per control — a per-field pair would ask for each on
    * its own, which is not what this editor asks. The hook still owns WHEN the
-   * message may appear: the link has a typing phase and speaks on blur, while
-   * the Select has none, so a deliberate pick is its own completion
-   * (`markTouched`, no `edited` gate).
+   * message may appear: the link has a typing phase and speaks on blur.
+   *
+   * The Select deliberately does NOT mark the gate, though the hook offers
+   * `markTouched` for exactly its shape. That advice is right for a Select whose
+   * pick is the LAST thing a row needs — there, the pick is the completion. It
+   * is wrong here: the link is the other half of this pair, and flagging on the
+   * pick greeted a correct link with "Isi link dan pilih akun affiliate" the
+   * instant focus landed on the very control being filled (reported
+   * 2026-09-25). The message belongs to the LINK being finished and abandoned,
+   * or to Save on a row nobody touched.
    *
    * This used to be a bare `useState` set from every `onBlur`. That fires on
    * focus moving alone, so tabbing past the row greeted an untouched editor
@@ -158,6 +165,27 @@ export function AffiliateLinkSection({ productId }: { productId: string }) {
    */
   const linkFormatError = editingPlatform ? platformLinkError(editingPlatform, linkDraft) : null
 
+  /**
+   * What the ONE message is allowed to complain about.
+   *
+   * `linkField` gates on the LINK's own typing, so it speaks when the link is
+   * left unfinished or wrong. It must NOT speak for the account: an empty
+   * account field is where the operator is ABOUT to go, not a mistake they
+   * have made, and flagging it there greeted a correctly filled link with
+   * "Isi link dan pilih akun affiliate" the moment focus moved off it
+   * (reported 2026-09-25).
+   *
+   * So the message is shown when EITHER the link is wrong/empty and was
+   * touched, OR Save was pressed on an incomplete row. The account's emptiness
+   * is never volunteered on its own — `attempted` is the only thing that
+   * reveals it, which is also the only moment the operator has actually
+   * declared the row finished.
+   */
+  const showRequiredMessage = linkField.show(
+    !linkDraft.trim() || linkFormatError !== null,
+    attempted,
+  ) && (linkFormatError !== null || !linkDraft.trim() || attempted)
+
   const renderPlatform = (platform: AffiliatePlatform) => {
     const label = platformName(platform)
     const linkLabel = affiliateLinkLabel(platform)
@@ -166,7 +194,10 @@ export function AffiliateLinkSection({ productId }: { productId: string }) {
     if (editingPlatform === platform) {
       const eligible = accounts.filter((a) => a.platform === platform)
       return (
-        <Field key={platform} data-invalid={linkFormatError !== null || linkField.invalid(!linkDraft.trim() || !accountDraft, attempted) || undefined}>
+        <Field
+          key={platform}
+          data-invalid={linkFormatError !== null || showRequiredMessage || undefined}
+        >
           <FieldLabel>{linkLabel}</FieldLabel>
           <div className="flex flex-col gap-2">
             <Input
@@ -178,16 +209,13 @@ export function AffiliateLinkSection({ productId }: { productId: string }) {
             />
             <Select
               value={accountDraft ?? undefined}
-              onValueChange={(v) => {
-                setAccountDraft(v)
-                // A Select has no typing phase, so `markTouched` rather than
-                // `onBlur` — see the hook's own note on the difference.
-                linkField.markTouched()
-              }}
+              onValueChange={setAccountDraft}
             >
               <SelectTrigger
                 className="w-full"
-                aria-invalid={linkField.invalid(!accountDraft, attempted)}
+                // Only after Save. An empty account field is the next thing to
+                // fill, not a fault to report — see `showRequiredMessage`.
+                aria-invalid={attempted && !accountDraft ? true : undefined}
               >
                 <SelectValue placeholder="Pilih akun affiliate" />
               </SelectTrigger>
@@ -209,10 +237,9 @@ export function AffiliateLinkSection({ productId }: { productId: string }) {
                 the operator is looking at RIGHT NOW. Same call
                 `product-edit-panel` makes for the catalogue links. */}
             {linkFormatError !== null && <p className="text-sm text-destructive">{linkFormatError}</p>}
-            {linkFormatError === null &&
-              linkField.show(!linkDraft.trim() || !accountDraft, attempted) && (
-                <p className="text-sm text-destructive">Isi link dan pilih akun affiliate.</p>
-              )}
+            {linkFormatError === null && showRequiredMessage && (
+              <p className="text-sm text-destructive">Isi link dan pilih akun affiliate.</p>
+            )}
             <div className="flex gap-2">
               <Button size="sm" onClick={() => void saveLink()} disabled={saving}>
                 {saving ? 'Menyimpan...' : 'Simpan'}
