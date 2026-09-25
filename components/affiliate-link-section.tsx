@@ -12,6 +12,7 @@ import { toAccountOptions, type PickerAccountOption } from '@/lib/account-option
 import { ACCOUNTS_API } from '@/lib/api-paths'
 import { AFFILIATE_PLATFORMS, type AffiliatePlatform } from '@/db/schema'
 import { affiliateLinkLabel, affiliatePlatformName } from '@/lib/affiliate-labels'
+import { platformLinkError } from '@/lib/products'
 import { canEditAffiliateLinks } from '@/lib/pages'
 import { useTouchedField } from '@/hooks/use-touched-field'
 import { useCurrentUser } from '@/hooks/use-current-user'
@@ -106,7 +107,7 @@ export function AffiliateLinkSection({ productId }: { productId: string }) {
 
   const saveLink = async () => {
     if (!editingPlatform) return
-    if (!linkDraft.trim() || !accountDraft) {
+    if (!linkDraft.trim() || !accountDraft || linkFormatError) {
       setAttempted(true)
       return
     }
@@ -142,6 +143,21 @@ export function AffiliateLinkSection({ productId }: { productId: string }) {
     }
   }
 
+  /**
+   * The link's FORMAT, read against the platform being edited.
+   *
+   * The server has always refused a link that clearly belongs to another
+   * platform (route.ts calls the same helper), but the refusal only arrived as
+   * a toast after Save — so a Shopee row holding a tiktok.com URL showed no
+   * sign of a problem until the round trip. Same helper, same rule, checked on
+   * every keystroke, exactly as `product-edit-panel` does for the catalogue
+   * links right above this section.
+   *
+   * Null for an empty draft, so the "wajib diisi" message below owns that case
+   * and the two never overlap.
+   */
+  const linkFormatError = editingPlatform ? platformLinkError(editingPlatform, linkDraft) : null
+
   const renderPlatform = (platform: AffiliatePlatform) => {
     const label = platformName(platform)
     const linkLabel = affiliateLinkLabel(platform)
@@ -150,7 +166,7 @@ export function AffiliateLinkSection({ productId }: { productId: string }) {
     if (editingPlatform === platform) {
       const eligible = accounts.filter((a) => a.platform === platform)
       return (
-        <Field key={platform} data-invalid={undefined}>
+        <Field key={platform} data-invalid={linkFormatError !== null || linkField.invalid(!linkDraft.trim() || !accountDraft, attempted) || undefined}>
           <FieldLabel>{linkLabel}</FieldLabel>
           <div className="flex flex-col gap-2">
             <Input
@@ -158,7 +174,7 @@ export function AffiliateLinkSection({ productId }: { productId: string }) {
               onChange={(e) => linkField.handlers.onChange(e.target.value)}
               onBlur={linkField.handlers.onBlur}
               placeholder={`https://${platform}.example/...`}
-              aria-invalid={linkField.invalid(!linkDraft.trim(), attempted)}
+              aria-invalid={linkFormatError !== null || linkField.invalid(!linkDraft.trim(), attempted) || undefined}
             />
             <Select
               value={accountDraft ?? undefined}
@@ -188,9 +204,15 @@ export function AffiliateLinkSection({ productId }: { productId: string }) {
                 Belum ada Akun Affiliate {label}. Tambahkan dulu di halaman Akun.
               </p>
             )}
-            {linkField.show(!linkDraft.trim() || !accountDraft, attempted) && (
-              <p className="text-sm text-destructive">Isi link dan pilih akun affiliate.</p>
-            )}
+            {/* The format problem shows the moment it exists — gating it behind
+                a blur or a submit would only delay a message about something
+                the operator is looking at RIGHT NOW. Same call
+                `product-edit-panel` makes for the catalogue links. */}
+            {linkFormatError !== null && <p className="text-sm text-destructive">{linkFormatError}</p>}
+            {linkFormatError === null &&
+              linkField.show(!linkDraft.trim() || !accountDraft, attempted) && (
+                <p className="text-sm text-destructive">Isi link dan pilih akun affiliate.</p>
+              )}
             <div className="flex gap-2">
               <Button size="sm" onClick={() => void saveLink()} disabled={saving}>
                 {saving ? 'Menyimpan...' : 'Simpan'}
