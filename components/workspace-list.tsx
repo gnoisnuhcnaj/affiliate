@@ -2,7 +2,7 @@
 
 import { cn } from '@/lib/utils'
 import { BorderTrail } from '@/components/core/border-trail'
-import { BADGE_SIZE, GalleryCardMedia } from './gallery-grid'
+import { GalleryCardMedia } from './gallery-grid'
 import { useBusinessNow } from './use-business-now'
 import { logoInvertsOnDark, platformLogo } from '@/lib/platform-logo'
 import type { ChipState, WorkspaceRow } from '@/lib/workspace-rows'
@@ -117,13 +117,10 @@ export function WorkspaceList({
   rows,
   selectedId,
   onSelect,
-  onBackfill,
 }: {
   rows: WorkspaceRow[]
   selectedId: string | null
   onSelect: (contentId: string) => void
-  /** Open the TikTok backfill for a Content that still owes one. */
-  onBackfill: (contentId: string) => void
 }) {
   // Null until the client settles "today", so the freshness badge never causes
   // a hydration mismatch (same rule as the grid).
@@ -207,29 +204,6 @@ export function WorkspaceList({
               ))}
             </div>
             </button>
-
-            {/* The Content still owes a TikTok publication, so nothing can be
-                copied to any platform yet — the same backlog the old page listed
-                in a card at the bottom, now where the Contents themselves are,
-                so it is found by scanning instead of by opening each one.
-
-                Positioned over the thumbnail's top-left corner, matching
-                `CORNER_INSET_LEFT` inside the card. It cannot ride the card's
-                `badge` slot: that slot is inside the row button, and a nested
-                button's click does both things at once (see the wrapper note).
-
-                `bg-destructive` with a readable label, not a warning glyph: the
-                block is not a state the Content is in, it is work somebody has
-                to do — pick an Akun and paste the link. */}
-            {row.backlog && (
-              <button
-                type="button"
-                onClick={() => onBackfill(row.contentId)}
-                className={`absolute left-4 top-4 rounded-full bg-destructive font-semibold text-white shadow-sm @max-[200px]/card:left-3 @max-[200px]/card:top-3 ${BADGE_SIZE}`}
-              >
-                Isi TikTok
-              </button>
-            )}
           </div>
         )
       })}

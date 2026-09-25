@@ -918,8 +918,13 @@ function TiktokSourceRow({
               {BADGE_STATES.completed.label}
             </Badge>
           ) : (
+            /* `waiting` is the panel's own word for "not done yet" — the same
+               state a queue row sits in before it is approved. "Belum tayang"
+               was a fifth term in a four-state vocabulary, and the TikTok row
+               is read first, so it set the wording for everything under it
+               (2026-09-26). */
             <Badge variant={BADGE_STATES.waiting.variant} size="sm">
-              Belum tayang
+              {BADGE_STATES.waiting.label}
             </Badge>
           )}
         </div>

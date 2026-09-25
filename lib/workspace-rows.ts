@@ -75,9 +75,13 @@ export interface WorkspaceRow {
    * The Content still owes a TikTok publication, so it cannot be copied to any
    * platform yet (see `needsTiktokBackfill`).
    *
-   * Carried on the row so the list can mark it without the operator opening
-   * each Content in turn — the backlog the old page listed in a card at the
-   * bottom, now visible where the Contents themselves are.
+   * The "Isi TikTok" mark that used to read this was removed on 2026-09-26:
+   * the TikTok row in the right panel carries the Post button that records it,
+   * and the `tiktok` chip already says "Tidak ada antrean" — so the state was
+   * marked twice, and the card's own button was a second, faster way into the
+   * same dialog. Kept on the row because the chips are derived from the same
+   * underlying rule, and a future caller may want the flag without re-deriving
+   * it.
    */
   backlog: boolean
   rows: GroupableRow[]

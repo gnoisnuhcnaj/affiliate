@@ -186,14 +186,14 @@ export function CommentComposer({
         const text = e.clipboardData.getData('text/plain')
         document.execCommand('insertText', false, text)
       }}
-      /* Matches the Caption textarea exactly — min-h-20, rounded-lg, px-2.5.
-         The two sit stacked in one column, and three quiet differences (16px
-         of extra height, a tighter radius, wider padding) read as "this is a
-         different kind of field" rather than as the second half of the same
-         copy (2026-09-26). `shadow-xs` stays: it is what lifts a
-         contenteditable off the panel, and dropping it would flatten the
-         editing surface. */
-      className="min-h-20 w-full rounded-lg border border-input bg-transparent px-2.5 py-2 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+      /* Matches the Caption textarea: same min-h-20, rounded-lg, px-2.5, AND
+         the `dark:bg-input/30` the Textarea base carries. That last one is the
+         one that mattered — without it the comment surface stayed fully
+         transparent in dark mode while the caption above it picked up the
+         theme's faint fill, so the two stacked boxes read as different
+         materials (2026-09-26). `shadow-xs` stays: it lifts the
+         contenteditable off the panel, and dropping it flattens the surface. */
+      className="min-h-20 w-full rounded-lg border border-input bg-transparent px-2.5 py-2 text-sm shadow-xs outline-none transition-colors focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 dark:bg-input/30"
       aria-disabled={disabled || undefined}
     />
   )

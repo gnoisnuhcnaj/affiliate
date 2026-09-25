@@ -389,7 +389,6 @@ export function Workspace({
             rows={rows}
             selectedId={selectedId}
             onSelect={select}
-            onBackfill={setBackfillTarget}
           />
         }
         content={
