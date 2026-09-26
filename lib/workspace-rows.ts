@@ -44,12 +44,13 @@ export interface GroupableContent {
 /**
  * What one platform chip says about a Content.
  *
- * `no-queue` is the honest wording for "no row and nothing published": a row can
- * be missing because no Akun shares the source identity, or because the account
- * was archived — the data here cannot tell those apart, and claiming a missing
- * ACCOUNT would state something this module does not know.
+ * The four states that describe WORK, plus two that describe why there is none:
+ * `waiting` (an Akun exists, the post has not gone out) and `no-account` (nobody
+ * has registered an Akun for this identity on this platform). Those two used to
+ * collapse into one `no-queue` state, which read as "no work queued" and told
+ * the operator nothing about which of the two fixes it — see `resolveChipState`.
  */
-export type ChipState = 'completed' | 'pending' | 'progress' | 'failed' | 'no-queue'
+export type ChipState = 'completed' | 'pending' | 'progress' | 'failed' | 'waiting' | 'no-account'
 
 export interface WorkspacePlatformChip {
   platform: string
@@ -77,9 +78,9 @@ export interface WorkspaceRow {
    *
    * The "Isi TikTok" mark that used to read this was removed on 2026-09-26:
    * the TikTok row in the right panel carries the Post button that records it,
-   * and the `tiktok` chip already says "Tidak ada antrean" — so the state was
-   * marked twice, and the card's own button was a second, faster way into the
-   * same dialog. Kept on the row because the chips are derived from the same
+   * and the `tiktok` chip now reads "Tidak ada akun" — so the state was marked
+   * twice, and the card's own button was a second, faster way into the same
+   * dialog. Kept on the row because the chips are derived from the same
    * underlying rule, and a future caller may want the flag without re-deriving
    * it.
    */
@@ -139,6 +140,14 @@ export interface GroupableContentLike extends GroupableContent {
 export function buildWorkspaceRows(
   contents: GroupableContentLike[],
   rows: GroupableRow[],
+  /**
+   * Per Content, which target platforms have an Akun — see
+   * `platformAccountAvailability`. A Content missing from this map (it has no
+   * TikTok publication yet, or no matching Akun anywhere) reports `no-account`,
+   * which is the honest answer when the gate is the source publication and not
+   * this platform's own registry.
+   */
+  platformAccounts: Record<string, Partial<Record<string, boolean>>> = {},
 ): WorkspaceRow[] {
   const rowsByContent = new Map<string, GroupableRow[]>()
   for (const row of rows) {
@@ -150,6 +159,7 @@ export function buildWorkspaceRows(
   return contents.map((item) => {
     const own = rowsByContent.get(item.id) ?? []
     const uploads = item.publishedUploads ?? []
+    const accounts = platformAccounts[item.id] ?? {}
     return {
       contentId: item.id,
       contentCode: item.contentCode,
@@ -192,7 +202,7 @@ export function buildWorkspaceRows(
       rows: own,
       chips: PLATFORM_CHIP_ORDER.map((platform) => ({
         platform,
-        state: resolveChipState(own, uploads, platform),
+        state: resolveChipState(own, uploads, platform, accounts[platform] === true),
         row: own.find((r) => r.platform === platform) ?? null,
         upload: uploads.find((u) => u.platform === platform) ?? null,
       })),
@@ -201,25 +211,33 @@ export function buildWorkspaceRows(
 }
 
 /**
- * The state of one platform, from the two things that can describe it.
+ * The state of one platform, from the three things that can describe it.
  *
  * The order matters and is the whole rule: a **live queue row wins**, because a
  * Content can be reposted — an Unggahan may exist from an earlier round while a
  * fresh row is still being worked. Reading the Unggahan first would report
  * "done" over work that is actively in flight.
  *
- * With no row, an Unggahan means the work IS done — not that nothing is queued.
- * That is the distinction the queue view cannot make, because `buildQueue` skips
- * an already-published platform and the row list alone goes blank.
+ * With no row, an Unggahan means the work IS done. Failing that, the chip has
+ * to say WHY there is nothing to do, and that is what `hasAccount` answers:
+ * without it, "waiting to be posted" and "nobody registered an account here"
+ * are the same shape on the payload and the chip could only guess. The
+ * distinction matters because the fixes are opposite — one needs the operator
+ * to post, the other to register an Akun.
+ *
+ * A Content with no TikTok publication yet reports `waiting` on every target,
+ * because the gate it is actually behind is the source, not its own account.
  */
 function resolveChipState(
   rows: GroupableRow[],
   uploads: PublishedUpload[],
   platform: string,
+  hasAccount: boolean,
 ): ChipState {
   const row = rows.find((r) => r.platform === platform)
   if (row) return row.status
-  return uploads.some((u) => u.platform === platform) ? 'completed' : 'no-queue'
+  if (uploads.some((u) => u.platform === platform)) return 'completed'
+  return hasAccount ? 'waiting' : 'no-account'
 }
 
 /**
@@ -227,9 +245,9 @@ function resolveChipState(
  *
  * Reads from `chips` rather than re-deriving, so the panel cannot answer
  * differently from the list it was built from. An unknown platform — one absent
- * from `PLATFORM_CHIP_ORDER` — has no chip and is reported as `no-queue`,
+ * from `PLATFORM_CHIP_ORDER` — has no chip and is reported as `no-account`,
  * matching how the grouping sort treats unknown platforms (never first).
  */
 export function platformChipState(row: WorkspaceRow, platform: string): ChipState {
-  return row.chips.find((c) => c.platform === platform)?.state ?? 'no-queue'
+  return row.chips.find((c) => c.platform === platform)?.state ?? 'no-account'
 }

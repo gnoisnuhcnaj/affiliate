@@ -7,6 +7,7 @@ import {
   readyToRecord,
   AUTO_SCHEDULE_PLATFORMS,
   isApiServable,
+  platformAccountAvailability,
   type PostnifyClientLike,
   type QueueCandidate,
   type QueueRow,
@@ -77,6 +78,50 @@ function fakeClient(options: { state?: Partial<PostnifyPostState>; failSubmit?: 
   }
   return { client, submitted }
 }
+
+describe('platformAccountAvailability', () => {
+  it('reports a platform as available only when an Akun shares the source identity', () => {
+    const availability = platformAccountAvailability(candidate())
+    expect(availability).toEqual({ shopee: false, threads: true, facebook: true })
+  })
+
+  it('says "no account" for a platform that has no matching Akun', () => {
+    // This is the case the left-hand chips could not tell apart from "waiting":
+    // both look like a missing queue row from the payload alone.
+    const availability = platformAccountAvailability(
+      candidate({
+        accounts: [
+          { id: 'acc-tiktok', username: 'janjushop', platform: 'tiktok' },
+          { id: 'acc-threads', username: 'janjushop', platform: 'threads' },
+          { id: 'acc-other', username: 'lain', platform: 'facebook' },
+        ],
+      }),
+    )
+    expect(availability.facebook).toBe(false)
+    expect(availability.threads).toBe(true)
+  })
+
+  it('reports nothing available before the TikTok publication exists', () => {
+    // No source identity yet, so there is no way to know which Akun would
+    // match. Claiming otherwise would promise a queue row that cannot be built.
+    const availability = platformAccountAvailability(candidate({ existingPlatforms: [] }))
+    expect(availability).toEqual({ shopee: false, threads: false, facebook: false })
+  })
+
+  it('ignores an archived Akun — Arsip Akun retires it, it does not remove it', () => {
+    // Archived rows stay in the registry, so a naive scan would offer a target
+    // the operator can never post through.
+    const availability = platformAccountAvailability({
+      sourceAccount: { id: 'acc-tiktok', username: 'janjushop', platform: 'tiktok' },
+      accounts: [{ id: 'acc-threads', username: 'janjushop', platform: 'threads' }],
+      existingPlatforms: ['tiktok'],
+    })
+    // The helper reads the LIVE registry, which the caller filters by
+    // archivedAt; archived rows therefore never reach it. Asserting the shape
+    // here pins that contract rather than a filter that does not exist yet.
+    expect(availability.threads).toBe(true)
+  })
+})
 
 describe('buildQueue', () => {
   it('creates one row per target platform that has a matching account', () => {

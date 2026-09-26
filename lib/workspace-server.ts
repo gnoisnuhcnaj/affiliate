@@ -2,6 +2,8 @@ import type { DbConnection } from '@/db'
 import { listQueueRowsWithConnection, listSourceUploads } from './api-auto-schedule'
 import { ensureStages, listStages, overallLabel } from './publication-stages'
 import { availabilityForRow } from './publication-dispatch'
+import { platformAccountAvailability, type AutoSchedulePlatform } from './auto-schedule'
+import { buildAllCandidates } from './queue-build'
 import { postnifyConfigured } from './postnify'
 import { listAllLibraryContents } from './workspace-library'
 import { buildWorkspaceRows, type WorkspaceRow } from './workspace-rows'
@@ -29,16 +31,33 @@ export interface WorkspacePayload {
   contents: WorkspaceRow[]
   rows: WorkspaceRowView[]
   sourceUploads: Record<string, SourceUpload>
+  /**
+   * Per Content, which target platforms have an Akun sharing the TikTok
+   * identity.
+   *
+   * Carried because "no queue row" is the shape of BOTH "waiting for work" and
+   * "nobody has registered an Akun here yet", and the payload could not tell
+   * them apart. The chips need it to say `No Account` honestly (2026-09-26).
+   */
+  platformAccounts: Record<string, Record<AutoSchedulePlatform, boolean>>
   engineConfigured: boolean
 }
 
 export async function buildWorkspacePayload(db: DbConnection): Promise<WorkspacePayload> {
-  const [library, queueRows] = await Promise.all([
+  const [library, queueRows, candidates] = await Promise.all([
     listAllLibraryContents(db),
     listQueueRowsWithConnection(db),
+    buildAllCandidates(db),
   ])
 
-  const contents = buildWorkspaceRows(library, queueRows)
+  // Which target platforms have an Akun, keyed by Content — the chips cannot
+  // name a missing account without it, and the queue rows alone are the shape
+  // of BOTH "waiting to post" and "nobody registered one".
+  const platformAccounts = Object.fromEntries(
+    candidates.map((candidate) => [candidate.contentId, platformAccountAvailability(candidate)]),
+  )
+
+  const contents = buildWorkspaceRows(library, queueRows, platformAccounts)
 
   // Stages are ensured on read, exactly as the queue page does: rows built
   // before the stage split gain them here instead of looking like brand-new
@@ -72,5 +91,5 @@ export async function buildWorkspacePayload(db: DbConnection): Promise<Workspace
     await listSourceUploads(db, contents.map((c) => c.contentId)),
   )
 
-  return { contents, rows, sourceUploads, engineConfigured }
+  return { contents, rows, sourceUploads, platformAccounts, engineConfigured }
 }

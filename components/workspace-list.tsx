@@ -33,13 +33,16 @@ import type { ChipState, WorkspaceRow } from '@/lib/workspace-rows'
  * (`TONE_TO_BADGE` in `auto-schedule-publication.tsx`), so the same state never
  * reads as two different colours depending on where the operator looks:
  *
- * - completed → success (green) — same as `Completed`
- * - pending   → warning (yellow) — same as `Waiting`
- * - progress  → info (violet) — same as `In progress`
- * - failed    → destructive (red) — same as `Failed`
- * - no-queue  → destructive (red) — the panel renders this as `No Account`,
- *   which is also red. Kept deliberately in step with it rather than neutral:
- *   the operator learns one colour vocabulary, not two.
+ * - completed  → success (green) — same as `Completed`
+ * - pending    → warning (yellow) — same as `Waiting`
+ * - progress   → info (violet) — same as `In progress`
+ * - failed     → destructive (red) — same as `Failed`
+ * - waiting    → warning (yellow) — the panel renders this as `Waiting`
+ * - no-account → destructive (red) — the panel renders this as `No Account`
+ *
+ * Both late additions keep the panel's colour rather than inventing a third
+ * vocabulary: an operator learns one set of colours, and the chip and the row
+ * beside it never disagree about what a colour means (2026-09-26).
  *
  * The size is one step up from the icon it replaces — 18px against 14px — and
  * the ring carries `p-0.5`, so the mark sits INSIDE the circle with a 2px gap
@@ -53,7 +56,8 @@ const CHIP_RING: Record<ChipState, string> = {
   pending: 'border-warning',
   progress: 'border-info',
   failed: 'border-destructive',
-  'no-queue': 'border-destructive',
+  waiting: 'border-warning',
+  'no-account': 'border-destructive',
 }
 
 /** What each ring colour means, for the tooltip and the screen-reader text. */
@@ -62,10 +66,12 @@ const CHIP_LABEL: Record<ChipState, string> = {
   pending: 'Menunggu',
   progress: 'Dikirim',
   failed: 'Gagal',
-  // Deliberately not "no account": a missing row can mean the platform is
-  // already published, or that no Akun matches — the honest claim is that
-  // nothing is queued.
-  'no-queue': 'Tidak ada antrean',
+  // An Akun for this identity exists here; the post simply has not gone out.
+  waiting: 'Menunggu',
+  // Nobody registered an Akun for this identity on this platform. The fix is
+  // registration, not posting — which is the whole reason this is not the same
+  // state as `waiting`.
+  'no-account': 'Tidak ada akun',
 }
 
 function PlatformChip({ platform, state }: { platform: string; state: ChipState }) {

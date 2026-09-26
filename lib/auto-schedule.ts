@@ -172,6 +172,35 @@ function targetablePlatforms(candidate: QueueCandidate): AutoSchedulePlatform[] 
   )
 }
 
+/**
+ * Which target platforms a Content has an Akun for, keyed by platform.
+ *
+ * The question the left-hand chips could not answer: "is this platform waiting
+ * for work, or is it waiting for somebody to REGISTER an account?" Those read
+ * identically without it — a missing queue row is the shape of both, and the
+ * Workspace payload carried only the rows themselves.
+ *
+ * Same rule `pickQueueTarget` applies, stated as a set rather than a single
+ * pick, so the chip says what exists and the queue build keeps choosing
+ * deterministically. Empty before the TikTok publication exists: with no source
+ * identity there is no way to know which Akun would match.
+ */
+export function platformAccountAvailability(
+  candidate: Pick<QueueCandidate, 'sourceAccount' | 'accounts' | 'existingPlatforms'>,
+): Record<AutoSchedulePlatform, boolean> {
+  const result = { shopee: false, threads: false, facebook: false } as Record<AutoSchedulePlatform, boolean>
+  if (!candidate.existingPlatforms.includes('tiktok')) return result
+  const source = candidate.sourceAccount
+  if (!source) return result
+  for (const platform of AUTO_SCHEDULE_PLATFORMS) {
+    if (platform === source.platform) continue
+    result[platform] = candidate.accounts.some(
+      (account) => account.platform === platform && sameIdentity(account, source),
+    )
+  }
+  return result
+}
+
 export function buildQueue(candidates: QueueCandidate[]): QueueRow[] {
   const rows: QueueRow[] = []
   for (const candidate of candidates) {

@@ -983,7 +983,7 @@ function TiktokSourceRow({
                     </StepperDescription>
                   </div>
                 </StepperTrigger>
-                {/* The same `Open` the target rows and the no-queue rows offer —
+                {/* The same `Open` the target rows and the finished no-row rows offer —
                     this was the one finished row without it, which made the
                     SOURCE of every copy the only platform the operator could not
                     click through to. A sibling of `StepperTrigger`, never a
@@ -991,7 +991,7 @@ function TiktokSourceRow({
 
                     Shown for an archived Akun too. Archiving retires the
                     identity, not the post; looking at a publication is a read,
-                    exactly as on the no-queue rows, which do not gate their
+                    exactly as on the finished rows, which do not gate their
                     Open on it either.
 
                     Gated only on the URL existing: the column is required on an
@@ -1616,7 +1616,7 @@ function PlatformBody({
           block below the box said the same sentence a second time — and, worse,
           it was an ALWAYS-MOUNTED wrapper. Empty, it still counted as a flex
           child of the `gap-3` column, adding 12px of dead space under every
-          target row that TikTok and the no-queue rows did not have. The
+          target row that TikTok and the finished rows did not have. The
           subtitle now carries the error colour instead (see PlatformBody).
 
           One consequence, deliberate: a completed stage WITHOUT a URL keeps its

@@ -72,10 +72,26 @@ describe('buildWorkspaceRows', () => {
     expect(platformChipState(rows[0]!, 'threads')).toBe('completed')
   })
 
-  it('reads a platform with neither a queue row nor an Unggahan as no-queue', () => {
+  it('names the missing Akun when a platform has no row, no Unggahan, and no account', () => {
+    // The two failure shapes used to collapse into one `no-queue` state that
+    // said neither "post it" nor "register one". `no-account` names the second,
+    // and the fix for it is the opposite of the first (2026-09-26).
     const rows = buildWorkspaceRows([content()], [])
 
-    expect(platformChipState(rows[0]!, 'threads')).toBe('no-queue')
+    expect(platformChipState(rows[0]!, 'threads')).toBe('no-account')
+  })
+
+  it('says waiting — not no-account — when the Akun exists but the post has not gone out', () => {
+    const rows = buildWorkspaceRows([content()], [], { c1: { threads: true, shopee: true, facebook: true } })
+
+    expect(platformChipState(rows[0]!, 'threads')).toBe('waiting')
+  })
+
+  it('tells the two apart on the same Content: Threads has an Akun, Facebook does not', () => {
+    const rows = buildWorkspaceRows([content()], [], { c1: { threads: true } })
+
+    expect(platformChipState(rows[0]!, 'threads')).toBe('waiting')
+    expect(platformChipState(rows[0]!, 'facebook')).toBe('no-account')
   })
 
   it('maps a queue row onto its own status', () => {
@@ -110,13 +126,13 @@ describe('buildWorkspaceRows', () => {
     expect(rows[0]?.chips.map((c) => c.platform)).toEqual(['tiktok', 'shopee', 'threads', 'facebook'])
   })
 
-  it('reads the source platform as no-queue when the Content has no TikTok Unggahan', () => {
+  it('reads the source platform as no-account when the Content has no TikTok Unggahan', () => {
     // The Workspace lists the whole library, so it can hold a Content that was
     // never out on TikTok — which the queue view could never show. Claiming
     // that Content is "completed" on the source platform would be a lie.
     const rows = buildWorkspaceRows([content()], [])
 
-    expect(platformChipState(rows[0]!, 'tiktok')).toBe('no-queue')
+    expect(platformChipState(rows[0]!, 'tiktok')).toBe('no-account')
   })
 
   it('reads the source platform as completed once its Unggahan exists', () => {
@@ -147,13 +163,13 @@ describe('buildWorkspaceRows', () => {
     expect(rows[0]?.rows).toEqual([])
   })
 
-  it('reports an unknown platform as no-queue rather than throwing', () => {
+  it('reports an unknown platform as no-account rather than throwing', () => {
     // A platform outside the fixed order has no chip. Answering instead of
     // throwing keeps a future platform from crashing the list before anyone
     // has decided where its column goes.
     const rows = buildWorkspaceRows([content()], [])
 
-    expect(platformChipState(rows[0]!, 'bluesky')).toBe('no-queue')
+    expect(platformChipState(rows[0]!, 'bluesky')).toBe('no-account')
   })
 
   it('carries the PIC name through, and reports a missing one as null', () => {
