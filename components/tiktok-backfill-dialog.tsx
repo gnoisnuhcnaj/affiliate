@@ -52,6 +52,11 @@ function dateOf(value: string): Date | undefined {
   return Number.isNaN(parsed.getTime()) ? undefined : parsed
 }
 
+/** The trigger's placeholder is `--`; that is an empty field, not a value. */
+function chosen(part: string | undefined, fallback: string): string {
+  return part === undefined || part === '--' ? fallback : part
+}
+
 /** The same value with a different clock, so a pick never touches the date. */
 function withTime(value: string, hour: string, minute: string): string {
   return `${value.split('T')[0] ?? ''}T${hour}:${minute}`
@@ -316,14 +321,42 @@ export function TiktokBackfillDialog({
               <div className="grid grid-cols-2 gap-2">
                 <Select
                   value={hourValue}
-                  onValueChange={(v) => setUploadedAt(withTime(uploadedAt, v, minuteValue ?? '00'))}
+                  onValueChange={(v) => setUploadedAt(withTime(uploadedAt, v, chosen(minuteValue, '00')))}
                 >
                   <SelectTrigger id="backfill-hour" aria-label="Jam" className="w-16" aria-invalid={attempted && !filled.time}>
                     <SelectValue placeholder="--" />
                   </SelectTrigger>
-                  <SelectContent>
+                  {/* Every class here is load-bearing, copied from the Manual
+                      dialog's own hour/minute lists rather than re-derived
+                      (2026-09-26):
+
+                      - `side="top"` — the trigger sits low in this dialog, so
+                        Radix's automatic choice opened the list DOWNWARD and it
+                        hung out below the card that opened it.
+                      - `z-[70]` — the shared SelectContent ships z-50, and this
+                        form is z-[60] to clear the Workspace, so a plain list
+                        renders BEHIND the dialog it belongs to.
+                      - `max-h-44` — sized so a 24-hour list fits above without
+                        spilling out of the card.
+                      - hiding the scroll arrows — 24 items with arrows at the
+                        edges reads as a spinner, not a list.
+                      - `justify-center` + a bolded checked item — the values are
+                        two digits, so a checkmark on the right leaves them
+                        floating; centring and weight say "selected" instead.
+                      - `showIndicator={false}` — the space that checkmark
+                        reserves, now unused. */}
+                  <SelectContent
+                    side="top"
+                    align="start"
+                    className="z-[70] min-w-16 max-h-44 [&>[data-slot=select-scroll-up-button]]:hidden [&>[data-slot=select-scroll-down-button]]:hidden"
+                  >
                     {HOURS.map((h) => (
-                      <SelectItem key={h} value={h}>
+                      <SelectItem
+                        key={h}
+                        value={h}
+                        showIndicator={false}
+                        className="justify-center data-[state=checked]:bg-accent data-[state=checked]:font-semibold"
+                      >
                         {h}
                       </SelectItem>
                     ))}
@@ -331,14 +364,23 @@ export function TiktokBackfillDialog({
                 </Select>
                 <Select
                   value={minuteValue}
-                  onValueChange={(v) => setUploadedAt(withTime(uploadedAt, hourValue ?? '00', v))}
+                  onValueChange={(v) => setUploadedAt(withTime(uploadedAt, chosen(hourValue, '00'), v))}
                 >
                   <SelectTrigger id="backfill-minute" aria-label="Menit" className="w-16">
                     <SelectValue placeholder="--" />
                   </SelectTrigger>
-                  <SelectContent>
+                  <SelectContent
+                    side="top"
+                    align="start"
+                    className="z-[70] min-w-16 max-h-44 [&>[data-slot=select-scroll-up-button]]:hidden [&>[data-slot=select-scroll-down-button]]:hidden"
+                  >
                     {MINUTES.map((m) => (
-                      <SelectItem key={m} value={m}>
+                      <SelectItem
+                        key={m}
+                        value={m}
+                        showIndicator={false}
+                        className="justify-center data-[state=checked]:bg-accent data-[state=checked]:font-semibold"
+                      >
                         {m}
                       </SelectItem>
                     ))}
