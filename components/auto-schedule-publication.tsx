@@ -1421,26 +1421,28 @@ function NoQueueRow({
                 <StepperItem
                   key={kind}
                   step={index + 1}
-                  /* The two rules every OTHER row's stepper carries, and this
-                     one was missing: `flex-row!` puts the Post button beside
-                     the step instead of dropping it below, and `not-last:flex-1`
-                     makes each step take its share of the height so the
-                     connector can span the gap. Without them a two-step
-                     platform (Threads, Facebook) rendered cramped and
-                     unconnected — visibly unlike its neighbours
-                     (reported 2026-09-26). */
-                  className={cn(
-                    'group-data-[orientation=vertical]/stepper-nav:flex-row! relative items-start',
-                    !isLast && 'not-last:flex-1',
-                  )}
+                  /* The ReUI stepper's own two overrides, verbatim: the
+                     primitive lays a vertical stepper's items out in a COLUMN,
+                     and `flex-row!` puts the Post button beside the step
+                     instead of under it. `not-last:flex-1` is already on the
+                     primitive — it is repeated here only because `cn` merges
+                     rather than dedupes, and dropping it costs nothing.
+                     Missing both, the steps of a two-stage platform (Threads,
+                     Facebook) rendered crushed together with no room for the
+                     connector (reported 2026-09-26). */
+                  className="group-data-[orientation=vertical]/stepper-nav:flex-row! relative items-start not-last:flex-1"
                 >
-                  <StepperTrigger className="min-w-0 flex-1 items-start gap-2.5 pb-0">
+                  {/* `pb-12 last:pb-0` is the ReUI spacing: the bottom padding
+                      is what the connector spans, and the last step drops it so
+                      the box does not end with a gap. `pb-0` on every trigger —
+                      what the other rows do, because their actions are buttons
+                      that already supply their own height — collapses that
+                      space and leaves the two steps jammed together. */}
+                  <StepperTrigger className="min-w-0 flex-1 items-start gap-2.5 pb-12 last:pb-0">
                     <StepperIndicator>{index + 1}</StepperIndicator>
                     <div className="mt-0.5 flex flex-col gap-2 text-left">
                       <StepperTitle className="text-base leading-none">{STAGE_TITLES[kind]}</StepperTitle>
-                      <StepperDescription className="text-xs">
-                        {blockedStepSubtitleFor()}
-                      </StepperDescription>
+                      <StepperDescription className="text-xs">{blockedStepSubtitleFor()}</StepperDescription>
                     </div>
                   </StepperTrigger>
                   {/* Present and inert. The gate names WHY, so the operator is
