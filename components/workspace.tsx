@@ -146,14 +146,15 @@ export function Workspace({
   const [backfillTarget, setBackfillTarget] = useState<string | null>(null)
 
   /**
-   * The handle the operator just picked, before the refetch confirms it.
+   * The handle the operator picked but has NOT saved yet.
    *
-   * Held because the pick decides what every platform row reports, and waiting
-   * for the round trip would leave the panel answering with the previous name
-   * for as long as it takes. Rolled back when the write fails, so the optimistic
-   * value can never outlive a rejection (2026-09-26).
+   * Deliberately separate from the saved one (2026-09-26): the Account field
+   * locks on save, so a pick that went straight to the server would commit an
+   * identity nobody confirmed and leave no way back from a misclick.
    */
-  const [pendingAccount, setPendingAccount] = useState<string | null>(null)
+  const [accountDraft, setAccountDraft] = useState<string | null>(null)
+  /** True while that pick is being written. */
+  const [accountSaving, setAccountSaving] = useState(false)
 
   const selected = useMemo(
     () => rows.find((r) => r.contentId === selectedId) ?? null,
@@ -230,37 +231,38 @@ export function Workspace({
   }, [initialRows, loadList])
 
   /**
-   * Set the handle this Content posts as, on every platform (2026-09-26).
+   * Commit the handle this Content posts as, on every platform (2026-09-26).
    *
    * The queue is rebuilt from the same name, so it is refreshed here too —
    * otherwise the panel would light up platforms the backend still refuses to
    * schedule, and the operator would see rows that cannot be posted.
+   *
+   * The draft is cleared only on success. A failed save leaves the pick in the
+   * field so it can be retried, rather than snapping back to the old name and
+   * making it look like the pick never happened.
    */
-  const setAccountUsername = useCallback(
-    async (username: string | null) => {
-      if (!selectedId) return
-      setPendingAccount(username)
-      try {
-        const res = await fetch(`/api/contents/${selectedId}`, {
-          method: 'PATCH',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ accountUsername: username }),
-        })
-        if (!res.ok) {
-          toast.error('Gagal menyimpan akun konten')
-          setPendingAccount(null)
-          return
-        }
-        await fetch(AUTO_SCHEDULE_REFRESH_API, { method: 'POST' })
-        await loadList()
-      } catch {
+  const saveAccountUsername = useCallback(async () => {
+    if (!selectedId || accountDraft === null) return
+    setAccountSaving(true)
+    try {
+      const res = await fetch(`/api/contents/${selectedId}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ accountUsername: accountDraft }),
+      })
+      if (!res.ok) {
         toast.error('Gagal menyimpan akun konten')
-      } finally {
-        setPendingAccount(null)
+        return
       }
-    },
-    [selectedId, loadList],
-  )
+      await fetch(AUTO_SCHEDULE_REFRESH_API, { method: 'POST' })
+      await loadList()
+      setAccountDraft(null)
+    } catch {
+      toast.error('Gagal menyimpan akun konten')
+    } finally {
+      setAccountSaving(false)
+    }
+  }, [selectedId, accountDraft, loadList])
 
   /**
    * Only the shared DRAFT needs a request per Content. Row progress and the
@@ -488,8 +490,10 @@ export function Workspace({
                 contentId={selectedId}
                 publication={publication}
                 canEdit={canEdit}
-                accountUsername={pendingAccount ?? selected?.accountUsername ?? null}
-                onAccountChange={setAccountUsername}
+                accountUsername={selected?.accountUsername ?? null}
+                accountSaving={accountSaving}
+                onAccountChange={setAccountDraft}
+                onAccountSave={() => void saveAccountUsername()}
                 onSaveDraft={saveDraft}
               />
               <AutoSchedulePlatformRows
@@ -499,7 +503,7 @@ export function Workspace({
                 // The same map the left-hand chips read, so a platform cannot be
                 // `Waiting` on one side and `No Account` on the other.
                 platformAccounts={platformAccounts[selectedId] ?? {}}
-                identityChosen={(pendingAccount ?? selected?.accountUsername ?? null) !== null}
+                identityChosen={(accountDraft ?? selected?.accountUsername ?? null) !== null}
                 busy={busy}
                 canEdit={canEdit}
                 captionReady={captionReady}

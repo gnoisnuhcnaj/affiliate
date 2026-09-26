@@ -308,7 +308,9 @@ export function AutoScheduleDraftFields({
   publication,
   canEdit,
   accountUsername,
+  accountSaving,
   onAccountChange,
+  onAccountSave,
   onSaveDraft,
 }: {
   contentId: string
@@ -316,8 +318,12 @@ export function AutoScheduleDraftFields({
   canEdit: boolean
   /** The handle this Content posts as, on every platform (2026-09-26). */
   accountUsername: string | null
-  /** Persisted by the parent — it changes what the platform rows report. */
+  /** True while the chosen handle is being written. */
+  accountSaving: boolean
+  /** The pick as typed, not yet committed. */
   onAccountChange: (username: string | null) => void
+  /** Commit the pick — this is what persists it and what locks the field. */
+  onAccountSave: () => void
   /**
    * What the save attempt did. `saved` is the only value that lets the control
    * claim "Tersimpan"; `conflict` means someone else saved first and the editor
@@ -570,6 +576,8 @@ export function AutoScheduleDraftFields({
         <ContentAccountPicker
           value={accountUsername}
           onChange={onAccountChange}
+          onSave={onAccountSave}
+          saving={accountSaving}
           disabled={!canEdit}
         />
         <Field>
@@ -1504,13 +1512,25 @@ function PlatformBody({
             {kinds.map((kind, index) => {
               const stage = bykind.get(kind)
               const { completed, loading, failed, isLast } = stepState(stage, index === kinds.length - 1)
-              // A comment can only be recorded once its main post exists — the
-              // same precondition `recordManualStage` enforces. Mirroring it here
-              // keeps the menu from opening a dialog whose save is refused.
-              // A comment additionally needs WORDS of its own, not just the
-              // affiliate chips the composer inserts - hence the separate
-              // flag the draft editor computes for the comment stage.
-              const manualDisabled = busy || (kind === 'comment' ? !commentReady : !captionReady) || (kind === 'comment' && !mainCompleted)
+              /**
+               * Why this step's Post button is inert, or null when it is usable.
+               *
+               * A comment can only be recorded once its main post exists — the
+               * same precondition `recordManualStage` enforces — and it needs
+               * WORDS of its own, not just the affiliate chips the composer
+               * inserts. A posting step needs only its caption.
+               *
+               * Each reason is named separately (2026-09-26): one blanket
+               * "Isi Caption & Comment dulu" told an operator holding a finished
+               * posting step to go write a comment on a post that does not
+               * exist yet, which is not what was blocking them.
+               */
+              const blockedReason = !mainCompleted && kind === 'comment'
+                ? 'Posting dulu, baru Komentar'
+                : kind === 'comment'
+                  ? (commentReady ? null : 'Isi Komentar dulu')
+                  : (captionReady ? null : 'Isi Caption dulu')
+              const manualDisabled = busy || blockedReason !== null
               return (
                 <StepperItem
                   key={kind}
@@ -1630,15 +1650,15 @@ function PlatformBody({
                        disabled-looking form. */
                     <PostMenu
                       busy={busy}
-                      triggerDisabled={row.accountArchived === true || (kind === 'comment' ? !commentReady : !captionReady)}
+                      triggerDisabled={row.accountArchived === true || blockedReason !== null}
                       autoReasonCode={
                         autoSupportsStage(kind) ? row.auto.reasonCode : COMMENT_AUTO_PENDING
                       }
-                      autoDisabled={autoDisabled || !autoSupportsStage(kind)}
+                      autoDisabled={autoDisabled || !autoSupportsStage(kind) || (kind === 'comment' && !mainCompleted)}
                       manualDisabled={manualDisabled}
                       onAuto={() => onAutoPost(row.id)}
                       onManual={() => onManual(row.id, kind)}
-                      disabledReason={kind === 'comment' ? (!commentReady ? 'Isi Komentar dulu' : null) : (!captionReady ? 'Isi Caption dulu' : null)}
+                      disabledReason={blockedReason}
                     />
                   )}
                   {/* The connector between this step's circle and the next.

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Button } from '@/components/ui/button'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { ACCOUNTS_API } from '@/lib/api-paths'
 import { toAccountOptions, type PickerAccountOption } from '@/lib/account-options'
@@ -30,13 +31,29 @@ export function ContentAccountPicker({
   value,
   onChange,
   disabled,
+  saving,
+  onSave,
 }: {
-  /** The chosen handle, without the `@`. Null until one is picked. */
+  /** The saved handle, without the `@`. Null until one is saved. */
   value: string | null
+  /** Called with the pick the operator wants to commit. */
   onChange: (username: string | null) => void
   disabled: boolean
+  /** True while that pick is being written. */
+  saving: boolean
+  /** Commit the current pick. */
+  onSave: () => void
 }) {
   const [options, setOptions] = useState<PickerAccountOption[] | null>(null)
+  /**
+   * What the operator has chosen but not yet saved.
+   *
+   * Held apart from `value` because the field LOCKS on save (see below): if the
+   * pick were written straight through, the Select would lock the moment it
+   * changed and there would be nothing left to confirm. A half-chosen handle
+   * that cannot be corrected is worse than one that has not been committed.
+   */
+  const [draft, setDraft] = useState<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -70,7 +87,7 @@ export function ContentAccountPicker({
   }, [options, count])
 
   /**
-   * Locked once a name is chosen (2026-09-26).
+   * Locked once a name is SAVED (2026-09-26).
    *
    * The handle is the Content's identity: every platform row, every queue row
    * and every chip below already answers "do you have this name?", so changing
@@ -78,31 +95,46 @@ export function ContentAccountPicker({
    * also what makes a published post attributable — a Content that could be
    * re-pointed at a different account would leave a history nobody can read.
    *
-   * The control stays VISIBLE rather than disappearing: the operator still needs
-   * to see which account this Content posts as, and a locked Select that shows
-   * the name answers that without pretending it is still editable.
+   * SAVED, not merely chosen — hence the button beside it. Locking on the pick
+   * would commit an identity the operator never confirmed, and give them no way
+   * back from a misclick. The control stays VISIBLE rather than disappearing:
+   * they still need to see which account this Content posts as.
    */
   const locked = value !== null && value !== ''
+  const chosen = draft ?? value
+  const dirty = !locked && draft !== null && draft !== value
 
   return (
     <Field>
       <FieldLabel htmlFor="content-account">Account</FieldLabel>
-      <Select
-        value={value ?? undefined}
-        onValueChange={onChange}
-        disabled={disabled || locked || options === null || count === 0}
-      >
-        <SelectTrigger id="content-account" className="w-full">
-          <SelectValue placeholder={label} />
-        </SelectTrigger>
-        <SelectContent>
-          {options?.map((option) => (
-            <SelectItem key={option.id} value={option.name}>
-              {option.name}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+      <div className="flex items-center gap-2">
+        <Select
+          value={chosen ?? undefined}
+          onValueChange={(next) => {
+            setDraft(next)
+            onChange(next)
+          }}
+          disabled={disabled || locked || options === null || count === 0}
+        >
+          <SelectTrigger id="content-account" className="w-full">
+            <SelectValue placeholder={label} />
+          </SelectTrigger>
+          <SelectContent>
+            {options?.map((option) => (
+              <SelectItem key={option.id} value={option.name}>
+                {option.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        {/* Only while there is something to commit. Once saved the Select locks
+            and this disappears, so a settled Content shows one control. */}
+        {!locked && (
+          <Button type="button" size="sm" onClick={onSave} disabled={disabled || saving || !dirty}>
+            {saving ? 'Menyimpan…' : 'Simpan'}
+          </Button>
+        )}
+      </div>
     </Field>
   )
 }
