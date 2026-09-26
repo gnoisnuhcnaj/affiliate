@@ -24,6 +24,7 @@ import { alignStripThumb } from '@/lib/strip-align'
 import { STRIP_SPRING, useStripSelectGuard } from '@/lib/strip-reorder'
 import {
   ALLOWED_PHOTO_TYPES,
+  CREATION_METHOD_LABELS,
   JENIS_LABELS,
   mediaKindFor,
   mediaProxyUrl,
@@ -728,6 +729,13 @@ export function CarouselBody({
                       creation timestamp, so one field covers the registry
                       (createdAt) and Content (uploadedAt).
 
+                      Sized like the jenis line below it (`text-base`, 16px):
+                      the badge's own `text-[10px` suits the 3-letter chips it
+                      is shared with in the list grid, and at that size it read
+                      as an afterthought in a full-size card. `leading-4` and the
+                      tight padding are dropped for the same reason — the compact
+                      metrics suit a 14px chip, not a label beside a 24px title.
+
                       z-30 so the full-width caption row below (z-20) cannot
                       swallow it, the same reason "+ Tambah" needs it. The 24px
                       inset matches the X at top-left; the buttons that can
@@ -736,7 +744,7 @@ export function CarouselBody({
                   <div className="absolute top-6 right-6 z-30">
                     <FreshnessBadge
                       label={freshnessLabel(product.uploadedAt, now)}
-                      className="border border-white/20 shadow-md backdrop-blur-sm"
+                      className="border border-white/20 bg-black/35 px-2.5 py-0.5 text-base font-medium leading-6 text-white shadow-md backdrop-blur-sm"
                     />
                   </div>
 
@@ -837,10 +845,34 @@ export function CarouselBody({
                         </span>
                       </div>
                     </div>
-                    {/* Registry editing: "+ Tambah" sits bottom-right of the
-                        preview pane, exactly where + New Product puts it. The
-                        hidden file input is the trigger — shadcn Button wraps
-                        it, matching the repo's exception for file pickers. */}
+                    {/* How the Content was PRODUCED, bottom-right (2026-09-26).
+                        It is an attribute of the asset, not of its publication,
+                        so it sits apart from the name/jenis pair on the left and
+                        shares the line with the card's own controls — where the
+                        editor can find it next to the thing it edits.
+
+                        A pill rather than plain text, matching `CreationBadge`
+                        in the list grid: on a photo, a bare label is unreadable.
+                        `font-medium text-base` so it is not smaller than the
+                        jenis above it. Registry products have no creation
+                        method at all (it belongs to Content), so nothing is
+                        rendered there rather than showing an empty pill. */}
+                    {overlay !== 'product' && (
+                      <span
+                        className={cn(
+                          'shrink-0 whitespace-nowrap rounded-full font-medium text-base shadow-md',
+                          product.creationMethod
+                            ? 'bg-white/90 text-black'
+                            : 'bg-white/15 text-white/70',
+                        )}
+                      >
+                        <span className="block px-2.5 py-0.5 leading-6">
+                          {product.creationMethod
+                            ? CREATION_METHOD_LABELS[product.creationMethod]
+                            : 'Belum diisi'}
+                        </span>
+                      </span>
+                    )}
                     {/* The Content page's own preview still edits through this
                         drawer — it is the only edit path the List tab has. In
                         the Workspace (`chrome`) the Edit TAB replaces it, and a
