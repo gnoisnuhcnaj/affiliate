@@ -1125,14 +1125,27 @@ function kindsFor(platform: string): StageKind[] {
 }
 
 /**
- * Why a row with no queue cannot be posted yet, in the operator's words.
+ * What a step on a row with no queue says underneath its title.
  *
- * One reason per state, and the reason IS the message: a dead control with no
- * explanation is the thing this panel is trying hardest to avoid. A blanket
- * "Isi Caption & Comment dulu" on a row that has neither said nothing useful
- * (reported 2026-09-26).
+ * `Menunggu` in every state, because that is the only thing true of all of
+ * them: the work is outstanding. The step is not going to arrive on its own, but
+ * neither is anything else about the row — the badge above already names WHICH
+ * block applies (Pilih akun dulu / No Account / Waiting), so repeating it here
+ * as a sentence only made the stepper read like a warning instead of a step
+ * (2026-09-26).
  */
-function blockedFor(platform: string, noNameYet: boolean, hasAccount: boolean): string {
+function blockedStepSubtitleFor(): string {
+  return 'Menunggu'
+}
+
+/**
+ * Why the Post button on that same step is inert.
+ *
+ * The tooltip is the right home for this one and the step description is not:
+ * a disabled control needs to say what will un-disable it, and a step that is
+ * merely outstanding does not (2026-09-26).
+ */
+function blockedFor(noNameYet: boolean, hasAccount: boolean): string {
   if (noNameYet) return 'Pilih username di atas Caption terlebih dahulu'
   if (!hasAccount) return 'Belum ada Akun dengan username ini di platform ini'
   return 'Isi Caption dulu'
@@ -1402,18 +1415,31 @@ function NoQueueRow({
             indicators={{ completed: <CheckIcon className="size-3.5" />, failed: <TriangleAlertIcon className="size-3.5" /> }}
           >
             <StepperNav className="w-full">
-              {kindsFor(platform).map((kind, index) => (
+              {kindsFor(platform).map((kind, index) => {
+                const isLast = index === kindsFor(platform).length - 1
+                return (
                 <StepperItem
                   key={kind}
                   step={index + 1}
-                  className="group-data-[orientation=vertical]/stepper-nav:flex-row! relative items-start"
+                  /* The two rules every OTHER row's stepper carries, and this
+                     one was missing: `flex-row!` puts the Post button beside
+                     the step instead of dropping it below, and `not-last:flex-1`
+                     makes each step take its share of the height so the
+                     connector can span the gap. Without them a two-step
+                     platform (Threads, Facebook) rendered cramped and
+                     unconnected — visibly unlike its neighbours
+                     (reported 2026-09-26). */
+                  className={cn(
+                    'group-data-[orientation=vertical]/stepper-nav:flex-row! relative items-start',
+                    !isLast && 'not-last:flex-1',
+                  )}
                 >
                   <StepperTrigger className="min-w-0 flex-1 items-start gap-2.5 pb-0">
                     <StepperIndicator>{index + 1}</StepperIndicator>
                     <div className="mt-0.5 flex flex-col gap-2 text-left">
                       <StepperTitle className="text-base leading-none">{STAGE_TITLES[kind]}</StepperTitle>
                       <StepperDescription className="text-xs">
-                        {blockedFor(platform, noNameYet, hasAccount === true)}
+                        {blockedStepSubtitleFor()}
                       </StepperDescription>
                     </div>
                   </StepperTrigger>
@@ -1426,10 +1452,16 @@ function NoQueueRow({
                     manualDisabled
                     triggerDisabled
                     onManual={() => onManual(platform, 'main')}
-                    disabledReason={blockedFor(platform, noNameYet, hasAccount === true)}
+                    disabledReason={blockedFor(noNameYet, hasAccount === true)}
                   />
+                  {/* The connector, like every other row's — without it a
+                      two-step platform reads as two unrelated lines. */}
+                  {!isLast && (
+                    <StepperSeparator className="bg-border absolute inset-y-0 top-7 left-3 -order-1 m-0 -translate-x-1/2 group-data-[orientation=vertical]/stepper-nav:h-[calc(100%-2rem)]" />
+                  )}
                 </StepperItem>
-              ))}
+                )
+              })}
             </StepperNav>
           </Stepper>
         </div>
