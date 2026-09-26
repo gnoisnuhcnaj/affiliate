@@ -971,7 +971,15 @@ function TiktokSourceRow({
                   <div className="mt-0.5 flex flex-col gap-2 text-left">
                     <StepperTitle className="text-base leading-none">Posting</StepperTitle>
                     <StepperDescription className="text-xs">
-                      {upload ? doneStepSubtitle(upload.uploadedAt) : 'Tanggal tayang belum tercatat'}
+                      {/* "Menunggu", the same word every other step in this panel
+                          uses while its work is outstanding (stageSubtitle's
+                          fallback, and blockedStepSubtitle's healthy case).
+                          "Tanggal tayang belum tercatat" named the wrong thing:
+                          there is no date waiting to be filled in — there is no
+                          PUBLICATION yet. The TikTok row is read first, so its
+                          wording set the pattern for everything under it
+                          (2026-09-26). */}
+                      {upload ? doneStepSubtitle(upload.uploadedAt) : 'Menunggu'}
                     </StepperDescription>
                   </div>
                 </StepperTrigger>
