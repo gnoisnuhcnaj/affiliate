@@ -27,6 +27,17 @@ export interface BacklogEntry {
   contentId: string
   contentCode: string | null
   /**
+   * The handle this Content posts as (2026-09-26) — the Akun the dialog
+   * records the publication against.
+   *
+   * Sent from the row rather than asked for: the Account field above already
+   * chose it, and a second picker for the same identity was a second place to
+   * disagree with the first. Null when no handle is set yet, in which case the
+   * dialog cannot record anything and says so rather than offering a choice
+   * that would not stick.
+   */
+  accountUsername: string | null
+  /**
    * Products whose cart must be ticked off, one per featured product (request
    * 2026-09-23). Empty for a Content with no registry-linked products — the
    * cart section hides then, and the unggahan is recorded without an

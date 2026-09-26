@@ -205,6 +205,10 @@ export function Workspace({
     return {
       contentId: backfillTarget,
       contentCode: row?.contentCode ?? null,
+      // The dialog records the publication AGAINST this handle rather than
+      // asking which Akun to use (2026-09-26) — same identity the Account
+      // field above already chose, so the two can no longer disagree.
+      accountUsername: row?.accountUsername ?? null,
       products: (row?.products ?? []).map((p) => ({ id: p.id, name: p.productName })),
     }
   }, [backfillTarget, rows])

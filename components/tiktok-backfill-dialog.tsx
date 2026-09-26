@@ -23,8 +23,10 @@ import {
 import { format } from 'date-fns'
 import { toast } from 'sonner'
 import { platformLogo } from '@/lib/platform-logo'
+import { detectPlatformByMarker, requireSafeLink } from '@/lib/link-validation'
+import { normalizeUsername } from '@/lib/auto-schedule'
 import { ACCOUNTS_API, AUTO_SCHEDULE_BACKFILL_API } from '@/lib/api-paths'
-import { samePlatform, toAccountOptions, type PickerAccountOption } from '@/lib/account-options'
+import { samePlatform, toAccountOptions } from '@/lib/account-options'
 import { toDatetimeLocalValue } from '@/lib/wib-time'
 import { Pattern as MonthYearPicker } from './examples/c-calendar-26'
 import type { BacklogEntry } from './auto-schedule-types'
@@ -56,15 +58,18 @@ function withTime(value: string, hour: string, minute: string): string {
 }
 
 /**
- * Fill in the TikTok publication an old Content is missing.
+ * Record — or correct — one TikTok post done by hand.
  *
- * This is how the backlog drains: old Content predates the TikTok link being
- * part of the form, so it has no TikTok Unggahan — and Auto Schedule copies FROM
- * that publication, making the Content invisible to the queue until this is done.
+ * The form of it is the Manual dialog on every other platform, deliberately:
+ * same title shape, same date + clock, same cart attestation. It used to be a
+ * form of its own with an Akun picker and a paragraph about why the record
+ * exists (2026-09-26).
  *
- * Opened from the Workspace list, where each Content still owing a TikTok
- * publication carries a mark — the same backlog the old /auto-schedule page
- * listed in a card at the bottom, now reachable from the Content itself.
+ * Opened from the TikTok row's Post menu in the Workspace. There is no Akun
+ * field: the handle the Content already posts as decides it, and the registry
+ * holds one row per platform, so there is exactly one Akun it can be. Asking
+ * again would only give the form a second opinion about an identity the panel
+ * had already settled (2026-09-26).
  *
  * Validation follows the repo rule: submitting an incomplete form is allowed and
  * shows a FieldError per missing field, rather than disabling the button. Blur
@@ -79,8 +84,15 @@ export function TiktokBackfillDialog({
   onClose: () => void
   onSaved: () => void
 }) {
-  const [accounts, setAccounts] = useState<PickerAccountOption[]>([])
+  /**
+   * The Akun id for the handle this Content already posts as, or '' when no
+   * handle is set or none of that name exists in the registry. Derived rather
+   * than asked (2026-09-26): the Account field above chose the identity, and a
+   * second picker could only ever disagree with it.
+   */
   const [accountId, setAccountId] = useState('')
+  /** False while the registry is still loading, so we do not report 'no account' too early. */
+  const [resolved, setResolved] = useState(false)
   const [link, setLink] = useState('')
   const [uploadedAt, setUploadedAt] = useState(nowDatetimeLocal())
   // Ticked product ids for the cart confirmation. Empty when the Content
@@ -95,27 +107,24 @@ export function TiktokBackfillDialog({
   // out of. `reset` is destructured because the hook returns a fresh object
   // every render, so depending on `accountField` itself would re-run the reset
   // effect below on every keystroke.
-  const accountField = useTouchedField(setAccountId)
   const linkField = useTouchedField(setLink)
   // The cart is a checkbox group driven straight into `cartItems`, so the hook
   // is used for its flags alone — `markTouched` on the first tick, never
   // `handlers`, and a no-op setter so the signature is satisfied.
   const cartField = useTouchedField(() => {})
-  const { reset: resetAccountField } = accountField
   const { reset: resetLinkField } = linkField
   const { reset: resetCartField } = cartField
 
   useEffect(() => {
     if (!entry) return
-    setAccountId('')
     setLink('')
     setUploadedAt(nowDatetimeLocal())
     setCartItems(new Set())
+    setResolved(false)
     setAttempted(false)
-    resetAccountField()
     resetLinkField()
     resetCartField()
-  }, [entry, resetAccountField, resetLinkField, resetCartField])
+  }, [entry, resetLinkField, resetCartField])
 
   useEffect(() => {
     if (!entry) return
@@ -124,9 +133,19 @@ export function TiktokBackfillDialog({
         const res = await fetch(ACCOUNTS_API)
         if (!res.ok) return
         const data = (await res.json()) as { accounts?: Array<{ id: string; username: string; platform: string; archivedAt: string | null }> }
-        setAccounts(toAccountOptions((data.accounts ?? []).filter((a) => samePlatform(a.platform, 'tiktok'))))
+        const tiktok = toAccountOptions((data.accounts ?? []).filter((a) => samePlatform(a.platform, 'tiktok')))
+        // The Akun is FOUND, not chosen: the handle is the one the Content
+        // already posts as, and the registry holds it once per platform, so
+        // there is exactly one row it can be. `normalizeUsername` folds the
+        // platform's `@` convention away — TikTok and Threads write the same
+        // handle two different ways, and comparing raw found nothing.
+        const wanted = normalizeUsername(entry.accountUsername ?? '')
+        setAccountId(wanted === '' ? '' : (tiktok.find((a) => normalizeUsername(a.name) === wanted)?.id ?? ''))
+        setResolved(true)
       } catch {
-        // The picker is an aid; a failed fetch must not block the form.
+        // A failed registry read must not block the form; `accountId` stays ''
+        // and the field below says the Akun is missing.
+        setResolved(true)
       }
     })()
   }, [entry])
@@ -134,15 +153,31 @@ export function TiktokBackfillDialog({
   const products = entry?.products ?? []
   const [hourValue, minuteValue] = (uploadedAt.split('T')[1] ?? '--:--').split(':')
   const selectedDate = useMemo(() => dateOf(uploadedAt), [uploadedAt])
+  /**
+   * The link's verdict, live and in the order the rules apply.
+   *
+   * The same two rules the Manual dialog applies, imported rather than copied:
+   * when the client re-implemented only "wrong platform", a bad link passed the
+   * form, POSTed, and came back as a toast. A Shopee link pasted here now says
+   * so while it is being typed (2026-09-26).
+   */
+  const linkError = (() => {
+    const shapeError = requireSafeLink(link)
+    if (shapeError) return shapeError
+    const detected = detectPlatformByMarker(link)
+    if (detected !== null && detected !== 'tiktok') return 'Link harus berasal dari tiktok'
+    return null
+  })()
   const filled = {
     account: accountId !== '',
-    link: link.trim().length > 0,
+    link: link.trim().length > 0 && linkError === null,
     // The clock is seeded when the dialog opens, so it is filled unless the
     // operator cleared it — same two flags the Manual dialog checks.
     date: (uploadedAt.split('T')[0] ?? '') !== '',
     time: hourValue !== '--' && minuteValue !== '--',
     cart: products.length === 0 || products.every((p) => cartItems.has(p.id)),
   }
+  const showLinkError = linkField.show(linkError, attempted)
 
   const save = async () => {
     if (!entry) return
@@ -190,58 +225,62 @@ export function TiktokBackfillDialog({
         {/* The logo names the shop the record is about, so it sits with the title
             rather than inside the link field — the field is for typing, and the
             title is what the eye lands on first. */}
+        {/* "Manual Posting", not "Isi unggahan TikTok" (2026-09-26). The row
+            this opens from already says TikTok, and the other three platforms
+            name their dialog the same way — so the old title made the one form
+            that a different kind of form, and said "Isi" where the others say
+            "Manual". */}
         <DialogTitle className="flex items-center gap-2">
           {logo && (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={logo} alt="" aria-hidden className="size-5 shrink-0" />
           )}
-          Isi unggahan TikTok
+          TikTok Manual Posting
         </DialogTitle>
-        <DialogDescription>
-          Catat unggahan TikTok Content ini supaya bisa disalin ke platform lain.
+        {/* Nothing here: the form says what it wants. The old paragraph explained
+            what the record was FOR, which the panel below already shows by
+            asking the same question. `DialogDescription` stays, empty, so the
+            primitive keeps its aria wiring (same call as the Manual dialog). */}
+        <DialogDescription className="sr-only">
+          Mencatat hasil yang sudah kamu kerjakan sendiri.
         </DialogDescription>
 
         <FieldGroup>
-          <Field data-invalid={accountField.invalid(!filled.account, attempted)}>
-            <FieldLabel>Akun TikTok</FieldLabel>
-            <Select
-              value={accountId || undefined}
-              onValueChange={(value) => {
-                accountField.handlers.onChange(value)
-                // No typing phase here, so `handlers.onBlur` could never fire:
-                // `edited` only turns true within this tick. The pick itself is
-                // the completion.
-                accountField.markTouched()
-              }}
-            >
-              <SelectTrigger className="w-full" aria-invalid={accountField.invalid(!filled.account, attempted)}>
-                <SelectValue placeholder="Pilih akun TikTok" />
-              </SelectTrigger>
-              <SelectContent>
-                {accounts.map((a) => (
-                  <SelectItem key={a.id} value={a.id}>
-                    {a.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            {accountField.show(!filled.account, attempted) && (
-              <FieldError>Akun TikTok wajib dipilih</FieldError>
-            )}
-          </Field>
-
-          <Field data-invalid={linkField.invalid(!filled.link, attempted)}>
+          {/* The link, and the only field the operator has to think about: the
+              Akun is already decided by the Content's handle, and the date and
+              clock are seeded (2026-09-26). */}
+          <Field data-invalid={linkField.invalid(linkError, attempted)}>
             <FieldLabel htmlFor="backfill-link">Link TikTok</FieldLabel>
             <Input
               id="backfill-link"
               value={link}
               onChange={(e) => linkField.handlers.onChange(e.target.value)}
               onBlur={linkField.handlers.onBlur}
-              placeholder="Tempel URL postingan TikTok..."
-              aria-invalid={linkField.invalid(!filled.link, attempted)}
+              placeholder="tiktok.com/@akunmu/video/..."
+              aria-invalid={linkField.invalid(linkError, attempted)}
             />
-            {linkField.show(!filled.link, attempted) && <FieldError>Link TikTok wajib diisi</FieldError>}
+            {/* The format verdict outranks "wajib diisi": a pasted Shopee link
+                IS filled, and telling the operator it is missing while also
+                calling it the wrong platform would be two complaints about one
+                thing. */}
+            {showLinkError && linkError ? (
+              <FieldError>{linkError}</FieldError>
+            ) : (
+              linkField.show(!filled.link, attempted) && <FieldError>Link TikTok wajib diisi</FieldError>
+            )}
           </Field>
+
+          {/* Why there is no Akun picker (2026-09-26). Only shown when the
+              handle is missing or names no TikTok Akun — otherwise this would
+              be a control explaining itself for no reason, which is the noise
+              the old paragraph was. */}
+          {attempted && !accountId && resolved && (
+            <FieldError>
+              {entry?.accountUsername
+                ? `Belum ada Akun TikTok dengan username ${entry.accountUsername}. Daftarkan dulu di halaman Akun.`
+                : 'Pilih username di atas Caption terlebih dahulu.'}
+            </FieldError>
+          )}
 
           {/* Tanggal and Jam as SEPARATE controls, the way the Manual dialog on
               every other platform already does it (2026-09-26). A single
