@@ -720,6 +720,26 @@ export function CarouselBody({
                   {/* Bottom gradient only — keeps the letterbox area clear */}
                   <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-black/70 to-transparent" />
 
+                  {/* How long ago this Content was created, top-right of the
+                      card (2026-09-26). It sat bottom-left beside the jenis,
+                      sharing that line with the name and the Edit button, and
+                      read as a caption OF the Content rather than a fact ABOUT
+                      the card. Both host pages seed `uploadedAt` from their own
+                      creation timestamp, so one field covers the registry
+                      (createdAt) and Content (uploadedAt).
+
+                      z-30 so the full-width caption row below (z-20) cannot
+                      swallow it, the same reason "+ Tambah" needs it. The 24px
+                      inset matches the X at top-left; the buttons that can
+                      appear on THIS corner are bottom-right and
+                      `right-[4.25rem]`, so the cluster at 6/6 has no clash. */}
+                  <div className="absolute top-6 right-6 z-30">
+                    <FreshnessBadge
+                      label={freshnessLabel(product.uploadedAt, now)}
+                      className="border border-white/20 shadow-md backdrop-blur-sm"
+                    />
+                  </div>
+
                   {/* "+ Tambah" — bottom-right of the preview pane, the same
                       24px inset and glass material + New Product uses. Anchored
                       to the pane, not to the caption row below, so it stays put
@@ -803,19 +823,18 @@ export function CarouselBody({
                           ? product.productName
                           : (product.contentCode ?? '—')}
                       </h3>
-                      {/* Sub-label (brand on the registry, jenis on Content)
-                          with the age badge right beside it — mirroring where
-                          the thumbnail puts it. */}
+                      {/* Sub-label (brand on the registry, jenis on Content).
+                          The age badge used to sit right beside it, down in the
+                          bottom-left cluster with the name and the Edit button —
+                          where it competed with them for the same line and read
+                          as a caption of the Content rather than a property of
+                          the card (moved 2026-09-26). */}
                       <div className="mt-1 flex items-baseline gap-2">
                         <span className="block text-base text-white drop-shadow-md">
                           {overlay === 'product'
                             ? product.brand
                             : (JENIS_LABELS[product.jenis] ?? product.jenis)}
                         </span>
-                        {/* Both host pages seed `uploadedAt` from their own
-                            creation timestamp, so one field covers the
-                            registry (createdAt) and Content (uploadedAt). */}
-                        <FreshnessBadge label={freshnessLabel(product.uploadedAt, now)} />
                       </div>
                     </div>
                     {/* Registry editing: "+ Tambah" sits bottom-right of the
