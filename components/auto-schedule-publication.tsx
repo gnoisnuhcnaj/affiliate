@@ -1422,13 +1422,25 @@ function NoQueueRow({
                      connector (reported 2026-09-26). */
                   className="group-data-[orientation=vertical]/stepper-nav:flex-row! relative items-start not-last:flex-1"
                 >
-                  {/* `pb-12 last:pb-0` is the ReUI spacing: the bottom padding
-                      is what the connector spans, and the last step drops it so
-                      the box does not end with a gap. `pb-0` on every trigger —
-                      what the other rows do, because their actions are buttons
-                      that already supply their own height — collapses that
-                      space and leaves the two steps jammed together. */}
-                  <StepperTrigger className="min-w-0 flex-1 items-start gap-2.5 pb-12 last:pb-0">
+                  {/* ReUI's spacing is `pb-12 last:pb-0` — the bottom padding
+                      is what the connector spans. `last:pb-0` reads
+                      `&:last-child`, and the trigger is NOT the last child
+                      here: the Post button and the separator come after it. So
+                      the 48px never dropped away, and the last step of every
+                      row ended in it — a one-stage platform (Shopee) showed a
+                      lone Posting step with 48px of blank under it, and the
+                      two-stage ones (Threads, Facebook) showed the same gap
+                      below their Comment (reported 2026-09-26).
+
+                      `isLast` decides it in code, which is the same answer
+                      `last:` was reaching for, and it cannot be defeated by a
+                      sibling added later. */}
+                  <StepperTrigger
+                    className={cn(
+                      'min-w-0 flex-1 items-start gap-2.5',
+                      isLast ? 'pb-0' : 'pb-12',
+                    )}
+                  >
                     <StepperIndicator>{index + 1}</StepperIndicator>
                     <div className="mt-0.5 flex flex-col gap-2 text-left">
                       <StepperTitle className="text-base leading-none">{STAGE_TITLES[kind]}</StepperTitle>
