@@ -41,6 +41,14 @@ interface WorkspaceResponse {
   rows: PublicationRowView[]
   /** The TikTok source publication per contentId. Absent = never out on TikTok. */
   sourceUploads: Record<string, SourceUpload>
+  /**
+   * Which platforms have an Akun carrying each Content's chosen handle.
+   *
+   * Also in the row's own `chips`, but the panel needs the raw map: a chip is a
+   * collapsed state, and the right-hand rows have to distinguish "has an Akun"
+   * from "no name chosen yet" — two different fixes that one chip cannot show.
+   */
+  platformAccounts: Record<string, Record<string, boolean>>
   engineConfigured: boolean
   canEdit: boolean
 }
@@ -118,6 +126,14 @@ export function Workspace({
   const [publication, setPublication] = useState<PublicationView | null>(null)
   const [allRows, setAllRows] = useState<PublicationRowView[]>(initialRowViews ?? [])
   const [sourceUploads, setSourceUploads] = useState<Record<string, SourceUpload>>(initialSourceUploads ?? {})
+  /**
+   * Per Content, which platforms have an Akun carrying its chosen handle.
+   *
+   * Kept beside `rows` rather than read off the chips: the panel has to tell
+   * "has an Akun" from "no name chosen yet", and a collapsed chip cannot carry
+   * both (2026-09-26).
+   */
+  const [platformAccounts, setPlatformAccounts] = useState<Record<string, Record<string, boolean>>>({})
   const [busy, setBusy] = useState(false)
   const [manualTarget, setManualTarget] = useState<ManualTarget | null>(null)
   /**
@@ -191,6 +207,7 @@ export function Workspace({
       setRows(data.contents ?? [])
       setAllRows(data.rows ?? [])
       setSourceUploads(data.sourceUploads ?? {})
+      setPlatformAccounts(data.platformAccounts ?? {})
     } catch {
       // The list keeps whatever it had; a failed refresh must not empty it.
     }
@@ -470,6 +487,10 @@ export function Workspace({
                 rows={rowViews}
                 sourceUpload={sourceUpload}
                 publishedUploads={selected?.publishedUploads}
+                // The same map the left-hand chips read, so a platform cannot be
+                // `Waiting` on one side and `No Account` on the other.
+                platformAccounts={platformAccounts[selectedId] ?? {}}
+                identityChosen={(pendingAccount ?? selected?.accountUsername ?? null) !== null}
                 busy={busy}
                 canEdit={canEdit}
                 materialReady={materialReady}

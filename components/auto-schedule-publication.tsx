@@ -768,6 +768,8 @@ export function AutoSchedulePlatformRows({
   rows,
   sourceUpload,
   publishedUploads,
+  platformAccounts,
+  identityChosen,
   busy,
   canEdit,
   materialReady,
@@ -785,6 +787,16 @@ export function AutoSchedulePlatformRows({
    * account", which would accuse the finished ones.
    */
   publishedUploads?: PublishedUploadView[]
+  /**
+   * Which platforms have an Akun carrying the Content's chosen handle.
+   *
+   * The same map the left-hand chips render from, so a platform cannot be
+   * `Waiting` on one side of the panel and `No Account` on the other — that
+   * disagreement is what this shared source exists to prevent (2026-09-26).
+   */
+  platformAccounts?: Record<string, boolean>
+  /** Whether a handle has been chosen at all; false reads "Pilih akun dulu". */
+  identityChosen?: boolean
   busy: boolean
   canEdit: boolean
   /**
@@ -848,11 +860,13 @@ export function AutoSchedulePlatformRows({
               key={platform}
               platform={platform}
               upload={(publishedUploads ?? []).find((u) => u.platform === platform)}
-              // No source publication means no copy job can exist at all
-              // (`buildCandidatesForContent` returns early without one), so
-              // "No Account" would be the wrong reason to read here — the
-              // account is beside the question.
-              awaitingAccount={!sourceUpload}
+              // Whether this platform has an Akun carrying the name the operator
+              // chose — NOT whether the Content has a TikTok publication. Those
+              // were the same question while TikTok was the gate; they are not
+              // now (2026-09-26), and reading the old one left every row saying
+              // "Pilih akun dulu" moments after a name was picked.
+              hasAccount={(platformAccounts?.[platform] ?? false) === true}
+              identityChosen={identityChosen === true}
             />
           )
         })}
@@ -1086,12 +1100,15 @@ function TiktokSourceRow({
 function NoQueueRow({
   platform,
   upload,
-  awaitingAccount,
+  hasAccount,
+  identityChosen,
 }: {
   platform: string
   upload?: PublishedUploadView
-  /** The Content has no TikTok source publication yet (2026-09-25). */
-  awaitingAccount?: boolean
+  /** This platform has an Akun carrying the name the operator chose. */
+  hasAccount?: boolean
+  /** The operator has picked a name at all — false = nothing to look up yet. */
+  identityChosen?: boolean
 }) {
   const logo = platformLogo(platform)
   // Published: identical treatment to the TikTok source row, because it is the
@@ -1236,29 +1253,36 @@ function NoQueueRow({
     )
   }
 
-  // No Akun: no queue row, and nothing published either. Dimmed, because there
-  // really is nothing here to act on — and the badge names why, which the
-  // dimming alone cannot.
+  // No queue row and nothing published: the platform owes work. WHICH kind of
+  // waiting is the whole question, and the answer is the account:
   //
-  // `awaitingAccount` is a THIRD state, not a flavour of this one: no Akun has
-  // been named for this Content yet, so there is nothing to look up and nothing
-  // could be queued. "No Account" would send the operator to the registry for
-  // an Akun they have not picked a name for yet — the fix is one field, not a
-  // registration. It used to read "Menunggu TikTok" and point at the TikTok row;
-  // TikTok is a peer platform here, not a gate (2026-09-26).
-  const badge = awaitingAccount
+  //  - an Akun carries the name the operator chose → `Waiting`: the post simply
+  //    has not gone out, and this row is ready to be scheduled;
+  //  - nothing carries that name → `No Account`, and the fix is registering one;
+  //  - no name has been chosen at all → `Pilih akun dulu`, and the fix is the
+  //    one field above. Reporting `No Account` there would send the operator to
+  //    the registry for a name they have not picked yet.
+  //
+  // All three are dimmed because none of them has anything to act on HERE, but
+  // only the last two are dimmed for want of something that does not exist.
+  // It used to read "Menunggu TikTok" and point at the TikTok row; TikTok is a
+  // peer platform here, not a gate (2026-09-26).
+  const noNameYet = !identityChosen
+  const badge = noNameYet
     ? { label: 'Pilih akun dulu', variant: 'secondary' as const }
-    : { label: 'No Account', variant: 'destructive-light' as const }
+    : hasAccount
+      ? { label: 'Waiting', variant: 'warning-light' as const }
+      : { label: 'No Account', variant: 'destructive-light' as const }
   return (
     <AccordionItem
       value={platform}
-      className="bg-card border-border rounded-lg border px-2 opacity-60 **:data-[slot=accordion-content]:p-0! **:data-[slot=accordion-content]:[&_a]:no-underline!"
+      className={`bg-card border-border rounded-lg border px-2 ${hasAccount ? '' : 'opacity-60'} **:data-[slot=accordion-content]:p-0! **:data-[slot=accordion-content]:[&_a]:no-underline!`}
     >
       <AccordionTrigger className="items-center px-1 py-3 font-semibold hover:no-underline">
         <div className="flex min-w-0 items-center gap-3">
           <PlatformIconTile platform={platform} logo={logo} />
           <span className="min-w-0 truncate capitalize">{platform}</span>
-          {awaitingAccount ? (
+          {noNameYet ? (
             /* The badge carries the whole message, and the dimmed row gives it
                no hover of its own, so the explanation rides along in the
                tooltip — otherwise the operator sees a greyed platform with no
@@ -1287,7 +1311,7 @@ function NoQueueRow({
           label. */}
       <AccordionContent className="h-auto! px-2 pt-0 pb-4">
         <div className="bg-muted/60 rounded-lg p-4">
-          {awaitingAccount ? (
+          {noNameYet ? (
             <p className="text-muted-foreground text-xs">
               Belum ada Akun yang dipilih untuk konten ini. Pilih Akun di atas Caption — satu
               username, dipakai untuk semua platform.
