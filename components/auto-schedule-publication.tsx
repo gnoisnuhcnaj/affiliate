@@ -933,10 +933,20 @@ function TiktokSourceRow({
   onManualSource: () => void
 }) {
   const logo = platformLogo('tiktok')
+  /**
+   * Dimmed exactly when the row has nothing to offer.
+   *
+   * Same rule the other rows follow, and this one used to be the exception: the
+   * source row was never dimmed at all, so a Content with no handle yet showed
+   * one bright card above three grey ones and read as the one that was ready
+   * (reported 2026-09-26). Nothing here is actionable until an identity exists,
+   * so it reads the same as its siblings until one does.
+   */
+  const idle = !upload && !identityChosen
   return (
     <AccordionItem
       value="tiktok"
-      className="bg-card border-border rounded-lg border px-2 **:data-[slot=accordion-content]:p-0! **:data-[slot=accordion-content]:[&_a]:no-underline!"
+      className={`bg-card border-border rounded-lg border px-2 ${idle ? 'opacity-60' : ''} **:data-[slot=accordion-content]:p-0! **:data-[slot=accordion-content]:[&_a]:no-underline!`}
     >
       <AccordionTrigger className="items-center px-1 py-3 font-semibold hover:no-underline">
         <div className="flex min-w-0 items-center gap-3">
@@ -976,10 +986,23 @@ function TiktokSourceRow({
                — the same three-way split the target rows use. It was reading
                `Waiting` unconditionally, which told the operator their Content
                was queued against an identity that did not exist yet
-               (reported 2026-09-26). */
-            <Badge variant="secondary" size="sm">
-              Pilih akun dulu
-            </Badge>
+               (reported 2026-09-26).
+
+               Wrapped in a Tooltip exactly as the target rows wrap theirs: the
+               dimmed row has no hover of its own, so the explanation has to
+               ride along, or a greyed platform gives no clue what would
+               un-grey it. The span takes the hover because the
+               AccordionTrigger button under it would swallow it. */
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span className="inline-flex">
+                  <Badge variant="secondary" size="sm">
+                    Pilih akun dulu
+                  </Badge>
+                </span>
+              </TooltipTrigger>
+              <TooltipContent>Pilih username di atas Caption terlebih dahulu</TooltipContent>
+            </Tooltip>
           )}
         </div>
       </AccordionTrigger>
