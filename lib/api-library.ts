@@ -3,6 +3,7 @@ import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
 import { JENIS_TYPES, contentProducts, contentSlides, contents, teamMembers, unggahans } from '@/db/schema'
 import { parseCreationMethod, type CreationMethod, type MediaKind } from '@/lib/photos'
+import { normalizeUsername } from '@/lib/auto-schedule'
 import { memberNameMap, picDisplayName } from './pic'
 import { countActiveRowsForContent as countActiveQueueRowsForContent, deleteQueueRowsForContent } from './api-auto-schedule'
 
@@ -202,6 +203,15 @@ export interface LibraryUpdateInput {
   /** Carousel media replacement: cover + slides 2..N, wholesale. */
   coverFilename?: string
   slideFilenames?: string[]
+  /**
+   * The handle this Content posts as on every platform (2026-09-26).
+   *
+   * Stored normalized: the `@` is dropped and the case folded, so the value the
+   * chip rules compare against is the same whatever convention the operator
+   * typed it in. A blank clears it, which sends every platform back to
+   * "Pilih akun dulu" rather than leaving a stale name behind.
+   */
+  accountUsername?: string | null
 }
 
 /**
@@ -233,6 +243,9 @@ export async function updateLibraryItem(
     }
   }
   if (updates.videoFilename !== undefined) set.videoFilename = updates.videoFilename.trim() || null
+  if (updates.accountUsername !== undefined) {
+    set.accountUsername = normalizeUsername(updates.accountUsername ?? '') || null
+  }
   if (Object.keys(set).length > 0) {
     await db.update(contents).set(set).where(eq(contents.id, id))
   }

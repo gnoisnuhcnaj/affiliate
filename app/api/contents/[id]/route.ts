@@ -11,7 +11,7 @@ import { requireRole } from '@/lib/api-auth-middleware'
 export const dynamic = 'force-dynamic'
 
 /** Fields owned by the library media model — routed through updateLibraryItem. */
-const LIBRARY_KEYS = ['judul', 'picMemberId', 'videoFilename', 'coverFilename', 'slideFilenames'] as const
+const LIBRARY_KEYS = ['judul', 'picMemberId', 'videoFilename', 'coverFilename', 'slideFilenames', 'accountUsername'] as const
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -31,6 +31,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       slideFilenames?: string[]
       /** One of CREATION_METHODS. Omit to leave it untouched; never send '' to clear. */
       creationMethod?: string
+      /**
+       * The handle this Content posts as on every platform (2026-09-26).
+       * Normalized server-side; a blank clears it.
+       */
+      accountUsername?: string | null
     } | null
     if (!body) return NextResponse.json({ error: 'Body tidak valid' }, { status: 400 })
 
@@ -164,6 +169,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         videoFilename: body.videoFilename,
         coverFilename: body.coverFilename,
         slideFilenames: body.slideFilenames,
+        // Undefined leaves the handle untouched; null clears it. Normalized in
+        // updateLibraryItem so the stored form is the same whatever `@` the
+        // operator typed.
+        ...(body.accountUsername !== undefined
+          ? { accountUsername: body.accountUsername }
+          : {}),
       })
       for (const key of removedKeys) {
         try {

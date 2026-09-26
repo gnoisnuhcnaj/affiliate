@@ -44,6 +44,8 @@ export async function listAllLibraryContents(db: DbConnection): Promise<
     uploadedAt: string
     slideFilenames: string[]
     picName: string | null
+    /** The handle this Content posts as on every platform (2026-09-26). */
+    accountUsername: string | null
     publishedUploads: PublishedUpload[]
     primaryProductName: string
     primaryBrand: string
@@ -70,6 +72,8 @@ export async function listAllLibraryContents(db: DbConnection): Promise<
         uploadedAt: contents.uploadedAt,
         picMemberId: contents.picMemberId,
         picName: contents.picName,
+        // The handle this Content posts as on every platform (2026-09-26).
+        accountUsername: contents.accountUsername,
       })
       .from(contents)
       .orderBy(desc(contents.uploadedAt)),
@@ -166,5 +170,6 @@ export async function listAllLibraryContents(db: DbConnection): Promise<
     // for that, and an empty string would be indistinguishable from a member
     // whose name is genuinely blank.
     picName: picDisplayName(r.picMemberId, r.picName, memberNames),
+    accountUsername: r.accountUsername ?? null,
   }))
 }

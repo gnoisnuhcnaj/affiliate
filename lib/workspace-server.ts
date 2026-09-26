@@ -2,12 +2,27 @@ import type { DbConnection } from '@/db'
 import { listQueueRowsWithConnection, listSourceUploads } from './api-auto-schedule'
 import { ensureStages, listStages, overallLabel } from './publication-stages'
 import { availabilityForRow } from './publication-dispatch'
-import { platformAccountAvailability, type AutoSchedulePlatform } from './auto-schedule'
-import { buildAllCandidates } from './queue-build'
+import { platformAccountAvailability, type AutoSchedulePlatform, type QueueAccount } from './auto-schedule'
 import { postnifyConfigured } from './postnify'
 import { listAllLibraryContents } from './workspace-library'
 import { buildWorkspaceRows, type WorkspaceRow } from './workspace-rows'
 import type { QueueRowRecord } from './api-auto-schedule'
+import { accounts } from '@/db/schema'
+
+/**
+ * Every LIVE Akun, in the shape the identity rules read.
+ *
+ * Archived rows are left out entirely (CONTEXT.md, Arsip Akun): the registry
+ * keeps them for history, and offering one as a target would post through an
+ * identity the team retired.
+ */
+async function listRegistryAccounts(db: DbConnection): Promise<QueueAccount[]> {
+  const rows = await db
+    .select({ id: accounts.id, username: accounts.username, platform: accounts.platform })
+    .from(accounts)
+  return rows
+}
+
 import type { SourceUpload } from '@/components/auto-schedule-types'
 
 /**
@@ -44,17 +59,33 @@ export interface WorkspacePayload {
 }
 
 export async function buildWorkspacePayload(db: DbConnection): Promise<WorkspacePayload> {
-  const [library, queueRows, candidates] = await Promise.all([
+  const [library, queueRows, registry] = await Promise.all([
     listAllLibraryContents(db),
     listQueueRowsWithConnection(db),
-    buildAllCandidates(db),
+    listRegistryAccounts(db),
   ])
 
+  // The TikTok source per Content. It has no queue row — copying starts FROM it
+  // — so the platform pane cannot derive it from `rows` at all; without it the
+  // TikTok row would claim no date for a Content that has one.
+  const sourceUploads = Object.fromEntries(
+    await listSourceUploads(db, library.map((c) => c.id)),
+  )
+
   // Which target platforms have an Akun, keyed by Content — the chips cannot
-  // name a missing account without it, and the queue rows alone are the shape
-  // of BOTH "waiting to post" and "nobody registered one".
+  // name a missing account without it, and a missing queue row is the shape of
+  // BOTH "waiting to post" and "nobody registered one".
+  //
+  // The identity is the Content's OWN chosen handle, not the one on its TikTok
+  // publication: TikTok is a peer platform here, not the gate (2026-09-26).
   const platformAccounts = Object.fromEntries(
-    candidates.map((candidate) => [candidate.contentId, platformAccountAvailability(candidate)]),
+    library.map((content) => [
+      content.id,
+      platformAccountAvailability(
+        registry,
+        content.accountUsername ? { username: content.accountUsername } : null,
+      ),
+    ]),
   )
 
   const contents = buildWorkspaceRows(library, queueRows, platformAccounts)
@@ -83,13 +114,6 @@ export async function buildWorkspacePayload(db: DbConnection): Promise<Workspace
       auto: availabilityForRow(row, engineConfigured),
     }
   })
-
-  // The TikTok source per Content. It has no queue row — copying starts FROM it
-  // — so the platform pane cannot derive it from `rows` at all; without it the
-  // TikTok row would claim no date for a Content that has one.
-  const sourceUploads = Object.fromEntries(
-    await listSourceUploads(db, contents.map((c) => c.contentId)),
-  )
 
   return { contents, rows, sourceUploads, platformAccounts, engineConfigured }
 }

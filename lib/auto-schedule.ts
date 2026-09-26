@@ -122,9 +122,22 @@ export function readyToRecord(row: QueueRow): boolean {
   return row.status === 'completed' && row.publishedUrl !== null && row.publishedUrl !== ''
 }
 
+/**
+ * The same NAME, written the way two platforms write the same handle.
+ *
+ * Platforms disagree on the `@`: Threads and Instagram store it
+ * (`@livougroup`), TikTok and Shopee do not (`livougroup`). Comparing the raw
+ * strings made those two look like different identities for what is obviously
+ * one account, so a Content could never match a target whose platform had a
+ * different convention (2026-09-26).
+ */
+export function normalizeUsername(username: string): string {
+  return username.trim().replace(/^@+/, '').toLowerCase()
+}
+
 /** Same username across platforms = same identity. See ADR-0021 for the caveat. */
 function sameIdentity(a: QueueAccount, b: QueueAccount): boolean {
-  return a.username.trim().toLowerCase() === b.username.trim().toLowerCase()
+  return normalizeUsername(a.username) === normalizeUsername(b.username)
 }
 
 /**
@@ -173,31 +186,36 @@ function targetablePlatforms(candidate: QueueCandidate): AutoSchedulePlatform[] 
 }
 
 /**
- * Which target platforms a Content has an Akun for, keyed by platform.
+ * Which target platforms have an Akun carrying the given identity, keyed by
+ * platform.
  *
  * The question the left-hand chips could not answer: "is this platform waiting
  * for work, or is it waiting for somebody to REGISTER an account?" Those read
  * identically without it — a missing queue row is the shape of both, and the
  * Workspace payload carried only the rows themselves.
  *
- * Same rule `pickQueueTarget` applies, stated as a set rather than a single
- * pick, so the chip says what exists and the queue build keeps choosing
- * deterministically. Empty before the TikTok publication exists: with no source
- * identity there is no way to know which Akun would match.
+ * The identity is a USERNAME, not a row: the registry's uniqueness is
+ * (platform, username), so the same name is legitimately four rows on four
+ * platforms, and one Content asks all four the same question. That is why this
+ * no longer goes through the TikTok source account (2026-09-26) — TikTok is a
+ * peer here, not a gate.
+ *
+ * With no identity chosen yet, nothing is available: there is no name to look
+ * for, and reporting otherwise would promise a row that cannot be built.
  */
 export function platformAccountAvailability(
-  candidate: Pick<QueueCandidate, 'sourceAccount' | 'accounts' | 'existingPlatforms'>,
+  accounts: readonly QueueAccount[],
+  identity: { username: string } | null,
 ): Record<AutoSchedulePlatform, boolean> {
   const result = { shopee: false, threads: false, facebook: false } as Record<AutoSchedulePlatform, boolean>
-  if (!candidate.existingPlatforms.includes('tiktok')) return result
-  const source = candidate.sourceAccount
-  if (!source) return result
+  if (!identity || identity.username.trim() === '') return result
+  const wanted = normalizeUsername(identity.username)
   for (const platform of AUTO_SCHEDULE_PLATFORMS) {
-    if (platform === source.platform) continue
-    result[platform] = candidate.accounts.some(
-      (account) => account.platform === platform && sameIdentity(account, source),
+    result[platform] = accounts.some(
+      (account) => account.platform === platform && normalizeUsername(account.username) === wanted,
     )
   }
+
   return result
 }
 

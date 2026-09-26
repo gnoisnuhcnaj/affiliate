@@ -110,8 +110,16 @@ Menyalin satu Unggahan yang **sudah tayang** ke platform lain (Threads, Facebook
 _Avoid_: Auto Posting (nama kerja awal), penjadwalan (itu kesan nama ini, bukan isinya), cross-post (istilah teknis)
 
 **Platform Sumber**:
-Platform asal sebuah Content — **TikTok**, dan tidak pernah jadi platform tujuan. Unggahan TikTok dicatat **setelah** Content dibuat, dari baris TikTok di panel Workspace — form upload tidak lagi menanyakannya (ADR-0032). Tanpa Unggahan itu, Auto Schedule tidak melihat Content sama sekali: platform-platform di bawahnya tampil abu-abu dengan tooltip "Harus upload di TikTok terlebih dahulu", karena tidak ada yang bisa disalin tanpa sumber.
+Platform asal sebuah Content — **TikTok**, dan tidak pernah jadi platform tujuan. Unggahan TikTok dicatat **setelah** Content dibuat, dari baris TikTok di panel Workspace — form upload tidak lagi menanyakannya (ADR-0032).
 _Avoid_: platform asal (ambigu dengan Akun Affiliate), source (istilah kode)
+
+**Akun Konten**:
+Satu **username** yang dipakai sebuah Content untuk **semua** platformnya. Dipilih sekali di panel Workspace, di atas Caption; setiap platform lalu menjawab dua hal: apakah ada Akun dengan nama itu di sana (`Waiting`), atau belum ada (`No Account`).
+
+Bentuknya nama, bukan Akun: registry di-kunci dengan (platform, username), jadi satu nama bisa sah menjadi empat baris — TikTok, Shopee, Threads, Facebook — dan tiap platform dijawab terpisah. Aturan lama menyebut Akun TikTok sebagai identitas dan menuntut username platform lain **sama persis**; itu tidak pernah berlaku karena platform berbeda kebiasaan soal `@`, sehingga `@livougroup` dan `livougroup` terbaca sebagai dua akun berbeda. Sekarang keduanya identity yang sama (2026-09-26).
+
+**TikTok bukan syarat lagi.** Dulu tidak ada Unggahan TikTok maka tidak ada antrean sama sekali, dan platform lain tampil abu-abu. Sekarang keempat platform berdiri sendiri: begitu Akun Konten dipilih, semuanya menyala, dan yang belum punya Akun dengan nama itu berbunyi `No Account`.
+_Avoid_: akun utama, identitas konten, satu akun
 
 **Materi Publikasi Bersama**:
 Satu caption dan satu teks komentar yang disiapkan untuk seluruh platform tujuan dari satu Content. Caption tidak diberi link affiliate otomatis; komentar memuat daftar nama produk dan Link Affiliate semua produk sesuai urutannya yang tidak dapat dihapus. Materi beserta daftar link dikunci ketika publikasi pertama dimulai atau hasil manual pertama dicatat, supaya platform berikutnya menggunakan versi yang sama. Istilah disepakati 2026-09-10 untuk pengembangan panel Auto Schedule.

@@ -20,7 +20,7 @@ import type { SaveOutcome, SourceUpload } from './auto-schedule-types'
 import type { StageKind } from '@/lib/publication-stages'
 import type { WorkspaceRow } from '@/lib/workspace-rows'
 import { hasWrittenText } from '@/lib/comment-blocks'
-import { WORKSPACE_API, AUTO_SCHEDULE_PUBLICATIONS_API, AUTO_SCHEDULE_APPROVE_API, AUTO_SCHEDULE_AUTO_POST_API } from '@/lib/api-paths'
+import { WORKSPACE_API, AUTO_SCHEDULE_PUBLICATIONS_API, AUTO_SCHEDULE_APPROVE_API, AUTO_SCHEDULE_AUTO_POST_API, AUTO_SCHEDULE_REFRESH_API } from '@/lib/api-paths'
 
 /**
  * The Workspace (ADR-0028): three panes, one selected Content.
@@ -129,6 +129,16 @@ export function Workspace({
    */
   const [backfillTarget, setBackfillTarget] = useState<string | null>(null)
 
+  /**
+   * The handle the operator just picked, before the refetch confirms it.
+   *
+   * Held because the pick decides what every platform row reports, and waiting
+   * for the round trip would leave the panel answering with the previous name
+   * for as long as it takes. Rolled back when the write fails, so the optimistic
+   * value can never outlive a rejection (2026-09-26).
+   */
+  const [pendingAccount, setPendingAccount] = useState<string | null>(null)
+
   const selected = useMemo(
     () => rows.find((r) => r.contentId === selectedId) ?? null,
     [rows, selectedId],
@@ -192,6 +202,39 @@ export function Workspace({
   useEffect(() => {
     if (!initialRows) void loadList()
   }, [initialRows, loadList])
+
+  /**
+   * Set the handle this Content posts as, on every platform (2026-09-26).
+   *
+   * The queue is rebuilt from the same name, so it is refreshed here too —
+   * otherwise the panel would light up platforms the backend still refuses to
+   * schedule, and the operator would see rows that cannot be posted.
+   */
+  const setAccountUsername = useCallback(
+    async (username: string | null) => {
+      if (!selectedId) return
+      setPendingAccount(username)
+      try {
+        const res = await fetch(`/api/contents/${selectedId}`, {
+          method: 'PATCH',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ accountUsername: username }),
+        })
+        if (!res.ok) {
+          toast.error('Gagal menyimpan akun konten')
+          setPendingAccount(null)
+          return
+        }
+        await fetch(AUTO_SCHEDULE_REFRESH_API, { method: 'POST' })
+        await loadList()
+      } catch {
+        toast.error('Gagal menyimpan akun konten')
+      } finally {
+        setPendingAccount(null)
+      }
+    },
+    [selectedId, loadList],
+  )
 
   /**
    * Only the shared DRAFT needs a request per Content. Row progress and the
@@ -419,6 +462,8 @@ export function Workspace({
                 contentId={selectedId}
                 publication={publication}
                 canEdit={canEdit}
+                accountUsername={pendingAccount ?? selected?.accountUsername ?? null}
+                onAccountChange={setAccountUsername}
                 onSaveDraft={saveDraft}
               />
               <AutoSchedulePlatformRows

@@ -43,6 +43,7 @@ import type { PublishedUploadView, SaveOutcome, SourceUpload } from './auto-sche
 import { cn } from '@/lib/utils'
 import { logoInvertsOnDark, platformLogo } from '@/lib/platform-logo'
 import { CommentComposer } from './comment-composer'
+import { ContentAccountPicker } from './content-account-picker'
 import { blocksEqual } from '@/lib/comment-blocks'
 import type { CommentBlock } from '@/db/schema'
 import { formatWibLong, formatWibTime } from '@/lib/wib-time'
@@ -305,11 +306,17 @@ export function AutoScheduleDraftFields({
   contentId,
   publication,
   canEdit,
+  accountUsername,
+  onAccountChange,
   onSaveDraft,
 }: {
   contentId: string
   publication: PublicationView | null
   canEdit: boolean
+  /** The handle this Content posts as, on every platform (2026-09-26). */
+  accountUsername: string | null
+  /** Persisted by the parent — it changes what the platform rows report. */
+  onAccountChange: (username: string | null) => void
   /**
    * What the save attempt did. `saved` is the only value that lets the control
    * claim "Tersimpan"; `conflict` means someone else saved first and the editor
@@ -554,6 +561,16 @@ export function AutoScheduleDraftFields({
       )}
 
       <FieldGroup>
+        {/* The identity of the Content, ABOVE the copy (2026-09-26). It sits
+            first because it decides what the platform rows below can say: with
+            no name chosen they all read "Pilih akun dulu", and every one of
+            them lights up the moment this is set. Placing it under the caption
+            would put the cause below the effect. */}
+        <ContentAccountPicker
+          value={accountUsername}
+          onChange={onAccountChange}
+          disabled={!canEdit}
+        />
         <Field>
           <FieldLabel htmlFor="pub-caption">Caption</FieldLabel>
           {/* `relative` anchors the save pill to THIS field. The pill is an
@@ -835,7 +852,7 @@ export function AutoSchedulePlatformRows({
               // (`buildCandidatesForContent` returns early without one), so
               // "No Account" would be the wrong reason to read here — the
               // account is beside the question.
-              awaitingSource={!sourceUpload}
+              awaitingAccount={!sourceUpload}
             />
           )
         })}
@@ -1069,12 +1086,12 @@ function TiktokSourceRow({
 function NoQueueRow({
   platform,
   upload,
-  awaitingSource,
+  awaitingAccount,
 }: {
   platform: string
   upload?: PublishedUploadView
   /** The Content has no TikTok source publication yet (2026-09-25). */
-  awaitingSource?: boolean
+  awaitingAccount?: boolean
 }) {
   const logo = platformLogo(platform)
   // Published: identical treatment to the TikTok source row, because it is the
@@ -1223,13 +1240,14 @@ function NoQueueRow({
   // really is nothing here to act on — and the badge names why, which the
   // dimming alone cannot.
   //
-  // `awaitingSource` is a THIRD state, not a flavour of this one: the Content
-  // has no TikTok publication yet, so `buildCandidatesForContent` never built a
-  // row to begin with. Reporting "No Account" there sends the operator to
-  // register an account for a platform they cannot post to until TikTok is
-  // recorded, and the fix they need is one row above.
-  const badge = awaitingSource
-    ? { label: 'Menunggu TikTok', variant: 'secondary' as const }
+  // `awaitingAccount` is a THIRD state, not a flavour of this one: no Akun has
+  // been named for this Content yet, so there is nothing to look up and nothing
+  // could be queued. "No Account" would send the operator to the registry for
+  // an Akun they have not picked a name for yet — the fix is one field, not a
+  // registration. It used to read "Menunggu TikTok" and point at the TikTok row;
+  // TikTok is a peer platform here, not a gate (2026-09-26).
+  const badge = awaitingAccount
+    ? { label: 'Pilih akun dulu', variant: 'secondary' as const }
     : { label: 'No Account', variant: 'destructive-light' as const }
   return (
     <AccordionItem
@@ -1240,7 +1258,7 @@ function NoQueueRow({
         <div className="flex min-w-0 items-center gap-3">
           <PlatformIconTile platform={platform} logo={logo} />
           <span className="min-w-0 truncate capitalize">{platform}</span>
-          {awaitingSource ? (
+          {awaitingAccount ? (
             /* The badge carries the whole message, and the dimmed row gives it
                no hover of its own, so the explanation rides along in the
                tooltip — otherwise the operator sees a greyed platform with no
@@ -1254,7 +1272,7 @@ function NoQueueRow({
                   </Badge>
                 </span>
               </TooltipTrigger>
-              <TooltipContent>Harus upload di TikTok terlebih dahulu</TooltipContent>
+              <TooltipContent>Pilih akun terlebih dahulu</TooltipContent>
             </Tooltip>
           ) : (
             <Badge variant={badge.variant} size="sm">
@@ -1269,10 +1287,10 @@ function NoQueueRow({
           label. */}
       <AccordionContent className="h-auto! px-2 pt-0 pb-4">
         <div className="bg-muted/60 rounded-lg p-4">
-          {awaitingSource ? (
+          {awaitingAccount ? (
             <p className="text-muted-foreground text-xs">
-              Platform ini menyalin dari unggahan TikTok. Catat dulu postingannya di baris TikTok
-              di atas — setelah itu baris ini bisa dijadwalkan.
+              Belum ada Akun yang dipilih untuk konten ini. Pilih Akun di atas Caption — satu
+              username, dipakai untuk semua platform.
             </p>
           ) : (
             /* Both causes named, because they have DIFFERENT fixes: an archived

@@ -14,3 +14,5 @@ export const AUTO_SCHEDULE_PUBLICATIONS_API = `${AUTO_SCHEDULE_API}/publications
 export const AUTO_SCHEDULE_APPROVE_API = `${AUTO_SCHEDULE_API}/approve`
 export const AUTO_SCHEDULE_AUTO_POST_API = `${AUTO_SCHEDULE_API}/auto-post`
 export const AUTO_SCHEDULE_BACKFILL_API = `${AUTO_SCHEDULE_API}/backfill-tiktok`
+/** Rebuilds the queue from current data — needed after the identity changes. */
+export const AUTO_SCHEDULE_REFRESH_API = `${AUTO_SCHEDULE_API}/refresh`

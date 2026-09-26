@@ -108,6 +108,24 @@ export const contents = pgTable('contents', {
    * Values are validated against CREATION_METHODS; see parseCreationMethod.
    */
   creationMethod: text('creation_method'),
+  /**
+   * The handle this Content posts as, on EVERY platform (2026-09-26).
+   *
+   * A NAME, not an account id: the registry is keyed (platform, username), so
+   * one handle is legitimately four rows — TikTok, Shopee, Threads, Facebook —
+   * and each platform is then asked whether it has an Akun under that name.
+   *
+   * This replaces the rule where the TikTok publication named the identity and
+   * every other platform had to match it character for character. That never
+   * held: platforms disagree on the `@`, so `@livougroup` and `livougroup` are
+   * one account written two ways, and a Content could not reach its own
+   * targets.
+   *
+   * Nullable: a Content that has not been assigned one yet reports every
+   * platform as "Pilih akun dulu", which is a real state rather than a guess.
+   * Read with `normalizeUsername`, never compared raw.
+   */
+  accountUsername: text('account_username'),
   uploadedAt: text('uploaded_at').notNull().$defaultFn(nowIso),
 })
 

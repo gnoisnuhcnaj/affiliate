@@ -65,6 +65,13 @@ export interface WorkspaceRow {
   contentId: string
   contentCode: string | null
   picName: string | null
+  /**
+   * The handle this Content posts as on every platform (2026-09-26).
+   *
+   * Null until one is chosen; the platform chips then report "no account"
+   * everywhere, which is the honest state — there is no name to look up yet.
+   */
+  accountUsername: string | null
   /** The Content's jenis — 'single_photo' | 'carousel' | 'reel'. */
   jenis: string
   /** Media key for the card preview — the video for a reel, else the cover. */
@@ -122,6 +129,8 @@ export type GalleryPhotoLike = GalleryPhoto
 export interface GroupableContentLike extends GroupableContent {
   /** The Content's jenis — carried so the centre pane can branch on a reel. */
   jenis?: string
+  /** The handle this Content posts as on every platform (2026-09-26). */
+  accountUsername?: string | null
   /** PRIMARY product identity (position 1). Empty when the Content has none. */
   primaryProductName?: string
   primaryBrand?: string
@@ -164,6 +173,7 @@ export function buildWorkspaceRows(
       contentId: item.id,
       contentCode: item.contentCode,
       picName: item.picName ?? null,
+      accountUsername: item.accountUsername ?? null,
       jenis: item.jenis ?? (item.videoFilename ? 'reel' : (item.slideFilenames?.length ?? 0) > 0 ? 'carousel' : 'single_photo'),
       primaryProductName: item.primaryProductName ?? '',
       primaryBrand: item.primaryBrand ?? '',
