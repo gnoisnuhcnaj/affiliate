@@ -55,6 +55,16 @@ export function ContentAccountPicker({
    */
   const [draft, setDraft] = useState<string | null>(null)
 
+  /**
+   * How this field resets when the Content changes.
+   *
+   * It is NOT a `useEffect` on `value`: the parent keys the whole picker on the
+   * Content id, so React remounts this component and `draft` starts null on its
+   * own. An effect would be a setState during render's sibling — same result,
+   * one more way to get it wrong, and the repo's lint rule is right to object
+   * (2026-09-26).
+   */
+
   useEffect(() => {
     let cancelled = false
     fetch(ACCOUNTS_API)

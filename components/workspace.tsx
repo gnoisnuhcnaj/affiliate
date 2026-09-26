@@ -293,6 +293,11 @@ export function Workspace({
 
   const select = (contentId: string) => {
     setSelectedId(contentId)
+    // Drop an unsaved handle pick on the way out. Carrying it would show the
+    // NEXT Content a name the operator picked for the PREVIOUS one — and with
+    // the picker's local state, the Simpan button would sit there offering to
+    // save somebody else's account onto this Content (2026-09-26).
+    setAccountDraft(null)
     onContentChange?.(contentId)
   }
 
@@ -490,6 +495,13 @@ export function Workspace({
                 contentId={selectedId}
                 publication={publication}
                 canEdit={canEdit}
+                /* Keyed on the Content so an unsaved handle pick is dropped by
+                   React remounting the picker, rather than by an effect that
+                   sets state during render. The alternative — a useEffect keyed
+                   on `value` — reads fine and works, but it is a setState in an
+                   effect for what `key` already does, and the repo's lint rule
+                   is right to object (2026-09-26). */
+                key={selectedId}
                 accountUsername={selected?.accountUsername ?? null}
                 accountSaving={accountSaving}
                 onAccountChange={setAccountDraft}
@@ -503,7 +515,11 @@ export function Workspace({
                 // The same map the left-hand chips read, so a platform cannot be
                 // `Waiting` on one side and `No Account` on the other.
                 platformAccounts={platformAccounts[selectedId] ?? {}}
-                identityChosen={(accountDraft ?? selected?.accountUsername ?? null) !== null}
+                // The SAVED handle only. An unsaved pick must not move the platform rows
+                // out of 'Pilih akun dulu' — the operator has not committed an
+                // identity yet, and every badge below answers for the saved one
+                // (reported 2026-09-26).
+                identityChosen={(selected?.accountUsername ?? null) !== null}
                 busy={busy}
                 canEdit={canEdit}
                 captionReady={captionReady}
