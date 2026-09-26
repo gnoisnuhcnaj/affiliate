@@ -40,6 +40,8 @@ function candidate(partial: Partial<QueueCandidate> = {}): QueueCandidate {
     primaryLink: CONTENT.primaryLink,
     captionTemplate: TEMPLATE,
     sourceAccount: { id: 'acc-tiktok', username: 'janjushop', platform: 'tiktok' },
+    // The Content's chosen handle — what targets are matched against.
+    identityUsername: 'janjushop',
     accounts: [
       { id: 'acc-tiktok', username: 'janjushop', platform: 'tiktok' },
       { id: 'acc-threads', username: 'janjushop', platform: 'threads' },
@@ -143,8 +145,17 @@ describe('buildQueue', () => {
     expect(rows.map((r) => r.platform)).toEqual(['facebook'])
   })
 
-  it('produces nothing for Content that was never on TikTok', () => {
+  it('produces rows without a TikTok Unggahan, since TikTok stopped being the gate', () => {
+    // TikTok is a peer platform now (2026-09-26): a Content with a chosen
+    // handle owes work on every target whether or not it was posted there.
     const rows = buildQueue([candidate({ existingPlatforms: [] })])
+    expect(rows.map((r) => r.platform).sort()).toEqual(['facebook', 'threads'])
+  })
+
+  it('produces nothing when no handle has been chosen', () => {
+    // With no identity there is no name to match a target against, so a row
+    // would name an account nobody chose.
+    const rows = buildQueue([candidate({ identityUsername: null })])
     expect(rows).toEqual([])
   })
 
@@ -266,6 +277,7 @@ describe('reconcileQueueRows', () => {
   function sourceIs(username: string, withMatchingShopee: boolean): QueueCandidate {
     return candidate({
       sourceAccount: { id: 'acc-tiktok', username, platform: 'tiktok' },
+      identityUsername: username,
       accounts: [
         { id: 'acc-tiktok', username, platform: 'tiktok' },
         ...(withMatchingShopee ? [{ id: 'shopee-match', username, platform: 'shopee' }] : []),
@@ -300,10 +312,14 @@ describe('reconcileQueueRows', () => {
     expect(reconcileQueueRows([staleShopee], [c])).toEqual([])
   })
 
-  it('does nothing for Content that was never on TikTok', () => {
+  it('deletes a row once no handle is chosen, rather than re-pointing it', () => {
+    // With no identity the row cannot name an account anybody chose, so it is
+    // removed — the same fate as a row whose Akun no longer exists, and the
+    // reason it must not be left behind pointing at a guess (2026-09-26).
     const c = sourceIs('sliceoflivou', true)
     c.existingPlatforms = []
-    expect(reconcileQueueRows([staleShopee], [c])).toEqual([])
+    c.identityUsername = null
+    expect(reconcileQueueRows([staleShopee], [c])).toEqual([{ kind: 'delete', id: 'row-1' }])
   })
 
   it('never re-points the source platform itself', () => {

@@ -23,6 +23,14 @@ import { renderCaption } from './settings'
  * API engine (see `isApiServable`): Shopee uploads only work from the mobile
  * app, so they go through a device instead (ADR-0022).
  */
+/**
+ * The platform a Content is copied FROM, and therefore never a target.
+ *
+ * Named here rather than imported from `queue-build`, which imports THIS module
+ * for the rules — a back-reference would make the dependency circular.
+ */
+export const SOURCE_PLATFORM = 'tiktok'
+
 export const AUTO_SCHEDULE_PLATFORMS = ['threads', 'facebook', 'shopee'] as const
 export type AutoSchedulePlatform = (typeof AUTO_SCHEDULE_PLATFORMS)[number]
 
@@ -85,6 +93,17 @@ export interface QueueCandidate {
   captionTemplate: string
   /** The Akun the Content was published from on the source platform. */
   sourceAccount: QueueAccount | null
+  /**
+   * The handle the Content posts as on EVERY platform (2026-09-26).
+   *
+   * This — not `sourceAccount.username` — is what targets are matched
+   * against. The two are the same only when the TikTok account already carried
+   * the right name, and they are routinely NOT the same: a Content published
+   * from `@livoudummy` on TikTok, whose Threads account is `@livou.dummy`,
+   * matched nothing and grew no queue rows at all — so the Comment step it
+   * already owed had no row, and no Post button to record it with.
+   */
+  identityUsername: string | null
   /** Every Akun in the registry; the target is matched from these. */
   accounts: QueueAccount[]
   /** Platforms this Content already has an Unggahan for. */
@@ -135,11 +154,6 @@ export function normalizeUsername(username: string): string {
   return username.trim().replace(/^@+/, '').toLowerCase()
 }
 
-/** Same username across platforms = same identity. See ADR-0021 for the caveat. */
-function sameIdentity(a: QueueAccount, b: QueueAccount): boolean {
-  return normalizeUsername(a.username) === normalizeUsername(b.username)
-}
-
 /**
  * Derive the rows a Content still owes.
  *
@@ -162,27 +176,23 @@ function sameIdentity(a: QueueAccount, b: QueueAccount): boolean {
  * it to whichever one they each happened to prefer.
  */
 function pickQueueTarget(candidate: QueueCandidate, platform: string): QueueAccount | undefined {
-  const source = candidate.sourceAccount
-  if (!source) return undefined
+  const identity = candidate.identityUsername?.trim()
+  if (!identity) return undefined
+  const wanted = normalizeUsername(identity)
   return candidate.accounts
-    .filter((account) => account.platform === platform && sameIdentity(account, source))
+    .filter((account) => account.platform === platform && normalizeUsername(account.username) === wanted)
     .sort((a, b) => a.id.localeCompare(b.id))[0]
 }
 
 /** Which platforms a Content is still allowed to grow a row on, source excluded. */
 function targetablePlatforms(candidate: QueueCandidate): AutoSchedulePlatform[] {
-  // Without a TikTok Unggahan there is nothing to copy — and this is the one
-  // condition the system can actually see.
-  if (!candidate.existingPlatforms.includes('tiktok')) return []
-  if (!candidate.sourceAccount) return []
-  return AUTO_SCHEDULE_PLATFORMS.filter(
-    (platform) =>
-      // The source platform is never a target, stated outright. Relying on
-      // `existingPlatforms` alone would only be correct by accident: the row
-      // would be skipped because the Content happens to already have an
-      // Unggahan there, not because copying back onto the source is forbidden.
-      platform !== candidate.sourceAccount!.platform && !candidate.existingPlatforms.includes(platform),
-  )
+  // The source platform is never a target, stated outright. Relying on
+  // `existingPlatforms` alone would only be correct by accident: the row would
+  // be skipped because the Content happens to already have an Unggahan there,
+  // not because copying back onto the source is forbidden.
+  // `AUTO_SCHEDULE_PLATFORMS` already excludes the source by construction, so
+  // nothing has to filter it out here — the type says so too.
+  return AUTO_SCHEDULE_PLATFORMS.filter((platform) => !candidate.existingPlatforms.includes(platform))
 }
 
 /**

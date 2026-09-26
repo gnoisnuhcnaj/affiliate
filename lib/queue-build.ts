@@ -75,6 +75,10 @@ export async function buildCandidatesForContent(
       primaryLink,
       captionTemplate: await getCaptionTemplate(db),
       sourceAccount: { id: sourceAccount.id, username: sourceAccount.username, platform: sourceAccount.platform },
+      // The Content's CHOSEN handle, which is what targets are matched
+      // against (2026-09-26) — not the TikTok account's, which routinely
+      // carries a different spelling of the same name.
+      identityUsername: item.accountUsername,
       accounts: registry.map(toQueueAccount),
       existingPlatforms: [...new Set(published.map((u) => u.platform))],
       today: businessDateToday(),

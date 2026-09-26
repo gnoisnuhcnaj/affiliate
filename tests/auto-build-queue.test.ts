@@ -16,7 +16,10 @@ type Db = Awaited<ReturnType<typeof createTestDb>>
 
 async function seedContent(db: Db): Promise<string> {
   const id = nanoid()
-  await db.insert(contents).values({ id, filename: `pic-${id}.jpg` })
+  // The handle the Content posts as on every platform (2026-09-26). Without
+  // it the builder has no name to match a target Akun against, and every test
+  // below would pass vacuously on an empty queue.
+  await db.insert(contents).values({ id, filename: `pic-${id}.jpg`, accountUsername: 'janjushop' })
   await db.insert(contentProducts).values({
     id: nanoid(),
     contentId: id,
