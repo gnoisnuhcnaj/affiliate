@@ -841,6 +841,7 @@ export function AutoSchedulePlatformRows({
                 upload={sourceUpload}
                 canEdit={canEdit}
                 busy={busy}
+                identityChosen={identityChosen === true}
                 onManualSource={onManualSource}
               />
             )
@@ -920,11 +921,14 @@ function TiktokSourceRow({
   upload,
   canEdit,
   busy,
+  identityChosen,
   onManualSource,
 }: {
   upload?: SourceUpload
   canEdit: boolean
   busy: boolean
+  /** Whether a handle has been chosen for this Content at all. */
+  identityChosen?: boolean
   /** Record the source publication. Wired to the existing backfill dialog. */
   onManualSource: () => void
 }) {
@@ -959,14 +963,22 @@ function TiktokSourceRow({
             <Badge variant={BADGE_STATES.completed.variant} size="sm">
               {BADGE_STATES.completed.label}
             </Badge>
-          ) : (
-            /* `waiting` is the panel's own word for "not done yet" — the same
-               state a queue row sits in before it is approved. "Belum tayang"
-               was a fifth term in a four-state vocabulary, and the TikTok row
-               is read first, so it set the wording for everything under it
-               (2026-09-26). */
+          ) : identityChosen ? (
+            /* `Waiting` — the panel's own word for "not done yet", the same
+               state a queue row sits in before it is approved. Only meaningful
+               once a handle is chosen: without one there is nothing to wait
+               FOR, which is the next case. */
             <Badge variant={BADGE_STATES.waiting.variant} size="sm">
               {BADGE_STATES.waiting.label}
+            </Badge>
+          ) : (
+            /* No handle chosen, so this row cannot say what it is waiting for
+               — the same three-way split the target rows use. It was reading
+               `Waiting` unconditionally, which told the operator their Content
+               was queued against an identity that did not exist yet
+               (reported 2026-09-26). */
+            <Badge variant="secondary" size="sm">
+              Pilih akun dulu
             </Badge>
           )}
         </div>
