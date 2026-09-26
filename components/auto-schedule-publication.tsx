@@ -871,6 +871,8 @@ export function AutoSchedulePlatformRows({
             <NoQueueRow
               key={platform}
               platform={platform}
+              busy={busy}
+              onManual={onManual}
               upload={(publishedUploads ?? []).find((u) => u.platform === platform)}
               // Whether this platform has an Akun carrying the name the operator
               // chose — NOT whether the Content has a TikTok publication. Those
@@ -1117,6 +1119,25 @@ function TiktokSourceRow({
   )
 }
 
+/** Which steps a platform owes — the same rule every other row reads. */
+function kindsFor(platform: string): StageKind[] {
+  return stagesForPlatform(platform)
+}
+
+/**
+ * Why a row with no queue cannot be posted yet, in the operator's words.
+ *
+ * One reason per state, and the reason IS the message: a dead control with no
+ * explanation is the thing this panel is trying hardest to avoid. A blanket
+ * "Isi Caption & Comment dulu" on a row that has neither said nothing useful
+ * (reported 2026-09-26).
+ */
+function blockedFor(platform: string, noNameYet: boolean, hasAccount: boolean): string {
+  if (noNameYet) return 'Pilih username di atas Caption terlebih dahulu'
+  if (!hasAccount) return 'Belum ada Akun dengan username ini di platform ini'
+  return 'Isi Caption dulu'
+}
+
 /**
  * A platform in the fixed order with no queue row — in one of TWO very
  * different situations, which is why it takes the Content's Unggahan:
@@ -1148,6 +1169,8 @@ function NoQueueRow({
   upload,
   hasAccount,
   identityChosen,
+  busy,
+  onManual,
 }: {
   platform: string
   upload?: PublishedUploadView
@@ -1155,6 +1178,15 @@ function NoQueueRow({
   hasAccount?: boolean
   /** The operator has picked a name at all — false = nothing to look up yet. */
   identityChosen?: boolean
+  busy: boolean
+  /**
+   * Record this platform's main post by hand.
+   *
+   * Present even though nothing is postable yet: a row that will need this
+   * button is better off showing it inert, naming its gate, than hiding it and
+   * leaving the operator to wonder where the action went (2026-09-26).
+   */
+  onManual: (platform: string, kind: StageKind) => void
 }) {
   const logo = platformLogo(platform)
   // Published: identical treatment to the TikTok source row, because it is the
@@ -1351,28 +1383,55 @@ function NoQueueRow({
           )}
         </div>
       </AccordionTrigger>
-      {/* The same muted box every sibling has. An earlier revision left the
-          body empty, which made this row a different height from all the
-          others — the audit 2026-09-16 found that difference louder than any
-          label. */}
+      {/* The same stepper every sibling has, so a platform that owes work looks
+          like a platform that HAS work — the shape of the thing is the same, and
+          only its state differs (2026-09-26).
+
+          This body used to hold a paragraph explaining the block instead, which
+          made this row the only one on the panel without a stepper: the eye
+          learned "steps mean a job" from the other three, and this one read as a
+          note rather than as work waiting to be done. The Post button is here
+          for the same reason — dimmed and unclickable, exactly like the ones
+          whose gate is unmet, so the operator sees the CONTROL they will use and
+          learns why it is not ready. */}
       <AccordionContent className="h-auto! px-2 pt-0 pb-4">
         <div className="bg-muted/60 rounded-lg p-4">
-          {noNameYet ? (
-            <p className="text-muted-foreground text-xs">
-              Belum ada Akun yang dipilih untuk konten ini. Pilih Akun di atas Caption — satu
-              username, dipakai untuk semua platform.
-            </p>
-          ) : (
-            /* Both causes named, because they have DIFFERENT fixes: an archived
-                Akun is reactivated, a missing one is registered. Saying only
-                "daftarkan" sent the operator to create an account they already
-                had — the same misleading shortcut the paragraph above the rows
-                used to make (removed 2026-09-22). */
-            <p className="text-muted-foreground text-xs">
-              Belum ada Akun aktif dengan username yang sama di platform ini. Kalau Akunnya sudah
-              ada, aktifkan kembali yang terarsip; kalau belum, daftarkan dulu agar ikut terjadwal.
-            </p>
-          )}
+          <Stepper
+            orientation="vertical"
+            value={1}
+            indicators={{ completed: <CheckIcon className="size-3.5" />, failed: <TriangleAlertIcon className="size-3.5" /> }}
+          >
+            <StepperNav className="w-full">
+              {kindsFor(platform).map((kind, index) => (
+                <StepperItem
+                  key={kind}
+                  step={index + 1}
+                  className="group-data-[orientation=vertical]/stepper-nav:flex-row! relative items-start"
+                >
+                  <StepperTrigger className="min-w-0 flex-1 items-start gap-2.5 pb-0">
+                    <StepperIndicator>{index + 1}</StepperIndicator>
+                    <div className="mt-0.5 flex flex-col gap-2 text-left">
+                      <StepperTitle className="text-base leading-none">{STAGE_TITLES[kind]}</StepperTitle>
+                      <StepperDescription className="text-xs">
+                        {blockedFor(platform, noNameYet, hasAccount === true)}
+                      </StepperDescription>
+                    </div>
+                  </StepperTrigger>
+                  {/* Present and inert. The gate names WHY, so the operator is
+                      never left with a dead control and no explanation. */}
+                  <PostMenu
+                    busy={busy}
+                    autoReasonCode={SOURCE_UNSUPPORTED}
+                    autoDisabled
+                    manualDisabled
+                    triggerDisabled
+                    onManual={() => onManual(platform, 'main')}
+                    disabledReason={blockedFor(platform, noNameYet, hasAccount === true)}
+                  />
+                </StepperItem>
+              ))}
+            </StepperNav>
+          </Stepper>
         </div>
       </AccordionContent>
     </AccordionItem>
