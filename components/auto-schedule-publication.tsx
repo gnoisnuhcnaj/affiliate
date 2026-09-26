@@ -1683,54 +1683,61 @@ function PostMenu({
   disabledReason?: string | null
 }) {
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        {/* A disabled Radix trigger has pointer-events:none, so a tooltip hung
-            on it never receives the hover — the same trap the dropdown items in
-            content-table-view.tsx already handle. The span takes the hover and
-            the button inside stays disabled. */}
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <span className="inline-flex">
+    /* The Tooltip wraps the DropdownMenu, NOT the other way round.
+
+       `DropdownMenuTrigger asChild` forwards its props to a SINGLE child, and
+       a `TooltipTrigger` in that position makes the span the forwarded element:
+       the click then lands on the tooltip's own trigger, the menu never opens,
+       and the button just sits there (reported 2026-09-26). content-table-view
+       has the working shape — trigger straight onto the Button.
+
+       So the tooltip is hoisted here and attached to the same Button, and only
+       the MENU is a child. One child, one trigger, no forwarding chain. */
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span className="inline-flex">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
               <Button type="button" size="sm" variant="outline" disabled={busy || triggerDisabled}>
                 Post
                 <ChevronDownIcon aria-hidden="true" />
               </Button>
-            </span>
-          </TooltipTrigger>
-          <TooltipContent>{disabledReason ?? null}</TooltipContent>
-        </Tooltip>
-      </DropdownMenuTrigger>
-      {/* The primitive's `w-(--radix-dropdown-menu-trigger-width)` is too narrow
-          for a label plus a badge, so the width is freed and a floor is set
-          instead — measured at ~148px for icon + "Auto" + the 72px connection
-          badge, so 208px left the comment step's single "Manual" sitting in
-          ~110px of empty space. The floor is kept rather than dropped so both
-          steps' menus stay the same width as each other; letting each size
-          purely to its content would make the one-item menu (90px) visibly
-          narrower than the two-item one beside it. */}
-      <DropdownMenuContent align="end" className="w-auto min-w-40">
-        <DropdownMenuGroup>
-          {/* The Auto item renders on EVERY step, by request (2026-09-23) —
-              including Comment, where it is disabled with the "Not connected"
-              badge instead of being absent. The disable gate is not the render
-              gate: showing the future action greyed out states what is coming,
-              while hiding it left people hunting for a button that never
-              appeared. */}
-          <DropdownMenuItem
-            disabled={autoDisabled || !onAuto}
-            onSelect={() => onAuto?.()}
-          >
-            <SendIcon aria-hidden="true" />
-            <span className="flex-1">Auto</span>
-            <ConnectionBadge reasonCode={autoReasonCode} />
-          </DropdownMenuItem>
-          <DropdownMenuItem disabled={manualDisabled} onSelect={() => onManual()}>
-            <PenLineIcon aria-hidden="true" />
-            Manual
-          </DropdownMenuItem>
-        </DropdownMenuGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
+            </DropdownMenuTrigger>
+            {/* The primitive's `w-(--radix-dropdown-menu-trigger-width)` is too
+                narrow for a label plus a badge, so the width is freed and a
+                floor is set instead — measured at ~148px for icon + "Auto" +
+                the 72px connection badge, so 208px left the comment step's
+                single "Manual" sitting in ~110px of empty space. The floor is
+                kept rather than dropped so both steps' menus stay the same
+                width as each other; letting each size purely to its content
+                would make the one-item menu (90px) visibly narrower than the
+                two-item one beside it. */}
+            <DropdownMenuContent align="end" className="w-auto min-w-40">
+              <DropdownMenuGroup>
+                {/* The Auto item renders on EVERY step, by request (2026-09-23) —
+                    including Comment, where it is disabled with the "Not
+                    connected" badge instead of being absent. The disable gate
+                    is not the render gate: showing the future action greyed out
+                    states what is coming, while hiding it left people hunting
+                    for a button that never appeared. */}
+                <DropdownMenuItem
+                  disabled={autoDisabled || !onAuto}
+                  onSelect={() => onAuto?.()}
+                >
+                  <SendIcon aria-hidden="true" />
+                  <span className="flex-1">Auto</span>
+                  <ConnectionBadge reasonCode={autoReasonCode} />
+                </DropdownMenuItem>
+                <DropdownMenuItem disabled={manualDisabled} onSelect={() => onManual()}>
+                  <PenLineIcon aria-hidden="true" />
+                  Manual
+                </DropdownMenuItem>
+              </DropdownMenuGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </span>
+      </TooltipTrigger>
+      <TooltipContent>{disabledReason ?? null}</TooltipContent>
+    </Tooltip>
   )
 }
