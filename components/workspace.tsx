@@ -180,11 +180,20 @@ export function Workspace({
    * Derived from the SAVED draft, not the editor's live state: the server
    * posts what was saved, so the gate must read the same thing the server will.
    * Unsaved typing does not enable the button.
+   *
+   * These are TWO flags, and one used to be (2026-09-26): a Content whose
+   * caption is written but whose comment is not had its POSTING button hidden
+   * too, on the grounds that "there is not enough material" — while the thing
+   * the posting stage needed was right there. Each stage now reads its own.
    */
-  const materialReady = useMemo(() => {
-    if (!publication) return false
-    return publication.caption.trim().length > 0 && hasWrittenText(publication.commentBlocks)
-  }, [publication])
+  const captionReady = useMemo(
+    () => (publication?.caption.trim().length ?? 0) > 0,
+    [publication],
+  )
+  const commentReady = useMemo(
+    () => (publication ? hasWrittenText(publication.commentBlocks) : false),
+    [publication],
+  )
 
   // The backlog form's target, looked up on every render so it always names the
   // Content's CURRENT code. The cart list rides along from the row's products
@@ -493,7 +502,8 @@ export function Workspace({
                 identityChosen={(pendingAccount ?? selected?.accountUsername ?? null) !== null}
                 busy={busy}
                 canEdit={canEdit}
-                materialReady={materialReady}
+                captionReady={captionReady}
+                commentReady={commentReady}
                 onAutoPost={autoPost}
                 onManual={manual}
                 // The source row's Post → Manual opens the SAME dialog the

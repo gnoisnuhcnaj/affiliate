@@ -87,3 +87,19 @@ export function usernamesForPlatform(rows: RegistryAccountRef[], platform: strin
   }
   return offered.sort((a, b) => a.localeCompare(b))
 }
+
+/**
+ * A handle as the operator should read it: exactly one `@`.
+ *
+ * The registry stores the handle the way its platform writes it — Threads and
+ * Instagram include the `@`, TikTok and Shopee do not. Prepending one blindly
+ * therefore produced `@@livoudummy` on TikTok (measured 2026-09-26), and the
+ * alternative, stripping it everywhere, would hide the `@` on the platforms
+ * that carry it as part of the name. Normalizing once here keeps every screen
+ * showing the same handle for the same account.
+ */
+export function accountHandle(username: string): string {
+  const trimmed = username.trim()
+  if (trimmed === '') return ''
+  return trimmed.startsWith('@') ? trimmed : `@${trimmed}`
+}

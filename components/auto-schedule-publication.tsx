@@ -44,6 +44,7 @@ import { cn } from '@/lib/utils'
 import { logoInvertsOnDark, platformLogo } from '@/lib/platform-logo'
 import { CommentComposer } from './comment-composer'
 import { ContentAccountPicker } from './content-account-picker'
+import { accountHandle } from '@/lib/account-options'
 import { blocksEqual } from '@/lib/comment-blocks'
 import type { CommentBlock } from '@/db/schema'
 import { formatWibLong, formatWibTime } from '@/lib/wib-time'
@@ -772,7 +773,8 @@ export function AutoSchedulePlatformRows({
   identityChosen,
   busy,
   canEdit,
-  materialReady,
+  captionReady,
+  commentReady,
   onAutoPost,
   onManual,
   onManualSource,
@@ -802,12 +804,12 @@ export function AutoSchedulePlatformRows({
   /**
    * The draft has a caption, and for the comment stage a written word (2026-09-24).
    *
-   * False gates BOTH Post buttons. A post whose caption is empty goes out saying
-   * nothing, and a comment made of nothing but affiliate chips adds no text to
-   * the post it sits under - the operator has to write something, and the chips
-   * alone are not that.
+   * Each STAGE reads its own gate, not one flag for the pair (2026-09-26): a
+   * Content whose caption is written but whose comment is not still needs its
+   * posting button, and one flag blocked it.
    */
-  materialReady: boolean
+  captionReady: boolean
+  commentReady: boolean
   onAutoPost: (rowId: string) => void
   onManual: (rowId: string, kind: StageKind) => void
   /**
@@ -845,7 +847,8 @@ export function AutoSchedulePlatformRows({
                 row={row}
                 busy={busy}
                 canEdit={canEdit}
-                materialReady={materialReady}
+                captionReady={captionReady}
+                commentReady={commentReady}
                 onAutoPost={onAutoPost}
                 onManual={onManual}
               />
@@ -933,7 +936,7 @@ function TiktokSourceRow({
               the Content came from. */}
           {upload?.accountUsername && (
             <span className="min-w-0 truncate text-xs font-normal text-muted-foreground">
-              @{upload.accountUsername}
+              {accountHandle(upload.accountUsername)}
             </span>
           )}
           {/* `Completed` only once the publication EXISTS (2026-09-25). The
@@ -1153,7 +1156,7 @@ function NoQueueRow({
                 how the operator finds it again (see TiktokSourceRow). */}
             {upload.accountUsername && (
               <span className="min-w-0 truncate text-xs font-normal text-muted-foreground">
-                @{upload.accountUsername}
+                {accountHandle(upload.accountUsername)}
               </span>
             )}
             {/* The badge is a WORK status, from the same `overallLabel` every
@@ -1361,15 +1364,18 @@ function PlatformAccordionRow({
   row,
   busy,
   canEdit,
-  materialReady,
+  captionReady,
+  commentReady,
   onAutoPost,
   onManual,
 }: {
   row: PublicationRowView
   busy: boolean
   canEdit: boolean
-  /** See `AutoSchedulePlatformRows` - gates both Post buttons on this row. */
-  materialReady: boolean
+  /** The posting stage's own gate — the caption it would go out with. */
+  captionReady: boolean
+  /** The comment stage's gate — it additionally needs a word of its own. */
+  commentReady: boolean
   onAutoPost: (rowId: string) => void
   onManual: (rowId: string, kind: StageKind) => void
 }) {
@@ -1393,7 +1399,7 @@ function PlatformAccordionRow({
               silently empty on every row. */}
           {row.accountUsername && (
             <span className="min-w-0 truncate text-xs font-normal text-muted-foreground">
-              @{row.accountUsername}
+              {accountHandle(row.accountUsername)}
             </span>
           )}
           {/* The completion badge, beside the platform name. For a finished
@@ -1416,7 +1422,8 @@ function PlatformAccordionRow({
           row={row}
           busy={busy}
           canEdit={canEdit}
-          materialReady={materialReady}
+          captionReady={captionReady}
+          commentReady={commentReady}
           onAutoPost={onAutoPost}
           onManual={onManual}
         />
@@ -1429,15 +1436,18 @@ function PlatformBody({
   row,
   busy,
   canEdit,
-  materialReady,
+  captionReady,
+  commentReady,
   onAutoPost,
   onManual,
 }: {
   row: PublicationRowView
   busy: boolean
   canEdit: boolean
-  /** See `AutoSchedulePlatformRows` - gates both Post buttons in this body. */
-  materialReady: boolean
+  /** The posting stage's own gate — the caption it would go out with. */
+  captionReady: boolean
+  /** The comment stage's gate — it additionally needs a word of its own. */
+  commentReady: boolean
   onAutoPost: (rowId: string) => void
   onManual: (rowId: string, kind: StageKind) => void
 }) {
@@ -1459,7 +1469,7 @@ function PlatformBody({
   // The caption has to exist before anything goes out: an empty post publishes
   // successfully and says nothing, and the operator only finds out at the
   // platform. `materialReady` carries that check down from the draft editor.
-  const autoDisabled = busy || !canEdit || !materialReady || !row.auto.ready || row.overall.tone === 'done'
+  const autoDisabled = busy || !canEdit || (kinds.length > 0 ? !captionReady : false) || !row.auto.ready || row.overall.tone === 'done'
 
   return (
     <div className="flex flex-col gap-3">
@@ -1500,7 +1510,7 @@ function PlatformBody({
               // A comment additionally needs WORDS of its own, not just the
               // affiliate chips the composer inserts - hence the separate
               // flag the draft editor computes for the comment stage.
-              const manualDisabled = busy || !materialReady || (kind === 'comment' && !mainCompleted)
+              const manualDisabled = busy || (kind === 'comment' ? !commentReady : !captionReady) || (kind === 'comment' && !mainCompleted)
               return (
                 <StepperItem
                   key={kind}
@@ -1620,7 +1630,7 @@ function PlatformBody({
                        disabled-looking form. */
                     <PostMenu
                       busy={busy}
-                      triggerDisabled={row.accountArchived === true || !materialReady}
+                      triggerDisabled={row.accountArchived === true || (kind === 'comment' ? !commentReady : !captionReady)}
                       autoReasonCode={
                         autoSupportsStage(kind) ? row.auto.reasonCode : COMMENT_AUTO_PENDING
                       }
@@ -1628,7 +1638,7 @@ function PlatformBody({
                       manualDisabled={manualDisabled}
                       onAuto={() => onAutoPost(row.id)}
                       onManual={() => onManual(row.id, kind)}
-                      disabledReason={!materialReady ? 'Isi Caption & Comment dulu' : null}
+                      disabledReason={kind === 'comment' ? (!commentReady ? 'Isi Komentar dulu' : null) : (!captionReady ? 'Isi Caption dulu' : null)}
                     />
                   )}
                   {/* The connector between this step's circle and the next.
