@@ -44,7 +44,6 @@ import { cn } from '@/lib/utils'
 import { logoInvertsOnDark, platformLogo } from '@/lib/platform-logo'
 import { CommentComposer } from './comment-composer'
 import { ContentAccountPicker } from './content-account-picker'
-import { accountHandle } from '@/lib/account-options'
 import { blocksEqual } from '@/lib/comment-blocks'
 import type { CommentBlock } from '@/db/schema'
 import { formatWibLong, formatWibTime } from '@/lib/wib-time'
@@ -954,15 +953,11 @@ function TiktokSourceRow({
         <div className="flex min-w-0 items-center gap-3">
           <PlatformIconTile platform="tiktok" logo={logo} />
           <span className="min-w-0 truncate capitalize">tiktok</span>
-          {/* The source Akun, named here as well as on every target row below.
-              This is the identity the other platforms are matched against, so
-              leaving it out made the SOURCE the one row that never said where
-              the Content came from. */}
-          {upload?.accountUsername && (
-            <span className="min-w-0 truncate text-xs font-normal text-muted-foreground">
-              {accountHandle(upload.accountUsername)}
-            </span>
-          )}
+          {/* No Akun name here, and none on the rows below either (2026-09-26).
+              A Content is locked to ONE handle, shown once in the Account
+              field above; repeating it per platform was only ever consistent
+              by accident, and became visibly inconsistent as soon as one
+              platform's Unggahan carried a different spelling than the rest. */}
           {/* `Completed` only once the publication EXISTS (2026-09-25). The
               step used to be marked completed unconditionally on the reasoning
               that "a card only exists once the Content is out there" — true
@@ -1237,16 +1232,11 @@ function NoQueueRow({
           <div className="flex min-w-0 items-center gap-3">
             <PlatformIconTile platform={platform} logo={logo} />
             <span className="min-w-0 truncate capitalize">{platform}</span>
-            {/* The Akun, on the SAME slot every other row uses for it — so the
-                eye reads one column down the whole panel and finds the identity
-                in the same place whether the row is waiting, running, or done.
-                An archived Akun is still named: it posted this, and the name is
-                how the operator finds it again (see TiktokSourceRow). */}
-            {upload.accountUsername && (
-              <span className="min-w-0 truncate text-xs font-normal text-muted-foreground">
-                {accountHandle(upload.accountUsername)}
-              </span>
-            )}
+            {/* The Akun used to be named in this slot, on every row. The Content
+                is locked to ONE handle shown once in the Account field above,
+                so this repeated it without adding anything — and read as a
+                different account wherever the stored spelling disagreed with the
+                handle (reported 2026-09-26). */}
             {/* The badge is a WORK status, from the same `overallLabel` every
                 other row uses, so it cannot disagree with the steps below it.
                 An archived Akun does NOT override it: `Archived` describes the
@@ -1526,18 +1516,11 @@ function PlatformAccordionRow({
         <div className="flex min-w-0 items-center gap-3">
           <PlatformIconTile platform={row.platform} logo={logo} />
           <span className="min-w-0 truncate capitalize">{row.platform}</span>
-          {/* The Akun this platform will post through, beside the platform name
-              so "which identity goes out here" is answered where the platform
-              is named. Joined server-side from the row's own `accountId`.
-
-              It was always rendered; the data only arrived on 2026-09-18 —
-              before that `accountUsername` was never sent, so this slot was
-              silently empty on every row. */}
-          {row.accountUsername && (
-            <span className="min-w-0 truncate text-xs font-normal text-muted-foreground">
-              {accountHandle(row.accountUsername)}
-            </span>
-          )}
+          {/* The Akun this platform would post through used to be named here.
+              The Content is locked to ONE handle, shown once in the Account
+              field above, so this repeated it — and wherever the row's stored
+              account carried a different spelling than the handle, the panel
+              contradicted itself (reported 2026-09-26). */}
           {/* The completion badge, beside the platform name. For a finished
               target this is `success-light` — the same variant ReUI ships
               as @reui/c-badge-15 — with the label straight from the stage
