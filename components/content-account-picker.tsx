@@ -69,13 +69,28 @@ export function ContentAccountPicker({
     return 'Pilih username'
   }, [options, count])
 
+  /**
+   * Locked once a name is chosen (2026-09-26).
+   *
+   * The handle is the Content's identity: every platform row, every queue row
+   * and every chip below already answers "do you have this name?", so changing
+   * it after the fact would retroactively rewrite what all of them said. It is
+   * also what makes a published post attributable — a Content that could be
+   * re-pointed at a different account would leave a history nobody can read.
+   *
+   * The control stays VISIBLE rather than disappearing: the operator still needs
+   * to see which account this Content posts as, and a locked Select that shows
+   * the name answers that without pretending it is still editable.
+   */
+  const locked = value !== null && value !== ''
+
   return (
     <Field>
-      <FieldLabel htmlFor="content-account">Akun untuk konten ini</FieldLabel>
+      <FieldLabel htmlFor="content-account">Account</FieldLabel>
       <Select
         value={value ?? undefined}
-        onValueChange={(next) => onChange(next === NONE ? null : next)}
-        disabled={disabled || options === null || count === 0}
+        onValueChange={onChange}
+        disabled={disabled || locked || options === null || count === 0}
       >
         <SelectTrigger id="content-account" className="w-full">
           <SelectValue placeholder={label} />
@@ -88,13 +103,6 @@ export function ContentAccountPicker({
           ))}
         </SelectContent>
       </Select>
-      <p className="text-xs text-muted-foreground">
-        Satu username dipakai untuk semua platform. Platform yang tidak punya akun dengan nama ini
-        akan tampil “No Account”.
-      </p>
     </Field>
   )
 }
-
-/** Sentinel for "cleared" — Select refuses an empty string as a value. */
-const NONE = '__none__'
