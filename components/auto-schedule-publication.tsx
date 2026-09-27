@@ -782,6 +782,7 @@ export function AutoSchedulePlatformRows({
   canEdit,
   captionReady,
   commentReady,
+  materialReady,
   onAutoPost,
   onManual,
   onManualSource,
@@ -817,6 +818,11 @@ export function AutoSchedulePlatformRows({
    */
   captionReady: boolean
   commentReady: boolean
+  /**
+   * Both gates at once — for the paths that owe no particular stage, like a
+   * Comment step on a platform whose main post was recorded outside the queue.
+   */
+  materialReady: boolean
   onAutoPost: (rowId: string) => void
   onManual: (rowId: string, kind: StageKind) => void
   /**
@@ -871,6 +877,8 @@ export function AutoSchedulePlatformRows({
               key={platform}
               platform={platform}
               busy={busy}
+              materialReady={materialReady}
+              commentReady={commentReady}
               onManual={onManual}
               upload={(publishedUploads ?? []).find((u) => u.platform === platform)}
               // Whether this platform has an Akun carrying the name the operator
@@ -1178,6 +1186,8 @@ function NoQueueRow({
   hasAccount,
   identityChosen,
   busy,
+  materialReady,
+  commentReady,
   onManual,
 }: {
   platform: string
@@ -1187,6 +1197,9 @@ function NoQueueRow({
   /** The operator has picked a name at all — false = nothing to look up yet. */
   identityChosen?: boolean
   busy: boolean
+  /** The shared draft's own gates — an owed step needs its copy written. */
+  materialReady?: boolean
+  commentReady?: boolean
   /**
    * Record this platform's main post by hand.
    *
@@ -1315,6 +1328,35 @@ function NoQueueRow({
                             <ExternalLinkIcon aria-hidden="true" />
                           </a>
                         </Button>
+                      )}
+                      {/* A step that is still OWED carries its own action.
+                          The main post is done, so its only action is `Open` —
+                          but the comment on Threads and Facebook is not, and
+                          until it is recorded the row is unfinished. Without a
+                          button here the step read as permanently stuck: the one
+                          thing left to do on the row had nowhere to start
+                          (reported 2026-09-27).
+
+                          `Auto` is the engine's own answer, and it has never
+                          been available on this path — the row was written
+                          before the queue existed, so no submission was
+                          dispatched and none can be. The badge names that
+                          rather than implying a link is missing. */}
+                      {!done && (
+                        <PostMenu
+                          busy={busy}
+                          autoReasonCode={SOURCE_UNSUPPORTED}
+                          autoDisabled
+                          triggerDisabled={!materialReady || !commentReady}
+                          onManual={() => onManual(platform, kind)}
+                          disabledReason={
+                            !materialReady
+                              ? 'Isi Caption & Komentar dulu'
+                              : !commentReady
+                                ? 'Isi Komentar dulu'
+                                : null
+                          }
+                        />
                       )}
                       {/* The connector to the next step — the same one the queue
                           rows draw, and for the same reason: without it two

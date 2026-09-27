@@ -528,6 +528,7 @@ export function Workspace({
                 canEdit={canEdit}
                 captionReady={captionReady}
                 commentReady={commentReady}
+                materialReady={captionReady && commentReady}
                 onAutoPost={autoPost}
                 onManual={manual}
                 // The source row's Post → Manual opens the SAME dialog the
