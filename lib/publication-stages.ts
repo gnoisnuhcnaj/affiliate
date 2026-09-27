@@ -287,6 +287,63 @@ export function stepState(
 }
 
 /**
+ * Why one stage's Post button is inert, or null when it is usable.
+ *
+ * One function for BOTH stages, because the wording rules are the same shape
+ * and the two used to disagree: the Posting step read `captionReady` alone, so
+ * a finished caption lit its button while the comment was still empty
+ * (reported 2026-09-27).
+ *
+ * The vocabulary the operator asked for, in this order:
+ *
+ * | Caption | Komentar | Pesan                      |
+ * |---------|----------|----------------------------|
+ * | kosong  | kosong   | Isi Caption & Komentar dulu |
+ * | kosong  | isi      | Isi Caption dulu           |
+ * | isi     | kosong   | Isi Komentar dulu           |
+ * | isi     | isi      | (buka)                     |
+ *
+ * Naming BOTH when only one is missing was the other option offered and turned
+ * down: the caption is a long text field an operator can see at a glance, so
+ * telling them to fill a field they already filled reads as the button being
+ * broken. Each sentence names only what is actually missing.
+ *
+ * For the Comment stage the ORDER of work comes first — there is nothing to
+ * comment on until the post is out ("Lakukan Posting Dulu"), which is the same
+ * precondition `recordManualStage` enforces server-side.
+ *
+ * `isTwoStage` is the caller's answer to "does this platform owe a comment at
+ * all?" — Shopee does not (CONTEXT.md: product goes in the cart instead), and
+ * asking it for a comment would name a field that does not exist on its row.
+ *
+ * The text is in Indonesian because it is UI copy the operator reads; the code
+ * around it is English. It lives here rather than in the component because a
+ * rule inside a client component cannot be reached by this repo's test run.
+ */
+export function stageBlockedReason(
+  kind: StageKind,
+  facts: { captionReady: boolean; commentReady: boolean; mainCompleted: boolean; isTwoStage: boolean },
+): string | null {
+  const { captionReady, commentReady, mainCompleted, isTwoStage } = facts
+  if (kind === 'comment') {
+    if (!mainCompleted) return 'Lakukan Posting Dulu'
+    if (!commentReady) return 'Isi Komentar dulu'
+    return null
+  }
+  // The Posting step. Both halves are named ONLY when both are missing, so a
+  // filled caption never appears in a sentence telling the operator to fill it.
+  // A one-stage platform (Shopee) has no Komentar, so the pair reduces to the
+  // caption alone — the rule it has always had, and it never hears the word
+  // "Komentar" for a field its row does not have.
+  const missingCaption = !captionReady
+  const missingComment = isTwoStage && !commentReady
+  if (missingCaption && missingComment) return 'Isi Caption & Komentar dulu'
+  if (missingCaption) return 'Isi Caption dulu'
+  if (missingComment) return 'Isi Komentar dulu'
+  return null
+}
+
+/**
  * The subtitle for the step of a row with NO queue row that is NOT yet done.
  *
  * Such a row has no stage records at all: the only facts are the Unggahan (the

@@ -11,6 +11,7 @@ import {
   getStage,
   listStages,
   overallLabel,
+  stageBlockedReason,
   stagesForPlatform,
   stepState,
   type StageRecord,
@@ -257,6 +258,87 @@ describe('blockedStepSubtitle', () => {
     // The whole point of the wording: an archived Akun and a live one must not
     // read the same, or the operator waits for something that cannot arrive.
     expect(blockedStepSubtitle(true)).not.toContain('Menunggu')
+  })
+})
+
+/**
+ * Why a step's Post button is inert — the wording the operator reads.
+ *
+ * The exact strings are pinned, not the behaviour around them: these ARE the
+ * sentences shown in the tooltip, and a reworded tooltip that still disables
+ * the button the same way is a change someone asked for or did not.
+ */
+describe('stageBlockedReason', () => {
+  const both = { captionReady: false, commentReady: false, mainCompleted: false, isTwoStage: true }
+
+  describe('the Posting step', () => {
+    it('names both fields when neither is written', () => {
+      expect(stageBlockedReason('main', both)).toBe('Isi Caption & Komentar dulu')
+    })
+
+    it('names only the caption when only the comment is missing', () => {
+      expect(stageBlockedReason('main', { ...both, captionReady: true })).toBe('Isi Komentar dulu')
+    })
+
+    it('names only the caption when the comment is already written', () => {
+      // Both-named was offered for this case and turned down: the caption is a
+      // long field the operator can see is filled, so a sentence telling them
+      // to fill it reads as the button being broken.
+      expect(stageBlockedReason('main', { ...both, commentReady: true })).toBe('Isi Caption dulu')
+    })
+
+    it('opens once both are written', () => {
+      expect(
+        stageBlockedReason('main', { ...both, captionReady: true, commentReady: true }),
+      ).toBeNull()
+    })
+  })
+
+  describe('the Comment step', () => {
+    it('asks for the post first, whatever else is missing', () => {
+      // Order of work beats order of fields: there is nothing to hang a
+      // comment on until the post is out.
+      expect(stageBlockedReason('comment', { ...both, captionReady: true, commentReady: true })).toBe(
+        'Lakukan Posting Dulu',
+      )
+    })
+
+    it('asks for the comment once the post is out but the text is missing', () => {
+      expect(stageBlockedReason('comment', { ...both, captionReady: true, mainCompleted: true })).toBe(
+        'Isi Komentar dulu',
+      )
+    })
+
+    it('never mentions the caption — the post already carries it', () => {
+      // The caption was required at the Posting step, so by the time a comment
+      // can be recorded the text is written. Asking for it again would be a
+      // dead end.
+      expect(
+        stageBlockedReason('comment', {
+          captionReady: false,
+          commentReady: false,
+          mainCompleted: true,
+          isTwoStage: true,
+        }),
+      ).toBe('Isi Komentar dulu')
+    })
+
+    it('opens when the post is out and the comment is written', () => {
+      expect(
+        stageBlockedReason('comment', { ...both, captionReady: true, commentReady: true, mainCompleted: true }),
+      ).toBeNull()
+    })
+  })
+
+  describe('a platform that owes no comment (Shopee)', () => {
+    const shopee = { captionReady: false, commentReady: false, mainCompleted: false, isTwoStage: false }
+
+    it('never names a comment it has no step for', () => {
+      // CONTEXT.md: Shopee's product goes in the cart, not a comment. Asking
+      // for one would name a field that does not exist on its row.
+      expect(stageBlockedReason('main', shopee)).toBe('Isi Caption dulu')
+      expect(stageBlockedReason('main', { ...shopee, commentReady: false, captionReady: true })).toBeNull()
+    })
   })
 })
 

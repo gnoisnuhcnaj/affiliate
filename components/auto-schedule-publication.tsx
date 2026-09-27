@@ -56,6 +56,7 @@ import {
   blockedStepSubtitle,
   doneStepSubtitle,
   overallLabel,
+  stageBlockedReason,
   stagesForPlatform,
   stepState,
   type StageKind,
@@ -1307,6 +1308,19 @@ function NoQueueRow({
                 {kinds.map((kind, index) => {
                   const done = kind === 'main'
                   const isLast = index === kinds.length - 1
+                  /* The same gate, and the same words, as every other row.
+                     `materialReady` arrives here as caption AND comment; the
+                     caption half is recovered from it because a two-stage
+                     platform with no comment can never be `materialReady`, so
+                     "material AND comment" is exactly "caption". A one-stage
+                     platform (Shopee) never had a comment in that flag, and is
+                     gated on the caption alone — the rule it has always had. */
+                  const blockedReason = stageBlockedReason(kind, {
+                    captionReady: kind === 'comment' || materialReady === true,
+                    commentReady: commentReady === true,
+                    mainCompleted: done,
+                    isTwoStage: kinds.length > 1,
+                  })
                   return (
                     <StepperItem
                       key={kind}
@@ -1377,15 +1391,9 @@ function NoQueueRow({
                           busy={busy}
                           autoReasonCode={SOURCE_UNSUPPORTED}
                           autoDisabled
-                          triggerDisabled={!materialReady || !commentReady}
+                          triggerDisabled={blockedReason !== null}
                           onManual={() => onManual(`no-row:${contentId ?? ''}:${platform}`, kind)}
-                          disabledReason={
-                            !materialReady
-                              ? 'Isi Caption & Komentar dulu'
-                              : !commentReady
-                                ? 'Isi Komentar dulu'
-                                : null
-                          }
+                          disabledReason={blockedReason}
                         />
                       )}
                       {/* The connector to the next step — the same one the queue
@@ -1670,15 +1678,18 @@ function PlatformBody({
   // here, but no caller ever passed it, so the fallback was the only behaviour
   // it had — one flag says the same thing.
   const showActions = canEdit
-  // What the operator must have written before ANY post of this row goes out.
-  //
-  // The engine dispatches only the main post (`autoSupportsStage`), so this is
-  // the gate its single Auto button rides — and it must be the SAME gate the
-  // manual Posting step uses, or Auto would post a caption whose comment was
-  // never written, the exact hole the manual gate was closed for (2026-09-27).
-  // A one-stage platform has no comment to wait for, so it reduces to the
-  // caption alone, which is what it has always required.
-  const materialReady = captionReady && (kinds.length > 1 ? commentReady : true)
+  // The engine dispatches only the main post (`autoSupportsStage`), so its one
+  // Auto button rides the SAME gate the manual Posting step uses. Asking
+  // `stageBlockedReason` rather than re-deriving the condition is the point: a
+  // second copy of this rule is how Auto came to post a caption whose comment
+  // was never written, the hole the manual gate was closed for (2026-09-27).
+  const materialReady =
+    stageBlockedReason('main', {
+      captionReady,
+      commentReady,
+      mainCompleted,
+      isTwoStage: kinds.length > 1,
+    }) === null
   // The caption has to exist before anything goes out: an empty post publishes
   // successfully and says nothing, and the operator only finds out at the
   // platform. `materialReady` carries that check down from the draft editor.
@@ -1720,39 +1731,19 @@ function PlatformBody({
               /**
                * Why this step's Post button is inert, or null when it is usable.
                *
-               * Both steps read BOTH gates, because a publication goes out as a
-               * pair: the post cannot be recorded until its own text AND the
-               * comment are both written, and the comment cannot be recorded
-               * until the post it hangs under exists (the same precondition
-               * `recordManualStage` enforces).
-               *
-               * Before, the `main` branch checked `captionReady` only, so a
-               * Content with a finished caption and an EMPTY comment still lit
-               * its Post button — reported 2026-09-27, and a real hole: the
-               * operator could record a post that had no comment to publish
-               * under it. The `main` gate is now `captionReady && commentReady`,
-               * so the comment is written before the post goes out.
-               *
-               * A one-stage platform (Shopee) has no comment step at all, so
-               * `isTwoStage` is false there and the pair reduces to
-               * `captionReady` — the gate Shopee has always had, unchanged.
-               *
-               * The reason names exactly what is missing rather than a blanket
-               * "fill both", so a one-stage platform never sees the word
-               * "comment" at all.
+               * The rules and their wording live in `stageBlockedReason`
+               * (lib/publication-stages.ts) rather than here, so the two steps
+               * cannot drift apart and so the wording is reachable by the test
+               * run. What this branch adds is only what is true HERE: whether
+               * the row owes a comment step at all, which comes from the
+               * row's own stages rather than from the platform's name.
                */
-              const isTwoStage = kinds.length > 1
-              const blockedReason = kind === 'comment'
-                ? !mainCompleted
-                  ? 'Postingan harus tayang dulu'
-                  : !commentReady
-                    ? 'Isi Komentar dulu'
-                    : null
-                : !captionReady
-                  ? 'Isi Caption dulu'
-                  : isTwoStage && !commentReady
-                    ? 'Isi Komentar dulu — komentarnya ikut tayang'
-                    : null
+              const blockedReason = stageBlockedReason(kind, {
+                captionReady,
+                commentReady,
+                mainCompleted,
+                isTwoStage: kinds.length > 1,
+              })
               const manualDisabled = busy || blockedReason !== null
               return (
                 <StepperItem
