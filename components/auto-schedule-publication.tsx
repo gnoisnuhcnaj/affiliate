@@ -206,6 +206,27 @@ const STAGE_TITLES: Record<StageKind, string> = {
 }
 
 /**
+ * How far apart two stages sit — one value, no conditions.
+ *
+ * There are three stepper branches in this panel (a queue row; a platform with
+ * an Unggahan but no row; a platform with neither) and all three render the
+ * SAME two stages for Threads and Facebook. The gap between them therefore has to
+ * be the same too, or the distance becomes a signal that means something it
+ * does not: a platform that had already been posted sat visibly closer to its
+ * neighbour than one that had not (reported 2026-09-27).
+ *
+ * It was conditional before, and branched on `isLast` — which is a real
+ * distinction for the CONNECTOR, not for the spacing. So the spacing is now a
+ * constant here and the only thing a stage decides for itself is whether it
+ * carries a connector.
+ *
+ * `pb-6`, not ReUI's `pb-12`: this panel's own queue rows have used 24px since
+ * they were built, and matching them is what "one distance everywhere" means
+ * here. The registry dialog keeps its own.
+ */
+const STAGE_GAP = 'pb-6'
+
+/**
  * What a completed step shows under its title: the date and time, nothing else.
  *
  * Both the "WIB" suffix and the "Dicatat manual / Otomatis" prefix were dropped
@@ -1291,10 +1312,7 @@ function NoQueueRow({
                           every other row. Without it the trigger shrinks to its
                           text and the button lands against the title instead. */}
                       <StepperTrigger
-                        /* `pb-6` is the spacing every stepper on this panel
-                           uses (reported 2026-09-27) — the three branches had
-                           drifted apart for the SAME gap. */
-                        className={cn('min-w-0 flex-1 items-start gap-2.5', isLast ? 'pb-0' : 'pb-6')}
+                        className={cn('min-w-0 flex-1 items-start gap-2.5', !isLast && STAGE_GAP)}
                       >
                         <StepperIndicator
                           className={cn(
@@ -1479,19 +1497,12 @@ function NoQueueRow({
 
                       `isLast` decides it in code, which is the same answer
                       `last:` was reaching for, and it cannot be defeated by a
-                      sibling added later.
-
-                      `pb-6`, not ReUI's own `pb-12`: the three stepper branches
-                      had drifted to 24px, 48px and 24px for the SAME gap, so a
-                      platform that already had an Unggahan sat closer together
-                      than its neighbour that did not — the distance read as
-                      meaning something it does not (reported 2026-09-27). All
-                      three now use the spacing the queue rows already did. */}
+                      sibling added later. The VALUE it applies is `STAGE_GAP`,
+                      shared with the other two steppers here. */}
                   <StepperTrigger
                     className={cn(
                       'min-w-0 flex-1 items-start gap-2.5',
-                      /* `pb-6`, matching every other stepper here. */
-                      isLast ? 'pb-0' : 'pb-6',
+                      !isLast && STAGE_GAP,
                     )}
                   >
                     <StepperIndicator>{index + 1}</StepperIndicator>
@@ -1735,7 +1746,7 @@ function PlatformBody({
                   <StepperTrigger
                     className={cn(
                       'min-w-0 flex-1 items-start gap-2.5',
-                      isLast ? 'pb-0' : 'pb-6',
+                      !isLast && STAGE_GAP,
                     )}
                   >
                     {/* A failed step shows `!` instead of its number, and the
