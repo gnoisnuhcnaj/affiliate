@@ -196,55 +196,9 @@ export function WorkspaceList({
 
                 ONE instance is ever mounted, for the selected row alone, which
                 is what keeps the animation cheap (see BorderTrail's notes). */}
-            {/* The selection beacon: a comet riding the selected row's border.
-                It runs on the component's own 5s default — a comet that circles
-                a 36px square any faster reads as a flicker, not a beacon. An
-                earlier pass here set 1.2s to make the loop feel less ambient on
-                a list that stays mounted for the whole session; in the browser
-                it just looked frantic, so the default is back.
-
-                How the loop is stopped: it ISN'T, and that is a deliberate
-                outcome, not an oversight. `BorderTrail` merges its caller
-                transition as `{ ...baseTransition, ...transition }` with a base
-                of `{ repeat: Infinity, duration: 5, ease: 'linear' }`, so an
-                override that omits `repeat` inherits the loop. Two ways of
-                asking for a single run were tried and MEASURED IN THE BROWSER:
-
-                - `repeat: 0` does not work. Motion reads a zero repeat as "no
-                  iterations to run" and skips the animation entirely —
-                  `animationName` stayed `none` and `offsetDistance` was pinned
-                  at `100%`. The comet did not move at all.
-                - Dropping `repeat` from the base and letting this call site be
-                  the one that omits it also does not work. Without a repeat
-                  count Motion mounted the element and started no animation:
-                  `getAnimations()` returned 0 and the comet sat frozen.
-
-                Both attempts shipped a DEAD comet, which is worse than a
-                looping one, so the loop stayed. A continuous beacon on the
-                selected row is the accepted cost.
-
-                No `key` here, and none needed: changing selection unmounts the
-                comet from the row that lost it and mounts a fresh one in the row
-                that gained it, so `initial={{ offsetDistance: '0%' }}` re-fires
-                on every new selection. The old `key` was asking for a remount
-                the conditional was already doing. (If the comet ever does fail
-                to re-run, the fix is to restore the `key` — it is free, since
-                the comet is finite now and nothing is inherited on remount.)
-
-                `ease: 'linear'`, and that is NOT an oversight — an earlier pass
-                here put `EASE_OUT` on the comet, reasoning that it is an
-                entrance so entrances take ease-out. Wrong on both counts,
-                measured in the browser. This is a CONTINUOUS LOOP, and the
-                catalog's own rule for those is linear: `EASE_OUT` covers 87% of
-                its distance in the first 10% of its time, so the comet rocketed
-                to the corner and then sat motionless for 90% of every lap —
-                measured at 98.7% → 99.9% → 4.9% → 43% over 2.5s. The rule
-                "entrance → ease-out" is for a transition that RUNS ONCE and
-                lands; an orbit that restarts forever is constant motion, and
-                decelerating into a corner it immediately leaves reads as a
-                hitch, not an arrival.
-            */}
-            {selected && <BorderTrail size={36} transition={{ type: 'tween', duration: 5, ease: 'linear' }} />}
+            {/* Keyed on the row so a new selection remounts the comet rather
+                than inheriting the previous row's finished animation. */}
+            {selected && <BorderTrail key={row.contentId} size={36} transition={{ type: 'tween', repeat: Infinity, duration: 4, ease: 'linear' }} />}
             {/* The SAME card as the gallery's — media and the
                 ID/jenis/metode/freshness overlay — because a Content should
                 not look like a different thing depending on where you see it.
