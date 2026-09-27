@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import {
   CheckIcon,
@@ -927,10 +927,16 @@ export function AutoSchedulePlatformRows({
    */
   onManualSource: () => void
 }) {
+  const noteExpansion = useScrollExpandedPlatformIntoView()
   return (
     <div className="flex flex-col gap-1">
       <h3 className="text-sm font-medium">Status Platform</h3>
-      <Accordion type="single" collapsible className="w-full space-y-3 border-0">
+      <Accordion
+        type="single"
+        collapsible
+        className="w-full space-y-3 border-0"
+        onValueChange={noteExpansion}
+      >
         {PLATFORM_CHIP_ORDER.map((platform) => {
           if (platform === 'tiktok') {
             return (
@@ -988,6 +994,97 @@ export function AutoSchedulePlatformRows({
       </Accordion>
     </div>
   )
+}
+
+/**
+ * Bring a platform's expanded card into view, when expanding it leaves it
+ * outside the pane.
+ *
+ * Requested 2026-09-27. The panel is a scroller of its own (`workspace-tabs.tsx`
+ * `overflow-y-auto` on the active `TabsContent`), and the four platform cards run
+ * well past its bottom — `threads` and `facebook` were reachable only by
+ * scrolling, and expanding a card that sat at the very edge left its steps
+ * split across the fold with nothing indicating there was more.
+ *
+ * Two things this must get right, both of which cost a wrong first version:
+ *
+ *  - **WHEN.** The accordion animates its height with CSS
+ *    (`data-open:animate-accordion-down`). Scrolling in `onValueChange` measures
+ *    the content mid-animation, when the card is still far shorter than it will
+ *    be — the target offset is computed against a height that no longer exists,
+ *    and the card lands short by roughly the part that has not unfolded yet. So
+ *    the scroll is deferred to `animationend`, and re-asserted if the card is
+ *    still short when the last one lands.
+ *  - **WHETHER.** A card already fully inside the pane is left alone. Scrolling
+ *    on every expand would yank the pane even when nothing was off-screen, which
+ *    reads as the panel moving under the pointer for no reason. This is checked
+ *    after the animation for the same reason as the timing above: the card's
+ *    real extent does not exist until then.
+ */
+function useScrollExpandedPlatformIntoView() {
+  return useCallback((value: string) => {
+    // `''` is the COLLAPSED value of a `collapsible` accordion — clicking the
+    // open card shuts it. Nothing to follow, and scrolling on a close would
+    // jump the pane back up for no reason.
+    if (value) scrollPlatformCardIntoView(value)
+  }, [])
+}
+
+/**
+ * Scroll `platform`'s card fully into view once its open animation has settled.
+ *
+ * Called from `onValueChange`, which fires BEFORE the height animation runs, so
+ * the work is deferred twice over: past the frame in which Radix sets
+ * `data-open`, and past the animation itself. The second one is the one that
+ * matters — measuring mid-animation gives an offset computed from a height the
+ * card no longer has, and it lands short by whatever has not unfolded yet.
+ *
+ * The listener is `{ once: true }` on the CONTENT, not the trigger: the
+ * animation runs on the content element, and a `scrollIntoView` on the trigger
+ * alone would only ever bring the header into view, leaving the steps — the
+ * reason the card was opened — below the fold.
+ */
+function scrollPlatformCardIntoView(platform: string) {
+  requestAnimationFrame(() => {
+    const item = document.querySelector<HTMLElement>(
+      `[data-platform="${platform}"][data-state="open"]`,
+    )
+    // The card is gone (the Content was switched mid-animation). Nothing to do,
+    // and the listener would otherwise sit on a detached node forever.
+    if (!item) return
+    const content = item.querySelector<HTMLElement>('[data-slot="accordion-content"]')
+    if (!content) {
+      item.scrollIntoView({ block: 'nearest' })
+      return
+    }
+    // The visibility check happens HERE, after the animation — NOT on the first
+    // frame. That is the whole fix, and the first version got it backwards:
+    // one frame in, the card is still at ~0 height, so a card sitting in the
+    // middle of the pane measures as fully visible and returned early, never
+    // scrolling at all. It looked like it worked for `facebook` (whose collapsed
+    // header already hangs past the fold) and did nothing for `threads`, which
+    // is the same bug wearing two faces (reported 2026-09-27).
+    content.addEventListener(
+      'animationend',
+      () => {
+        // Re-checked here for the same reason, plus two more: another card may
+        // have opened, or the operator may have scrolled away in the meantime —
+        // yanking them back would be worse than the original problem.
+        if (!document.contains(item) || isFullyVisible(content)) return
+        content.scrollIntoView({ block: 'nearest' })
+      },
+      { once: true },
+    )
+  })
+}
+
+/** Whether the element sits inside its scroll parent without being clipped. */
+function isFullyVisible(el: HTMLElement): boolean {
+  const parent = el.closest<HTMLElement>('[data-slot="tabs-content"]')
+  if (!parent) return true
+  const p = parent.getBoundingClientRect()
+  const e = el.getBoundingClientRect()
+  return e.top >= p.top && e.bottom <= p.bottom
 }
 
 /**
@@ -1049,6 +1146,7 @@ function TiktokSourceRow({
   return (
     <AccordionItem
       value="tiktok"
+      data-platform="tiktok"
       className={`bg-card border-border rounded-lg border px-2 ${idle ? 'opacity-60' : ''} **:data-[slot=accordion-content]:p-0! **:data-[slot=accordion-content]:[&_a]:no-underline!`}
     >
       <AccordionTrigger className="items-center px-1 py-3 font-semibold hover:no-underline">
@@ -1347,6 +1445,7 @@ function NoQueueRow({
     return (
       <AccordionItem
         value={platform}
+        data-platform={platform}
         className="bg-card border-border rounded-lg border px-2 **:data-[slot=accordion-content]:p-0! **:data-[slot=accordion-content]:[&_a]:no-underline!"
       >
         <AccordionTrigger className="items-center px-1 py-3 font-semibold hover:no-underline">
@@ -1521,6 +1620,7 @@ function NoQueueRow({
   return (
     <AccordionItem
       value={platform}
+      data-platform={platform}
       className={`bg-card border-border rounded-lg border px-2 ${hasAccount ? '' : 'opacity-60'} **:data-[slot=accordion-content]:p-0! **:data-[slot=accordion-content]:[&_a]:no-underline!`}
     >
       <AccordionTrigger className="items-center px-1 py-3 font-semibold hover:no-underline">
@@ -1687,6 +1787,7 @@ function PlatformAccordionRow({
   return (
     <AccordionItem
       value={row.id}
+      data-platform={row.platform}
       className="bg-card border-border rounded-lg border px-2 **:data-[slot=accordion-content]:p-0! **:data-[slot=accordion-content]:[&_a]:no-underline!"
     >
       <AccordionTrigger className="items-center px-1 py-3 font-semibold hover:no-underline">
