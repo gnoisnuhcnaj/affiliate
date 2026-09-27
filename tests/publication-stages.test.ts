@@ -6,7 +6,9 @@ import { eq } from 'drizzle-orm'
 import {
   activeStepIndex,
   blockedStepSubtitle,
+  DRAFT_FIELD_MESSAGE,
   doneStepSubtitle,
+  draftFieldProblem,
   ensureStages,
   getStage,
   listStages,
@@ -258,6 +260,61 @@ describe('blockedStepSubtitle', () => {
     // The whole point of the wording: an archived Akun and a live one must not
     // read the same, or the operator waits for something that cannot arrive.
     expect(blockedStepSubtitle(true)).not.toContain('Menunggu')
+  })
+})
+
+/**
+ * What stops a caption or Komentar from being emptied after being written.
+ *
+ * The asymmetry is the whole rule and is easy to break by accident: an EMPTY
+ * field is fine on a draft that was never written, and fatal on one that was.
+ * Both cases pass the same value to a naive "is it blank?" check, which is why
+ * `hadText` is a separate argument rather than something read off `value`.
+ */
+describe('draftFieldProblem', () => {
+  const wrote = 'Racun! Tas Selempang ada di shopee'
+
+  it('lets a never-written draft be empty', () => {
+    // Opening a Content before writing anything is the normal first move; a
+    // check that demanded text here would block the panel's whole purpose.
+    expect(draftFieldProblem('', '')).toBeNull()
+    expect(draftFieldProblem('   ', '  ')).toBeNull()
+  })
+
+  it('refuses a field that was written and then emptied', () => {
+    expect(draftFieldProblem('', wrote)).toBe('kosong')
+    expect(draftFieldProblem('   \n  ', wrote)).toBe('kosong')
+  })
+
+  it('refuses a value under the floor, and accepts exactly the floor', () => {
+    expect(draftFieldProblem('abc', wrote)).toBe('terlalu pendek')
+    expect(draftFieldProblem('abcd', wrote)).toBe('terlalu pendek')
+    expect(draftFieldProblem('abcde', wrote)).toBeNull()
+  })
+
+  it('measures the trimmed value, so trailing spaces are not characters', () => {
+    // "abc   " is five characters and one word, not a caption.
+    expect(draftFieldProblem('abc   ', wrote)).toBe('terlalu pendek')
+    expect(draftFieldProblem('  abcde  ', wrote)).toBeNull()
+  })
+
+  it('lets a short value stand on a draft that was never filled', () => {
+    // The floor is about not destroying work. Nothing is being destroyed by
+    // typing three characters into an empty draft.
+    expect(draftFieldProblem('abc', '')).toBe('terlalu pendek')
+  })
+
+  it('accepts a long value, and a rewrite of a long one', () => {
+    expect(draftFieldProblem('a much longer caption than before', wrote)).toBeNull()
+    expect(draftFieldProblem('pendek', 'pendek')).toBeNull()
+  })
+
+  it('has a sentence for every failure it can report', () => {
+    // The two problems are the whole return type. A new one added to the union
+    // without a sentence here would render `undefined` under the field.
+    for (const problem of ['kosong', 'terlalu pendek'] as const) {
+      expect(DRAFT_FIELD_MESSAGE[problem]).toBeTruthy()
+    }
   })
 })
 

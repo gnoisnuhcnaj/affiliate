@@ -401,4 +401,61 @@ describe('savePublication', () => {
     expect(saved.caption).toBe('x')
     expect(saved.lockedAt).toBeNull()
   })
+
+  it('keeps the comment through a SECOND save, not only the first', async () => {
+    // The reported bug: save once and the text is there, edit and save again
+    // and it is gone. The cause was on the CLIENT — the editor kept the
+    // comment as its own state, which no field ever wrote to, so every save
+    // sent an empty string and the second one overwrote the column. The server
+    // stored exactly what it was handed, so this pins the other half of the
+    // contract: what it stores is what comes back, on every save, not just the
+    // first. A client that composes `commentText` from the blocks (as it now
+    // does) round-trips through this unchanged.
+    const db = await createTestDb()
+    const contentId = await seedContent(db)
+    const first = await getOrCreatePublication(db, contentId)
+
+    const saved1 = await savePublication(db, contentId, {
+      caption: 'caption satu',
+      commentText: 'komentar yang sudah ditulis',
+      expectedRevision: first.revision,
+    })
+    expect(saved1.commentText).toBe('komentar yang sudah ditulis')
+
+    // Second save, carrying the SAME comment — the shape of the bug.
+    const saved2 = await savePublication(db, contentId, {
+      caption: 'caption dua',
+      commentText: 'komentar yang sudah ditulis',
+      expectedRevision: saved1.revision,
+    })
+    expect(saved2.commentText).toBe('komentar yang sudah ditulis')
+    expect(saved2.caption).toBe('caption dua')
+  })
+
+  it('round-trips a comment composed from blocks, so re-seeding it is lossless', async () => {
+    // What the editor now derives and sends: the words plus the product lines
+    // the composer draws. Re-seeding the editor from this has to give the same
+    // words back, or saving a draft would quietly rewrite the comment on the way
+    // home.
+    const db = await createTestDb()
+    const contentId = await seedContent(db)
+    const draft = await getOrCreatePublication(db, contentId)
+    const composed = composeCommentBlocks(
+      [
+        { kind: 'text', value: 'Cek produknya di sini' },
+        { kind: 'text', value: 'murah banget kok' },
+      ],
+      [],
+    )
+
+    const saved = await savePublication(db, contentId, {
+      caption: 'caption',
+      commentText: composed,
+      expectedRevision: draft.revision,
+    })
+    const reread = await getOrCreatePublication(db, contentId)
+    expect(reread.commentText).toBe(composed)
+    expect(reread.commentText).toContain('Cek produknya di sini')
+    expect(saved.commentText).toBe(composed)
+  })
 })

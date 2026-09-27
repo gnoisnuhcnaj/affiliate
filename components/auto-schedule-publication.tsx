@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import {
   CheckIcon,
@@ -24,7 +24,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { Field, FieldContent, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Field, FieldContent, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Textarea } from '@/components/ui/textarea'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { Spinner } from '@/components/ui/spinner'
@@ -47,14 +47,16 @@ import { ContentAccountPicker } from './content-account-picker'
 import { blocksEqual } from '@/lib/comment-blocks'
 import type { CommentBlock } from '@/db/schema'
 import { formatWibStamp } from '@/lib/wib-time'
-import { seedCommentBlocks, type PublicationView } from '@/lib/publication-draft'
+import { composeCommentBlocks, seedCommentBlocks, type PublicationView } from '@/lib/publication-draft'
 // A VALUE import, not a type one: `stagesForPlatform` is the single source of
 // truth for how many steps a platform owes, and a second copy here would drift.
 // Safe in a client component — `publication-draft` above already pulls the same
 // drizzle-backed modules in.
 import {
   blockedStepSubtitle,
+  DRAFT_FIELD_MESSAGE,
   doneStepSubtitle,
+  draftFieldProblem,
   overallLabel,
   stageBlockedReason,
   stagesForPlatform,
@@ -360,9 +362,32 @@ export function AutoScheduleDraftFields({
   }) => Promise<SaveOutcome>
 }) {
   const [caption, setCaption] = useState(publication?.caption ?? '')
-  const [commentText, setCommentText] = useState(publication?.commentText ?? '')
   const [blocks, setBlocks] = useState<CommentBlock[]>(
     seedCommentBlocks(publication?.commentBlocks, publication?.commentText),
+  )
+  /* Memoized so the composed text below keeps a STABLE input. `?? []` builds a
+     fresh array on every render otherwise, which would make every `useMemo`
+     that reads it recompute on every keystroke anywhere in the editor — the
+     exact thing a memo is for. The identity genuinely only changes when the
+     server sends a new `links`, which is a new `publication` object anyway. */
+  const links = useMemo(() => publication?.links ?? [], [publication])
+  /**
+   * The comment as plain words, DERIVED from the blocks the composer holds.
+   *
+   * It used to be a `useState` of its own, seeded from the server once and then
+   * only ever read — the Komentar field writes `blocks`, and nothing has ever
+   * called `setCommentText`. So it never moved after the first render, and
+   * every save sent `commentText: ''`. A second save therefore overwrote the
+   * column with an empty string, which is what the operator saw as "the first
+   * save works, the second one does not" (reported 2026-09-27).
+   *
+   * Deriving it removes the second source of truth rather than resyncing it. The
+   * text lives in the blocks; `composeCommentBlocks` turns those into the
+   * string the column stores, and it is the same function the server calls.
+   */
+  const commentText = useMemo(
+    () => composeCommentBlocks(blocks, links, publication?.commentText ?? ''),
+    [blocks, links, publication?.commentText],
   )
   const [saving, setSaving] = useState(false)
   const [dirty, setDirty] = useState(false)
@@ -375,8 +400,22 @@ export function AutoScheduleDraftFields({
   // would overwrite that other person's text — a decision that must not be made
   // by a toast that has already scrolled away.
   const [conflict, setConflict] = useState(false)
+  // Whether a save was refused for a bad field, so the messages can speak up
+  // even before the operator leaves the field they emptied (2026-09-27).
+  const [attempted, setAttempted] = useState(false)
 
   const revision = publication?.revision ?? 1
+
+  /**
+   * What each field is refusing right now, against the server's copy.
+   *
+   * `hadText` is the LAST state the operator acknowledged, not the field's own
+   * current value — that is what tells "never written" apart from "just
+   * emptied", which is the whole rule. See `draftFieldProblem`.
+   */
+  const captionProblem = draftFieldProblem(caption, publication?.caption ?? '')
+  const commentProblem = draftFieldProblem(commentText, publication?.commentText ?? '')
+  const hasFieldProblem = captionProblem !== null || commentProblem !== null
 
   // Unlocking is admin-only in the API too; this only decides whether to offer it.
 
@@ -415,6 +454,17 @@ export function AutoScheduleDraftFields({
    */
   const save = async () => {
     if (!dirty || !canEdit) return
+    // Nothing is sent while a field is refusing: the button is deliberately NOT
+    // disabled for this (repo rule — a dead button with no explanation sends
+    // people hunting), so the click lands here and the field speaks up instead.
+    // The draft stays exactly as typed either way, so the operator can fix one
+    // word and press Simpan again.
+    if (hasFieldProblem) {
+      setAttempted(true)
+      setStatus('idle')
+      return
+    }
+    setAttempted(false)
     setStatus('saving')
     setSaving(true)
     const sent = { caption, commentText, blocks }
@@ -471,7 +521,8 @@ export function AutoScheduleDraftFields({
     setDirty(false)
     setStatus('idle')
     setCaption(publication?.caption ?? '')
-    setCommentText(publication?.commentText ?? '')
+    // `commentText` is derived from the blocks, so re-seeding the blocks from
+    // the server is the whole of it — there is no second value to put back.
     setBlocks(seedCommentBlocks(publication?.commentBlocks, publication?.commentText))
   }
 
@@ -524,8 +575,12 @@ export function AutoScheduleDraftFields({
 
     // This component is not remounted when another Content is chosen (it is the
     // same element with a different prop), so a notice about ONE Content's
-    // conflict must not follow the operator to the next one.
-    if (switched) setConflict(false)
+    // conflict must not follow the operator to the next one. The same goes for
+    // a field's complaint: it is about what THIS Content's fields hold.
+    if (switched) {
+      setConflict(false)
+      setAttempted(false)
+    }
 
     const nextCaption = publication?.caption ?? ''
     const nextText = publication?.commentText ?? ''
@@ -543,13 +598,14 @@ export function AutoScheduleDraftFields({
     if (!switched && dirtyRef.current) return
 
     setCaption(nextCaption)
-    setCommentText(nextText)
+    // `nextText` is no longer adopted into state — `commentText` is derived from
+    // the blocks (see above), so re-seeding the blocks carries the server's
+    // words with it. Keeping a separate value to write back here is what let the
+    // two drift apart.
     setBlocks(nextBlocks)
     setDirty(false)
     setStatus('idle')
   }, [contentId, publication?.caption, publication?.commentText, publication?.commentBlocks])
-
-  const links = publication?.links ?? []
 
   return (
     <div className="flex flex-col gap-4">
@@ -603,7 +659,7 @@ export function AutoScheduleDraftFields({
           saving={accountSaving}
           disabled={!canEdit}
         />
-        <Field>
+        <Field data-invalid={attempted && captionProblem ? true : undefined}>
           <FieldLabel htmlFor="pub-caption">Caption</FieldLabel>
           {/* `relative` anchors the save pill to THIS field. The pill is an
               overlay, so it needs a slot to cover that is ALREADY there — the
@@ -616,6 +672,7 @@ export function AutoScheduleDraftFields({
               value={caption}
               disabled={!canEdit}
               aria-label="Caption bersama"
+              aria-invalid={attempted && captionProblem ? true : undefined}
               onChange={(e) => {
                 setCaption(e.target.value)
                 setDirty(true)
@@ -626,6 +683,10 @@ export function AutoScheduleDraftFields({
               // the OTHER field takes the caret, which reads the same.
               className="min-h-20 text-sm"
             />
+            {/* Only after a refused save, never on the way in — a Content may be
+                opened before anything is written, and that is not a problem to
+                announce before the operator has typed a word. */}
+            {attempted && captionProblem && <FieldError>{DRAFT_FIELD_MESSAGE[captionProblem]}</FieldError>}
             {/* Reserved slot, always present. This is what keeps Komentar from
                 jumping when the pill appears — and, since it is reserved whether
                 or not the pill shows, it is also what seats Komentar lower than
@@ -643,7 +704,7 @@ export function AutoScheduleDraftFields({
           </FieldContent>
         </Field>
 
-        <Field>
+        <Field data-invalid={attempted && commentProblem ? true : undefined}>
           <FieldLabel>Komentar</FieldLabel>
           <FieldContent className="relative">
             <CommentComposer
@@ -656,6 +717,11 @@ export function AutoScheduleDraftFields({
               }}
               onFocus={() => focusField('comment')}
             />
+            {/* Same rule and same timing as the caption's — see there. The
+                check runs against the COMPOSED text (words plus the product
+                lines), because that is what the column stores and what would
+                actually be published. */}
+            {attempted && commentProblem && <FieldError>{DRAFT_FIELD_MESSAGE[commentProblem]}</FieldError>}
             {/* Same reserved slot as Caption — see the note there. */}
             <div className="h-9 shrink-0" aria-hidden="true" />
             {canEdit && (

@@ -287,6 +287,50 @@ export function stepState(
 }
 
 /**
+ * The fewest characters a caption or Komentar may hold, once it holds any.
+ *
+ * Requested 2026-09-27. Five is not a claim about good writing — it is the
+ * line past which a value stops being an accident: a cleared field, a stray
+ * space, or the letter left behind by a mis-click are all shorter, and all of
+ * them destroy work the operator had already done.
+ */
+export const MIN_DRAFT_LENGTH = 5
+
+/**
+ * What is wrong with a draft field, or null when it is fine.
+ *
+ * The rule is deliberately NOT "must not be empty": a Content may legitimately
+ * be opened before anything is written, and demanding text on first sight
+ * blocks the one thing the panel is for. What is refused is going BACKWARDS —
+ * emptying a field that already held something, or trimming it below the floor.
+ * So a blank field on a fresh draft is fine, and a blank field on a filled one
+ * is not.
+ *
+ * `hadText` is the server's copy, so it is the last state the operator
+ * acknowledged rather than whatever is in the box right now — asking "was this
+ * ever filled?" against the field's own value could never tell a fresh draft
+ * from a cleared one.
+ *
+ * The reason is returned rather than a boolean so the field can say which of
+ * the two failures it is; a single "wajib diisi" would send someone looking for
+ * a field they had just emptied on purpose.
+ */
+export function draftFieldProblem(
+  value: string,
+  hadText: string,
+): 'kosong' | 'terlalu pendek' | null {
+  const trimmed = value.trim()
+  if (trimmed === '') return hadText.trim() === '' ? null : 'kosong'
+  return trimmed.length < MIN_DRAFT_LENGTH ? 'terlalu pendek' : null
+}
+
+/** The sentence each failure shows under the field. */
+export const DRAFT_FIELD_MESSAGE: Record<'kosong' | 'terlalu pendek', string> = {
+  kosong: 'Tidak boleh dikosongkan setelah diisi',
+  'terlalu pendek': `Minimal ${MIN_DRAFT_LENGTH} karakter`,
+}
+
+/**
  * Why one stage's Post button is inert, or null when it is usable.
  *
  * One function for BOTH stages, because the wording rules are the same shape
