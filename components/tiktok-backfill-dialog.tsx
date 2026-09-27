@@ -250,6 +250,13 @@ export function TiktokBackfillDialog({
           Mencatat hasil yang sudah kamu kerjakan sendiri.
         </DialogDescription>
 
+        {/* The same empty line the Manual dialog puts here (2026-09-27). The
+            `sr-only` description above is invisible to the eye, so it gives the
+            title NO separation at all and the first field read as the title's
+            label. This is that space, and it is why the two dialogs look
+            different. */}
+        <div className="h-2" aria-hidden />
+
         <FieldGroup>
           {/* The link, and the only field the operator has to think about: the
               Akun is already decided by the Content's handle, and the date and

@@ -20,7 +20,14 @@ import type { SaveOutcome, SourceUpload } from './auto-schedule-types'
 import type { StageKind } from '@/lib/publication-stages'
 import type { WorkspaceRow } from '@/lib/workspace-rows'
 import { hasWrittenText } from '@/lib/comment-blocks'
-import { WORKSPACE_API, AUTO_SCHEDULE_PUBLICATIONS_API, AUTO_SCHEDULE_APPROVE_API, AUTO_SCHEDULE_AUTO_POST_API, AUTO_SCHEDULE_REFRESH_API } from '@/lib/api-paths'
+import {
+  WORKSPACE_API,
+  AUTO_SCHEDULE_API,
+  AUTO_SCHEDULE_PUBLICATIONS_API,
+  AUTO_SCHEDULE_APPROVE_API,
+  AUTO_SCHEDULE_AUTO_POST_API,
+  AUTO_SCHEDULE_REFRESH_API,
+} from '@/lib/api-paths'
 
 /**
  * The Workspace (ADR-0028): three panes, one selected Content.
@@ -51,6 +58,24 @@ interface WorkspaceResponse {
   platformAccounts: Record<string, Record<string, boolean>>
   engineConfigured: boolean
   canEdit: boolean
+}
+
+/**
+ * The products a Shopee main record must attest are in the cart.
+ *
+ * Only a Shopee MAIN record carries the cart (ADR-0026); every other platform
+ * and stage has no cart to confirm, so the dialog gets `undefined` and hides
+ * the section.
+ */
+function shopeeCartProducts(
+  platform: string,
+  kind: StageKind,
+  publication: PublicationView | null,
+): Array<{ id: string; name: string; brand: string }> | undefined {
+  if (platform !== 'shopee' || kind !== 'main') return undefined
+  return (publication?.links ?? [])
+    .filter((l) => !l.missing && l.productId)
+    .map((l) => ({ id: l.productId as string, name: l.productName, brand: l.brand }))
 }
 
 export function Workspace({
@@ -168,6 +193,26 @@ export function Workspace({
   }, [allRows, selected])
 
   const sourceUpload = sourceUploads[selectedId]
+
+  /**
+   * Which platform a row-less button stands for.
+   *
+   * The panel renders a platform with an Unggahan but no queue row as a
+   * stepper of its own, and that stepper's Post button has no row id to hand
+   * on. Keyed by a stable stand-in so the handler can still tell WHICH platform
+   * was pressed — without it, "no row" and "no idea which platform" look the
+   * same and the click is dropped (2026-09-27).
+   */
+  const noRowPlatforms = useMemo(() => {
+    const map = new Map<string, string>()
+    if (!selected) return map
+    for (const chip of selected.chips) {
+      if (!rowViews.some((r) => r.platform === chip.platform)) {
+        map.set(`no-row:${selected.contentId}:${chip.platform}`, chip.platform)
+      }
+    }
+    return map
+  }, [selected, rowViews])
 
   /**
    * Is there anything to actually post?
@@ -368,26 +413,48 @@ export function Workspace({
    * conflate the two.
    */
   const manual = useCallback(
-    (rowId: string, kind: StageKind) => {
+    async (rowId: string, kind: StageKind) => {
       const row = rowViews.find((r) => r.id === rowId)
-      if (!row) return
+      if (!row) {
+        // A platform with an Unggahan but no queue row has no id to pass on,
+        // and `buildQueue` will not grow one: the platform is already published,
+        // so there is nothing left to schedule. The row a hand-made stage needs
+        // is created here instead, on demand — without it the click simply found
+        // nothing and the button did nothing (2026-09-27).
+        const platform = noRowPlatforms.get(rowId)
+        if (!platform) return
+        const res = await fetch(`${AUTO_SCHEDULE_API}/ensure-row`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ contentId: selectedId, platform }),
+        })
+        const data = (await res.json().catch(() => null)) as { queueId?: string; error?: string } | null
+        if (!res.ok || !data?.queueId) {
+          toast.error(data?.error ?? 'Gagal menyiapkan pencatatan')
+          return
+        }
+        await loadList()
+        setManualTarget({
+          rowId: data.queueId,
+          platform,
+          kind,
+          resultUrl: null,
+          resultAt: null,
+          products: shopeeCartProducts(platform, kind, publication),
+        })
+        return
+      }
       const stage = row.stages.find((st) => st.kind === kind)
-      const products =
-        row.platform === 'shopee' && kind === 'main'
-          ? (publication?.links ?? [])
-              .filter((l) => !l.missing && l.productId)
-              .map((l) => ({ id: l.productId as string, name: l.productName, brand: l.brand }))
-          : undefined
       setManualTarget({
         rowId,
         platform: row.platform,
         kind,
         resultUrl: stage?.resultUrl ?? null,
         resultAt: stage?.resultAt ?? null,
-        products,
+        products: shopeeCartProducts(row.platform, kind, publication),
       })
     },
-    [rowViews, publication],
+    [rowViews, publication, noRowPlatforms, selectedId, loadList],
   )
 
   const sync = useCallback(async () => {

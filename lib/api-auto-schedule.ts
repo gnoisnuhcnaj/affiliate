@@ -2,8 +2,20 @@ import { and, asc, eq, inArray, isNull } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
 import { accounts, autoScheduleQueue, contentProducts, unggahans } from '@/db/schema'
-import { buildQueue, findOrphanQueueRows, isApiServable, QUEUE_STATUSES, reconcileQueueRows, type QueueCandidate, type QueueRow, type QueueStatus } from './auto-schedule'
+import {
+  buildQueue,
+  findOrphanQueueRows,
+  isApiServable,
+  pickQueueTargetFor,
+  QUEUE_STATUSES,
+  reconcileQueueRows,
+  type AutoSchedulePlatform,
+  type QueueCandidate,
+  type QueueRow,
+  type QueueStatus,
+} from './auto-schedule'
 import { createUnggahan, updateUnggahan, validateUnggahan, type UnggahanInput } from './api-unggahan'
+import { ensureStages } from './publication-stages'
 import { businessDateToday } from './day-window'
 import { buildAllCandidates, buildCandidatesForContent, validateTiktokPublication } from './queue-build'
 
@@ -602,6 +614,67 @@ export async function buildQueueForContent(db: DbConnection, contentId: string):
   if (candidates.length === 0) return
   await reconcileStoredQueueRows(db, candidates)
   await upsertQueueRows(db, buildQueue(candidates))
+}
+
+/**
+ * The queue row for one platform of one Content, created if it is not there.
+ *
+ * `buildQueue` deliberately SKIPS a platform the Content already has an
+ * Unggahan for — there is nothing left to schedule. But that also means a
+ * Content posted by hand never grows a row, and `recordManualStage` is keyed on
+ * a row: so its later stages (a Comment on Threads or Facebook) had nowhere to
+ * be recorded, and the panel's Post button did nothing at all rather than
+ * opening a dialog (reported 2026-09-27).
+ *
+ * The row built here is honest about that: it is not claiming work nobody
+ * scheduled, it is the record a hand-made stage needs in order to exist. Its
+ * main stage is completed on creation when the Unggahan proves the post is
+ * already out, so the panel reads it the way it read the Unggahan before.
+ *
+ * Returns null when no Akun matches the Content's handle for that platform —
+ * there is nothing to build a row around, and the caller must say so rather
+ * than invent an identity.
+ */
+export async function ensureQueueRowForPlatform(
+  db: DbConnection,
+  contentId: string,
+  platform: AutoSchedulePlatform,
+): Promise<string | null> {
+  const candidates = await buildCandidatesForContent(db, contentId)
+  if (candidates.length === 0) return null
+  await reconcileStoredQueueRows(db, candidates)
+
+  const existing = (
+    await db
+      .select({ id: autoScheduleQueue.id })
+      .from(autoScheduleQueue)
+      .where(and(eq(autoScheduleQueue.contentId, contentId), eq(autoScheduleQueue.platform, platform)))
+  )[0]
+  if (existing) return existing.id
+
+  const candidate = candidates[0]!
+  const target = pickQueueTargetFor(candidate, platform)
+  // No account for this platform under the Content's handle: say so instead of
+  // building a row around an identity nobody chose.
+  if (!target) return null
+
+  const id = nanoid()
+  await db.insert(autoScheduleQueue).values({
+    id,
+    contentId,
+    platform,
+    accountId: target.id,
+    caption: candidate.captionTemplate,
+    productIds: JSON.stringify(candidate.productIds),
+    scheduledFor: candidate.today ?? businessDateToday(),
+    // The Unggahan already exists, so the main post is DONE. Recording it that
+    // way is what `buildQueue` would have concluded had it not skipped the
+    // platform for exactly this reason.
+    status: 'completed',
+    publishedUrl: null,
+  })
+  await ensureStages(db, id, platform)
+  return id
 }
 
 /**

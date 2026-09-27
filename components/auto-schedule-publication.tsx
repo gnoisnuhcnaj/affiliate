@@ -799,6 +799,7 @@ export function AutoSchedulePlatformRows({
   publishedUploads,
   platformAccounts,
   identityChosen,
+  contentId,
   busy,
   canEdit,
   captionReady,
@@ -828,6 +829,8 @@ export function AutoSchedulePlatformRows({
   platformAccounts?: Record<string, boolean>
   /** Whether a handle has been chosen at all; false reads "Pilih akun dulu". */
   identityChosen?: boolean
+  /** The selected Content — a row-less step's button reports itself by name. */
+  contentId?: string
   busy: boolean
   canEdit: boolean
   /**
@@ -897,6 +900,7 @@ export function AutoSchedulePlatformRows({
             <NoQueueRow
               key={platform}
               platform={platform}
+              contentId={contentId}
               busy={busy}
               materialReady={materialReady}
               commentReady={commentReady}
@@ -1209,9 +1213,12 @@ function NoQueueRow({
   busy,
   materialReady,
   commentReady,
+  contentId,
   onManual,
 }: {
   platform: string
+  /** Builds the stand-in key a row-less step's Post button reports itself with. */
+  contentId?: string
   upload?: PublishedUploadView
   /** This platform has an Akun carrying the name the operator chose. */
   hasAccount?: boolean
@@ -1369,7 +1376,7 @@ function NoQueueRow({
                           autoReasonCode={SOURCE_UNSUPPORTED}
                           autoDisabled
                           triggerDisabled={!materialReady || !commentReady}
-                          onManual={() => onManual(platform, kind)}
+                          onManual={() => onManual(`no-row:${contentId ?? ''}:${platform}`, kind)}
                           disabledReason={
                             !materialReady
                               ? 'Isi Caption & Komentar dulu'
@@ -1519,7 +1526,7 @@ function NoQueueRow({
                     autoDisabled
                     manualDisabled
                     triggerDisabled
-                    onManual={() => onManual(platform, 'main')}
+                    onManual={() => onManual(`no-row:${contentId ?? ''}:${platform}`, 'main')}
                     disabledReason={blockedFor(noNameYet, hasAccount === true)}
                   />
                   {/* The connector, like every other row's — without it a
@@ -1957,7 +1964,21 @@ function PostMenu({
         <span className="inline-flex">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button type="button" size="sm" variant="outline" disabled={busy || triggerDisabled}>
+              {/* `hover:border-ring` + `hover:bg-accent/40`, not the bare
+                  `outline` hover. This button sits on the stepper's
+                  `bg-muted/60` box, and `outline`'s `hover:bg-muted` /
+                  `aria-expanded:bg-muted` resolve to `oklch(0.97)` — a near-
+                  white flash that swallowed the step while the menu was open
+                  (reported 2026-09-27). A translucent accent tints whatever
+                  is behind it, so the box shows through instead of being
+                  covered, and the border still says "hovering". */}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="bg-background/40 hover:border-ring hover:bg-accent/40 aria-expanded:bg-accent/40"
+                disabled={busy || triggerDisabled}
+              >
                 Post
                 <ChevronDownIcon aria-hidden="true" />
               </Button>

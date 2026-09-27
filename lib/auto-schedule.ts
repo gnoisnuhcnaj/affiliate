@@ -175,7 +175,7 @@ export function normalizeUsername(username: string): string {
  * must resolve to the SAME account, or a rebuild would "fix" a row by moving
  * it to whichever one they each happened to prefer.
  */
-function pickQueueTarget(candidate: QueueCandidate, platform: string): QueueAccount | undefined {
+export function pickQueueTargetFor(candidate: QueueCandidate, platform: string): QueueAccount | undefined {
   const identity = candidate.identityUsername?.trim()
   if (!identity) return undefined
   const wanted = normalizeUsername(identity)
@@ -239,7 +239,7 @@ export function buildQueue(candidates: QueueCandidate[]): QueueRow[] {
     const caption = renderCaption(candidate.captionTemplate, candidate.productNames, candidate.primaryLink)
 
     for (const platform of platforms) {
-      const target = pickQueueTarget(candidate, platform)
+      const target = pickQueueTargetFor(candidate, platform)
       if (!target) continue
       rows.push({
         contentId: candidate.contentId,
@@ -301,7 +301,7 @@ export function reconcileQueueRows(
         (row) => row.contentId === candidate.contentId && row.platform === platform,
       )
       if (matches.length === 0) continue
-      const target = pickQueueTarget(candidate, platform)
+      const target = pickQueueTargetFor(candidate, platform)
       for (const row of matches) {
         // No Akun shares the source identity on this platform, so the row names
         // one that can never post this Content. Deleting it is what lets the
