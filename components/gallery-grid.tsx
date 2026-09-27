@@ -70,9 +70,18 @@ const CARD_VARIANTS = {
  * themselves against THIS box (see BADGE_SIZE). It is declared here, on the
  * card, rather than on the page, because the same page shows two very different
  * cards at once — the gallery grid and the Workspace's narrow left pane.
+ *
+ * The press sink targets `scale`, NOT `transform`. This card is a
+ * `motion.button` carrying a `layoutId` (MorphingDialogTrigger), so Motion
+ * rewrites the inline `transform` every frame of the shared-layout morph.
+ * Tailwind's `active:scale-[0.98]` compiles to the STANDALONE `scale` property,
+ * which composes with Motion's transform instead of fighting it — the same
+ * reasoning that keeps the Reorder strip free of transform transitions
+ * (product-photo-strip.tsx). Animating `transform` here would make the morph
+ * interpolate, i.e. laggy.
  */
 const CARD_SHELL =
-  'group relative overflow-hidden rounded-[20px] border bg-card text-left @container/card'
+  'group relative overflow-hidden rounded-[20px] border bg-card text-left @container/card active:scale-[0.98] transition-[scale] duration-150 ease-out'
 
 /**
  * Badge geometry, in three tiers.

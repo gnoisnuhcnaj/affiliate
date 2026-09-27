@@ -4,8 +4,27 @@ import { Slot } from "radix-ui"
 
 import { cn } from "@/lib/utils"
 
+// DIVERGES FROM UPSTREAM shadcn — the active state was `translate-y-px` (a 1px
+// nudge) and is now `scale-[0.98]`, a 2% sink, matching the press standard the rest
+// of the app follows. A future `pnpm dlx shadcn@latest add button` OVERWRITES this
+// file and silently reverts the scale — re-apply it if that happens.
+//
+// `duration-150` is the other half of that change: the bare `transition-all` left
+// the motion at the default duration, so it read as an instant jump.
+//
+// Do NOT "helpfully" add `transition-transform` here. It declares the SAME
+// `transition-property` as the `transition-all` above it, and Tailwind emits it
+// LATER at equal specificity, so it would win and narrow the transition to
+// `transform, translate, scale, rotate` — silently killing the hover colour
+// transitions every variant below relies on (hover:bg-primary/80, hover:bg-muted,
+// hover:text-foreground). `transition-property: all` already covers the standalone
+// `scale` property, so the press animates without it.
+//
+// `not-aria-[haspopup]` is kept: menu triggers (the Post dropdown on every stepper
+// row, the row menus in the content and product tables) shrink while their popover
+// is opening, which can fight the popover's own positioning. The exclusion stands.
 const buttonVariants = cva(
-  "group/button inline-flex shrink-0 items-center justify-center rounded-lg border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-all outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "group/button inline-flex shrink-0 items-center justify-center rounded-lg border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-all outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 active:not-aria-[haspopup]:scale-[0.98] duration-150 disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {

@@ -1,5 +1,6 @@
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { AppSidebar } from '@/components/app-sidebar'
+import { MotionProvider } from '@/components/motion-provider'
 
 /**
  * Dashboard chrome for every authenticated page.
@@ -12,40 +13,42 @@ import { AppSidebar } from '@/components/app-sidebar'
  */
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
-    <SidebarProvider
-      // Permanently the icon rail, and it CANNOT be opened.
-      //
-      // The full sidebar was tried for navigation clarity and rejected: the
-      // Workspace needs the width, and the labels cost more than they earn. The
-      // rail keeps every destination one click away, with the name on hover.
-      //
-      // `open` (controlled) rather than `defaultOpen`, because the point is
-      // that nothing may widen it — a toggle would let one click take the
-      // Workspace's width back, and the cookie would then remember that for a
-      // week. The header trigger and Cmd/Ctrl+B are removed to match; leaving
-      // either would be a control that silently does nothing.
-      open={false}
-      style={
-        {
-          // dashboard-01 ships 72 (288px); our flat nav is tighter at 56 (224px)
-          '--sidebar-width': 'calc(var(--spacing) * 56)',
-        } as React.CSSProperties
-      }
-    >
-      <AppSidebar variant="inset" />
-      <SidebarInset>
-        {/* No site header. Everything it held moved or went: the theme toggle
-            and Keluar are in the sidebar's footer, the page title was redundant
-            (the rail's active item says where you are), and the sidebar trigger
-            had nothing left to toggle. Removing the bar rather than emptying it
-            is the whole point — an empty 48px strip costs the height it was
-            supposed to give back. */}
-        <div className="flex flex-1 flex-col">
-          <div className="@container/main flex flex-1 flex-col">
-            <div className="flex flex-col gap-4 px-4 py-4 md:gap-6 md:py-6 lg:px-6">{children}</div>
+    <MotionProvider>
+      <SidebarProvider
+        // Permanently the icon rail, and it CANNOT be opened.
+        //
+        // The full sidebar was tried for navigation clarity and rejected: the
+        // Workspace needs the width, and the labels cost more than they earn. The
+        // rail keeps every destination one click away, with the name on hover.
+        //
+        // `open` (controlled) rather than `defaultOpen`, because the point is
+        // that nothing may widen it — a toggle would let one click take the
+        // Workspace's width back, and the cookie would then remember that for a
+        // week. The header trigger and Cmd/Ctrl+B are removed to match; leaving
+        // either would be a control that silently does nothing.
+        open={false}
+        style={
+          {
+            // dashboard-01 ships 72 (288px); our flat nav is tighter at 56 (224px)
+            '--sidebar-width': 'calc(var(--spacing) * 56)',
+          } as React.CSSProperties
+        }
+      >
+        <AppSidebar variant="inset" />
+        <SidebarInset>
+          {/* No site header. Everything it held moved or went: the theme toggle
+              and Keluar are in the sidebar's footer, the page title was redundant
+              (the rail's active item says where you are), and the sidebar trigger
+              had nothing left to toggle. Removing the bar rather than emptying it
+              is the whole point — an empty 48px strip costs the height it was
+              supposed to give back. */}
+          <div className="flex flex-1 flex-col">
+            <div className="@container/main flex flex-1 flex-col">
+              <div className="flex flex-col gap-4 px-4 py-4 md:gap-6 md:py-6 lg:px-6">{children}</div>
+            </div>
           </div>
-        </div>
-      </SidebarInset>
-    </SidebarProvider>
+        </SidebarInset>
+      </SidebarProvider>
+    </MotionProvider>
   )
 }

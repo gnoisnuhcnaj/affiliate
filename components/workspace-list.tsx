@@ -172,7 +172,18 @@ export function WorkspaceList({
                 // thumbnail and its chips, so nothing grey can sit outside the
                 // image — the grey box the operator saw was this element's own
                 // `bg-muted` on the selected row.
-                'relative flex w-full flex-col gap-2 rounded-xl text-left transition-colors',
+                // ONE explicit transition-property list, not
+                // `transition-colors` + `transition-transform`: both utilities
+                // declare the SAME property, and Tailwind emits
+                // `transition-transform` after `transition-colors`, so the pair
+                // collapses and the colour transition dies. The list keeps both
+                // in a single rule that cannot lose the cascade.
+                //
+                // `scale`, not `transform`: `active:scale-[0.98]` compiles to the
+                // standalone `scale: 0.98` property, so a list ending in
+                // `transform` would transition a property that never changes and
+                // the press would jump.
+                'relative flex w-full flex-col gap-2 rounded-xl text-left transition-[color,background-color,border-color,scale] active:scale-[0.98] duration-150 ease-out',
               )}
             >
             {/* Selected-row beacon: the same comet that rides the selected
