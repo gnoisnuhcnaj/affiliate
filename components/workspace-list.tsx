@@ -196,9 +196,29 @@ export function WorkspaceList({
 
                 ONE instance is ever mounted, for the selected row alone, which
                 is what keeps the animation cheap (see BorderTrail's notes). */}
-            {/* Keyed on the row so a new selection remounts the comet rather
-                than inheriting the previous row's finished animation. */}
-            {selected && <BorderTrail key={row.contentId} size={36} transition={{ type: 'tween', repeat: Infinity, duration: 4, ease: 'linear' }} />}
+            {/* One finite run per selection, then rest. The infinite loop this
+                used to run, on a list that is mounted for the whole session and
+                worked for hours at a time, was perpetual motion on the app's
+                busiest list — the operator's loop is "finish this Content, click
+                the next row", so a beacon re-entering from the top-left corner
+                every four seconds was the motion, not the signal. Selection
+                reads from where the comet IS, and it rests where it lands.
+
+                `repeat: 0` is load-bearing, not decoration. `transition` is
+                merged as `{ ...baseTransition, ...transition }`, and the base
+                carries `repeat: Infinity` — an override that omits the key
+                INHERITS the loop instead of dropping it. Naming it is what
+                actually makes this finite; the duration and ease only describe
+                the single run it wraps.
+
+                No `key` here, and none needed: changing selection unmounts the
+                comet from the row that lost it and mounts a fresh one in the row
+                that gained it, so `initial={{ offsetDistance: '0%' }}` re-fires
+                on every new selection. The old `key` was asking for a remount
+                the conditional was already doing. (If the comet ever does fail
+                to re-run, the fix is to restore the `key` — it is free, since
+                the comet is finite now and nothing is inherited on remount.) */}
+            {selected && <BorderTrail size={36} transition={{ type: 'tween', repeat: 0, duration: 1.2, ease: 'easeOut' }} />}
             {/* The SAME card as the gallery's — media and the
                 ID/jenis/metode/freshness overlay — because a Content should
                 not look like a different thing depending on where you see it.

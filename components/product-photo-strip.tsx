@@ -218,8 +218,8 @@ export function ProductPhotoStrip<T extends { url: string; kind?: 'photo' | 'vid
                 transition={{ duration: 3 }}
                 style={{
                   boxShadow: isDarkTheme
-                    ? '0 0 14px 3px rgb(255 255 255 / 30%)'
-                    : '0 0 14px 3px rgb(0 0 0 / 20%)',
+                    ? '0 0 8px 1px rgb(255 255 255 / 30%)'
+                    : '0 0 8px 1px rgb(0 0 0 / 20%)',
                 }}
               />
             )}

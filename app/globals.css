@@ -157,6 +157,57 @@
   --invert-foreground: var(--color-zinc-50);
 }
 
+/* Entrance/exit curve, the CSS half of `EASE_OUT` in components/motion-provider.tsx.
+   Both halves must stay the same cubic-bezier or a JS-animated element and a
+   CSS-animated one next to each other will visibly change pace mid-screen. */
+@theme {
+  --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+/* Accordion presence keyframes (plan 003).
+   These two keyframes deliberately animate NOTHING you can see. They exist
+   only so Radix's `usePresence` still finds a real, CHANGING `animation-name`
+   on the collapsing content — it listens for `animationstart`/`animationend`
+   and there is no `transitionend` listener, so content driven by anything
+   other than a CSS ANIMATION would make Radix take the instant-UNMOUNT branch
+   and pop away instead of collapsing.
+
+   They are separate names from `accordion-down`/`accordion-up` on purpose.
+   tw-animate-css and shadcn/tailwind.css each ship their own `@keyframes
+   accordion-down { height: 0 -> ... }`; redefining those in this file does NOT
+   work, because both are emitted by Tailwind AFTER anything written here, so
+   the later definition wins. A name nothing else uses sidesteps the whole
+   question — verified by compiling this file, not assumed.
+
+   The height is NOT animated here. Motion animates it (components/ui/
+   accordion.tsx) so that it retargets from the current height when the toggle
+   is reversed mid-flight; keyframes restart from zero, which was the bug.
+   Animating a registered custom property keeps this animation off `height`
+   entirely, so the two can never fight over it. */
+@property --accordion-height-progress {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+@keyframes accordion-presence-down {
+  from {
+    --accordion-height-progress: 0;
+  }
+  to {
+    --accordion-height-progress: 1;
+  }
+}
+
+@keyframes accordion-presence-up {
+  from {
+    --accordion-height-progress: 1;
+  }
+  to {
+    --accordion-height-progress: 0;
+  }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
