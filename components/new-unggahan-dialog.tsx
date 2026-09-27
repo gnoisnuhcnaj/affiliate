@@ -91,6 +91,12 @@ export interface UnggahanData {
   handledBy?: string
   linkUpload: string
   uploadedAt: string
+  /**
+   * Komentar Sendiri link + when it went out, enriched by the list API from the
+   * `comment` stage. Null on a platform with no comment stage, on a stage not
+   * recorded yet, and on an Unggahan with no queue row alike.
+   */
+  linkComment?: { url: string; at: string; precision: string | null } | null
   caption?: string | null
   music?: string | null
   notes: string | null

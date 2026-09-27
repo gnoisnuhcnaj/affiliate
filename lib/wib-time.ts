@@ -192,6 +192,30 @@ export function formatWibStamp(iso: string | null | undefined): string {
   return `${formatWibLong(iso)}, ${formatWibTime(iso)}`
 }
 
+/**
+ * A stored publication time for a table cell — the clock shown only when one
+ * was actually recorded.
+ *
+ * Mixed precision is real in this column, not hypothetical. `unggahans.uploaded_at`
+ * holds `2026-08-30` (rows written before the form asked for a clock), a WIB
+ * wall clock like `2026-09-10T13:00` (the Unggahan and Quick Report forms post
+ * their `datetime-local` value straight through), and a full instant with a zone
+ * (`parsePublicationDate` writes one for Manual). All three mean a Jakarta wall
+ * clock, but only two of them carry a time of day.
+ *
+ * `formatWibStamp` flattens them to one line and would print `07.00` for the
+ * first — an hour nobody entered, invented by `new Date` reading a bare date as
+ * UTC midnight. So a day-only record keeps rendering as its day, and anything
+ * carrying a clock goes through `parseManualTime` first, which resolves all
+ * three shapes to one instant and reads it as Jakarta time no matter which zone
+ * the reader's own machine is in.
+ */
+export function formatWibRecorded(iso: string | null | undefined): string {
+  const parsed = parseManualTime(iso ?? '')
+  if (!parsed) return '—'
+  return parsed.precision === 'date' ? formatWibDate(parsed.iso) : formatWib(parsed.iso, { zone: false })
+}
+
 /** Value for a `datetime-local` input, rendered in WIB rather than local time. */export function toDatetimeLocalValue(iso: string | null): string {
   if (!iso) return ''
   const date = new Date(iso)

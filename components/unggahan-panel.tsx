@@ -51,6 +51,7 @@ import {
 } from '@/lib/metrics-format'
 import { JENIS_LABELS, CREATION_METHOD_LABELS, libraryItemLabel, type CreationMethod } from '@/lib/photos'
 import { businessDateToday } from '@/lib/day-window'
+import { formatWibRecorded } from '@/lib/wib-time'
 import { toAccountOptions } from '@/lib/account-options'
 import { ACCOUNTS_API } from '@/lib/api-paths'
 import { AttemptHistoryDialog } from './attempt-history-dialog'
@@ -74,9 +75,38 @@ const PLATFORM_KEYS = Object.keys(PLATFORM_LABELS)
  */
 const METRIC_COLUMNS = ['views', 'likes', 'comments', 'shares', 'saves', 'klikEtalase', 'sales', 'revenue'] as const
 
-function formatDay(iso: string): string {
-  const day = new Date(`${iso.slice(0, 10)}T00:00:00`)
-  return Number.isNaN(day.getTime()) ? iso : format(day, 'd MMM yyyy', { locale: localeId })
+/**
+ * A publication link plus the moment it went out.
+ *
+ * Both link columns print the time beside the URL, because the URL alone does
+ * not say WHEN — a Threads post and its Komentar Sendiri can be hours apart,
+ * and the operator scanning this table is usually asking "kapan ini tayang",
+ * not "ke mana". `at` is empty for a link whose time was never recorded, and
+ * the cell then shows the link alone rather than inventing a midnight.
+ */
+function LinkedAtCell({ url, at, copy }: { url: string | null; at: string; copy: (value: string) => void }) {
+  if (!url) {
+    return <span className="text-muted-foreground">—</span>
+  }
+  return (
+    <div className="flex flex-col gap-0.5">
+      <div className="flex items-center gap-1">
+        <a
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="truncate text-sm hover:underline"
+          title={url}
+        >
+          {url.replace(/^https?:\/\//, '')}
+        </a>
+        <Button variant="ghost" size="icon-sm" title="Salin link" onClick={() => copy(url)}>
+          <Copy />
+        </Button>
+      </div>
+      {at !== '' && <span className="text-xs text-muted-foreground">{formatWibRecorded(at)}</span>}
+    </div>
+  )
 }
 
 /** One metric's dedicated column cell: formatted value with its delta beneath. */
@@ -460,8 +490,8 @@ export function UnggahanPanel() {
                 <TableHead>Akun Sosmed</TableHead>
                 <TableHead>Product</TableHead>
                 <TableHead>PIC</TableHead>
-                <TableHead>Link Upload</TableHead>
-                <TableHead>Tanggal Upload</TableHead>
+                <TableHead>Link Posting</TableHead>
+                <TableHead>Link Komentar</TableHead>
                 <TableHead>Caption</TableHead>
                 <TableHead>Komentar</TableHead>
                 <TableHead>Musik</TableHead>
@@ -576,27 +606,11 @@ export function UnggahanPanel() {
                       )}
                     </TableCell>
                     <TableCell className="max-w-44">
-                      <div className="flex items-center gap-1">
-                        <a
-                          href={u.linkUpload}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="truncate text-sm hover:underline"
-                          title={u.linkUpload}
-                        >
-                          {u.linkUpload.replace(/^https?:\/\//, '')}
-                        </a>
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          title="Salin link"
-                          onClick={() => void copyLink(u.linkUpload)}
-                        >
-                          <Copy />
-                        </Button>
-                      </div>
+                      <LinkedAtCell url={u.linkUpload} at={u.uploadedAt} copy={copyLink} />
                     </TableCell>
-                    <TableCell className="whitespace-nowrap">{formatDay(u.uploadedAt)}</TableCell>
+                    <TableCell className="max-w-44">
+                      <LinkedAtCell url={u.linkComment?.url ?? null} at={u.linkComment?.at ?? ''} copy={copyLink} />
+                    </TableCell>
                     <TableCell className="max-w-52">
                       {u.caption ? (
                         <span className="line-clamp-2 text-sm" title={u.caption}>

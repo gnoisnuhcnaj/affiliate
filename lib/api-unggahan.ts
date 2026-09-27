@@ -6,6 +6,7 @@ import {
   SOCIAL_PLATFORMS,
   accounts,
   autoScheduleQueue,
+  autoScheduleStages,
   contentProducts,
   contents,
   products,
@@ -204,6 +205,13 @@ export interface UnggahanView {
   products: { id: string; name: string }[]
   linkUpload: string
   uploadedAt: string
+  /**
+   * The Komentar Sendiri link and when it went out, read from the `comment`
+   * stage. Null on three different situations that must not look alike to a
+   * reader: a platform that has no comment stage at all, a stage that exists
+   * but has not been recorded yet, and an Unggahan with no queue row.
+   */
+  linkComment: { url: string; at: string; precision: string | null } | null
   caption: string | null
   music: string | null
   notes: string | null
@@ -218,7 +226,7 @@ export interface UnggahanView {
 export async function listUnggahans(db: DbConnection): Promise<UnggahanView[]> {
   // Every lookup below only needs `db` (or an id it already has), so they run
   // concurrently instead of queueing six round-trips on every /uploaded render.
-  const [rows, photoRows, accountRows, productRows, assetProductRows, memberRows, attemptRows] = await Promise.all([
+  const [rows, photoRows, accountRows, productRows, assetProductRows, memberRows, attemptRows, commentStageRows] = await Promise.all([
     db.select().from(unggahans).orderBy(desc(unggahans.uploadedAt), desc(unggahans.createdAt)),
     db.select().from(contents),
     db.select().from(accounts),
@@ -245,6 +253,22 @@ export async function listUnggahans(db: DbConnection): Promise<UnggahanView[]> {
       .from(publicationAttempts)
       .innerJoin(autoScheduleQueue, eq(autoScheduleQueue.id, publicationAttempts.queueId))
       .orderBy(desc(publicationAttempts.failedAt)),
+    // The Komentar Sendiri link, read from the `comment` stage the same way the
+    // attempts are: through `auto_schedule_queue`, because the stage hangs off
+    // the queue row and the queue row points back at the Unggahan. Rows created
+    // outside Auto Schedule (every TikTok and Quick Report one) have no queue
+    // row at all and so contribute nothing here — the join drops them rather
+    // than yielding a stage-less null to sort around.
+    db
+      .select({
+        unggahanId: autoScheduleQueue.unggahanId,
+        resultUrl: autoScheduleStages.resultUrl,
+        resultAt: autoScheduleStages.resultAt,
+        timePrecision: autoScheduleStages.timePrecision,
+      })
+      .from(autoScheduleStages)
+      .innerJoin(autoScheduleQueue, eq(autoScheduleQueue.id, autoScheduleStages.queueId))
+      .where(eq(autoScheduleStages.kind, 'comment')),
   ])
   const photoById = new Map(photoRows.map((p) => [p.id, p]))
   const accountById = new Map(accountRows.map((a) => [a.id, a]))
@@ -276,6 +300,21 @@ export async function listUnggahans(db: DbConnection): Promise<UnggahanView[]> {
     })
     attemptsByUnggahan.set(row.unggahanId, list)
   }
+  // At most one `comment` stage per queue row (unique index on queueId+kind),
+  // but a publication could in principle be reached by more than one queue row,
+  // so the newest recorded link wins rather than whichever the query returned
+  // first.
+  const commentStageByUnggahan = new Map<string, { url: string; at: string; precision: string | null }>()
+  for (const row of commentStageRows) {
+    if (!row.unggahanId || !row.resultUrl) continue
+    const existing = commentStageByUnggahan.get(row.unggahanId)
+    if (existing && existing.at > (row.resultAt ?? '')) continue
+    commentStageByUnggahan.set(row.unggahanId, {
+      url: row.resultUrl,
+      at: row.resultAt ?? '',
+      precision: row.timePrecision,
+    })
+  }
 
   return rows.map((u) => {
     const item = photoById.get(u.contentId)
@@ -302,6 +341,7 @@ export async function listUnggahans(db: DbConnection): Promise<UnggahanView[]> {
       products: productsByUnggahan.get(u.id) ?? [],
       linkUpload: u.linkUpload,
       uploadedAt: u.uploadedAt,
+      linkComment: commentStageByUnggahan.get(u.id) ?? null,
       caption: u.caption,
       music: u.music,
       notes: u.notes,

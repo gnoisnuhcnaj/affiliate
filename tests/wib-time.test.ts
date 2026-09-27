@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatWib, formatWibStamp, parseManualTime, toDatetimeLocalValue } from '@/lib/wib-time'
+import { formatWib, formatWibRecorded, formatWibStamp, parseManualTime, toDatetimeLocalValue } from '@/lib/wib-time'
 
 /**
  * A manual time must mean the same instant regardless of where the browser is.
@@ -92,5 +92,36 @@ describe('toDatetimeLocalValue', () => {
   it('returns empty for values that are not dates', () => {
     expect(toDatetimeLocalValue(null)).toBe('')
     expect(toDatetimeLocalValue('x')).toBe('')
+  })
+})
+
+describe('formatWibRecorded', () => {
+  it('shows the clock for a record that carries one', () => {
+    // The two shapes a form actually posts: the wall clock straight from a
+    // `datetime-local` input, and the zoned instant Manual writes. 13.00 WIB
+    // is 06:00Z, so reading the instant without the zone would print 06.00.
+    expect(formatWibRecorded('2026-09-10T13:00')).toBe('10 Sep 2026, 13.00')
+    expect(formatWibRecorded('2026-09-10T06:00:00.000Z')).toBe('10 Sep 2026, 13.00')
+  })
+
+  it('leaves a day-only record as its day, with no invented hour', () => {
+    // `uploaded_at` predates the clock for older rows. `new Date('2026-08-30')`
+    // is UTC midnight, so anything that formats that string as an instant
+    // prints "30 Agu 2026, 07.00" — a morning nobody ever recorded.
+    expect(formatWibRecorded('2026-08-30')).toBe('30 Agu 2026')
+    expect(formatWibRecorded('2026-08-30')).not.toContain('07.00')
+  })
+
+  it('resolves a day-only record in Jakarta, not in the reader timezone', () => {
+    // Midnight WIB is 17:00Z the day before, so reading the bare date in any
+    // other zone lands on the wrong calendar day.
+    expect(formatWibRecorded('2026-09-10')).toBe('10 Sep 2026')
+  })
+
+  it('shows a placeholder rather than "Invalid Date" for missing values', () => {
+    expect(formatWibRecorded(null)).toBe('—')
+    expect(formatWibRecorded(undefined)).toBe('—')
+    expect(formatWibRecorded('')).toBe('—')
+    expect(formatWibRecorded('besok pagi')).toBe('—')
   })
 })
