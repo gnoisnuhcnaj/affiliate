@@ -1670,10 +1670,19 @@ function PlatformBody({
   // here, but no caller ever passed it, so the fallback was the only behaviour
   // it had — one flag says the same thing.
   const showActions = canEdit
+  // What the operator must have written before ANY post of this row goes out.
+  //
+  // The engine dispatches only the main post (`autoSupportsStage`), so this is
+  // the gate its single Auto button rides — and it must be the SAME gate the
+  // manual Posting step uses, or Auto would post a caption whose comment was
+  // never written, the exact hole the manual gate was closed for (2026-09-27).
+  // A one-stage platform has no comment to wait for, so it reduces to the
+  // caption alone, which is what it has always required.
+  const materialReady = captionReady && (kinds.length > 1 ? commentReady : true)
   // The caption has to exist before anything goes out: an empty post publishes
   // successfully and says nothing, and the operator only finds out at the
   // platform. `materialReady` carries that check down from the draft editor.
-  const autoDisabled = busy || !canEdit || (kinds.length > 0 ? !captionReady : false) || !row.auto.ready || row.overall.tone === 'done'
+  const autoDisabled = busy || !canEdit || !materialReady || !row.auto.ready || row.overall.tone === 'done'
 
   return (
     <div className="flex flex-col gap-3">
@@ -1711,21 +1720,39 @@ function PlatformBody({
               /**
                * Why this step's Post button is inert, or null when it is usable.
                *
-               * A comment can only be recorded once its main post exists — the
-               * same precondition `recordManualStage` enforces — and it needs
-               * WORDS of its own, not just the affiliate chips the composer
-               * inserts. A posting step needs only its caption.
+               * Both steps read BOTH gates, because a publication goes out as a
+               * pair: the post cannot be recorded until its own text AND the
+               * comment are both written, and the comment cannot be recorded
+               * until the post it hangs under exists (the same precondition
+               * `recordManualStage` enforces).
                *
-               * Each reason is named separately (2026-09-26): one blanket
-               * "Isi Caption & Comment dulu" told an operator holding a finished
-               * posting step to go write a comment on a post that does not
-               * exist yet, which is not what was blocking them.
+               * Before, the `main` branch checked `captionReady` only, so a
+               * Content with a finished caption and an EMPTY comment still lit
+               * its Post button — reported 2026-09-27, and a real hole: the
+               * operator could record a post that had no comment to publish
+               * under it. The `main` gate is now `captionReady && commentReady`,
+               * so the comment is written before the post goes out.
+               *
+               * A one-stage platform (Shopee) has no comment step at all, so
+               * `isTwoStage` is false there and the pair reduces to
+               * `captionReady` — the gate Shopee has always had, unchanged.
+               *
+               * The reason names exactly what is missing rather than a blanket
+               * "fill both", so a one-stage platform never sees the word
+               * "comment" at all.
                */
-              const blockedReason = !mainCompleted && kind === 'comment'
-                ? 'Posting dulu, baru Komentar'
-                : kind === 'comment'
-                  ? (commentReady ? null : 'Isi Komentar dulu')
-                  : (captionReady ? null : 'Isi Caption dulu')
+              const isTwoStage = kinds.length > 1
+              const blockedReason = kind === 'comment'
+                ? !mainCompleted
+                  ? 'Postingan harus tayang dulu'
+                  : !commentReady
+                    ? 'Isi Komentar dulu'
+                    : null
+                : !captionReady
+                  ? 'Isi Caption dulu'
+                  : isTwoStage && !commentReady
+                    ? 'Isi Komentar dulu — komentarnya ikut tayang'
+                    : null
               const manualDisabled = busy || blockedReason !== null
               return (
                 <StepperItem
