@@ -2049,10 +2049,16 @@ function PostMenu({
   /** Omitted where the engine cannot post to this platform at all. */
   onAuto?: () => void
   onManual: () => void
-  /** Why the whole menu is inert, when it is; null renders an empty tooltip. */
+  /** Why the whole menu is inert, when it is; null means there is nothing to say. */
   disabledReason?: string | null
 }) {
-  return (
+  // The tooltip exists ONLY to name a gate. With no reason there is nothing to
+  // say, and Radix still opens on hover for a `null` child — so an enabled
+  // button grew an empty black box on hover that read as "click me, then find
+  // nothing" (reported 2026-09-27). The three parts move together for that
+  // reason: the TooltipTrigger is what makes the trigger hoverable, so the
+  // span below stays a plain span when there is nothing to explain.
+  const menu = (
     /* The Tooltip wraps the DropdownMenu, NOT the other way round.
 
        `DropdownMenuTrigger asChild` forwards its props to a SINGLE child, and
@@ -2063,65 +2069,68 @@ function PostMenu({
 
        So the tooltip is hoisted here and attached to the same Button, and only
        the MENU is a child. One child, one trigger, no forwarding chain. */
+    <span className="inline-flex">
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          {/* `hover:border-ring` + `hover:bg-accent/40`, not the bare
+              `outline` hover. This button sits on the stepper's
+              `bg-muted/60` box, and `outline`'s `hover:bg-muted` /
+              `aria-expanded:bg-muted` resolve to `oklch(0.97)` — a near-
+              white flash that swallowed the step while the menu was open
+              (reported 2026-09-27). A translucent accent tints whatever
+              is behind it, so the box shows through instead of being
+              covered, and the border still says "hovering". */}
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="bg-background/40 hover:border-ring hover:bg-accent/40 aria-expanded:bg-accent/40"
+            disabled={busy || triggerDisabled}
+          >
+            Post
+            <ChevronDownIcon aria-hidden="true" />
+          </Button>
+        </DropdownMenuTrigger>
+        {/* The primitive's `w-(--radix-dropdown-menu-trigger-width)` is too
+            narrow for a label plus a badge, so the width is freed and a
+            floor is set instead — measured at ~148px for icon + "Auto" +
+            the 72px connection badge, so 208px left the comment step's
+            single "Manual" sitting in ~110px of empty space. The floor is
+            kept rather than dropped so both steps' menus stay the same
+            width as each other; letting each size purely to its content
+            would make the one-item menu (90px) visibly narrower than the
+            two-item one beside it. */}
+        <DropdownMenuContent align="end" className="w-auto min-w-40">
+          <DropdownMenuGroup>
+            {/* The Auto item renders on EVERY step, by request (2026-09-23) —
+                including Comment, where it is disabled with the "Not
+                connected" badge instead of being absent. The disable gate
+                is not the render gate: showing the future action greyed out
+                states what is coming, while hiding it left people hunting
+                for a button that never appeared. */}
+            <DropdownMenuItem
+              disabled={autoDisabled || !onAuto}
+              onSelect={() => onAuto?.()}
+            >
+              <SendIcon aria-hidden="true" />
+              <span className="flex-1">Auto</span>
+              <ConnectionBadge reasonCode={autoReasonCode} />
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={manualDisabled} onSelect={() => onManual()}>
+              <PenLineIcon aria-hidden="true" />
+              Manual
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </span>
+  )
+
+  if (disabledReason == null) return menu
+  return (
     <Tooltip>
-      <TooltipTrigger asChild>
-        <span className="inline-flex">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              {/* `hover:border-ring` + `hover:bg-accent/40`, not the bare
-                  `outline` hover. This button sits on the stepper's
-                  `bg-muted/60` box, and `outline`'s `hover:bg-muted` /
-                  `aria-expanded:bg-muted` resolve to `oklch(0.97)` — a near-
-                  white flash that swallowed the step while the menu was open
-                  (reported 2026-09-27). A translucent accent tints whatever
-                  is behind it, so the box shows through instead of being
-                  covered, and the border still says "hovering". */}
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="bg-background/40 hover:border-ring hover:bg-accent/40 aria-expanded:bg-accent/40"
-                disabled={busy || triggerDisabled}
-              >
-                Post
-                <ChevronDownIcon aria-hidden="true" />
-              </Button>
-            </DropdownMenuTrigger>
-            {/* The primitive's `w-(--radix-dropdown-menu-trigger-width)` is too
-                narrow for a label plus a badge, so the width is freed and a
-                floor is set instead — measured at ~148px for icon + "Auto" +
-                the 72px connection badge, so 208px left the comment step's
-                single "Manual" sitting in ~110px of empty space. The floor is
-                kept rather than dropped so both steps' menus stay the same
-                width as each other; letting each size purely to its content
-                would make the one-item menu (90px) visibly narrower than the
-                two-item one beside it. */}
-            <DropdownMenuContent align="end" className="w-auto min-w-40">
-              <DropdownMenuGroup>
-                {/* The Auto item renders on EVERY step, by request (2026-09-23) —
-                    including Comment, where it is disabled with the "Not
-                    connected" badge instead of being absent. The disable gate
-                    is not the render gate: showing the future action greyed out
-                    states what is coming, while hiding it left people hunting
-                    for a button that never appeared. */}
-                <DropdownMenuItem
-                  disabled={autoDisabled || !onAuto}
-                  onSelect={() => onAuto?.()}
-                >
-                  <SendIcon aria-hidden="true" />
-                  <span className="flex-1">Auto</span>
-                  <ConnectionBadge reasonCode={autoReasonCode} />
-                </DropdownMenuItem>
-                <DropdownMenuItem disabled={manualDisabled} onSelect={() => onManual()}>
-                  <PenLineIcon aria-hidden="true" />
-                  Manual
-                </DropdownMenuItem>
-              </DropdownMenuGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </span>
-      </TooltipTrigger>
-      <TooltipContent>{disabledReason ?? null}</TooltipContent>
+      <TooltipTrigger asChild>{menu}</TooltipTrigger>
+      <TooltipContent>{disabledReason}</TooltipContent>
     </Tooltip>
   )
 }
