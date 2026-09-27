@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatWib, parseManualTime, toDatetimeLocalValue } from '@/lib/wib-time'
+import { formatWib, formatWibStamp, parseManualTime, toDatetimeLocalValue } from '@/lib/wib-time'
 
 /**
  * A manual time must mean the same instant regardless of where the browser is.
@@ -53,6 +53,34 @@ describe('formatWib', () => {
   it('shows a placeholder rather than "Invalid Date" for missing values', () => {
     expect(formatWib(null)).toBe('—')
     expect(formatWib('nonsense')).toBe('—')
+  })
+})
+
+describe('formatWibStamp', () => {
+  it('reads an instant as one WIB line, long month', () => {
+    // 07:30Z is 14.30 WIB. Pinned so a timezone regression cannot pass silently.
+    expect(formatWibStamp('2026-09-10T07:30:00.000Z')).toBe('10 September 2026, 14.30')
+  })
+
+  it('gives a day-only record the same shape, at the first minute of the day', () => {
+    // The whole point: one line shape, so the panel's completed steps cannot
+    // read as two different kinds of fact. 00.00 WIB, not the 07.00 that
+    // `new Date('2026-09-10')` reaches through its UTC-midnight assumption.
+    expect(formatWibStamp('2026-09-10')).toBe('10 September 2026, 00.00')
+  })
+
+  it('agrees with the queue row it sits beside, whatever the precision', () => {
+    // Both spellings of a day are midnight WIB; both instants carry a clock.
+    // Nothing may come back without a ", HH.MM" tail.
+    for (const value of ['2026-09-10', '2026-09-10T00:00', '2026-09-10T07:30:00.000Z']) {
+      expect(formatWibStamp(value)).toMatch(/^\d{1,2} \w+ \d{4}, \d{2}\.\d{2}$/)
+    }
+  })
+
+  it('shows a placeholder rather than "Invalid Date" for missing values', () => {
+    expect(formatWibStamp(null)).toBe('—')
+    expect(formatWibStamp(undefined)).toBe('—')
+    expect(formatWibStamp('nonsense')).toBe('—')
   })
 })
 

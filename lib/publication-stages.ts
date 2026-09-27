@@ -2,7 +2,7 @@ import { and, asc, eq, inArray } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
 import { autoScheduleStages } from '@/db/schema'
-import { formatWib, formatWibDate, hasClockTime } from './wib-time'
+import { formatWibStamp } from './wib-time'
 import { AUTO_SCHEDULE_PLATFORMS, type AutoSchedulePlatform } from './auto-schedule'
 import type { AffiliatePlatform, PublicationSnapshot } from '@/db/schema'
 
@@ -312,16 +312,17 @@ export function blockedStepSubtitle(accountArchived: boolean): string {
 /**
  * The subtitle for a step whose work is DONE, on a row with no queue row.
  *
- * Only the Unggahan is known here, and it carries the time at whatever
- * precision it was recorded with. Older rows hold a day (`2026-08-30`), newer
- * ones an instant (`2026-09-10T13:00:00.000Z`) — see `hasClockTime`. The clock
- * is shown when there is one and omitted when there is not, so the line never
- * prints an hour the operator never entered.
+ * Only the Unggahan is known here. It renders through `formatWibStamp`, the one
+ * formatter the panel's completed steps share, so a row that finished outside
+ * the queue reads exactly like one that finished through it — before, this
+ * printed a short month ("19 Sep 2026") where the queue rows printed a long one,
+ * and dropped the clock entirely on records stored as a bare day (reported
+ * 2026-09-27).
  *
  * The Akun's archived state is deliberately NOT mentioned: the step is done, so
  * the retired identity is history rather than a problem. It stays visible on the
  * row above, which is where a blocked step needs it.
  */
 export function doneStepSubtitle(uploadedAt: string): string {
-  return hasClockTime(uploadedAt) ? formatWib(uploadedAt, { zone: false }) : formatWibDate(uploadedAt)
+  return formatWibStamp(uploadedAt)
 }

@@ -484,9 +484,10 @@ export function NewUnggahanDialog({
             </Field>
 
             {/* A CLOCK, not just a day. The recorded time is what the step
-                subtitles print, and a day-only value can only ever render as
-                midnight — an hour nobody entered. Older Unggahan keep their
-                day-only value (see `hasClockTime`); new ones carry the time. */}
+                subtitles print, so a day-only value could only ever render as
+                `00.00` — an hour nobody entered. Every completed step now reads
+                in one shape (`formatWibStamp`, 2026-09-27), which is the other
+                reason this field is a clock and not a date. */}
             <Field data-invalid={dateField.invalid(!filled.date, attempted)}>
               <FieldLabel htmlFor="unggah-date">Tanggal &amp; jam (WIB)</FieldLabel>
               <Input

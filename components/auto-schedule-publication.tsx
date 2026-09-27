@@ -46,7 +46,7 @@ import { CommentComposer } from './comment-composer'
 import { ContentAccountPicker } from './content-account-picker'
 import { blocksEqual } from '@/lib/comment-blocks'
 import type { CommentBlock } from '@/db/schema'
-import { formatWibLong, formatWibTime } from '@/lib/wib-time'
+import { formatWibStamp } from '@/lib/wib-time'
 import { seedCommentBlocks, type PublicationView } from '@/lib/publication-draft'
 // A VALUE import, not a type one: `stagesForPlatform` is the single source of
 // truth for how many steps a platform owes, and a second copy here would drift.
@@ -234,15 +234,17 @@ const STAGE_GAP = 'pb-6'
  * WIB (lib/wib-time.ts) — while the method is still recorded on the stage; it is
  * simply not surfaced here any more. This is a label change only: the instant is
  * still rendered in Jakarta time, so the hour never shifted.
+ *
+ * The completed branch used to branch on `timePrecision` and print the day alone
+ * for a date-precision record, which is what made this column read as mixed —
+ * the row-less rows beside it went through `doneStepSubtitle`, and the two could
+ * not agree (reported 2026-09-27). Both now render `formatWibStamp`, so there is
+ * one line shape for one answer.
  */
 function stageSubtitle(stage: StageRecord | undefined): ReactNode {
   if (!stage) return 'Belum ada data'
   if (stage.status === 'completed') {
-    // Long month name, no slashes (requested 2026-09-24): "24 September 2026,
-    // 14:30" reads better on a summary line than "24 Sep 2026, 14:30".
-    return stage.timePrecision === 'date'
-      ? formatWibLong(stage.resultAt)
-      : `${formatWibLong(stage.resultAt)}, ${formatWibTime(stage.resultAt)}`
+    return formatWibStamp(stage.resultAt)
   }
   if (stage.status === 'failed') {
     // A failed AUTOMATIC dispatch is retryable from the same menu, so it says

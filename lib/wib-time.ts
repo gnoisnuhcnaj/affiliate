@@ -128,11 +128,17 @@ export function formatWibLong(iso: string | null): string {
  *
  * A dot separates the digits because that is how Indonesian time is written,
  * and a colon in a dense label reads as a stray separator next to the date.
+ *
+ * A day-only value is read as MIDNIGHT WIB, matching how `parseManualTime`
+ * writes one. Without that, `new Date('2026-09-10')` is UTC midnight and prints
+ * 07.00 — an artefact of the JavaScript date grammar, not a Jakarta time anyone
+ * meant. `formatWibStamp` needs a day-only record to land on the first minute
+ * of its own day, and this is the branch that makes it.
  */
 export function formatWibTime(iso: string | null): string {
   if (!iso) return '—'
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return '—'
+  const date = toWibInstant(iso)
+  if (!date) return '—'
   const parts = new Intl.DateTimeFormat('id-ID', {
     timeZone: 'Asia/Jakarta',
     hour: '2-digit',
@@ -142,6 +148,48 @@ export function formatWibTime(iso: string | null): string {
   const pick = (type: Intl.DateTimeFormatPartTypes) =>
     parts.find((part) => part.type === type)?.value ?? ''
   return `${pick('hour')}.${pick('minute')}`
+}
+
+/**
+ * A stored value as the instant it means, or null when it is not a date.
+ *
+ * A bare `YYYY-MM-DD` is a WALL CLOCK in Jakarta — the same reading
+ * `parseManualTime` applies when it writes one — so it is pinned to
+ * `T00:00:00+07:00`. Anything carrying its own zone is already an instant and
+ * is passed through untouched.
+ */
+function toWibInstant(iso: string): Date | null {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) {
+    const day = new Date(`${iso}T00:00:00${WIB_OFFSET}`)
+    return Number.isNaN(day.getTime()) ? null : day
+  }
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime()) ? null : date
+}
+
+/**
+ * One instant, one line, in ONE form — "24 September 2026, 14.30".
+ *
+ * The panel renders this line in three places — the queue row's steps
+ * (`stageSubtitle`), the row-less platform rows and the TikTok source row
+ * (`doneStepSubtitle`) — and they did not agree. Two went through
+ * `formatWib`/`formatWibDate` and printed the month short ("19 Sep 2026"); the
+ * third through `formatWibLong`+`formatWibTime` and printed it long ("19
+ * September 2026"). Same panel, same field, two spellings, and a column of them
+ * read as if the dates were different kinds of fact (reported 2026-09-27).
+ *
+ * A day-only value renders as `00.00`, which IS an invented hour. The operator
+ * asked for every completed step to read the same way, and mixed lengths were
+ * the thing being reported — so the display is one shape, and midnight WIB is
+ * at least the truthful floor (the first minute of the day, not a random time).
+ * `hasClockTime` stays for callers that genuinely need to know whether a clock
+ * was ever recorded; this one is the display, and the display does not branch.
+ */
+export function formatWibStamp(iso: string | null | undefined): string {
+  if (!iso) return '—'
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return '—'
+  return `${formatWibLong(iso)}, ${formatWibTime(iso)}`
 }
 
 /** Value for a `datetime-local` input, rendered in WIB rather than local time. */export function toDatetimeLocalValue(iso: string | null): string {

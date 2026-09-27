@@ -583,6 +583,13 @@ export function Workspace({
                 rows={rowViews}
                 sourceUpload={sourceUpload}
                 publishedUploads={selected?.publishedUploads}
+                // The stand-in key a row-less step's Post button reports itself
+                // with is `no-row:<contentId>:<platform>` (see
+                // `noRowPlatforms`). Without this prop the panel built the key
+                // from `undefined` — "no-row::threads" — the handler's lookup
+                // missed, and the click silently did nothing on every platform
+                // that has no queue row (reported 2026-09-27).
+                contentId={selectedId}
                 // The same map the left-hand chips read, so a platform cannot be
                 // `Waiting` on one side and `No Account` on the other.
                 platformAccounts={platformAccounts[selectedId] ?? {}}

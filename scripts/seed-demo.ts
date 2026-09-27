@@ -684,7 +684,15 @@ async function main() {
     }
     // Rotate through library photos so each dummy post gets a different item.
     const contentId = allPhotos.contents[i % allPhotos.contents.length].id
-    const uploadedAt = new Date(Date.now() - row.daysAgo * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+    // A wall clock, not an instant: every step in the panel now renders one
+    // shape — "19 September 2026, 14.30" — and this used to store a bare day, so
+    // its rows read as the one place a completed step had no clock (reported
+    // 2026-09-27). Both recording forms (the per-stage dialog, the TikTok
+    // backfill) have required a time since 2026-09-24, so this was the last
+    // writer that could not supply one.
+    const uploadedAt = `${new Date(Date.now() - row.daysAgo * 24 * 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 10)}T14:30`
     await api('POST', '/api/unggahan', {
       contentId,
       platform: row.platform,

@@ -263,27 +263,34 @@ describe('blockedStepSubtitle', () => {
 /**
  * What a DONE step says on a row with no queue row.
  *
- * Only the Unggahan is known, and it carries a time at whatever precision it was
- * recorded with — older rows hold a day, newer ones an instant. The clock must
- * appear when there is one and be omitted when there is not, or the line prints
- * an hour nobody entered.
+ * One line shape, whatever precision the Unggahan was recorded at: the queue
+ * rows' steps and these must not disagree, and they did — a short month here
+ * against a long one there, and a missing clock on every day-only record
+ * (reported 2026-09-27). The long month is pinned because it is the other half
+ * of that disagreement: `formatWibStamp` is what both now call.
  */
 describe('doneStepSubtitle', () => {
   it('shows the clock when the record has one', () => {
     // 13:00Z is 20.00 WIB. Pinned so a timezone regression cannot pass silently.
-    expect(doneStepSubtitle('2026-09-10T13:00:00.000Z')).toBe('10 Sep 2026, 20.00')
+    expect(doneStepSubtitle('2026-09-10T13:00:00.000Z')).toBe('10 September 2026, 20.00')
   })
 
-  it('shows the DAY alone when the record has no clock', () => {
-    // A day-only value rendered with a clock would print 07.00 WIB — midnight
-    // UTC, invented by `new Date('2026-08-30')`. That hour was never recorded.
-    expect(doneStepSubtitle('2026-08-30')).toBe('30 Agu 2026')
-    expect(doneStepSubtitle('2026-08-30')).not.toMatch(/\d{2}\.\d{2}/)
+  it('reads the same as the queue rows when the record has no clock', () => {
+    // A day-only value is a date at midnight WIB. It renders a clock, because
+    // the operator asked every completed step to read the same way and the
+    // mixed column was the thing being reported — so 00.00, the first minute of
+    // the day, rather than the 07.00 that `new Date('2026-08-30')` would reach
+    // through its UTC assumption.
+    expect(doneStepSubtitle('2026-08-30')).toBe('30 Agustus 2026, 00.00')
   })
 
-  it('never invents a clock for a day-only record', () => {
+  it('never loses the clock on a day-only record', () => {
     for (const day of ['2026-01-01', '2026-06-15', '2026-12-31']) {
-      expect(doneStepSubtitle(day)).not.toContain(',')
+      expect(doneStepSubtitle(day)).toMatch(/\d{2}\.\d{2}$/)
     }
+  })
+
+  it('refuses a value it cannot read, rather than printing NaN', () => {
+    expect(doneStepSubtitle('bukan tanggal')).toBe('—')
   })
 })
