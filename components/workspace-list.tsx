@@ -197,20 +197,32 @@ export function WorkspaceList({
 
                 ONE instance is ever mounted, for the selected row alone, which
                 is what keeps the animation cheap (see BorderTrail's notes). */}
-            {/* One finite run per selection, then rest. The infinite loop this
-                used to run, on a list that is mounted for the whole session and
-                worked for hours at a time, was perpetual motion on the app's
-                busiest list — the operator's loop is "finish this Content, click
-                the next row", so a beacon re-entering from the top-left corner
-                every four seconds was the motion, not the signal. Selection
-                reads from where the comet IS, and it rests where it lands.
+            {/* The selection beacon: a comet riding the selected row's border.
+                It is a CONTINUOUS loop, shortened to 1.2s here — the strips use
+                3s, the component default is 5s. Shorter because this list is
+                mounted for the whole session and worked for hours at a time, so
+                a slow orbit reads as ambient motion on the app's busiest surface.
 
-                `repeat: 0` is load-bearing, not decoration. `transition` is
-                merged as `{ ...baseTransition, ...transition }`, and the base
-                carries `repeat: Infinity` — an override that omits the key
-                INHERITS the loop instead of dropping it. Naming it is what
-                actually makes this finite; the duration and ease only describe
-                the single run it wraps.
+                How the loop is stopped: it ISN'T, and that is a deliberate
+                outcome, not an oversight. `BorderTrail` merges its caller
+                transition as `{ ...baseTransition, ...transition }` with a base
+                of `{ repeat: Infinity, duration: 5, ease: 'linear' }`, so an
+                override that omits `repeat` inherits the loop. Two ways of
+                asking for a single run were tried and MEASURED IN THE BROWSER:
+
+                - `repeat: 0` does not work. Motion reads a zero repeat as "no
+                  iterations to run" and skips the animation entirely —
+                  `animationName` stayed `none` and `offsetDistance` was pinned
+                  at `100%`. The comet did not move at all.
+                - Dropping `repeat` from the base and letting this call site be
+                  the one that omits it also does not work. Without a repeat
+                  count Motion mounted the element and started no animation:
+                  `getAnimations()` returned 0 and the comet sat frozen.
+
+                Both attempts shipped a DEAD comet, which is worse than a
+                looping one, so the loop stayed. A continuous beacon on the
+                selected row is the accepted cost; a short `duration` is the only
+                lever a caller has, and this row uses 1.2s.
 
                 No `key` here, and none needed: changing selection unmounts the
                 comet from the row that lost it and mounts a fresh one in the row
@@ -228,7 +240,7 @@ export function WorkspaceList({
                 the first 10% of its time against 40% here). It reads hesitant:
                 the beacon drifts before it commits to arriving.
             */}
-            {selected && <BorderTrail size={36} transition={{ type: 'tween', repeat: 0, duration: 1.2, ease: EASE_OUT }} />}
+            {selected && <BorderTrail size={36} transition={{ type: 'tween', duration: 1.2, ease: EASE_OUT }} />}
             {/* The SAME card as the gallery's — media and the
                 ID/jenis/metode/freshness overlay — because a Content should
                 not look like a different thing depending on where you see it.

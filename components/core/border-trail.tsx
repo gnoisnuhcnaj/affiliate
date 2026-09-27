@@ -28,7 +28,20 @@ export function BorderTrail({
   className?: string
   /** Square side of the comet in px — also rounds the offset-path corners. */
   size?: number
-  /** Motion transition override; defaults to a 5s linear loop. */
+  /**
+   * Motion transition override; defaults to a 5s linear loop.
+   *
+   * The default stays a LOOP. Making it a single run was tried and reverted:
+   * with `repeat` absent from the base, Motion mounted the element but never
+   * started an animation at all (`getAnimations()` returned 0, `offsetDistance`
+   * pinned at `100%`), so the beacon did not move. `repeat: 0` — the way to ask
+   * for "exactly once" — fails the same way: Motion reads a zero repeat as "no
+   * iterations to run" and skips the animation. Found by browser QC.
+   *
+   * So a permanent comet is what the component offers. The Workspace row uses
+   * it to point at a selection; a caller that wants a shorter period passes a
+   * `duration`.
+   */
   transition?: Transition
   delay?: number
   style?: CSSProperties

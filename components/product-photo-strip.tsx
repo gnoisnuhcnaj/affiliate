@@ -187,7 +187,7 @@ export function ProductPhotoStrip<T extends { url: string; kind?: 'photo' | 'vid
                 : // Unselected neighbors sit back: dimmed AND slightly blurred,
                   // so the previewed photo clearly leads the column. The thumb
                   // being carried escapes the blur — a blurred drag looks broken.
-                  `opacity-60 ${draggingUrl === url ? '' : 'blur-[1px]'} hoverable:opacity-100 hoverable:blur-none`
+                  `opacity-60 ${draggingUrl === url ? '' : 'blur-[1px]'} hover:opacity-100 hover:blur-none`
             }`}
           >
             {/* pointer-events-none: WebKit treats every <img> as natively

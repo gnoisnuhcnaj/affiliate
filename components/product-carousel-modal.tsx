@@ -616,7 +616,7 @@ export function CarouselBody({
                       : // Unselected neighbors sit back: dimmed AND slightly blurred,
                         // same recipe as the Register Produk strip. The carried thumb
                         // escapes the blur — a blurred drag looks broken.
-                        `opacity-60 ${draggingFilename === filename ? '' : 'blur-[1px]'} hoverable:opacity-100 hoverable:blur-none`
+                        `opacity-60 ${draggingFilename === filename ? '' : 'blur-[1px]'} hover:opacity-100 hover:blur-none`
                   }`}
                 >
                   {mediaKindFor(filename) === 'video' ? (
@@ -881,7 +881,7 @@ export function CarouselBody({
                     {!registryEdit && !chrome && (
                       <Button
                         variant="ghost"
-                        className={`h-auto rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 px-4 py-2 text-sm font-medium shrink-0 opacity-0 transition-opacity group-hoverable:opacity-100 focus-visible:opacity-100 max-sm:opacity-100 ${
+                        className={`h-auto rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 px-4 py-2 text-sm font-medium shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 max-sm:opacity-100 ${
                           isDarkTheme
                             ? 'border-black/10 bg-black/25 text-white hover:bg-black/35 hover:text-white!'
                             : 'border-white/60 bg-white/45 text-black hover:bg-white/55 hover:text-black!'
