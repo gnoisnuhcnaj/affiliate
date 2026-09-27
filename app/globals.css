@@ -4,6 +4,27 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* `hoverable` — gate a hover effect on the POINTER TYPE, not the viewport.
+   Tailwind's stock `hover:` is unconditional, so on touch it fires a phantom
+   `:hover` on tap that sticks until the user taps elsewhere. The stock
+   `max-sm:` workaround is a WIDTH breakpoint, so it never helps a tablet in
+   landscape (>=640px, touch) — that is the case this variant exists for.
+
+   Written as a named variant rather than an arbitrary
+   `[@media(hover:hover)_and_(pointer:fine)]:` because the arbitrary form is
+   unreadable at the call site and easy to typo in a way that silently compiles
+   to nothing. Keep it next to the other custom variants at the top of this
+   file, and DO NOT use it as a blanket replacement for `hover:`: the gate is
+   correct only where a stuck state is worse than no state (a reveal-on-hover
+   control, a drag target). Plain colour hovers on buttons are fine on touch. */
+@custom-variant hoverable {
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      @slot;
+    }
+  }
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);

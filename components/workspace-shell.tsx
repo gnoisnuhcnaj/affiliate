@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import { motion, type Transition } from 'motion/react'
 import { ArrowLeft } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { EASE_OUT } from '@/components/motion-provider'
 
 /**
  * The Workspace shell (ADR-0028): three fixed-width panes that a thumbnail
@@ -60,8 +61,17 @@ const PANES = { list: '15%' } as const
  *
  * Faster than the morph spring on purpose: the chrome is scenery, and holding
  * it any longer would leave the panes half-visible over the shrinking card.
+ *
+ * TIMING and CURVE are two separate decisions here. The TIMING (0.22s, faster
+ * than the morph spring) is settled and unchanged — do not touch it while
+ * adjusting the curve, and do not tune the curve to chase the timing. The
+ * CURVE is the shared catalog ease-out (`EASE_OUT`), the same cubic-bezier as
+ * `--ease-out-strong` in globals.css: Motion's `'easeOut'` string resolves to
+ * `cubic-bezier(0, 0, 0.58, 1)`, which covers only 16% of its distance in the
+ * first 10% of its time (against 40% for the catalog curve) and reads as
+ * hesitant — the panes start drifting before they have committed to arriving.
  */
-const CHROME_FADE: Transition = { duration: 0.22, ease: 'easeOut' }
+const CHROME_FADE: Transition = { duration: 0.22, ease: EASE_OUT }
 
 /** Shared classes for the two side panes, so their fade stays in lockstep. */
 const SIDE_PANE_CLASS =

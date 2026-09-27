@@ -2,6 +2,7 @@
 
 import { cn } from '@/lib/utils'
 import { BorderTrail } from '@/components/core/border-trail'
+import { EASE_OUT } from '@/components/motion-provider'
 import { GalleryCardMedia } from './gallery-grid'
 import { useBusinessNow } from './use-business-now'
 import { logoInvertsOnDark, platformLogo } from '@/lib/platform-logo'
@@ -217,8 +218,17 @@ export function WorkspaceList({
                 on every new selection. The old `key` was asking for a remount
                 the conditional was already doing. (If the comet ever does fail
                 to re-run, the fix is to restore the `key` — it is free, since
-                the comet is finite now and nothing is inherited on remount.) */}
-            {selected && <BorderTrail size={36} transition={{ type: 'tween', repeat: 0, duration: 1.2, ease: 'easeOut' }} />}
+                the comet is finite now and nothing is inherited on remount.)
+
+                `ease: EASE_OUT` is the shared catalog curve, same as
+                `--ease-out-strong` in globals.css. The comet is an ENTRANCE — it
+                travels the border to arrive at the selection — and the rule for
+                those is ease-out, not the generic `easeOut` string (which is
+                `cubic-bezier(0,0,0.58,1)`, covering only 16% of its distance in
+                the first 10% of its time against 40% here). It reads hesitant:
+                the beacon drifts before it commits to arriving.
+            */}
+            {selected && <BorderTrail size={36} transition={{ type: 'tween', repeat: 0, duration: 1.2, ease: EASE_OUT }} />}
             {/* The SAME card as the gallery's — media and the
                 ID/jenis/metode/freshness overlay — because a Content should
                 not look like a different thing depending on where you see it.
