@@ -47,6 +47,7 @@ import { ContentAccountPicker } from './content-account-picker'
 import { blocksEqual } from '@/lib/comment-blocks'
 import type { CommentBlock } from '@/db/schema'
 import { formatWibStamp } from '@/lib/wib-time'
+import { EASE_OUT } from '@/components/motion-provider'
 import { composeCommentBlocks, seedCommentBlocks, type PublicationView } from '@/lib/publication-draft'
 // A VALUE import, not a type one: `stagesForPlatform` is the single source of
 // truth for how many steps a platform owes, and a second copy here would drift.
@@ -787,7 +788,7 @@ function SaveControl({
           initial={{ height: 0, opacity: 0 }}
           animate={{ height: 'auto', opacity: 1 }}
           exit={{ height: 0, opacity: 0 }}
-          transition={{ duration: 0.2, ease: 'easeOut' }}
+          transition={{ duration: 0.2, ease: EASE_OUT }}
           className="absolute inset-x-0 bottom-0 flex justify-end overflow-hidden"
         >
           <Button
@@ -847,6 +848,7 @@ function pickRowForPlatform(rows: PublicationRowView[], platform: string): Publi
     r.stages.filter((s) => s.status === 'completed').length
   return [...candidates].sort((a, b) => progressOf(b) - progressOf(a))[0]
 }
+
 
 /**
  * One accordion row per platform in the FIXED order — always all four.
@@ -932,66 +934,66 @@ export function AutoSchedulePlatformRows({
     <div className="flex flex-col gap-1">
       <h3 className="text-sm font-medium">Status Platform</h3>
       <Accordion
-        type="single"
-        collapsible
-        className="w-full space-y-3 border-0"
-        onValueChange={noteExpansion}
-      >
-        {PLATFORM_CHIP_ORDER.map((platform) => {
-          if (platform === 'tiktok') {
+          type="single"
+          collapsible
+          className="w-full space-y-3 border-0"
+          onValueChange={noteExpansion}
+        >
+          {PLATFORM_CHIP_ORDER.map((platform) => {
+            if (platform === 'tiktok') {
+              return (
+                <TiktokSourceRow
+                  key={platform}
+                  upload={sourceUpload}
+                  canEdit={canEdit}
+                  busy={busy}
+                  identityChosen={identityChosen === true}
+                  onManualSource={onManualSource}
+                />
+              )
+            }
+            // See pickRowForPlatform: one platform CAN carry several rows
+            // (different accounts), and order-of-arrival must not decide.
+            const row = pickRowForPlatform(rows, platform)
+            if (row) {
+              return (
+                <PlatformAccordionRow
+                  key={row.id}
+                  row={row}
+                  busy={busy}
+                  canEdit={canEdit}
+                  captionReady={captionReady}
+                  commentReady={commentReady}
+                  onAutoPost={onAutoPost}
+                  onManual={onManual}
+                />
+              )
+            }
+            // No queue row: either already out there, or no Akun to post from.
+            // The two are told apart by whether an Unggahan exists — and the
+            // published one is rendered with the Akun and date it was posted
+            // with, so it reads as FINISHED rather than as an empty row.
             return (
-              <TiktokSourceRow
+              <NoQueueRow
                 key={platform}
-                upload={sourceUpload}
-                canEdit={canEdit}
+                platform={platform}
+                contentId={contentId}
                 busy={busy}
-                identityChosen={identityChosen === true}
-                onManualSource={onManualSource}
-              />
-            )
-          }
-          // See pickRowForPlatform: one platform CAN carry several rows
-          // (different accounts), and order-of-arrival must not decide.
-          const row = pickRowForPlatform(rows, platform)
-          if (row) {
-            return (
-              <PlatformAccordionRow
-                key={row.id}
-                row={row}
-                busy={busy}
-                canEdit={canEdit}
-                captionReady={captionReady}
+                materialReady={materialReady}
                 commentReady={commentReady}
-                onAutoPost={onAutoPost}
                 onManual={onManual}
+                upload={(publishedUploads ?? []).find((u) => u.platform === platform)}
+                // Whether this platform has an Akun carrying the name the operator
+                // chose — NOT whether the Content has a TikTok publication. Those
+                // were the same question while TikTok was the gate; they are not
+                // now (2026-09-26), and reading the old one left every row saying
+                // "Pilih akun dulu" moments after a name was picked.
+                hasAccount={(platformAccounts?.[platform] ?? false) === true}
+                identityChosen={identityChosen === true}
               />
             )
-          }
-          // No queue row: either already out there, or no Akun to post from.
-          // The two are told apart by whether an Unggahan exists — and the
-          // published one is rendered with the Akun and date it was posted
-          // with, so it reads as FINISHED rather than as an empty row.
-          return (
-            <NoQueueRow
-              key={platform}
-              platform={platform}
-              contentId={contentId}
-              busy={busy}
-              materialReady={materialReady}
-              commentReady={commentReady}
-              onManual={onManual}
-              upload={(publishedUploads ?? []).find((u) => u.platform === platform)}
-              // Whether this platform has an Akun carrying the name the operator
-              // chose — NOT whether the Content has a TikTok publication. Those
-              // were the same question while TikTok was the gate; they are not
-              // now (2026-09-26), and reading the old one left every row saying
-              // "Pilih akun dulu" moments after a name was picked.
-              hasAccount={(platformAccounts?.[platform] ?? false) === true}
-              identityChosen={identityChosen === true}
-            />
-          )
-        })}
-      </Accordion>
+          })}
+        </Accordion>
     </div>
   )
 }
@@ -1013,13 +1015,14 @@ export function AutoSchedulePlatformRows({
  *    the content mid-animation, when the card is still far shorter than it will
  *    be — the target offset is computed against a height that no longer exists,
  *    and the card lands short by roughly the part that has not unfolded yet. So
- *    the scroll is deferred to `animationend`, and re-asserted if the card is
- *    still short when the last one lands.
+ *    the scroll is deferred until the height has settled — `watchForSettledHeight`.
  *  - **WHETHER.** A card already fully inside the pane is left alone. Scrolling
  *    on every expand would yank the pane even when nothing was off-screen, which
  *    reads as the panel moving under the pointer for no reason. This is checked
  *    after the animation for the same reason as the timing above: the card's
  *    real extent does not exist until then.
+ *  - **HOW.** Smoothly, and never at all under `prefers-reduced-motion` — see
+ *    `scrollBehavior`.
  */
 function useScrollExpandedPlatformIntoView() {
   return useCallback((value: string) => {
@@ -1054,28 +1057,117 @@ function scrollPlatformCardIntoView(platform: string) {
     if (!item) return
     const content = item.querySelector<HTMLElement>('[data-slot="accordion-content"]')
     if (!content) {
-      item.scrollIntoView({ block: 'nearest' })
+      scrollCardFullyIntoView(item)
       return
     }
-    // The visibility check happens HERE, after the animation — NOT on the first
-    // frame. That is the whole fix, and the first version got it backwards:
-    // one frame in, the card is still at ~0 height, so a card sitting in the
-    // middle of the pane measures as fully visible and returned early, never
-    // scrolling at all. It looked like it worked for `facebook` (whose collapsed
-    // header already hangs past the fold) and did nothing for `threads`, which
-    // is the same bug wearing two faces (reported 2026-09-27).
-    content.addEventListener(
-      'animationend',
-      () => {
-        // Re-checked here for the same reason, plus two more: another card may
-        // have opened, or the operator may have scrolled away in the meantime —
-        // yanking them back would be worse than the original problem.
-        if (!document.contains(item) || isFullyVisible(content)) return
-        content.scrollIntoView({ block: 'nearest' })
-      },
-      { once: true },
-    )
+    // The visibility check happens only once the card has its real height — NOT
+    // on the first frame. That is the whole fix, and the first version got it
+    // backwards: one frame in, the card is still at ~0 height, so a card sitting
+    // in the middle of the pane measures as fully visible and returned early,
+    // never scrolling at all. It looked like it worked for `facebook` (whose
+    // collapsed header already hangs past the fold) and did nothing for
+    // `threads`, which is the same bug wearing two faces (2026-09-27).
+    //
+    // Waiting is done by WATCHING the animation, not by listening for its end
+    // event. `animationend` only fires if the listener is attached while the
+    // animation is still running, and it often is not: the accordion is 0.2s,
+    // the listener is attached a frame later, and anything that delays that
+    // further — a slow paint, a second card opening, the operator clicking
+    // quickly — means the event has already gone and never arrives. The card
+    // then sits unfolded below the fold forever. Verified in the browser:
+    // `getAnimations()` came back empty on a card that was visibly open.
+    watchForSettledHeight(item, content)
   })
+}
+
+/**
+ * Wait for `content` to finish unfolding, however it finishes.
+ *
+ * Polls the element's height rather than waiting on `animationend`, so a card
+ * that is ALREADY open when this is called is handled just as well as one still
+ * animating. The comparison is against the height the content settles at, which
+ * is the only thing that matters here — the card is fully visible or it is not.
+ *
+ * The loop is bounded on purpose. Closing a card again before it has finished
+ * opening UNMOUNTS its content, and a detached element measures 0 forever: the
+ * height test above can never pass, so an unbounded poll would keep running for
+ * the life of the tab — one per quick open-then-close, each forcing a layout on
+ * every frame.
+ */
+function watchForSettledHeight(item: HTMLElement, content: HTMLElement) {
+  let lastHeight = -1
+  let stableFrames = 0
+  let emptyFrames = 0
+  const finish = () => {
+    // Re-checked here rather than up front: another card may have opened, or
+    // the operator may have scrolled away in the meantime, and yanking them back
+    // would be worse than the original problem.
+    if (!document.contains(item) || isFullyVisible(content)) return
+    scrollCardFullyIntoView(content)
+  }
+  const tick = () => {
+    // The card was closed again, or the Content was switched, before it settled.
+    if (!document.contains(item) || !document.contains(content)) return
+    const height = content.getBoundingClientRect().height
+    if (height <= 0) {
+      // Zero is also what the content measures for the first frame or two of the
+      // animation, hence the grace period instead of an immediate return. Once
+      // the card is clear it is never going to have a height, there is nothing to
+      // scroll to, and polling further is pure cost.
+      emptyFrames += 1
+      if (emptyFrames > 10) return
+    } else {
+      emptyFrames = 0
+    }
+    // Two identical readings in a row means the height has stopped changing:
+    // either the animation finished, or it was never running.
+    if (height > 0 && Math.abs(height - lastHeight) < 0.5) {
+      stableFrames += 1
+      if (stableFrames >= 2) {
+        finish()
+        return
+      }
+    } else {
+      stableFrames = 0
+    }
+    lastHeight = height
+    requestAnimationFrame(tick)
+  }
+  requestAnimationFrame(tick)
+}
+
+/**
+ * Put the whole card in view.
+ *
+ * `block: 'end'` is the entire reason the card moves at all, and the obvious
+ * choice — `nearest`, meaning "shift as little as possible" — does nothing here.
+ * The reason is worth recording because it looks like broken code rather than a
+ * wrong argument: a card whose HEADER is inside the pane is already "as visible
+ * as it can get" by that rule, even when every step below it hangs off the
+ * bottom. Measured in the browser on 008-S: `nearest` moved 0px, `end` 147px,
+ * `center` 252px.
+ *
+ * `end` rather than `center` because the header is the thing the operator just
+ * clicked: centring a short card pushes that header above the top of the pane,
+ * hiding the very row that was opened.
+ *
+ * `smooth` because the default — `auto` — resolves to an instant jump in Chrome,
+ * and the card it moves is one the operator is looking at: the pane teleports
+ * under them just as the accordion finishes unfolding, which reads as a glitch
+ * rather than as the panel making room (reported 2026-09-27).
+ *
+ * `prefers-reduced-motion` is honoured because this is motion nobody asked for
+ * — it is the app moving the viewport out from under the pointer, and for
+ * someone who has asked the OS to stop non-essential movement that is exactly
+ * the kind that has to stop too.
+ */
+function scrollCardFullyIntoView(content: HTMLElement) {
+  content.scrollIntoView({ block: 'end', behavior: scrollBehavior() })
+}
+
+function scrollBehavior(): ScrollBehavior {
+  if (typeof window === 'undefined') return 'auto'
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
 }
 
 /** Whether the element sits inside its scroll parent without being clipped. */
