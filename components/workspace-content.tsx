@@ -1,7 +1,8 @@
 'use client'
 
-import { motion } from 'motion/react'
+import { AnimatePresence, motion } from 'motion/react'
 import { mediaKindFor, mediaProxyUrl } from '@/lib/photos'
+import { EASE_OUT } from '@/components/motion-provider'
 import { CarouselBody, type ProductForCarousel } from './product-carousel-modal'
 
 /**
@@ -34,6 +35,28 @@ import { CarouselBody, type ProductForCarousel } from './product-carousel-modal'
  * at 1440x900, where the flight runs at 0.42 scale). The aspect ratio gives the
  * width for free: same height as the card, same ratio, so same width.
  */
+
+/**
+ * The row-to-row photo swap (plan 008).
+ *
+ * The operator's loop is: open Workspace → finish a Content → click the next row
+ * → repeat, for hours. That click changes only the MEDIA inside the box above,
+ * and it used to happen with no transition at all: `morphLayoutId` is carried
+ * by the host CARD (one per thumbnail, from `useId()`), not by the selection,
+ * so the element holding it never changes identity as the operator walks the
+ * list. Motion has no shared-layout flight to run — the old photo unmounts and
+ * the new one is simply there. The app's most repeated action had zero motion.
+ *
+ * Re-keying the box's `layoutId` on the Content was the obvious first guess,
+ * but it makes Motion treat the pane as a DIFFERENT element, and the old one
+ * unmounts the instant the new one mounts — a hard cut with a remount, worse
+ * than today, and it puts the settled open/close morph (ADR-0028) at risk for
+ * nothing. So the id stays exactly as it was and the fade lives on the media
+ * INSIDE, keyed on the same Content id. The box, and the flight it owns, are
+ * untouched.
+ */
+const SWAP = { duration: 0.15, ease: EASE_OUT }
+
 export function WorkspaceContent({
   product,
   morphLayoutId,
@@ -91,14 +114,31 @@ export function WorkspaceContent({
               className="absolute inset-0 z-0 cursor-pointer"
               tabIndex={-1}
             />
-            <video
-              src={src}
-              controls
-              playsInline
-              preload="metadata"
-              aria-label={`Video ${product.contentCode ?? ''}`}
-              className="relative z-10 h-full w-full object-contain"
-            />
+            {/* The MEDIA is what cross-fades, not the black card around it: the
+                frame lives in the un-animated wrapper above, so the swap dips to
+                black rather than to the pane behind.
+
+                `mode="wait"`, not the default `"sync"`: with both photos mounted
+                at once they would dissolve inside the same 9:16 frame, where a
+                semi-transparent photo over a semi-transparent one reads as two
+                exposures rather than one image changing. Waiting leaves a short
+                dip through the card's own backdrop. `initial={false}` keeps that
+                dip out of the pane's FIRST paint — the morph flies in opaque. */}
+            <AnimatePresence initial={false} mode="wait">
+              <motion.video
+                key={product.id}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={SWAP}
+                src={src}
+                controls
+                playsInline
+                preload="metadata"
+                aria-label={`Video ${product.contentCode ?? ''}`}
+                className="relative z-10 h-full w-full object-contain"
+              />
+            </AnimatePresence>
           </div>
         ) : (
           // The photo gets the same treatment through CSS instead of a wrapper:
@@ -108,20 +148,46 @@ export function WorkspaceContent({
           // CarouselBody renders no interactive control over the photo area
           // itself (its overlay chrome is display-only here), so the layer only
           // takes the clicks the photo otherwise ignored.
-          <button
-            type="button"
-            aria-label="Kembali ke galeri"
-            onClick={onCardClick}
-            className="absolute inset-0 z-10 cursor-pointer"
-          />
-        )}
-        {!isReel && (
-          <CarouselBody
-            products={[product]}
-            initialIndex={0}
-            onClose={() => {}}
-            chrome={{ fillHeight: true, hideNavigation: true }}
-          />
+          <>
+            <button
+              type="button"
+              aria-label="Kembali ke galeri"
+              onClick={onCardClick}
+              className="absolute inset-0 z-10 cursor-pointer"
+            />
+            {/* Same fade as the reel's video, one level out: this branch's media
+                is CarouselBody, whose own <img> is `h-full w-full
+                object-contain` inside a 9:16 card of its own. Fading the whole
+                body — rather than reaching into it for that <img> — leaves the
+                component shared with the two dialog surfaces untouched. */}
+            <AnimatePresence initial={false} mode="wait">
+              <motion.div
+                key={product.id}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={SWAP}
+                // `relative h-full w-full` and NOTHING else. The card keeps
+                // sizing itself inside this box, and the variant strip still
+                // hangs OUTSIDE it (absolutely, against CarouselBody's own
+                // relative row) — so no `overflow-hidden` here, ever.
+                //
+                // `relative` + auto z-index also keeps this box out of the
+                // stacking order it used to be in: the card's own z-20/z-30
+                // overlay chrome still competes with the close button above.
+                // Opacity below 1 makes Motion promote it to a stacking context
+                // for the length of the fade, which is as far as that goes.
+                className="relative h-full w-full"
+              >
+                <CarouselBody
+                  products={[product]}
+                  initialIndex={0}
+                  onClose={() => {}}
+                  chrome={{ fillHeight: true, hideNavigation: true }}
+                />
+              </motion.div>
+            </AnimatePresence>
+          </>
         )}
       </motion.div>
     </div>
