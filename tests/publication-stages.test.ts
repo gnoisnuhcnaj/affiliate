@@ -385,6 +385,29 @@ describe('stageBlockedReason', () => {
         stageBlockedReason('comment', { ...both, captionReady: true, commentReady: true, mainCompleted: true }),
       ).toBeNull()
     })
+
+    it('ignores the gate of the step it is asked about', () => {
+      // The 008-S bug, pinned where it can be seen. The comment step asks
+      // whether the POST is out, and the answer it must act on is `mainCompleted`
+      // alone. A caller that passed "is the comment step itself done" instead
+      // handed it `false` for every comment row whose post was already recorded
+      // — producing "Lakukan Posting Dulu" on a posting that had a live URL.
+      // Two different questions, and the gate must only ever see the first.
+      const commentOnFinishedPost = {
+        captionReady: true,
+        commentReady: false,
+        mainCompleted: true,
+        isTwoStage: true,
+      }
+      expect(stageBlockedReason('comment', commentOnFinishedPost)).toBe('Isi Komentar dulu')
+      expect(stageBlockedReason('comment', { ...commentOnFinishedPost, commentReady: true })).toBeNull()
+      // The stage's OWN incompleteness is what the row above now reports, and it
+      // is not a reason to re-post: the same facts with the post unfinished is
+      // the only case that asks for the post at all.
+      expect(stageBlockedReason('comment', { ...commentOnFinishedPost, mainCompleted: false })).toBe(
+        'Lakukan Posting Dulu',
+      )
+    })
   })
 
   describe('a platform that owes no comment (Shopee)', () => {

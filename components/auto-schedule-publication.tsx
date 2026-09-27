@@ -1327,6 +1327,17 @@ function NoQueueRow({
       kind,
       status: (kind === 'main' ? 'completed' : 'pending') as StageStatus,
     }))
+    // The Unggahan is the FACT the whole branch turns on: the main post went
+    // out, so the comment stage is never waiting for it. Read out of the stage
+    // list — the same `status === 'completed'` lookup the queue-row branch does
+    // (line ~1755) — rather than hardcoded, so the badge, the stepper and the
+    // gate cannot disagree about what is finished.
+    //
+    // It must NOT come from `kind === 'main'`: that expression answers "is THIS
+    // stage done", and passing it as `mainCompleted` made the comment step
+    // answer about ITSELF — a row whose posting was finished and recorded still
+    // said "Lakukan Posting Dulu" (008-S, reported 2026-09-27).
+    const mainCompleted = stages.find((s) => s.kind === 'main')?.status === 'completed'
     const badge = badgeFor(overallLabel(stages).tone)
     // Which step the stepper highlights: the first one still owed, or the last
     // when nothing is. Hardcoding 1 (as an earlier revision did) highlighted a
@@ -1380,11 +1391,18 @@ function NoQueueRow({
                      platform with no comment can never be `materialReady`, so
                      "material AND comment" is exactly "caption". A one-stage
                      platform (Shopee) never had a comment in that flag, and is
-                     gated on the caption alone — the rule it has always had. */
+                     gated on the caption alone — the rule it has always had.
+
+                     `mainCompleted` is read off the stage list above, not off
+                     `done`: the comment step asks whether the POST is out, and
+                     on this path it always is — the Unggahan is the proof.
+                     Reading it from `done` instead made the comment step answer
+                     about ITSELF, so a row whose posting was finished and
+                     recorded still said "Lakukan Posting Dulu" (008-S, 2026-09-27). */
                   const blockedReason = stageBlockedReason(kind, {
                     captionReady: kind === 'comment' || materialReady === true,
                     commentReady: commentReady === true,
-                    mainCompleted: done,
+                    mainCompleted,
                     isTwoStage: kinds.length > 1,
                   })
                   return (
