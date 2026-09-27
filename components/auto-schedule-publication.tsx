@@ -1291,6 +1291,9 @@ function NoQueueRow({
                           every other row. Without it the trigger shrinks to its
                           text and the button lands against the title instead. */}
                       <StepperTrigger
+                        /* `pb-6` is the spacing every stepper on this panel
+                           uses (reported 2026-09-27) — the three branches had
+                           drifted apart for the SAME gap. */
                         className={cn('min-w-0 flex-1 items-start gap-2.5', isLast ? 'pb-0' : 'pb-6')}
                       >
                         <StepperIndicator
@@ -1468,19 +1471,27 @@ function NoQueueRow({
                       is what the connector spans. `last:pb-0` reads
                       `&:last-child`, and the trigger is NOT the last child
                       here: the Post button and the separator come after it. So
-                      the 48px never dropped away, and the last step of every
+                      the padding never dropped away, and the last step of every
                       row ended in it — a one-stage platform (Shopee) showed a
-                      lone Posting step with 48px of blank under it, and the
-                      two-stage ones (Threads, Facebook) showed the same gap
-                      below their Comment (reported 2026-09-26).
+                      lone Posting step with blank space under it, and the
+                      two-stage ones showed the same gap below their Comment
+                      (reported 2026-09-26).
 
                       `isLast` decides it in code, which is the same answer
                       `last:` was reaching for, and it cannot be defeated by a
-                      sibling added later. */}
+                      sibling added later.
+
+                      `pb-6`, not ReUI's own `pb-12`: the three stepper branches
+                      had drifted to 24px, 48px and 24px for the SAME gap, so a
+                      platform that already had an Unggahan sat closer together
+                      than its neighbour that did not — the distance read as
+                      meaning something it does not (reported 2026-09-27). All
+                      three now use the spacing the queue rows already did. */}
                   <StepperTrigger
                     className={cn(
                       'min-w-0 flex-1 items-start gap-2.5',
-                      isLast ? 'pb-0' : 'pb-12',
+                      /* `pb-6`, matching every other stepper here. */
+                      isLast ? 'pb-0' : 'pb-6',
                     )}
                   >
                     <StepperIndicator>{index + 1}</StepperIndicator>
