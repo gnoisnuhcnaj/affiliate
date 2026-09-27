@@ -2,7 +2,6 @@
 
 import { cn } from '@/lib/utils'
 import { BorderTrail } from '@/components/core/border-trail'
-import { EASE_OUT } from '@/components/motion-provider'
 import { GalleryCardMedia } from './gallery-grid'
 import { useBusinessNow } from './use-business-now'
 import { logoInvertsOnDark, platformLogo } from '@/lib/platform-logo'
@@ -198,10 +197,11 @@ export function WorkspaceList({
                 ONE instance is ever mounted, for the selected row alone, which
                 is what keeps the animation cheap (see BorderTrail's notes). */}
             {/* The selection beacon: a comet riding the selected row's border.
-                It is a CONTINUOUS loop, shortened to 1.2s here — the strips use
-                3s, the component default is 5s. Shorter because this list is
-                mounted for the whole session and worked for hours at a time, so
-                a slow orbit reads as ambient motion on the app's busiest surface.
+                It runs on the component's own 5s default — a comet that circles
+                a 36px square any faster reads as a flicker, not a beacon. An
+                earlier pass here set 1.2s to make the loop feel less ambient on
+                a list that stays mounted for the whole session; in the browser
+                it just looked frantic, so the default is back.
 
                 How the loop is stopped: it ISN'T, and that is a deliberate
                 outcome, not an oversight. `BorderTrail` merges its caller
@@ -221,8 +221,7 @@ export function WorkspaceList({
 
                 Both attempts shipped a DEAD comet, which is worse than a
                 looping one, so the loop stayed. A continuous beacon on the
-                selected row is the accepted cost; a short `duration` is the only
-                lever a caller has, and this row uses 1.2s.
+                selected row is the accepted cost.
 
                 No `key` here, and none needed: changing selection unmounts the
                 comet from the row that lost it and mounts a fresh one in the row
@@ -232,15 +231,20 @@ export function WorkspaceList({
                 to re-run, the fix is to restore the `key` — it is free, since
                 the comet is finite now and nothing is inherited on remount.)
 
-                `ease: EASE_OUT` is the shared catalog curve, same as
-                `--ease-out-strong` in globals.css. The comet is an ENTRANCE — it
-                travels the border to arrive at the selection — and the rule for
-                those is ease-out, not the generic `easeOut` string (which is
-                `cubic-bezier(0,0,0.58,1)`, covering only 16% of its distance in
-                the first 10% of its time against 40% here). It reads hesitant:
-                the beacon drifts before it commits to arriving.
+                `ease: 'linear'`, and that is NOT an oversight — an earlier pass
+                here put `EASE_OUT` on the comet, reasoning that it is an
+                entrance so entrances take ease-out. Wrong on both counts,
+                measured in the browser. This is a CONTINUOUS LOOP, and the
+                catalog's own rule for those is linear: `EASE_OUT` covers 87% of
+                its distance in the first 10% of its time, so the comet rocketed
+                to the corner and then sat motionless for 90% of every lap —
+                measured at 98.7% → 99.9% → 4.9% → 43% over 2.5s. The rule
+                "entrance → ease-out" is for a transition that RUNS ONCE and
+                lands; an orbit that restarts forever is constant motion, and
+                decelerating into a corner it immediately leaves reads as a
+                hitch, not an arrival.
             */}
-            {selected && <BorderTrail size={36} transition={{ type: 'tween', duration: 1.2, ease: EASE_OUT }} />}
+            {selected && <BorderTrail size={36} transition={{ type: 'tween', duration: 5, ease: 'linear' }} />}
             {/* The SAME card as the gallery's — media and the
                 ID/jenis/metode/freshness overlay — because a Content should
                 not look like a different thing depending on where you see it.
