@@ -907,11 +907,21 @@ export function UnggahanPanel() {
           <div className="w-full space-y-2.5">
             <Card className="p-0">
               <DataGridContainer>
-                {/* The one place the table is bounded, and the shape the rest of
-                    this app already uses (`gallery-upload-sheet.tsx:330`): a
-                    `max-h` cap plus the scroller that goes with it. A cap can
-                    only shrink, never clip — a short result set simply leaves
-                    the table shorter instead of stretching to fill.
+                {/* `h-`, NOT `max-h` — and the difference is the whole ballgame.
+
+                    The Viewport inside renders `size-full` (`h-full`), and a
+                    percentage height only resolves against a parent with a
+                    DEFINITE height. `max-h` is a ceiling, not a height: with
+                    only that, `h-full` falls back to `auto`, the viewport grows
+                    to fit all its rows, and the scrollbar never appears because
+                    nothing overflows it. The outer box then clips at the cap
+                    and the rows past the edge are simply unreachable.
+
+                    That is not hypothetical — it is what `max-h-` produced here:
+                    the viewport measured 984px tall inside a 680px box, with
+                    zero scrollable range, and rows 11-15 sat in the DOM with
+                    nowhere to scroll to. `c-data-grid-27` avoids it the obvious
+                    way, by passing a real height (`h-[480px]`).
 
                     `144px` is the chrome above and below: the layout's `py-6`
                     (48), the sidebar's inset `m-2` (16, desktop only), the
@@ -920,13 +930,9 @@ export function UnggahanPanel() {
                     2px of slack.
 
                     It was 152px, and 10 of those paid for the paginator this
-                    table no longer has. That 10px is deliberately NOT returned
-                    to the table: the brief was +8px, so the number moved 152 →
-                    144 and the freed paginator allowance stays as slack at the
-                    bottom edge. It is worth spending once the table's real
-                    height has been measured in the browser — the budget is a
-                    subtraction of estimates, and this is the one line that
-                    moves when an estimate is wrong.
+                    table no longer has. The brief asked for +8px, so the number
+                    moved 152 → 144 and the freed paginator allowance stayed as
+                    slack at the bottom edge rather than going back to the table.
 
                     It is a subtraction of estimates, so it is deliberately one
                     obvious number rather than spread across several wrappers —
@@ -935,14 +941,8 @@ export function UnggahanPanel() {
                     cap and this one; two subtractions compete and the tighter
                     one wins silently, which is how 15 rows came to show 11.
                     That page-level cap, and the page-level gap that doubled the
-                    space above the table, have both been removed.
-
-                    No `overflow-hidden` on the scroller. It is in the ReUI
-                    example, where it is harmless because nothing bounds the
-                    box; once something does, it cuts the rows past the edge
-                    with nowhere to scroll to. The base-ui Viewport inside
-                    scrolls on its own. */}
-                <DataGridScrollArea className="max-h-[calc(100dvh-144px)] w-full">
+                    space above the table, have both been removed. */}
+                <DataGridScrollArea className="h-[calc(100dvh-144px)] w-full">
                   {/* The virtual table, not the plain one. It renders only the
                       rows in view, so a set that keeps growing costs the same
                       to scroll — which is the whole reason for choosing it
