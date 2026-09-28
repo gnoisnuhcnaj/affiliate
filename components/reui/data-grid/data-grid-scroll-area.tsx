@@ -51,6 +51,17 @@ type DataGridScrollAreaProps = Omit<
 > & {
   children: ReactNode
   orientation?: DataGridScrollAreaOrientation
+  /**
+   * Classes for the scrolling VIEWPORT, which is the element that actually
+   * scrolls — `className` lands on the Root, and Root is not the scroller.
+   *
+   * Exists for properties that do not cascade, `overscroll-behavior` being the
+   * one that motivated it: setting `overscroll-contain` on Root leaves the
+   * Viewport at `auto`, so the pull-to-refresh rubber-band survives. Opt-in
+   * rather than a default so grids that DO want the page to take the gesture
+   * keep it.
+   */
+  viewportClassName?: string
 }
 
 function clamp(value: number, min: number, max: number) {
@@ -91,6 +102,7 @@ function DataGridScrollArea({
   children,
   className,
   orientation = "both",
+  viewportClassName,
   ...props
 }: DataGridScrollAreaProps) {
   const { props: dataGridProps, table } = useDataGrid()
@@ -406,7 +418,7 @@ function DataGridScrollArea({
         <ScrollAreaPrimitive.Viewport
           ref={viewportRef}
           data-slot="scroll-area-viewport"
-          className="size-full"
+          className={cn("size-full", viewportClassName)}
         >
           <ScrollAreaPrimitive.Content data-slot="scroll-area-content">
             {children}

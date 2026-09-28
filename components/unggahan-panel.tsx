@@ -953,8 +953,24 @@ export function UnggahanPanel() {
                     cap and this one; two subtractions compete and the tighter
                     one wins silently, which is how 15 rows came to show 11.
                     That page-level cap, and the page-level gap that doubled the
-                    space above the table, have both been removed. */}
-                <DataGridScrollArea className="h-[calc(100dvh-120px)] w-full">
+                    space above the table, have both been removed.
+
+                    `overscroll-contain` is what stops the rubber-band. Dragging
+                    down at the top of the table used to pull the whole thing
+                    with it — the pull-to-refresh gesture — because every
+                    scroller in the chain was `overscroll-behavior: auto`, so
+                    the gesture reached the document even though the document
+                    had nowhere to scroll. `contain` ends the chain at the
+                    scroller: the table gives on its own and the page stays put.
+
+                    It goes on `viewportClassName`, not `className`, because the
+                    Viewport is the scroller and `overscroll-behavior` does not
+                    cascade — on Root it reads `contain` while the Viewport
+                    stays `auto`, which fixes nothing. */}
+                <DataGridScrollArea
+                  className="h-[calc(100dvh-120px)] w-full"
+                  viewportClassName="overscroll-contain"
+                >
                   {/* The virtual table, not the plain one. It renders only the
                       rows in view, so a set that keeps growing costs the same
                       to scroll — which is the whole reason for choosing it
