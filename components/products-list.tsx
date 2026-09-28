@@ -351,10 +351,20 @@ export function ProductsList({
                   `auto`, the viewport grows to fit every row, and the scrollbar
                   never appears because nothing overflows it.
 
-                  `142px` is the chrome above and below: the layout's `py-6`
+                  `120px` is the chrome above and below: the layout's `py-6`
                   (48), the sidebar's inset `m-2` (8 top + 8 bottom, desktop
                   only), the control row (~40), the TabsContent `mt-4` (16), and
-                  the 22px wanted between the table and the viewport edge.
+                  the 22px wanted between the table and the viewport edge —
+                  142, less the 24px handed back to the table, less 2px of
+                  rounding slack (sub-pixel heights otherwise push the page
+                  2px past the fold and the whole page starts scrolling).
+
+                  The floor is 112px — the chrome ABOVE the table alone. Past
+                  that the table's bottom edge drops below the fold and the
+                  whole page starts scrolling instead of just the table. 120
+                  keeps 28px for the control row WRAPPING to a second line on a
+                  narrow window; at the floor exactly, a wrapped filter would
+                  push the page into that scroll.
 
                   `overscroll-contain` goes on `viewportClassName`, not
                   `className`: the Viewport is the scroller, and
@@ -362,7 +372,7 @@ export function ProductsList({
                   `contain` while the Viewport stays `auto`, which fixes
                   nothing. */}
               <DataGridScrollArea
-                className="h-[calc(100dvh-142px)] w-full"
+                className="h-[calc(100dvh-120px)] w-full"
                 viewportClassName="overscroll-contain"
               >
                 <DataGridTableVirtual />
