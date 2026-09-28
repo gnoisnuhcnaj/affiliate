@@ -18,7 +18,6 @@ import {
 import type { DateRange } from 'react-day-picker'
 import {
   type ColumnDef,
-  type PaginationState,
   type RowSelectionState,
   type SortingState,
   useTable,
@@ -48,9 +47,12 @@ import {
   type DataGridFeatures,
 } from '@/components/reui/data-grid/data-grid'
 import { DataGridColumnHeader } from '@/components/reui/data-grid/data-grid-column-header'
-import { DataGridPagination } from '@/components/reui/data-grid/data-grid-pagination'
 import { DataGridScrollArea } from '@/components/reui/data-grid/data-grid-scroll-area'
-import { DataGridTable, DataGridTableRowSelect, DataGridTableRowSelectAll } from '@/components/reui/data-grid/data-grid-table'
+import {
+  DataGridTableRowSelect,
+  DataGridTableRowSelectAll,
+} from '@/components/reui/data-grid/data-grid-table'
+import { DataGridTableVirtual } from '@/components/reui/data-grid/data-grid-table-virtual'
 import {
   formatDeltaValue,
   formatMetricValue,
@@ -83,9 +85,6 @@ const PLATFORM_KEYS = Object.keys(PLATFORM_LABELS)
  * reported outside this list are appended as extra columns dynamically.
  */
 const METRIC_COLUMNS = ['views', 'likes', 'comments', 'shares', 'saves', 'klikEtalase', 'sales', 'revenue'] as const
-
-/** Rows per page; the count the paginator offers is its own default list. */
-const PAGE_SIZE = 25
 
 /**
  * A publication link plus the moment it went out.
@@ -300,7 +299,22 @@ export function UnggahanPanel() {
 
   const selectedIds = useMemo(() => Object.keys(rowSelection), [rowSelection])
 
-  const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize: PAGE_SIZE })
+  // No infinite-scroll window here, on purpose. `c-data-grid-27` — the ReUI
+  // example for exactly this — hands the whole set to the virtualizer and stops
+  // there: the virtualization IS the "infinite" part. Only the rows in view
+  // exist in the DOM, so a thousand rows scroll as cheaply as ten, and there is
+  // no window to grow, no end-of-list trigger, and no step size that can drift
+  // out of sync with the data. A window on top of a virtualizer buys nothing
+  // and is one more thing that can silently cap what renders.
+  //
+  // `manualPagination` is what makes "the whole set" reach the grid. The
+  // shared feature bundle registers a paginated row model, and v9's final row
+  // model is the PAGINATED one (`coreRowModelsFeature.utils.js:178`), which
+  // slices to the page size — 10 by default
+  // (`rowPaginationFeature.utils.js:5`) — unless `manualPagination` opts out
+  // and hands back the pre-paginated rows. Without this flag the table renders
+  // 10 rows however many it was given, which is the "15 rows came to show 11"
+  // failure recorded at the height cap below.
 
   // The grid's own sort state. It is separate from `sortOrder` above because
   // that one sorts by the `uploadedAt` STRING before the data reaches the grid
@@ -686,13 +700,17 @@ export function UnggahanPanel() {
 
   const table = useTable({
     features: dataGridFeatures,
+    // The whole filtered set, unsliced — see the note above on why there is no
+    // window. Paired with `manualPagination` below, which is what keeps the
+    // paginated row model from cutting it to 10.
     data: sorted,
+    // See above: the grid's own sort is applied to `sorted`, and pagination is
+    // expected to have happened before the data arrives — which it has not.
+    manualPagination: true,
     columns,
     getRowId: (u: UnggahanData) => u.id,
-    pageCount: Math.ceil(sorted.length / PAGE_SIZE),
     enableRowSelection: true,
-    state: { pagination, sorting, rowSelection },
-    onPaginationChange: setPagination,
+    state: { sorting, rowSelection },
     onSortingChange: setSorting,
     onRowSelectionChange: setRowSelection,
   })
@@ -748,7 +766,20 @@ export function UnggahanPanel() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      {/* ONE control row, the same shape /content uses: page title, then the
+          filters immediately right of it, then the page action pinned to the
+          row's real right edge by `ml-auto`. The row wraps rather than
+          scrolling, so nothing is clipped on a narrow window.
+
+          The title lives HERE rather than in `page.tsx` for the reason
+          `content-view-switcher` documents: a heading rendered above this row
+          would need its own flex box, and the two would fight over wrapping.
+          What differs from /content is the bulk-action cluster — it appears
+          only while rows are selected, so it sits at the left of the action
+          group rather than replacing it, and a selection can never push the
+          New Upload button off the row. */}
+      <div className="flex flex-wrap items-center gap-3">
+        <h2 className="shrink-0 text-2xl font-semibold tracking-tight">Uploaded</h2>
         <div className="flex flex-wrap items-center gap-2">
           <Select value={platformFilter} onValueChange={setPlatformFilter}>
             <SelectTrigger className="w-[170px]">
@@ -808,7 +839,11 @@ export function UnggahanPanel() {
             {filtered.length} unggahan
           </span>
         </div>
-        <div className="flex items-center gap-2">
+        {/* `ml-auto` targets the ROW's right edge, not this block's — the same
+            reasoning `content-view-switcher` records at its own action slot.
+            Inside the block it would only reach the block's edge, which sits
+            mid-row once the filters wrap. */}
+        <div className="ml-auto flex shrink-0 items-center gap-2">
           {selectedIds.length > 0 && (
             <>
               <span className="text-sm text-muted-foreground">{selectedIds.length} dipilih</span>
@@ -872,12 +907,56 @@ export function UnggahanPanel() {
           <div className="w-full space-y-2.5">
             <Card className="p-0">
               <DataGridContainer>
-                <DataGridScrollArea className="w-full overflow-hidden">
-                  <DataGridTable />
+                {/* The one place the table is bounded, and the shape the rest of
+                    this app already uses (`gallery-upload-sheet.tsx:330`): a
+                    `max-h` cap plus the scroller that goes with it. A cap can
+                    only shrink, never clip — a short result set simply leaves
+                    the table shorter instead of stretching to fill.
+
+                    `144px` is the chrome above and below: the layout's `py-6`
+                    (48), the sidebar's inset `m-2` (16, desktop only), the
+                    control row (~40), the gap to the table (16), and the 22px
+                    wanted between the table and the viewport edge — 142, plus
+                    2px of slack.
+
+                    It was 152px, and 10 of those paid for the paginator this
+                    table no longer has. That 10px is deliberately NOT returned
+                    to the table: the brief was +8px, so the number moved 152 →
+                    144 and the freed paginator allowance stays as slack at the
+                    bottom edge. It is worth spending once the table's real
+                    height has been measured in the browser — the budget is a
+                    subtraction of estimates, and this is the one line that
+                    moves when an estimate is wrong.
+
+                    It is a subtraction of estimates, so it is deliberately one
+                    obvious number rather than spread across several wrappers —
+                    when it needs nudging, this is the one line to change. An
+                    earlier version spread the same budget between a page-level
+                    cap and this one; two subtractions compete and the tighter
+                    one wins silently, which is how 15 rows came to show 11.
+                    That page-level cap, and the page-level gap that doubled the
+                    space above the table, have both been removed.
+
+                    No `overflow-hidden` on the scroller. It is in the ReUI
+                    example, where it is harmless because nothing bounds the
+                    box; once something does, it cuts the rows past the edge
+                    with nowhere to scroll to. The base-ui Viewport inside
+                    scrolls on its own. */}
+                <DataGridScrollArea className="max-h-[calc(100dvh-144px)] w-full">
+                  {/* The virtual table, not the plain one. It renders only the
+                      rows in view, so a set that keeps growing costs the same
+                      to scroll — which is the whole reason for choosing it
+                      over a plain table.
+
+                      No `onFetchMore`, so this stays out of the grid's infinite
+                      mode (which `data-grid-table-virtual.tsx:697` keys off
+                      `typeof onFetchMore === 'function'`): there is nothing to
+                      fetch, because every row is already in `data` and there
+                      is no window to grow. */}
+                  <DataGridTableVirtual />
                 </DataGridScrollArea>
               </DataGridContainer>
             </Card>
-            <DataGridPagination />
           </div>
         </DataGrid>
       )}
