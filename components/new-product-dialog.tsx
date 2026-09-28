@@ -17,7 +17,6 @@ import { Button } from '@/components/ui/button'
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogTitle,
   DialogTrigger,
@@ -363,11 +362,6 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
           <div className="flex items-start justify-between gap-3 border-b p-6 pb-4">
             <div className="min-w-0">
               <DialogTitle className="text-lg">Register Produk</DialogTitle>
-              <DialogDescription>
-                {showAffiliateFields
-                  ? 'Daftarkan produk beserta foto 9:16 dan link. Link affiliate opsional — isi bersama akun pemiliknya.'
-                  : 'Daftarkan produk beserta foto 9:16 dan link produk. Link affiliate diisi admin atau editor yang diberi hak.'}
-              </DialogDescription>
             </div>
             <Button
               variant="ghost"
@@ -538,7 +532,7 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
           )}
           <Separator />
           <Field data-invalid={picField.invalid(!picFilled, attempted)}>
-            <FieldLabel>PIC yang meregister</FieldLabel>
+            <FieldLabel>PIC Register</FieldLabel>
             <Select
               value={picMemberId ?? undefined}
               onValueChange={(v) => {
