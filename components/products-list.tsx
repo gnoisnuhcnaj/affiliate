@@ -1,22 +1,25 @@
 'use client'
 
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
+import { type ColumnDef, type SortingState, useTable } from '@tanstack/react-table'
+import {
+  DataGrid,
+  DataGridContainer,
+  dataGridFeatures,
+  type DataGridFeatures,
+} from '@/components/reui/data-grid/data-grid'
+import { DataGridColumnHeader } from '@/components/reui/data-grid/data-grid-column-header'
+import { DataGridScrollArea } from '@/components/reui/data-grid/data-grid-scroll-area'
+import { DataGridTableVirtual } from '@/components/reui/data-grid/data-grid-table-virtual'
 import { ProductForGallery } from './product-gallery'
 import {
   ProductCarouselModal,
   type ProductForCarousel,
 } from './product-carousel-modal'
 import { ProductRegistryDrawer } from './product-registry-drawer'
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { formatDateTime } from '@/lib/format'
 import { affiliateAccountLabel, affiliateLinkLabel } from '@/lib/affiliate-labels'
 import { canEditAffiliateLinks } from '@/lib/pages'
@@ -89,15 +92,21 @@ export function ProductsList({
     [products, extraFilenames],
   )
 
-  const openRow = (product: ProductForGallery) => {
-    if (!product.photoFilename) {
-      setSelectedProduct(product)
-      return
-    }
-    const index = carouselItems.findIndex((p) => p.filename === product.photoFilename)
-    setSelectedSlideIndex(index !== -1 ? index : 0)
-    setShowCarousel(true)
-  }
+  // Stable identity, because both the grid's `onRowClick` and the column defs
+  // read it. It closes over `carouselItems`, so it must be rebuilt when that
+  // list changes — but not on every drawer open.
+  const openRow = useCallback(
+    (product: ProductForGallery) => {
+      if (!product.photoFilename) {
+        setSelectedProduct(product)
+        return
+      }
+      const index = carouselItems.findIndex((p) => p.filename === product.photoFilename)
+      setSelectedSlideIndex(index !== -1 ? index : 0)
+      setShowCarousel(true)
+    },
+    [carouselItems],
+  )
 
   // One mapping, three drawer call sites (carousel, photo-less row, Aksi).
   // The registry item IS the primary product row, so the snapshot mirrors it.
@@ -113,147 +122,255 @@ export function ProductsList({
     uploadedAt: p.createdAt,
   })
 
+  // The grid's per-column sort. Separate from the switcher's own filtering,
+  // which already narrowed `products` before this component ever saw it.
+  const [sorting, setSorting] = useState<SortingState>([])
+
+  /**
+   * Every column, as a v9 column def.
+   *
+   * The cell bodies are carried over from the old `<TableCell>` JSX unchanged —
+   * only the container moved. `LinkCell` is reused as-is.
+   *
+   * `showAffiliateAction` is in the dependency list on purpose: the Aksi column
+   * is conditional, so leaving it out would render a header with no column (or
+   * the reverse) when the viewer changes.
+   */
+  const columns = useMemo<ColumnDef<DataGridFeatures, ProductForGallery>[]>(() => {
+    /** The affiliate account name, the same string the cell shows. */
+    const accountLabel = (p: ProductForGallery, platform: 'shopee' | 'tiktok') =>
+      p.affiliateLinks?.[platform]?.accountName ?? ''
+
+    const base: ColumnDef<DataGridFeatures, ProductForGallery>[] = [
+      {
+        id: 'foto',
+        header: ({ column }) => <DataGridColumnHeader title="Foto" column={column} visibility />,
+        cell: ({ row }) =>
+          row.original.photoFilename ? (
+            // Thumbnail saja, namanya menyusul di kolom berikutnya.
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={`/photos/${row.original.photoFilename}`}
+              alt={row.original.name}
+              loading="lazy"
+              decoding="async"
+              className="h-8 w-8 rounded object-cover"
+            />
+          ) : (
+            <span className="text-muted-foreground text-sm">—</span>
+          ),
+        enableSorting: false,
+        enableHiding: false,
+        size: 70,
+        enableResizing: false,
+      },
+      {
+        accessorKey: 'brand',
+        id: 'brand',
+        header: ({ column }) => <DataGridColumnHeader title="Brand" column={column} visibility />,
+        cell: ({ row }) =>
+          row.original.brand ? <Badge variant="secondary">{row.original.brand}</Badge> : null,
+        sortFn: 'text',
+        size: 140,
+        enableResizing: false,
+      },
+      {
+        accessorKey: 'name',
+        id: 'name',
+        header: ({ column }) => <DataGridColumnHeader title="Nama Produk" column={column} visibility />,
+        cell: ({ row }) => <span className="font-medium">{row.original.name}</span>,
+        sortFn: 'text',
+        size: 200,
+      },
+      {
+        // Link produk — catalog URL, no commission tracking.
+        accessorKey: 'shopeeLink',
+        id: 'shopeeLink',
+        header: ({ column }) => <DataGridColumnHeader title="Link produk Shopee" column={column} visibility />,
+        cell: ({ row }) => <LinkCell link={row.original.shopeeLink} />,
+        accessorFn: (p) => p.shopeeLink,
+        sortFn: 'text',
+        size: 180,
+      },
+      {
+        accessorKey: 'tiktokLink',
+        id: 'tiktokLink',
+        header: ({ column }) => <DataGridColumnHeader title="Link produk TikTok" column={column} visibility />,
+        cell: ({ row }) => <LinkCell link={row.original.tiktokLink} />,
+        accessorFn: (p) => p.tiktokLink ?? '',
+        sortFn: 'text',
+        size: 180,
+      },
+      {
+        id: 'affiliateShopeeLink',
+        header: ({ column }) => (
+          <DataGridColumnHeader title={affiliateLinkLabel('shopee')} column={column} visibility />
+        ),
+        cell: ({ row }) => <LinkCell link={row.original.affiliateLinks?.shopee?.link} />,
+        accessorFn: (p) => p.affiliateLinks?.shopee?.link ?? '',
+        sortFn: 'text',
+        size: 180,
+      },
+      {
+        // Affiliate - Akun Shopee — pemilik link, penerima komisi.
+        id: 'affiliateShopeeAccount',
+        header: ({ column }) => (
+          <DataGridColumnHeader title={affiliateAccountLabel('shopee')} column={column} visibility />
+        ),
+        cell: ({ row }) => {
+          const name = accountLabel(row.original, 'shopee')
+          return name ? <Badge variant="outline">{name}</Badge> : (
+            <span className="text-muted-foreground text-sm">—</span>
+          )
+        },
+        accessorFn: (p) => accountLabel(p, 'shopee'),
+        sortFn: 'text',
+        size: 140,
+        enableResizing: false,
+      },
+      {
+        id: 'affiliateTiktokLink',
+        header: ({ column }) => (
+          <DataGridColumnHeader title={affiliateLinkLabel('tiktok')} column={column} visibility />
+        ),
+        cell: ({ row }) => <LinkCell link={row.original.affiliateLinks?.tiktok?.link} />,
+        accessorFn: (p) => p.affiliateLinks?.tiktok?.link ?? '',
+        sortFn: 'text',
+        size: 180,
+      },
+      {
+        id: 'affiliateTiktokAccount',
+        header: ({ column }) => (
+          <DataGridColumnHeader title={affiliateAccountLabel('tiktok')} column={column} visibility />
+        ),
+        cell: ({ row }) => {
+          const name = accountLabel(row.original, 'tiktok')
+          return name ? <Badge variant="outline">{name}</Badge> : (
+            <span className="text-muted-foreground text-sm">—</span>
+          )
+        },
+        accessorFn: (p) => accountLabel(p, 'tiktok'),
+        sortFn: 'text',
+        size: 140,
+        enableResizing: false,
+      },
+      {
+        accessorKey: 'picName',
+        id: 'picName',
+        header: ({ column }) => <DataGridColumnHeader title="PIC" column={column} visibility />,
+        cell: ({ row }) =>
+          row.original.picName ? (
+            <Badge variant="outline">{row.original.picName}</Badge>
+          ) : (
+            <span className="text-muted-foreground text-sm">—</span>
+          ),
+        accessorFn: (p) => p.picName ?? '',
+        sortFn: 'text',
+        size: 130,
+        enableResizing: false,
+      },
+      {
+        accessorKey: 'createdAt',
+        id: 'createdAt',
+        header: ({ column }) => <DataGridColumnHeader title="Dibuat" column={column} visibility />,
+        cell: ({ row }) => (
+          <span className="text-sm text-muted-foreground">{formatDateTime(row.original.createdAt)}</span>
+        ),
+        sortFn: 'datetime',
+        size: 180,
+        enableResizing: false,
+      },
+    ]
+
+    // Aksi — straight to the drawer's affiliate section, skipping the carousel
+    // a row click opens. Appended (not spliced in) so the data columns keep
+    // their order whether or not this viewer may see it.
+    if (!showAffiliateAction) return base
+
+    return [
+      ...base,
+      {
+        id: 'actions',
+        header: ({ column }) => (
+          <DataGridColumnHeader title="Aksi" column={column} className="justify-end" />
+        ),
+        cell: ({ row }) => (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={(e) => {
+              e.stopPropagation()
+              setActionProduct(row.original)
+            }}
+          >
+            Lengkapi
+          </Button>
+        ),
+        size: 120,
+        enableSorting: false,
+        enableHiding: false,
+        enableResizing: false,
+      },
+    ]
+  }, [showAffiliateAction])
+
+  const table = useTable({
+    features: dataGridFeatures,
+    data: products,
+    // The whole filtered set, unsliced. `manualPagination` is what stops v9's
+    // paginated row model (the bundle registers one) from cutting it to the
+    // default page size of 10.
+    manualPagination: true,
+    columns,
+    getRowId: (p: ProductForGallery) => p.id,
+    state: { sorting },
+    onSortingChange: setSorting,
+  })
+
   return (
     <div className="flex flex-col gap-4">
-      {/* Table — native shadcn: the component's own container is
-          overflow-x-auto and the table is w-full, so column widths are left to
-          the browser's content-based sizing. No min-w, no table-fixed, no
-          per-column widths: scrolling is accepted, and forcing widths here
-          fights the component instead of using it. */}
-      <div className="rounded-md border overflow-x-auto">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Foto</TableHead>
-              <TableHead>Brand</TableHead>
-              <TableHead>Nama Produk</TableHead>
-              <TableHead>Link produk Shopee</TableHead>
-              <TableHead>Link produk TikTok</TableHead>
-              <TableHead>{affiliateLinkLabel('shopee')}</TableHead>
-              <TableHead>{affiliateAccountLabel('shopee')}</TableHead>
-              <TableHead>{affiliateLinkLabel('tiktok')}</TableHead>
-              <TableHead>{affiliateAccountLabel('tiktok')}</TableHead>
-              <TableHead>PIC</TableHead>
-              <TableHead>Dibuat</TableHead>
-              {showAffiliateAction && <TableHead className="text-right">Aksi</TableHead>}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {products.map((product) => (
-              <TableRow
-                key={product.id}
-                onClick={() => openRow(product)}
-                className="cursor-pointer hover:bg-accent/50"
+      <DataGrid
+        table={table}
+        recordCount={products.length}
+        emptyMessage="Tidak ada produk yang cocok."
+        onRowClick={openRow}
+        tableLayout={{
+          width: 'auto',
+          columnsResizable: true,
+          columnsMovable: true,
+          columnsVisibility: true,
+          headerSticky: true,
+        }}
+      >
+        <div className="w-full">
+          <Card className="p-0">
+            <DataGridContainer>
+              {/* `h-`, NOT `max-h-`: the Viewport inside renders `h-full`, and
+                  a percentage height only resolves against a parent with a
+                  DEFINITE height. With only a `max-h`, `h-full` falls back to
+                  `auto`, the viewport grows to fit every row, and the scrollbar
+                  never appears because nothing overflows it.
+
+                  `142px` is the chrome above and below: the layout's `py-6`
+                  (48), the sidebar's inset `m-2` (8 top + 8 bottom, desktop
+                  only), the control row (~40), the TabsContent `mt-4` (16), and
+                  the 22px wanted between the table and the viewport edge.
+
+                  `overscroll-contain` goes on `viewportClassName`, not
+                  `className`: the Viewport is the scroller, and
+                  `overscroll-behavior` does not cascade — on Root it reads
+                  `contain` while the Viewport stays `auto`, which fixes
+                  nothing. */}
+              <DataGridScrollArea
+                className="h-[calc(100dvh-142px)] w-full"
+                viewportClassName="overscroll-contain"
               >
-                {/* Foto — thumbnail saja, namanya menyusul di kolom berikutnya. */}
-                <TableCell>
-                  {product.photoFilename ? (
-                    <>
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={`/photos/${product.photoFilename}`}
-                        alt={product.name}
-                        loading="lazy"
-                        decoding="async"
-                        className="h-8 w-8 rounded object-cover"
-                      />
-                    </>
-                  ) : (
-                    <span className="text-muted-foreground text-sm">—</span>
-                  )}
-                </TableCell>
-
-                {/* Brand */}
-                <TableCell>
-                  {product.brand && (
-                    <Badge variant="secondary">{product.brand}</Badge>
-                  )}
-                </TableCell>
-
-                {/* Nama Produk */}
-                <TableCell className="font-medium">{product.name}</TableCell>
-
-                {/* Link produk — catalog URL, no commission tracking */}
-                <TableCell>
-                  <LinkCell link={product.shopeeLink} />
-                </TableCell>
-                <TableCell>
-                  <LinkCell link={product.tiktokLink} />
-                </TableCell>
-
-                {/* Affiliate - Link Shopee */}
-                <TableCell>
-                  <LinkCell link={product.affiliateLinks?.shopee?.link} />
-                </TableCell>
-
-                {/* Affiliate - Akun Shopee — pemilik link, penerima komisi */}
-                <TableCell>
-                  {product.affiliateLinks?.shopee?.accountName ? (
-                    <Badge variant="outline">{product.affiliateLinks.shopee.accountName}</Badge>
-                  ) : (
-                    <span className="text-muted-foreground text-sm">—</span>
-                  )}
-                </TableCell>
-
-                {/* Affiliate - Link TikTok */}
-                <TableCell>
-                  <LinkCell link={product.affiliateLinks?.tiktok?.link} />
-                </TableCell>
-
-                {/* Affiliate - Akun TikTok */}
-                <TableCell>
-                  {product.affiliateLinks?.tiktok?.accountName ? (
-                    <Badge variant="outline">{product.affiliateLinks.tiktok.accountName}</Badge>
-                  ) : (
-                    <span className="text-muted-foreground text-sm">—</span>
-                  )}
-                </TableCell>
-
-                {/* PIC */}
-                <TableCell>
-                  {product.picName ? (
-                    <Badge variant="outline">{product.picName}</Badge>
-                  ) : (
-                    <span className="text-muted-foreground text-sm">—</span>
-                  )}
-                </TableCell>
-
-                {/* Created At */}
-                <TableCell>
-                  <span className="text-sm text-muted-foreground">
-                    {formatDateTime(product.createdAt)}
-                  </span>
-                </TableCell>
-
-                {/* Aksi — straight to the drawer's affiliate section, skipping
-                    the carousel a row click opens. */}
-                {showAffiliateAction && (
-                  <TableCell className="text-right">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        setActionProduct(product)
-                      }}
-                    >
-                      Lengkapi
-                    </Button>
-                  </TableCell>
-                )}
-              </TableRow>
-            ))}
-
-            {products.length === 0 && (
-              <TableRow>
-                <TableCell colSpan={showAffiliateAction ? 12 : 11} className="text-center py-8">
-                  <p className="text-muted-foreground">Tidak ada produk yang cocok.</p>
-                </TableCell>
-              </TableRow>
-            )}
-          </TableBody>
-        </Table>
-      </div>
+                <DataGridTableVirtual />
+              </DataGridScrollArea>
+            </DataGridContainer>
+          </Card>
+        </div>
+      </DataGrid>
 
       {/* Same carousel as the Gallery view (Edit → registry drawer) */}
       {showCarousel && (

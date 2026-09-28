@@ -1,15 +1,8 @@
 'use client'
 
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -18,6 +11,16 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { MoreHorizontal } from 'lucide-react'
+import { type ColumnDef, type SortingState, useTable } from '@tanstack/react-table'
+import {
+  DataGrid,
+  DataGridContainer,
+  dataGridFeatures,
+  type DataGridFeatures,
+} from '@/components/reui/data-grid/data-grid'
+import { DataGridColumnHeader } from '@/components/reui/data-grid/data-grid-column-header'
+import { DataGridScrollArea } from '@/components/reui/data-grid/data-grid-scroll-area'
+import { DataGridTableVirtual } from '@/components/reui/data-grid/data-grid-table-virtual'
 import { ProductCarouselModal } from './product-carousel-modal'
 import { QuickReportPopover, type QuickReportContent } from './quick-report-popover'
 import type { GalleryPhoto } from './gallery-grid'
@@ -29,21 +32,13 @@ import {
   mediaProxyUrl,
 } from '@/lib/photos'
 import { formatDateTime } from '@/lib/format'
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 
 // List view on the Content page. Filtering happens in ContentViewSwitcher
 // (shared with Gallery view); clicking a row opens the same carousel modal.
 export function ContentTableView({ contents }: { contents: GalleryPhoto[] }) {
   const [selectedSlideIndex, setSelectedSlideIndex] = useState<number>(0)
   const [showCarousel, setShowCarousel] = useState(false)
-  // Quick Report popover — a row's own report, anchored to its trigger button.
-  const [quickReport, setQuickReport] = useState<QuickReportContent | null>(null)
-  // When that popover was opened. Stamped at the menu click, NOT at mount: the
-  // menu restores focus to its own trigger as it unmounts, and that handoff's
-  // last hop lands seconds later — see keepOpenDuringFocusHandoff.
-  const [quickReportOpenedAt, setQuickReportOpenedAt] = useState(0)
-  // Which row's action menu is open — the Edit item opens the row's carousel.
-  const [menuRowId, setMenuRowId] = useState<string | null>(null)
 
   // The image modal only plays single contents & carousels. Memoized: both
   // derivations were rebuilt on every render (they only change with `contents`),
@@ -61,191 +56,239 @@ export function ContentTableView({ contents }: { contents: GalleryPhoto[] }) {
     [imageItems],
   )
 
-  const openCarousel = (photo: GalleryPhoto) => {
-    if (photo.jenis === 'reel') return // reels play inline in the thumbnail
-    const index = imageItems.findIndex((p) => p.id === photo.id)
-    setSelectedSlideIndex(index !== -1 ? index : 0)
-    setShowCarousel(true)
-  }
+  // Stable identity, because both the grid's `onRowClick` and the column
+  // defs read it. It closes over `imageItems`, so it must be rebuilt when the
+  // filtered set changes — but not on every menu open or popover stamp, which
+  // is what rebuilding all columns on each of those would cost.
+  const openCarousel = useCallback(
+    (photo: GalleryPhoto) => {
+      if (photo.jenis === 'reel') return // reels play inline in the thumbnail
+      const index = imageItems.findIndex((p) => p.id === photo.id)
+      setSelectedSlideIndex(index !== -1 ? index : 0)
+      setShowCarousel(true)
+    },
+    [imageItems],
+  )
+
+  // The grid's per-column sort. Separate from the switcher's own filtering,
+  // which already narrowed `contents` before this component ever saw it.
+  const [sorting, setSorting] = useState<SortingState>([])
+
+  /**
+   * Every column, as a v9 column def.
+   *
+   * The cell bodies are carried over from the old `<TableCell>` JSX unchanged —
+   * only the container moved. `ColumnDef` takes the feature bundle as its FIRST
+   * type argument, so the row type sits second, and cells still receive
+   * `row.original`.
+   */
+  const columns = useMemo<ColumnDef<DataGridFeatures, GalleryPhoto>[]>(() => {
+
+    /** The primary product's identity, the same string the cell shows. */
+    const productLabel = (p: GalleryPhoto) =>
+      p.products[0]
+        ? [p.products[0].brand, p.products[0].productName]
+            .map((s) => s.trim())
+            .filter(Boolean)
+            .join(' · ')
+        : ''
+
+    return [
+      {
+        accessorKey: 'contentCode',
+        id: 'contentCode',
+        header: ({ column }) => <DataGridColumnHeader title="ID Content" column={column} visibility />,
+        cell: ({ row }) => (
+          <span className="font-mono text-sm whitespace-nowrap">{row.original.contentCode ?? '—'}</span>
+        ),
+        accessorFn: (p) => p.contentCode ?? '',
+        sortFn: 'text',
+        size: 120,
+        enableResizing: false,
+      },
+      {
+        id: 'media',
+        header: ({ column }) => <DataGridColumnHeader title="Konten" column={column} visibility />,
+        cell: ({ row }) => {
+          const photo = row.original
+          return (
+            // The previewed slot can be a video for a reel OR for a carousel
+            // whose cover is one — render it as a video then.
+            photo.jenis === 'reel' || mediaKindFor(photo.filename) === 'video' ? (
+              <video
+                src={mediaProxyUrl(photo.jenis === 'reel' ? (photo.videoFilename ?? '') : photo.filename)}
+                controls
+                preload="metadata"
+                className="h-8 w-8 rounded bg-black object-cover"
+              />
+            ) : (
+              <span className="relative inline-block">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={mediaProxyUrl(photo.filename)}
+                  alt={libraryItemLabel(photo)}
+                  loading="lazy"
+                  decoding="async"
+                  className="h-8 w-8 rounded object-cover"
+                />
+                {photo.jenis === 'carousel' && (
+                  <span className="absolute -right-1.5 -top-1.5 rounded-full bg-primary px-1 text-[10px] font-medium leading-4 text-primary-foreground">
+                    ×{1 + (photo.slideFilenames?.length ?? 0)}
+                  </span>
+                )}
+              </span>
+            )
+          )
+        },
+        enableSorting: false,
+        enableHiding: false,
+        size: 80,
+        enableResizing: false,
+      },
+      {
+        accessorKey: 'jenis',
+        id: 'jenis',
+        header: ({ column }) => <DataGridColumnHeader title="Jenis" column={column} visibility />,
+        cell: ({ row }) => <Badge variant="outline">{JENIS_LABELS[row.original.jenis] ?? row.original.jenis}</Badge>,
+        sortFn: 'text',
+        size: 120,
+        enableResizing: false,
+      },
+      {
+        accessorKey: 'creationMethod',
+        id: 'creationMethod',
+        header: ({ column }) => (
+          <DataGridColumnHeader title="Metode Creation" column={column} visibility />
+        ),
+        cell: ({ row }) =>
+          // `secondary` reads as "not yet filled in" next to the filled
+          // `outline` method badges.
+          row.original.creationMethod ? (
+            <Badge variant="outline">{CREATION_METHOD_LABELS[row.original.creationMethod]}</Badge>
+          ) : (
+            <Badge variant="secondary">Belum diisi</Badge>
+          ),
+        accessorFn: (p) => p.creationMethod ?? '',
+        sortFn: 'text',
+        size: 160,
+        enableResizing: false,
+      },
+      {
+        id: 'products',
+        header: ({ column }) => <DataGridColumnHeader title="Produk" column={column} visibility />,
+        cell: ({ row }) => {
+          const photo = row.original
+          return photo.products[0] ? (
+            <div className="flex items-center gap-1.5">
+              <span className="truncate">{productLabel(photo)}</span>
+              {photo.products.length > 1 && (
+                <Badge variant="secondary" className="shrink-0">
+                  +{photo.products.length - 1}
+                </Badge>
+              )}
+            </div>
+          ) : (
+            <span className="text-muted-foreground text-sm">—</span>
+          )
+        },
+        accessorFn: productLabel,
+        sortFn: 'text',
+        size: 240,
+      },
+      {
+        accessorKey: 'picName',
+        id: 'picName',
+        header: ({ column }) => <DataGridColumnHeader title="PIC" column={column} visibility />,
+        cell: ({ row }) =>
+          row.original.picName ? (
+            <Badge variant="outline">{row.original.picName}</Badge>
+          ) : (
+            <span className="text-muted-foreground text-sm">—</span>
+          ),
+        sortFn: 'text',
+        size: 120,
+        enableResizing: false,
+      },
+      {
+        accessorKey: 'uploadedAt',
+        id: 'uploadedAt',
+        header: ({ column }) => <DataGridColumnHeader title="Diunggah" column={column} visibility />,
+        cell: ({ row }) => (
+          <span className="text-sm text-muted-foreground">{formatDateTime(row.original.uploadedAt)}</span>
+        ),
+        sortFn: 'datetime',
+        size: 180,
+        enableResizing: false,
+      },
+      {
+        id: 'actions',
+        header: ({ column }) => <DataGridColumnHeader title="Aksi" column={column} />,
+        cell: ({ row }) => <RowActions photo={row.original} openCarousel={openCarousel} />,
+        size: 60,
+        enableSorting: false,
+        enableHiding: false,
+        enableResizing: false,
+      },
+    ]
+  }, [openCarousel])
+
+  const table = useTable({
+    features: dataGridFeatures,
+    data: contents,
+    // The whole filtered set, unsliced. `manualPagination` is what stops v9's
+    // paginated row model (the bundle registers one) from cutting it to the
+    // default page size of 10.
+    manualPagination: true,
+    columns,
+    getRowId: (p: GalleryPhoto) => p.id,
+    state: { sorting },
+    onSortingChange: setSorting,
+  })
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="rounded-md border overflow-x-auto">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>ID Content</TableHead>
-              <TableHead>Konten</TableHead>
-              <TableHead>Jenis</TableHead>
-              <TableHead>Metode Creation</TableHead>
-              <TableHead>Produk</TableHead>
-              <TableHead>PIC</TableHead>
-              <TableHead>Diunggah</TableHead>
-              <TableHead className="w-0"><span className="sr-only">Aksi</span></TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {contents.map((photo) => (
-              <TableRow
-                key={photo.id}
-                onClick={() => openCarousel(photo)}
-                className={`${photo.jenis === 'reel' ? '' : 'cursor-pointer'} hover:bg-accent/50`}
+      <DataGrid
+        table={table}
+        recordCount={contents.length}
+        emptyMessage="Tidak ada konten yang cocok."
+        onRowClick={openCarousel}
+        tableLayout={{
+          width: 'auto',
+          columnsResizable: true,
+          columnsMovable: true,
+          columnsVisibility: true,
+          headerSticky: true,
+        }}
+      >
+        <div className="w-full">
+          <Card className="p-0">
+            <DataGridContainer>
+              {/* `h-`, NOT `max-h-`: the Viewport inside renders `h-full`, and
+                  a percentage height only resolves against a parent with a
+                  DEFINITE height. With only a `max-h`, `h-full` falls back to
+                  `auto`, the viewport grows to fit every row, and the scrollbar
+                  never appears because nothing overflows it.
+
+                  `142px` is the chrome above and below: the layout's `py-6`
+                  (48), the sidebar's inset `m-2` (8 top + 8 bottom, desktop
+                  only), the control row (~40), the TabsContent `mt-4` (16), and
+                  the 22px wanted between the table and the viewport edge.
+
+                  `overscroll-contain` goes on `viewportClassName`, not
+                  `className`: the Viewport is the scroller, and
+                  `overscroll-behavior` does not cascade — on Root it reads
+                  `contain` while the Viewport stays `auto`, which fixes
+                  nothing. */}
+              <DataGridScrollArea
+                className="h-[calc(100dvh-142px)] w-full"
+                viewportClassName="overscroll-contain"
               >
-                {/* ID Content — server-assigned identity ("NNN-S/C/R") */}
-                <TableCell className="font-mono text-sm whitespace-nowrap">
-                  {photo.contentCode ?? '—'}
-                </TableCell>
-
-                {/* Media-only preview — the list identifies items via other columns */}
-                <TableCell>
-                  {/* The previewed slot can be a video for a reel OR for a
-                      carousel whose cover is one — render it as a video then. */}
-                  {photo.jenis === 'reel' || mediaKindFor(photo.filename) === 'video' ? (
-                    <video
-                      src={mediaProxyUrl(photo.jenis === 'reel' ? (photo.videoFilename ?? '') : photo.filename)}
-                      controls
-                      preload="metadata"
-                      className="h-8 w-8 rounded bg-black object-cover"
-                    />
-                  ) : (
-                    <span className="relative inline-block">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={mediaProxyUrl(photo.filename)}
-                        alt={libraryItemLabel(photo)}
-                        loading="lazy"
-                        decoding="async"
-                        className="h-8 w-8 rounded object-cover"
-                      />
-                      {photo.jenis === 'carousel' && (
-                        <span className="absolute -right-1.5 -top-1.5 rounded-full bg-primary px-1 text-[10px] font-medium leading-4 text-primary-foreground">
-                          ×{1 + (photo.slideFilenames?.length ?? 0)}
-                        </span>
-                      )}
-                    </span>
-                  )}
-                </TableCell>
-
-                {/* Jenis */}
-                <TableCell>
-                  <Badge variant="outline">{JENIS_LABELS[photo.jenis] ?? photo.jenis}</Badge>
-                </TableCell>
-
-                {/* Metode Creation — same classification family as Jenis, so it
-                    sits right beside it. `secondary` reads as "not yet filled
-                    in" next to the filled `outline` method badges. */}
-                <TableCell>
-                  {photo.creationMethod ? (
-                    <Badge variant="outline">
-                      {CREATION_METHOD_LABELS[photo.creationMethod]}
-                    </Badge>
-                  ) : (
-                    <Badge variant="secondary">Belum diisi</Badge>
-                  )}
-                </TableCell>
-
-                {/* PRIMARY product identity + extra featured count */}
-                <TableCell className="max-w-56">
-                  {photo.products[0] ? (
-                    <div className="flex items-center gap-1.5">
-                      <span className="truncate">
-                        {[photo.products[0].brand, photo.products[0].productName]
-                          .map((s) => s.trim())
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </span>
-                      {photo.products.length > 1 && (
-                        <Badge variant="secondary" className="shrink-0">
-                          +{photo.products.length - 1}
-                        </Badge>
-                      )}
-                    </div>
-                  ) : (
-                    <span className="text-muted-foreground text-sm">—</span>
-                  )}
-                </TableCell>
-
-                {/* PIC */}
-                <TableCell>
-                  {photo.picName ? <Badge variant="outline">{photo.picName}</Badge> : <span className="text-muted-foreground text-sm">—</span>}
-                </TableCell>
-
-                {/* Uploaded At */}
-                <TableCell>
-                  <span className="text-sm text-muted-foreground">
-                    {formatDateTime(photo.uploadedAt)}
-                  </span>
-                </TableCell>
-
-                {/* Row actions — stopPropagation: the row itself opens the carousel.
-                    Edit opens the row's carousel (same morph surface as a click);
-                    Quick Report opens the popover anchored to this row. */}
-                <TableCell className="w-0">
-                  <DropdownMenu
-                    open={menuRowId === photo.id}
-                    onOpenChange={(open) => setMenuRowId(open ? photo.id : null)}
-                  >
-                    <DropdownMenuTrigger asChild>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label={`Aksi untuk ${photo.contentCode ?? 'konten'}`}
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <MoreHorizontal />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
-                      <DropdownMenuItem
-                        onSelect={() => {
-                          setMenuRowId(null)
-                          openCarousel(photo)
-                        }}
-                      >
-                        Edit
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        onSelect={(e) => {
-                          // Keep the menu's DOM event from closing the popover
-                          // we are about to open; the menu itself closes via state.
-                          e.preventDefault()
-                          setMenuRowId(null)
-                          setQuickReportOpenedAt(Date.now())
-                          setQuickReport(photo)
-                        }}
-                      >
-                        Quick Report - TikTok
-                      </DropdownMenuItem>
-                      {/* The trigger wraps a SPAN: a disabled menu item has
-                          pointer-events:none, so a direct asChild trigger
-                          never receives the hover and the tooltip is dead. */}
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <span className="flex w-full">
-                            {/* Disabled placeholder — Auto Schedule is coming soon. */}
-                            <DropdownMenuItem disabled className="flex-1">
-                              Auto Schedule
-                            </DropdownMenuItem>
-                          </span>
-                        </TooltipTrigger>
-                        <TooltipContent>Segera hadir</TooltipContent>
-                      </Tooltip>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </TableCell>
-              </TableRow>
-            ))}
-
-            {contents.length === 0 && (
-              <TableRow>
-                <TableCell colSpan={8} className="text-center py-8">
-                  <p className="text-muted-foreground">Tidak ada konten yang cocok.</p>
-                </TableCell>
-              </TableRow>
-            )}
-          </TableBody>
-        </Table>
-      </div>
+                <DataGridTableVirtual />
+              </DataGridScrollArea>
+            </DataGridContainer>
+          </Card>
+        </div>
+      </DataGrid>
 
       {/* Same carousel modal as Gallery view */}
       {showCarousel && (
@@ -255,6 +298,89 @@ export function ContentTableView({ contents }: { contents: GalleryPhoto[] }) {
           onClose={() => setShowCarousel(false)}
         />
       )}
+    </div>
+  )
+}
+
+/**
+ * One row's action menu and its Quick Report popover.
+ *
+ * These live in their own component, not inline in the column def, because the
+ * column defs are memoized on `openCarousel` alone. Holding `menuRowId` and the
+ * popover stamp up here means opening a menu does not rebuild every column,
+ * while the cell still re-renders on its own state change.
+ */
+function RowActions({
+  photo,
+  openCarousel,
+}: {
+  photo: GalleryPhoto
+  openCarousel: (photo: GalleryPhoto) => void
+}) {
+  // Which row's action menu is open — the Edit item opens the row's carousel.
+  const [menuRowId, setMenuRowId] = useState<string | null>(null)
+  // Quick Report popover — a row's own report, anchored to its trigger button.
+  const [quickReport, setQuickReport] = useState<QuickReportContent | null>(null)
+  // When that popover was opened. Stamped at the menu click, NOT at mount: the
+  // menu restores focus to its own trigger as it unmounts, and that handoff's
+  // last hop lands seconds later — see keepOpenDuringFocusHandoff.
+  const [quickReportOpenedAt, setQuickReportOpenedAt] = useState(0)
+
+  return (
+    <>
+      <DropdownMenu
+        open={menuRowId === photo.id}
+        onOpenChange={(open) => setMenuRowId(open ? photo.id : null)}
+      >
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`Aksi untuk ${photo.contentCode ?? 'konten'}`}
+            // The row itself opens the carousel (the grid's onRowClick), so the
+            // trigger's own click must not also bubble into it.
+            onClick={(e) => e.stopPropagation()}
+          >
+            <MoreHorizontal />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
+          <DropdownMenuItem
+            onSelect={() => {
+              setMenuRowId(null)
+              openCarousel(photo)
+            }}
+          >
+            Edit
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onSelect={(e) => {
+              // Keep the menu's DOM event from closing the popover we are about
+              // to open; the menu itself closes via state.
+              e.preventDefault()
+              setMenuRowId(null)
+              setQuickReportOpenedAt(Date.now())
+              setQuickReport(photo)
+            }}
+          >
+            Quick Report - TikTok
+          </DropdownMenuItem>
+          {/* The trigger wraps a SPAN: a disabled menu item has
+              pointer-events:none, so a direct asChild trigger never receives
+              the hover and the tooltip is dead. */}
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span className="flex w-full">
+                {/* Disabled placeholder — Auto Schedule is coming soon. */}
+                <DropdownMenuItem disabled className="flex-1">
+                  Auto Schedule
+                </DropdownMenuItem>
+              </span>
+            </TooltipTrigger>
+            <TooltipContent>Segera hadir</TooltipContent>
+          </Tooltip>
+        </DropdownMenuContent>
+      </DropdownMenu>
 
       {/* One-click report: prefilled from the content, one section per platform,
           each section becomes one Unggahan row on /upload.
@@ -272,12 +398,9 @@ export function ContentTableView({ contents }: { contents: GalleryPhoto[] }) {
           openedAt={quickReportOpenedAt}
           onOpenChange={(open) => !open && setQuickReport(null)}
         >
-          <span
-            aria-hidden
-            className="pointer-events-none fixed right-4 top-4 block h-0 w-0"
-          />
+          <span aria-hidden className="pointer-events-none fixed right-4 top-4 block h-0 w-0" />
         </QuickReportPopover>
       )}
-    </div>
+    </>
   )
 }
