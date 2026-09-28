@@ -86,10 +86,35 @@ export function keepOpenDuringRadixDropdown(event: OutsideEvent): void {
   const contentSelector = OVERLAY_TO_CONTENT[target.dataset.slot ?? '']
   if (!contentSelector) return
 
-  // No Radix dropdown open → an ordinary outside click; let it close.
-  if (!document.querySelector('[data-radix-popper-content-wrapper]')) return
+  // A dropdown is open → the original Radix case: the hit-test fell through the
+  // content onto the overlay, and the click was aimed at the menu.
+  if (document.querySelector('[data-radix-popper-content-wrapper]')) {
+    const content = target.parentElement?.querySelector<HTMLElement>(contentSelector)
+    suppressIfInside(event, clientX, clientY, content)
+    return
+  }
 
-  const content = target.parentElement?.querySelector<HTMLElement>(contentSelector)
+  // No dropdown. The overlay itself is a LAYER of its own — the Edit drawer
+  // that the carousel opened over itself. Clicking its backdrop is an ordinary
+  // click on that drawer's own scrim, which the drawer is entitled to handle,
+  // but the carousel behind it is NOT: Radix reads the same pointerdown as
+  // "outside the dialog" and dismisses the carousel, so the whole preview morph
+  // out from under a click aimed at the drawer's empty margin.
+  //
+  // Scoped to the DRAWER overlay on purpose. `dialog-overlay` matches too, and
+  // the dialog's own content is always mounted, so without this distinction
+  // every click on the preview's backdrop would stop closing the preview.
+  if (target.dataset.slot !== 'drawer-overlay') return
+  if (document.querySelector('[data-slot="drawer-content"]')) event.preventDefault()
+}
+
+/** Suppress when the pointer landed within `content`'s box, plus a tolerance. */
+function suppressIfInside(
+  event: OutsideEvent,
+  clientX: number,
+  clientY: number,
+  content: HTMLElement | null | undefined,
+): void {
   const box = content?.getBoundingClientRect()
   if (!box || box.width === 0) return
 
