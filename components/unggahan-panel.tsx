@@ -765,7 +765,7 @@ export function UnggahanPanel() {
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-6">
       {/* ONE control row, the same shape /content uses: page title, then the
           filters immediately right of it, then the page action pinned to the
           row's real right edge by `ml-auto`. The row wraps rather than
@@ -923,16 +923,28 @@ export function UnggahanPanel() {
                     nowhere to scroll to. `c-data-grid-27` avoids it the obvious
                     way, by passing a real height (`h-[480px]`).
 
-                    `144px` is the chrome above and below: the layout's `py-6`
+                    `120px` is the chrome above and below: the layout's `py-6`
                     (48), the sidebar's inset `m-2` (16, desktop only), the
-                    control row (~40), the gap to the table (16), and the 22px
-                    wanted between the table and the viewport edge — 142, plus
-                    2px of slack.
+                    control row (~40), the gap to the table (24, the `gap-6`
+                    above), and the 22px wanted between the table and the
+                    viewport edge — 150, less the 30px handed back to the table.
 
                     It was 152px, and 10 of those paid for the paginator this
-                    table no longer has. The brief asked for +8px, so the number
-                    moved 152 → 144 and the freed paginator allowance stayed as
-                    slack at the bottom edge rather than going back to the table.
+                    table no longer has. The brief then asked for +8px (152 →
+                    144), again for +32px (144 → 112), and finally for a
+                    wider gap between the heading and the table — which spent
+                    8px of height to buy 8px of air (112 → 120). The gap and
+                    this number are two halves of one change: widening one
+                    without shortening the other pushes the table's bottom
+                    edge below the fold, and the PAGE starts scrolling instead
+                    of the table.
+
+                    The floor is 88px — the chrome ABOVE the table alone, with
+                    the current `gap-6`. Past that the table's bottom edge drops
+                    below the fold and the whole page scrolls. 120 keeps 32px
+                    of room for the control row WRAPPING to a second line on a
+                    narrow window; at the floor exactly, a wrapped filter would
+                    push the page into that scroll.
 
                     It is a subtraction of estimates, so it is deliberately one
                     obvious number rather than spread across several wrappers —
@@ -942,7 +954,7 @@ export function UnggahanPanel() {
                     one wins silently, which is how 15 rows came to show 11.
                     That page-level cap, and the page-level gap that doubled the
                     space above the table, have both been removed. */}
-                <DataGridScrollArea className="h-[calc(100dvh-144px)] w-full">
+                <DataGridScrollArea className="h-[calc(100dvh-120px)] w-full">
                   {/* The virtual table, not the plain one. It renders only the
                       rows in view, so a set that keeps growing costs the same
                       to scroll — which is the whole reason for choosing it
