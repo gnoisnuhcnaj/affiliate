@@ -2,8 +2,9 @@ import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
 import { requireRole } from '@/lib/api-auth-middleware'
 import { listIntegrationMappings, recordConnectionStatuses } from '@/lib/api-auto-schedule'
-import { syncAccountConnections } from '@/lib/account-connection'
+import { syncAccountConnections, type ConnectionSyncDeps } from '@/lib/account-connection'
 import { getPostnifyClient, postnifyConfigured } from '@/lib/engines/postnify'
+import { DEFAULT_PROVIDER_ID } from '@/lib/engines/registry'
 
 /**
  * POST /api/accounts/sync-postnify — verify every mapped Akun against the engine.
@@ -30,8 +31,15 @@ export async function POST() {
   try {
     const db = await getDbOrThrow()
     const mappings = await listIntegrationMappings(db)
+    // One client per provider the mappings actually reference, so a second
+    // engine's rows are checked against that engine rather than this one
+    // (ADR-0035). With one provider today this is exactly the old behaviour.
+    const clientsByProvider: ConnectionSyncDeps['clientsByProvider'] = {
+      // Non-null: the guard above already returned 503 if there was no client.
+      [DEFAULT_PROVIDER_ID]: client,
+    }
     const results = await syncAccountConnections(mappings, {
-      client,
+      clientsByProvider,
       checkedAt: new Date().toISOString(),
     })
     // Status and time only — never the mapping. A failed check must not unlink

@@ -1,0 +1,1 @@
+ALTER TABLE "accounts" ADD COLUMN "engine_provider" text DEFAULT 'postnify' NOT NULL;

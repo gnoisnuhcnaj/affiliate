@@ -13,6 +13,11 @@ export interface ConnectionCheckRow {
   accountId: string
   /** Engine integration id, or null when this Akun was never linked. */
   integrationId: string | null
+  /**
+   * Which engine issued that id (ADR-0035). An id without its owner would make
+   * a second engine resolve every mapping through the same client.
+   */
+  providerId: string
   platform: string
   username: string
 }
@@ -34,7 +39,16 @@ export interface ConnectionCheckResult {
 export type ConnectionClient = Pick<EngineClient, 'listAccounts'>
 
 export interface ConnectionSyncDeps {
-  client: ConnectionClient
+  /**
+   * A client per provider. Keyed by provider id, because an integration id only
+   * means something to the machine that issued it — checking a PostNify id
+   * against a second engine's list would report every row broken (ADR-0035).
+   *
+   * A provider with no entry here is simply not checked: its rows keep whatever
+   * status they had, which is the same conservative shape as an unreachable
+   * engine.
+   */
+  clientsByProvider: Record<string, ConnectionClient>
   /** ISO timestamp recorded on every row that was actually verified. */
   checkedAt: string
 }
@@ -55,19 +69,37 @@ export async function syncAccountConnections(
   rows: ConnectionCheckRow[],
   deps: ConnectionSyncDeps,
 ): Promise<ConnectionCheckResult[]> {
-  let integrations: EngineAccount[]
-  try {
-    integrations = await deps.client.listAccounts()
-  } catch {
-    return rows.map((row) => ({ accountId: row.accountId, status: 'unknown' as const, checkedAt: null }))
+  // One list call per provider, and only for providers that actually have a row
+  // to check — asking an engine about nothing is a wasted round trip that can
+  // still fail for no reason.
+  const listedByProvider = new Map<string, Set<string> | null>()
+  const providerIds = [...new Set(rows.filter((r) => r.integrationId).map((r) => r.providerId))]
+  for (const providerId of providerIds) {
+    const client = deps.clientsByProvider[providerId]
+    // Null means "could not check", and null is what keeps a row from being
+    // reported broken: an engine we could not reach is not evidence that an
+    // account died.
+    listedByProvider.set(providerId, null)
+    if (!client) continue
+    try {
+      const accounts: EngineAccount[] = await client.listAccounts()
+      listedByProvider.set(providerId, new Set(accounts.map((a) => a.id)))
+    } catch {
+      // Left null on purpose — see above.
+    }
   }
-
-  const listed = new Set(integrations.map((i) => i.id))
 
   return rows.map((row) => {
     // No mapping: the Akun was never linked. That is "unknown", not "broken" —
     // nothing was lost, so it must not look like a failure.
     if (!row.integrationId) {
+      return { accountId: row.accountId, status: 'unknown' as const, checkedAt: null }
+    }
+    const listed = listedByProvider.get(row.providerId)
+    // Never checked (no client, or the engine was unreachable): report unknown
+    // with no timestamp, because claiming a verification that never happened
+    // is a lie the UI would render as a green badge.
+    if (listed === undefined || listed === null) {
       return { accountId: row.accountId, status: 'unknown' as const, checkedAt: null }
     }
     return {

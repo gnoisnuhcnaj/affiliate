@@ -1,5 +1,6 @@
 import { businessDateToday } from './day-window'
 import type { EngineClient, EngineSubmitResult } from './engines/types'
+import { autoPublishablePlatforms } from './engines/registry'
 import { renderCaption } from './settings'
 
 /**
@@ -51,16 +52,25 @@ export const PLATFORM_CHIP_ORDER = ['tiktok', 'shopee', 'threads', 'facebook'] a
 /**
  * Platforms the API engine can actually post to right now.
  *
+ * DERIVED from the registry (ADR-0035), so a new engine's capabilities arrive
+ * here without anyone editing this file. It is still exported rather than
+ * inlined because the queue's own tests and several rules read it.
+ *
  * Separate from AUTO_SCHEDULE_PLATFORMS on purpose. The queue shows work for
- * every target platform, but only these may be handed to the API: sending a
+ * every target platform, but only these may be handed to an engine: sending a
  * Shopee row there would fail — or worse, succeed at posting to the wrong
  * place. The page uses this to disable approval instead of failing at submit
  * time, which is what ADR-0022's "three engine classes" means in code.
+ *
+ * This is the union of every provider's `autoPublishablePlatforms`, which is
+ * narrower than what the engines can address: PostNify holds TikTok
+ * integrations, but posting there still needs a cart and music picked at
+ * upload time, so those rows stay manual until a browser engine exists.
  */
-export const API_SERVABLE_PLATFORMS = ['threads', 'facebook'] as const
+export const API_SERVABLE_PLATFORMS: readonly string[] = autoPublishablePlatforms()
 
 export function isApiServable(platform: string): boolean {
-  return (API_SERVABLE_PLATFORMS as readonly string[]).includes(platform)
+  return API_SERVABLE_PLATFORMS.includes(platform)
 }
 
 /** Lifecycle agreed in the spec: approve → in flight → out (or failed, retryable). */

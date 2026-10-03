@@ -1,7 +1,17 @@
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
-import { accounts, autoScheduleQueue, contentProducts, unggahans } from '@/db/schema'
+import { DEFAULT_PROVIDER_ID } from './engines/registry'
+import {
+  accounts,
+  autoSchedulePublications,
+  autoScheduleQueue,
+  contentProducts,
+  products,
+  unggahanCartProducts,
+  unggahanProducts,
+  unggahans,
+} from '@/db/schema'
 import {
   buildQueue,
   findOrphanQueueRows,
@@ -18,6 +28,8 @@ import { createUnggahan, updateUnggahan, validateUnggahan, type UnggahanInput } 
 import { ensureStages } from './publication-stages'
 import { businessDateToday } from './day-window'
 import { buildAllCandidates, buildCandidatesForContent, validateTiktokPublication } from './queue-build'
+import type { SourceUpload } from '@/components/auto-schedule-types'
+import { composeCommentBlocks, listPublicationLinks } from './publication-draft'
 
 /**
  * Persistence for the Antrean Auto Schedule (ADR-0021).
@@ -347,40 +359,79 @@ export async function countActiveRowsForContent(db: DbConnection, contentId: str
 export async function listSourceUploads(
   db: DbConnection,
   contentIds: string[],
-): Promise<
-  Map<
-    string,
-    { linkUpload: string; uploadedAt: string; accountUsername: string | null; accountArchived: boolean }
-  >
-> {
+): Promise<Map<string, SourceUpload>> {
   if (contentIds.length === 0) return new Map()
-  const rows = await db
-    .select({
-      contentId: unggahans.contentId,
-      linkUpload: unggahans.linkUpload,
-      uploadedAt: unggahans.uploadedAt,
-      accountUsername: accounts.username,
-      accountArchivedAt: accounts.archivedAt,
-    })
-    .from(unggahans)
-    .leftJoin(accounts, eq(accounts.id, unggahans.socialAccountId))
-    .where(and(inArray(unggahans.contentId, contentIds), eq(unggahans.platform, 'tiktok')))
+  // The cart ticks and the marketed product list both hang off the Unggahan,
+  // which is only known once the row below is in hand — so they are fetched as
+  // their own two queries rather than joined. A per-row subselect would have
+  // been one round trip, but this list already runs three times per Workspace
+  // render, and the payload feeds a badge that has to be right rather than
+  // fast (2026-09-29).
+  const [rows, cartRows, productRows] = await Promise.all([
+    db
+      .select({
+        id: unggahans.id,
+        contentId: unggahans.contentId,
+        linkUpload: unggahans.linkUpload,
+        uploadedAt: unggahans.uploadedAt,
+        cartConfirmed: unggahans.cartConfirmed,
+        accountUsername: accounts.username,
+        accountArchivedAt: accounts.archivedAt,
+      })
+      .from(unggahans)
+      .leftJoin(accounts, eq(accounts.id, unggahans.socialAccountId))
+      .where(and(inArray(unggahans.contentId, contentIds), eq(unggahans.platform, 'tiktok'))),
+    db
+      .select({ unggahanId: unggahanCartProducts.unggahanId, productId: unggahanCartProducts.productId })
+      .from(unggahanCartProducts),
+    // NAMES as well as ids: the cart is edited from the panel (2026-09-30),
+    // and a checkbox row needs a label. `position` keeps the same order the
+    // /uploaded table shows, so the two surfaces list them identically.
+    db
+      .select({
+        unggahanId: unggahanProducts.unggahanId,
+        productId: unggahanProducts.productId,
+        name: products.name,
+      })
+      .from(unggahanProducts)
+      .innerJoin(products, eq(products.id, unggahanProducts.productId))
+      .orderBy(asc(unggahanProducts.position)),
+  ])
 
-  const byContent = new Map<
-    string,
-    { linkUpload: string; uploadedAt: string; accountUsername: string | null; accountArchived: boolean }
-  >()
+  const cartByUnggahan = new Map<string, string[]>()
+  for (const r of cartRows) {
+    const list = cartByUnggahan.get(r.unggahanId) ?? []
+    list.push(r.productId)
+    cartByUnggahan.set(r.unggahanId, list)
+  }
+  const productIdsByUnggahan = new Map<string, Array<{ id: string; name: string }>>()
+  for (const r of productRows) {
+    const list = productIdsByUnggahan.get(r.unggahanId) ?? []
+    list.push({ id: r.productId, name: r.name })
+    productIdsByUnggahan.set(r.unggahanId, list)
+  }
+
+  const byContent = new Map<string, SourceUpload>()
   for (const row of rows) {
     // First wins: a duplicate TikTok Unggahan is already refused on write
     // (see `backfillTiktokPublication`), so this only guards legacy rows.
-    if (!byContent.has(row.contentId)) {
-      byContent.set(row.contentId, {
-        linkUpload: row.linkUpload,
-        uploadedAt: row.uploadedAt,
-        accountUsername: row.accountUsername ?? null,
-        accountArchived: row.accountArchivedAt !== null,
-      })
-    }
+    if (byContent.has(row.contentId)) continue
+    const names = productIdsByUnggahan.get(row.id) ?? []
+    const ticked = cartByUnggahan.get(row.id) ?? []
+    const tickedSet = new Set(ticked)
+    byContent.set(row.contentId, {
+      id: row.id,
+      linkUpload: row.linkUpload,
+      uploadedAt: row.uploadedAt,
+      accountUsername: row.accountUsername ?? null,
+      accountArchived: row.accountArchivedAt !== null,
+      cartConfirmed: row.cartConfirmed,
+      cartProductIds: ticked,
+      productCount: names.length,
+      // `inCart` rides along so the dialog opens showing what is already
+      // ticked, rather than blank and inviting a double-tick.
+      products: names.map((p) => ({ ...p, inCart: tickedSet.has(p.id) })),
+    })
   }
   return byContent
 }
@@ -396,11 +447,15 @@ export async function listSourceUploads(
  * Unggahan would inflate /uploaded and leave the source of every copy
  * ambiguous. It is a correction of a missing record, not a way to record
  * another upload.
+ *
+ * The check is the shared one Content × platform = one Unggahan (2026-09-30)
+ * rather than a TikTok-only rule, so this path and `POST /api/unggahan`
+ * cannot drift apart on what counts as a duplicate.
  */
 export async function backfillTiktokPublication(
   db: DbConnection,
   contentId: string,
-  input: { accountId: string; link: string; uploadedAt: string; cartConfirmed?: boolean },
+  input: { accountId: string; link: string; uploadedAt: string; cartConfirmed?: boolean; cartProductIds?: string[] },
 ): Promise<string> {
   const link = input.link.trim()
 
@@ -426,6 +481,35 @@ export async function backfillTiktokPublication(
     .map((f) => f.productId)
     .filter((id): id is string => Boolean(id))
 
+  // The Materi Publikasi Bersama, when this Content has one. It is what the
+  // operator wrote above the panel, and it is what the post actually carried —
+  // recording the publication without it would leave /uploaded showing an empty
+  // Caption beside a draft that plainly has one (reported 2026-10-01).
+  const [draft] = await db
+    .select({
+      caption: autoSchedulePublications.caption,
+      commentText: autoSchedulePublications.commentText,
+      commentBlocks: autoSchedulePublications.commentBlocks,
+    })
+    .from(autoSchedulePublications)
+    .where(eq(autoSchedulePublications.contentId, contentId))
+    .limit(1)
+
+  // The comment as it reads ON TIKTOK, not the draft's raw text: the affiliate
+  // links are resolved into it by `composeCommentBlocks`, exactly as
+  // `composePostedComment` does for the other recording path. Storing the raw
+  // `commentText` instead would put `[Tas Selempang Kanvas]`-style placeholders
+  // in /uploaded where the reader expects the link the operator actually pasted.
+  // A Content with no links yet contributes nothing — same rule, so a link
+  // registered later cannot change a comment that already went out.
+  const postedComment = draft
+    ? composeCommentBlocks(
+        draft.commentBlocks,
+        (await listPublicationLinks(db, contentId)).filter((l) => !l.missing),
+        draft.commentText,
+      )
+    : ''
+
   if (productIds.length === 0) {
     throw new Error('Content belum punya produk yang bisa dipasarkan')
   }
@@ -436,9 +520,29 @@ export async function backfillTiktokPublication(
     socialAccountId: input.accountId,
     linkUpload: link,
     uploadedAt: input.uploadedAt,
+    // The shared draft's caption, the one the operator wrote above the panel
+    // and the one that actually went out on the post. This path used to send
+    // NO caption at all, so a TikTok publication recorded through this dialog
+    // showed an empty Caption column in /uploaded while the draft behind it
+    // plainly had text — reported 2026-10-01. `recordManualStage` has read the
+    // draft the same way since it was written (`draft?.caption ?? row.caption`);
+    // copying that rule is what stops the two paths from disagreeing about
+    // what was posted.
+    ...(draft?.caption ? { caption: draft.caption } : {}),
+    // The comment too, for the same reason: the Komentar Sendiri is composed
+    // from the draft's own blocks, so what TikTok shows is what the draft holds.
+    ...(postedComment ? { commentText: postedComment } : {}),
     // Stored on the unggahan itself (column added 2026-09-23): TikTok has no
     // queue stage to hold the attestation, and the record IS the fact here.
     cartConfirmed: input.cartConfirmed,
+    // Per-product ticks, when the dialog offered them. Optional on purpose —
+    // the cart is filled days after the upload, so the dialog no longer
+    // refuses to save an un-ticked product (request 2026-09-29). Guarded to
+    // the Content's own featured products, which is the same set the dialog
+    // offered and the only set a backfill can write.
+    ...(input.cartProductIds !== undefined
+      ? { cartProductIds: input.cartProductIds.filter((id) => productIds.includes(id)) }
+      : {}),
     productIds,
   })
 }
@@ -542,17 +646,33 @@ export async function linkAccountToIntegration(
   db: DbConnection,
   accountId: string,
   integrationId: string,
+  providerId: string = DEFAULT_PROVIDER_ID,
 ): Promise<void> {
   const trimmed = integrationId.trim()
   if (!trimmed) throw new Error('Integration id tidak boleh kosong')
+  // The provider is written HERE, alongside the id, because an id without its
+  // owner is what makes a second engine dispatch through the wrong client
+  // (ADR-0035). Link and owner are one fact, so they are written together.
   const result = await db
     .update(accounts)
-    .set({ postnifyIntegrationId: trimmed, postnifyStatus: 'unknown', postnifyCheckedAt: null })
+    .set({
+      engineProvider: providerId,
+      postnifyIntegrationId: trimmed,
+      postnifyStatus: 'unknown',
+      postnifyCheckedAt: null,
+    })
     .where(eq(accounts.id, accountId))
   if (result.rowCount === 0) throw new Error('Akun tidak ditemukan')
 }
 
-/** Detach an Akun from the engine. Status resets for the same reason. */
+/**
+ * Detach an Akun from the engine. Status resets for the same reason.
+ *
+ * The provider is deliberately KEPT, not nulled: it records which machine this
+ * Akun was last pointed at, and re-linking to a different one overwrites it. An
+ * unlinked Akun has no engine, and `providerForAccount` already treats a null
+ * provider as the default.
+ */
 export async function unlinkAccountIntegration(db: DbConnection, accountId: string): Promise<void> {
   await db
     .update(accounts)
@@ -562,12 +682,21 @@ export async function unlinkAccountIntegration(db: DbConnection, accountId: stri
 
 /** Integration mappings for every Akun that has one — the input to a sync. */
 export async function listIntegrationMappings(db: DbConnection): Promise<
-  Array<{ accountId: string; integrationId: string | null; platform: string; username: string }>
+  Array<{
+    accountId: string
+    integrationId: string | null
+    providerId: string
+    platform: string
+    username: string
+  }>
 > {
   const rows = await db
     .select({
       accountId: accounts.id,
       integrationId: accounts.postnifyIntegrationId,
+      // Carried so a sync can resolve each row's own engine rather than
+      // assuming every mapping belongs to the same machine (ADR-0035).
+      providerId: accounts.engineProvider,
       platform: accounts.platform,
       username: accounts.username,
     })

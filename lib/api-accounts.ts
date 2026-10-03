@@ -18,6 +18,28 @@ import { memberNameMap, picDisplayName } from './pic'
 /** Logical history fields; 'password' rows always store ENCRYPTED values. */
 const TEXT_FIELDS = ['platform', 'username', 'email', 'persona', 'pic', 'handledBy', 'status'] as const
 
+/**
+ * Fields that are written but NEVER snapshotted into `account_history`.
+ *
+ * See the write site for why: history is readable by anyone who can open an
+ * Akun, and these carry a national ID number.
+ */
+const PII_FIELDS = ['ktpName', 'ktpNumber'] as const
+
+/**
+ * Did this body carry any of the admin-only payout fields?
+ *
+ * Shared by the create and update routes so the two cannot disagree about what
+ * needs an admin (2026-10-01). A rule enforced in one route and forgotten in
+ * the other is how a field ends up writable by whoever reaches the unguarded
+ * one first — and this one holds a national ID number, so "probably fine" is
+ * not an available answer.
+ */
+export function carriesCommissionPii(body: AccountInput | null | undefined): boolean {
+  if (!body) return false
+  return body.commissionVerified !== undefined || body.ktpName !== undefined || body.ktpNumber !== undefined
+}
+
 export interface AccountView {
   id: string
   platform: string
@@ -44,8 +66,29 @@ export interface AccountView {
   engineStatus: string
   /** The engine's own id for this Akun. Null when never linked. */
   engineIntegrationId: string | null
+  /**
+   * Which engine issued that id (ADR-0035).
+   *
+   * Carried to the client because the picker has to offer the engine this Akun
+   * is actually linked to — defaulting would quietly re-point a second engine's
+   * account at PostNify the first time somebody opened the dialog.
+   */
+  engineProvider: string
   /** When the status was last verified. Null = never checked. */
   engineCheckedAt: string | null
+  /**
+   * Payout eligibility on the platform's own side: 'verified' | 'unverified' |
+   * 'unknown' (never checked). Tri-state for the same reason `engineStatus` is
+   * (2026-10-01).
+   */
+  commissionVerified: string
+  /**
+   * KTP holder's legal name. Null when unrecorded — AND null when the caller is
+   * not an admin, because the field is PII the server withholds from anyone else.
+   */
+  ktpName: string | null
+  /** The KTP number, under the same withholding rule as `ktpName`. */
+  ktpNumber: string | null
 }
 
 export interface AccountInput {
@@ -61,6 +104,12 @@ export interface AccountInput {
   dailyLimit?: number | null
   handledBy?: string | null
   status?: string
+  /** 'verified' | 'unverified' | 'unknown'. Admin-only to set (2026-10-01). */
+  commissionVerified?: string
+  /** Admin-only (2026-10-01). */
+  ktpName?: string | null
+  /** Admin-only (2026-10-01). */
+  ktpNumber?: string | null
 }
 
 function trimmed(value: string | null | undefined): string | null {
@@ -97,7 +146,12 @@ export function validateAccount(body: AccountInput, requireIdentity = true): str
   return null
 }
 
-function toView(row: typeof accounts.$inferSelect, memberNames?: Map<string, string>): AccountView {
+function toView(
+  row: typeof accounts.$inferSelect,
+  memberNames?: Map<string, string>,
+  /** Whether the caller may see the KTP identity. Admin-only (2026-10-01). */
+  canSeePii = false,
+): AccountView {
   return {
     id: row.id,
     platform: row.platform,
@@ -114,14 +168,21 @@ function toView(row: typeof accounts.$inferSelect, memberNames?: Map<string, str
     createdAt: row.createdAt,
     engineStatus: row.postnifyStatus,
     engineIntegrationId: row.postnifyIntegrationId,
+    engineProvider: row.engineProvider,
     engineCheckedAt: row.postnifyCheckedAt,
+    commissionVerified: row.commissionVerified,
+    // Withheld rather than omitted: a client that renders the field must see a
+    // consistent shape, and `null` here means "not visible to you", which is
+    // NOT the same as "not recorded". The UI treats both as blank.
+    ktpName: canSeePii ? row.ktpName : null,
+    ktpNumber: canSeePii ? row.ktpNumber : null,
   }
 }
 
 /** All accounts, newest first. Archived ones included — UI filters them. */
-export async function listAccounts(db: DbConnection): Promise<AccountView[]> {
+export async function listAccounts(db: DbConnection, canSeePii = false): Promise<AccountView[]> {
   const [all, memberNames] = await Promise.all([db.select().from(accounts).orderBy(desc(accounts.createdAt)), memberNameMap(db)])
-  return all.map((row) => toView(row, memberNames))
+  return all.map((row) => toView(row, memberNames, canSeePii))
 }
 
 /**
@@ -201,8 +262,27 @@ export async function createAccount(db: DbConnection, body: AccountInput): Promi
     dailyLimit: body.dailyLimit ?? null,
     handledBy: trimmed(body.handledBy) ?? 'human',
     status: body.status ?? 'active',
+    commissionVerified: normalizeCommissionVerified(body.commissionVerified) ?? 'unknown',
+    ktpName: trimmed(body.ktpName),
+    ktpNumber: trimmed(body.ktpNumber),
   })
   return id
+}
+
+/**
+ * The payout-eligibility states this app knows.
+ *
+ * A value outside the set falls back to `null` (meaning "not supplied") rather
+ * than being stored: the column is free text like every other status here, and
+ * a typo that reached it would render as a fourth state nobody knows the meaning
+ * of — which is exactly how `postnifyStatus` stopped being trustworthy once.
+ */
+const COMMISSION_VERIFIED_STATES = new Set(['verified', 'unverified', 'unknown'])
+
+function normalizeCommissionVerified(value: string | undefined): string | null {
+  if (value === undefined) return null
+  const v = value.trim().toLowerCase()
+  return COMMISSION_VERIFIED_STATES.has(v) ? v : null
 }
 
 async function writeHistory(
@@ -271,6 +351,32 @@ export async function updateAccount(
       .set({ [field]: newValue })
       .where(eq(accounts.id, id))
     await writeHistory(db, id, field, row[field] ?? null, newValue)
+  }
+
+  // Payout eligibility, admin-only (2026-10-01). Written OUTSIDE TEXT_FIELDS
+  // on purpose: that list snapshots every change into `account_history`, and
+  // the Riwayat Akun dialog is readable by anyone who can open an Akun — so a
+  // KTP number routed through it would be disclosed to exactly the people the
+  // field is withheld from.
+  if (body.commissionVerified !== undefined) {
+    const next = normalizeCommissionVerified(body.commissionVerified) ?? 'unknown'
+    if (row.commissionVerified !== next) {
+      await db.update(accounts).set({ commissionVerified: next }).where(eq(accounts.id, id))
+      await writeHistory(db, id, 'commissionVerified', row.commissionVerified, next)
+    }
+  }
+
+  // The KTP identity, admin-only, and NOT snapshotted into history — see above.
+  // History is an audit trail anyone with edit rights can read; a national ID
+  // number has no business being copied into one. The trade is deliberate: an
+  // admin can change it without leaving a trail, which is the lesser harm
+  // next to the alternative of the ID being legible to editors and viewers.
+  for (const field of PII_FIELDS) {
+    const incoming = body[field]
+    if (incoming === undefined) continue
+    const next = trimmed(incoming)
+    if ((row[field] ?? null) === next) continue
+    await db.update(accounts).set({ [field]: next }).where(eq(accounts.id, id))
   }
 
   if (body.password !== undefined) {

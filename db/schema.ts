@@ -197,6 +197,27 @@ export const accounts = pgTable(
     createdAt: text('created_at').notNull().$defaultFn(nowIso),
     // ---- Auto Schedule (ADR-0021) -------------------------------------
     /**
+     * Which publishing engine issued the id below.
+     *
+     * Without it, `postnifyIntegrationId` is a bare string with no owner: the
+     * moment a second engine exists, a row linked to that engine would be
+     * dispatched through the PostNify client and post to the wrong place —
+     * silently, with no error to trace (ADR-0035).
+     *
+     * Defaults to 'postnify' because every row linked before this column
+     * existed was linked to PostNify. Treating those as "no engine" would
+     * unpublish work that is currently in flight, so the default is the safe
+     * reading rather than the null one.
+     *
+     * Renaming the `postnify_*` columns to match is deliberately NOT done here:
+     * Drizzle turns a rename into DROP + ADD, `lib/migration-safety.ts` blocks
+     * DROP COLUMN as destructive, and migrations run automatically at app start
+     * in production — so the rename would cost staff link data and buy nothing
+     * they can see. The names are internal; the read path has been
+     * `engineStatus` / `engineIntegrationId` since ADR-0022.
+     */
+    engineProvider: text('engine_provider').notNull().default('postnify'),
+    /**
      * Mapping to the publishing engine's own account.
      *
      * Stored EXPLICITLY rather than matched from `username` on every use:
@@ -218,6 +239,33 @@ export const accounts = pgTable(
     postnifyStatus: text('postnify_status').notNull().default('unknown'),
     /** When that status was last verified. Null = never checked. */
     postnifyCheckedAt: text('postnify_checked_at'),
+    // ---- Klafikasi komisi (2026-10-01) ----------------------------------
+    /**
+     * Whether the platform has verified this account as eligible to cash out
+     * its affiliate commission.
+     *
+     * Tri-state rather than a boolean, for the reason `postnifyStatus` above
+     * already sets: "not verified" and "never checked" are different facts
+     * with different fixes — one needs the platform's KYC flow, the other just
+     * needs someone to look.
+     */
+    commissionVerified: text('commission_verified').notNull().default('unknown'), // 'verified' | 'unverified' | 'unknown'
+    /**
+     * The KTP identity behind the account: holder's full legal name and the
+     * identity number the platform's payout is registered to.
+     *
+     * PII, and treated as such — ADMIN-ONLY at both ends (the edit form and the
+     * API). It is stored in PLAINTEXT rather than encrypted like
+     * `passwordEncrypted`, deliberately: unlike a password nobody ever needs to
+     * read back, this is read constantly (a payout form is filled from it), and
+     * encryption here would buy secrecy nobody asked for at the cost of every
+     * routine use. The gate is the control, not the cipher.
+     *
+     * Null = not recorded. Distinct from an empty string, which is what an
+     * erased value stores.
+     */
+    ktpName: text('ktp_name'),
+    ktpNumber: text('ktp_number'),
   },
   (table) => [
     uniqueIndex('accounts_platform_username_active_idx')
@@ -358,8 +406,9 @@ export const productAffiliateLinks = pgTable(
 
 /**
  * One publication of one library asset to one platform by one registry Akun
- * (ADR-0009). Reposting the same asset to the same platform again is ALLOWED
- * (new row) — no dedupe. Deleting a referenced library item or Akun is
+ * (ADR-0009). ONE row per Content × platform — a second pair is refused
+ * (2026-09-30, CONTEXT.md Unggahan); a repost is a NEW Content, and a
+ * correction is a PATCH of this row. Deleting a referenced library item or Akun is
  * refused (restrict).
  */
 export const unggahans = pgTable(
@@ -383,6 +432,12 @@ export const unggahans = pgTable(
     // publications recorded before this column existed have no attestation,
     // and claiming one for them would invent history. (Shopee's equivalent
     // lives on auto_schedule_stages, whose queue rows TikTok never gets.)
+    //
+    // Per-product ticks live in `unggahan_cart_products` (2026-09-29). This
+    // column is KEPT because it is what every already-confirmed row carries:
+    // dropping it would report them as un-carted and send the "Belum keranjang"
+    // filter at work that is already done. Read it as "all of them", not as
+    // "which of them" — `productIsCarted` (lib/cart-status.ts) merges the two.
     cartConfirmed: boolean('cart_confirmed'),
     // PIC as a real person (team member). Nullable: legacy rows keep the
     // Agent/Staff badge fallback; members are deactivated, never deleted, so
@@ -422,6 +477,37 @@ export const unggahans = pgTable(
     createdAt: text('created_at').notNull().$defaultFn(nowIso),
   },
   (table) => [index('unggahans_uploaded_at_idx').on(table.uploadedAt)],
+)
+
+/**
+ * Which of an Unggahan's products staff confirmed went into the TikTok cart.
+ *
+ * PER PRODUCT, not one flag, because a cart is filled over days and a name
+ * is ticked off as it goes in (request 2026-09-29). A single boolean could
+ * only say "everything or nothing", which is the same all-or-nothing gate
+ * the recording form had and the reason it needed removing.
+ *
+ * A SUBSET of `unggahans_products` — never a product the publication does
+ * not market, which is enforced at the API. A row here is a staff assertion,
+ * never a platform fact, the same way `cartConfirmed` is.
+ *
+ * `unggahans.cartConfirmed` above is KEPT and still means "all of them". It
+ * is what rows recorded before this table existed carry, so dropping it would
+ * report already-confirmed rows as un-carted — the safety net would point at
+ * exactly the work that was already done.
+ */
+export const unggahanCartProducts = pgTable(
+  'unggahan_cart_products',
+  {
+    id: text('id').primaryKey(),
+    unggahanId: text('unggahan_id')
+      .notNull()
+      .references(() => unggahans.id, { onDelete: 'cascade' }),
+    productId: text('product_id')
+      .notNull()
+      .references(() => products.id),
+  },
+  (table) => [index('unggahan_cart_products_unggahan_idx').on(table.unggahanId)],
 )
 
 /**

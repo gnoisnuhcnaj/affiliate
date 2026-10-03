@@ -10,6 +10,7 @@ import {
 } from '@/db/schema'
 import type { EngineStageClient } from './engines/types'
 import { API_SERVABLE_PLATFORMS } from './auto-schedule'
+import { someProviderSupportsComment } from './engines/registry'
 import { getQueueRow } from './api-auto-schedule'
 import { listPublicationLinks } from './publication-draft'
 import { computeOverallStatus } from './publication-status'
@@ -62,7 +63,7 @@ export interface AvailabilityRow {
  * separate PR that logs in with Postnify credentials instead; until then the
  * UI shows the comment Auto item disabled with a "Not connected" badge.
  */
-export const COMMENT_AUTOMATION_SUPPORTED = false
+export const COMMENT_AUTOMATION_SUPPORTED: boolean = someProviderSupportsComment()
 
 export function availabilityForRow(row: AvailabilityRow, engineConfigured: boolean): AutoAvailability {
   if (!engineConfigured) {
