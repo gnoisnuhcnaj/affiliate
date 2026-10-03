@@ -8,11 +8,11 @@ import {
   AUTO_SCHEDULE_PLATFORMS,
   isApiServable,
   platformAccountAvailability,
-  type PostnifyClientLike,
+  type EngineClientLike,
   type QueueCandidate,
   type QueueRow,
 } from '@/lib/auto-schedule'
-import type { PostnifyPostState, PostnifySubmitResult } from '@/lib/postnify'
+import type { EnginePostState, EngineSubmitResult } from '@/lib/engines/types'
 
 /**
  * These tests run at the seam agreed in the spec: the Postnify client is
@@ -54,26 +54,24 @@ function candidate(partial: Partial<QueueCandidate> = {}): QueueCandidate {
 }
 
 /** A fake engine that records submissions and can be told what to report. */
-function fakeClient(options: { state?: Partial<PostnifyPostState>; failSubmit?: boolean } = {}) {
-  const submitted: Array<{ integrationId: string; content: string }> = []
+function fakeClient(options: { state?: Partial<EnginePostState>; failSubmit?: boolean } = {}) {
+  const submitted: Array<{ accountId: string; content: string }> = []
   let seq = 0
-  const client: PostnifyClientLike = {
-    async listIntegrations() {
-      return []
-    },
+  const client: EngineClientLike = {
     async submitPost(input) {
       if (options.failSubmit) throw new Error('engine down')
-      submitted.push({ integrationId: input.integrationId, content: input.content })
+      submitted.push({ accountId: input.accountId, content: input.content })
       seq += 1
-      const result: PostnifySubmitResult = { postId: `post-${seq}`, integrationId: input.integrationId }
+      const result: EngineSubmitResult = { postId: `post-${seq}`, accountId: input.accountId }
       return result
     },
     async fetchPostState(postId) {
-      const base: PostnifyPostState = {
+      const base: EnginePostState = {
         id: postId,
-        state: 'PUBLISHED',
+        status: 'published',
         releaseId: 'rel-1',
-        releaseURL: 'https://www.threads.com/@janjushop/post/abc',
+        releaseUrl: 'https://www.threads.com/@janjushop/post/abc',
+        publishedAt: null,
       }
       return { ...base, ...options.state }
     },
@@ -394,7 +392,7 @@ describe('syncRows', () => {
     // Documented for some platforms: PUBLISHED arrives before the URL does.
     // The Unggahan link column is NOT NULL, so completing here would force a
     // lie into the record.
-    const { client } = fakeClient({ state: { state: 'PUBLISHED', releaseURL: null, releaseId: null } })
+    const { client } = fakeClient({ state: { status: 'published', releaseUrl: null, releaseId: null } })
     const [base] = buildQueue([candidate()])
     const row: QueueRow = { ...base, status: 'progress', externalPostId: 'post-1' }
     const result = await syncRows([row], { client })
@@ -404,18 +402,47 @@ describe('syncRows', () => {
   })
 
   it('keeps a queued row in progress', async () => {
-    const { client } = fakeClient({ state: { state: 'QUEUE', releaseURL: null, releaseId: null } })
+    const { client } = fakeClient({ state: { status: 'queued', releaseUrl: null, releaseId: null } })
     const [base] = buildQueue([candidate()])
     const row: QueueRow = { ...base, status: 'progress', externalPostId: 'post-1' }
     const result = await syncRows([row], { client })
     expect(result[0]?.status).toBe('progress')
   })
 
+  it('leaves a row in progress when the engine reports a state we cannot read', async () => {
+    // The highest-value assertion in this change. An unrecognised state is not
+    // evidence of anything, and this is the working Threads path: if the
+    // normalisation ever maps it to 'published' the queue mints an Unggahan
+    // with a URL nobody received, and if it maps to 'failed' it offers a retry
+    // for a post that may already be live. Stranding the row is the only answer
+    // that invents nothing — and the cost, a row waiting longer than it should,
+    // is one a person can see and fix.
+    const { client } = fakeClient({ state: { status: 'unknown', releaseUrl: null, releaseId: null } })
+    const [base] = buildQueue([candidate()])
+    const row: QueueRow = { ...base, status: 'progress', externalPostId: 'post-1' }
+    const result = await syncRows([row], { client })
+    expect(result[0]?.status).toBe('progress')
+    expect(result[0]?.publishedUrl).toBeNull()
+    expect(readyToRecord(result[0]!)).toBe(false)
+  })
+
+  it('does not fail a row whose engine state is unreadable', async () => {
+    // The companion to the assertion above: 'unknown' must not fall through to
+    // the failure branch either. A post we cannot read about is not a failed
+    // post.
+    const { client } = fakeClient({ state: { status: 'unknown', releaseUrl: null, releaseId: null } })
+    const [base] = buildQueue([candidate()])
+    const row: QueueRow = { ...base, status: 'progress', externalPostId: 'post-1' }
+    const result = await syncRows([row], { client })
+    expect(result[0]?.status).not.toBe('failed')
+    expect(result[0]?.failureReason).toBeNull()
+  })
+
   it('fails a row whose post vanished from the engine', async () => {
     const { client } = fakeClient()
     const { client: missing } = fakeClient()
     void client
-    const gone: PostnifyClientLike = { ...missing, fetchPostState: async () => null }
+    const gone: EngineClientLike = { ...missing, fetchPostState: async () => null }
     const [base] = buildQueue([candidate()])
     const row: QueueRow = { ...base, status: 'progress', externalPostId: 'gone' }
     const result = await syncRows([row], { client: gone })

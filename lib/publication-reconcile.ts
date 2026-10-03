@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm'
 import type { DbConnection } from '@/db'
 import { autoScheduleQueue, autoScheduleStages } from '@/db/schema'
-import type { PostnifyStageClient } from './publication-dispatch'
+import type { EngineStageClient } from './engines/types'
 import { reconcileFromResponse, syncRowStatus } from './publication-dispatch'
 import { createUnggahan } from './api-unggahan'
 import { getQueueRow } from './api-auto-schedule'
@@ -33,7 +33,7 @@ export interface ReconcileOutcome {
  */
 export async function reconcileInFlight(
   db: DbConnection,
-  client: PostnifyStageClient,
+  client: EngineStageClient,
 ): Promise<ReconcileOutcome[]> {
   const rows = await db
     .select({ queueId: autoScheduleStages.queueId, externalId: autoScheduleStages.externalId })
@@ -55,19 +55,19 @@ export async function reconcileInFlight(
         outcomes.push({ queueId: row.queueId, result: 'skipped' })
         continue
       }
-      if (state.state === 'PUBLISHED') {
+      if (state.status === 'published') {
         const outcome = await reconcileFromResponse(db, row.queueId, {
           kind: 'published',
-          url: state.releaseURL,
+          url: state.releaseUrl,
           publishedAt: state.publishedAt,
         })
         if (outcome.kind === 'completed') {
-          await ensureUnggahan(db, row.queueId, String(state.releaseURL), state.publishedAt)
+          await ensureUnggahan(db, row.queueId, String(state.releaseUrl), state.publishedAt)
         }
-        outcomes.push({ queueId: row.queueId, result: outcome.kind, url: state.releaseURL })
+        outcomes.push({ queueId: row.queueId, result: outcome.kind, url: state.releaseUrl })
         continue
       }
-      if (state.state === 'FAILED' || state.state === 'ERROR') {
+      if (state.status === 'failed') {
         const outcome = await reconcileFromResponse(db, row.queueId, {
           kind: 'failed',
           url: null,

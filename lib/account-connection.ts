@@ -1,4 +1,4 @@
-import type { PostnifyClient, PostnifyIntegration } from './postnify'
+import type { EngineAccount, EngineClient } from './engines/types'
 
 /**
  * Connection status of an Akun's mapping to the publishing engine (ADR-0021).
@@ -31,7 +31,7 @@ export interface ConnectionCheckResult {
 }
 
 /** The engine surface these rules need. Keeps fakes small. */
-export type ConnectionClient = Pick<PostnifyClient, 'listIntegrations'>
+export type ConnectionClient = Pick<EngineClient, 'listAccounts'>
 
 export interface ConnectionSyncDeps {
   client: ConnectionClient
@@ -55,9 +55,9 @@ export async function syncAccountConnections(
   rows: ConnectionCheckRow[],
   deps: ConnectionSyncDeps,
 ): Promise<ConnectionCheckResult[]> {
-  let integrations: PostnifyIntegration[]
+  let integrations: EngineAccount[]
   try {
-    integrations = await deps.client.listIntegrations()
+    integrations = await deps.client.listAccounts()
   } catch {
     return rows.map((row) => ({ accountId: row.accountId, status: 'unknown' as const, checkedAt: null }))
   }

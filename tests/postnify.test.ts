@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
+import { createPostnifyClient } from '@/lib/engines/postnify'
 import {
-  createPostnifyClient,
-  PostnifyError,
-  type PostnifyClient,
-  type PostnifyIntegration,
-  type PostnifyPostState,
-  type PostnifySubmitInput,
-  type PostnifySubmitResult,
-} from '@/lib/postnify'
+  EngineError,
+  type EngineAccount,
+  type EngineClient,
+  type EnginePostState,
+  type EngineSubmitInput,
+  type EngineSubmitResult,
+} from '@/lib/engines/types'
 
 /**
  * Response shapes below are TRANSCRIBED from the live API — see
@@ -81,19 +81,21 @@ function fakeFetch(routes: Array<{ match: (url: string, init?: RequestInit) => b
 
 const client = (fetchImpl: typeof fetch) => createPostnifyClient({ apiKey: 'pos_test_key', fetchImpl })
 
-describe('createPostnifyClient — listIntegrations', () => {
-  it('maps the engine payload to our Integration shape', async () => {
+describe('createPostnifyClient — listAccounts', () => {
+  it("maps the engine payload to our EngineAccount shape", async () => {
     const { fn } = fakeFetch([{ match: (u) => u.includes('/integrations'), respond: () => INTEGRATIONS }])
-    const result = await client(fn).listIntegrations()
+    const result = await client(fn).listAccounts()
     expect(result).toEqual([
-      { id: 'cmtk39j3j002bo97ch7ecm65a', identifier: 'tiktok', name: 'Style Cewek Mahal', profile: 'stylecewekmahal' },
-      { id: 'cmtmp8u1y003io97c55me6l02', identifier: 'threads', name: 'arora.nathaly', profile: 'arora.nathaly' },
+      // The engine spells the platform `identifier`; the mapping to our
+      // vocabulary is the client's job, not the caller's.
+      { id: 'cmtk39j3j002bo97ch7ecm65a', platform: 'tiktok', name: 'Style Cewek Mahal', profile: 'stylecewekmahal' },
+      { id: 'cmtmp8u1y003io97c55me6l02', platform: 'threads', name: 'arora.nathaly', profile: 'arora.nathaly' },
     ])
   })
 
   it('sends the API key raw in Authorization — not a Bearer scheme', async () => {
     const { fn, calls } = fakeFetch([{ match: (u) => u.includes('/integrations'), respond: () => INTEGRATIONS }])
-    await client(fn).listIntegrations()
+    await client(fn).listAccounts()
     const headers = calls[0]?.init?.headers as Record<string, string>
     expect(headers.Authorization).toBe('pos_test_key')
     expect(headers.Authorization).not.toMatch(/^Bearer/)
@@ -101,8 +103,8 @@ describe('createPostnifyClient — listIntegrations', () => {
 })
 
 describe('createPostnifyClient — submitPost', () => {
-  const input: PostnifySubmitInput = {
-    integrationId: 'cmtmp8u1y003io97c55me6l02',
+  const input: EngineSubmitInput = {
+    accountId: 'cmtmp8u1y003io97c55me6l02',
     content: 'Halo dunia',
     scheduledAt: '2026-09-04T08:44:38.000Z',
   }
@@ -111,7 +113,7 @@ describe('createPostnifyClient — submitPost', () => {
     const { fn } = fakeFetch([{ match: (u) => u.includes('/posts'), respond: () => CREATE_RESPONSE }])
     await expect(client(fn).submitPost(input)).resolves.toEqual({
       postId: 'cmtmpdldb003jo97c2gthcyvh',
-      integrationId: 'cmtmp8u1y003io97c55me6l02',
+      accountId: 'cmtmp8u1y003io97c55me6l02',
     })
   })
 
@@ -132,17 +134,51 @@ describe('createPostnifyClient — fetchPostState', () => {
     const { fn } = fakeFetch([{ match: (u) => u.includes('/posts'), respond: () => ({ posts: [PUBLISHED_POST] }) }])
     await expect(client(fn).fetchPostState('cmtmpdldb003jo97c2gthcyvh')).resolves.toEqual({
       id: 'cmtmpdldb003jo97c2gthcyvh',
-      state: 'PUBLISHED',
+      status: 'published',
       releaseId: '18103587319965204',
-      releaseURL: 'https://www.threads.com/@arora.nathaly/post/Dc2_KXoDje_',
+      releaseUrl: 'https://www.threads.com/@arora.nathaly/post/Dc2_KXoDje_',
+      // This engine's read route carries no publish timestamp, and inventing
+      // one is what the stage model exists to avoid.
+      publishedAt: null,
     })
+  })
+
+  it('maps the engine lifecycle onto our own vocabulary', async () => {
+    // The mapping lives in the provider and nowhere else, which is what keeps
+    // a second engine from needing coordinated edits in the queue rules.
+    const cases: Array<[string, string]> = [
+      ['PUBLISHED', 'published'],
+      ['QUEUE', 'queued'],
+      ['FAILED', 'failed'],
+      ['ERROR', 'failed'],
+    ]
+    for (const [engineState, ours] of cases) {
+      const { fn } = fakeFetch([
+        { match: (u) => u.includes('/posts'), respond: () => ({ posts: [{ ...QUEUED_POST, state: engineState }] }) },
+      ])
+      const state = await client(fn).fetchPostState('cmtmpdldb003jo97c2gthcyvh')
+      expect(state?.status).toBe(ours)
+    }
+  })
+
+  it('maps an unrecognised state to unknown — never to published or failed', async () => {
+    // The load-bearing decision in this whole change. A state we cannot read is
+    // not evidence of anything: calling it 'published' would let the queue mint
+    // an Unggahan with a URL nobody received, and calling it 'failed' would
+    // offer a retry for a post that may already be live. Waiting invents
+    // nothing — the row waits in flight instead.
+    const { fn } = fakeFetch([
+      { match: (u) => u.includes('/posts'), respond: () => ({ posts: [{ ...QUEUED_POST, state: 'SOMETHING_NEW' }] }) },
+    ])
+    const state = await client(fn).fetchPostState('cmtmpdldb003jo97c2gthcyvh')
+    expect(state?.status).toBe('unknown')
   })
 
   it('reports a queued post with a null URL — the case the queue must wait on', async () => {
     const { fn } = fakeFetch([{ match: (u) => u.includes('/posts'), respond: () => ({ posts: [QUEUED_POST] }) }])
     const state = await client(fn).fetchPostState('cmtmpdldb003jo97c2gthcyvh')
-    expect(state?.state).toBe('QUEUE')
-    expect(state?.releaseURL).toBeNull()
+    expect(state?.status).toBe('queued')
+    expect(state?.releaseUrl).toBeNull()
   })
 
   it('returns null when the post is no longer present', async () => {
@@ -162,24 +198,24 @@ describe('createPostnifyClient — fetchPostState', () => {
 describe('createPostnifyClient — failures', () => {
   it('marks a 5xx as retryable', async () => {
     const fn = (async () => new Response('boom', { status: 503 })) as unknown as typeof fetch
-    await expect(client(fn).listIntegrations()).rejects.toMatchObject({ retryable: true })
+    await expect(client(fn).listAccounts()).rejects.toMatchObject({ retryable: true })
   })
 
   it('marks a 401 as not retryable', async () => {
     const fn = (async () => new Response('nope', { status: 401 })) as unknown as typeof fetch
-    await expect(client(fn).listIntegrations()).rejects.toMatchObject({ retryable: false })
+    await expect(client(fn).listAccounts()).rejects.toMatchObject({ retryable: false })
   })
 
   it('marks a network throw as retryable', async () => {
     const fn = (async () => {
       throw new Error('ECONNRESET')
     }) as unknown as typeof fetch
-    await expect(client(fn).listIntegrations()).rejects.toBeInstanceOf(PostnifyError)
+    await expect(client(fn).listAccounts()).rejects.toBeInstanceOf(EngineError)
   })
 
   it('treats a malformed success payload as a failure rather than returning junk', async () => {
     const fn = (async () => new Response(JSON.stringify({ unexpected: true }), { status: 200 })) as unknown as typeof fetch
-    await expect(client(fn).listIntegrations()).rejects.toBeInstanceOf(PostnifyError)
+    await expect(client(fn).listAccounts()).rejects.toBeInstanceOf(EngineError)
   })
 })
 
@@ -191,22 +227,23 @@ describe('createPostnifyClient — configuration', () => {
 
 // The contract the rest of the feature depends on: any engine can be swapped
 // in as long as it satisfies this interface.
-describe('PostnifyClient contract', () => {
+describe('EngineClient contract', () => {
   it('is satisfied by a hand-written fake', async () => {
-    const fake: PostnifyClient = {
-      listIntegrations: async (): Promise<PostnifyIntegration[]> => [],
-      submitPost: async (i: PostnifySubmitInput): Promise<PostnifySubmitResult> => ({
+    const fake: EngineClient = {
+      listAccounts: async (): Promise<EngineAccount[]> => [],
+      submitPost: async (i: EngineSubmitInput): Promise<EngineSubmitResult> => ({
         postId: 'p1',
-        integrationId: i.integrationId,
+        accountId: i.accountId,
       }),
-      fetchPostState: async (id: string): Promise<PostnifyPostState | null> => ({
+      fetchPostState: async (id: string): Promise<EnginePostState | null> => ({
         id,
-        state: 'PUBLISHED',
+        status: 'published',
         releaseId: 'r1',
-        releaseURL: 'https://example.com/p/1',
+        releaseUrl: 'https://example.com/p/1',
+        publishedAt: null,
       }),
     }
-    await expect(fake.listIntegrations()).resolves.toEqual([])
-    await expect(fake.fetchPostState('p1')).resolves.toMatchObject({ state: 'PUBLISHED' })
+    await expect(fake.listAccounts()).resolves.toEqual([])
+    await expect(fake.fetchPostState('p1')).resolves.toMatchObject({ status: 'published' })
   })
 })

@@ -1,10 +1,10 @@
 /**
- * Postnify client — the single seam for Auto Schedule (ADR-0021).
+ * PostNify — the first engine implementation (ADR-0035).
  *
- * Everything the queue needs from the publishing engine goes through this
- * interface, and the interface is INJECTED into the queue rules (see
- * lib/auto-schedule.ts). That is what lets the whole flow be tested with a
- * fake client — no HTTP, no DOM, no database — and it is what makes swapping
+ * Everything the queue needs from a publishing engine goes through the
+ * `EngineClient` interface, and that interface is INJECTED into the queue rules
+ * (see lib/auto-schedule.ts). That is what lets the whole flow be tested with
+ * a fake client — no HTTP, no DOM, no database — and it is what makes swapping
  * engines a matter of writing one new implementation rather than touching the
  * page or the schema.
  *
@@ -18,83 +18,19 @@
  *   - reading posts returns an OBJECT wrapping the array: `{ posts: [...] }`
  */
 
-/** A connected account on the publishing engine, as listed by the engine. */
-export interface PostnifyIntegration {
-  /** Engine-side id — the value posts are addressed to. */
-  id: string
-  /** Platform identifier, e.g. 'threads'. */
-  identifier: string
-  /** Display name on the platform. */
-  name: string
-  /**
-   * Platform handle. This is the only field comparable to an Akun's username,
-   * and notably it is NOT the same as `name` — see ADR-0021.
-   */
-  profile: string | null
-}
+import {
+  EngineError,
+  type EngineAccount,
+  type EngineClient,
+  type EnginePostState,
+  type EnginePostStatus,
+  type EngineProvider,
+  type EngineSubmitInput,
+  type EngineSubmitResult,
+} from './types'
 
-/** Result of submitting one post to the engine. */
-export interface PostnifySubmitResult {
-  /** Engine-side post id — the handle for later status reads. */
-  postId: string
-  /** Echo of the integration the post was accepted for. */
-  integrationId: string
-}
-
-/**
- * State of one post on the engine, as read back later.
- *
- * `state` and `releaseURL` are tracked separately on purpose: they are filled
- * at the same moment for Threads, but the documentation does not promise that
- * for every platform, and the Unggahan row cannot be created without a URL.
- */
-export interface PostnifyPostState {
-  /** Engine-side post id. */
-  id: string
-  /** Observed values: 'QUEUE' before the scheduled time, 'PUBLISHED' after. */
-  state: string
-  /** Platform-side id, null until the post is actually out. */
-  releaseId: string | null
-  /** Public URL of the published post, null until it is actually out. */
-  releaseURL: string | null
-}
-
-export interface PostnifyClient {
-  /** Integrations currently connected and usable. */
-  listIntegrations(): Promise<PostnifyIntegration[]>
-  /** Submit one post to one integration; resolves with the engine's post id. */
-  submitPost(input: PostnifySubmitInput): Promise<PostnifySubmitResult>
-  /** Read the current state of one post, including its public URL when out. */
-  fetchPostState(postId: string): Promise<PostnifyPostState | null>
-}
-
-/** One post destined for one integration. */
-export interface PostnifySubmitInput {
-  integrationId: string
-  /** Caption text — already rendered from the global template. */
-  content: string
-  /** ISO 8601 timestamp. Must include milliseconds (see findings). */
-  scheduledAt: string
-  /** Public URLs of media to attach. */
-  mediaUrls?: string[]
-}
-
-/**
- * Engine-reported failure.
- *
- * Carries `retryable` because the queue's whole `failed → progress` retry path
- * depends on distinguishing "try again" (network, 5xx) from "don't bother"
- * (bad key, unknown integration). Collapsing them would either spam retries
- * that can never succeed or abandon recoverable work.
- */
-export class PostnifyError extends Error {
-  readonly retryable: boolean
-  constructor(message: string, retryable: boolean) {
-    super(message)
-    this.name = 'PostnifyError'
-    this.retryable = retryable
-  }
-}
+/** Registry key. Also the `app_settings` key suffix and the URL segment. */
+const PROVIDER_ID = 'postnify'
 
 /** Default base URL. Overridable so a self-hosted engine can be pointed at. */
 export const DEFAULT_POSTNIFY_API_URL = 'https://platform.postnify.com/api'
@@ -117,7 +53,7 @@ export function postnifyConfigured(): boolean {
  * Following the pattern `lib/r2.ts` uses for object storage: one place reads
  * the environment, and callers decide what an absent service means for them.
  */
-export function getPostnifyClient(): PostnifyClient | null {
+export function getPostnifyClient(): EngineClient | null {
   const apiKey = process.env.POSTNIFY_API_KEY?.trim()
   if (!apiKey) return null
   return createPostnifyClient({
@@ -140,12 +76,12 @@ export interface PostnifyClientConfig {
  * Build the real HTTP client.
  *
  * Only this function touches the network; everything else in the feature talks
- * to the `PostnifyClient` interface, which is what makes the engine swappable.
+ * to the `EngineClient` interface, which is what makes the engine swappable.
  */
-export function createPostnifyClient(config: PostnifyClientConfig): PostnifyClient {
+export function createPostnifyClient(config: PostnifyClientConfig): EngineClient {
   const apiKey = config.apiKey?.trim()
   if (!apiKey) {
-    throw new PostnifyError('POSTNIFY_API_KEY belum dikonfigurasi di server', false)
+    throw new EngineError('POSTNIFY_API_KEY belum dikonfigurasi di server', false, PROVIDER_ID)
   }
   const base = (config.apiUrl?.trim() || DEFAULT_POSTNIFY_API_URL).replace(/\/+$/, '')
   const doFetch = config.fetchImpl ?? fetch
@@ -166,23 +102,23 @@ export function createPostnifyClient(config: PostnifyClientConfig): PostnifyClie
         headers: { 'Content-Type': 'application/json', Authorization: apiKey, ...init?.headers },
       })
     } catch (error) {
-      throw new PostnifyError(`Postnify tidak dapat dihubungi: ${errorText(error)}`, true)
+      throw new EngineError(`Postnify tidak dapat dihubungi: ${errorText(error)}`, true, PROVIDER_ID)
     }
     if (!response.ok) {
       const detail = await response.text().catch(() => '')
       const retryable = response.status >= 500
-      throw new PostnifyError(`Postnify menolak permintaan (${response.status}): ${detail || response.statusText}`, retryable)
+      throw new EngineError(`Postnify menolak permintaan (${response.status}): ${detail || response.statusText}`, retryable, PROVIDER_ID)
     }
     return response.json()
   }
 
   return {
-    async listIntegrations(): Promise<PostnifyIntegration[]> {
+    async listAccounts(): Promise<EngineAccount[]> {
       const payload = await request('/public/v1/integrations')
       return parseIntegrations(payload)
     },
 
-    async submitPost(input: PostnifySubmitInput): Promise<PostnifySubmitResult> {
+    async submitPost(input: EngineSubmitInput): Promise<EngineSubmitResult> {
       const payload = await request('/public/v1/posts', {
         method: 'POST',
         body: JSON.stringify({
@@ -192,7 +128,7 @@ export function createPostnifyClient(config: PostnifyClientConfig): PostnifyClie
           tags: [],
           posts: [
             {
-              integration: { id: input.integrationId },
+              integration: { id: input.accountId },
               value: [
                 {
                   content: input.content,
@@ -208,7 +144,7 @@ export function createPostnifyClient(config: PostnifyClientConfig): PostnifyClie
       return parseSubmitResult(payload)
     },
 
-    async fetchPostState(postId: string): Promise<PostnifyPostState | null> {
+    async fetchPostState(postId: string): Promise<EnginePostState | null> {
       // The read endpoint requires both bounds, and rejects ISO timestamps
       // without milliseconds — a bare `...Z` gets a 400.
       const now = Date.now()
@@ -239,14 +175,14 @@ function randomId(): string {
  * `undefined` deep inside the queue, where the failure is much harder to
  * trace. Failing at the seam is the cheaper option.
  */
-function parseIntegrations(payload: unknown): PostnifyIntegration[] {
-  if (!Array.isArray(payload)) throw new PostnifyError('Respons integrasi Postnify tidak berbentuk array', false)
+function parseIntegrations(payload: unknown): EngineAccount[] {
+  if (!Array.isArray(payload)) throw new EngineError('Respons integrasi Postnify tidak berbentuk array', false, PROVIDER_ID)
   return payload.map((row) => {
     const item = row as Record<string, unknown>
-    if (typeof item?.id !== 'string') throw new PostnifyError('Integration Postnify tanpa id', false)
+    if (typeof item?.id !== 'string') throw new EngineError('Integration Postnify tanpa id', false, PROVIDER_ID)
     return {
       id: item.id,
-      identifier: typeof item.identifier === 'string' ? item.identifier : '',
+      platform: typeof item.identifier === 'string' ? item.identifier : '',
       name: typeof item.name === 'string' ? item.name : '',
       // `profile` is absent on some integrations; null is meaningful there
       // because it is the only field comparable to an Akun username.
@@ -255,29 +191,100 @@ function parseIntegrations(payload: unknown): PostnifyIntegration[] {
   })
 }
 
-function parseSubmitResult(payload: unknown): PostnifySubmitResult {
+function parseSubmitResult(payload: unknown): EngineSubmitResult {
   const rows = Array.isArray(payload) ? payload : (payload as { posts?: unknown })?.posts
   const first = (Array.isArray(rows) ? rows : [])[0] as Record<string, unknown> | undefined
   if (!first || typeof first.postId !== 'string') {
-    throw new PostnifyError('Respons submit Postnify tidak memuat postId', false)
+    throw new EngineError('Respons submit Postnify tidak memuat postId', false, PROVIDER_ID)
   }
   return {
     postId: first.postId,
-    integrationId: typeof first.integration === 'string' ? first.integration : '',
+    accountId: typeof first.integration === 'string' ? first.integration : '',
   }
 }
 
-function parsePostRows(payload: unknown): PostnifyPostState[] {
+/**
+ * The one place a vendor's spelling of "published" becomes our vocabulary.
+ *
+ * Everything downstream compares against the closed union, which is what keeps
+ * a second engine from needing four coordinated edits — and what keeps
+ * `'PUBLISHED'` out of `lib/auto-schedule.ts` and `lib/publication-reconcile.ts`
+ * where it had escaped to.
+ *
+ * The fallback is `'unknown'`, and it is the load-bearing decision here. An
+ * unrecognised state is not evidence of anything: mapping it to `published`
+ * would let the queue mint an Unggahan with a URL we never received, and
+ * mapping it to `failed` would offer a retry for a post that may already be
+ * live. Waiting invents nothing.
+ *
+ * Observed values are recorded in `.scratch/auto-schedule/findings-postnify-api.md`
+ * (2026-09-04): 'QUEUE' before the scheduled time, 'PUBLISHED' once out. The
+ * failure spellings below are taken from the vendor's own docs and have not
+ * been observed on a live post from this account.
+ */
+function normalizeStatus(raw: string): EnginePostStatus {
+  switch (raw) {
+    case 'PUBLISHED':
+      return 'published'
+    case 'QUEUE':
+      return 'queued'
+    case 'FAILED':
+    case 'ERROR':
+      return 'failed'
+    default:
+      return 'unknown'
+  }
+}
+
+function parsePostRows(payload: unknown): EnginePostState[] {
   const rows = Array.isArray(payload) ? payload : (payload as { posts?: unknown })?.posts
-  if (!Array.isArray(rows)) throw new PostnifyError('Respons post Postnify tidak berbentuk array', false)
+  if (!Array.isArray(rows)) throw new EngineError('Respons post Postnify tidak berbentuk array', false, PROVIDER_ID)
   return rows.map((row) => {
     const item = row as Record<string, unknown>
-    if (typeof item?.id !== 'string') throw new PostnifyError('Post Postnify tanpa id', false)
+    if (typeof item?.id !== 'string') throw new EngineError('Post Postnify tanpa id', false, PROVIDER_ID)
     return {
       id: item.id,
-      state: typeof item.state === 'string' ? item.state : '',
+      status: normalizeStatus(typeof item.state === 'string' ? item.state : ''),
       releaseId: typeof item.releaseId === 'string' ? item.releaseId : null,
-      releaseURL: typeof item.releaseURL === 'string' ? item.releaseURL : null,
+      releaseUrl: typeof item.releaseURL === 'string' ? item.releaseURL : null,
+      // This engine's read route carries no publish timestamp. Null is the
+      // honest answer; the stage records unknown precision rather than a guess.
+      publishedAt: null,
     }
   })
+}
+
+/**
+ * The PostNify engine, as the registry sees it (ADR-0035).
+ *
+ * The platform lists are the whole reason this descriptor exists. `platforms`
+ * is what the engine can address; `autoPublishablePlatforms` is what this app
+ * can run unattended. They differ for TikTok on purpose: PostNify holds TikTok
+ * integrations, but posting there still needs a cart and music chosen at upload
+ * time, and no API call can do both (ADR-0022). Hiding that difference in one
+ * hardcoded array is how a future change ends up building as though every
+ * platform could be posted automatically — and failing on exactly the two that
+ * hurt most to redo by hand.
+ *
+ * `supportsComments` stays false for a reason that belongs to THIS provider and
+ * to nobody else: the comment endpoint exists in its OpenAPI spec, but on its
+ * session-auth surface, where our API key is not honoured (probed 2026-09-23,
+ * every header variant 401). Another engine may well answer true.
+ */
+export const POSTNIFY_PROVIDER: EngineProvider = {
+  id: PROVIDER_ID,
+  label: 'PostNify',
+  platforms: ['threads', 'facebook', 'tiktok'],
+  autoPublishablePlatforms: ['threads', 'facebook'],
+  supportsComments: false,
+  envKeys: { apiKey: 'POSTNIFY_API_KEY', apiUrl: 'POSTNIFY_API_URL' },
+  createClient(credential) {
+    if (!credential) return null
+    return createPostnifyClient({
+      apiKey: credential.secret,
+      apiUrl: credential.baseUrl,
+      // Injected only by tests; production uses the platform's fetch.
+      fetchImpl: credential.fetchImpl,
+    })
+  },
 }

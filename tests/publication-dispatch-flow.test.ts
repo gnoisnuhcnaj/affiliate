@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { nanoid } from 'nanoid'
 import { eq } from 'drizzle-orm'
 import { createTestDb } from './helpers/test-db'
+import type { EngineStageClient } from '@/lib/engines/types'
 import {
   accounts,
   autoSchedulePublications,
@@ -20,7 +21,6 @@ import {
   claimStage,
   reconcileFromResponse,
   startAutoMain,
-  type PostnifyStageClient,
 } from '@/lib/publication-dispatch'
 import { computeOverallStatus } from '@/lib/publication-status'
 
@@ -109,7 +109,7 @@ async function seedTarget(db: Db, platform = 'threads'): Promise<Target> {
   return { contentId, queueId, productId, accountId }
 }
 
-function client(overrides: Partial<PostnifyStageClient> = {}): PostnifyStageClient & { calls: unknown[] } {
+function client(overrides: Partial<EngineStageClient> = {}): EngineStageClient & { calls: unknown[] } {
   const calls: unknown[] = []
   return {
     calls,

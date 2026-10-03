@@ -1,11 +1,11 @@
 import { businessDateToday } from './day-window'
-import type { PostnifyClient, PostnifySubmitResult } from './postnify'
+import type { EngineClient, EngineSubmitResult } from './engines/types'
 import { renderCaption } from './settings'
 
 /**
  * Auto Schedule queue rules — pure.
  *
- * The engine is INJECTED (see `PostnifyClientLike`), so nothing here touches
+ * The engine is INJECTED (see `EngineClientLike`), so nothing here touches
  * the network, the DOM, or the database. That is the one seam the spec agreed
  * for this feature, and it is what makes these rules testable without
  * standing up a server.
@@ -67,13 +67,8 @@ export function isApiServable(platform: string): boolean {
 export const QUEUE_STATUSES = ['pending', 'progress', 'completed', 'failed'] as const
 export type QueueStatus = (typeof QUEUE_STATUSES)[number]
 
-/** The engine reports these; only these two have been observed (findings, 2026-09-04). */
-const ENGINE_PUBLISHED = 'PUBLISHED'
-const ENGINE_QUEUED = 'QUEUE'
-
-/** The subset of the Postnify client these rules need. Keeps fakes small. */
-export type PostnifyClientLike = Pick<PostnifyClient, 'submitPost' | 'fetchPostState'> &
-  Partial<Pick<PostnifyClient, 'listIntegrations'>>
+/** The subset of an engine client these rules need. Keeps fakes small. */
+export type EngineClientLike = Pick<EngineClient, 'submitPost' | 'fetchPostState'>
 
 export interface QueueAccount {
   id: string
@@ -381,7 +376,7 @@ export function findOrphanQueueRows(
 }
 
 export interface ApproveDeps {
-  client: PostnifyClientLike
+  client: EngineClientLike
   /**
    * Resolve an Akun to its engine integration id. Injected because that mapping
    * lives on the Akun row (tiket 03) — these rules must not read the database.
@@ -425,8 +420,8 @@ export async function approveRows(rows: QueueRow[], deps: ApproveDeps): Promise<
       continue
     }
     try {
-      const submitted: PostnifySubmitResult = await client.submitPost({
-        integrationId,
+      const submitted: EngineSubmitResult = await client.submitPost({
+        accountId: integrationId,
         content: row.caption,
         scheduledAt: nowIso(),
       })
@@ -449,7 +444,7 @@ export async function approveRows(rows: QueueRow[], deps: ApproveDeps): Promise<
  * Only rows in `progress` are polled — pending rows were never submitted and
  * completed/failed rows need no further work.
  */
-export async function syncRows(rows: QueueRow[], deps: { client: PostnifyClientLike }): Promise<QueueRow[]> {
+export async function syncRows(rows: QueueRow[], deps: { client: EngineClientLike }): Promise<QueueRow[]> {
   const results: QueueRow[] = []
 
   for (const row of rows) {
@@ -463,15 +458,15 @@ export async function syncRows(rows: QueueRow[], deps: { client: PostnifyClientL
         results.push({ ...row, status: 'failed', failureReason: 'Post tidak ditemukan lagi di mesin posting' })
         continue
       }
-      if (state.state === ENGINE_QUEUED) {
+      if (state.status === 'queued') {
         results.push(row)
         continue
       }
-      // PUBLISHED is not enough on its own — the URL is what lets an Unggahan
+      // 'published' is not enough on its own — the URL is what lets an Unggahan
       // exist at all, so a post that is out but not yet resolvable stays in
       // flight until the engine can name it.
-      if (state.state === ENGINE_PUBLISHED && state.releaseURL) {
-        results.push({ ...row, status: 'completed', publishedUrl: state.releaseURL, failureReason: null })
+      if (state.status === 'published' && state.releaseUrl) {
+        results.push({ ...row, status: 'completed', publishedUrl: state.releaseUrl, failureReason: null })
         continue
       }
       results.push(row)

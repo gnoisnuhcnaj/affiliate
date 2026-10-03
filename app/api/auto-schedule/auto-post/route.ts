@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
 import { requireRole } from '@/lib/api-auth-middleware'
-import { getPostnifyClient } from '@/lib/postnify'
-import { postnifyConfigured } from '@/lib/postnify'
-import { startAutoMain, type PostnifyStageClient } from '@/lib/publication-dispatch'
+import { getPostnifyClient, postnifyConfigured } from '@/lib/engines/postnify'
+import { toStageClient } from '@/lib/engines/stage-adapter'
+import { startAutoMain } from '@/lib/publication-dispatch'
 
 /**
  * POST /api/auto-schedule/auto-post — dispatch the MAIN post for one row.
@@ -14,34 +14,6 @@ import { startAutoMain, type PostnifyStageClient } from '@/lib/publication-dispa
  * so promising a full two-stage run here would be a lie (see
  * provider-contract-findings.md).
  */
-
-/** Adapt the real client to the small interface the dispatch path needs. */
-function stageClient(): PostnifyStageClient | null {
-  const client = getPostnifyClient()
-  if (!client) return null
-  return {
-    async submitMain(input) {
-      const result = await client.submitPost({
-        integrationId: input.integrationId,
-        content: input.caption,
-        mediaUrls: [],
-        scheduledAt: input.scheduledAt,
-      })
-      return { kind: 'accepted', postId: result.postId }
-    },
-    async fetchState(postId: string) {
-      const state = await client.fetchPostState(postId)
-      if (!state) return null
-      return {
-        state: state.state,
-        releaseURL: state.releaseURL,
-        // The engine exposes no separate publish timestamp on this route, so
-        // none is invented — the stage records 'unknown' precision instead.
-        publishedAt: null,
-      }
-    },
-  }
-}
 
 export async function POST(request: Request) {
   const auth = await requireRole('editor')
@@ -55,11 +27,15 @@ export async function POST(request: Request) {
   const expectedRevision = typeof body?.expectedRevision === 'number' ? body.expectedRevision : undefined
 
   const engineConfigured = postnifyConfigured()
-  const client = stageClient()
+  const engineClient = getPostnifyClient()
+  if (!engineClient) {
+    return NextResponse.json({ error: 'Mesin posting tidak tersedia' }, { status: 503 })
+  }
+  const client = toStageClient(engineClient)
 
   try {
     const db = await getDbOrThrow()
-    const result = await startAutoMain(db, queueId, { client: client as PostnifyStageClient, engineConfigured, expectedRevision })
+    const result = await startAutoMain(db, queueId, { client, engineConfigured, expectedRevision })
     if (!result.ok) {
       // A refused dispatch is a conflict or a precondition, not a server error:
       // the operator can act on the message.

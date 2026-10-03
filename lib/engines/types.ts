@@ -1,0 +1,210 @@
+/**
+ * The publishing-engine seam (ADR-0021, ADR-0022, ADR-0035).
+ *
+ * Two layers on purpose. `EngineProvider` describes an engine FOR THE REGISTRY —
+ * which platforms it serves, whether it can automate the comment stage, which
+ * env vars hold its credential. `EngineClient` describes what a dispatch
+ * actually CALLS. Callers that only need to know "can anything post here" never
+ * touch a client; the queue rules only ever hold a client.
+ *
+ * Nothing in this file may name a vendor. A provider's wire format — its paths,
+ * its auth header, its spelling of "published" — belongs in that provider's own
+ * file, and reaching here for it is the leak this module exists to stop.
+ */
+
+/** One account the engine can post as, as the ENGINE lists it. */
+export interface EngineAccount {
+  /** Engine-side id — the value stored on the Akun and posts are addressed to. */
+  id: string
+  /**
+   * Platform, in OUR vocabulary (lowercase, matching `accounts.platform`).
+   * PostNify spells this `identifier`; the mapping is that provider's business.
+   */
+  platform: string
+  /** Display name on the platform. */
+  name: string
+  /**
+   * Platform handle. The only field comparable to an Akun's username, and
+   * notably NOT the same as `name` (ADR-0021).
+   */
+  profile: string | null
+}
+
+/** One post destined for one engine account. */
+export interface EngineSubmitInput {
+  /** Engine-side account id — was `integrationId` in the PostNify vocabulary. */
+  accountId: string
+  /** Caption text — already rendered from the global template. */
+  content: string
+  /** ISO 8601 timestamp. Must include milliseconds — see the findings note. */
+  scheduledAt: string
+  /** Public URLs of media to attach. */
+  mediaUrls?: string[]
+}
+
+/** Result of submitting one post to the engine. */
+export interface EngineSubmitResult {
+  /** Engine-side post id — the handle for later status reads. */
+  postId: string
+  /** Echo of the account the post was accepted for. */
+  accountId: string
+}
+
+/**
+ * The engine's lifecycle, NORMALISED.
+ *
+ * Vendors spell these differently ('QUEUE', 'PUBLISHED', 'FAILED', 'ERROR'),
+ * and the raw string escaped past the seam into four call sites. The mapping
+ * happens in the provider and nowhere else, which is what makes this a closed
+ * set instead of a string anyone can compare against anything.
+ *
+ * `unknown` is the deliberate default for a state we do not recognise, and it
+ * is not indecision:
+ *
+ *   - mapping it to `published` writes an Unggahan with a URL we do not have
+ *   - mapping it to `failed` invites a retry on a post that may already be out
+ *   - `unknown` leaves the row waiting, the only answer that invents nothing
+ *
+ * The cost is that a row can sit in `progress` longer than it should. That
+ * still beats a row marked failed after it shipped.
+ */
+export type EnginePostStatus = 'queued' | 'published' | 'failed' | 'unknown'
+
+/**
+ * State of one post on the engine, as read back later.
+ *
+ * `status` and the URL are tracked separately on purpose: they are filled at the
+ * same moment for Threads, but no documentation promises that for every
+ * platform, and the Unggahan row cannot be created without a URL.
+ */
+export interface EnginePostState {
+  /** Engine-side post id. */
+  id: string
+  /** Normalised lifecycle — never a vendor string. */
+  status: EnginePostStatus
+  /** Platform-side id, null until the post is actually out. */
+  releaseId: string | null
+  /** Public URL of the published post, null until it is actually out. */
+  releaseUrl: string | null
+  /**
+   * When it went out. Null when the engine exposes no publish timestamp — the
+   * stage records unknown precision rather than guessing.
+   */
+  publishedAt: string | null
+}
+
+/**
+ * Engine-reported failure.
+ *
+ * Carries `retryable` because the queue's whole `failed → progress` retry path
+ * depends on distinguishing "try again" (network, 5xx) from "don't bother"
+ * (bad key, unknown account). Collapsing them either spams retries that can
+ * never succeed or abandons recoverable work.
+ *
+ * `providerId` rides along so a queue log says WHICH engine failed — otherwise
+ * every line reads "engine failed", which is exactly the wrong thing to read
+ * once a second provider exists.
+ */
+export class EngineError extends Error {
+  readonly retryable: boolean
+  readonly providerId: string
+
+  constructor(message: string, retryable: boolean, providerId = 'unknown') {
+    super(message)
+    this.name = 'EngineError'
+    this.retryable = retryable
+    this.providerId = providerId
+  }
+}
+
+/** Everything a dispatch needs from an engine. Injected; never constructed in a rule. */
+export interface EngineClient {
+  /** Accounts currently connected and usable. */
+  listAccounts(): Promise<EngineAccount[]>
+  /** Submit one post to one account; resolves with the engine's post id. */
+  submitPost(input: EngineSubmitInput): Promise<EngineSubmitResult>
+  /** Read the current state of one post, including its public URL when out. */
+  fetchPostState(postId: string): Promise<EnginePostState | null>
+}
+
+/**
+ * A resolved credential. `secret` is already decrypted and must never be logged.
+ *
+ * `fetchImpl` is a test seam, not a credential: production always builds this
+ * from the database or the environment, neither of which can carry a function.
+ * It lives here so a provider's `createClient` has one way to be driven without
+ * a network — the alternative is every contract test reimplementing the client.
+ */
+export interface EngineCredential {
+  secret: string
+  /** Provider-specific endpoint override, when it has one. */
+  baseUrl?: string
+  /** Which store answered — the admin UI shows this so nobody wonders which key is live. */
+  source: 'app' | 'env'
+  /** Injected only by tests. Never present on a real credential. */
+  fetchImpl?: typeof fetch
+}
+
+/** One machine that can publish for us (ADR-0035). */
+export interface EngineProvider {
+  /**
+   * Stable key. Also the `app_settings` key suffix and the URL segment — never
+   * localised, because it is an identifier rather than a label.
+   */
+  readonly id: string
+  /** Human label for the picker ("PostNify"). */
+  readonly label: string
+  /**
+   * Platforms this engine can ADDRESS at all. Drives the picker filter and the
+   * link route's guard — one list, two readers, so they cannot disagree.
+   */
+  readonly platforms: readonly string[]
+  /**
+   * The subset this app can run a FULL automated publish for.
+   *
+   * Narrower than `platforms` on purpose, and the gap is a domain fact rather
+   * than an implementation detail: an engine may hold a TikTok integration while
+   * the workflow still needs a cart and music picked at upload time (ADR-0022).
+   * That is why it lives on the provider instead of in one hardcoded array.
+   */
+  readonly autoPublishablePlatforms: readonly string[]
+  /**
+   * Can it automate the self-comment stage?
+   *
+   * This stays a per-provider fact because the reason is vendor-specific: one
+   * engine exposes a comment endpoint only on its session-auth surface, which an
+   * API key is not honoured on. A different provider may well answer yes.
+   */
+  readonly supportsComments: boolean
+  /** Which env vars hold this provider's credential. */
+  readonly envKeys: { apiKey: string; apiUrl?: string }
+  /**
+   * Build a live client from a credential. Returns null when the credential is
+   * unusable rather than throwing — "no key" is a state callers render, not an
+   * exception.
+   */
+  createClient(credential: EngineCredential | null): EngineClient | null
+}
+
+/**
+ * The slice of an engine the STAGE model needs.
+ *
+ * Narrower than `EngineClient` on purpose: the stage rules never list engine
+ * accounts, so a fake only has to implement two methods — which is what lets
+ * the tests that exercise the publish path stay small.
+ *
+ * The method names are stage vocabulary (`submitMain`, `fetchState`), not engine
+ * vocabulary, and they stay that way: renaming them would edit every fake in
+ * the dispatch and reconcile tests for no production gain.
+ */
+export interface EngineStageClient {
+  submitMain(input: {
+    accountId: string
+    caption: string
+    mediaKeys: string[]
+    scheduledAt: string
+  }): Promise<{ kind: 'accepted'; postId: string }>
+  fetchState(
+    postId: string,
+  ): Promise<{ status: EnginePostStatus; releaseUrl: string | null; publishedAt: string | null } | null>
+}

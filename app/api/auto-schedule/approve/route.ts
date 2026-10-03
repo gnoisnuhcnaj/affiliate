@@ -12,34 +12,9 @@ import {
 } from '@/lib/api-auto-schedule'
 import { createUnggahan } from '@/lib/api-unggahan'
 import { approveRows, syncRows, type QueueRow } from '@/lib/auto-schedule'
-import { getPostnifyClient, postnifyConfigured } from '@/lib/postnify'
+import { getPostnifyClient, postnifyConfigured } from '@/lib/engines/postnify'
+import { toStageClient } from '@/lib/engines/stage-adapter'
 import { reconcileInFlight } from '@/lib/publication-reconcile'
-import type { PostnifyStageClient } from '@/lib/publication-dispatch'
-
-/**
- * Adapt the HTTP client to the narrow interface the stage model uses.
- *
- * The engine exposes no publish timestamp on its read endpoint, so none is
- * invented here — the stage records unknown precision rather than a guess.
- */
-function stageClient(client: NonNullable<ReturnType<typeof getPostnifyClient>>): PostnifyStageClient {
-  return {
-    async submitMain(input) {
-      const result = await client.submitPost({
-        integrationId: input.integrationId,
-        content: input.caption,
-        mediaUrls: [],
-        scheduledAt: input.scheduledAt,
-      })
-      return { kind: 'accepted', postId: result.postId }
-    },
-    async fetchState(postId: string) {
-      const state = await client.fetchPostState(postId)
-      if (!state) return null
-      return { state: state.state, releaseURL: state.releaseURL, publishedAt: null }
-    },
-  }
-}
 
 /**
  * POST /api/auto-schedule/approve — submit the named rows to the engine.
@@ -154,7 +129,7 @@ export async function PATCH() {
   // Reconciliation runs through the stage model, so a completed main post no
   // longer completes the whole row: its self-comment is still owed, and folding
   // the outcome through `syncRows` alone would mark the job finished early.
-  const outcomes = await reconcileInFlight(db, stageClient(client))
+  const outcomes = await reconcileInFlight(db, toStageClient(client))
 
   const completed = outcomes.filter((o) => o.result === 'completed').length
   const stillFlying = outcomes.filter((o) => o.result === 'progress' || o.result === 'skipped').length

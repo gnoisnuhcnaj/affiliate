@@ -3,7 +3,7 @@ import { getDbOrThrow } from '@/db'
 import { requireRole } from '@/lib/api-auth-middleware'
 import { listIntegrationMappings, recordConnectionStatuses } from '@/lib/api-auto-schedule'
 import { syncAccountConnections } from '@/lib/account-connection'
-import { getPostnifyClient, postnifyConfigured } from '@/lib/postnify'
+import { getPostnifyClient, postnifyConfigured } from '@/lib/engines/postnify'
 
 /**
  * POST /api/accounts/sync-postnify — verify every mapped Akun against the engine.

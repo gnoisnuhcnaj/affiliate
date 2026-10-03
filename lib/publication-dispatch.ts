@@ -8,6 +8,7 @@ import {
   autoScheduleStages,
   publicationAttempts,
 } from '@/db/schema'
+import type { EngineStageClient } from './engines/types'
 import { API_SERVABLE_PLATFORMS } from './auto-schedule'
 import { getQueueRow } from './api-auto-schedule'
 import { listPublicationLinks } from './publication-draft'
@@ -123,17 +124,6 @@ export function availabilityForRow(row: AvailabilityRow, engineConfigured: boole
   return { ready: true, supportedStages: 'main_and_comment', reasonCode: 'ready', reason: 'Siap diposting' }
 }
 
-/** The slice of a publishing engine this module needs. */
-export interface PostnifyStageClient {
-  submitMain(input: {
-    integrationId: string
-    caption: string
-    mediaKeys: string[]
-    scheduledAt: string
-  }): Promise<{ kind: 'accepted'; postId: string }>
-  fetchState(postId: string): Promise<{ state: string; releaseURL: string | null; publishedAt: string | null } | null>
-}
-
 export interface StartResult {
   ok: boolean
   error?: string
@@ -223,7 +213,7 @@ export async function startAutoMain(
   db: DbConnection,
   queueId: string,
   deps: {
-    client: PostnifyStageClient
+    client: EngineStageClient
     engineConfigured: boolean
     expectedRevision?: number
     nowIso?: () => string
@@ -266,7 +256,7 @@ export async function startAutoMain(
   const nowIso = deps.nowIso ?? (() => new Date().toISOString())
   try {
     const submitted = await deps.client.submitMain({
-      integrationId: String(account?.postnifyIntegrationId),
+      accountId: String(account?.postnifyIntegrationId),
       caption: draft.caption,
       mediaKeys: [],
       scheduledAt: nowIso(),

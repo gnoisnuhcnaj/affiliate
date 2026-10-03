@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { syncAccountConnections, type ConnectionCheckRow, type ConnectionCheckResult } from '@/lib/account-connection'
-import type { PostnifyIntegration } from '@/lib/postnify'
+import type { EngineAccount } from '@/lib/engines/types'
 
 /**
  * Runs at the injected-client seam: no HTTP, no DOM, no database.
@@ -15,13 +15,13 @@ const ROWS: ConnectionCheckRow[] = [
   { accountId: 'acc-fb', integrationId: 'integ-2', platform: 'facebook', username: 'janjushop' },
 ]
 
-function fakeIntegrations(integrations: PostnifyIntegration[]) {
-  return { listIntegrations: async () => integrations }
+function fakeIntegrations(integrations: EngineAccount[]) {
+  return { listAccounts: async () => integrations }
 }
 
-const live = (over: Partial<PostnifyIntegration> = {}): PostnifyIntegration => ({
+const live = (over: Partial<EngineAccount> = {}): EngineAccount => ({
   id: 'integ-1',
-  identifier: 'threads',
+  platform: 'threads',
   name: 'arora.nathaly',
   profile: 'arora.nathaly',
   ...over,
@@ -30,7 +30,7 @@ const live = (over: Partial<PostnifyIntegration> = {}): PostnifyIntegration => (
 describe('syncAccountConnections', () => {
   it('marks every mapped account connected when the engine lists them', async () => {
     const results = await syncAccountConnections(ROWS, {
-      client: fakeIntegrations([live({ id: 'integ-1' }), live({ id: 'integ-2', identifier: 'facebook' })]),
+      client: fakeIntegrations([live({ id: 'integ-1' }), live({ id: 'integ-2', platform: 'facebook' })]),
       checkedAt: '2026-09-04T00:00:00.000Z',
     })
     expect(results).toEqual([
@@ -74,7 +74,7 @@ describe('syncAccountConnections', () => {
   it('reports failure per account without aborting the rest', async () => {
     const results = await syncAccountConnections(ROWS, {
       client: {
-        listIntegrations: async () => {
+        listAccounts: async () => {
           throw new Error('engine unreachable')
         },
       },

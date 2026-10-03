@@ -3,7 +3,7 @@ import { listQueueRowsWithConnection, listSourceUploads } from './api-auto-sched
 import { ensureStages, listStages, overallLabel } from './publication-stages'
 import { availabilityForRow } from './publication-dispatch'
 import { platformAccountAvailability, type AutoSchedulePlatform, type QueueAccount } from './auto-schedule'
-import { postnifyConfigured } from './postnify'
+import { postnifyConfigured } from './engines/postnify'
 import { listAllLibraryContents } from './workspace-library'
 import { buildWorkspaceRows, type WorkspaceRow } from './workspace-rows'
 import type { QueueRowRecord } from './api-auto-schedule'

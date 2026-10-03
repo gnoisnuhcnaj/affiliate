@@ -15,7 +15,8 @@ import {
 } from '@/db/schema'
 import { upsertQueueRows } from '@/lib/api-auto-schedule'
 import { ensureStages, getStage } from '@/lib/publication-stages'
-import { startAutoMain, type PostnifyStageClient } from '@/lib/publication-dispatch'
+import { startAutoMain } from '@/lib/publication-dispatch'
+import type { EngineStageClient } from '@/lib/engines/types'
 import { reconcileInFlight } from '@/lib/publication-reconcile'
 
 /**
@@ -94,7 +95,7 @@ async function seedTarget(db: Db): Promise<{ contentId: string; queueId: string 
   return { contentId, queueId }
 }
 
-function client(): PostnifyStageClient {
+function client(): EngineStageClient {
   return {
     async submitMain() {
       return { kind: 'accepted', postId: 'post-1' }
@@ -117,7 +118,7 @@ describe('reconcileInFlight', () => {
         return { kind: 'accepted', postId: 'x' }
       },
       async fetchState() {
-        return { state: 'PUBLISHED', releaseURL: 'https://www.threads.com/@u/post/abc', publishedAt: '2026-09-10T07:30:00.000Z' }
+        return { status: 'published', releaseUrl: 'https://www.threads.com/@u/post/abc', publishedAt: '2026-09-10T07:30:00.000Z' }
       },
     })
     // A second pass must not mint a second publication for one post.
@@ -126,7 +127,7 @@ describe('reconcileInFlight', () => {
         return { kind: 'accepted', postId: 'x' }
       },
       async fetchState() {
-        return { state: 'PUBLISHED', releaseURL: 'https://www.threads.com/@u/post/abc', publishedAt: '2026-09-10T07:30:00.000Z' }
+        return { status: 'published', releaseUrl: 'https://www.threads.com/@u/post/abc', publishedAt: '2026-09-10T07:30:00.000Z' }
       },
     })
 
@@ -146,7 +147,7 @@ describe('reconcileInFlight', () => {
         return { kind: 'accepted', postId: 'x' }
       },
       async fetchState() {
-        return { state: 'PUBLISHED', releaseURL: 'https://www.threads.com/@u/post/abc', publishedAt: '2026-09-10T07:30:00.000Z' }
+        return { status: 'published', releaseUrl: 'https://www.threads.com/@u/post/abc', publishedAt: '2026-09-10T07:30:00.000Z' }
       },
     })
 
@@ -167,7 +168,7 @@ describe('reconcileInFlight', () => {
         return { kind: 'accepted', postId: 'x' }
       },
       async fetchState() {
-        return { state: 'PUBLISHED', releaseURL: null, publishedAt: null }
+        return { status: 'published', releaseUrl: null, publishedAt: null }
       },
     })
 
