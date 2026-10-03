@@ -3,7 +3,7 @@ import { listQueueRowsWithConnection, listSourceUploads } from './api-auto-sched
 import { ensureStages, listStages, overallLabel } from './publication-stages'
 import { availabilityForRow } from './publication-dispatch'
 import { platformAccountAvailability, type AutoSchedulePlatform, type QueueAccount } from './auto-schedule'
-import { postnifyConfigured } from './engines/postnify'
+import { engineConfigured } from './engines/registry'
 import { listAllLibraryContents } from './workspace-library'
 import { buildWorkspaceRows, type WorkspaceRow } from './workspace-rows'
 import type { QueueRowRecord } from './api-auto-schedule'
@@ -104,16 +104,18 @@ export async function buildWorkspacePayload(db: DbConnection): Promise<Workspace
     stagesByQueue.set(stage.queueId, list)
   }
 
-  const engineConfigured = postnifyConfigured()
+  // Async because the key may now live in the database (ADR-0035). Resolved
+  // here, during a server render, so it must degrade rather than throw.
+  const engineIsConfigured = await engineConfigured(db)
   const rows = queueRows.map((row) => {
     const rowStages = stagesByQueue.get(row.id) ?? []
     return {
       ...row,
       stages: rowStages,
       overall: overallLabel(rowStages),
-      auto: availabilityForRow(row, engineConfigured),
+      auto: availabilityForRow(row, engineIsConfigured),
     }
   })
 
-  return { contents, rows, sourceUploads, platformAccounts, engineConfigured }
+  return { contents, rows, sourceUploads, platformAccounts, engineConfigured: engineIsConfigured }
 }

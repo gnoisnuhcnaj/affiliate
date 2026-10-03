@@ -35,33 +35,6 @@ const PROVIDER_ID = 'postnify'
 /** Default base URL. Overridable so a self-hosted engine can be pointed at. */
 export const DEFAULT_POSTNIFY_API_URL = 'https://platform.postnify.com/api'
 
-/**
- * Is the engine configured?
- *
- * Auto Schedule's read paths must degrade rather than throw when the key is
- * absent — an unconfigured engine should show an empty queue with an
- * explanation, not a 500 on a page people can otherwise use.
- */
-export function postnifyConfigured(): boolean {
-  return Boolean(process.env.POSTNIFY_API_KEY?.trim())
-}
-
-/**
- * Build the live client from the environment, or return null when the engine
- * has not been configured.
- *
- * Following the pattern `lib/r2.ts` uses for object storage: one place reads
- * the environment, and callers decide what an absent service means for them.
- */
-export function getPostnifyClient(): EngineClient | null {
-  const apiKey = process.env.POSTNIFY_API_KEY?.trim()
-  if (!apiKey) return null
-  return createPostnifyClient({
-    apiKey,
-    apiUrl: process.env.POSTNIFY_API_URL?.trim() || undefined,
-  })
-}
-
 export interface PostnifyClientConfig {
   apiKey: string
   /**

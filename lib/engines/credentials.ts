@@ -1,0 +1,145 @@
+import { eq } from 'drizzle-orm'
+import type { DbConnection } from '@/db'
+import { appSettings } from '@/db/schema'
+import { credentialsSecretConfigured, decryptSecret, encryptSecret } from '@/lib/crypto'
+import { getProvider, listProviders } from './registry'
+import type { EngineCredential } from './types'
+
+/**
+ * Where an engine's API key lives (ADR-0035).
+ *
+ * Before this, the only place a key could exist was the environment, which
+ * made an expired credential a server-side chore: edit `.env`, restart, and
+ * whoever could do that was not the person who noticed the problem. The key is
+ * now stored in `app_settings`, encrypted with the same `lib/crypto.ts` the
+ * registry passwords use, so an admin can replace it from the app.
+ *
+ * The environment is still read, and still wins nothing: DB first, env second.
+ * A deployment that has never opened the settings dialog changes nothing, and
+ * one that has gets to fix its own credential without a deploy.
+ */
+
+/** Namespaced so it can never collide with `caption_template`. */
+export const ENGINE_CREDENTIAL_PREFIX = 'engine_api_key:'
+
+export function engineCredentialKey(providerId: string): string {
+  return `${ENGINE_CREDENTIAL_PREFIX}${providerId}`
+}
+
+/**
+ * The raw stored row, WITHOUT decrypting it.
+ *
+ * Separate from the resolver on purpose: the admin UI needs to know a key is
+ * set and when it was last written, and it has no business decrypting one to
+ * render a masked placeholder. Decryption happens only on the way to the
+ * engine.
+ */
+export async function getStoredEngineCredential(
+  db: DbConnection,
+  providerId: string,
+): Promise<{ value: string; updatedAt: string } | null> {
+  const row = (
+    await db.select().from(appSettings).where(eq(appSettings.key, engineCredentialKey(providerId)))
+  )[0]
+  return row ? { value: row.value, updatedAt: row.updatedAt } : null
+}
+
+/** Upsert one key. Encrypts before writing, so the row is never plaintext. */
+export async function saveEngineCredential(
+  db: DbConnection,
+  providerId: string,
+  secret: string,
+): Promise<void> {
+  const encrypted = encryptSecret(secret)
+  await db
+    .insert(appSettings)
+    .values({ key: engineCredentialKey(providerId), value: encrypted })
+    .onConflictDoUpdate({ target: appSettings.key, set: { value: encrypted } })
+}
+
+export async function clearEngineCredential(db: DbConnection, providerId: string): Promise<void> {
+  await db.delete(appSettings).where(eq(appSettings.key, engineCredentialKey(providerId)))
+}
+
+/**
+ * The credential to use, or null when the engine is not configured anywhere.
+ *
+ * NEVER THROWS. A stored row that will not decrypt — `CREDENTIALS_SECRET`
+ * changed, or was never set on this deployment — falls through to the
+ * environment with a logged error, and returns null if there is no env value
+ * either.
+ *
+ * That is deliberate. This resolver is called during the render of `/content`
+ * (`buildWorkspacePayload`), so throwing here would 500 a page people can
+ * otherwise use, over a credential problem they did not cause. "We have no
+ * key" is a state the UI already knows how to show — it is the same
+ * `engine_unconfigured` reason the app has always answered with.
+ */
+export async function resolveEngineCredential(
+  db: DbConnection,
+  providerId: string,
+): Promise<EngineCredential | null> {
+  const stored = await getStoredEngineCredential(db, providerId)
+  if (stored) {
+    if (credentialsSecretConfigured()) {
+      try {
+        return {
+          secret: decryptSecret(stored.value),
+          baseUrl: envApiUrl(providerId),
+          source: 'app',
+        }
+      } catch (error) {
+        // Wrong CREDENTIALS_SECRET, or a row written under a different one.
+        // Falling through is better than failing the page; the admin UI shows
+        // `source: 'env'` in this state, which is the honest picture.
+        console.error(
+          `Stored credential for engine "${providerId}" could not be decrypted; falling back to env:`,
+          error instanceof Error ? error.message : error,
+        )
+      }
+    }
+  }
+
+  const secret = envApiKey(providerId)
+  if (!secret) return null
+  return { secret, baseUrl: envApiUrl(providerId), source: 'env' }
+}
+
+function envApiKey(providerId: string): string | null {
+  const provider = getProvider(providerId)
+  if (!provider) return null
+  return process.env[provider.envKeys.apiKey]?.trim() || null
+}
+
+function envApiUrl(providerId: string): string | undefined {
+  const provider = getProvider(providerId)
+  const key = provider?.envKeys.apiUrl
+  return key ? process.env[key]?.trim() || undefined : undefined
+}
+
+/** What the admin UI shows about one provider's credential. Never the secret. */
+export interface EngineCredentialStatus {
+  providerId: string
+  label: string
+  /** Where the live key comes from. Null = configured nowhere. */
+  source: 'app' | 'env' | null
+  /** When the app-stored key was last written. Null unless `source` is 'app'. */
+  updatedAt: string | null
+}
+
+export async function listEngineCredentialStatuses(
+  db: DbConnection,
+): Promise<EngineCredentialStatus[]> {
+  return Promise.all(
+    listProviders().map(async (provider) => {
+      const resolved = await resolveEngineCredential(db, provider.id)
+      const stored = resolved?.source === 'app' ? await getStoredEngineCredential(db, provider.id) : null
+      return {
+        providerId: provider.id,
+        label: provider.label,
+        source: resolved?.source ?? null,
+        updatedAt: stored?.updatedAt ?? null,
+      }
+    }),
+  )
+}

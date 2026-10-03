@@ -13,8 +13,10 @@
  * number that quietly changes.
  */
 
+import type { DbConnection } from '@/db'
+import { resolveEngineCredential } from './credentials'
 import { POSTNIFY_PROVIDER } from './postnify'
-import type { EngineProvider } from './types'
+import type { EngineClient, EngineProvider } from './types'
 
 export const PROVIDERS: Record<string, EngineProvider> = {
   [POSTNIFY_PROVIDER.id]: POSTNIFY_PROVIDER,
@@ -63,4 +65,33 @@ export function autoPublishablePlatforms(): string[] {
 /** Whether any provider can automate the comment stage. */
 export function someProviderSupportsComment(): boolean {
   return listProviders().some((p) => p.supportsComments)
+}
+
+/**
+ * Build a live client for one provider from wherever its key currently lives.
+ *
+ * This is the single call sites use instead of reaching into the environment:
+ * the key may now come from the database (an admin replaced it from the app) or
+ * from the environment (nobody has opened the dialog yet), and a call site that
+ * still reads `process.env` directly would silently keep using a stale value
+ * after the admin thought they had fixed it.
+ *
+ * Returns null rather than throwing when the engine is not configured — that is
+ * a state the UI renders, not an exception.
+ */
+export async function getEngineClient(
+  db: DbConnection,
+  providerId: string = DEFAULT_PROVIDER_ID,
+): Promise<EngineClient | null> {
+  const provider = getProvider(providerId)
+  if (!provider) return null
+  return provider.createClient(await resolveEngineCredential(db, providerId))
+}
+
+/** Whether a provider has a usable credential anywhere. Cheap: no client built. */
+export async function engineConfigured(
+  db: DbConnection,
+  providerId: string = DEFAULT_PROVIDER_ID,
+): Promise<boolean> {
+  return (await resolveEngineCredential(db, providerId)) !== null
 }

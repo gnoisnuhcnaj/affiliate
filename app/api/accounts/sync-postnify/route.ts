@@ -3,8 +3,7 @@ import { getDbOrThrow } from '@/db'
 import { requireRole } from '@/lib/api-auth-middleware'
 import { listIntegrationMappings, recordConnectionStatuses } from '@/lib/api-auto-schedule'
 import { syncAccountConnections, type ConnectionSyncDeps } from '@/lib/account-connection'
-import { getPostnifyClient, postnifyConfigured } from '@/lib/engines/postnify'
-import { DEFAULT_PROVIDER_ID } from '@/lib/engines/registry'
+import { DEFAULT_PROVIDER_ID, getEngineClient } from '@/lib/engines/registry'
 
 /**
  * POST /api/accounts/sync-postnify — verify every mapped Akun against the engine.
@@ -17,19 +16,14 @@ export async function POST() {
   const auth = await requireRole('editor')
   if (!auth.ok) return auth.response
 
-  if (!postnifyConfigured()) {
-    return NextResponse.json(
-      { error: 'POSTNIFY_API_KEY belum dikonfigurasi di server' },
-      { status: 503 },
-    )
-  }
-  const client = getPostnifyClient()
-  if (!client) {
-    return NextResponse.json({ error: 'Mesin posting tidak tersedia' }, { status: 503 })
-  }
-
   try {
     const db = await getDbOrThrow()
+    // Resolved from the database first, so a key an admin replaced from the app
+    // takes effect without a restart (ADR-0035).
+    const client = await getEngineClient(db)
+    if (!client) {
+      return NextResponse.json({ error: 'Mesin posting belum dikonfigurasi' }, { status: 503 })
+    }
     const mappings = await listIntegrationMappings(db)
     // One client per provider the mappings actually reference, so a second
     // engine's rows are checked against that engine rather than this one

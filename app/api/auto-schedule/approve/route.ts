@@ -12,7 +12,7 @@ import {
 } from '@/lib/api-auto-schedule'
 import { createUnggahan } from '@/lib/api-unggahan'
 import { approveRows, syncRows, type QueueRow } from '@/lib/auto-schedule'
-import { getPostnifyClient, postnifyConfigured } from '@/lib/engines/postnify'
+import { getEngineClient } from '@/lib/engines/registry'
 import { toStageClient } from '@/lib/engines/stage-adapter'
 import { reconcileInFlight } from '@/lib/publication-reconcile'
 
@@ -29,15 +29,12 @@ export async function POST(request: Request) {
   const auth = await requireRole('editor')
   if (!auth.ok) return auth.response
 
-  if (!postnifyConfigured()) {
-    return NextResponse.json(
-      { error: 'POSTNIFY_API_KEY belum dikonfigurasi di server' },
-      { status: 503 },
-    )
-  }
-  const client = getPostnifyClient()
+  const db = await getDbOrThrow()
+  // Resolved per request, database first, so a key an admin replaced from the
+  // app applies on the next approval without a restart (ADR-0035).
+  const client = await getEngineClient(db)
   if (!client) {
-    return NextResponse.json({ error: 'Mesin posting tidak tersedia' }, { status: 503 })
+    return NextResponse.json({ error: 'Mesin posting belum dikonfigurasi' }, { status: 503 })
   }
 
   const body = (await request.json().catch(() => null)) as { ids?: string[] } | null
@@ -45,8 +42,6 @@ export async function POST(request: Request) {
   if (ids.length === 0) {
     return NextResponse.json({ error: 'Pilih minimal satu baris' }, { status: 400 })
   }
-
-  const db = await getDbOrThrow()
 
   const results: Array<{ id: string; status: string; failureReason: string | null }> = []
   for (const id of ids) {
@@ -113,18 +108,13 @@ export async function PATCH() {
   const auth = await requireRole('editor')
   if (!auth.ok) return auth.response
 
-  if (!postnifyConfigured()) {
-    return NextResponse.json(
-      { error: 'POSTNIFY_API_KEY belum dikonfigurasi di server' },
-      { status: 503 },
-    )
-  }
-  const client = getPostnifyClient()
-  if (!client) {
-    return NextResponse.json({ error: 'Mesin posting tidak tersedia' }, { status: 503 })
-  }
-
   const db = await getDbOrThrow()
+  // Resolved per request, database first, so a key an admin replaced from the
+  // app applies on the next approval without a restart (ADR-0035).
+  const client = await getEngineClient(db)
+  if (!client) {
+    return NextResponse.json({ error: 'Mesin posting belum dikonfigurasi' }, { status: 503 })
+  }
 
   // Reconciliation runs through the stage model, so a completed main post no
   // longer completes the whole row: its self-comment is still owed, and folding

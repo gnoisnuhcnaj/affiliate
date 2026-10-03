@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
 import { requireRole } from '@/lib/api-auth-middleware'
-import { getPostnifyClient, postnifyConfigured } from '@/lib/engines/postnify'
+import { engineConfigured, getEngineClient } from '@/lib/engines/registry'
 import { toStageClient } from '@/lib/engines/stage-adapter'
 import { startAutoMain } from '@/lib/publication-dispatch'
 
@@ -26,16 +26,17 @@ export async function POST(request: Request) {
   if (!queueId) return NextResponse.json({ error: 'Baris wajib dipilih' }, { status: 400 })
   const expectedRevision = typeof body?.expectedRevision === 'number' ? body.expectedRevision : undefined
 
-  const engineConfigured = postnifyConfigured()
-  const engineClient = getPostnifyClient()
-  if (!engineClient) {
-    return NextResponse.json({ error: 'Mesin posting tidak tersedia' }, { status: 503 })
-  }
-  const client = toStageClient(engineClient)
-
   try {
     const db = await getDbOrThrow()
-    const result = await startAutoMain(db, queueId, { client, engineConfigured, expectedRevision })
+    // Credential resolved per request, database first: a key an admin replaced
+    // from the app applies on the next dispatch, with no restart (ADR-0035).
+    const engineClient = await getEngineClient(db)
+    if (!engineClient) {
+      return NextResponse.json({ error: 'Mesin posting belum dikonfigurasi' }, { status: 503 })
+    }
+    const client = toStageClient(engineClient)
+    const configured = await engineConfigured(db)
+    const result = await startAutoMain(db, queueId, { client, engineConfigured: configured, expectedRevision })
     if (!result.ok) {
       // A refused dispatch is a conflict or a precondition, not a server error:
       // the operator can act on the message.
