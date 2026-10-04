@@ -20,8 +20,8 @@ import { AutomateToolError, type AutomateToolAccount } from './automate-tools/ty
 export interface AutomateToolView {
   id: string
   label: string
-  /** Where a human obtains a key, when the vendor documents one. */
-  keyUrl?: string
+  /** How a human obtains a key for this tool, when it is not obvious. */
+  keyInstructions?: string
   platforms: readonly string[]
   /** Where the live key comes from, or null when configured nowhere. */
   source: 'app' | 'env' | null
@@ -35,7 +35,7 @@ export async function listEngines(db: DbConnection): Promise<AutomateToolView[]>
     return {
       id: status.providerId,
       label: status.label,
-      keyUrl: provider?.keyUrl,
+      keyInstructions: provider?.keyInstructions,
       platforms: provider?.platforms ?? [],
       source: status.source,
       updatedAt: status.updatedAt,

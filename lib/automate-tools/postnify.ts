@@ -247,7 +247,13 @@ function parsePostRows(payload: unknown): AutomateToolPostState[] {
 export const POSTNIFY_PROVIDER: AutomateTool = {
   id: PROVIDER_ID,
   label: 'PostNify',
-  keyUrl: 'https://postnify.com/dashboard/settings/api-keys',
+  // There is NO "Settings → API Keys" page on PostNify — that was assumed from
+  // generic CLI docs and is wrong. The key comes from the OAuth device flow:
+  // `postnify auth:login` requests a device code, the operator approves it in a
+  // browser, and the token is exchanged for a key. Stating that beats a link to
+  // a page that does not exist.
+  keyInstructions:
+    'PostNify tidak punya halaman "API Keys". Kuncinya didapat lewat OAuth device flow: jalankan `postnify auth:login` di komputer, buka halaman verifikasi yang ditampilkan, masukkan kodenya, lalu salin token `pos_…` ke sini.',
   platforms: ['threads', 'facebook', 'tiktok'],
   autoPublishablePlatforms: ['threads', 'facebook'],
   supportsComments: false,

@@ -34,7 +34,7 @@ import { timeAgo } from '@/lib/format'
 interface EngineStatus {
   id: string
   label: string
-  keyUrl?: string
+  keyInstructions?: string
   platforms: readonly string[]
   source: 'app' | 'env' | null
   updatedAt: string | null
@@ -306,25 +306,18 @@ function EngineKeyField({
 function EngineKeyHint({ engines }: { engines: EngineStatus[] | null }) {
   if (!engines || engines.length === 0) return null
   return (
-    <div className="space-y-1 text-sm text-muted-foreground">
+    <div className="space-y-2 text-sm text-muted-foreground">
       <p>
-        Belum punya kunci? Buat dulu di dashboard tool tersebut, lalu tempel di bawah. Kunci ini
-        milik tool — bukan milik Akun di tabel, jadi cukup satu untuk semua Akun.
+        Kunci ini milik tool, bukan milik Akun di tabel — jadi cukup satu untuk semua Akun.
       </p>
-      <ul className="space-y-0.5">
-        {engines.filter((e) => e.keyUrl).map((engine) => (
-          <li key={engine.id}>
-            <a
-              href={engine.keyUrl}
-              target="_blank"
-              rel="noreferrer noopener"
-              className="underline underline-offset-4"
-            >
-              {engine.label} — buat API key
-            </a>
-          </li>
+      {engines
+        .filter((e) => e.keyInstructions)
+        .map((engine) => (
+          <p key={engine.id}>
+            <span className="font-medium text-foreground">{engine.label}:</span>{' '}
+            {engine.keyInstructions}
+          </p>
         ))}
-      </ul>
     </div>
   )
 }

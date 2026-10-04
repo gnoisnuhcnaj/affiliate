@@ -155,13 +155,17 @@ export interface AutomateTool {
   /** Human label for the picker ("PostNify"). */
   readonly label: string
   /**
-   * Where a human obtains a key for this tool, when the vendor documents one.
+   * How a human obtains a key for this tool, when that is not obvious.
    *
-   * Surfaced in the admin dialog as a link, because the key always has to come
-   * from the tool's own dashboard — this app cannot mint one. Omitted rather than
-   * guessed when a tool has no such page.
+   * The key ALWAYS comes from the tool, never from this app — it belongs to the
+   * operator's account on the vendor's side, and this app cannot mint one. What
+   * varies is how hard that is to do, so the vendor states it here rather than
+   * the admin dialog guessing a URL.
+   *
+   * Deliberately prose, not a link: a guessed link is worse than no link, because
+   * it 404s and the operator has no way to tell that from "the page moved".
    */
-  readonly keyUrl?: string
+  readonly keyInstructions?: string
   /**
    * Platforms this engine can ADDRESS at all. Drives the picker filter and the
    * link route's guard — one list, two readers, so they cannot disagree.
