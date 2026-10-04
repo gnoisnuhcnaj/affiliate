@@ -3,6 +3,14 @@ export const ACCOUNTS_API = '/api/accounts'
 export const SETTINGS_CAPTION_API = '/api/settings/caption'
 /** The publication engine's queue routes (ADR-0021) — the Workspace drives them. */
 export const AUTO_SCHEDULE_API = '/api/auto-schedule'
+/**
+ * Publishing engines (ADR-0035) — the catalogue, their API keys, and the
+ * accounts they can post as.
+ *
+ * Named rather than inlined for the reason the Workspace routes below are: a
+ * path change that half-lands is a runtime bug no type-checker sees.
+ */
+export const ENGINES_API = '/api/engines'
 /** Workspace list (ADR-0028) — the whole library with a chip state per platform. */
 export const WORKSPACE_API = '/api/workspace'
 /**

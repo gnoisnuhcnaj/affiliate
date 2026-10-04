@@ -19,14 +19,21 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
   if (!auth.ok) return auth.response
 
   const { id } = await params
-  const body = (await request.json().catch(() => null)) as { integrationId?: unknown } | null
+  const body = (await request.json().catch(() => null)) as
+    | { integrationId?: unknown; providerId?: unknown }
+    | null
   if (!body || typeof body.integrationId !== 'string' || !body.integrationId.trim()) {
     return NextResponse.json({ error: 'Integration id wajib diisi' }, { status: 400 })
   }
+  // Optional for now: a client that predates the registry sends only the id, and
+  // refusing it would break the panel during a deploy. Absent means the default
+  // engine, which is what every existing row already points at (ADR-0035).
+  const providerId =
+    typeof body.providerId === 'string' && body.providerId.trim() ? body.providerId.trim() : undefined
 
   try {
     const db = await getDbOrThrow()
-    await linkAccountToIntegration(db, id, body.integrationId)
+    await linkAccountToIntegration(db, id, body.integrationId, providerId)
     return NextResponse.json({ ok: true })
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Gagal menghubungkan akun'
