@@ -34,6 +34,7 @@ import { timeAgo } from '@/lib/format'
 interface EngineStatus {
   id: string
   label: string
+  keyUrl?: string
   platforms: readonly string[]
   source: 'app' | 'env' | null
   updatedAt: string | null
@@ -97,6 +98,7 @@ export function AutomateToolsKeysDialog() {
             Kunci dipakai aplikasi untuk mengirim unggahan lewat tool ini. Disimpan terenkripsi di
             database — kalau kunci kedaluwarsa, bisa diganti dari sini tanpa akses server.
           </DialogDescription>
+          <EngineKeyHint engines={engines} />
         </DialogHeader>
 
         {!credentialsConfigured && (
@@ -286,5 +288,43 @@ function EngineKeyField({
         </AlertDialogContent>
       </AlertDialog>
     </>
+  )
+}
+
+/**
+ * Where the key comes from, spelled out.
+ *
+ * Deliberately explicit about WHOSE key this is. The failure mode otherwise is
+ * somebody pasting an account password into a field that asks for a tool key, or
+ * hunting through a dashboard they do not have an account for yet — neither of
+ * which is visible as an error.
+ *
+ * Renders per provider rather than as one paragraph, because each tool has its
+ * own dashboard and its own menu path, and "the dashboard" is not a place until
+ * you know which one.
+ */
+function EngineKeyHint({ engines }: { engines: EngineStatus[] | null }) {
+  if (!engines || engines.length === 0) return null
+  return (
+    <div className="space-y-1 text-sm text-muted-foreground">
+      <p>
+        Belum punya kunci? Buat dulu di dashboard tool tersebut, lalu tempel di bawah. Kunci ini
+        milik tool — bukan milik Akun di tabel, jadi cukup satu untuk semua Akun.
+      </p>
+      <ul className="space-y-0.5">
+        {engines.filter((e) => e.keyUrl).map((engine) => (
+          <li key={engine.id}>
+            <a
+              href={engine.keyUrl}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="underline underline-offset-4"
+            >
+              {engine.label} — buat API key
+            </a>
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }

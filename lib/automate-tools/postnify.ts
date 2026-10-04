@@ -247,6 +247,7 @@ function parsePostRows(payload: unknown): AutomateToolPostState[] {
 export const POSTNIFY_PROVIDER: AutomateTool = {
   id: PROVIDER_ID,
   label: 'PostNify',
+  keyUrl: 'https://postnify.com/dashboard/settings/api-keys',
   platforms: ['threads', 'facebook', 'tiktok'],
   autoPublishablePlatforms: ['threads', 'facebook'],
   supportsComments: false,
