@@ -131,7 +131,7 @@ export function AccountRegistryPanel() {
         const unconfigured = (data?.engines ?? []).filter((e: { source: string | null }) => e.source === null)
         setEngineNotice(
           unconfigured.length > 0
-            ? `Mesin belum dikonfigurasi — minta admin mengisi kunci (${unconfigured
+            ? `Automate Tools belum dikonfigurasi — minta admin mengisi kunci (${unconfigured
                 .map((e: { label: string }) => e.label)
                 .join(', ')}).`
             : null,
@@ -253,7 +253,7 @@ export function AccountRegistryPanel() {
                   </>
                 )}
                 <TableHead>Status</TableHead>
-                <TableHead>Mesin</TableHead>
+                <TableHead>Automate Tools</TableHead>
                 <TableHead>Dibuat</TableHead>
                 <TableHead className="text-right">Aksi</TableHead>
               </TableRow>
@@ -381,11 +381,11 @@ export function AccountRegistryPanel() {
                         {!a.archivedAt &&
                           (a.engineIntegrationId ? (
                             <DropdownMenuItem variant="destructive" onClick={() => setPendingUnlink(a)}>
-                              Lepas dari Mesin
+                              Lepas dari Automate Tools
                             </DropdownMenuItem>
                           ) : (
                             <DropdownMenuItem onClick={() => setLinkingFor(a)}>
-                              Sambungkan ke Mesin…
+                              Sambungkan ke Automate Tools…
                             </DropdownMenuItem>
                           ))}
                         {!a.archivedAt ? (

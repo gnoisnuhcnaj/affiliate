@@ -99,11 +99,12 @@ _Avoid_: modal, dialog, lightbox, preview pane
 
 **Unggahan**:
 Satu publikasi satu Content ke satu platform oleh satu Akun (peran publikasi organik; dulu "Akun Sosmed"), dengan link unggahan, riwayat metriknya, dan minimal satu Produk yang dipasarkan. Aturan brand: unggahan ke TikTok hanya boleh memasarkan produk dari satu brand; platform lain bebas mencampur brand. Metrik terdiri dari engagement publik (hasil scraping) dan metrik commerce (sales, klik etalase — dari dashboard platform). Setiap Unggahan mencatat **metode post** (`auto` = mesin Postnify, `manual` = staf) dan, bila punya Komentar Sendiri, **teks komentar yang benar-benar tayang** — bukan draft, yang boleh diedit setelah publikasi.
+
+**Satu Content × satu platform = satu Unggahan** (2026-09-30). Tidak ada duplikasi: content yang sama tidak boleh punya dua unggahan di platform yang sama, berapa pun Akun atau link-nya. Unggahan kedua yang muncul berarti **koreksi** baris pertama — ia memperbaiki catatan yang sama, bukan menambah riwayat. Diterapkan di `POST /api/unggahan` dan `backfillTiktokPublication`, yang menolak baris kedua untuk content × platform yang sama.
 _Avoid_: post, Posting (itu komentar agent), share, konten
 
 **Quick Report**:
-Aksi melaporkan Unggahan yang sudah tayang, langsung dari halaman Content: satu form membuat beberapa Unggahan sekaligus — satu section per platform berisi Akun, Link Upload, Produk, dan tanggal; satu PIC untuk semua section. Hanya untuk yang sudah tayang: tanggal masa depan bukan wilayahnya.
-_Avoid_: form unggahan (ambigu dengan New Unggahan), laporan
+*Dipecus 2026-09-29.* Aksi melaporkan Unggahan TikTok yang sudah tayang, langsung dari halaman Content. Dihapus karena jadi permukaan kedua untuk mencatat hal yang sama dengan Post → Manual di panel Platform — dua cara berbeda untuk satu tindakan, dan yang kedua tidak punya tempat ticked keranjang. Perekamannya sekarang satu jalur: panel Platform (`/content` → pilih Content → Auto Schedule → baris TikTok → Post → Manual).
 
 **Auto Schedule**:
 Menyalin satu Unggahan yang **sudah tayang** ke platform lain (Threads, Facebook, Shopee) lewat mesin Postnify — lengkap dengan akun tujuan, caption hasil render, dan tanggal. Nama ini diwarisi dari ADR-0019 dan sengaja dipertahankan walau tidak ada penjadwalan masa depan di dalamnya: yang dijadwalkan adalah **waktu menyalin**, bukan waktu terbit karya aslinya. Dulu placeholder disabled bertuliskan "Segera hadir"; mesinnya ditetapkan di ADR-0021.
@@ -135,8 +136,15 @@ Publikasi Content ke platform tujuan yang menghasilkan satu Unggahan. Keberhasil
 _Avoid_: komentar, publikasi selesai (belum tentu seluruh tahap selesai)
 
 **Keranjang Produk**:
-Daftar produk yang disematkan pada Postingan Utama Shopee. **Bukan tahap publikasi** — ia prasyarat milik Postingan Utama, dan tidak pernah muncul sebagai langkah tersendiri di Stepper. Dalam pencatatan manual, staf mengonfirmasi bahwa semua produk Content sudah dimasukkan; tidak ada URL komentar yang diminta. (Sebelum 2026-09-15 ia sempat dimodelkan sebagai tahap kedua Shopee; model itu dibatalkan karena langkah tersebut tidak pernah bisa diambil sendiri — lihat ADR-0026.)
-_Avoid_: Komentar Sendiri, daftar link komentar, tahap keranjang
+Daftar produk yang disematkan pada Postingan Utama. **Bukan tahap publikasi** — ia prasyarat milik Postingan Utama, dan tidak pernah muncul sebagai langkah tersendiri di Stepper.
+
+Dua mekanismenya berbeda dan tidak boleh dicampur:
+
+- **Shopee** — prasyarat KERAS. Dalam pencatatan manual, `recordManualStage` menolak Postingan Utama bila `cartConfirmed !== true` (ADR-0026). Atestasinya tinggal di `auto_schedule_stages.cartConfirmed`.
+- **TikTok** — pekerjaan beberapa HARI setelah unggahan, jadi tidak boleh menjadi syarat menyimpan. Centangnya opsional di mana pun publikasi dicatat, disimpan PER PRODUK di `unggahan_cart_products` (2026-09-29), dan dibaca lewat kolom `Keranjang TikTok` di `/uploaded` — terpisah dari kolom `Product`, yang tetap menjawab "produk apa yang dipasarkan". Penandaan susulan lewat edit Unggahan. Badge `Belum keranjang` ada di panel Platform halaman `/content`, satu-satunya tempat yang menunjukkanunggahan mana yang masih menunggak keranjang.
+
+`cartConfirmed` di `unggahhan.cart_confirmed` TETAP ada: ia bukti "semua" yang dibawa baris yang direkam sebelum tabel per produk lahir (2026-09-23), dan mengabaikannya akan melaporkan pekerjaan selesai sebagai belum.
+_Avoid_: Komentar Sendiri, daftar link komentar, tahap keranjang, syarat penyimpanan
 
 **Antrean Auto Schedule**:
 Satu pekerjaan publikasi satu Content × satu platform tujuan × satu Akun tujuan. Bukan Unggahan: Postingan Utama yang sudah tayang dan diketahui URL-nya menghasilkan Unggahan. Selesainya pekerjaan mencakup seluruh tahap yang berlaku: Postingan Utama dan Komentar Sendiri untuk Threads/Facebook, atau **Postingan Utama saja** untuk Shopee — Keranjang Produk-nya adalah prasyarat, bukan tahap kedua. Baris lahir sendiri saat Unggahan prasyaratnya dicatat — bukan lewat tombol penyusunan antrean. Semantik dua tahap disepakati 2026-09-10; model Shopee disederhanakan jadi satu tahap pada 2026-09-15 (ADR-0026).
@@ -162,8 +170,12 @@ _Avoid_: owner, admin
 Cara akun "dihapus": disembunyikan dari tampilan default dengan `archivedAt`, tapi baris + riwayatnya tetap bisa dilihat. Pengganti hard delete untuk kredensial.
 _Avoid_: hapus akun, soft delete (istilah teknis)
 
-**Status Koneksi Mesin**:
-Keadaan sambungan sebuah Akun ke mesin publikasi — tiga, bukan dua. **Terhubung**: mesin mengenalinya. **Terputus**: pernah disambung, kini tidak dikenali lagi, biasanya karena token kedaluwarsa. **Belum Terhubung**: belum disambungkan, atau sudah disambungkan tetapi belum pernah diperiksa. Dua keadaan terakhir sengaja dipisah: menyambungkan bukan memverifikasi, sehingga Akun yang baru saja disambungkan tetap "Belum Terhubung" sampai koneksinya diperiksa. "Belum Terhubung" bukan kegagalan — hanya "Terputus" yang gagal.
+**Automate Tools**:
+Layanan pihak ketiga yang dipakai aplikasi untuk menerbitkan konten ke platform — PostNify untuk sekarang, dan tool tersendiri untuk TikTok (browser) maupun Shopee (perangkat) di masa depan (ADR-0022). Yang otomatis adalah unggahannya; "tool" adalah alat yang melakukannya. Satu Akun ditautkan ke satu akun miliknya di tool tersebut, dan statusnya dibaca dengan **Status Koneksi Automate Tools**. Kunci API-nya disimpan terenkripsi di aplikasi, jadi bisa diganti dari dialog tanpa akses server (ADR-0035).
+_Avoid_: mesin/Mesin (metafora yang perlu diganti), engine (istilah kode), Auto Schedule (itu antrean, bukan alatnya)
+
+**Status Koneksi Automate Tools**:
+Keadaan sambungan sebuah Akun ke Automate Tools — tiga, bukan dua. **Terhubung**: tool itu mengenalinya. **Terputus**: pernah disambung, kini tidak dikenali lagi, biasanya karena token kedaluwarsa. **Belum Terhubung**: belum disambungkan, atau sudah disambungkan tetapi belum pernah diperiksa. Dua keadaan terakhir sengaja dipisah: menyambungkan bukan memverifikasi, sehingga Akun yang baru saja disambungkan tetap "Belum Terhubung" sampai koneksinya diperiksa. "Belum Terhubung" bukan kegagalan — hanya "Terputus" yang gagal.
 _Avoid_: status postnify (nama vendor), koneksi aktif, terautentikasi (menyiratkan verifikasi yang belum tentu terjadi)
 
 **Riwayat Akun**:

@@ -42,6 +42,7 @@ import { PLATFORM_CHIP_ORDER } from '@/lib/auto-schedule'
 import type { PublishedUploadView, SaveOutcome, SourceUpload } from './auto-schedule-types'
 import { cn } from '@/lib/utils'
 import { logoInvertsOnDark, platformLogo } from '@/lib/platform-logo'
+import { cartCountIsComplete } from '@/lib/cart-status'
 import { CommentComposer } from './comment-composer'
 import { ContentAccountPicker } from './content-account-picker'
 import { blocksEqual } from '@/lib/comment-blocks'
@@ -151,7 +152,7 @@ function badgeFor(tone: string) {
  * The engine-link badge, in English by request, in two states.
  *
  * The domain genuinely has a third — an account linked but never checked
- * (CONTEXT.md, Status Koneksi Mesin) — and this drops it by request. The
+ * (CONTEXT.md, Status Koneksi Automate Tools) — and this drops it by request. The
  * direction it collapses in matters: the badge claims what the engine will
  * accept, and a link nobody verified is not evidence it will. So only the codes
  * that mean "ready to post" read green; every other reason reads "Not
@@ -879,6 +880,7 @@ export function AutoSchedulePlatformRows({
   onAutoPost,
   onManual,
   onManualSource,
+  onEditCart,
 }: {
   rows: PublicationRowView[]
   /** The Content's TikTok publication, when it has one. */
@@ -928,11 +930,20 @@ export function AutoSchedulePlatformRows({
    * per-stage manual recorder the other rows use.
    */
   onManualSource: () => void
+  /**
+   * Open the cart-only recorder for the TikTok publication (2026-09-30).
+   *
+   * Lives in the Workspace, not here: the dialog is modal and needs to sit
+   * above the whole panel, and the panel is one of three panes inside another
+   * Dialog — which is exactly the stacking problem `TiktokBackfillDialog`
+   * documents when it reaches for `z-[60]`.
+   */
+  onEditCart: () => void
 }) {
   const noteExpansion = useScrollExpandedPlatformIntoView()
   return (
     <div className="flex flex-col gap-1">
-      <h3 className="text-sm font-medium">Status Platform</h3>
+      <h3 className="text-sm font-medium">Platform</h3>
       <Accordion
           type="single"
           collapsible
@@ -949,6 +960,7 @@ export function AutoSchedulePlatformRows({
                   busy={busy}
                   identityChosen={identityChosen === true}
                   onManualSource={onManualSource}
+                  onEditCart={onEditCart}
                 />
               )
             }
@@ -1215,6 +1227,7 @@ function TiktokSourceRow({
   busy,
   identityChosen,
   onManualSource,
+  onEditCart,
 }: {
   upload?: SourceUpload
   canEdit: boolean
@@ -1223,6 +1236,8 @@ function TiktokSourceRow({
   identityChosen?: boolean
   /** Record the source publication. Wired to the existing backfill dialog. */
   onManualSource: () => void
+  /** Open the cart-only recorder (request 2026-09-30). */
+  onEditCart: () => void
 }) {
   const logo = platformLogo('tiktok')
   /**
@@ -1235,6 +1250,27 @@ function TiktokSourceRow({
    * so it reads the same as its siblings until one does.
    */
   const idle = !upload && !identityChosen
+  /**
+   * Whether this publication still owes cart work (request 2026-09-29).
+   *
+   * Deliberately NOT a claim that the cart is empty. A post uploaded today has
+   * no cart entry for days, so "not yet confirmed" is the normal state of a
+   * fresh upload — the badge exists to make that visible and filterable, not to
+   * accuse anyone of having forgotten. That is also why it waits for a
+   * publication to exist: there is nothing to put in a cart before the post is
+   * out.
+   *
+   * Read through the shared `cartCountIsComplete`, the same module the
+   * /uploaded `Keranjang TikTok` column reads per product, so the badge and
+   * the column can never disagree about one row.
+   */
+  const cartPending = upload
+    ? !cartCountIsComplete({
+        productCount: upload.productCount,
+        cartProductIds: upload.cartProductIds,
+        cartConfirmed: upload.cartConfirmed,
+      })
+    : false
   return (
     <AccordionItem
       value="tiktok"
@@ -1293,6 +1329,40 @@ function TiktokSourceRow({
               <TooltipContent>Pilih username di atas Caption terlebih dahulu</TooltipContent>
             </Tooltip>
           )}
+          {/* The cart, as a SECOND badge beside the work status — not folded
+              into it. `Completed` answers "did the post go out", and it did;
+              overwriting it with the cart state would make a published post
+              read as a failure, which is the opposite of what the operator
+              needs to see (request 2026-09-29).
+
+              The label is the SAME words the save confirmation uses
+              ("Belum Ada Keranjang", 2026-10-01). They are one state shown in
+              two places — the dialog says it when the operator saves, this
+              badge says it afterwards until the cart is filled — so two
+              spellings would have made the reader wonder whether they were
+              looking at the same thing.
+
+              `warning-light` is the same tone as `Waiting`, deliberately: this
+              is outstanding work, not a problem with the post. The Tooltip
+              wrapper and its `span` are the same pattern as "Pilih akun dulu"
+              above, for the same reason — the `AccordionTrigger` underneath
+              swallows hover. */}
+          {cartPending && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span className="inline-flex">
+                  <Badge variant={BADGE_STATES.waiting.variant} size="sm">
+                    Belum Ada Keranjang
+                  </Badge>
+                </span>
+              </TooltipTrigger>
+              <TooltipContent>
+                {upload!.productCount - upload!.cartProductIds.length > 0
+                  ? `${upload!.productCount - upload!.cartProductIds.length} produk belum dimasukkan ke keranjang TikTok — bisa dilengkapi kapan saja.`
+                  : 'Produk belum dicentang masuk keranjang TikTok — bisa dilengkapi kapan saja.'}
+              </TooltipContent>
+            </Tooltip>
+          )}
         </div>
       </AccordionTrigger>
       <AccordionContent className="h-auto! px-2 pt-0 pb-4">
@@ -1349,32 +1419,52 @@ function TiktokSourceRow({
                     </StepperDescription>
                   </div>
                 </StepperTrigger>
-                {/* The same `Open` the target rows and the finished no-row rows offer —
-                    this was the one finished row without it, which made the
-                    SOURCE of every copy the only platform the operator could not
-                    click through to. A sibling of `StepperTrigger`, never a
-                    child: nesting a button inside a button is invalid.
+                {/* The two actions, `Keranjang` then `Open`, in ONE flex row so
+                    they sit side by side with a gap instead of butting against
+                    each other (request 2026-09-30). `ml-auto` pushes the pair to
+                    the right edge — `StepperTrigger` above carries `flex-1`, so
+                    without it the buttons would hug the title.
 
-                    Shown for an archived Akun too. Archiving retires the
-                    identity, not the post; looking at a publication is a read,
-                    exactly as on the finished rows, which do not gate their
-                    Open on it either.
+                    `Keranjang` comes FIRST so the work that is still owed is the
+                    first thing the eye lands on, and `Open` — a read, and the
+                    one both rows already had — stays at the outer edge where it
+                    has always been.
 
-                    Gated only on the URL existing: the column is required on an
-                    Unggahan, but a legacy row can still carry an empty one. */}
-                {upload?.linkUpload && (
-                  <Button asChild size="sm" variant="outline">
-                    <a
-                      href={upload.linkUpload}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="no-underline hover:no-underline"
-                    >
-                      Open
-                      <ExternalLinkIcon aria-hidden="true" />
-                    </a>
-                  </Button>
-                )}
+                    Neither is inside the badge, and neither is inside
+                    `StepperTrigger`: that trigger is a button, and a button
+                    inside a button is invalid HTML that also fights the row's
+                    own expand behaviour. Both are siblings for that reason.
+
+                    `Keranjang` appears only while the cart is INCOMPLETE, so a
+                    settled row carries nothing extra and nothing suggests there
+                    is still work. `canEdit` gates it like every other writing
+                    control; a viewer sees the badge but not the action. */}
+                <div className="ml-auto flex shrink-0 items-center gap-2">
+                  {upload && canEdit && cartPending && (
+                    <Button size="sm" variant="outline" onClick={onEditCart}>
+                      Keranjang
+                    </Button>
+                  )}
+                  {/* `Open` — the same one the target rows and the finished
+                      no-row rows offer. Shown for an archived Akun too:
+                      archiving retires the identity, not the post; looking at a
+                      publication is a read. Gated only on the URL existing: the
+                      column is required on an Unggahan, but a legacy row can
+                      still carry an empty one. */}
+                  {upload?.linkUpload && (
+                    <Button asChild size="sm" variant="outline">
+                      <a
+                        href={upload.linkUpload}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="no-underline hover:no-underline"
+                      >
+                        Open
+                        <ExternalLinkIcon aria-hidden="true" />
+                      </a>
+                    </Button>
+                  )}
+                </div>
                 {/* The Post menu, offered on the SOURCE row too since
                     2026-09-25. It used to be withheld here on the grounds that
                     every action would be a lie — true while the TikTok pair was

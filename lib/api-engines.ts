@@ -90,18 +90,18 @@ export async function listEngineAccounts(
     return {
       kind: 'engine_error',
       providerId,
-      message: error instanceof Error ? error.message : 'Mesin posting tidak dapat dihubungi',
+      message: error instanceof Error ? error.message : 'Automate Tools tidak dapat dihubungi',
       retryable: error instanceof EngineError ? error.retryable : true,
     }
   }
 }
 
 export async function setEngineKey(db: DbConnection, providerId: string, apiKey: string): Promise<void> {
-  if (!getProvider(providerId)) throw new Error('Mesin tidak dikenal')
+  if (!getProvider(providerId)) throw new Error('Automate Tools tidak dikenal')
   await saveEngineCredential(db, providerId, apiKey.trim())
 }
 
 export async function removeEngineKey(db: DbConnection, providerId: string): Promise<void> {
-  if (!getProvider(providerId)) throw new Error('Mesin tidak dikenal')
+  if (!getProvider(providerId)) throw new Error('Automate Tools tidak dikenal')
   await clearEngineCredential(db, providerId)
 }

@@ -71,7 +71,7 @@ export function availabilityForRow(row: AvailabilityRow, engineConfigured: boole
       ready: false,
       supportedStages: 'none',
       reasonCode: 'engine_unconfigured',
-      reason: 'Mesin posting belum dikonfigurasi (POSTNIFY_API_KEY)',
+      reason: 'Automate Tools belum dikonfigurasi',
     }
   }
   if (!(API_SERVABLE_PLATFORMS as readonly string[]).includes(row.platform)) {
@@ -102,7 +102,7 @@ export function availabilityForRow(row: AvailabilityRow, engineConfigured: boole
     }
   }
   // 'unknown' means linked but never checked — not a failure, but not a licence
-  // to post either (CONTEXT.md, Status Koneksi Mesin).
+  // to post either (CONTEXT.md, Status Koneksi Automate Tools).
   if (row.connectionStatus !== 'connected') {
     return {
       ready: false,
@@ -329,7 +329,7 @@ export async function reconcileFromResponse(
   if (stage.status === 'completed' && stage.method === 'manual') return { kind: 'unchanged' }
 
   if (response.kind === 'failed') {
-    const failureMessage = response.message ?? 'Mesin posting melaporkan kegagalan'
+    const failureMessage = response.message ?? 'Automate Tools melaporkan kegagalan'
     await db
       .update(autoScheduleStages)
       .set({

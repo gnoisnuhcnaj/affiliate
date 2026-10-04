@@ -86,7 +86,7 @@ export function AccountEngineLinkDialog({
    * Refetched whenever the pick changes, not once on mount.
    *
    * Two reasons, both practical: the list belongs to the engine we just chose,
-   * and a key replaced in the Kunci Mesin dialog should show up here the next
+   * and a key replaced in the Automate Tools key dialog should show up here the next
    * time somebody links an account rather than being cached from last Tuesday.
    */
   const loadAccounts = useCallback(async () => {
@@ -112,13 +112,13 @@ export function AccountEngineLinkDialog({
         }
         setAccounts({
           status: 'engine_error',
-          message: data?.error ?? `Mesin menolak permintaan (${res.status})`,
+          message: data?.error ?? `Automate Tools menolak permintaan (${res.status})`,
         })
         return
       }
       setAccounts({ status: 'ready', accounts: data?.accounts ?? [] })
     } catch {
-      setAccounts({ status: 'engine_error', message: 'Mesin posting tidak dapat dihubungi' })
+      setAccounts({ status: 'engine_error', message: 'Automate Tools tidak dapat dihubungi' })
     }
   }, [providerId, platform])
 
@@ -185,7 +185,7 @@ export function AccountEngineLinkDialog({
 
         <FieldGroup>
           <Field>
-            <FieldLabel>Mesin</FieldLabel>
+            <FieldLabel>Automate Tools</FieldLabel>
             {enginesFailed ? (
               <FieldError>Gagal memuat daftar mesin.</FieldError>
             ) : engines === null ? (
@@ -234,14 +234,14 @@ export function AccountEngineLinkDialog({
               <FieldLabel>Akun di mesin</FieldLabel>
               {accounts.status === 'unconfigured' ? (
                 <Alert variant="destructive">
-                  <AlertTitle>Mesin belum dikonfigurasi</AlertTitle>
+                  <AlertTitle>Automate Tools belum dikonfigurasi</AlertTitle>
                   <AlertDescription>
-                    Belum ada kunci untuk mesin ini. Minta admin mengisinya di Kunci Mesin.
+                    Belum ada kunci untuk tool ini. Minta admin mengisinya di dialog kunci.
                   </AlertDescription>
                 </Alert>
               ) : accounts.status === 'engine_error' ? (
                 <Alert variant="destructive">
-                  <AlertTitle>Mesin tidak bisa dihubungi</AlertTitle>
+                  <AlertTitle>Automate Tools tidak bisa dihubungi</AlertTitle>
                   <AlertDescription>
                     {accounts.message} — ini kekacauan jaringan atau kunci, bukan tanda akun ini
                     belum punya akun mesin.

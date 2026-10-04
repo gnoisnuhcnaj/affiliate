@@ -34,7 +34,7 @@ export async function POST(request: Request) {
   // app applies on the next approval without a restart (ADR-0035).
   const client = await getEngineClient(db)
   if (!client) {
-    return NextResponse.json({ error: 'Mesin posting belum dikonfigurasi' }, { status: 503 })
+    return NextResponse.json({ error: 'Automate Tools belum dikonfigurasi' }, { status: 503 })
   }
 
   const body = (await request.json().catch(() => null)) as { ids?: string[] } | null
@@ -113,7 +113,7 @@ export async function PATCH() {
   // app applies on the next approval without a restart (ADR-0035).
   const client = await getEngineClient(db)
   if (!client) {
-    return NextResponse.json({ error: 'Mesin posting belum dikonfigurasi' }, { status: 503 })
+    return NextResponse.json({ error: 'Automate Tools belum dikonfigurasi' }, { status: 503 })
   }
 
   // Reconciliation runs through the stage model, so a completed main post no

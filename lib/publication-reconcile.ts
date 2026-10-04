@@ -72,7 +72,7 @@ export async function reconcileInFlight(
           kind: 'failed',
           url: null,
           publishedAt: null,
-          message: 'Mesin posting melaporkan kegagalan',
+          message: 'Automate Tools melaporkan kegagalan',
         })
         outcomes.push({ queueId: row.queueId, result: outcome.kind })
         continue

@@ -39,17 +39,17 @@ export async function GET(request: Request, { params }: { params: Promise<{ prov
         return NextResponse.json({ kind: 'ok', providerId: result.providerId, accounts: result.accounts })
       case 'unconfigured':
         return NextResponse.json(
-          { kind: result.kind, error: 'Mesin posting belum dikonfigurasi' },
+          { kind: result.kind, error: 'Automate Tools belum dikonfigurasi' },
           { status: 503 },
         )
       case 'unknown_provider':
-        return NextResponse.json({ kind: result.kind, error: 'Mesin tidak dikenal' }, { status: 404 })
+        return NextResponse.json({ kind: result.kind, error: 'Automate Tools tidak dikenal' }, { status: 404 })
       case 'platform_unsupported':
         return NextResponse.json(
           {
             kind: result.kind,
             platform: result.platform,
-            error: `Mesin ini belum bisa memposting ke ${result.platform}`,
+            error: `Automate Tools ini belum bisa memposting ke ${result.platform}`,
           },
           { status: 400 },
         )
@@ -61,6 +61,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ prov
     }
   } catch (error) {
     console.error('GET engine accounts failed:', error)
-    return NextResponse.json({ error: 'Gagal memuat akun mesin' }, { status: 500 })
+    return NextResponse.json({ error: 'Gagal memuat akun Automate Tools' }, { status: 500 })
   }
 }

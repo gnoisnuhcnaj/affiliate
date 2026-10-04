@@ -22,7 +22,7 @@ export async function POST() {
     // takes effect without a restart (ADR-0035).
     const client = await getEngineClient(db)
     if (!client) {
-      return NextResponse.json({ error: 'Mesin posting belum dikonfigurasi' }, { status: 503 })
+      return NextResponse.json({ error: 'Automate Tools belum dikonfigurasi' }, { status: 503 })
     }
     const mappings = await listIntegrationMappings(db)
     // One client per provider the mappings actually reference, so a second

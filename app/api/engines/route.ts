@@ -30,6 +30,6 @@ export async function GET() {
     })
   } catch (error) {
     console.error('GET engines failed:', error)
-    return NextResponse.json({ error: 'Gagal memuat mesin publikasi' }, { status: 500 })
+    return NextResponse.json({ error: 'Gagal memuat Automate Tools' }, { status: 500 })
   }
 }

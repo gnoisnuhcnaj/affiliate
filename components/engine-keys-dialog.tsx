@@ -87,14 +87,14 @@ export function EngineKeysDialog() {
       <DialogTrigger asChild>
         <Button variant="outline">
           <RefreshCw />
-          Kunci Mesin
+          Kunci Automate Tools
         </Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-[520px]">
         <DialogHeader>
-          <DialogTitle>Kunci mesin publikasi</DialogTitle>
+          <DialogTitle>Kunci Automate Tools</DialogTitle>
           <DialogDescription>
-            Kunci dipakai aplikasi untuk mengirim unggahan lewat mesin. Disimpan terenkripsi di
+            Kunci dipakai aplikasi untuk mengirim unggahan lewat tool ini. Disimpan terenkripsi di
             database — kalau kunci kedaluwarsa, bisa diganti dari sini tanpa akses server.
           </DialogDescription>
         </DialogHeader>

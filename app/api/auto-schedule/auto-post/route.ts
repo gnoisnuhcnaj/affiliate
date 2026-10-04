@@ -32,7 +32,7 @@ export async function POST(request: Request) {
     // from the app applies on the next dispatch, with no restart (ADR-0035).
     const engineClient = await getEngineClient(db)
     if (!engineClient) {
-      return NextResponse.json({ error: 'Mesin posting belum dikonfigurasi' }, { status: 503 })
+      return NextResponse.json({ error: 'Automate Tools belum dikonfigurasi' }, { status: 503 })
     }
     const client = toStageClient(engineClient)
     const configured = await engineConfigured(db)
