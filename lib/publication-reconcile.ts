@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm'
 import type { DbConnection } from '@/db'
 import { autoScheduleQueue, autoScheduleStages } from '@/db/schema'
-import type { EngineStageClient } from './engines/types'
+import type { AutomateToolStageClient } from './automate-tools/types'
 import { reconcileFromResponse, syncRowStatus } from './publication-dispatch'
 import { createUnggahan } from './api-unggahan'
 import { getQueueRow } from './api-auto-schedule'
@@ -33,7 +33,7 @@ export interface ReconcileOutcome {
  */
 export async function reconcileInFlight(
   db: DbConnection,
-  client: EngineStageClient,
+  client: AutomateToolStageClient,
 ): Promise<ReconcileOutcome[]> {
   const rows = await db
     .select({ queueId: autoScheduleStages.queueId, externalId: autoScheduleStages.externalId })

@@ -74,6 +74,45 @@ export interface SourceUpload {
    * reports `Archived` and its Post button is disabled.
    */
   accountArchived: boolean
+  /**
+   * The Unggahan's own id — the PATCH target when the cart is edited from
+   * this panel (2026-09-30).
+   *
+   * Carried because every other field here is display-only; without an id the
+   * panel can show that a cart is owed but has nothing to write the ticks to.
+   */
+  id: string
+  /**
+   * Whether staff ever attested the whole cart on this publication — the
+   * all-or-nothing proof rows recorded before the per-product table existed
+   * carry (2026-09-23). Kept, because dropping it would report confirmed work
+   * as outstanding.
+   */
+  cartConfirmed: boolean | null
+  /**
+   * Products confirmed in the TikTok cart — a subset of what the post markets.
+   *
+   * A COUNT is carried alongside `productCount` rather than the product list
+   * itself: the row only ever needs to know whether the cart is FULL, and a
+   * Content can feature a dozen products it never shows in this panel.
+   */
+  cartProductIds: string[]
+  /**
+   * How many products the publication markets — the denominator the "is the
+   * cart full?" question needs. The row does not receive the product list
+   * anywhere, so without this a Content with two products and one tick would be
+   * indistinguishable from one with a single product ticked.
+   */
+  productCount: number
+  /**
+   * The marketed products themselves, id and name (2026-09-30).
+   *
+   * The cart is now EDITED from this panel, and a checkbox needs a label. The
+   * ids alone could drive the badge and the tick state, but a list of unnamed
+   * checkboxes is not a form. `inCart` rides along so the dialog opens showing
+   * what is already ticked rather than blank.
+   */
+  products: Array<{ id: string; name: string; inCart: boolean }>
 }
 
 /**

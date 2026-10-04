@@ -196,7 +196,13 @@ export function AffiliateLinkSection({ productId }: { productId: string }) {
       return (
         <Field
           key={platform}
-          data-invalid={linkFormatError !== null || showRequiredMessage || undefined}
+          // Every gate on this row goes through `linkField` or through
+          // `showRequiredMessage` (already gated). The raw
+          // `linkFormatError !== null` that used to sit here reddened the label
+          // from the first keystroke, ahead of the border below it (2026-10-01).
+          data-invalid={
+            (linkField.show(linkFormatError, attempted) || showRequiredMessage) || undefined
+          }
         >
           <FieldLabel>{linkLabel}</FieldLabel>
           <div className="flex flex-col gap-2">
@@ -205,7 +211,21 @@ export function AffiliateLinkSection({ productId }: { productId: string }) {
               onChange={(e) => linkField.handlers.onChange(e.target.value)}
               onBlur={linkField.handlers.onBlur}
               placeholder={platform === 'shopee' ? 's.shopee.co.id/...' : 'vt.tiktok.com/...'}
-              aria-invalid={linkFormatError !== null || linkField.invalid(!linkDraft.trim(), attempted) || undefined}
+              aria-invalid={
+                // `linkField.show(...)` rather than the raw error, so the
+                // border obeys the same blur-then-save timing the New Product
+                // form's affiliate rows use (2026-10-01). The raw
+                // `linkFormatError !== null` fires from the FIRST keystroke:
+                // a half-typed `vt.tik` is mid-typing, not a wrong link, and
+                // reddening it while the operator is mid-word is the same
+                // mistake the New Product form had.
+
+                // `showRequiredMessage` still forces it on submit — it is
+                // already `linkField.show(...) && (...)`, so the OR here adds
+                // only the submit case the field's own flag cannot see.
+                linkField.show(linkFormatError, attempted) ||
+                linkField.invalid(!linkDraft.trim(), attempted) || undefined
+              }
             />
             <Select
               value={accountDraft ?? undefined}
@@ -219,10 +239,29 @@ export function AffiliateLinkSection({ productId }: { productId: string }) {
                   the operator is about to go, not a fault (see
                   `showRequiredMessage`). */}
               <SelectTrigger
-                className="w-full"
-                aria-invalid={
-                  (linkFormatError !== null || (attempted && !accountDraft)) || undefined
-                }
+                // `text-foreground` + `*:text-foreground` cancel the inherited
+                // red (2026-10-02). `Field` carries
+                // `data-[invalid=true]:text-destructive`, which the value text
+                // INSIDE this trigger inherits — so dropping `aria-invalid`
+                // made the border right while the account name stayed red,
+                // reading as "this account is wrong". The pick is never at
+                // fault, and now neither its border nor its text says it is.
+                className="w-full text-foreground *:text-foreground"
+                // NEVER red (2026-10-01), matching the rule the New Product form
+                // now uses for its own affiliate rows. Deliberately NO
+                // `aria-invalid` attribute at all, rather than one set to
+                // `false` — so nothing here can be wired back up by reflex.
+
+                // This row used to redden the account picker for the LINK's
+                // format error, on the reasoning that "the two controls are one
+                // row". But the account pick is a way FORWARD: the operator
+                // reaches it next, and reddening it says the control they are
+                // about to use is the problem. The link Input and the message
+                // under it already say the whole truth — a red picker beside
+                // them only added blame to an innocent field.
+
+                // The account's OWN emptiness also stays save-only, as
+                // `showRequiredMessage` documents.
               >
                 <SelectValue placeholder="Pilih akun affiliate" />
               </SelectTrigger>
@@ -239,20 +278,30 @@ export function AffiliateLinkSection({ productId }: { productId: string }) {
                 Belum ada Akun Affiliate {label}. Tambahkan dulu di halaman Akun.
               </p>
             )}
-            {/* The format problem shows the moment it exists — gating it behind
-                a blur or a submit would only delay a message about something
-                the operator is looking at RIGHT NOW. Same call
-                `product-edit-panel` makes for the catalogue links. */}
-            {linkFormatError !== null && <p className="text-sm text-destructive">{linkFormatError}</p>}
+            {/* The message follows the SAME gate as the border above (2026-10-01) —
+                what is red and what is said must not disagree. It used to show
+                the moment the error existed, which meant a message appeared
+                while the operator was still typing the first few characters of
+                a correct link. */}
+            {linkField.show(linkFormatError, attempted) && linkFormatError !== null && (
+              <p className="text-sm text-destructive">{linkFormatError}</p>
+            )}
             {linkFormatError === null && showRequiredMessage && (
               <p className="text-sm text-destructive">Isi link dan pilih akun affiliate.</p>
             )}
-            <div className="flex gap-2">
-              <Button size="sm" onClick={() => void saveLink()} disabled={saving}>
-                {saving ? 'Menyimpan...' : 'Simpan'}
-              </Button>
+            <div className="flex justify-end gap-2">
+              {/* Batal left, Simpan right (2026-10-02). The pair used to sit
+                  hard left in the order Simpan-then-Batal, which was the only
+                  action row in the app that disagreed with every other one —
+                  `product-edit-panel`, `account-form-dialog`, and this form's
+                  own footer all read right-aligned with the primary action
+                  outermost. It also put the committing button on the inner side,
+                  away from the panel's own right edge. */}
               <Button size="sm" variant="ghost" onClick={() => setEditingPlatform(null)} disabled={saving}>
                 Batal
+              </Button>
+              <Button size="sm" onClick={() => void saveLink()} disabled={saving}>
+                {saving ? 'Menyimpan...' : 'Simpan'}
               </Button>
             </div>
           </div>

@@ -169,6 +169,11 @@ export async function recordManualStage(
       timePrecision: time.precision,
       failureCode: null,
       failureMessage: null,
+      // WHO recorded this stage, as distinct from who posted the main one.
+      // Without it the comment stage has no person at all, and /uploaded's
+      // `PIC Komentar` column would be permanently blank — the column existed
+      // in the schema from the start but nothing ever wrote it (2026-10-01).
+      ...(input.picMemberId ? { recordedByMemberId: input.picMemberId } : {}),
       ...(row.platform === 'shopee' && input.kind === 'main' ? { cartConfirmed: true } : {}),
       updatedAt: new Date().toISOString(),
     })

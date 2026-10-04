@@ -12,7 +12,7 @@ import {
   type QueueCandidate,
   type QueueRow,
 } from '@/lib/auto-schedule'
-import type { EnginePostState, EngineSubmitResult } from '@/lib/engines/types'
+import type { AutomateToolPostState, AutomateToolSubmitResult } from '@/lib/automate-tools/types'
 
 /**
  * These tests run at the seam agreed in the spec: the Postnify client is
@@ -54,7 +54,7 @@ function candidate(partial: Partial<QueueCandidate> = {}): QueueCandidate {
 }
 
 /** A fake engine that records submissions and can be told what to report. */
-function fakeClient(options: { state?: Partial<EnginePostState>; failSubmit?: boolean } = {}) {
+function fakeClient(options: { state?: Partial<AutomateToolPostState>; failSubmit?: boolean } = {}) {
   const submitted: Array<{ accountId: string; content: string }> = []
   let seq = 0
   const client: EngineClientLike = {
@@ -62,11 +62,11 @@ function fakeClient(options: { state?: Partial<EnginePostState>; failSubmit?: bo
       if (options.failSubmit) throw new Error('engine down')
       submitted.push({ accountId: input.accountId, content: input.content })
       seq += 1
-      const result: EngineSubmitResult = { postId: `post-${seq}`, accountId: input.accountId }
+      const result: AutomateToolSubmitResult = { postId: `post-${seq}`, accountId: input.accountId }
       return result
     },
     async fetchPostState(postId) {
-      const base: EnginePostState = {
+      const base: AutomateToolPostState = {
         id: postId,
         status: 'published',
         releaseId: 'rel-1',

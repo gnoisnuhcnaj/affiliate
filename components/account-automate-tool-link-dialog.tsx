@@ -2,19 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogTitle,
-} from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogFooter, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
 import { Alert, AlertDescription, AlertTitle } from '@/components/reui/alert'
-import { ACCOUNTS_API, ENGINES_API } from '@/lib/api-paths'
+import { ACCOUNTS_API, AUTOMATE_TOOLS_API } from '@/lib/api-paths'
 
 interface EngineOption {
   id: string
@@ -51,12 +45,12 @@ type AccountsState =
  * empty dropdown: a disabled select reads as "the engine has no accounts",
  * which is a completely different problem with a completely different fix.
  */
-export function AccountEngineLinkDialog({
+export function AccountAutomateToolLinkDialog({
   account,
   onClose,
   onSaved,
 }: {
-  account: { id: string; username: string; platform: string; engineProvider?: string } | null
+  account: { id: string; username: string; platform: string; automateTool?: string } | null
   onClose: () => void
   onSaved: () => void
 }) {
@@ -72,7 +66,7 @@ export function AccountEngineLinkDialog({
 
   const loadEngines = useCallback(async () => {
     try {
-      const res = await fetch(ENGINES_API)
+      const res = await fetch(AUTOMATE_TOOLS_API)
       if (!res.ok) throw new Error('gagal')
       const data = (await res.json()) as { engines?: EngineOption[] }
       setEngines(data.engines ?? [])
@@ -97,7 +91,7 @@ export function AccountEngineLinkDialog({
     setAccounts({ status: 'loading' })
     try {
       const res = await fetch(
-        `${ENGINES_API}/${providerId}/accounts?platform=${encodeURIComponent(platform)}`,
+        `${AUTOMATE_TOOLS_API}/${providerId}/accounts?platform=${encodeURIComponent(platform)}`,
       )
       const data = (await res.json().catch(() => null)) as
         | { kind?: string; accounts?: EngineAccountOption[]; error?: string }
@@ -125,7 +119,7 @@ export function AccountEngineLinkDialog({
   // Reset when the dialog opens for a different Akun.
   useEffect(() => {
     if (!account) return
-    setProviderId(account.engineProvider ?? undefined)
+    setProviderId(account.automateTool ?? undefined)
     setEngineAccountId(undefined)
     setAccounts({ status: 'idle' })
     setAttempted(false)
@@ -176,18 +170,13 @@ export function AccountEngineLinkDialog({
   return (
     <Dialog open={account !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-[480px]">
-        <DialogTitle>Sambungkan ke mesin</DialogTitle>
-        <DialogDescription>
-          Pilih akun yang dipakai {account?.username} ({account?.platform}) di mesin publikasi.
-          Menyambungkan belum memverifikasi — statusnya baru benar-benar terhubung setelah
-          koneksinya diperiksa.
-        </DialogDescription>
+        <DialogTitle>Hubungkan ke Automate Tools</DialogTitle>
 
         <FieldGroup>
           <Field>
-            <FieldLabel>Automate Tools</FieldLabel>
+            <FieldLabel>Tool</FieldLabel>
             {enginesFailed ? (
-              <FieldError>Gagal memuat daftar mesin.</FieldError>
+              <FieldError>Gagal memuat daftar tool.</FieldError>
             ) : engines === null ? (
               <div className="flex items-center gap-2 py-2 text-sm text-muted-foreground">
                 <Spinner className="size-4" />
@@ -215,7 +204,7 @@ export function AccountEngineLinkDialog({
                 }}
               >
                 <SelectTrigger className="w-full">
-                  <SelectValue placeholder="Pilih mesin" />
+                  <SelectValue placeholder="Pilih tool" />
                 </SelectTrigger>
                 <SelectContent>
                   {candidates.map((engine) => (
@@ -231,7 +220,7 @@ export function AccountEngineLinkDialog({
 
           {providerId && !noEngineForPlatform && (
             <Field data-invalid={attempted && !accountPicked ? true : undefined}>
-              <FieldLabel>Akun di mesin</FieldLabel>
+              <FieldLabel>Akun di tool</FieldLabel>
               {accounts.status === 'unconfigured' ? (
                 <Alert variant="destructive">
                   <AlertTitle>Automate Tools belum dikonfigurasi</AlertTitle>

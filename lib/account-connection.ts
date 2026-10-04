@@ -1,4 +1,4 @@
-import type { EngineAccount, EngineClient } from './engines/types'
+import type { AutomateToolAccount, AutomateToolClient } from './automate-tools/types'
 
 /**
  * Connection status of an Akun's mapping to the publishing engine (ADR-0021).
@@ -36,7 +36,7 @@ export interface ConnectionCheckResult {
 }
 
 /** The engine surface these rules need. Keeps fakes small. */
-export type ConnectionClient = Pick<EngineClient, 'listAccounts'>
+export type ConnectionClient = Pick<AutomateToolClient, 'listAccounts'>
 
 export interface ConnectionSyncDeps {
   /**
@@ -82,7 +82,7 @@ export async function syncAccountConnections(
     listedByProvider.set(providerId, null)
     if (!client) continue
     try {
-      const accounts: EngineAccount[] = await client.listAccounts()
+      const accounts: AutomateToolAccount[] = await client.listAccounts()
       listedByProvider.set(providerId, new Set(accounts.map((a) => a.id)))
     } catch {
       // Left null on purpose — see above.

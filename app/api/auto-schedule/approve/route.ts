@@ -12,8 +12,8 @@ import {
 } from '@/lib/api-auto-schedule'
 import { createUnggahan } from '@/lib/api-unggahan'
 import { approveRows, syncRows, type QueueRow } from '@/lib/auto-schedule'
-import { getEngineClient } from '@/lib/engines/registry'
-import { toStageClient } from '@/lib/engines/stage-adapter'
+import { getAutomateToolClient } from '@/lib/automate-tools/registry'
+import { toStageClient } from '@/lib/automate-tools/stage-adapter'
 import { reconcileInFlight } from '@/lib/publication-reconcile'
 
 /**
@@ -32,7 +32,7 @@ export async function POST(request: Request) {
   const db = await getDbOrThrow()
   // Resolved per request, database first, so a key an admin replaced from the
   // app applies on the next approval without a restart (ADR-0035).
-  const client = await getEngineClient(db)
+  const client = await getAutomateToolClient(db)
   if (!client) {
     return NextResponse.json({ error: 'Automate Tools belum dikonfigurasi' }, { status: 503 })
   }
@@ -111,7 +111,7 @@ export async function PATCH() {
   const db = await getDbOrThrow()
   // Resolved per request, database first, so a key an admin replaced from the
   // app applies on the next approval without a restart (ADR-0035).
-  const client = await getEngineClient(db)
+  const client = await getAutomateToolClient(db)
   if (!client) {
     return NextResponse.json({ error: 'Automate Tools belum dikonfigurasi' }, { status: 503 })
   }

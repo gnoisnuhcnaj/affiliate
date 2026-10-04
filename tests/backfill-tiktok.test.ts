@@ -2,7 +2,15 @@ import { describe, expect, it } from 'vitest'
 import { nanoid } from 'nanoid'
 import { eq } from 'drizzle-orm'
 import { createTestDb } from './helpers/test-db'
-import { accounts, contentProducts, contents, products, unggahanProducts, unggahans } from '@/db/schema'
+import {
+  accounts,
+  autoSchedulePublications,
+  contentProducts,
+  contents,
+  products,
+  unggahanProducts,
+  unggahans,
+} from '@/db/schema'
 import { backfillTiktokPublication } from '@/lib/api-auto-schedule'
 
 type Db = Awaited<ReturnType<typeof createTestDb>>
@@ -42,6 +50,25 @@ async function seedAccount(db: Db, platform = 'tiktok'): Promise<string> {
   const id = nanoid()
   await db.insert(accounts).values({ id, platform, username: 'janjushop' })
   return id
+}
+
+/** The Materi Publikasi Bersama, when the Content has one. */
+async function seedDraft(
+  db: Db,
+  contentId: string,
+  values: { caption?: string; commentText?: string },
+): Promise<void> {
+  await db.insert(autoSchedulePublications).values({
+    id: nanoid(),
+    contentId,
+    // Both are NOT NULL on the draft: an empty string is the "not written yet"
+    // value there, not null. That is also why the assertions below check for
+    // null on the UNGGAHAN — `createUnggahan` maps an empty caption to null.
+    caption: values.caption ?? '',
+    commentText: values.commentText ?? '',
+    commentBlocks: [],
+    revision: 1,
+  })
 }
 
 describe('backfillTiktokPublication', () => {
@@ -170,5 +197,45 @@ describe('backfillTiktokPublication', () => {
         uploadedAt: '2026-09-05',
       }),
     ).rejects.toThrow(/produk/i)
+  })
+
+  /**
+   * Reported 2026-10-01: a TikTok publication recorded through this dialog
+   * showed an EMPTY Caption in /uploaded while the Content's draft plainly had
+   * one. This path sent no caption at all — `recordManualStage` has read the
+   * draft since it was written, and the two paths disagreed about what went
+   * out on the post.
+   */
+  it("carries the shared draft's caption onto the publication", async () => {
+    const db = await createTestDb()
+    const contentId = await seedContent(db)
+    const accountId = await seedAccount(db)
+    await seedProduct(db, contentId)
+    await seedDraft(db, contentId, { caption: 'guguk ku canrik banget' })
+
+    const id = await backfillTiktokPublication(db, contentId, {
+      accountId,
+      link: 'https://www.tiktok.com/@janjushop/video/1',
+      uploadedAt: '2026-09-05',
+    })
+
+    const row = (await db.select().from(unggahans).where(eq(unggahans.id, id)))[0]
+    expect(row.caption).toBe('guguk ku canrik banget')
+  })
+
+  it('leaves the caption unset for a Content with no draft', async () => {
+    const db = await createTestDb()
+    const contentId = await seedContent(db)
+    const accountId = await seedAccount(db)
+    await seedProduct(db, contentId)
+
+    const id = await backfillTiktokPublication(db, contentId, {
+      accountId,
+      link: 'https://www.tiktok.com/@janjushop/video/1',
+      uploadedAt: '2026-09-05',
+    })
+
+    const row = (await db.select().from(unggahans).where(eq(unggahans.id, id)))[0]
+    expect(row.caption).toBeNull()
   })
 })

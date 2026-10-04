@@ -14,9 +14,9 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Badge } from '@/components/ui/badge'
-import { AccountEngineBadge } from './account-engine-badge'
-import { AccountEngineLinkDialog } from './account-engine-link-dialog'
-import { EngineKeysDialog } from './engine-keys-dialog'
+import { AccountAutomateToolBadge } from './account-automate-tool-badge'
+import { AccountAutomateToolLinkDialog } from './account-automate-tool-link-dialog'
+import { AutomateToolsKeysDialog } from './automate-tools-keys-dialog'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -30,7 +30,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import type { AccountView } from '@/lib/api-accounts'
 import { useCurrentUser } from '@/hooks/use-current-user'
-import { ACCOUNTS_API, ENGINES_API } from '@/lib/api-paths'
+import { ACCOUNTS_API, AUTOMATE_TOOLS_API } from '@/lib/api-paths'
 import { AccountFormDialog } from './account-form-dialog'
 import { AccountHistoryDialog } from './account-history-dialog'
 import { AccountLimitDialog } from './account-limit-dialog'
@@ -124,7 +124,7 @@ export function AccountRegistryPanel() {
       return
     }
     let cancelled = false
-    fetch(ENGINES_API)
+    fetch(AUTOMATE_TOOLS_API)
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (cancelled) return
@@ -200,7 +200,7 @@ export function AccountRegistryPanel() {
           {/* Admin-only, and the route enforces it too — the gate here just keeps
               the button out of an editor's way. Same fail-open shape as the KTP
               columns, so a dev session with no identity still sees everything. */}
-          {isAdmin && <EngineKeysDialog />}
+          {isAdmin && <AutomateToolsKeysDialog />}
           {/* Manual on purpose: nothing in this app runs on a schedule yet, so
               a check only a cron could trigger would never run (ADR-0021). */}
           <Button variant="outline" onClick={() => void checkConnections()} disabled={checking}>
@@ -346,10 +346,10 @@ export function AccountRegistryPanel() {
                     </div>
                   </TableCell>
                   <TableCell>
-                    <AccountEngineBadge
-                      status={a.engineStatus}
-                      integrationId={a.engineIntegrationId}
-                      checkedAt={a.engineCheckedAt}
+                    <AccountAutomateToolBadge
+                      status={a.automateToolStatus}
+                      integrationId={a.automateToolAccountId}
+                      checkedAt={a.automateToolCheckedAt}
                       onClick={a.archivedAt ? undefined : () => setLinkingFor(a)}
                     />
                   </TableCell>
@@ -379,7 +379,7 @@ export function AccountRegistryPanel() {
                           <DropdownMenuItem onClick={() => setLimitFor(a)}>Set batas harian…</DropdownMenuItem>
                         )}
                         {!a.archivedAt &&
-                          (a.engineIntegrationId ? (
+                          (a.automateToolAccountId ? (
                             <DropdownMenuItem variant="destructive" onClick={() => setPendingUnlink(a)}>
                               Lepas dari Automate Tools
                             </DropdownMenuItem>
@@ -458,7 +458,7 @@ export function AccountRegistryPanel() {
         </AlertDialogContent>
       </AlertDialog>
 
-      <AccountEngineLinkDialog
+      <AccountAutomateToolLinkDialog
         account={linkingFor}
         onClose={() => setLinkingFor(null)}
         onSaved={() => {

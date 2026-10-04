@@ -11,6 +11,7 @@ import { WorkspaceOverview, WorkspaceTabs, useWorkspaceTab } from './workspace-t
 import { ContentEditPanel } from './content-edit-panel'
 import { AutoScheduleManualDialog, type ManualTarget } from './auto-schedule-manual-dialog'
 import { TiktokBackfillDialog } from './tiktok-backfill-dialog'
+import { TikTokCartDialog } from './tiktok-cart-dialog'
 import { AutoScheduleDraftFields, AutoSchedulePlatformRows } from './auto-schedule-publication'
 import type { PublicationRowView } from './auto-schedule-publication'
 import type { PublicationView } from '@/lib/publication-draft'
@@ -56,7 +57,7 @@ interface WorkspaceResponse {
    * from "no name chosen yet" — two different fixes that one chip cannot show.
    */
   platformAccounts: Record<string, Record<string, boolean>>
-  engineConfigured: boolean
+  automateToolConfigured: boolean
   canEdit: boolean
 }
 
@@ -169,6 +170,8 @@ export function Workspace({
    * holding a stale copy.
    */
   const [backfillTarget, setBackfillTarget] = useState<string | null>(null)
+  /** Which Content's TikTok cart is being recorded — see `cartEntry`. */
+  const [cartTarget, setCartTarget] = useState<string | null>(null)
 
   /**
    * The handle the operator picked but has NOT saved yet.
@@ -257,6 +260,26 @@ export function Workspace({
       products: (row?.products ?? []).map((p) => ({ id: p.id, name: p.productName })),
     }
   }, [backfillTarget, rows])
+
+  /**
+   * What the cart recorder edits: the Unggahan to PATCH, and its products
+   * with the tick state each already has (request 2026-09-30).
+   *
+   * Read off `sourceUploads` rather than the library row, because the TICKS
+   * live on the publication — the Content's featured products are the pool the
+   * cart is drawn from, but which of them are in it is a fact about the
+   * Unggahan, and the two are edited by different surfaces.
+   */
+  const cartEntry = useMemo(() => {
+    if (!cartTarget) return null
+    const source = sourceUploads[cartTarget]
+    if (!source) return null
+    return {
+      contentId: cartTarget,
+      unggahanId: source.id,
+      products: source.products,
+    }
+  }, [cartTarget, sourceUploads])
 
   const loadList = useCallback(async () => {
     try {
@@ -609,6 +632,7 @@ export function Workspace({
                 // "Isi TikTok" mark in the left list opens, so a Content can be
                 // reported from either side and the recording is one code path.
                 onManualSource={() => setBackfillTarget(selectedId)}
+                onEditCart={() => setCartTarget(selectedId)}
               />
               <button
                 type="button"
@@ -631,10 +655,24 @@ export function Workspace({
                 // successful save — the stored row was correct, the re-seed was
                 // stale (measured 2026-09-21).
                 onSaved={() => {
+                  // BOTH fetches, and the second one is the one that was
+                  // missing (reported 2026-10-02): `loadList` refreshes the
+                  // library rows the panel renders from, but the affiliate links
+                  // in the Auto Schedule COMMENT come from the draft
+                  // (`loadDetail`) — a separate endpoint entirely. So adding or
+                  // removing a product updated the row and left the comment's
+                  // links on the previous product set until a full page reload
+                  // rebuilt the draft.
                   void loadList()
+                  void loadDetail(selectedId)
                 }}
                 onDeleted={() => {
                   void loadList()
+                  // Same reasoning as `onSaved`: `close()` only collapses the
+                  // panel, `selectedId` is unchanged, so the effect that refetches
+                  // the draft never fires. Reopening the SAME Content would then
+                  // show the removed product still in the comment's links.
+                  void loadDetail(selectedId)
                   close()
                 }}
               />
@@ -663,6 +701,25 @@ export function Workspace({
           void loadList()
         }}
       />
+      {/* The cart-only recorder, reached from the `Keranjang` button beside
+          `Open` on the TikTok row (request 2026-09-30). Saving it is what makes
+          the `Belum Ada Keranjang` badge clear, so the list is refetched — the badge
+          must not keep claiming work that is done. */}
+      {/* Mounted only while a cart is open, so the dialog's `ticked` state is
+          seeded fresh on every open by its initializer rather than by an effect
+          (the same shape `TiktokBackfillDialog` uses). */}
+      {cartEntry && (
+        <TikTokCartDialog
+          onClose={() => setCartTarget(null)}
+          unggahanId={cartEntry.unggahanId}
+          publication={{
+            linkUpload: sourceUploads[cartEntry.contentId]?.linkUpload ?? '',
+            uploadedAt: sourceUploads[cartEntry.contentId]?.uploadedAt ?? '',
+          }}
+          products={cartEntry.products}
+          onSaved={() => void loadList()}
+        />
+      )}
     </>
   )
 }

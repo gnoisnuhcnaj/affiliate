@@ -11,6 +11,16 @@ import {
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import {
@@ -105,6 +115,8 @@ export function TiktokBackfillDialog({
   const [cartItems, setCartItems] = useState<Set<string>>(new Set())
   const [attempted, setAttempted] = useState(false)
   const [saving, setSaving] = useState(false)
+  // The "keranjang belum lengkap, simpan juga?" confirmation is showing.
+  const [confirmCart, setConfirmCart] = useState(false)
 
   // Blur reveals the problem, submit still forces it (2026-09-24). The account
   // and cart are picked rather than typed, so they use `markTouched` — a
@@ -113,12 +125,7 @@ export function TiktokBackfillDialog({
   // every render, so depending on `accountField` itself would re-run the reset
   // effect below on every keystroke.
   const linkField = useTouchedField(setLink)
-  // The cart is a checkbox group driven straight into `cartItems`, so the hook
-  // is used for its flags alone — `markTouched` on the first tick, never
-  // `handlers`, and a no-op setter so the signature is satisfied.
-  const cartField = useTouchedField(() => {})
   const { reset: resetLinkField } = linkField
-  const { reset: resetCartField } = cartField
 
   useEffect(() => {
     if (!entry) return
@@ -127,9 +134,11 @@ export function TiktokBackfillDialog({
     setCartItems(new Set())
     setResolved(false)
     setAttempted(false)
+    // Reopening the form asks again — the answer belonged to the previous
+    // attempt at this publication, not to the form.
+    setConfirmCart(false)
     resetLinkField()
-    resetCartField()
-  }, [entry, resetLinkField, resetCartField])
+  }, [entry, resetLinkField])
 
   useEffect(() => {
     if (!entry) return
@@ -180,16 +189,43 @@ export function TiktokBackfillDialog({
     // operator cleared it — same two flags the Manual dialog checks.
     date: (uploadedAt.split('T')[0] ?? '') !== '',
     time: hourValue !== '--' && minuteValue !== '--',
-    cart: products.length === 0 || products.every((p) => cartItems.has(p.id)),
   }
   const showLinkError = linkField.show(linkError, attempted)
 
+  /**
+   * Is the cart short of a product? Drives the confirmation, not the save.
+   *
+   * False for a Content with no products at all — there is nothing to confirm
+   * about an empty list, and a dialog asking about zero products would be
+   * noise (2026-09-29).
+   */
+  const cartPending = products.length > 0 && products.some((p) => !cartItems.has(p.id))
+
   const save = async () => {
     if (!entry) return
-    if (!filled.account || !filled.link || !filled.date || !filled.time || !filled.cart) {
+    if (!filled.account || !filled.link || !filled.date || !filled.time) {
       setAttempted(true)
       return
     }
+    // The cart is NOT a gate — it is filled days after the upload, and refusing
+    // to record a post that genuinely went out left the operator with nowhere
+    // to say so (2026-09-29). It is a CONFIRMATION instead: an empty cart is
+    // the normal state of a brand-new upload, so it never blocks the save.
+    //
+    // Asked once per opening, and no acknowledgement flag survives it: the
+    // form closes as soon as the write lands, so there is no second attempt to
+    // remember. What this catches is the operator who believes they already put
+    // the products in, and did not.
+    if (cartPending) {
+      setConfirmCart(true)
+      return
+    }
+    await persist()
+  }
+
+  /** The actual write, split out so the confirmation can call it directly. */
+  const persist = async () => {
+    if (!entry) return
     setSaving(true)
     try {
       const res = await fetch(AUTO_SCHEDULE_BACKFILL_API, {
@@ -200,7 +236,18 @@ export function TiktokBackfillDialog({
           accountId,
           link: link.trim(),
           uploadedAt,
-          ...(products.length > 0 ? { cartConfirmed: true } : {}),
+          ...(products.length > 0
+            ? {
+                // Sent on every save, ticked or not: "nothing ticked" is a real
+                // answer, and only sending it when the list is complete would
+                // make an empty cart indistinguishable from an unsent one.
+                cartProductIds: products.filter((p) => cartItems.has(p.id)).map((p) => p.id),
+                // The older all-or-nothing proof, only when the cart really is
+                // full — `productIsCarted` honours it, and a `true` with a
+                // partial list would contradict the rows it stores.
+                cartConfirmed: products.every((p) => cartItems.has(p.id)),
+              }
+            : {}),
         }),
       })
       if (!res.ok) {
@@ -398,11 +445,14 @@ export function TiktokBackfillDialog({
           </div>
 
           {products.length > 0 && (
-            <Field data-invalid={cartField.invalid(!filled.cart, attempted)}>
+            <Field>
               <FieldLabel>Keranjang produk</FieldLabel>
-              {/* One tick per product, matching the Shopee manual dialog (request
-                  2026-09-23): the operator confirms each item they put in the
-                  TikTok cart, and an unticked name says WHICH item is missing. */}
+              {/* One tick per product (request 2026-09-23), and now OPTIONAL
+                  (2026-09-29): the cart is filled days after the upload, so
+                  this cannot be a precondition for recording the post. What
+                  still cannot go away is the LIST — an operator who ticks two
+                  of three and saves needs to be able to see, days later, that
+                  the third is the one still owed. */}
               <div className="flex flex-col gap-2">
                 {products.map((product) => {
                   const checked = cartItems.has(product.id)
@@ -418,9 +468,6 @@ export function TiktokBackfillDialog({
                             else next.delete(product.id)
                             return next
                           })
-                          // Ticking is the whole interaction, so the group counts
-                          // as touched from the first tick — no blur to wait for.
-                          cartField.markTouched()
                         }}
                       />
                       <FieldLabel htmlFor={`backfill-cart-${product.id}`} className="font-normal">
@@ -430,9 +477,6 @@ export function TiktokBackfillDialog({
                   )
                 })}
               </div>
-              {cartField.show(!filled.cart, attempted) && (
-                <FieldError>Semua produk harus dicentang</FieldError>
-              )}
             </Field>
           )}
         </FieldGroup>
@@ -446,6 +490,46 @@ export function TiktokBackfillDialog({
           </Button>
         </DialogFooter>
       </DialogContent>
+
+      {/* "Keranjang belum diisi" — asked ONCE, never enforced.
+          Controlled rather than a trigger, because `save` raises it by hitting
+          its check, not a click on anything.
+
+          Neither answer is destructive: the post genuinely went out, and
+          neither button undoes that. That is why the action is NOT styled
+          destructive — nothing here is a failure, only work scheduled later.
+
+          `z-[70]`, above this dialog's own `z-[60]`, for the same reason the
+          hour/minute Selects need it: Radix stacks each layer over the one
+          that opened it, and without the extra step the backdrop would paint
+          over this and the click would appear to do nothing. */}
+      <AlertDialog open={confirmCart} onOpenChange={setConfirmCart}>
+        <AlertDialogContent size="sm" className="z-[70]">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Keranjang produk belum diisi.</AlertDialogTitle>
+            <AlertDialogDescription>
+              Data Upload ini tetap bisa disimpan sekarang dan akan ditandai
+              &quot;Belum Ada Keranjang&quot; sebagai pengingat untuk nanti diisi beberapa hari lagi.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            {/* ONE button, not two. The obvious pair — "Simpan saja" /
+                "Isi keranjang dulu" — cannot work here: this form disappears
+                the moment the write lands (`onSaved` closes it), so there is
+                no "later, on the same form" to return to. Both answers would
+                do the identical thing, and two buttons that do the identical
+                thing is worse than one.
+
+                Cancelling is the other answer, and it is a real one: go back
+                and tick. Filling the cart later is the `Keranjang` button on
+                the TikTok row, which is where that work belongs anyway. */}
+            <AlertDialogCancel>Kembali isi centang</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void persist()}>
+              Simpan, keranjang diisi nanti
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Dialog>
   )
 }

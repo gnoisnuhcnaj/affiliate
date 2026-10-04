@@ -13,10 +13,15 @@ import { timeAgo } from '@/lib/format'
  * is explicit that it must not be presented as a failure — only `broken` is one.
  */
 
+/**
+ * English, all three — a column that mixes two languages reads as unfinished.
+ * "Not Connected" is deliberately NOT "Disconnected": the latter means the
+ * link broke, and only `broken` may claim that (see CONTEXT.md).
+ */
 const LABELS: Record<string, string> = {
-  connected: 'Terhubung',
-  broken: 'Terputus',
-  unknown: 'Belum Terhubung',
+  connected: 'Connected',
+  broken: 'Disconnected',
+  unknown: 'Not Connected',
 }
 
 const VARIANTS: Record<string, 'default' | 'destructive' | 'outline'> = {
@@ -25,7 +30,7 @@ const VARIANTS: Record<string, 'default' | 'destructive' | 'outline'> = {
   unknown: 'outline',
 }
 
-export function AccountEngineBadge({
+export function AccountAutomateToolBadge({
   status,
   integrationId,
   checkedAt,
@@ -50,7 +55,7 @@ export function AccountEngineBadge({
   const body = (
     <>
       <Badge variant={variant}>{label}</Badge>
-      {awaitingCheck && <span className="text-xs text-muted-foreground">perlu diperiksa</span>}
+      {awaitingCheck && <span className="text-xs text-muted-foreground">needs checking</span>}
       {checked && <span className="text-xs text-muted-foreground">{checked}</span>}
     </>
   )
@@ -71,12 +76,12 @@ export function AccountEngineBadge({
           variant="ghost"
           onClick={onClick}
           className="h-auto w-full justify-start whitespace-normal p-0 hover:bg-transparent"
-          aria-label="Kelola sambungan mesin untuk akun ini"
+          aria-label="Kelola sambungan Automate Tools untuk akun ini"
         >
           <div className="flex flex-col items-start gap-1">{body}</div>
         </Button>
       </TooltipTrigger>
-      <TooltipContent>Kelola sambungan mesin</TooltipContent>
+      <TooltipContent>Kelola sambungan Automate Tools</TooltipContent>
     </Tooltip>
   )
 }

@@ -175,7 +175,7 @@ Layanan pihak ketiga yang dipakai aplikasi untuk menerbitkan konten ke platform 
 _Avoid_: mesin/Mesin (metafora yang perlu diganti), engine (istilah kode), Auto Schedule (itu antrean, bukan alatnya)
 
 **Status Koneksi Automate Tools**:
-Keadaan sambungan sebuah Akun ke Automate Tools — tiga, bukan dua. **Terhubung**: tool itu mengenalinya. **Terputus**: pernah disambung, kini tidak dikenali lagi, biasanya karena token kedaluwarsa. **Belum Terhubung**: belum disambungkan, atau sudah disambungkan tetapi belum pernah diperiksa. Dua keadaan terakhir sengaja dipisah: menyambungkan bukan memverifikasi, sehingga Akun yang baru saja disambungkan tetap "Belum Terhubung" sampai koneksinya diperiksa. "Belum Terhubung" bukan kegagalan — hanya "Terputus" yang gagal.
+Keadaan sambungan sebuah Akun ke Automate Tools — tiga, bukan dua, dan seluruhnya ditulis dalam bahasa Inggris karena kolom ini berdiri sendiri. **Connected**: tool itu mengenalinya. **Disconnected**: pernah disambung, kini tidak dikenali lagi, biasanya karena token kedaluwarsa. **Not Connected**: belum disambungkan, atau sudah disambungkan tetapi belum pernah diperiksa. Dua keadaan terakhir sengaja dipisah: menyambungkan bukan memverifikasi, sehingga Akun yang baru saja disambungkan tetap "Not Connected" sampai koneksinya diperiksa — dan muncul sebagai "needs checking". "Not Connected" bukan kegagalan — hanya "Disconnected" yang gagal. "Not Connected" bukan sinonim "Disconnected": yang pertama belum pernah ada, yang kedua pernah ada lalu putus.
 _Avoid_: status postnify (nama vendor), koneksi aktif, terautentikasi (menyiratkan verifikasi yang belum tentu terjadi)
 
 **Riwayat Akun**:

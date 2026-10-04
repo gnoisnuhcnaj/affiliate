@@ -8,8 +8,8 @@ import {
   providerForAccount,
   providersForPlatform,
   someProviderSupportsComment,
-} from '@/lib/engines/registry'
-import type { EngineAccount, EngineClient, EngineProvider, EngineSubmitResult } from '@/lib/engines/types'
+} from '@/lib/automate-tools/registry'
+import type { AutomateToolAccount, AutomateToolClient, AutomateTool, AutomateToolSubmitResult } from '@/lib/automate-tools/types'
 
 /**
  * The registry is the seam ADR-0022 promised and ADR-0035 built. These tests
@@ -19,7 +19,7 @@ import type { EngineAccount, EngineClient, EngineProvider, EngineSubmitResult } 
  * an engine appearing is a visible break instead of a number quietly shifting.
  */
 
-describe('the provider registry', () => {
+describe('the Automate Tools registry', () => {
   it('has unique ids, non-empty labels, and at least one platform each', () => {
     const providers = listProviders()
     expect(providers.length).toBeGreaterThan(0)
@@ -79,14 +79,14 @@ describe('the provider registry', () => {
   it('falls back to the default provider for an account that records none', () => {
     // Every row linked before the column existed was linked to PostNify.
     // Treating those as "no engine" would unpublish work already in flight.
-    expect(providerForAccount({ engineProvider: null }).id).toBe(DEFAULT_PROVIDER_ID)
-    expect(providerForAccount({ engineProvider: 'postnify' }).id).toBe('postnify')
+    expect(providerForAccount({ automateTool: null }).id).toBe(DEFAULT_PROVIDER_ID)
+    expect(providerForAccount({ automateTool: 'postnify' }).id).toBe('postnify')
   })
 
   it('never resolves an account to nothing, even for an id nobody registered', () => {
     // A bad value must not make a dispatch silently skip its engine — the row
     // keeps a provider so the failure surfaces as a real error instead.
-    expect(providerForAccount({ engineProvider: 'typo-in-db' }).id).toBe(DEFAULT_PROVIDER_ID)
+    expect(providerForAccount({ automateTool: 'typo-in-db' }).id).toBe(DEFAULT_PROVIDER_ID)
   })
 })
 
@@ -94,18 +94,18 @@ describe('the provider registry', () => {
  * The proof that provider #2 is genuinely one file: everything below is written
  * here, in the test, and satisfies the same interfaces the app uses.
  */
-describe('the provider contract', () => {
-  const accounts: EngineAccount[] = [
+describe('the Automate Tool contract', () => {
+  const accounts: AutomateToolAccount[] = [
     { id: 'second-1', platform: 'threads', name: 'Second Engine Shop', profile: 'secondshop' },
   ]
 
-  const client: EngineClient = {
-    listAccounts: async (): Promise<EngineAccount[]> => accounts,
-    submitPost: async (input): Promise<EngineSubmitResult> => ({ postId: 'p-1', accountId: input.accountId }),
+  const client: AutomateToolClient = {
+    listAccounts: async (): Promise<AutomateToolAccount[]> => accounts,
+    submitPost: async (input): Promise<AutomateToolSubmitResult> => ({ postId: 'p-1', accountId: input.accountId }),
     fetchPostState: async (id) => ({ id, status: 'queued', releaseId: null, releaseUrl: null, publishedAt: null }),
   }
 
-  const second: EngineProvider = {
+  const second: AutomateTool = {
     id: 'second',
     label: 'Second Engine',
     platforms: ['threads'],

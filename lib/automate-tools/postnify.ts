@@ -2,7 +2,7 @@
  * PostNify — the first engine implementation (ADR-0035).
  *
  * Everything the queue needs from a publishing engine goes through the
- * `EngineClient` interface, and that interface is INJECTED into the queue rules
+ * `AutomateToolClient` interface, and that interface is INJECTED into the queue rules
  * (see lib/auto-schedule.ts). That is what lets the whole flow be tested with
  * a fake client — no HTTP, no DOM, no database — and it is what makes swapping
  * engines a matter of writing one new implementation rather than touching the
@@ -19,14 +19,14 @@
  */
 
 import {
-  EngineError,
-  type EngineAccount,
-  type EngineClient,
-  type EnginePostState,
-  type EnginePostStatus,
-  type EngineProvider,
-  type EngineSubmitInput,
-  type EngineSubmitResult,
+  AutomateToolError,
+  type AutomateToolAccount,
+  type AutomateToolClient,
+  type AutomateToolPostState,
+  type AutomateToolPostStatus,
+  type AutomateTool,
+  type AutomateToolSubmitInput,
+  type AutomateToolSubmitResult,
 } from './types'
 
 /** Registry key. Also the `app_settings` key suffix and the URL segment. */
@@ -49,12 +49,12 @@ export interface PostnifyClientConfig {
  * Build the real HTTP client.
  *
  * Only this function touches the network; everything else in the feature talks
- * to the `EngineClient` interface, which is what makes the engine swappable.
+ * to the `AutomateToolClient` interface, which is what makes the engine swappable.
  */
-export function createPostnifyClient(config: PostnifyClientConfig): EngineClient {
+export function createPostnifyClient(config: PostnifyClientConfig): AutomateToolClient {
   const apiKey = config.apiKey?.trim()
   if (!apiKey) {
-    throw new EngineError('POSTNIFY_API_KEY belum dikonfigurasi di server', false, PROVIDER_ID)
+    throw new AutomateToolError('POSTNIFY_API_KEY belum dikonfigurasi di server', false, PROVIDER_ID)
   }
   const base = (config.apiUrl?.trim() || DEFAULT_POSTNIFY_API_URL).replace(/\/+$/, '')
   const doFetch = config.fetchImpl ?? fetch
@@ -75,23 +75,23 @@ export function createPostnifyClient(config: PostnifyClientConfig): EngineClient
         headers: { 'Content-Type': 'application/json', Authorization: apiKey, ...init?.headers },
       })
     } catch (error) {
-      throw new EngineError(`Postnify tidak dapat dihubungi: ${errorText(error)}`, true, PROVIDER_ID)
+      throw new AutomateToolError(`Postnify tidak dapat dihubungi: ${errorText(error)}`, true, PROVIDER_ID)
     }
     if (!response.ok) {
       const detail = await response.text().catch(() => '')
       const retryable = response.status >= 500
-      throw new EngineError(`Postnify menolak permintaan (${response.status}): ${detail || response.statusText}`, retryable, PROVIDER_ID)
+      throw new AutomateToolError(`Postnify menolak permintaan (${response.status}): ${detail || response.statusText}`, retryable, PROVIDER_ID)
     }
     return response.json()
   }
 
   return {
-    async listAccounts(): Promise<EngineAccount[]> {
+    async listAccounts(): Promise<AutomateToolAccount[]> {
       const payload = await request('/public/v1/integrations')
       return parseIntegrations(payload)
     },
 
-    async submitPost(input: EngineSubmitInput): Promise<EngineSubmitResult> {
+    async submitPost(input: AutomateToolSubmitInput): Promise<AutomateToolSubmitResult> {
       const payload = await request('/public/v1/posts', {
         method: 'POST',
         body: JSON.stringify({
@@ -117,7 +117,7 @@ export function createPostnifyClient(config: PostnifyClientConfig): EngineClient
       return parseSubmitResult(payload)
     },
 
-    async fetchPostState(postId: string): Promise<EnginePostState | null> {
+    async fetchPostState(postId: string): Promise<AutomateToolPostState | null> {
       // The read endpoint requires both bounds, and rejects ISO timestamps
       // without milliseconds — a bare `...Z` gets a 400.
       const now = Date.now()
@@ -148,11 +148,11 @@ function randomId(): string {
  * `undefined` deep inside the queue, where the failure is much harder to
  * trace. Failing at the seam is the cheaper option.
  */
-function parseIntegrations(payload: unknown): EngineAccount[] {
-  if (!Array.isArray(payload)) throw new EngineError('Respons integrasi Postnify tidak berbentuk array', false, PROVIDER_ID)
+function parseIntegrations(payload: unknown): AutomateToolAccount[] {
+  if (!Array.isArray(payload)) throw new AutomateToolError('Respons integrasi Postnify tidak berbentuk array', false, PROVIDER_ID)
   return payload.map((row) => {
     const item = row as Record<string, unknown>
-    if (typeof item?.id !== 'string') throw new EngineError('Integration Postnify tanpa id', false, PROVIDER_ID)
+    if (typeof item?.id !== 'string') throw new AutomateToolError('Integration Postnify tanpa id', false, PROVIDER_ID)
     return {
       id: item.id,
       platform: typeof item.identifier === 'string' ? item.identifier : '',
@@ -164,11 +164,11 @@ function parseIntegrations(payload: unknown): EngineAccount[] {
   })
 }
 
-function parseSubmitResult(payload: unknown): EngineSubmitResult {
+function parseSubmitResult(payload: unknown): AutomateToolSubmitResult {
   const rows = Array.isArray(payload) ? payload : (payload as { posts?: unknown })?.posts
   const first = (Array.isArray(rows) ? rows : [])[0] as Record<string, unknown> | undefined
   if (!first || typeof first.postId !== 'string') {
-    throw new EngineError('Respons submit Postnify tidak memuat postId', false, PROVIDER_ID)
+    throw new AutomateToolError('Respons submit Postnify tidak memuat postId', false, PROVIDER_ID)
   }
   return {
     postId: first.postId,
@@ -195,7 +195,7 @@ function parseSubmitResult(payload: unknown): EngineSubmitResult {
  * failure spellings below are taken from the vendor's own docs and have not
  * been observed on a live post from this account.
  */
-function normalizeStatus(raw: string): EnginePostStatus {
+function normalizeStatus(raw: string): AutomateToolPostStatus {
   switch (raw) {
     case 'PUBLISHED':
       return 'published'
@@ -209,12 +209,12 @@ function normalizeStatus(raw: string): EnginePostStatus {
   }
 }
 
-function parsePostRows(payload: unknown): EnginePostState[] {
+function parsePostRows(payload: unknown): AutomateToolPostState[] {
   const rows = Array.isArray(payload) ? payload : (payload as { posts?: unknown })?.posts
-  if (!Array.isArray(rows)) throw new EngineError('Respons post Postnify tidak berbentuk array', false, PROVIDER_ID)
+  if (!Array.isArray(rows)) throw new AutomateToolError('Respons post Postnify tidak berbentuk array', false, PROVIDER_ID)
   return rows.map((row) => {
     const item = row as Record<string, unknown>
-    if (typeof item?.id !== 'string') throw new EngineError('Post Postnify tanpa id', false, PROVIDER_ID)
+    if (typeof item?.id !== 'string') throw new AutomateToolError('Post Postnify tanpa id', false, PROVIDER_ID)
     return {
       id: item.id,
       status: normalizeStatus(typeof item.state === 'string' ? item.state : ''),
@@ -244,7 +244,7 @@ function parsePostRows(payload: unknown): EnginePostState[] {
  * session-auth surface, where our API key is not honoured (probed 2026-09-23,
  * every header variant 401). Another engine may well answer true.
  */
-export const POSTNIFY_PROVIDER: EngineProvider = {
+export const POSTNIFY_PROVIDER: AutomateTool = {
   id: PROVIDER_ID,
   label: 'PostNify',
   platforms: ['threads', 'facebook', 'tiktok'],

@@ -1,4 +1,4 @@
-import { asc, desc, eq, inArray } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, ne } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
 import { detectPlatformByMarker } from './link-validation'
@@ -12,6 +12,7 @@ import {
   products,
   publicationAttempts,
   teamMembers,
+  unggahanCartProducts,
   unggahanProducts,
   unggahans,
 } from '@/db/schema'
@@ -199,6 +200,13 @@ export interface UnggahanView {
   commentText: string | null
   /** Cart attestation; null when nobody ever confirmed one. */
   cartConfirmed: boolean | null
+  /**
+   * Products confirmed in the TikTok cart — a subset of `products`, filled days
+   * after the upload. Read it through `productIsCarted` (lib/cart-status.ts)
+   * rather than directly: that helper also applies the older all-or-nothing
+   * attestation in `cartConfirmed`, which carries no ticks at all.
+   */
+  cartProductIds: string[]
   /** Failed automatic attempts of this publication, newest first. */
   failedAttempts: AttemptView[]
   /** Products marketed by this publication, in selection order. */
@@ -211,7 +219,15 @@ export interface UnggahanView {
    * reader: a platform that has no comment stage at all, a stage that exists
    * but has not been recorded yet, and an Unggahan with no queue row.
    */
-  linkComment: { url: string; at: string; precision: string | null } | null
+  linkComment: {
+    url: string
+    at: string
+    precision: string | null
+    /** 'auto' | 'manual' | null — how the COMMENT was recorded (2026-10-01). */
+    method: string | null
+    /** Who recorded it, resolved to a team name; null when never recorded. */
+    picName: string | null
+  } | null
   caption: string | null
   music: string | null
   notes: string | null
@@ -226,7 +242,7 @@ export interface UnggahanView {
 export async function listUnggahans(db: DbConnection): Promise<UnggahanView[]> {
   // Every lookup below only needs `db` (or an id it already has), so they run
   // concurrently instead of queueing six round-trips on every /uploaded render.
-  const [rows, photoRows, accountRows, productRows, assetProductRows, memberRows, attemptRows, commentStageRows] = await Promise.all([
+  const [rows, photoRows, accountRows, productRows, assetProductRows, memberRows, attemptRows, commentStageRows, cartRows] = await Promise.all([
     db.select().from(unggahans).orderBy(desc(unggahans.uploadedAt), desc(unggahans.createdAt)),
     db.select().from(contents),
     db.select().from(accounts),
@@ -259,16 +275,29 @@ export async function listUnggahans(db: DbConnection): Promise<UnggahanView[]> {
     // outside Auto Schedule (every TikTok and Quick Report one) have no queue
     // row at all and so contribute nothing here — the join drops them rather
     // than yielding a stage-less null to sort around.
+    // The comment's METHOD and RECORDER, alongside its link. Both live on the
+    // stage rather than the Unggahan: the comment is a stage of a queue row,
+    // and the post beside it may have gone out by a different person entirely —
+    // which is why /uploaded splits `Metode Post` / `Metode Komentar` and
+    // `PIC Post` / `PIC Komentar` (2026-10-01). Read together with the link so
+    // the three columns can never describe different comments.
     db
       .select({
         unggahanId: autoScheduleQueue.unggahanId,
         resultUrl: autoScheduleStages.resultUrl,
         resultAt: autoScheduleStages.resultAt,
         timePrecision: autoScheduleStages.timePrecision,
+        method: autoScheduleStages.method,
+        recordedByMemberId: autoScheduleStages.recordedByMemberId,
       })
       .from(autoScheduleStages)
       .innerJoin(autoScheduleQueue, eq(autoScheduleQueue.id, autoScheduleStages.queueId))
       .where(eq(autoScheduleStages.kind, 'comment')),
+    // The cart ticks, straight off the Unggahan — no join through the queue
+    // here, because a TikTok publication is exactly the row that has none.
+    db
+      .select({ unggahanId: unggahanCartProducts.unggahanId, productId: unggahanCartProducts.productId })
+      .from(unggahanCartProducts),
   ])
   const photoById = new Map(photoRows.map((p) => [p.id, p]))
   const accountById = new Map(accountRows.map((a) => [a.id, a]))
@@ -284,6 +313,12 @@ export async function listUnggahans(db: DbConnection): Promise<UnggahanView[]> {
     const list = productsByUnggahan.get(row.unggahanId) ?? []
     list.push({ id: row.id, name: row.name })
     productsByUnggahan.set(row.unggahanId, list)
+  }
+  const cartByUnggahan = new Map<string, string[]>()
+  for (const row of cartRows) {
+    const list = cartByUnggahan.get(row.unggahanId) ?? []
+    list.push(row.productId)
+    cartByUnggahan.set(row.unggahanId, list)
   }
   // `null` here is the queue row's nullable back-reference, not a publication
   // with no attempts — those two must not collapse into an empty list each.
@@ -304,7 +339,10 @@ export async function listUnggahans(db: DbConnection): Promise<UnggahanView[]> {
   // but a publication could in principle be reached by more than one queue row,
   // so the newest recorded link wins rather than whichever the query returned
   // first.
-  const commentStageByUnggahan = new Map<string, { url: string; at: string; precision: string | null }>()
+  const commentStageByUnggahan = new Map<
+    string,
+    { url: string; at: string; precision: string | null; method: string | null; picName: string | null }
+  >()
   for (const row of commentStageRows) {
     if (!row.unggahanId || !row.resultUrl) continue
     const existing = commentStageByUnggahan.get(row.unggahanId)
@@ -313,6 +351,12 @@ export async function listUnggahans(db: DbConnection): Promise<UnggahanView[]> {
       url: row.resultUrl,
       at: row.resultAt ?? '',
       precision: row.timePrecision,
+      method: row.method,
+      // Resolved through the same member map the publication's own PIC uses, so
+      // both columns print a team name rather than a raw id. Null when the
+      // stage predates the column, which the column reads as "not recorded"
+      // rather than inventing a person.
+      picName: row.recordedByMemberId ? (memberNameById.get(row.recordedByMemberId) ?? null) : null,
     })
   }
 
@@ -337,6 +381,7 @@ export async function listUnggahans(db: DbConnection): Promise<UnggahanView[]> {
       creationMethod: item?.creationMethod ?? null,
       commentText: u.commentText,
       cartConfirmed: u.cartConfirmed,
+      cartProductIds: cartByUnggahan.get(u.id) ?? [],
       failedAttempts: attemptsByUnggahan.get(u.id) ?? [],
       products: productsByUnggahan.get(u.id) ?? [],
       linkUpload: u.linkUpload,
@@ -381,8 +426,22 @@ export interface UnggahanInput {
    * Cart attestation, TikTok backfill only (Shopee's lives on
    * auto_schedule_stages): staff assert every featured product went into the
    * cart. Undefined keeps the row without an attestation.
+   *
+   * Preferred over `cartConfirmed` where both are available — it survives a
+   * partial fill, which is the normal state for days after an upload. Kept as
+   * a separate input because rows recorded before the per-product table
+   * existed carry only this, and `productIsCarted` honours either proof.
    */
   cartConfirmed?: boolean
+  /**
+   * Which marketed products staff confirmed went into the TikTok cart.
+   *
+   * OMITTED leaves the ticks untouched (the partial-update contract); an empty
+   * array is a real answer meaning "none of them", and unticks everything.
+   * Every id must be one of the Unggahan's own products — see the guard in the
+   * route handlers, which is the only place that knows them.
+   */
+  cartProductIds?: string[]
   /** Products marketed by this publication, in selection order. */
   productIds: string[]
 }
@@ -397,8 +456,96 @@ async function setUnggahanProducts(db: DbConnection, unggahanId: string, product
   )
 }
 
-/** Register one publication. uploadedAt defaults to today (YYYY-MM-DD). */
+/**
+ * Replace the cart ticks of one Unggahan — a FULL replacement, not a merge.
+ *
+ * Delete-then-insert rather than a diff, the same call `setUnggahanProducts`
+ * makes: unticking a product has to actually remove the row, and a merge
+ * could never express that. Deliberately NOT called when the caller omits
+ * `cartProductIds` — see `updateUnggahan` — so a PATCH that says nothing
+ * about the cart leaves it exactly as it was.
+ */
+async function setUnggahanCartProducts(
+  db: DbConnection,
+  unggahanId: string,
+  productIds: string[],
+): Promise<void> {
+  const uniqueIds = [...new Set(productIds)]
+  await db.delete(unggahanCartProducts).where(eq(unggahanCartProducts.unggahanId, unggahanId))
+  if (uniqueIds.length === 0) return
+  await db.insert(unggahanCartProducts).values(
+    uniqueIds.map((productId) => ({ id: nanoid(), unggahanId, productId })),
+  )
+}
+
+/**
+ * A create refused because the Content × platform pair is already published.
+ *
+ * Its own type so a caller can tell "you already recorded this" apart from a
+ * genuine failure. Every create route maps it to a 400 with the message; the
+ * engine's reconcile path lets it propagate, where it correctly aborts a
+ * duplicate rather than silently logging a second copy of one post.
+ */
+export class UnggahanDuplicateError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'UnggahanDuplicateError'
+  }
+}
+
+/**
+ * Is this Content already published on that platform? One row per pair.
+ *
+ * One Content × one platform = one Unggahan (2026-09-30). A second row for
+ * the same pair is not history — a repost is recorded as a NEW Content, so
+ * the pair is what identifies a publication. Two rows for one pair split the
+ * metrics, the cart, and the edit form across each other, and no one could
+ * say which one was the real post.
+ *
+ * A correction is NOT a second row: the existing Unggahan is edited (PATCH),
+ * which is what `updateUnggahan` is for.
+ *
+ * Compared against the CONTENT's own platform, not the row's, so a caller
+ * that changes the platform on the same row is judged by where it lands.
+ */
+export async function hasUnggahanForPlatform(
+  db: DbConnection,
+  contentId: string,
+  platform: string,
+  /** A row being edited is excluded, or moving a row to a taken platform fails. */
+  exceptUnggahanId?: string,
+): Promise<boolean> {
+  const rows = await db
+    .select({ id: unggahans.id })
+    .from(unggahans)
+    .where(
+      and(
+        eq(unggahans.contentId, contentId),
+        eq(unggahans.platform, platform),
+        ...(exceptUnggahanId ? [ne(unggahans.id, exceptUnggahanId)] : []),
+      ),
+    )
+    .limit(1)
+  return rows.length > 0
+}
+
+/**
+ * Register one publication. uploadedAt defaults to today (YYYY-MM-DD).
+ *
+ * REFUSES a second Unggahan for a Content × platform pair the caller has
+ * already stored (one publication = one pair, 2026-09-30). Enforced HERE
+ * rather than in each caller because there are five of them — the two upload
+ * routes, the manual-stage recorder, the engine's reconcile path, and Content
+ * creation — and a rule kept per-caller is a rule that is one refactor away
+ * from being enforced in four places out of five. A repost is a NEW Content;
+ * correcting a record is `updateUnggahan`.
+ */
 export async function createUnggahan(db: DbConnection, input: UnggahanInput): Promise<string> {
+  if (await hasUnggahanForPlatform(db, input.contentId.trim(), input.platform.trim())) {
+    throw new UnggahanDuplicateError(
+      'Content ini sudah punya unggahan di platform tersebut — edit barisnya, jangan buat baru',
+    )
+  }
   const id = nanoid()
   await db.insert(unggahans).values({
     id,
@@ -419,6 +566,13 @@ export async function createUnggahan(db: DbConnection, input: UnggahanInput): Pr
     ...(input.cartConfirmed !== undefined ? { cartConfirmed: input.cartConfirmed } : {}),
   })
   await setUnggahanProducts(db, id, input.productIds)
+  // Ticks ride the same "omitted means untouched" contract, but on create
+  // "untouched" has to mean something definite — a brand-new row with no
+  // ticks is precisely the state the new badge reports as "Belum keranjang",
+  // and only an explicit empty array can mean that on a later patch.
+  if (input.cartProductIds !== undefined) {
+    await setUnggahanCartProducts(db, id, input.cartProductIds)
+  }
   return id
 }
 
@@ -444,6 +598,13 @@ export async function updateUnggahan(db: DbConnection, id: string, updates: Part
   if (updates.productIds !== undefined) {
     await setUnggahanProducts(db, id, updates.productIds)
   }
+  // Same guard for the cart. Omitting the field is how a PATCH says "I know
+  // nothing about the cart" — the /uploaded edit form sends it only when the
+  // operator actually touched a tick, so editing a caption cannot silently
+  // wipe a cart that took a week to fill.
+  if (updates.cartProductIds !== undefined) {
+    await setUnggahanCartProducts(db, id, updates.cartProductIds)
+  }
 }
 
 /** Current product ids of one Unggahan, in selection order — for PATCH merge validation. */
@@ -454,6 +615,26 @@ export async function getUnggahanProductIds(db: DbConnection, id: string): Promi
     .where(eq(unggahanProducts.unggahanId, id))
     .orderBy(asc(unggahanProducts.position))
   return rows.map((r) => r.productId)
+}
+
+/**
+ * Are these cart ticks a subset of the products this Unggahan markets?
+ *
+ * The rule the cart depends on: only something already marketed can be
+ * "in the cart". Without it, `cartProductIds` would be a second, unguarded way
+ * to attach any registry product to any publication — and one that skips the
+ * TikTok brand-lock the picker enforces, so a post could claim a cart for a
+ * product it never carried.
+ *
+ * An empty list is vacuously valid: "none of them ticked" is a real answer.
+ */
+export function cartTicksAreOwnProducts(
+  cartProductIds: readonly string[],
+  ownProductIds: readonly string[],
+): boolean {
+  if (cartProductIds.length === 0) return true
+  const own = new Set(ownProductIds)
+  return cartProductIds.every((id) => own.has(id))
 }
 
 /** True when every id exists in the products registry. */

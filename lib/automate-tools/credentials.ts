@@ -3,7 +3,7 @@ import type { DbConnection } from '@/db'
 import { appSettings } from '@/db/schema'
 import { credentialsSecretConfigured, decryptSecret, encryptSecret } from '@/lib/crypto'
 import { getProvider, listProviders } from './registry'
-import type { EngineCredential } from './types'
+import type { AutomateToolCredential } from './types'
 
 /**
  * Where an engine's API key lives (ADR-0035).
@@ -78,7 +78,7 @@ export async function clearEngineCredential(db: DbConnection, providerId: string
 export async function resolveEngineCredential(
   db: DbConnection,
   providerId: string,
-): Promise<EngineCredential | null> {
+): Promise<AutomateToolCredential | null> {
   const stored = await getStoredEngineCredential(db, providerId)
   if (stored) {
     if (credentialsSecretConfigured()) {

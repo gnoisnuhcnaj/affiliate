@@ -1,4 +1,4 @@
-import type { EngineClient, EngineStageClient } from './types'
+import type { AutomateToolClient, AutomateToolStageClient } from './types'
 
 /**
  * Adapt an engine client to the stage model.
@@ -12,7 +12,7 @@ import type { EngineClient, EngineStageClient } from './types'
  * read route exposes no publish timestamp and reports null, which is the honest
  * answer; a provider that does know the time gets to use it.
  */
-export function toStageClient(client: EngineClient): EngineStageClient {
+export function toStageClient(client: AutomateToolClient): AutomateToolStageClient {
   return {
     async submitMain(input) {
       const result = await client.submitPost({

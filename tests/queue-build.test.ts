@@ -184,6 +184,30 @@ describe('validateTiktokPublication', () => {
   it('rejects something that is not a URL at all', () => {
     expect(validateTiktokPublication({ accountId: 'a', link: 'bukan-url' })).toMatch(/TikTok/)
   })
+
+  /**
+   * The bug this pins (2026-09-30): a link pasted WITHOUT `https://` was
+   * accepted by the form and then refused by this rule with "Link harus
+   * berasal dari TikTok" — a message the form never shows, so the operator
+   * saw a rejection for a link they had watched pass.
+   *
+   * It failed because this rule used `detectPlatform` (host only; a
+   * scheme-less host throws inside `new URL` and is caught to null) while the
+   * form used `detectPlatformByMarker` (retries with a scheme). Both ends now
+   * read the same function, so a link the form calls TikTok is TikTok here.
+   */
+  it('accepts a scheme-less TikTok link, exactly as the form accepts it', () => {
+    expect(validateTiktokPublication({ accountId: 'a', link: 'tiktok.com/@sliceoflivou/asdfa' })).toBeNull()
+    expect(validateTiktokPublication({ accountId: 'a', link: 'www.tiktok.com/@u/video/1' })).toBeNull()
+    expect(validateTiktokPublication({ accountId: 'a', link: 'vm.tiktok.com/abc/' })).toBeNull()
+  })
+
+  it('agrees with the form on a scheme-less link from ANOTHER platform', () => {
+    // The other half of the same fix: reading the whole string must not turn
+    // a bare host into a false accept either.
+    expect(validateTiktokPublication({ accountId: 'a', link: 'shopee.co.id/product/1' })).toMatch(/TikTok/)
+    expect(validateTiktokPublication({ accountId: 'a', link: 'facebook.com/livou' })).toMatch(/TikTok/)
+  })
 })
 
 describe('parsePublicationDate', () => {

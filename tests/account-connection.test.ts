@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { syncAccountConnections, type ConnectionCheckRow, type ConnectionCheckResult } from '@/lib/account-connection'
-import type { EngineAccount } from '@/lib/engines/types'
+import type { AutomateToolAccount } from '@/lib/automate-tools/types'
 
 /**
  * Runs at the injected-client seam: no HTTP, no DOM, no database.
@@ -15,11 +15,11 @@ const ROWS: ConnectionCheckRow[] = [
   { accountId: 'acc-fb', integrationId: 'integ-2', providerId: 'postnify', platform: 'facebook', username: 'janjushop' },
 ]
 
-function fakeIntegrations(integrations: EngineAccount[]) {
+function fakeIntegrations(integrations: AutomateToolAccount[]) {
   return { listAccounts: async () => integrations }
 }
 
-const live = (over: Partial<EngineAccount> = {}): EngineAccount => ({
+const live = (over: Partial<AutomateToolAccount> = {}): AutomateToolAccount => ({
   id: 'integ-1',
   platform: 'threads',
   name: 'arora.nathaly',
@@ -149,13 +149,13 @@ describe('syncAccountConnections — more than one engine', () => {
       {
         clientsByProvider: {
           postnify: {
-            listAccounts: async (): Promise<EngineAccount[]> => {
+            listAccounts: async (): Promise<AutomateToolAccount[]> => {
               asked += 1
               return [live({ id: 'pn-1' })]
             },
           },
           buffer: {
-            listAccounts: async (): Promise<EngineAccount[]> => {
+            listAccounts: async (): Promise<AutomateToolAccount[]> => {
               asked += 1
               return []
             },

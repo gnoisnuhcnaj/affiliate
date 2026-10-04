@@ -3,7 +3,7 @@ import { listQueueRowsWithConnection, listSourceUploads } from './api-auto-sched
 import { ensureStages, listStages, overallLabel } from './publication-stages'
 import { availabilityForRow } from './publication-dispatch'
 import { platformAccountAvailability, type AutoSchedulePlatform, type QueueAccount } from './auto-schedule'
-import { engineConfigured } from './engines/registry'
+import { automateToolConfigured } from './automate-tools/registry'
 import { listAllLibraryContents } from './workspace-library'
 import { buildWorkspaceRows, type WorkspaceRow } from './workspace-rows'
 import type { QueueRowRecord } from './api-auto-schedule'
@@ -55,7 +55,7 @@ export interface WorkspacePayload {
    * them apart. The chips need it to say `No Account` honestly (2026-09-26).
    */
   platformAccounts: Record<string, Record<AutoSchedulePlatform, boolean>>
-  engineConfigured: boolean
+  automateToolConfigured: boolean
 }
 
 export async function buildWorkspacePayload(db: DbConnection): Promise<WorkspacePayload> {
@@ -106,7 +106,7 @@ export async function buildWorkspacePayload(db: DbConnection): Promise<Workspace
 
   // Async because the key may now live in the database (ADR-0035). Resolved
   // here, during a server render, so it must degrade rather than throw.
-  const engineIsConfigured = await engineConfigured(db)
+  const engineIsConfigured = await automateToolConfigured(db)
   const rows = queueRows.map((row) => {
     const rowStages = stagesByQueue.get(row.id) ?? []
     return {
@@ -117,5 +117,5 @@ export async function buildWorkspacePayload(db: DbConnection): Promise<Workspace
     }
   })
 
-  return { contents, rows, sourceUploads, platformAccounts, engineConfigured: engineIsConfigured }
+  return { contents, rows, sourceUploads, platformAccounts, automateToolConfigured: engineIsConfigured }
 }

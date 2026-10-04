@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { createPostnifyClient } from '@/lib/engines/postnify'
+import { createPostnifyClient } from '@/lib/automate-tools/postnify'
 import {
-  EngineError,
-  type EngineAccount,
-  type EngineClient,
-  type EnginePostState,
-  type EngineSubmitInput,
-  type EngineSubmitResult,
-} from '@/lib/engines/types'
+  AutomateToolError,
+  type AutomateToolAccount,
+  type AutomateToolClient,
+  type AutomateToolPostState,
+  type AutomateToolSubmitInput,
+  type AutomateToolSubmitResult,
+} from '@/lib/automate-tools/types'
 
 /**
  * Response shapes below are TRANSCRIBED from the live API — see
@@ -82,7 +82,7 @@ function fakeFetch(routes: Array<{ match: (url: string, init?: RequestInit) => b
 const client = (fetchImpl: typeof fetch) => createPostnifyClient({ apiKey: 'pos_test_key', fetchImpl })
 
 describe('createPostnifyClient — listAccounts', () => {
-  it("maps the engine payload to our EngineAccount shape", async () => {
+  it("maps the engine payload to our AutomateToolAccount shape", async () => {
     const { fn } = fakeFetch([{ match: (u) => u.includes('/integrations'), respond: () => INTEGRATIONS }])
     const result = await client(fn).listAccounts()
     expect(result).toEqual([
@@ -103,7 +103,7 @@ describe('createPostnifyClient — listAccounts', () => {
 })
 
 describe('createPostnifyClient — submitPost', () => {
-  const input: EngineSubmitInput = {
+  const input: AutomateToolSubmitInput = {
     accountId: 'cmtmp8u1y003io97c55me6l02',
     content: 'Halo dunia',
     scheduledAt: '2026-09-04T08:44:38.000Z',
@@ -210,12 +210,12 @@ describe('createPostnifyClient — failures', () => {
     const fn = (async () => {
       throw new Error('ECONNRESET')
     }) as unknown as typeof fetch
-    await expect(client(fn).listAccounts()).rejects.toBeInstanceOf(EngineError)
+    await expect(client(fn).listAccounts()).rejects.toBeInstanceOf(AutomateToolError)
   })
 
   it('treats a malformed success payload as a failure rather than returning junk', async () => {
     const fn = (async () => new Response(JSON.stringify({ unexpected: true }), { status: 200 })) as unknown as typeof fetch
-    await expect(client(fn).listAccounts()).rejects.toBeInstanceOf(EngineError)
+    await expect(client(fn).listAccounts()).rejects.toBeInstanceOf(AutomateToolError)
   })
 })
 
@@ -227,15 +227,15 @@ describe('createPostnifyClient — configuration', () => {
 
 // The contract the rest of the feature depends on: any engine can be swapped
 // in as long as it satisfies this interface.
-describe('EngineClient contract', () => {
+describe('AutomateToolClient contract', () => {
   it('is satisfied by a hand-written fake', async () => {
-    const fake: EngineClient = {
-      listAccounts: async (): Promise<EngineAccount[]> => [],
-      submitPost: async (i: EngineSubmitInput): Promise<EngineSubmitResult> => ({
+    const fake: AutomateToolClient = {
+      listAccounts: async (): Promise<AutomateToolAccount[]> => [],
+      submitPost: async (i: AutomateToolSubmitInput): Promise<AutomateToolSubmitResult> => ({
         postId: 'p1',
         accountId: i.accountId,
       }),
-      fetchPostState: async (id: string): Promise<EnginePostState | null> => ({
+      fetchPostState: async (id: string): Promise<AutomateToolPostState | null> => ({
         id,
         status: 'published',
         releaseId: 'r1',

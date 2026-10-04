@@ -27,7 +27,7 @@ import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { useTouchedField } from '@/hooks/use-touched-field'
-import { ENGINES_API } from '@/lib/api-paths'
+import { AUTOMATE_TOOLS_API } from '@/lib/api-paths'
 import { timeAgo } from '@/lib/format'
 
 /** One provider's credential state, as GET /api/engines reports it. */
@@ -50,7 +50,7 @@ interface EngineStatus {
  * placeholder rather than the key. Saving REPLACES it; there is no append and
  * no "current value" to look at.
  */
-export function EngineKeysDialog() {
+export function AutomateToolsKeysDialog() {
   const [open, setOpen] = useState(false)
   const [engines, setEngines] = useState<EngineStatus[] | null>(null)
   const [credentialsConfigured, setCredentialsConfigured] = useState(true)
@@ -60,7 +60,7 @@ export function EngineKeysDialog() {
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const res = await fetch(ENGINES_API)
+      const res = await fetch(AUTOMATE_TOOLS_API)
       if (!res.ok) throw new Error('gagal')
       const data = (await res.json()) as {
         engines?: EngineStatus[]
@@ -184,7 +184,7 @@ function EngineKeyField({
     if (empty) return
     setSaving(true)
     try {
-      const res = await fetch(`${ENGINES_API}/${engine.id}`, {
+      const res = await fetch(`${AUTOMATE_TOOLS_API}/${engine.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ apiKey: value.trim() }),
@@ -210,7 +210,7 @@ function EngineKeyField({
   const clear = async () => {
     setClearing(true)
     try {
-      const res = await fetch(`${ENGINES_API}/${engine.id}`, { method: 'DELETE' })
+      const res = await fetch(`${AUTOMATE_TOOLS_API}/${engine.id}`, { method: 'DELETE' })
       if (!res.ok) {
         const data = (await res.json().catch(() => null)) as { error?: string } | null
         toast.error(data?.error ?? 'Gagal menghapus kunci')

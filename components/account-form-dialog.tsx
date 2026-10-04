@@ -19,6 +19,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { Textarea } from '@/components/ui/textarea'
 import { type PicMemberOption } from './gallery-upload-sheet'
 import { Autocomplete } from './autocomplete-combobox'
+import { useCurrentUser } from '@/hooks/use-current-user'
 import type { AccountView } from '@/lib/api-accounts'
 import { USERNAME_SOURCE_PLATFORM, usernamesForPlatform } from '@/lib/account-options'
 import { ACCOUNTS_API } from '@/lib/api-paths'
@@ -62,6 +63,16 @@ export function AccountFormDialog({
   // PIC = a team member ('' = none, the field is optional on accounts).
   const [picMemberId, setPicMemberId] = useState('')
   const [status, setStatus] = useState('active')
+  // Payout eligibility + KTP identity (2026-09-30). Admin-only; see the gate
+  // below. Kept as plain text state like the rest of this form.
+  const [commissionVerified, setCommissionVerified] = useState('unknown')
+  const [ktpName, setKtpName] = useState('')
+  const [ktpNumber, setKtpNumber] = useState('')
+  // Whether this person may fill those fields. Fail-open while the session
+  // resolves (`user === null`), the same call `affiliate-link-section.tsx`
+  // makes — a local dev session with no identity still sees the whole form.
+  const { user: currentUser } = useCurrentUser()
+  const isAdmin = currentUser === null || currentUser.role === 'admin'
   // Active human members are the PIC pick pool — same contract as the
   // other PIC selects (listHumanMembers on the server).
   const [picMembers, setPicMembers] = useState<PicMemberOption[]>([])
@@ -111,11 +122,24 @@ export function AccountFormDialog({
     // A legacy row (no FK) starts unselected — picking a member links it.
     setPicMemberId(account?.picMemberId ?? '')
     setStatus(account?.status ?? 'active')
+    setCommissionVerified(account?.commissionVerified ?? 'unknown')
+    // Blank rather than the stored value for a NON-admin: the server withholds
+    // these fields from them entirely (they arrive null), so seeding the field
+    // with anything would invite them to type a replacement and be refused.
+    setKtpName(isAdmin ? (account?.ktpName ?? '') : '')
+    setKtpNumber(isAdmin ? (account?.ktpNumber ?? '') : '')
     setAttempted(false)
     resetPlatformField()
     resetUsernameField()
     resetEmailField()
     resetPasswordField()
+  // `isAdmin` is deliberately NOT a dependency. It starts as `true` while the
+    // session resolves (the fail-open call) and settles to the real role right
+    // after, so listing it would wipe the operator's half-typed form one frame
+    // after they opened it. The KTP fields it guards are seeded from whatever
+    // the server actually sent — null for a non-admin — which is the value that
+    // matters, not the local role flag.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, account, resetPlatformField, resetUsernameField, resetEmailField, resetPasswordField])
 
   // The five known platforms, plus the account's own when it was saved as
@@ -171,6 +195,14 @@ export function AccountFormDialog({
         // '' clears the PIC; the server snapshots the member name into `pic`.
         payload.picMemberId = picMemberId || null
         payload.status = status
+        // Sent only by an admin (2026-09-30). Omitted — not sent-blank — for
+        // anyone else: an editor editing a caption must not trip the server's
+        // 403 by carrying fields they were never allowed to write.
+        if (isAdmin) {
+          payload.commissionVerified = commissionVerified
+          payload.ktpName = ktpName.trim() || null
+          payload.ktpNumber = ktpNumber.trim() || null
+        }
       }
 
       const res = account
@@ -388,6 +420,61 @@ export function AccountFormDialog({
                   </Select>
                 </Field>
               </div>
+              {/* Payout eligibility and the KTP identity behind it (2026-09-30).
+                  Admin-only, and gated on BOTH ends: the server refuses these
+                  fields from anyone else, so hiding them here is convenience,
+                  not the control.
+
+                  Its own block rather than another column in the row above —
+                  these three answer a different question ("can this account pay
+                  out?") from PIC and Status ("who runs it, is it running?"), and
+                  the KTP number needs the width a 3-column grid would deny it.
+
+                  "Belum dicek" is deliberately distinct from "Tidak
+                  terverifikasi": the first needs someone to look, the second
+                  needs the platform's own KYC flow. Collapsing them would make
+                  an unchecked account look like a rejected one. */}
+              {isAdmin && (
+                <>
+                  <Field>
+                    <FieldLabel>Verifikasi komisi</FieldLabel>
+                    <Select value={commissionVerified} onValueChange={setCommissionVerified}>
+                      <SelectTrigger className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="verified">Terverifikasi — bisa cair</SelectItem>
+                        <SelectItem value="unverified">Tidak terverifikasi</SelectItem>
+                        <SelectItem value="unknown">Belum dicek</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <Field>
+                      <FieldLabel htmlFor="account-ktp-name">Nama pemilik KTP</FieldLabel>
+                      <Input
+                        id="account-ktp-name"
+                        value={ktpName}
+                        onChange={(e) => setKtpName(e.target.value)}
+                        placeholder="Nama sesuai KTP"
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="account-ktp-number">No. KTP</FieldLabel>
+                      <Input
+                        id="account-ktp-number"
+                        value={ktpNumber}
+                        onChange={(e) => setKtpNumber(e.target.value)}
+                        placeholder="16 digit"
+                        inputMode="numeric"
+                      />
+                    </Field>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Data KTP hanya terlihat oleh admin, dan tidak masuk Riwayat Akun.
+                  </p>
+                </>
+              )}
             </>
           )}
         </FieldGroup>

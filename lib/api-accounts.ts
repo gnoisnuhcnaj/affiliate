@@ -63,9 +63,9 @@ export interface AccountView {
    * classes and Postnify is only the first, so spreading its name into the view
    * would bake one vendor into the Akun read path.
    */
-  engineStatus: string
+  automateToolStatus: string
   /** The engine's own id for this Akun. Null when never linked. */
-  engineIntegrationId: string | null
+  automateToolAccountId: string | null
   /**
    * Which engine issued that id (ADR-0035).
    *
@@ -73,12 +73,12 @@ export interface AccountView {
    * is actually linked to — defaulting would quietly re-point a second engine's
    * account at PostNify the first time somebody opened the dialog.
    */
-  engineProvider: string
+  automateTool: string
   /** When the status was last verified. Null = never checked. */
-  engineCheckedAt: string | null
+  automateToolCheckedAt: string | null
   /**
    * Payout eligibility on the platform's own side: 'verified' | 'unverified' |
-   * 'unknown' (never checked). Tri-state for the same reason `engineStatus` is
+   * 'unknown' (never checked). Tri-state for the same reason `automateToolStatus` is
    * (2026-10-01).
    */
   commissionVerified: string
@@ -166,10 +166,10 @@ function toView(
     status: row.status,
     archivedAt: row.archivedAt,
     createdAt: row.createdAt,
-    engineStatus: row.postnifyStatus,
-    engineIntegrationId: row.postnifyIntegrationId,
-    engineProvider: row.engineProvider,
-    engineCheckedAt: row.postnifyCheckedAt,
+    automateToolStatus: row.postnifyStatus,
+    automateToolAccountId: row.postnifyIntegrationId,
+    automateTool: row.automateTool,
+    automateToolCheckedAt: row.postnifyCheckedAt,
     commissionVerified: row.commissionVerified,
     // Withheld rather than omitted: a client that renders the field must see a
     // consistent shape, and `null` here means "not visible to you", which is

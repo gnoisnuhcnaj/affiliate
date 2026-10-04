@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
 import { requireAuth } from '@/lib/api-auth-middleware'
-import { listEngines } from '@/lib/api-engines'
+import { listEngines } from '@/lib/api-automate-tools'
 import { credentialsSecretConfigured } from '@/lib/crypto'
 
 export const dynamic = 'force-dynamic'

@@ -9,7 +9,7 @@ import {
   getStoredEngineCredential,
   resolveEngineCredential,
   saveEngineCredential,
-} from '@/lib/engines/credentials'
+} from '@/lib/automate-tools/credentials'
 
 type Db = Awaited<ReturnType<typeof createTestDb>>
 

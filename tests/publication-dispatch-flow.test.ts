@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { nanoid } from 'nanoid'
 import { eq } from 'drizzle-orm'
 import { createTestDb } from './helpers/test-db'
-import type { EngineStageClient } from '@/lib/engines/types'
+import type { AutomateToolStageClient } from '@/lib/automate-tools/types'
 import {
   accounts,
   autoSchedulePublications,
@@ -109,7 +109,7 @@ async function seedTarget(db: Db, platform = 'threads'): Promise<Target> {
   return { contentId, queueId, productId, accountId }
 }
 
-function client(overrides: Partial<EngineStageClient> = {}): EngineStageClient & { calls: unknown[] } {
+function client(overrides: Partial<AutomateToolStageClient> = {}): AutomateToolStageClient & { calls: unknown[] } {
   const calls: unknown[] = []
   return {
     calls,
@@ -156,7 +156,7 @@ describe('startAutoMain', () => {
     const { queueId } = await seedTarget(db)
     const engine = client()
 
-    const result = await startAutoMain(db, queueId, { client: engine, engineConfigured: true })
+    const result = await startAutoMain(db, queueId, { client: engine, automateToolConfigured: true })
 
     expect(result.ok).toBe(true)
     expect(engine.calls).toHaveLength(1)
@@ -173,7 +173,7 @@ describe('startAutoMain', () => {
     const { contentId, queueId } = await seedTarget(db)
     const engine = client()
 
-    const result = await startAutoMain(db, queueId, { client: engine, engineConfigured: true })
+    const result = await startAutoMain(db, queueId, { client: engine, automateToolConfigured: true })
 
     expect(result.ok).toBe(true)
     const [draft] = await db
@@ -191,7 +191,7 @@ describe('startAutoMain', () => {
     await db.update(accounts).set({ postnifyStatus: 'unknown' }).where(eq(accounts.id, accountId))
     const engine = client()
 
-    const result = await startAutoMain(db, queueId, { client: engine, engineConfigured: true })
+    const result = await startAutoMain(db, queueId, { client: engine, automateToolConfigured: true })
 
     // A single provider call here would be a real post to an unverified account.
     expect(result.ok).toBe(false)
@@ -203,7 +203,7 @@ describe('startAutoMain', () => {
     const { queueId } = await seedTarget(db, 'shopee')
     const engine = client()
 
-    const result = await startAutoMain(db, queueId, { client: engine, engineConfigured: true })
+    const result = await startAutoMain(db, queueId, { client: engine, automateToolConfigured: true })
 
     expect(result.ok).toBe(false)
     expect(engine.calls).toHaveLength(0)
@@ -220,7 +220,7 @@ describe('startAutoMain', () => {
       },
     })
 
-    const result = await startAutoMain(db, queueId, { client: engine, engineConfigured: true })
+    const result = await startAutoMain(db, queueId, { client: engine, automateToolConfigured: true })
     const stage = await getStage(db, queueId, 'main')
 
     // Unknown, not failed: the post may well be out, and a retry here would
@@ -236,7 +236,7 @@ describe('startAutoMain', () => {
 
     const result = await startAutoMain(db, queueId, {
       client: engine,
-      engineConfigured: true,
+      automateToolConfigured: true,
       expectedRevision: 99,
     })
 
@@ -251,7 +251,7 @@ describe('startAutoMain', () => {
     await db.delete(productAffiliateLinks).where(eq(productAffiliateLinks.productId, productId))
     const engine = client()
 
-    const result = await startAutoMain(db, queueId, { client: engine, engineConfigured: true })
+    const result = await startAutoMain(db, queueId, { client: engine, automateToolConfigured: true })
 
     expect(result.ok).toBe(false)
     expect(engine.calls).toHaveLength(0)
@@ -262,7 +262,7 @@ describe('reconcileFromResponse', () => {
   it('completes the main post only with a URL, leaving the comment pending', async () => {
     const db = await createTestDb()
     const { queueId } = await seedTarget(db)
-    await startAutoMain(db, queueId, { client: client(), engineConfigured: true })
+    await startAutoMain(db, queueId, { client: client(), automateToolConfigured: true })
 
     const result = await reconcileFromResponse(db, queueId, {
       kind: 'published',
@@ -282,7 +282,7 @@ describe('reconcileFromResponse', () => {
   it('holds as in-flight when the post is published but has no URL yet', async () => {
     const db = await createTestDb()
     const { queueId } = await seedTarget(db)
-    await startAutoMain(db, queueId, { client: client(), engineConfigured: true })
+    await startAutoMain(db, queueId, { client: client(), automateToolConfigured: true })
 
     await reconcileFromResponse(db, queueId, { kind: 'published', url: null, publishedAt: null })
 
@@ -294,7 +294,7 @@ describe('reconcileFromResponse', () => {
   it('does not overwrite a manual correction with a late provider response', async () => {
     const db = await createTestDb()
     const { queueId } = await seedTarget(db)
-    await startAutoMain(db, queueId, { client: client(), engineConfigured: true })
+    await startAutoMain(db, queueId, { client: client(), automateToolConfigured: true })
     await db
       .update(autoScheduleStages)
       .set({ status: 'completed', method: 'manual', resultUrl: 'https://manual.example/post' })
@@ -334,8 +334,8 @@ describe('publication attempt log', () => {
       },
     })
 
-    await startAutoMain(db, queueId, { client: fail, engineConfigured: true })
-    await startAutoMain(db, queueId, { client: fail, engineConfigured: true })
+    await startAutoMain(db, queueId, { client: fail, automateToolConfigured: true })
+    await startAutoMain(db, queueId, { client: fail, automateToolConfigured: true })
 
     const log = await attemptsFor(db, queueId)
     expect(log).toHaveLength(2)
@@ -353,8 +353,8 @@ describe('publication attempt log', () => {
         throw new Error('ditolak')
       },
     })
-    await startAutoMain(db, queueId, { client: fail, engineConfigured: true })
-    await startAutoMain(db, queueId, { client: client(), engineConfigured: true })
+    await startAutoMain(db, queueId, { client: fail, automateToolConfigured: true })
+    await startAutoMain(db, queueId, { client: client(), automateToolConfigured: true })
 
     const stage = await getStage(db, queueId, 'main')
     expect(stage?.status).toBe('progress')
@@ -375,7 +375,7 @@ describe('publication attempt log', () => {
       },
     })
 
-    await startAutoMain(db, queueId, { client: engine, engineConfigured: true })
+    await startAutoMain(db, queueId, { client: engine, automateToolConfigured: true })
 
     const log = await attemptsFor(db, queueId)
     expect(log).toHaveLength(1)
@@ -385,7 +385,7 @@ describe('publication attempt log', () => {
   it('records a late provider rejection against the attempt that claimed the stage', async () => {
     const db = await createTestDb()
     const { queueId } = await seedTarget(db)
-    await startAutoMain(db, queueId, { client: client(), engineConfigured: true })
+    await startAutoMain(db, queueId, { client: client(), automateToolConfigured: true })
 
     await reconcileFromResponse(db, queueId, {
       kind: 'failed',
@@ -406,7 +406,7 @@ describe('publication attempt log', () => {
   it('records nothing when a dispatch succeeds first time', async () => {
     const db = await createTestDb()
     const { queueId } = await seedTarget(db)
-    await startAutoMain(db, queueId, { client: client(), engineConfigured: true })
+    await startAutoMain(db, queueId, { client: client(), automateToolConfigured: true })
     expect(await attemptsFor(db, queueId)).toHaveLength(0)
   })
 })

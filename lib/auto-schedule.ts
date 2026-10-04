@@ -1,6 +1,6 @@
 import { businessDateToday } from './day-window'
-import type { EngineClient, EngineSubmitResult } from './engines/types'
-import { autoPublishablePlatforms } from './engines/registry'
+import type { AutomateToolClient, AutomateToolSubmitResult } from './automate-tools/types'
+import { autoPublishablePlatforms } from './automate-tools/registry'
 import { renderCaption } from './settings'
 
 /**
@@ -78,7 +78,7 @@ export const QUEUE_STATUSES = ['pending', 'progress', 'completed', 'failed'] as 
 export type QueueStatus = (typeof QUEUE_STATUSES)[number]
 
 /** The subset of an engine client these rules need. Keeps fakes small. */
-export type EngineClientLike = Pick<EngineClient, 'submitPost' | 'fetchPostState'>
+export type EngineClientLike = Pick<AutomateToolClient, 'submitPost' | 'fetchPostState'>
 
 export interface QueueAccount {
   id: string
@@ -430,7 +430,7 @@ export async function approveRows(rows: QueueRow[], deps: ApproveDeps): Promise<
       continue
     }
     try {
-      const submitted: EngineSubmitResult = await client.submitPost({
+      const submitted: AutomateToolSubmitResult = await client.submitPost({
         accountId: integrationId,
         content: row.caption,
         scheduledAt: nowIso(),

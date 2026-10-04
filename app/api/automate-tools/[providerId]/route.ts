@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
 import { requireRole } from '@/lib/api-auth-middleware'
 import { credentialsUnavailableResponse } from '@/lib/api-accounts'
-import { removeEngineKey, setEngineKey } from '@/lib/api-engines'
+import { removeEngineKey, setEngineKey } from '@/lib/api-automate-tools'
 import { logActivity } from '@/lib/activity-log'
 import { credentialsSecretConfigured } from '@/lib/crypto'
 

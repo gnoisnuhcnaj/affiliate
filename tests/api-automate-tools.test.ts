@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createTestDb } from './helpers/test-db'
-import { listEngineAccounts } from '@/lib/api-engines'
-import { saveEngineCredential } from '@/lib/engines/credentials'
-import { PROVIDERS } from '@/lib/engines/registry'
-import { EngineError, type EngineAccount, type EngineClient } from '@/lib/engines/types'
+import { listEngineAccounts } from '@/lib/api-automate-tools'
+import { saveEngineCredential } from '@/lib/automate-tools/credentials'
+import { PROVIDERS } from '@/lib/automate-tools/registry'
+import { AutomateToolError, type AutomateToolAccount, type AutomateToolClient } from '@/lib/automate-tools/types'
 
 type Db = Awaited<ReturnType<typeof createTestDb>>
 
@@ -19,7 +19,7 @@ afterEach(() => {
   delete process.env.POSTNIFY_API_KEY
 })
 
-const account = (over: Partial<EngineAccount> = {}): EngineAccount => ({
+const account = (over: Partial<AutomateToolAccount> = {}): AutomateToolAccount => ({
   id: 'integ-1',
   platform: 'threads',
   name: 'arora.nathaly',
@@ -32,7 +32,7 @@ const account = (over: Partial<EngineAccount> = {}): EngineAccount => ({
  * app actually reads. The alternative — vi.mock — is not used anywhere in this
  * repo; everything injects.
  */
-function withClient(client: EngineClient): void {
+function withClient(client: AutomateToolClient): void {
   PROVIDERS[PROVIDER] = {
     ...PROVIDERS[PROVIDER],
     createClient: (credential) => (credential ? client : null),
@@ -90,7 +90,7 @@ describe('listEngineAccounts', () => {
     const db = await createTestDb()
     let asked = 0
     withClient({
-      listAccounts: async (): Promise<EngineAccount[]> => {
+      listAccounts: async (): Promise<AutomateToolAccount[]> => {
         asked += 1
         return []
       },
@@ -110,7 +110,7 @@ describe('listEngineAccounts', () => {
     const db = await createTestDb()
     withClient({
       listAccounts: async () => {
-        throw new EngineError('Postnify tidak dapat dihubungi: ECONNRESET', true, PROVIDER)
+        throw new AutomateToolError('Postnify tidak dapat dihubungi: ECONNRESET', true, PROVIDER)
       },
       submitPost: async () => ({ postId: 'p', accountId: 'a' }),
       fetchPostState: async () => null,
@@ -129,7 +129,7 @@ describe('listEngineAccounts', () => {
     const db = await createTestDb()
     withClient({
       listAccounts: async () => {
-        throw new EngineError('Postnify menolak permintaan (401): Invalid OAuth token', false, PROVIDER)
+        throw new AutomateToolError('Postnify menolak permintaan (401): Invalid OAuth token', false, PROVIDER)
       },
       submitPost: async () => ({ postId: 'p', accountId: 'a' }),
       fetchPostState: async () => null,
@@ -145,7 +145,7 @@ describe('listEngineAccounts', () => {
     const db = await createTestDb()
     let used = ''
     withClient({
-      listAccounts: async (): Promise<EngineAccount[]> => {
+      listAccounts: async (): Promise<AutomateToolAccount[]> => {
         return []
       },
       submitPost: async (input) => ({ postId: 'p', accountId: input.accountId }),

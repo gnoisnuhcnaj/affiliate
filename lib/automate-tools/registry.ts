@@ -16,20 +16,20 @@
 import type { DbConnection } from '@/db'
 import { resolveEngineCredential } from './credentials'
 import { POSTNIFY_PROVIDER } from './postnify'
-import type { EngineClient, EngineProvider } from './types'
+import type { AutomateToolClient, AutomateTool } from './types'
 
-export const PROVIDERS: Record<string, EngineProvider> = {
+export const PROVIDERS: Record<string, AutomateTool> = {
   [POSTNIFY_PROVIDER.id]: POSTNIFY_PROVIDER,
 }
 
 /** The provider used when an Akun records no provider of its own. */
 export const DEFAULT_PROVIDER_ID = POSTNIFY_PROVIDER.id
 
-export function listProviders(): EngineProvider[] {
+export function listProviders(): AutomateTool[] {
   return Object.values(PROVIDERS)
 }
 
-export function getProvider(id: string): EngineProvider | null {
+export function getProvider(id: string): AutomateTool | null {
   return PROVIDERS[id] ?? null
 }
 
@@ -41,12 +41,12 @@ export function getProvider(id: string): EngineProvider | null {
  * PostNify, and treating those as "no engine" would silently unpublish work
  * that is currently in flight.
  */
-export function providerForAccount(row: { engineProvider?: string | null }): EngineProvider {
-  return getProvider(row.engineProvider ?? DEFAULT_PROVIDER_ID) ?? POSTNIFY_PROVIDER
+export function providerForAccount(row: { automateTool?: string | null }): AutomateTool {
+  return getProvider(row.automateTool ?? DEFAULT_PROVIDER_ID) ?? POSTNIFY_PROVIDER
 }
 
 /** Providers that can address `platform` at all. Empty means nothing can. */
-export function providersForPlatform(platform: string): EngineProvider[] {
+export function providersForPlatform(platform: string): AutomateTool[] {
   return listProviders().filter((p) => p.platforms.includes(platform))
 }
 
@@ -79,17 +79,17 @@ export function someProviderSupportsComment(): boolean {
  * Returns null rather than throwing when the engine is not configured — that is
  * a state the UI renders, not an exception.
  */
-export async function getEngineClient(
+export async function getAutomateToolClient(
   db: DbConnection,
   providerId: string = DEFAULT_PROVIDER_ID,
-): Promise<EngineClient | null> {
+): Promise<AutomateToolClient | null> {
   const provider = getProvider(providerId)
   if (!provider) return null
   return provider.createClient(await resolveEngineCredential(db, providerId))
 }
 
 /** Whether a provider has a usable credential anywhere. Cheap: no client built. */
-export async function engineConfigured(
+export async function automateToolConfigured(
   db: DbConnection,
   providerId: string = DEFAULT_PROVIDER_ID,
 ): Promise<boolean> {

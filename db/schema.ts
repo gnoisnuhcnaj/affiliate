@@ -214,9 +214,9 @@ export const accounts = pgTable(
      * DROP COLUMN as destructive, and migrations run automatically at app start
      * in production — so the rename would cost staff link data and buy nothing
      * they can see. The names are internal; the read path has been
-     * `engineStatus` / `engineIntegrationId` since ADR-0022.
+     * `automateToolStatus` / `automateToolAccountId` since ADR-0022.
      */
-    engineProvider: text('engine_provider').notNull().default('postnify'),
+    automateTool: text('engine_provider').notNull().default('postnify'),
     /**
      * Mapping to the publishing engine's own account.
      *

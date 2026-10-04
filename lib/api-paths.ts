@@ -10,7 +10,7 @@ export const AUTO_SCHEDULE_API = '/api/auto-schedule'
  * Named rather than inlined for the reason the Workspace routes below are: a
  * path change that half-lands is a runtime bug no type-checker sees.
  */
-export const ENGINES_API = '/api/engines'
+export const AUTOMATE_TOOLS_API = '/api/automate-tools'
 /** Workspace list (ADR-0028) — the whole library with a chip state per platform. */
 export const WORKSPACE_API = '/api/workspace'
 /**

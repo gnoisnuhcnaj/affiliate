@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
-import { DEFAULT_PROVIDER_ID } from './engines/registry'
+import { DEFAULT_PROVIDER_ID } from './automate-tools/registry'
 import {
   accounts,
   autoSchedulePublications,
@@ -656,7 +656,7 @@ export async function linkAccountToIntegration(
   const result = await db
     .update(accounts)
     .set({
-      engineProvider: providerId,
+      automateTool: providerId,
       postnifyIntegrationId: trimmed,
       postnifyStatus: 'unknown',
       postnifyCheckedAt: null,
@@ -696,7 +696,7 @@ export async function listIntegrationMappings(db: DbConnection): Promise<
       integrationId: accounts.postnifyIntegrationId,
       // Carried so a sync can resolve each row's own engine rather than
       // assuming every mapping belongs to the same machine (ADR-0035).
-      providerId: accounts.engineProvider,
+      providerId: accounts.automateTool,
       platform: accounts.platform,
       username: accounts.username,
     })

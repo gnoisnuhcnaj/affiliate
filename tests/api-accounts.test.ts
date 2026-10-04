@@ -264,9 +264,9 @@ describe('listAccounts exposes the publishing-engine connection', () => {
 
     const view = (await listAccounts(db)).find((a) => a.username === 'plain')
 
-    expect(view?.engineIntegrationId).toBeNull()
-    expect(view?.engineStatus).toBe('unknown')
-    expect(view?.engineCheckedAt).toBeNull()
+    expect(view?.automateToolAccountId).toBeNull()
+    expect(view?.automateToolStatus).toBe('unknown')
+    expect(view?.automateToolCheckedAt).toBeNull()
   })
 
   it('carries a mapping and a verified status through to the client', async () => {
@@ -283,9 +283,9 @@ describe('listAccounts exposes the publishing-engine connection', () => {
 
     const view = (await listAccounts(db)).find((a) => a.id === id)
 
-    expect(view?.engineIntegrationId).toBe('integ-1')
-    expect(view?.engineStatus).toBe('connected')
-    expect(view?.engineCheckedAt).toBe('2026-09-08T00:00:00.000Z')
+    expect(view?.automateToolAccountId).toBe('integ-1')
+    expect(view?.automateToolStatus).toBe('connected')
+    expect(view?.automateToolCheckedAt).toBe('2026-09-08T00:00:00.000Z')
   })
 
   it('keeps broken distinct from unknown — the UI must not merge them', async () => {
@@ -298,6 +298,6 @@ describe('listAccounts exposes the publishing-engine connection', () => {
 
     const view = (await listAccounts(db)).find((a) => a.id === id)
 
-    expect(view?.engineStatus).toBe('broken')
+    expect(view?.automateToolStatus).toBe('broken')
   })
 })

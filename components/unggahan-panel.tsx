@@ -32,7 +32,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { Badge } from '@/components/ui/badge'
+import { Badge } from '@/components/reui/badge'
 import { Button } from '@/components/ui/button'
 import { Calendar } from '@/components/ui/calendar'
 import { Card } from '@/components/ui/card'
@@ -65,9 +65,14 @@ import { businessDateToday } from '@/lib/day-window'
 import { formatWibRecorded } from '@/lib/wib-time'
 import { toAccountOptions } from '@/lib/account-options'
 import { ACCOUNTS_API } from '@/lib/api-paths'
+import { productIsCarted } from '@/lib/cart-status'
+import { useCurrentUser } from '@/hooks/use-current-user'
+import { usePersistentColumnSizing } from '@/hooks/use-persistent-column-sizing'
 import { AttemptHistoryDialog } from './attempt-history-dialog'
 import { CommerceInputDialog } from './commerce-input-dialog'
 import { MetricsHistoryDialog } from './metrics-history-dialog'
+import { TruncatedCell, useIsClipped } from './truncated-cell'
+import { ProductListTip } from './product-list-tip'
 import {
   NewUnggahanDialog,
   PLATFORM_LABELS,
@@ -96,21 +101,37 @@ const METRIC_COLUMNS = ['views', 'likes', 'comments', 'shares', 'saves', 'klikEt
  * the cell then shows the link alone rather than inventing a midnight.
  */
 function LinkedAtCell({ url, at, copy }: { url: string | null; at: string; copy: (value: string) => void }) {
+  const { ref, clipped } = useIsClipped(url)
   if (!url) {
     return <span className="text-muted-foreground">—</span>
   }
+
+  const anchor = (
+    <a
+      ref={ref}
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="block min-w-0 max-w-full truncate text-sm hover:underline"
+    >
+      {url.replace(/^https?:\/\//, '')}
+    </a>
+  )
+
   return (
     <div className="flex flex-col gap-0.5">
-      <div className="flex items-center gap-1">
-        <a
-          href={url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="truncate text-sm hover:underline"
-          title={url}
-        >
-          {url.replace(/^https?:\/\//, '')}
-        </a>
+      <div className="flex min-w-0 items-center gap-1">
+        {/* The column shows the URL without its scheme and clips it well before
+            a short link fits, so hover restores the full address — but only
+            while it is genuinely clipped (truncated-cell.tsx). */}
+        {clipped ? (
+          <Tooltip>
+            <TooltipTrigger asChild>{anchor}</TooltipTrigger>
+            <TooltipContent className="max-w-sm break-all">{url}</TooltipContent>
+          </Tooltip>
+        ) : (
+          anchor
+        )}
         <Button variant="ghost" size="icon-sm" title="Salin link" onClick={() => copy(url)}>
           <Copy />
         </Button>
@@ -144,6 +165,93 @@ function DeltaChip({ value }: { value: number }) {
 }
 
 /**
+ * One method badge, shared by `Metode Post` and `Metode Komentar`.
+ *
+ * Two columns ask the same question of two different halves of a publication,
+ * so they read the same rule: null is NOT a method — it means there is nothing
+ * to report (no comment stage, none recorded yet), and it says so with an em
+ * dash rather than defaulting to `Manual` and claiming a person did something
+ * nobody recorded.
+ */
+function MethodBadge({ method }: { method: string | null }) {
+  if (method !== 'auto' && method !== 'manual') {
+    return <span className="text-muted-foreground">—</span>
+  }
+  return (
+    <Badge variant={method === 'auto' ? 'default' : 'outline'}>{method === 'auto' ? 'Auto' : 'Manual'}</Badge>
+  )
+}
+
+/**
+ * Platforms whose TikTok cart this column cannot speak to.
+ *
+ * The cart is a TikTok mechanism, so every other platform has nothing to
+ * report — not "empty", but "not a question asked here".
+ */
+function cartSkipped(u: UnggahanData): boolean {
+  return u.platform !== 'tiktok'
+}
+
+/**
+ * Platforms with no comment stage (request 2026-10-03).
+ *
+ * `stagesForPlatform` (lib/publication-stages.ts:61) is the authority and says
+ * only Shopee is single-step, so TikTok normally WOULD show a comment. The
+ * operator reads TikTok's empty comment cells as noise — a fourth repeated
+ * em dash in five columns — and asked for them marked as skipped too. So this
+ * deliberately diverges from that helper, and says so here rather than leaving
+ * the next reader to find the two rules disagreeing.
+ *
+ * The cost is real and worth stating: a TikTok publication that DOES carry a
+ * recorded comment will now show a red "Skip" over it. `skipUnlessRecorded`
+ * below is what keeps that from becoming silent data loss.
+ */
+function commentSkipped(u: UnggahanData): boolean {
+  return u.platform === 'shopee' || u.platform === 'tiktok'
+}
+
+/**
+ * Red "Skip" — for a cell that has nothing to report because the platform
+ * never asked the question, rather than because the answer is missing.
+ *
+ * The em dash already covered that, but it covered three unrelated states at
+ * once (no such stage / not recorded yet / recorded as nothing), and in a
+ * five-column block that made the reader decode each dash. A badge says which.
+ */
+function SkipBadge() {
+  return (
+    <Badge variant="destructive" className="uppercase">
+      Skip
+    </Badge>
+  )
+}
+
+/**
+ * Skip only when the column really has nothing to show.
+ *
+ * The guard that keeps the Skip badge from becoming data loss: if this row
+ * DOES carry a recorded comment, the fact is printed and the badge is not —
+ * a red "Skip" sitting on top of a real comment would be the badge lying about
+ * data that exists. Only a genuinely empty cell on a skipped platform reads
+ * as Skip.
+ */
+function skipUnlessRecorded(u: UnggahanData, skipped: boolean): boolean {
+  return skipped && !u.linkComment
+}
+
+/**
+ * The two cart facts `productIsCarted` reads, pulled off one row.
+ *
+ * Named so the accessor (which runs on rows the cell never rendered) and the
+ * cell cannot drift into reading the fields differently — the column is
+ * sorted by exactly what it shows, and those two answers have to be the same
+ * answer.
+ */
+function cartOf(u: UnggahanData) {
+  return { cartProductIds: u.cartProductIds ?? [], cartConfirmed: u.cartConfirmed ?? null }
+}
+
+/**
  * Display status derived from the row's own dates/state — never stored:
  * future upload date means scheduled, a queued measurement overrides, then
  * engagement presence separates live from awaiting-metrics.
@@ -168,6 +276,10 @@ function unggahanStatus(u: UnggahanData): { label: string; variant: 'default' | 
 
 /** Client-side panel so the table refetches after add/edit/delete without a page reload. */
 export function UnggahanPanel() {
+  // Who is sitting here. Read for the column-width key (see the hook) — the
+  // grid has no other use for it, and `useCurrentUser` caches at module level,
+  // so the sidebar's own reads share this one request rather than adding one.
+  const { user: currentUser } = useCurrentUser()
   const [rows, setRows] = useState<UnggahanData[] | null>(null)
   const [libraryItems, setLibraryItems] = useState<ContentOption[]>([])
   const [productOptions, setProductOptions] = useState<ProductOption[]>([])
@@ -373,7 +485,11 @@ export function UnggahanPanel() {
       },
       sortFn: 'auto',
       size: 110,
-      enableResizing: false,
+      // Floors rather than `enableResizing: false` (2026-10-02): every column
+      // is draggable, and the ones that must not collapse say so here. The
+      // metric number needs room for a comma-separated total; the label wraps
+      // its badge's own width.
+      minSize: 80,
     })
 
     return [
@@ -384,7 +500,7 @@ export function UnggahanPanel() {
         size: 40,
         enableSorting: false,
         enableHiding: false,
-        enableResizing: false,
+        minSize: 40,
       },
       {
         accessorKey: 'uploadedAt',
@@ -403,7 +519,7 @@ export function UnggahanPanel() {
         accessorFn: (u) => u.uploadedAt,
         sortFn: 'datetime',
         size: 130,
-        enableResizing: false,
+        minSize: 100,
       },
       {
         accessorKey: 'contentCode',
@@ -422,7 +538,14 @@ export function UnggahanPanel() {
               >
                 {u.contentCode ?? u.itemName}
               </a>
-              {u.notes && <p className="truncate text-xs font-normal text-muted-foreground">{u.notes}</p>}
+              {u.notes && (
+                <TruncatedCell
+                  className="block text-xs font-normal text-muted-foreground"
+                  value={u.notes}
+                >
+                  {u.notes}
+                </TruncatedCell>
+              )}
             </div>
           )
         },
@@ -441,7 +564,7 @@ export function UnggahanPanel() {
             <span className="text-muted-foreground">—</span>
           ),
         size: 120,
-        enableResizing: false,
+        minSize: 90,
       },
       {
         accessorKey: 'creationMethod',
@@ -457,7 +580,7 @@ export function UnggahanPanel() {
             <span className="text-muted-foreground">—</span>
           ),
         size: 150,
-        enableResizing: false,
+        minSize: 100,
       },
       {
         accessorKey: 'platform',
@@ -467,39 +590,24 @@ export function UnggahanPanel() {
           <Badge variant="secondary">{PLATFORM_LABELS[row.original.platform] ?? row.original.platform}</Badge>
         ),
         size: 110,
-        enableResizing: false,
-      },
-      {
-        accessorKey: 'method',
-        id: 'method',
-        header: ({ column }) => <DataGridColumnHeader title="Metode Post" column={column} visibility />,
-        cell: ({ row }) => (
-          <Badge variant={row.original.method === 'auto' ? 'default' : 'outline'}>
-            {row.original.method === 'auto' ? 'Auto' : 'Manual'}
-          </Badge>
-        ),
-        size: 120,
-        enableResizing: false,
+        minSize: 90,
       },
       {
         accessorKey: 'accountName',
         id: 'account',
         header: ({ column }) => <DataGridColumnHeader title="Akun Sosmed" column={column} visibility />,
-        cell: ({ row }) => {
-          const u = row.original
-          return (
-            <div className="flex items-center gap-1.5">
-              <span>{u.accountName}</span>
-              {/* A staff attestation, never a platform fact — so it is labelled
-                  as one. Absent (null) stays silent. */}
-              {u.cartConfirmed === true && (
-                <Badge variant="outline" className="text-xs">
-                  Cart ✓
-                </Badge>
-              )}
-            </div>
-          )
-        },
+        cell: ({ row }) => (
+          <TruncatedCell value={row.original.accountName}>
+            {row.original.accountName}
+          </TruncatedCell>
+        ),
+        // The `Cart ✓` badge that used to sit here is gone (2026-10-01). It
+        // answered the same question as the `Keranjang TikTok` column — is the
+        // cart filled — twice, in two columns, and the duplicate was the wrong
+        // one: a cart belongs to a PUBLICATION, not to the Akun Sosmed that
+        // posted it, so the fact was parked beside the wrong subject. That
+        // column now says it once, by naming the products that are actually in
+        // the cart.
         size: 150,
       },
       {
@@ -507,12 +615,14 @@ export function UnggahanPanel() {
         header: ({ column }) => <DataGridColumnHeader title="Product" column={column} visibility />,
         cell: ({ row }) => {
           const products = row.original.products ?? []
-          return products.length > 0 ? (
-            <span className="block truncate text-sm" title={products.map((p) => p.name).join(', ')}>
-              {products.map((p) => p.name).join(', ')}
-            </span>
-          ) : (
-            <span className="text-muted-foreground">—</span>
+          if (products.length === 0) {
+            return <span className="text-muted-foreground">—</span>
+          }
+          const label = products.map((p) => p.name).join(', ')
+          return (
+            <TruncatedCell className="block text-sm" value={label}>
+              {label}
+            </TruncatedCell>
           )
         },
         accessorFn: (u) => (u.products ?? []).map((p) => p.name).join(', '),
@@ -520,9 +630,76 @@ export function UnggahanPanel() {
         size: 200,
       },
       {
+        // The TikTok cart, as a column of its own (request 2026-09-29). The
+        // Product column above answers "what does this post market" — the
+        // registered product set — and folding the cart into it made that
+        // answer ambiguous. Two separate columns let the eye compare them
+        // directly, which is how you spot the product still owed.
+        id: 'cart',
+        header: ({ column }) => <DataGridColumnHeader title="Keranjang TikTok" column={column} visibility />,
+        cell: ({ row }) => {
+          const u = row.original
+          // TikTok only. Shopee's cart is a different mechanism — a hard
+          // prerequisite of its main post (ADR-0026), recorded on the stage —
+          // so this column would be naming a fact it cannot see.
+          if (cartSkipped(u)) return <SkipBadge />
+          const carted = (u.products ?? []).filter((p) => productIsCarted(p.id, cartOf(u)))
+          // Only the products that ARE in the cart, and NOTHING at all when
+          // none are. Listing the products still owed read as "the cart is
+          // filled" to anyone scanning the column — the names were the
+          // problem, not the mark beside them. The Product column already
+          // shows what the post markets; this one answers "which of those are
+          // in the TikTok cart", and an empty cell IS that answer.
+          if (carted.length === 0) return <span className="text-muted-foreground">—</span>
+          // The names stack and clip as soon as the column narrows, so the
+          // cell also lists the whole cart on hover — same affordance as the
+          // Content table's product cell, and for the same reason: the cell
+          // shows that there IS a cart, not which products it holds.
+          return (
+            <ProductListTip products={carted}>
+              <div className="flex min-w-0 flex-col gap-0.5">
+                {carted.map((p) => (
+                  <span key={p.id} className="truncate text-sm">
+                    {p.name}
+                  </span>
+                ))}
+              </div>
+            </ProductListTip>
+          )
+        },
+        accessorFn: (u) =>
+          u.platform !== 'tiktok'
+            ? ''
+            : (u.products ?? [])
+                .filter((p) => productIsCarted(p.id, cartOf(u)))
+                .map((p) => p.name)
+                .join(', '),
+        sortFn: 'text',
+        size: 200,
+      },
+      /* The POST half and the COMMENT half, side by side and in that order
+         (request 2026-10-01): Metode · PIC · Link · Caption, then the same four
+         for the comment.
+
+         One column per fact, not one column per row: `Metode Post` and `Metode
+         Komentar` are different columns because they are different facts, and a
+         publication routinely has both — the engine posted, a human wrote the
+         comment. The same holds for the two PICs. Merging either pair into a
+         single column would force the reader to hold two answers in one cell and
+         guess which belongs to which. */
+      {
+        accessorKey: 'method',
+        id: 'method',
+        header: ({ column }) => <DataGridColumnHeader title="Metode Post" column={column} visibility />,
+        cell: ({ row }) => <MethodBadge method={row.original.method ?? null} />,
+        accessorFn: (u) => u.method,
+        sortFn: 'text',
+        size: 120,
+      },
+      {
         accessorKey: 'picName',
         id: 'pic',
-        header: ({ column }) => <DataGridColumnHeader title="PIC" column={column} visibility />,
+        header: ({ column }) => <DataGridColumnHeader title="PIC Post" column={column} visibility />,
         cell: ({ row }) =>
           row.original.picName ?? (
             <Badge variant={row.original.handledBy === 'agent' ? 'default' : 'outline'}>
@@ -532,7 +709,6 @@ export function UnggahanPanel() {
         accessorFn: (u) => u.picName ?? (u.handledBy === 'agent' ? 'Agent' : 'Human'),
         sortFn: 'text',
         size: 120,
-        enableResizing: false,
       },
       {
         accessorKey: 'linkUpload',
@@ -544,15 +720,66 @@ export function UnggahanPanel() {
         size: 260,
       },
       {
+        accessorKey: 'caption',
+        id: 'caption',
+        header: ({ column }) => <DataGridColumnHeader title="Caption" column={column} visibility />,
+        cell: ({ row }) =>
+          row.original.caption ? (
+            <TruncatedCell className="text-sm" value={row.original.caption}>
+              {row.original.caption}
+            </TruncatedCell>
+          ) : (
+            <span className="text-muted-foreground">—</span>
+          ),
+        size: 260,
+      },
+      {
+        id: 'methodKomentar',
+        header: ({ column }) => <DataGridColumnHeader title="Metode Komentar" column={column} visibility />,
+        // Null on a platform with no comment stage, on a stage not yet
+        // recorded, and on an Unggahan with no queue row alike — three
+        // situations that must not look like each other, so the em dash stays
+        // silent rather than claiming a method. The no-stage case is the one
+        // that gets a red Skip instead (2026-10-03).
+        cell: ({ row }) => {
+          const u = row.original
+          if (skipUnlessRecorded(u, commentSkipped(u))) return <SkipBadge />
+          return <MethodBadge method={u.linkComment?.method ?? null} />
+        },
+        accessorFn: (u) => u.linkComment?.method ?? null,
+        sortFn: 'text',
+        size: 130,
+      },
+      {
+        id: 'picKomentar',
+        header: ({ column }) => <DataGridColumnHeader title="PIC Komentar" column={column} visibility />,
+        cell: ({ row }) => {
+          const u = row.original
+          if (skipUnlessRecorded(u, commentSkipped(u))) return <SkipBadge />
+          return u.linkComment?.picName ? (
+            <span>{u.linkComment.picName}</span>
+          ) : (
+            <span className="text-muted-foreground">—</span>
+          )
+        },
+        accessorFn: (u) => u.linkComment?.picName ?? null,
+        sortFn: 'text',
+        size: 120,
+      },
+      {
         id: 'linkKomentar',
         header: ({ column }) => <DataGridColumnHeader title="Link Komentar" column={column} visibility />,
-        cell: ({ row }) => (
-          <LinkedAtCell
-            url={row.original.linkComment?.url ?? null}
-            at={row.original.linkComment?.at ?? ''}
-            copy={copyLink}
-          />
-        ),
+        cell: ({ row }) => {
+          const u = row.original
+          if (skipUnlessRecorded(u, commentSkipped(u))) return <SkipBadge />
+          return (
+            <LinkedAtCell
+              url={u.linkComment?.url ?? null}
+              at={u.linkComment?.at ?? ''}
+              copy={copyLink}
+            />
+          )
+        },
         // The comment link is nullable and the time lives on the nested stage
         // record, so there is no single accessor to sort on — it is left
         // sortable by the URL itself when there is one.
@@ -561,31 +788,20 @@ export function UnggahanPanel() {
         size: 260,
       },
       {
-        accessorKey: 'caption',
-        id: 'caption',
-        header: ({ column }) => <DataGridColumnHeader title="Caption" column={column} visibility />,
-        cell: ({ row }) =>
-          row.original.caption ? (
-            <span className="line-clamp-2 text-sm" title={row.original.caption}>
-              {row.original.caption}
-            </span>
-          ) : (
-            <span className="text-muted-foreground">—</span>
-          ),
-        size: 260,
-      },
-      {
         accessorKey: 'commentText',
         id: 'commentText',
         header: ({ column }) => <DataGridColumnHeader title="Komentar" column={column} visibility />,
-        cell: ({ row }) =>
-          row.original.commentText ? (
-            <span className="line-clamp-2 text-sm" title={row.original.commentText}>
-              {row.original.commentText}
-            </span>
+        cell: ({ row }) => {
+          const u = row.original
+          if (skipUnlessRecorded(u, commentSkipped(u))) return <SkipBadge />
+          return u.commentText ? (
+            <TruncatedCell className="text-sm" value={u.commentText}>
+              {u.commentText}
+            </TruncatedCell>
           ) : (
             <span className="text-muted-foreground">—</span>
-          ),
+          )
+        },
         size: 260,
       },
       {
@@ -594,9 +810,9 @@ export function UnggahanPanel() {
         header: ({ column }) => <DataGridColumnHeader title="Musik" column={column} visibility />,
         cell: ({ row }) =>
           row.original.music ? (
-            <span className="block truncate text-sm" title={row.original.music}>
+            <TruncatedCell className="text-sm" value={row.original.music}>
               {row.original.music}
-            </span>
+            </TruncatedCell>
           ) : (
             <span className="text-muted-foreground">—</span>
           ),
@@ -630,7 +846,7 @@ export function UnggahanPanel() {
         },
         sortFn: 'datetime',
         size: 180,
-        enableResizing: false,
+        minSize: 140,
       },
       {
         id: 'actions',
@@ -693,10 +909,21 @@ export function UnggahanPanel() {
         size: 200,
         enableSorting: false,
         enableHiding: false,
-        enableResizing: false,
+        // Five icon buttons plus the attempt counter: draggable, floored so they
+        // never overlap.
+        minSize: 200,
       },
     ]
   }, [extraMetricKeys, refreshOne])
+
+  // Column widths that outlive a reload, kept per signed-in person (2026-10-01).
+  // Null until the session resolves — the hook then reads the key that matches
+  // this person, so two people sharing the laptop do not inherit each other's
+  // layout.
+  const { columnSizing, onColumnSizingChange } = usePersistentColumnSizing(
+    'uploaded',
+    currentUser?.id,
+  )
 
   const table = useTable({
     features: dataGridFeatures,
@@ -710,9 +937,10 @@ export function UnggahanPanel() {
     columns,
     getRowId: (u: UnggahanData) => u.id,
     enableRowSelection: true,
-    state: { sorting, rowSelection },
+    state: { sorting, rowSelection, columnSizing },
     onSortingChange: setSorting,
     onRowSelectionChange: setRowSelection,
+    onColumnSizingChange,
   })
 
   const refreshSelected = async () => {
@@ -857,8 +1085,8 @@ export function UnggahanPanel() {
             </>
           )}
           {/* Disabled on purpose: creating an Unggahan from this page is being
-              moved to admin-only, but POST /api/unggahan is shared with Quick
-              Report on /content (where editors must keep the right to create).
+              moved to admin-only, but POST /api/unggahan is shared with the
+              Edit Unggahan dialog (where editors keep the right to create).
               Gating it here in the UI first avoids blocking that decision; the
               server-side split is tracked separately. */}
           <Tooltip>
@@ -870,7 +1098,7 @@ export function UnggahanPanel() {
                 </Button>
               </span>
             </TooltipTrigger>
-            <TooltipContent>Sementara dinonaktifkan — catat lewat Quick Report di Content</TooltipContent>
+            <TooltipContent>Sementara dinonaktifkan — catat lewat Post Manual di panel Platform pada halaman Content</TooltipContent>
           </Tooltip>
         </div>
       </div>
@@ -885,7 +1113,7 @@ export function UnggahanPanel() {
       )}
       {rows !== null && rows.length === 0 && (
         <p className="text-sm text-muted-foreground">
-          Belum ada unggahan tercatat — catatkan lewat Quick Report di halaman Content.
+          Belum ada unggahan tercatat — catatkan lewat Post Manual di panel Platform pada halaman Content.
         </p>
       )}
       {rows !== null && rows.length > 0 && filtered.length === 0 && (
@@ -897,7 +1125,10 @@ export function UnggahanPanel() {
           table={table}
           recordCount={sorted.length}
           tableLayout={{
-            width: 'auto',
+            // 'fixed', not 'auto' (2026-10-02) — see products-list.tsx: under
+            // `auto` the browser ignores the grid's width variables and sizes
+            // columns from cell content, so a drag commits but never shows.
+            width: 'fixed',
             columnsResizable: true,
             columnsMovable: true,
             columnsVisibility: true,

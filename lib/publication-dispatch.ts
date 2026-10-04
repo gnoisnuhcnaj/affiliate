@@ -8,9 +8,9 @@ import {
   autoScheduleStages,
   publicationAttempts,
 } from '@/db/schema'
-import type { EngineStageClient } from './engines/types'
+import type { AutomateToolStageClient } from './automate-tools/types'
 import { API_SERVABLE_PLATFORMS } from './auto-schedule'
-import { someProviderSupportsComment } from './engines/registry'
+import { someProviderSupportsComment } from './automate-tools/registry'
 import { getQueueRow } from './api-auto-schedule'
 import { listPublicationLinks } from './publication-draft'
 import { computeOverallStatus } from './publication-status'
@@ -65,8 +65,8 @@ export interface AvailabilityRow {
  */
 export const COMMENT_AUTOMATION_SUPPORTED: boolean = someProviderSupportsComment()
 
-export function availabilityForRow(row: AvailabilityRow, engineConfigured: boolean): AutoAvailability {
-  if (!engineConfigured) {
+export function availabilityForRow(row: AvailabilityRow, automateToolConfigured: boolean): AutoAvailability {
+  if (!automateToolConfigured) {
     return {
       ready: false,
       supportedStages: 'none',
@@ -214,8 +214,8 @@ export async function startAutoMain(
   db: DbConnection,
   queueId: string,
   deps: {
-    client: EngineStageClient
-    engineConfigured: boolean
+    client: AutomateToolStageClient
+    automateToolConfigured: boolean
     expectedRevision?: number
     nowIso?: () => string
   },
@@ -233,7 +233,7 @@ export async function startAutoMain(
       connectionStatus: account?.postnifyStatus ?? null,
       integrationPlatform: account?.platform ?? null,
     },
-    deps.engineConfigured,
+    deps.automateToolConfigured,
   )
   if (!availability.ready) return { ok: false, error: availability.reason }
 

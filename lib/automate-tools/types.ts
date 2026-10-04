@@ -1,9 +1,9 @@
 /**
  * The publishing-engine seam (ADR-0021, ADR-0022, ADR-0035).
  *
- * Two layers on purpose. `EngineProvider` describes an engine FOR THE REGISTRY —
+ * Two layers on purpose. `AutomateTool` describes an engine FOR THE REGISTRY —
  * which platforms it serves, whether it can automate the comment stage, which
- * env vars hold its credential. `EngineClient` describes what a dispatch
+ * env vars hold its credential. `AutomateToolClient` describes what a dispatch
  * actually CALLS. Callers that only need to know "can anything post here" never
  * touch a client; the queue rules only ever hold a client.
  *
@@ -13,7 +13,7 @@
  */
 
 /** One account the engine can post as, as the ENGINE lists it. */
-export interface EngineAccount {
+export interface AutomateToolAccount {
   /** Engine-side id — the value stored on the Akun and posts are addressed to. */
   id: string
   /**
@@ -31,7 +31,7 @@ export interface EngineAccount {
 }
 
 /** One post destined for one engine account. */
-export interface EngineSubmitInput {
+export interface AutomateToolSubmitInput {
   /** Engine-side account id — was `integrationId` in the PostNify vocabulary. */
   accountId: string
   /** Caption text — already rendered from the global template. */
@@ -43,7 +43,7 @@ export interface EngineSubmitInput {
 }
 
 /** Result of submitting one post to the engine. */
-export interface EngineSubmitResult {
+export interface AutomateToolSubmitResult {
   /** Engine-side post id — the handle for later status reads. */
   postId: string
   /** Echo of the account the post was accepted for. */
@@ -68,7 +68,7 @@ export interface EngineSubmitResult {
  * The cost is that a row can sit in `progress` longer than it should. That
  * still beats a row marked failed after it shipped.
  */
-export type EnginePostStatus = 'queued' | 'published' | 'failed' | 'unknown'
+export type AutomateToolPostStatus = 'queued' | 'published' | 'failed' | 'unknown'
 
 /**
  * State of one post on the engine, as read back later.
@@ -77,11 +77,11 @@ export type EnginePostStatus = 'queued' | 'published' | 'failed' | 'unknown'
  * same moment for Threads, but no documentation promises that for every
  * platform, and the Unggahan row cannot be created without a URL.
  */
-export interface EnginePostState {
+export interface AutomateToolPostState {
   /** Engine-side post id. */
   id: string
   /** Normalised lifecycle — never a vendor string. */
-  status: EnginePostStatus
+  status: AutomateToolPostStatus
   /** Platform-side id, null until the post is actually out. */
   releaseId: string | null
   /** Public URL of the published post, null until it is actually out. */
@@ -105,26 +105,26 @@ export interface EnginePostState {
  * every line reads "engine failed", which is exactly the wrong thing to read
  * once a second provider exists.
  */
-export class EngineError extends Error {
+export class AutomateToolError extends Error {
   readonly retryable: boolean
   readonly providerId: string
 
   constructor(message: string, retryable: boolean, providerId = 'unknown') {
     super(message)
-    this.name = 'EngineError'
+    this.name = 'AutomateToolError'
     this.retryable = retryable
     this.providerId = providerId
   }
 }
 
 /** Everything a dispatch needs from an engine. Injected; never constructed in a rule. */
-export interface EngineClient {
+export interface AutomateToolClient {
   /** Accounts currently connected and usable. */
-  listAccounts(): Promise<EngineAccount[]>
+  listAccounts(): Promise<AutomateToolAccount[]>
   /** Submit one post to one account; resolves with the engine's post id. */
-  submitPost(input: EngineSubmitInput): Promise<EngineSubmitResult>
+  submitPost(input: AutomateToolSubmitInput): Promise<AutomateToolSubmitResult>
   /** Read the current state of one post, including its public URL when out. */
-  fetchPostState(postId: string): Promise<EnginePostState | null>
+  fetchPostState(postId: string): Promise<AutomateToolPostState | null>
 }
 
 /**
@@ -135,7 +135,7 @@ export interface EngineClient {
  * It lives here so a provider's `createClient` has one way to be driven without
  * a network — the alternative is every contract test reimplementing the client.
  */
-export interface EngineCredential {
+export interface AutomateToolCredential {
   secret: string
   /** Provider-specific endpoint override, when it has one. */
   baseUrl?: string
@@ -146,7 +146,7 @@ export interface EngineCredential {
 }
 
 /** One machine that can publish for us (ADR-0035). */
-export interface EngineProvider {
+export interface AutomateTool {
   /**
    * Stable key. Also the `app_settings` key suffix and the URL segment — never
    * localised, because it is an identifier rather than a label.
@@ -183,13 +183,13 @@ export interface EngineProvider {
    * unusable rather than throwing — "no key" is a state callers render, not an
    * exception.
    */
-  createClient(credential: EngineCredential | null): EngineClient | null
+  createClient(credential: AutomateToolCredential | null): AutomateToolClient | null
 }
 
 /**
  * The slice of an engine the STAGE model needs.
  *
- * Narrower than `EngineClient` on purpose: the stage rules never list engine
+ * Narrower than `AutomateToolClient` on purpose: the stage rules never list engine
  * accounts, so a fake only has to implement two methods — which is what lets
  * the tests that exercise the publish path stay small.
  *
@@ -197,7 +197,7 @@ export interface EngineProvider {
  * vocabulary, and they stay that way: renaming them would edit every fake in
  * the dispatch and reconcile tests for no production gain.
  */
-export interface EngineStageClient {
+export interface AutomateToolStageClient {
   submitMain(input: {
     accountId: string
     caption: string
@@ -206,5 +206,5 @@ export interface EngineStageClient {
   }): Promise<{ kind: 'accepted'; postId: string }>
   fetchState(
     postId: string,
-  ): Promise<{ status: EnginePostStatus; releaseUrl: string | null; publishedAt: string | null } | null>
+  ): Promise<{ status: AutomateToolPostStatus; releaseUrl: string | null; publishedAt: string | null } | null>
 }

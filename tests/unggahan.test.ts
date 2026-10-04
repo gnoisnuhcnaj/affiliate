@@ -10,6 +10,7 @@ import {
   listUnggahans,
   normalizePostUrl,
   suggestSocialAccountHandle,
+  UnggahanDuplicateError,
   updateUnggahan,
   validateUnggahan,
 } from '@/lib/api-unggahan'
@@ -332,7 +333,14 @@ describe('createUnggahan + listUnggahans', () => {
     expect(view.itemName).toBe('Livou · Poster Gajian')
   })
 
-  it('allows reposting the same item to the same platform (no dedupe)', async () => {
+  /**
+   * This USED to read "allows reposting the same item to the same platform
+   * (no dedupe)" and to expect two rows. The rule was reversed on 2026-09-30
+   * — one Content × one platform = one Unggahan — so the test now pins the
+   * refusal instead. A repost is recorded as a NEW Content; correcting a
+   * record is `updateUnggahan`.
+   */
+  it('refuses a second Unggahan for the same content and platform', async () => {
     const db = await createTestDb()
     const itemId = await seedItem(db)
     const accountId = await seedAccount(db)
@@ -345,10 +353,11 @@ describe('createUnggahan + listUnggahans', () => {
       productIds: [productId],
     }
     const first = await createUnggahan(db, input)
-    const second = await createUnggahan(db, { ...input, linkUpload: 'https://www.tiktok.com/@livou/video/2' })
+    await expect(
+      createUnggahan(db, { ...input, linkUpload: 'https://www.tiktok.com/@livou/video/2' }),
+    ).rejects.toThrow(UnggahanDuplicateError)
     expect(first).toBeTruthy()
-    expect(second).toBeTruthy()
-    expect((await listUnggahans(db)).length).toBe(2)
+    expect((await listUnggahans(db)).length).toBe(1)
   })
 
   it('carries failed attempts through the queue row onto the publication', async () => {

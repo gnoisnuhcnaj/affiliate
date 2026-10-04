@@ -6,9 +6,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 /**
  * The Workspace's right pane (ADR-0028): three tabs.
  *
- * Overview is the default and deliberately EMPTY — its shape has not been
- * decided, and an empty tab that says so is more honest than a placeholder
- * someone might mistake for the design.
+ * Overview is the default and deliberately a placeholder — its shape has not
+ * been decided, and a tab that says "coming soon" is more honest than a
+ * skeleton someone might mistake for the design.
  *
  * The chosen tab is owned by the caller, not held here, because it must survive
  * switching Contents: editing the PIC of five Contents in a row should not cost
@@ -73,13 +73,19 @@ export function WorkspaceTabs({
   )
 }
 
-/** The Overview tab's body until its design lands (ADR-0030 records the delay). */
+/**
+ * The Overview tab's body until its design lands (ADR-0030 records the delay).
+ *
+ * Deliberately bare (2026-10-03). The line that used to point readers at the
+ * Auto Schedule tab — "lihat status tiap platform di tab Auto Schedule" — was a
+ * suggestion the pane had no room to honour: tab bodies are lazily built, and
+ * switching tabs to check it costs the reader a click to learn what this empty
+ * pane already says about itself. Saying it and stopping there leaves the
+ * pointer to `/auto-comment` (still a real page) without pretending the tab is
+ * finished.
+ */
 export function WorkspaceOverview() {
-  return (
-    <p className="text-sm text-muted-foreground">
-      Ringkasan belum dirancang. Untuk sekarang, lihat status tiap platform di tab Auto Schedule.
-    </p>
-  )
+  return <p className="text-sm text-muted-foreground">Segera hadir.</p>
 }
 
 /**

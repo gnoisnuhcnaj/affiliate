@@ -16,7 +16,7 @@ import {
 import { upsertQueueRows } from '@/lib/api-auto-schedule'
 import { ensureStages, getStage } from '@/lib/publication-stages'
 import { startAutoMain } from '@/lib/publication-dispatch'
-import type { EngineStageClient } from '@/lib/engines/types'
+import type { AutomateToolStageClient } from '@/lib/automate-tools/types'
 import { reconcileInFlight } from '@/lib/publication-reconcile'
 
 /**
@@ -95,7 +95,7 @@ async function seedTarget(db: Db): Promise<{ contentId: string; queueId: string 
   return { contentId, queueId }
 }
 
-function client(): EngineStageClient {
+function client(): AutomateToolStageClient {
   return {
     async submitMain() {
       return { kind: 'accepted', postId: 'post-1' }
@@ -110,7 +110,7 @@ describe('reconcileInFlight', () => {
   it('completes a post the engine reports as published and creates its Unggahan once', async () => {
     const db = await createTestDb()
     const { contentId, queueId } = await seedTarget(db)
-    const started = await startAutoMain(db, queueId, { client: client(), engineConfigured: true })
+    const started = await startAutoMain(db, queueId, { client: client(), automateToolConfigured: true })
     expect(started.ok).toBe(true)
 
     await reconcileInFlight(db, {
@@ -140,7 +140,7 @@ describe('reconcileInFlight', () => {
   it('stamps method=auto on the Unggahan the engine produced', async () => {
     const db = await createTestDb()
     const { contentId, queueId } = await seedTarget(db)
-    await startAutoMain(db, queueId, { client: client(), engineConfigured: true })
+    await startAutoMain(db, queueId, { client: client(), automateToolConfigured: true })
 
     await reconcileInFlight(db, {
       async submitMain() {
@@ -160,7 +160,7 @@ describe('reconcileInFlight', () => {
   it('leaves a post in flight when the engine has no URL yet', async () => {
     const db = await createTestDb()
     const { contentId, queueId } = await seedTarget(db)
-    const started = await startAutoMain(db, queueId, { client: client(), engineConfigured: true })
+    const started = await startAutoMain(db, queueId, { client: client(), automateToolConfigured: true })
     expect(started.ok).toBe(true)
 
     await reconcileInFlight(db, {
@@ -181,7 +181,7 @@ describe('reconcileInFlight', () => {
   it('does not mark a row failed when the engine simply cannot find the post yet', async () => {
     const db = await createTestDb()
     const { queueId } = await seedTarget(db)
-    const started = await startAutoMain(db, queueId, { client: client(), engineConfigured: true })
+    const started = await startAutoMain(db, queueId, { client: client(), automateToolConfigured: true })
     expect(started.ok).toBe(true)
 
     await reconcileInFlight(db, {
@@ -201,7 +201,7 @@ describe('reconcileInFlight', () => {
   it('keeps other rows reconciling when one engine read throws', async () => {
     const db = await createTestDb()
     const { queueId } = await seedTarget(db)
-    const started = await startAutoMain(db, queueId, { client: client(), engineConfigured: true })
+    const started = await startAutoMain(db, queueId, { client: client(), automateToolConfigured: true })
     expect(started.ok).toBe(true)
 
     const outcomes = await reconcileInFlight(db, {

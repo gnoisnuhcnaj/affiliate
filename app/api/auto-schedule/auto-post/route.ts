@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
 import { requireRole } from '@/lib/api-auth-middleware'
-import { engineConfigured, getEngineClient } from '@/lib/engines/registry'
-import { toStageClient } from '@/lib/engines/stage-adapter'
+import { automateToolConfigured, getAutomateToolClient } from '@/lib/automate-tools/registry'
+import { toStageClient } from '@/lib/automate-tools/stage-adapter'
 import { startAutoMain } from '@/lib/publication-dispatch'
 
 /**
@@ -30,13 +30,13 @@ export async function POST(request: Request) {
     const db = await getDbOrThrow()
     // Credential resolved per request, database first: a key an admin replaced
     // from the app applies on the next dispatch, with no restart (ADR-0035).
-    const engineClient = await getEngineClient(db)
+    const engineClient = await getAutomateToolClient(db)
     if (!engineClient) {
       return NextResponse.json({ error: 'Automate Tools belum dikonfigurasi' }, { status: 503 })
     }
     const client = toStageClient(engineClient)
-    const configured = await engineConfigured(db)
-    const result = await startAutoMain(db, queueId, { client, engineConfigured: configured, expectedRevision })
+    const configured = await automateToolConfigured(db)
+    const result = await startAutoMain(db, queueId, { client, automateToolConfigured: configured, expectedRevision })
     if (!result.ok) {
       // A refused dispatch is a conflict or a precondition, not a server error:
       // the operator can act on the message.
