@@ -1,7 +1,11 @@
 # Unggahan TikTok dicatat setelah Content, bukan di formnya
 
 Tanggal: 2026-09-25
-Status: diterima
+Status: diterima — sebagian superseded
+
+## Pembaruan status (2026-10-09)
+
+Keputusan memisahkan registrasi Content dari pencatatan Unggahan TikTok tetap berlaku. Prasyarat TikTok untuk platform lain (keputusan 3 dan konsekuensi antrean di bawah) sudah tidak berlaku: Akun Konten menentukan akun tujuan tanpa menunggu Unggahan TikTok. Mark "Isi TikTok" juga sudah dihapus. Quick Report yang disebut masih hidup di bawah adalah keadaan historis; fitur tersebut dihapus oleh [ADR-0033](0033-quick-report-dipercrumbs.md). Pencatatan TikTok sekarang melalui Post → Manual di panel Workspace.
 
 ## Konteks
 

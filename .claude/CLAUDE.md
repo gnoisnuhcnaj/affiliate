@@ -95,7 +95,8 @@ Gunakan ego browser skill untuk automated UI verification setelah update kompone
 ego-browser nodejs <<'EOF'
 const task = await useOrCreateTaskSpace('Affiliate-QC')
 
-await openOrReuseTab('http://localhost:3000/products', { wait: true, timeout: 15 })
+// Verify the port belongs to this project before opening the page.
+await openOrReuseTab('http://localhost:3000/brand-product', { wait: true, timeout: 15 })
 await waitForNetworkIdle()
 await wait(2)
 
@@ -117,12 +118,12 @@ const screen = await captureScreenshot('/tmp/product-sheet-qc.png')
 
 // Verifikasi sheet structure
 const check = await js(String.raw`(() => {
-  const sheet = document.querySelector('[side="right"]');
+  const drawer = document.querySelector('[data-slot="drawer-content"]');
   return {
-    found: !!sheet,
-    hasPhoto: !!sheet?.querySelector('img[src*="/photos/"]'),
-    fieldCount: sheet?.querySelectorAll('[data-slot="field"]').length || 0,
-    buttons: sheet?.querySelectorAll('button').length - 1 // exclude close
+    found: !!drawer,
+    fieldCount: drawer?.querySelectorAll('[data-slot="field"]').length ?? 0,
+    buttons: drawer?.querySelectorAll('button').length ?? 0,
+    title: drawer?.querySelector('[data-slot="drawer-title"]')?.textContent
   };
 })()`)
 
@@ -132,14 +133,14 @@ await completeTaskSpace(task.id, { keep: false })
 EOF
 ```
 
-**Checklist QC Sheet Component**:
-1. ✅ Foto muncul di atas dengan ukuran benar (300px height)
-2. ✅ Semua Field punya `FieldLabel` + `FieldContent` structure
-3. ✅ Button Salin berfungsi (copy clipboard)
-4. ✅ Edit & Hapus buttons visible dan clickable
-5. ✅ Scrollable jika konten panjang
-6. ✅ Responsive width (`sm:w-[540px]`)
-7. ✅ Screenshot untuk dokumentasi visual
+**Checklist QC Product Registry Drawer**:
+1. ✅ Judul "Detail Produk" muncul; foto ditampilkan pada kartu/carousel produk, bukan di dalam drawer registry.
+2. ✅ Field punya label dan validasi yang sesuai dengan kontrolnya.
+3. ✅ Button Salin berfungsi (copy clipboard).
+4. ✅ Field editable sesuai hak akses; perubahan disimpan lewat tombol Simpan. Hapus memakai AlertDialog.
+5. ✅ Konten panjang scrollable (`max-h-[60vh]`).
+6. ✅ Lebar responsif mengikuti `CAROUSEL_DRAWER_WIDTH` di `components/product-detail-drawer.tsx`.
+7. ✅ Screenshot untuk dokumentasi visual.
 
 **Workflow**:
 1. Update component code
@@ -193,8 +194,9 @@ Pattern ini memberikan:
 komponen penggantinya lahir, dan dihapus pada 2026-08-30. Yang hidup sekarang:
 
 - `components/product-registry-drawer.tsx` — drawer detail produk di halaman Brand Product:
-  Field pattern, Link produk langsung Shopee/TikTok (read-only + Salin), section
-  `AffiliateLinkSection` per platform, Edit lewat `EditProductDialog`, Hapus lewat AlertDialog
+  Field pattern, Link produk langsung Shopee/TikTok + Salin, section
+  `AffiliateLinkSection` per platform, edit inline sesuai hak akses dengan tombol Simpan,
+  Hapus lewat AlertDialog
   (konfirmasi menyebut objek foto ikut terhapus, foto gallery hanya kehilangan koneksi).
 - `components/products-list.tsx` & `components/product-gallery.tsx` — klik baris/kartu membuka
   drawer di atas; foto produk tampil di kartu masing-masing.

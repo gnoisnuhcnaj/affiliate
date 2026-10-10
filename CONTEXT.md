@@ -11,12 +11,20 @@ Produk brand yang terdaftar di registry, memegang Link Produk Langsung (Shopee w
 _Avoid_: item, barang
 
 **Content**:
-Satu-satunya item aset library di halaman /Content — berjenis `single_photo` (satu gambar, bahan komentar posting), `carousel` (slide berurutan, boleh **campur foto dan video**; Cover = slide 1 di kolom filename, slide 2..N di tabel content_slides), atau `reel` (satu video; key-nya di video_filename). Jenis **diturunkan otomatis** dari media yang diunggah: 1 foto → single_photo, 1 video → reel, lebih dari 1 media apa pun → carousel. Satu Content menampilkan **daftar produk berurutan** (tabel content_products, snapshot saat link — lihat ADR-0008); wajib minimal satu produk. `single_photo` dan `carousel` bisa jadi bahan Task agent; `reel` tidak (lihat ADR-0012).
+Satu-satunya item aset library di halaman `/content` — berjenis `single_photo` (satu gambar, bahan komentar posting), `carousel` (slide berurutan, boleh **campur foto dan video**; Cover = slide 1 di kolom filename, slide 2..N di tabel content_slides), atau `reel` (satu video; key-nya di video_filename). Jenis **diturunkan otomatis** dari media yang diunggah: 1 foto → single_photo, 1 video → reel, lebih dari 1 media apa pun → carousel. Satu Content menampilkan **daftar produk berurutan** (tabel content_products, snapshot saat link — lihat ADR-0008); wajib minimal satu produk. `single_photo` dan `carousel` bisa jadi bahan Task agent; `reel` tidak (lihat ADR-0012).
 _Avoid_: image, gambar, asset, foto
 
 **ID Content**:
 Identitas tunggal satu Content yang ditetapkan server saat upload: nomor urut global semua jenis di belakang huruf jenis — `NNN-S/C/R` (S = single_photo, C = carousel, R = reel). Huruf mengikuti jenis yang **diturunkan otomatis dari media yang diunggah** (bukan pilihan user); nomor tidak pernah dipakai ulang dan tidak bisa diedit. Menggantikan Judul sebagai identitas form.
 _Avoid_: kode konten, prefix ID (ambigu dengan huruf jenis)
+
+**Tag**:
+Label bebas untuk mengelompokkan dan mencari Content. Operator boleh memilih saran yang sudah ada atau mengetik Tag baru; tidak ada registry Tag terpisah. Satu Content dapat memiliki beberapa Tag. Tag yang hanya berbeda kapitalisasi dianggap sama dan spasi berlebih dirapikan. Tag Content juga ditampilkan pada Unggahannya.
+_Avoid_: kategori, label (terlalu generik), koleksi (fitur itu sudah dihapus, ADR-0007)
+
+**Metode Creation**:
+Cara sebuah Content dihasilkan: **AI Generate**, **Re-edit Asset**, atau **Self Shoot**. Berbeda dari jenis Content yang mengikuti format medianya. Dipilih operator saat registrasi; Content lama yang asal pembuatannya belum diketahui ditampilkan sebagai "Belum diisi", bukan diberi metode hasil tebakan.
+_Avoid_: jenis (itu format media), metode post (itu `auto`/`manual` pada Unggahan), sumber
 
 **Judul**:
 Nama tampilan opsional satu item Content (legacy — tidak lagi wajib dan sudah tidak ada di form). Label tampilan memakai Judul bila ada, lalu fallback "brand · product" dari Produk Utama, terakhir ID Content.
@@ -61,7 +69,7 @@ _Avoid_: link aktif, current link
 ### Distribusi
 
 **Template Caption**:
-Teks caption global (disimpan di tabel `app_settings`, diedit dari halaman /Content) dengan placeholder `{produk}` dan `{link}` yang tersubstitusi saat Task diambil agent: `{produk}` = daftar nama produk Content dipisah koma, `{link}` = Link Efektif Produk Utama.
+Teks caption global (disimpan di tabel `app_settings`, diedit dari halaman `/content`) dengan placeholder `{produk}` dan `{link}` yang tersubstitusi saat Task diambil agent: `{produk}` = daftar nama produk Content dipisah koma, `{link}` = Link Efektif Produk Utama.
 _Avoid_: template teks, caption per album
 
 **Task**:
@@ -90,7 +98,7 @@ Halaman `/content` — galeri tunggal berisi seluruh item **Content** (single_ph
 _Avoid_: library content (tab lama), materi, aset, postingan
 
 **Workspace**:
-Tiga panel yang menggantikan halaman `/auto-schedule`: **kiri** daftar seluruh library beserta status tiap platform, **tengah** satu Content yang sedang dilihat, **kanan** rinciannya beserta aksinya. Dibuka dengan menekan thumbnail di galeri, dan ditutup kembali ke galeri. Lebar panelnya tetap, tidak bisa digeser (ADR-0028). Kartu di panel kiri membawa mark **"Isi TikTok"** bila Content itu masih berutang Unggahan TikTok — menekannya membuka dialog pencatatan, bukan Workspace-nya.
+Tiga panel yang menggantikan halaman `/auto-schedule`: **kiri** daftar seluruh library beserta status tiap platform, **tengah** satu Content yang sedang dilihat, **kanan** rinciannya beserta aksinya. Dibuka dengan menekan thumbnail di galeri, dan ditutup kembali ke galeri. Lebar panelnya tetap, tidak bisa digeser (ADR-0028). Status tiap platform tampil sebagai chip pada kartu panel kiri (`Terunggah` / `Menunggu` / `Dikirim` / `Gagal` / `Tidak ada akun`) — bukan tombol aksi. Mencatat Unggahan TikTok hanya dari baris TikTok di panel kanan (**Post → Manual**); mark "Isi TikTok" yang dulu membuka dialog itu langsung dari kartu sudah dihapus (2026-09-26).
 _Avoid_: three-pane, split view, editor
 
 **Preview Morph**:
@@ -98,16 +106,16 @@ Pratinjau besar satu Content yang terbuka saat kartu di halaman Content di-klik 
 _Avoid_: modal, dialog, lightbox, preview pane
 
 **Unggahan**:
-Satu publikasi satu Content ke satu platform oleh satu Akun (peran publikasi organik; dulu "Akun Sosmed"), dengan link unggahan, riwayat metriknya, dan minimal satu Produk yang dipasarkan. Aturan brand: unggahan ke TikTok hanya boleh memasarkan produk dari satu brand; platform lain bebas mencampur brand. Metrik terdiri dari engagement publik (hasil scraping) dan metrik commerce (sales, klik etalase — dari dashboard platform). Setiap Unggahan mencatat **metode post** (`auto` = mesin Postnify, `manual` = staf) dan, bila punya Komentar Sendiri, **teks komentar yang benar-benar tayang** — bukan draft, yang boleh diedit setelah publikasi.
+Satu publikasi satu Content ke satu platform oleh satu Akun (peran publikasi organik; beberapa label UI masih menyebutnya "Akun Sosmed", bukan entitas akun terpisah), dengan link unggahan, riwayat metriknya, dan minimal satu Produk yang dipasarkan. Aturan brand: unggahan ke TikTok hanya boleh memasarkan produk dari satu brand; platform lain bebas mencampur brand. Metrik terdiri dari engagement publik (hasil scraping) dan metrik commerce (sales, klik etalase — dari dashboard platform). Setiap Unggahan mencatat **metode post** (`auto` = Automate Tools PostNify, `manual` = staf) dan, bila punya Komentar Sendiri, **teks komentar yang benar-benar tayang** — bukan draft, yang boleh diedit setelah publikasi.
 
-**Satu Content × satu platform = satu Unggahan** (2026-09-30). Tidak ada duplikasi: content yang sama tidak boleh punya dua unggahan di platform yang sama, berapa pun Akun atau link-nya. Unggahan kedua yang muncul berarti **koreksi** baris pertama — ia memperbaiki catatan yang sama, bukan menambah riwayat. Diterapkan di `POST /api/unggahan` dan `backfillTiktokPublication`, yang menolak baris kedua untuk content × platform yang sama.
+**Satu Content × satu platform = satu Unggahan** (2026-09-30). Tidak ada duplikasi: Content yang sama tidak boleh punya dua unggahan di platform yang sama, berapa pun Akun atau link-nya. Unggahan kedua yang muncul berarti **koreksi** baris pertama — ia memperbaiki catatan yang sama, bukan menambah riwayat. Diterapkan di `POST /api/unggahan` dan `backfillTiktokPublication`, yang menolak baris kedua untuk content × platform yang sama.
 _Avoid_: post, Posting (itu komentar agent), share, konten
 
 **Quick Report**:
-*Dipecus 2026-09-29.* Aksi melaporkan Unggahan TikTok yang sudah tayang, langsung dari halaman Content. Dihapus karena jadi permukaan kedua untuk mencatat hal yang sama dengan Post → Manual di panel Platform — dua cara berbeda untuk satu tindakan, dan yang kedua tidak punya tempat ticked keranjang. Perekamannya sekarang satu jalur: panel Platform (`/content` → pilih Content → Auto Schedule → baris TikTok → Post → Manual).
+*Dihapus 2026-09-29 (ADR-0033).* Aksi melaporkan Unggahan TikTok yang sudah tayang, langsung dari halaman Content. Dihapus karena jadi permukaan kedua untuk mencatat hal yang sama dengan Post → Manual di panel Platform — dua cara berbeda untuk satu tindakan, dan yang kedua tidak punya tempat centang keranjang. Perekamannya sekarang satu jalur: panel Platform (`/content` → pilih Content → Auto Schedule → baris TikTok → Post → Manual).
 
 **Auto Schedule**:
-Menyalin satu Unggahan yang **sudah tayang** ke platform lain (Threads, Facebook, Shopee) lewat mesin Postnify — lengkap dengan akun tujuan, caption hasil render, dan tanggal. Nama ini diwarisi dari ADR-0019 dan sengaja dipertahankan walau tidak ada penjadwalan masa depan di dalamnya: yang dijadwalkan adalah **waktu menyalin**, bukan waktu terbit karya aslinya. Dulu placeholder disabled bertuliskan "Segera hadir"; mesinnya ditetapkan di ADR-0021.
+Alur menyiapkan dan mencatat publikasi satu Content ke platform-platform yang memiliki Akun sesuai Akun Kontennya. Postingan Utama dapat dikirim otomatis melalui Automate Tools bila platform mendukungnya, atau dicatat melalui Lapor Manual. Unggahan TikTok bukan prasyarat untuk platform lain. Nama diwarisi dari alur penyalinan Unggahan tayang (ADR-0021); bukan fitur penjadwalan terbit di masa depan.
 _Avoid_: Auto Posting (nama kerja awal), penjadwalan (itu kesan nama ini, bukan isinya), cross-post (istilah teknis)
 
 **Platform Sumber**:
@@ -119,8 +127,7 @@ Satu **username** yang dipakai sebuah Content untuk **semua** platformnya. Dipil
 
 Bentuknya nama, bukan Akun: registry di-kunci dengan (platform, username), jadi satu nama bisa sah menjadi empat baris — TikTok, Shopee, Threads, Facebook — dan tiap platform dijawab terpisah. Aturan lama menyebut Akun TikTok sebagai identitas dan menuntut username platform lain **sama persis**; itu tidak pernah berlaku karena platform berbeda kebiasaan soal `@`, sehingga `@livougroup` dan `livougroup` terbaca sebagai dua akun berbeda. Sekarang keduanya identity yang sama (2026-09-26).
 
-**TikTok bukan syarat lagi.** Dulu tidak ada Unggahan TikTok maka tidak ada antrean sama sekali, dan platform lain tampil abu-abu. Sekarang keempat platform berdiri sendiri: begitu Akun Konten dipilih, semuanya menyala, dan yang belum punya Akun dengan nama itu berbunyi `No Account`.
-_Avoid_: akun utama, identitas konten, satu akun
+**TikTok bukan syarat dalam alur Workspace.** Platform-platform mengikuti Akun Konten yang dipilih; yang belum memiliki Akun dengan nama itu ditandai `No Account`._Avoid_: akun utama, identitas konten, satu akun
 
 **Materi Publikasi Bersama**:
 Satu caption dan satu teks komentar yang disiapkan untuk seluruh platform tujuan dari satu Content. Caption tidak diberi link affiliate otomatis; komentar memuat daftar nama produk dan Link Affiliate semua produk sesuai urutannya yang tidak dapat dihapus. Materi beserta daftar link dikunci ketika publikasi pertama dimulai atau hasil manual pertama dicatat, supaya platform berikutnya menggunakan versi yang sama. Istilah disepakati 2026-09-10 untuk pengembangan panel Auto Schedule.
@@ -128,7 +135,7 @@ Penyuntingannya dijaga **revisi**: simpan yang membawa revisi usang ditolak, dan
 _Avoid_: caption per platform, template global (itu aturan pembentukan teks, bukan materi satu Content)
 
 **Komentar Sendiri**:
-Komentar pada Postingan Utama milik Akun yang sama, berisi teks tambahan dan Link Affiliate produk. Tahap publikasi terpisah dengan URL dan waktu sendiri; bukan komentar Hermes pada postingan orang lain. Pada Auto Schedule, Threads dan Facebook memakai tahap ini; Shopee tidak memakainya — produk Shopee masuk lewat Keranjang Produk. Tahap ini dicatat manual: mesin posting yang dipakai aplikasi tidak mengekspos endpoint komentar (lihat `.scratch/auto-schedule-publication/provider-contract-findings.md`, 2026-09-10).
+Komentar pada Postingan Utama milik Akun yang sama, berisi teks tambahan dan Link Affiliate produk. Tahap publikasi terpisah dengan URL dan waktu sendiri; bukan komentar Hermes pada postingan orang lain. Pada Auto Schedule, Threads dan Facebook memakai tahap ini; Shopee tidak memakainya — produk Shopee masuk lewat Keranjang Produk. Tahap ini dicatat manual karena Automate Tools yang saat ini dipakai belum mendukung komentar otomatis. Ketidaktersediaan komentar otomatis tidak membatalkan Postingan Utama yang sudah tayang.
 _Avoid_: Posting (istilah komentar Hermes), caption, Unggahan kedua
 
 **Postingan Utama**:
@@ -141,13 +148,13 @@ Daftar produk yang disematkan pada Postingan Utama. **Bukan tahap publikasi** �
 Dua mekanismenya berbeda dan tidak boleh dicampur:
 
 - **Shopee** — prasyarat KERAS. Dalam pencatatan manual, `recordManualStage` menolak Postingan Utama bila `cartConfirmed !== true` (ADR-0026). Atestasinya tinggal di `auto_schedule_stages.cartConfirmed`.
-- **TikTok** — pekerjaan beberapa HARI setelah unggahan, jadi tidak boleh menjadi syarat menyimpan. Centangnya opsional di mana pun publikasi dicatat, disimpan PER PRODUK di `unggahan_cart_products` (2026-09-29), dan dibaca lewat kolom `Keranjang TikTok` di `/uploaded` — terpisah dari kolom `Product`, yang tetap menjawab "produk apa yang dipasarkan". Penandaan susulan lewat edit Unggahan. Badge `Belum keranjang` ada di panel Platform halaman `/content`, satu-satunya tempat yang menunjukkanunggahan mana yang masih menunggak keranjang.
+- **TikTok** — pekerjaan beberapa HARI setelah unggahan, jadi tidak boleh menjadi syarat menyimpan. Centangnya opsional di mana pun publikasi dicatat, disimpan PER PRODUK di `unggahan_cart_products` (2026-09-29), dan dibaca lewat kolom `Keranjang TikTok` di `/uploaded` — terpisah dari kolom `Product`, yang tetap menjawab "produk apa yang dipasarkan". Penandaan susulan lewat edit Unggahan. Badge `Belum Ada Keranjang` ada di panel Platform halaman `/content`, pengingat bahwa masih ada produk pada Unggahan tersebut yang belum masuk keranjang.
 
-`cartConfirmed` di `unggahhan.cart_confirmed` TETAP ada: ia bukti "semua" yang dibawa baris yang direkam sebelum tabel per produk lahir (2026-09-23), dan mengabaikannya akan melaporkan pekerjaan selesai sebagai belum.
+`cartConfirmed` di `unggahans.cart_confirmed` TETAP ada: ia bukti "semua" yang dibawa baris yang direkam sebelum tabel per produk lahir (2026-09-23), dan mengabaikannya akan melaporkan pekerjaan selesai sebagai belum.
 _Avoid_: Komentar Sendiri, daftar link komentar, tahap keranjang, syarat penyimpanan
 
 **Antrean Auto Schedule**:
-Satu pekerjaan publikasi satu Content × satu platform tujuan × satu Akun tujuan. Bukan Unggahan: Postingan Utama yang sudah tayang dan diketahui URL-nya menghasilkan Unggahan. Selesainya pekerjaan mencakup seluruh tahap yang berlaku: Postingan Utama dan Komentar Sendiri untuk Threads/Facebook, atau **Postingan Utama saja** untuk Shopee — Keranjang Produk-nya adalah prasyarat, bukan tahap kedua. Baris lahir sendiri saat Unggahan prasyaratnya dicatat — bukan lewat tombol penyusunan antrean. Semantik dua tahap disepakati 2026-09-10; model Shopee disederhanakan jadi satu tahap pada 2026-09-15 (ADR-0026).
+Satu pekerjaan publikasi satu Content × satu platform tujuan × satu Akun tujuan. Bukan Unggahan: Postingan Utama yang sudah tayang dan diketahui URL-nya menghasilkan Unggahan. Selesainya pekerjaan mencakup seluruh tahap yang berlaku: Postingan Utama dan Komentar Sendiri untuk Threads/Facebook, atau **Postingan Utama saja** untuk Shopee — Keranjang Produk-nya adalah prasyarat, bukan tahap kedua. Pekerjaan dibentuk dari Content dan Akun Konten yang dipilih; tidak perlu menunggu Unggahan TikTok dicatat dan tidak ada tombol penyusunan antrean tersendiri. Semantik dua tahap disepakati 2026-09-10; model Shopee disederhanakan jadi satu tahap pada 2026-09-15 (ADR-0026).
 _Avoid_: jadwal, tugas (itu Task milik agent), antrian
 
 **Lapor Manual**:
@@ -171,11 +178,11 @@ Cara akun "dihapus": disembunyikan dari tampilan default dengan `archivedAt`, ta
 _Avoid_: hapus akun, soft delete (istilah teknis)
 
 **Automate Tools**:
-Layanan pihak ketiga yang dipakai aplikasi untuk menerbitkan konten ke platform — PostNify untuk sekarang, dan tool tersendiri untuk TikTok (browser) maupun Shopee (perangkat) di masa depan (ADR-0022). Yang otomatis adalah unggahannya; "tool" adalah alat yang melakukannya. Satu Akun ditautkan ke satu akun miliknya di tool tersebut, dan statusnya dibaca dengan **Status Koneksi Automate Tools**. Kunci API-nya disimpan terenkripsi di aplikasi, jadi bisa diganti dari dialog tanpa akses server (ADR-0035).
+Layanan pihak ketiga yang dipakai aplikasi untuk menerbitkan konten ke platform — PostNify untuk sekarang, dan tool tersendiri untuk TikTok (browser) maupun Shopee (perangkat) di masa depan (ADR-0022). Yang otomatis adalah unggahannya; "tool" adalah alat yang melakukannya. Satu Akun ditautkan ke satu akun miliknya di tool tersebut, dan statusnya dibaca dengan **Status Koneksi Automate Tools**. Kunci API-nya disimpan terenkripsi di aplikasi, jadi bisa diisi dari dialog tanpa akses server — dengan menempel kunci, atau dengan menyambungkan lewat halaman otorisasi tool itu sendiri tanpa perlu terminal (ADR-0035, ADR-0036). Kuncinya tetap milik akun staf di sisi tool; yang berubah hanya cara memperolehnya.
 _Avoid_: mesin/Mesin (metafora yang perlu diganti), engine (istilah kode), Auto Schedule (itu antrean, bukan alatnya)
 
 **Status Koneksi Automate Tools**:
-Keadaan sambungan sebuah Akun ke Automate Tools — tiga, bukan dua, dan seluruhnya ditulis dalam bahasa Inggris karena kolom ini berdiri sendiri. **Connected**: tool itu mengenalinya. **Disconnected**: pernah disambung, kini tidak dikenali lagi, biasanya karena token kedaluwarsa. **Not Connected**: belum disambungkan, atau sudah disambungkan tetapi belum pernah diperiksa. Dua keadaan terakhir sengaja dipisah: menyambungkan bukan memverifikasi, sehingga Akun yang baru saja disambungkan tetap "Not Connected" sampai koneksinya diperiksa — dan muncul sebagai "needs checking". "Not Connected" bukan kegagalan — hanya "Disconnected" yang gagal. "Not Connected" bukan sinonim "Disconnected": yang pertama belum pernah ada, yang kedua pernah ada lalu putus.
+Keadaan sambungan sebuah Akun ke Automate Tools — empat, bukan dua, dan seluruhnya ditulis dalam bahasa Inggris karena kolom ini berdiri sendiri. **Connected**: tool itu mengenalinya dan username + platform-nya cocok. **Disconnected**: pernah disambung, kini tidak dikenali lagi, biasanya karena token kedaluwarsa. **Wrong Account**: sambungannya hidup dan sehat, tapi menunjuk akun atau platform yang berbeda dari yang tercatat di tabel Akun (ADR-0037). **Not Connected**: belum disambungkan, sudah disambungkan tetapi belum pernah diperiksa, atau toolnya tidak memberi cukup informasi untuk dipastikan. Dua keadaan terakhir sengaja dipisah: menyambungkan bukan memverifikasi, sehingga Akun yang baru saja disambungkan tetap "Not Connected" sampai koneksinya diperiksa — dan muncul sebagai "needs checking". "Not Connected" bukan kegagalan. "Wrong Account" juga gagal, tapi perbaikannya berlawanan dengan "Disconnected": sambungannya tidak putus, jadi yang harus diperbaiki adalah memilih ulang akunnya atau membetulkan username — menyambung ulang tool tidak akan pernah menolong. "Not Connected" bukan sinonim "Disconnected": yang pertama belum pernah ada, yang kedua pernah ada lalu putus.
 _Avoid_: status postnify (nama vendor), koneksi aktif, terautentikasi (menyiratkan verifikasi yang belum tentu terjadi)
 
 **Riwayat Akun**:

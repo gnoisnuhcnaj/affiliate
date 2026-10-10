@@ -32,8 +32,13 @@ tidak "memperbaikinya" dengan menambahkan filter yang belum diputuskan bentuknya
 
 Pertanyaan "Content mana yang belum selesai?" **tidak punya jawaban sekali klik** selama
 penundaan ini berlangsung. `/auto-schedule` menjawabnya hari ini lewat default
-`Perlu Tindakan`, dan tab Overview yang dirancang untuk menggantikannya masih kosong.
-Selama masa itu jawabannya adalah memindai chip di panel kiri.
+`Perlu Tindakan`, dan tab Overview yang dirancang untuk menggantikannya masih placeholder
+"Segera hadir".
+
+Diperbarui 2026-10-03: tab itu belum pernah dirancang, jadi isinya dipangkas jadi satu baris
+tanpa saran pindah tab. Status tiap platform memang hidup di tab Auto Schedule, tapi mengarahkan
+pembaca ke sana hanya untuk menemukan bahwa tab ini belum jadi adalah perpindahan
+yang membuang satu klik. Selama masa itu jawabannya adalah memindai chip di panel kiri.
 
 Dua alternatif ditolak dengan sadar:
 

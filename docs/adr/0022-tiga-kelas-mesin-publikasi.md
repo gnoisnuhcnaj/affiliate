@@ -5,6 +5,10 @@ Status: diterima — **rencana, bukan perubahan yang langsung dikerjakan**
 Menggantikan: sebagian [ADR-0021](0021-postnify-sebagai-mesin-auto-schedule.md) — yang
 menetapkan Postnify sebagai mesin, tetapi tanpa membedakan kemampuannya per platform
 
+## Pembaruan status (2026-10-09)
+
+Dokumen ini merekam keputusan pada 2026-09-04. Urutan TikTok lebih dulu di bawah sudah digantikan: Content dibuat sebelum pencatatan Unggahan (ADR-0032), dan platform tujuan kini mengikuti Akun Konten tanpa prasyarat Unggahan TikTok. Quick Report dihapus oleh [ADR-0033](0033-quick-report-dipercrumbs.md); pencatatan manual dilakukan dari panel Workspace. Istilah domain saat ini adalah **Automate Tools** (ADR-0035), sementara "mesin" di bawah adalah kosakata historis.
+
 ## Konteks
 
 ADR-0021 memilih Postnify sebagai mesin Auto Schedule, dan itu sudah terbukti bekerja:

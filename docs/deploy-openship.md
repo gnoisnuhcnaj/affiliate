@@ -28,12 +28,16 @@ Panduan deploy dashboard Affiliate LivouGroup ke VPS via [openship](https://gith
 |---|---|---|
 | `DATABASE_URL` | `postgresql://postgres:***@db:5432/postgres` | Wajib di produksi. **Diisi otomatis** oleh koneksi service Supabase (Use in a project → Internal) — jangan ditulis manual. Migration jalan otomatis saat app start. |
 | `AGENT_API_KEY` | string acak (misal `openssl rand -hex 24`) | Dipakai Hermes agent di header `Authorization: Bearer`. |
+| `SESSION_SECRET` | string acak panjang (misal `openssl rand -hex 32`) | Wajib untuk login dashboard. Secret nonempty ini menang atas fallback `DASHBOARD_PASSWORD`. Tanpa keduanya, runtime produksi fail-closed: proxy/API 503 dan page gate menolak; development lokal tetap terbuka. |
 | `S3_ENDPOINT` | `https://<account>.r2.cloudflarestorage.com` (R2) / endpoint MinIO | Wajib — object storage foto. |
 | `S3_ACCESS_KEY` / `S3_SECRET_KEY` | kredensial object storage | Wajib — upload/hapus objek. |
 | `S3_BUCKET` | `affiliate-product` | Nama bucket. |
 | `S3_PUBLIC_URL` | URL publik bucket | Dipakai payload agent untuk URL foto. ⚠️ **jangan pakai domain bawaan `pub-*.r2.dev`** — sertifikatnya dikelola Cloudflare dan bisa kedaluwarsa tanpa bisa diperpanjang sendiri. Pakai **Custom Domain** R2 (lihat bagian "Domain publik bucket" di bawah). |
 | `S3_REGION` | `auto` (R2) / region MinIO | Opsional; default `auto`. |
-| `CREDENTIALS_SECRET` | string acak panjang (misal `openssl rand -hex 32`) | Wajib sejak Registry Akun (ADR-0009, 2026-08). Kunci enkripsi password akun (AES-256-GCM). **Simpan terpisah dari backup DB** — tanpa env ini password tersimpan tak bisa dibuka/diisi, dan endpoint set/reveal menolak 503. |
+| `CREDENTIALS_SECRET` | string acak panjang (misal `openssl rand -hex 32`) | Wajib sejak Registry Akun (ADR-0009, 2026-08). Kunci enkripsi password akun (AES-256-GCM). **Simpan terpisah dari backup DB** — tanpa env ini password tersimpan tak bisa dibaca/diisi, dan endpoint set/reveal menolak 503. Dipakai juga untuk menyimpan kunci Automate Tools di dalam database. |
+| `POSTNIFY_API_KEY` | token `pos_…` | **Opsional.** Kunci Automate Tools. Kalau diisi, dipakai sampai admin menyimpan kunci baru lewat dialog (baris DB menang atas env). Kalau kosong, menyambungkan tool lewat dialog "Kunci Automate Tools" (ADR-0036) tetap bisa — env ini cuma jalan pintas untuk deployment yang belum pernah menyentuh UI. |
+| `POSTNIFY_API_URL` | `https://platform.postnify.com/api` | Opsional; default-nya sudah nilai tersebut. Hanya perlu kalau memakai instalasi vendor sendiri. |
+| `POSTNIFY_AUTH_SERVER` | `https://cli-auth.postnify.com` | Opsional; server otorisasi device-grant untuk fitur Sambungkan. Berbeda dari URL API posting. |
 
 Cara praktis: **Configuration → Object storage** di dashboard openship → pilih provider (Cloudflare R2 eksternal atau MinIO) → **Test & connect** memvalidasi kredensial dengan objek uji. Pastikan nama env yang ditulis sesuai `S3_*` di atas (connector menulis env standar openship; sesuaikan bila beda), dan `S3_PUBLIC_URL` tetap perlu ditambahkan manual di Environment variables karena connector tidak membuatnya.
 
@@ -69,6 +73,16 @@ Jalankan `pnpm tsx scripts/reset-local-db.ts`, lalu `pnpm seed:demo` untuk mengi
 ## Foto di object storage
 
 Foto disimpan di **object storage S3-compatible** (Cloudflare R2), bukan di disk server — **tidak perlu volume `photos/`**. Byte foto disajikan lewat proxy app (`/photos/[filename]`, `/videos/[filename]`), jadi tampilan dashboard tidak bergantung pada domain publik storage.
+
+### Audit referensi media (read-only, admin)
+
+Foto/video dibaca **hanya dari object storage**, termasuk development. Folder `photos/` dan `S3_ENABLED` tidak lagi menjadi fallback sumber bytes. Metadata/object key tetap di database, bukan bytes media. Storage belum configured = 503; objek missing = 404; provider/permission failure = 502, bukan fallback file lokal.
+
+`GET /api/storage/media-audit?limit=50` memerlukan admin dan membaca referensi DB + S3 **HEAD**, tanpa upload/delete atau download seluruh video. Ikuti `nextCursor` lewat param `cursor` sampai null; `summary` hanya halaman itu, bukan total bucket. Concurrency HEAD maksimum 3 per request, satu audit aktif per proses, limit maksimum100. Respons `no-store`.
+
+Status: `available` = HEAD sukses; `missing` = objek definitif tidak ditemukan; `unverified` = konfigurasi/akses/koneksi/bucket tidak dapat diperiksa; `invalid` = key tidak aman. Referensi historical snapshot dipisahkan melalui flag `historical`, warning snapshot malformed membuat `completeInventory=false`. Cakupan meliputi cover Content, video, slides, cover/extra produk, failure screenshot dan snapshot publikasi; upload draft tanpa referensi DB dan aset UI public tidak termasuk.
+
+Audit ini menggunakan **DB dan bucket runtime yang memproses request**. Audit localhost bukan bukti semua objek produksi lengkap; pastikan scope bucket sebelum panggilan. HEAD API sukses juga tidak membuktikan URL publik agent/TLS dapat diakses. Tidak ada pemindahan/penghapusan otomatis bila objek missing.
 
 ### Domain publik bucket (`S3_PUBLIC_URL`) — jangan pakai `pub-*.r2.dev`
 
@@ -273,6 +287,26 @@ Sebelum push yang menyentuh skema, biasakan:
 1. `ls -t drizzle/*.sql | head -1` lalu baca file terbaru — cari `DROP`/`TRUNCATE`.
 2. Pastikan backup terbaru ada (lihat bagian Backup di atas).
 3. Deploy, lalu cek aplikasi benar-benar jalan.
+
+## Migration 0040 — satu Unggahan per Content/platform
+
+Migration `0040_cold_cammi.sql` menambahkan unique index `(content_id, platform)`. Ia **menolak start migration bila ada duplikat**, tanpa memilih keeper atau menghapus catatan/metrics/cart.
+
+Sebelum deploy schema ini:
+
+1. Pastikan backup produksi terbaru dan prosedur restore tersedia.
+2. Pada koneksi yang diizinkan untuk pemeriksaan read-only, jalankan:
+   ```sql
+   SELECT content_id, platform, count(*) AS count, array_agg(id ORDER BY id) AS ids
+   FROM unggahans
+   GROUP BY content_id, platform
+   HAVING count(*) > 1;
+   ```
+3. Jika hasil tidak kosong, **jangan deploy migration ini** sebelum operator meninjau koreksi melalui jalur yang disetujui. Audit/fix ini tidak mengizinkan manipulasi data produksi.
+4. Lokal: matikan dev server secara graceful, lalu `pnpm tsx scripts/check-unggahan-duplicates.ts` untuk laporan tanpa auto-migrate. Skrip menolak `DATABASE_URL`/mode produksi dan tidak menghapus data. Jangan jalankan bersamaan dengan dev server.
+5. Setelah preflight bersih, deploy yang diminta operator akan menjalankan migration otomatis. Tidak perlu perintah migrate manual.
+
+Tanpa `DATABASE_URL` pada runtime produksi, aplikasi kini menolak membuka DB; tidak lagi fallback PGlite. Build phase tetap tidak menginisialisasi database.
 
 ## Setelah deploy
 
