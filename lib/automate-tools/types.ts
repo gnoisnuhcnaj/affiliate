@@ -128,6 +128,61 @@ export interface AutomateToolClient {
 }
 
 /**
+ * One step of a vendor's OAuth device flow (RFC 8628) — how a human authorises
+ * a tool from inside the app instead of running its CLI.
+ *
+ * Deliberately NOT part of `AutomateToolClient`. A client is built FROM a
+ * credential, and this flow is how that credential comes into existence at all:
+ * requesting a code needs no credential, and exchanging one produces it. Putting
+ * it on the client would not be merely awkward but structurally impossible.
+ *
+ * A separate, narrow interface for the same reason `AutomateToolStageClient`
+ * is narrow — it keeps the fakes in the tests small.
+ */
+export interface AutomateToolDeviceGrant {
+  /** Mint a code a human can approve. Involves no credential. */
+  requestCode(options?: { fetchImpl?: typeof fetch }): Promise<DeviceGrantStart>
+  /**
+   * Trade an approved code for the credential.
+   *
+   * Never throws for a vendor VERDICT: "not yet" and "no" are answers the UI
+   * must render differently, not exceptions. It throws only when the exchange
+   * itself failed and can be retried.
+   */
+  exchange(input: { deviceCode: string; fetchImpl?: typeof fetch }): Promise<DeviceGrantOutcome>
+}
+
+/** What a human needs to act, plus the secret that polls for the result. */
+export interface DeviceGrantStart {
+  /**
+   * The poll secret. It travels to the browser and nowhere else — no route ever
+   * stores it (ADR-0036), so there is no server-side copy to expire or leak.
+   */
+  deviceCode: string
+  /** Short code a human types. Safe to display, useless without approving it. */
+  userCode: string
+  verificationUri: string
+  expiresInSeconds: number
+  /** Vendor's requested minimum seconds between polls. Defaults to 5. */
+  intervalSeconds: number
+}
+
+/**
+ * The vendor's verdict, normalised.
+ *
+ * `pending` is the one that means "keep waiting"; every other non-granted
+ * verdict means "this code is finished, ask for a new one". That split is the
+ * whole point — treating `pending` as an error would show the operator a failure
+ * while they are in the middle of doing exactly the right thing.
+ */
+export type DeviceGrantOutcome =
+  | { kind: 'pending' }
+  | { kind: 'granted'; secret: string }
+  | { kind: 'expired' }
+  /** Terminal. `error` is the vendor's own wording, carried so the UI can be specific. */
+  | { kind: 'denied'; error: string }
+
+/**
  * A resolved credential. `secret` is already decrypted and must never be logged.
  *
  * `fetchImpl` is a test seam, not a credential: production always builds this
@@ -166,6 +221,17 @@ export interface AutomateTool {
    * it 404s and the operator has no way to tell that from "the page moved".
    */
   readonly keyInstructions?: string
+  /**
+   * Whether a human can authorise this tool from inside the app (ADR-0036).
+   *
+   * OPTIONAL, and that is load-bearing rather than incidental: a provider with no
+   * device flow simply omits this and keeps the paste-a-key path.
+   * `tests/automate-tools-registry.test.ts` hand-writes a second provider that
+   * omits this field, and it must keep compiling — that test is the standing
+   * proof that "provider #2 is one file", and widening this interface into a
+   * requirement would quietly invalidate it.
+   */
+  readonly deviceGrant?: AutomateToolDeviceGrant
   /**
    * Platforms this engine can ADDRESS at all. Drives the picker filter and the
    * link route's guard — one list, two readers, so they cannot disagree.

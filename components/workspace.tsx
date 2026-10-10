@@ -20,6 +20,7 @@ import type { ProductForCarousel } from './product-carousel-modal'
 import type { SaveOutcome, SourceUpload } from './auto-schedule-types'
 import type { StageKind } from '@/lib/publication-stages'
 import type { WorkspaceRow } from '@/lib/workspace-rows'
+import { mergeTagSuggestions } from '@/lib/tags'
 import { hasWrittenText } from '@/lib/comment-blocks'
 import {
   WORKSPACE_API,
@@ -538,6 +539,12 @@ export function Workspace({
             brand: selected.primaryBrand,
             picName: selected.picName ?? '',
             creationMethod: selected.photo.creationMethod ?? null,
+            // The Edit tab's tag picker seeds from this (2026-10-07). It has to
+            // ride the memo, not a fresh read: the memo's identity is what the
+            // panel keys its re-seed on, so a value that changed without the
+            // memo changing would leave stale badges, and one read outside the
+            // memo would rebuild the object every render and wipe unsaved picks.
+            tags: selected.photo.tags ?? [],
             // Date Register reads this. It was hardcoded to '' — the panel then
             // rendered nothing where the registration date belongs.
             uploadedAt: selected.photo.uploadedAt,
@@ -648,6 +655,11 @@ export function Workspace({
             product ? (
               <ContentEditPanel
                 product={product}
+                // Every tag in use across the library, so the Edit tab's picker
+                // suggests them (2026-10-07). Computed from `rows` — the whole
+                // library is already in memory here, and a fetch would race the
+                // panel's own render.
+                tagSuggestions={mergeTagSuggestions(rows.map((r) => ({ tags: r.photo.tags })))}
                 // `router.refresh()` alone does NOT update this panel: the rows
                 // it renders from are client state (`loadList`), and a server
                 // refresh only re-renders server components. Without this the

@@ -29,6 +29,13 @@ import { platformLogo } from '@/lib/platform-logo'
 import { Pattern as MonthYearPicker } from './examples/c-calendar-26'
 import type { StageKind } from '@/lib/publication-stages'
 
+/** One active team member, as the PIC picker offers them. */
+interface MemberOption {
+  id: string
+  name: string
+  type: string
+}
+
 /**
  * Record — or correct — one stage of a publication done by hand.
  *
@@ -126,6 +133,17 @@ export function AutoScheduleManualDialog({
   // The two flags behind this live in hooks/use-touched-field.ts.
   const urlField = useTouchedField(setUrl)
   const [saving, setSaving] = useState(false)
+  /**
+   * Who recorded this stage (2026-10-01).
+   *
+   * Added with /uploaded's `PIC Post` / `PIC Komentar` columns: a publication
+   * routinely has two different people on it — an engine posts, a person writes
+   * the comment — so the two POCs live on the two things that were actually
+   * done. Without this the stage recorded nobody and `PIC Komentar` was
+   * permanently blank, which is not the same as "nobody did it".
+   */
+  const [picMemberId, setPicMemberId] = useState('')
+  const [members, setMembers] = useState<MemberOption[]>([])
 
   // Re-seed when a different target opens, or a re-open would show the previous
   // stage's values as if they belonged to this one.
@@ -138,7 +156,37 @@ export function AutoScheduleManualDialog({
     setPublishedTime(local.slice(11, 16))
     setCartItems(target.products ? new Set() : null)
     setAttempted(false)
+    // The stored PIC of a re-recorded stage, when there is one. Re-recording
+    // corrects a record, and silently blanking the person on it would be a
+    // second correction nobody asked for.
+    setPicMemberId('')
     urlField.reset()
+  }, [target])
+
+  // The team roster, for the PIC picker. Fetched once per dialog open rather
+  // than per target: the list does not change while the dialog is up, and
+  // /uploaded's two PIC columns read from the same roster.
+  useEffect(() => {
+    if (!target) return
+    let alive = true
+    void (async () => {
+      try {
+        const res = await fetch('/api/team')
+        if (!res.ok) return
+        const data = await res.json()
+        if (!alive) return
+        setMembers(
+          ((data.members ?? []) as Array<{ id: string; name: string; type: string; status: string }>)
+            .filter((m) => m.status === 'active')
+            .map((m) => ({ id: m.id, name: m.name, type: m.type })),
+        )
+      } catch {
+        // The picker stays empty; the stage still records, just without a name.
+      }
+    })()
+    return () => {
+      alive = false
+    }
   }, [target])
 
   // Re-centre whichever list Radix just opened (2026-09-24).
@@ -264,6 +312,10 @@ export function AutoScheduleManualDialog({
           stage: target.kind,
           url: url.trim(),
           publishedAt: publishedAt.trim(),
+          // Written onto the STAGE (`recordedByMemberId`), so /uploaded's
+          // `PIC Komentar` has a person to print. The route already accepted
+          // this field — the dialog was the half that never sent it.
+          ...(picMemberId ? { picMemberId } : {}),
           ...(isShopeeMain ? { cartConfirmed: true } : {}),
         }),
       })
@@ -506,6 +558,30 @@ export function AutoScheduleManualDialog({
               )}
             </Field>
           )}
+
+          {/* Who recorded this stage. Optional, never gated: an unnamed stage is
+              still a true record, and demanding a name would block the very
+              thing this dialog exists for. It just leaves `PIC Komentar`
+              without a name to print. */}
+          <Field>
+            <FieldLabel>PIC</FieldLabel>
+            <Select value={picMemberId || undefined} onValueChange={setPicMemberId}>
+              <SelectTrigger className="w-full">
+                <SelectValue placeholder="Pilih anggota team" />
+              </SelectTrigger>
+              <SelectContent>
+                {members.map((m) => (
+                  <SelectItem key={m.id} value={m.id}>
+                    {m.name}
+                    {m.type === 'agent' ? ' · Agent' : ''}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {members.length === 0 && (
+              <p className="text-xs text-muted-foreground">Belum ada anggota team aktif — daftarkan di /Team.</p>
+            )}
+          </Field>
         </FieldGroup>
 
         <DialogFooter>

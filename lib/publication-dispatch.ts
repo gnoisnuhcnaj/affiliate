@@ -37,6 +37,7 @@ export type AutoAvailability = {
     | 'account_unlinked'
     | 'connection_unverified'
     | 'account_mismatch'
+    | 'connection_mismatch'
     | 'comment_unsupported'
   reason: string
 }
@@ -107,11 +108,18 @@ export function availabilityForRow(row: AvailabilityRow, automateToolConfigured:
     return {
       ready: false,
       supportedStages: 'none',
-      reasonCode: 'connection_unverified',
+      // 'mismatch' gets its own code because the fix is the opposite one
+      // (ADR-0037): the tool connection is healthy and points at the wrong
+      // account, so re-picking the account is what helps. Telling that operator
+      // to reconnect the tool — the advice for 'broken' — sends them in a
+      // circle and never repairs anything.
+      reasonCode: row.connectionStatus === 'mismatch' ? 'connection_mismatch' : 'connection_unverified',
       reason:
-        row.connectionStatus === 'broken'
-          ? 'Koneksi akun terputus — sambungkan ulang di registry Akun'
-          : 'Koneksi akun belum pernah diperiksa',
+        row.connectionStatus === 'mismatch'
+          ? 'Koneksi menunjuk integrasi yang salah — pilih ulang di registry Akun'
+          : row.connectionStatus === 'broken'
+            ? 'Koneksi akun terputus — sambungkan ulang di registry Akun'
+            : 'Koneksi akun belum pernah diperiksa',
     }
   }
   if (!COMMENT_AUTOMATION_SUPPORTED) {

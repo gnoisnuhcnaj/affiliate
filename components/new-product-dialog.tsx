@@ -333,8 +333,23 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
         <div className="flex max-h-[calc(100dvh-2rem)] flex-col gap-6 overflow-y-auto lg:max-h-[min(calc(100dvh-120px),853px)] lg:flex-row lg:items-stretch lg:overflow-visible lg:pl-[10.25rem]">
           {/* The strip anchors to THIS wrapper (right-full = the picker card's
               left edge), not the two-card row. Below lg it degrades to an
-              inline row under the picker — see ProductPhotoStrip. */}
-          <div className="relative flex w-full max-w-[340px] shrink-0 flex-col items-center gap-3 self-center lg:h-[min(calc(100dvh-120px),853px)] lg:w-auto lg:max-w-none lg:self-auto">
+              inline row under the picker — see ProductPhotoStrip.
+
+              The lg cap is NOT `max-w-none` (Safari-only bug, fixed
+              2026-10-06): with `max-w-none` + `w-auto` + `shrink-0`, WebKit
+              sized this wrapper from its content's INTRINSIC width — and the
+              freshly picked photo's blob `<img>` inside the picker reports the
+              FILE's pixel width (a 2826px photo made the wrapper 2826px). The
+              picker (`self-center`) then centered inside that giant box and the
+              whole composition shot off to the right, carrying the edit panel
+              with it, because both hang off this row. Chromium clips the img
+              earlier and never showed it.
+
+              The cap equals the picker card's own lg width
+              (`height × 9/16`, capped at 853px × 9/16 = 480px), so healthy
+              layout is byte-identical — it only stops `w-auto` from ever
+              exceeding the card it wraps. */}
+          <div className="relative flex w-full max-w-[340px] shrink-0 flex-col items-center gap-3 self-center lg:h-[min(calc(100dvh-120px),853px)] lg:w-auto lg:max-w-[min(calc((100dvh-120px)*9/16),480px)] lg:self-auto">
           <ProductPhotoPicker
             previewUrl={previewUrl}
             onPickFiles={handlePickFiles}
@@ -357,8 +372,18 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
             button, then the description. */}
         {/* shrink-0: in the stacked (<lg) column the flex algorithm would
             otherwise crush this card to its header (overflow-hidden then
-            swallows every field) to satisfy the wrapper's max-h. */}
-        <div className="flex min-w-0 shrink-0 flex-col self-center overflow-hidden rounded-xl bg-popover text-popover-foreground ring-1 ring-foreground/10 shadow-lg sm:w-md lg:self-stretch">
+            swallows every field) to satisfy the wrapper's max-h.
+
+            `sm:w-[26rem]` (416px) — the midpoint, settled 2026-10-07. The old
+            `sm:w-md` (448px) read as too wide: the form was the WIDEST thing in
+            the dialog (448px against a 370px photo on a 778px-tall window), so
+            the element the eye should follow was the smaller of the two.
+            `sm:w-sm` (384px) then read as too narrow. 416px sits between them:
+            fields land at 360px, which fits every placeholder including the
+            longest ("Pilih akun affiliate pemilik link") with room to spare,
+            and the form stays a comfortable column rather than a squeezed one.
+            On taller windows the photo still leads (up to 480px). */}
+        <div className="flex min-w-0 shrink-0 flex-col self-center overflow-hidden rounded-xl bg-popover text-popover-foreground ring-1 ring-foreground/10 shadow-lg sm:w-[26rem] lg:self-stretch">
           <div className="flex items-start justify-between gap-3 border-b p-6 pb-4">
             <div className="min-w-0">
               <DialogTitle className="text-lg">Register Produk</DialogTitle>
@@ -445,7 +470,7 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
           {showAffiliateFields && (
           <>
           {/* Optional affiliate links with their owner account — pairwise: link needs its account */}
-          <Field data-invalid={badShopeePair || undefined}>
+          <Field data-invalid={badShopeePair || badShopeeAffiliateLink || undefined}>
             <FieldLabel htmlFor="affiliate-shopee">{affiliateLinkLabel('shopee')} (opsional)</FieldLabel>
             <Input
               id="affiliate-shopee"
@@ -453,7 +478,13 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
               onChange={(e) => affiliateShopeeField.handlers.onChange(e.target.value)}
               onBlur={affiliateShopeeField.handlers.onBlur}
               placeholder="s.shopee.co.id/..."
-              aria-invalid={badShopeePair || undefined}
+              // The link's OWN format error, alongside the pair's — the TikTok
+              // pair below already did this, and Shopee did not (reported
+              // 2026-10-01). The result was lopsided in both directions: a
+              // malformed Shopee link reddened only the ACCOUNT Select beside
+              // it, never the field being typed into, while the TikTok row lit
+              // up both. One rule, both rows.
+              aria-invalid={badShopeePair || badShopeeAffiliateLink || undefined}
             />
             {/* The account half of the pair is a pick, and that pick is progress
                 TOWARD a valid pair — not a mistake in one. Flagging here greeted
@@ -465,8 +496,23 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
               onValueChange={setAffiliateShopeeAccountId}
             >
               <SelectTrigger
-                className="w-full"
-                aria-invalid={(badShopeePair || shopeeAffiliateLinkError !== null) || undefined}
+                className="w-full text-foreground *:text-foreground"
+                // `*:text-foreground` cancels the red the value text inherits
+                // from the wrapping Field's `data-[invalid=true]:text-destructive`
+                // (2026-10-02). The border was already exempt; the glyphs inside
+                // the trigger were not, so a correct account name rendered red.
+                // NEVER red, for either failure (2026-10-01) — deliberately
+                // NO `aria-invalid` attribute at all, rather than one set to
+                // `false`, so there is nothing here for a future edit to wire
+                // up by reflex.
+
+                // A malformed link is the link Input's own error and stops
+                // there. A half-filled pair is the same story: the message and
+                // the link Input's border already say it, and reddening the
+                // picker too only pointed at the control the operator was
+                // about to USE — the one thing the comment on this row warned
+                // against on 2026-09-25. The account pick is a way forward,
+                // never the thing at fault.
               >
                 <SelectValue placeholder="Pilih akun affiliate pemilik link" />
               </SelectTrigger>
@@ -505,8 +551,13 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
               onValueChange={setAffiliateTiktokAccountId}
             >
               <SelectTrigger
-                className="w-full"
-                aria-invalid={(badTiktokPair || tiktokAffiliateLinkError !== null) || undefined}
+                className="w-full text-foreground *:text-foreground"
+                // `*:text-foreground` cancels the red the value text inherits
+                // from the wrapping Field's `data-[invalid=true]:text-destructive`
+                // (2026-10-02). The border was already exempt; the glyphs inside
+                // the trigger were not, so a correct account name rendered red.
+                // Never red — same rule, and same reason, as the Shopee Select
+                // above (2026-10-01). No `aria-invalid` attribute at all.
               >
                 <SelectValue placeholder="Pilih akun affiliate pemilik link" />
               </SelectTrigger>
@@ -556,6 +607,21 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
           </FieldGroup>
           </div>
           <DialogFooter className="border-t p-6 pt-4">
+            {/* The pair sits against the row's RIGHT edge (DialogFooter is
+                `sm:justify-end`), Batal left and Daftarkan right — the position
+                every other dialog in this app uses (`product-edit-panel`,
+                `account-form-dialog`, `new-unggahan-dialog`). A lone Daftarkan
+                here left the action floating against the far edge with nothing
+                to anchor it, which read as a different kind of dialog
+                (2026-10-02).
+
+                Always rendered, not shown only once something is typed: the ✕
+                in the header also closes, but it discards without asking, and
+                this form holds uploaded photo blobs the operator picked. Batal is
+                the deliberate way out. */}
+            <Button variant="ghost" onClick={() => setOpen(false)} disabled={saving}>
+              Batal
+            </Button>
             <Button onClick={handleSubmit} disabled={saving}>
               {saving ? 'Menyimpan...' : 'Daftarkan'}
             </Button>

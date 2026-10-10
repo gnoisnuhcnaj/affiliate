@@ -21,6 +21,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -96,7 +97,15 @@ export interface UnggahanData {
    * `comment` stage. Null on a platform with no comment stage, on a stage not
    * recorded yet, and on an Unggahan with no queue row alike.
    */
-  linkComment?: { url: string; at: string; precision: string | null } | null
+  linkComment?: {
+    url: string
+    at: string
+    precision: string | null
+    /** 'auto' | 'manual' | null — how the comment was recorded (2026-10-01). */
+    method: string | null
+    /** Who recorded it; null when nobody was recorded against the stage. */
+    picName: string | null
+  } | null
   caption?: string | null
   music?: string | null
   notes: string | null
@@ -109,10 +118,23 @@ export interface UnggahanData {
   method?: 'auto' | 'manual'
   /** How the CONTENT asset was made; enriched for the table. */
   creationMethod?: string | null
+  /**
+   * The Content's free-form labels (2026-10-07); enriched for the table.
+   * Optional because rows built locally (before a refetch) carry none.
+   */
+  tags?: string[]
   /** The comment text that went out; null = this publication has no comment. */
   commentText?: string | null
   /** Cart attestation; null = nobody ever confirmed one. */
   cartConfirmed?: boolean | null
+  /**
+   * Products confirmed in the TikTok cart (2026-09-29) — a subset of `products`.
+   *
+   * This dialog is the surface that answers "uploaded days ago, adding the
+   * products to the cart now": the recording forms deliberately no longer gate
+   * on the cart, so this is where the work gets marked off.
+   */
+  cartProductIds?: string[]
   /** Failed automatic attempts, newest first; empty for manual-only rows. */
   failedAttempts?: AttemptData[]
   /** Enriched by the list API for the dashboard table; unused by this dialog. */
@@ -184,6 +206,12 @@ export function NewUnggahanDialog({
   const [notes, setNotes] = useState('')
   const [productPickerOpen, setProductPickerOpen] = useState(false)
   const [contentPickerOpen, setContentPickerOpen] = useState(false)
+  /**
+   * Cart ticks, seeded from the stored row so EDITING A CAPTION cannot quietly
+   * drop a cart that took a week to fill. The only reason this is client state
+   * rather than a bound field is that it is a set, not a scalar.
+   */
+  const [cartItems, setCartItems] = useState<Set<string>>(new Set())
 
   // Blur reveals the problem, submit still forces it (2026-09-24). The four
   // pickers (content, platform, product, akun) have no typing phase, so a
@@ -208,6 +236,17 @@ export function NewUnggahanDialog({
     setCaption(unggahan?.caption ?? '')
     setMusic(unggahan?.music ?? '')
     setNotes(unggahan?.notes ?? '')
+    // A row that only ever carried the old all-or-nothing attestation (every
+    // one recorded before 2026-09-29) opens with ALL its products ticked, so
+    // the migration into per-product storage is not a chance to make a
+    // confirmed cart read as unconfirmed.
+    setCartItems(
+      new Set(
+        unggahan?.cartConfirmed === true
+          ? (unggahan.products ?? []).map((p) => p.id)
+          : (unggahan?.cartProductIds ?? []),
+      ),
+    )
     setAttempted(false)
     contentField.reset()
     platformField.reset()
@@ -357,6 +396,11 @@ export function NewUnggahanDialog({
     }
     setSaving(true)
     try {
+      // Ticks are narrowed to the products this save actually markets, because
+      // the API rejects any id outside that set — and the Product picker can
+      // drop a ticked name, which would otherwise make the save fail for a
+      // reason the operator never caused here.
+      const cartProductIds = selectedProductIds.filter((id) => cartItems.has(id))
       const payload = {
         productIds: selectedProductIds,
         contentId: itemId,
@@ -368,6 +412,15 @@ export function NewUnggahanDialog({
         ...(picMemberId ? { picMemberId } : {}),
         // Link upload & catatan adalah langkah pelengkap — dikirim saat edit saja.
         ...(unggahan ? { linkUpload: linkUpload.trim(), notes: notes.trim() } : {}),
+        // TikTok only, matching the recording forms. Sent on both create and
+        // edit: this dialog IS the "add to cart later" surface, so omitting it
+        // on edit would leave nowhere to mark the work done.
+        ...(platform === 'tiktok'
+          ? {
+              cartProductIds,
+              cartConfirmed: selectedProductIds.every((id) => cartItems.has(id)),
+            }
+          : {}),
       }
       const res = unggahan
         ? await fetch(`/api/unggahan/${unggahan.id}`, {
@@ -582,6 +635,46 @@ export function NewUnggahanDialog({
             {missingProducts && <FieldError>Pilih minimal satu produk.</FieldError>}
           </Field>
 
+          {/* The TikTok cart, and where it is actually marked off (2026-09-29).
+              The recording forms no longer require it — the cart is filled days
+              after the upload — so this is the surface that answers "it is
+              three days old and two products are in the cart now". Editing a
+              caption passes through here without touching it: `cartItems` is
+              seeded from the row and sent back unchanged.
+              TikTok only, because Shopee's cart is a different mechanism
+              entirely (a prerequisite of its main post, ADR-0026). */}
+          {platform === 'tiktok' && selectedProducts.length > 0 && (
+            <Field>
+              <FieldLabel>Keranjang TikTok</FieldLabel>
+              <div className="flex flex-col gap-2">
+                {selectedProducts.map((p) => (
+                  <div key={p.id} className="flex items-start gap-2">
+                    <Checkbox
+                      id={`unggah-cart-${p.id}`}
+                      checked={cartItems.has(p.id)}
+                      onCheckedChange={(v) =>
+                        setCartItems((prev) => {
+                          const next = new Set(prev)
+                          if (v === true) next.add(p.id)
+                          else next.delete(p.id)
+                          return next
+                        })
+                      }
+                    />
+                    <FieldLabel htmlFor={`unggah-cart-${p.id}`} className="font-normal">
+                      {p.name}
+                    </FieldLabel>
+                  </div>
+                ))}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Centang produk yang sudah dimasukkan ke keranjang TikTok. Boleh
+                belum lengkap — sisanya ditandai &quot;Belum Ada Keranjang&quot; di
+                daftar unggahan.
+              </p>
+            </Field>
+          )}
+
           <Field data-invalid={accountField.invalid(!filled.account, attempted)}>
             <FieldLabel>Akun Sosmed</FieldLabel>
             <Select
@@ -613,7 +706,7 @@ export function NewUnggahanDialog({
             <FieldLabel>PIC</FieldLabel>
             <Select value={picMemberId || undefined} onValueChange={setPicMemberId}>
               <SelectTrigger className="w-full">
-                <SelectValue placeholder="Pilih anggota tim" />
+                <SelectValue placeholder="Pilih anggota team" />
               </SelectTrigger>
               <SelectContent>
                 {members.map((m) => (
@@ -630,7 +723,7 @@ export function NewUnggahanDialog({
               </SelectContent>
             </Select>
             {members.length === 0 && (
-              <p className="text-xs text-muted-foreground">Belum ada anggota tim aktif — daftarkan di /Tim.</p>
+              <p className="text-xs text-muted-foreground">Belum ada anggota team aktif — daftarkan di /Team.</p>
             )}
           </Field>
 

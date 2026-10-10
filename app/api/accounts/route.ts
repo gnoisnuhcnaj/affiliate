@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
 import { requireRole } from '@/lib/api-auth-middleware'
-import { createAccount, credentialsUnavailableResponse, listAccounts, validateAccount, type AccountInput } from '@/lib/api-accounts'
+import { createAccount, carriesCommissionPii, credentialsUnavailableResponse, listAccounts, validateAccount, type AccountInput } from '@/lib/api-accounts'
 import { rebuildQueue } from '@/lib/api-auto-schedule'
 import { credentialsSecretConfigured } from '@/lib/crypto'
 
@@ -15,7 +15,12 @@ export async function GET() {
 
     const db = await getDbOrThrow()
     if (!db) throw new Error('Database not available')
-    return NextResponse.json({ accounts: await listAccounts(db) })
+    // The KTP identity is PII and ADMIN-ONLY (2026-10-01): an editor still gets
+    // the whole registry they need for the queue and the pickers, but the ID
+    // fields come back null for them rather than being hidden client-side —
+    // hiding in the UI would leave them in the payload, which is the thing that
+    // actually leaks.
+    return NextResponse.json({ accounts: await listAccounts(db, auth.role === 'admin') })
   } catch (error) {
     console.error('GET accounts failed:', error)
     return NextResponse.json({ error: 'Failed to fetch accounts' }, { status: 500 })
@@ -31,6 +36,16 @@ export async function POST(request: Request) {
     const validationError = validateAccount(body ?? {})
     if (validationError) return NextResponse.json({ error: validationError }, { status: 400 })
 
+    // Admin-only fields, refused outright for anyone else (2026-10-01). Not a
+    // silent strip: a client that SENT them and got a 201 would believe they
+    // were stored. 403 says the write was understood and denied.
+    if (auth.role !== 'admin' && carriesCommissionPii(body)) {
+      return NextResponse.json(
+        { error: 'Hanya admin yang dapat mengisi data verifikasi komisi dan KTP' },
+        { status: 403 },
+      )
+    }
+
     // Storing a credential is pointless without the key that reads it back.
     if (body!.password && !credentialsSecretConfigured()) return credentialsUnavailableResponse()
 
@@ -45,7 +60,7 @@ export async function POST(request: Request) {
       )
     }
     if (result === 'bad_pic') {
-      return NextResponse.json({ error: 'PIC tidak ditemukan di anggota tim' }, { status: 400 })
+      return NextResponse.json({ error: 'PIC tidak ditemukan di anggota team' }, { status: 400 })
     }
 
     // Registering an Akun changes which platform rows the queue CAN build, so

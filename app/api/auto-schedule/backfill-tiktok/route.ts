@@ -18,7 +18,14 @@ export async function POST(request: Request) {
   if (!auth.ok) return auth.response
 
   const body = (await request.json().catch(() => null)) as
-    | { contentId?: unknown; accountId?: unknown; link?: unknown; uploadedAt?: unknown; cartConfirmed?: unknown }
+    | {
+        contentId?: unknown
+        accountId?: unknown
+        link?: unknown
+        uploadedAt?: unknown
+        cartConfirmed?: unknown
+        cartProductIds?: unknown
+      }
     | null
 
   const contentId = typeof body?.contentId === 'string' ? body.contentId.trim() : ''
@@ -43,6 +50,12 @@ export async function POST(request: Request) {
       link,
       uploadedAt,
       cartConfirmed: typeof body?.cartConfirmed === 'boolean' ? body.cartConfirmed : undefined,
+      // Filtered, not cast: a body is untrusted input, and a non-string in the
+      // array would otherwise reach the insert as a `text` column value.
+      // Narrowed to the Content's own products inside `backfillTiktokPublication`.
+      ...(Array.isArray(body?.cartProductIds)
+        ? { cartProductIds: body.cartProductIds.filter((id): id is string => typeof id === 'string') }
+        : {}),
     })
     // Filling the backlog is what finally makes the Content eligible, so its
     // rows are built here — otherwise the Content would clear from the backlog

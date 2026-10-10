@@ -1,0 +1,1 @@
+ALTER TABLE "contents" ADD COLUMN "tags" jsonb DEFAULT '[]'::jsonb NOT NULL;

@@ -4,6 +4,7 @@ import { accounts, contentProducts, contentSlides, contents, unggahans } from '@
 import { memberNameMap, picDisplayName } from './pic'
 import type { PublishedUpload } from './queue-build'
 import { parseCreationMethod, type CreationMethod } from './photos'
+import { normalizeTags } from './tags'
 
 /**
  * One featured product of a Content, as the Edit tab's table needs it.
@@ -74,6 +75,9 @@ export async function listAllLibraryContents(db: DbConnection): Promise<
         picName: contents.picName,
         // The handle this Content posts as on every platform (2026-09-26).
         accountUsername: contents.accountUsername,
+        // Free-form labels (2026-10-07) — the Edit tab's tag picker seeds from
+        // these, and the row list does not read them.
+        tags: contents.tags,
       })
       .from(contents)
       .orderBy(desc(contents.uploadedAt)),
@@ -171,5 +175,6 @@ export async function listAllLibraryContents(db: DbConnection): Promise<
     // whose name is genuinely blank.
     picName: picDisplayName(r.picMemberId, r.picName, memberNames),
     accountUsername: r.accountUsername ?? null,
+    tags: normalizeTags(r.tags),
   }))
 }

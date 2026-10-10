@@ -17,6 +17,7 @@ import {
   unggahans,
 } from '@/db/schema'
 import { libraryItemLabel } from './photos'
+import { normalizeTags } from './tags'
 import { businessDateToday } from './day-window'
 
 /**
@@ -196,6 +197,11 @@ export interface UnggahanView {
   method: 'auto' | 'manual'
   /** How the CONTENT asset was produced; null on legacy Content rows. */
   creationMethod: string | null
+  /**
+   * The Content's free-form labels (2026-10-07), shared by every publication of
+   * that Content. `[]` when the Content has none.
+   */
+  tags: string[]
   /** The Komentar Sendiri text that went out; null when it has no comment. */
   commentText: string | null
   /** Cart attestation; null when nobody ever confirmed one. */
@@ -379,6 +385,10 @@ export async function listUnggahans(db: DbConnection): Promise<UnggahanView[]> {
       picName: u.picMemberId ? (memberNameById.get(u.picMemberId) ?? null) : null,
       method: u.method as 'auto' | 'manual',
       creationMethod: item?.creationMethod ?? null,
+      // From the CONTENT, not the unggahan row (2026-10-07): a tag labels the
+      // asset, so every publication of one Content reports the same labels.
+      // `normalizeTags` because the value crosses a process boundary here.
+      tags: normalizeTags(item?.tags),
       commentText: u.commentText,
       cartConfirmed: u.cartConfirmed,
       cartProductIds: cartByUnggahan.get(u.id) ?? [],
@@ -547,33 +557,49 @@ export async function createUnggahan(db: DbConnection, input: UnggahanInput): Pr
     )
   }
   const id = nanoid()
-  await db.insert(unggahans).values({
-    id,
-    contentId: input.contentId.trim(),
-    platform: input.platform.trim(),
-    socialAccountId: input.socialAccountId.trim(),
-    // Normalized so a bare "threads.net/..." pasted by staff is stored as a
-    // full https:// URL — consumers (the agent, the /uploaded table) treat the
-    // column as an absolute link.
-    linkUpload: normalizePostUrl(input.linkUpload ?? '') ?? '',
-    uploadedAt:
-      input.uploadedAt && input.uploadedAt.trim() !== '' ? input.uploadedAt.trim() : businessDateToday(),
-    caption: input.caption?.trim() || null,
-    music: input.music?.trim() || null,
-    notes: input.notes?.trim() || null,
-    picMemberId: input.picMemberId ?? null,
-    ...(input.method !== undefined ? { method: input.method } : {}),
-    ...(input.cartConfirmed !== undefined ? { cartConfirmed: input.cartConfirmed } : {}),
-  })
-  await setUnggahanProducts(db, id, input.productIds)
-  // Ticks ride the same "omitted means untouched" contract, but on create
-  // "untouched" has to mean something definite — a brand-new row with no
-  // ticks is precisely the state the new badge reports as "Belum keranjang",
-  // and only an explicit empty array can mean that on a later patch.
-  if (input.cartProductIds !== undefined) {
-    await setUnggahanCartProducts(db, id, input.cartProductIds)
+  try {
+    return await db.transaction(async (tx) => {
+      const connection = tx as DbConnection
+      await tx.insert(unggahans).values({
+        id,
+        contentId: input.contentId.trim(),
+        platform: input.platform.trim(),
+        socialAccountId: input.socialAccountId.trim(),
+        // Scheme-less staff links become absolute URLs for browser/agent consumers.
+        linkUpload: normalizePostUrl(input.linkUpload ?? '') ?? '',
+        uploadedAt: input.uploadedAt?.trim() || businessDateToday(),
+        caption: input.caption?.trim() || null,
+        music: input.music?.trim() || null,
+        notes: input.notes?.trim() || null,
+        picMemberId: input.picMemberId ?? null,
+        ...(input.method !== undefined ? { method: input.method } : {}),
+        ...(input.cartConfirmed !== undefined ? { cartConfirmed: input.cartConfirmed } : {}),
+      })
+      await setUnggahanProducts(connection, id, input.productIds)
+      if (input.cartProductIds !== undefined) {
+        await setUnggahanCartProducts(connection, id, input.cartProductIds)
+      }
+      return id
+    })
+  } catch (error) {
+    if (isPublicationConflict(error)) {
+      throw new UnggahanDuplicateError('Content ini sudah punya unggahan di platform tersebut — edit barisnya, jangan buat baru')
+    }
+    throw error
   }
-  return id
+}
+
+/** Drizzle wraps the driver error; map only this invariant's unique violation. */
+function isPublicationConflict(error: unknown): boolean {
+  const seen = new Set<object>()
+  let current = error
+  while (current && typeof current === 'object' && !seen.has(current)) {
+    seen.add(current)
+    const detail = current as { code?: unknown; constraint?: unknown; cause?: unknown }
+    if (detail.code === '23505' && detail.constraint === 'unggahans_content_platform_unique') return true
+    current = detail.cause
+  }
+  return false
 }
 
 /** Update an Unggahan. Fields left undefined keep their current value. */
@@ -592,18 +618,25 @@ export async function updateUnggahan(db: DbConnection, id: string, updates: Part
   if (updates.cartConfirmed !== undefined) set.cartConfirmed = updates.cartConfirmed
   if (updates.method !== undefined) set.method = updates.method
   if (updates.commentText !== undefined) set.commentText = updates.commentText?.trim() || null
-  if (Object.keys(set).length > 0) {
-    await db.update(unggahans).set(set).where(eq(unggahans.id, id))
-  }
-  if (updates.productIds !== undefined) {
-    await setUnggahanProducts(db, id, updates.productIds)
-  }
-  // Same guard for the cart. Omitting the field is how a PATCH says "I know
-  // nothing about the cart" — the /uploaded edit form sends it only when the
-  // operator actually touched a tick, so editing a caption cannot silently
-  // wipe a cart that took a week to fill.
-  if (updates.cartProductIds !== undefined) {
-    await setUnggahanCartProducts(db, id, updates.cartProductIds)
+  try {
+    await db.transaction(async (tx) => {
+      const connection = tx as DbConnection
+      if (Object.keys(set).length > 0) {
+        await tx.update(unggahans).set(set).where(eq(unggahans.id, id))
+      }
+      if (updates.productIds !== undefined) {
+        await setUnggahanProducts(connection, id, updates.productIds)
+      }
+      // Omitted means untouched: caption edits never clear delayed cart work.
+      if (updates.cartProductIds !== undefined) {
+        await setUnggahanCartProducts(connection, id, updates.cartProductIds)
+      }
+    })
+  } catch (error) {
+    if (isPublicationConflict(error)) {
+      throw new UnggahanDuplicateError('Content ini sudah punya unggahan di platform tersebut — edit barisnya, jangan buat baru')
+    }
+    throw error
   }
 }
 

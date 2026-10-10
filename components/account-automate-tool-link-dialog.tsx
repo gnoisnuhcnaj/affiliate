@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Spinner } from '@/components/ui/spinner'
 import { Alert, AlertDescription, AlertTitle } from '@/components/reui/alert'
 import { ACCOUNTS_API, AUTOMATE_TOOLS_API } from '@/lib/api-paths'
+import { matchesAkun } from '@/lib/account-connection'
 
 interface EngineOption {
   id: string
@@ -139,6 +140,24 @@ export function AccountAutomateToolLinkDialog({
     [engines, platform],
   )
 
+  /**
+   * Why the chosen account does not look like this Akun, or null when it does.
+   *
+   * Uses the same `matchesAkun` the server and the sync use, so the warning here
+   * cannot describe a link the server would then accept — the two answers coming
+   * from one function is the whole point of extracting it.
+   */
+  const mismatchWarning = useMemo(() => {
+    if (!account || !engineAccountId || accounts.status !== 'ready') return null
+    const option = accounts.accounts.find((a) => a.id === engineAccountId)
+    if (!option || matchesAkun(option, { platform, username: account.username })) return null
+    // Name both sides: the reader has to know WHICH of the two to correct, and
+    // "verifikasi gagal" leaves them guessing.
+    const engineSide = option.profile ? `@${option.profile}` : 'tanpa username'
+    const akunSide = account.username ? `@${account.username}` : 'tanpa username'
+    return `Di tool ini terdaftar sebagai ${engineSide} (${option.platform}), sedangkan Akun ini tercatat ${akunSide} (${platform}). Perbaiki salah satunya sebelum menyambung.`
+  }, [account, engineAccountId, accounts, platform])
+
   const noEngineForPlatform = engines !== null && candidates.length === 0
   const accountPicked = engineAccountId !== undefined
 
@@ -266,6 +285,17 @@ export function AccountAutomateToolLinkDialog({
                   </SelectContent>
                 </Select>
               ) : null}
+              {/* Shown BEFORE saving, from data the dialog already holds (ADR-0037).
+                  Non-blocking on purpose — the server refuses a mismatched link
+                  anyway, and disabling the button here would hide why. Saying it
+                  early saves the round trip and tells the reader which of the two
+                  things to correct. */}
+              {mismatchWarning && (
+                <Alert variant="warning">
+                  <AlertTitle>Akun ini tidak sama dengan yang tercatat</AlertTitle>
+                  <AlertDescription>{mismatchWarning}</AlertDescription>
+                </Alert>
+              )}
               {attempted && !accountPicked && accounts.status === 'ready' && (
                 <FieldError>Pilih akun di mesin.</FieldError>
               )}

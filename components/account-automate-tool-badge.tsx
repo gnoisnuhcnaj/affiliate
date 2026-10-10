@@ -8,26 +8,37 @@ import { timeAgo } from '@/lib/format'
 /**
  * Whether an Akun is connected to the publishing engine.
  *
- * Three states, and they are NOT two: `unknown` covers both "never linked" and
- * "linked but never verified", and the schema (@/db/schema.ts, postnify_status)
- * is explicit that it must not be presented as a failure — only `broken` is one.
+ * Four states, and they are NOT three (ADR-0037): `unknown` covers both "never
+ * linked" and "linked but never verified", and the schema (@/db/schema.ts,
+ * postnify_status) is explicit that it must not be presented as a failure.
+ * `mismatch` IS a failure, but a different one from `broken` — the connection
+ * is live and points at the wrong account, so the fix is to re-pick the account,
+ * never to reconnect the tool.
  */
 
 /**
- * English, all three — a column that mixes two languages reads as unfinished.
+ * English, all four — a column that mixes two languages reads as unfinished.
  * "Not Connected" is deliberately NOT "Disconnected": the latter means the
- * link broke, and only `broken` may claim that (see CONTEXT.md).
+ * link broke, and only `broken` may claim that (see CONTEXT.md). "Wrong Account"
+ * names the FACT rather than the health, which is the point — it is the only
+ * label that tells the reader not to go and reconnect anything.
  */
 const LABELS: Record<string, string> = {
   connected: 'Connected',
   broken: 'Disconnected',
   unknown: 'Not Connected',
+  mismatch: 'Wrong Account',
 }
 
 const VARIANTS: Record<string, 'default' | 'destructive' | 'outline'> = {
   connected: 'default',
   broken: 'destructive',
   unknown: 'outline',
+  // Same destructive as `broken`, on purpose: a wrong-account mapping blocks
+  // posting just as hard. The label and the subtext carry the distinction —
+  // failing toward "not a problem" is the one direction this badge must never
+  // fail, because `?? LABELS.unknown` below would render it as harmless.
+  mismatch: 'destructive',
 }
 
 export function AccountAutomateToolBadge({
@@ -51,10 +62,14 @@ export function AccountAutomateToolBadge({
   // An account can carry a mapping whose check never ran (linking is not
   // verifying). Saying so is what stops it looking broken.
   const awaitingCheck = integrationId !== null && status === 'unknown'
+  // Says WHAT is wrong, so the reader does not try the wrong fix: reconnecting
+  // the tool cannot repair a mapping that points at someone else's account.
+  const wrongAccount = status === 'mismatch'
 
   const body = (
     <>
       <Badge variant={variant}>{label}</Badge>
+      {wrongAccount && <span className="text-xs text-muted-foreground">wrong account linked</span>}
       {awaitingCheck && <span className="text-xs text-muted-foreground">needs checking</span>}
       {checked && <span className="text-xs text-muted-foreground">{checked}</span>}
     </>

@@ -85,12 +85,19 @@ export function TeamPanel() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex items-center justify-between gap-4">
-        <p className="text-sm text-muted-foreground">
-          Pelaku operasional — human eksekutor konten dan identitas agent. PIC Content dipilih dari human aktif.
-        </p>
+      {/* ONE control row: title on the left, the page action pushed to the
+          page's real right edge — the arrangement /content and /brand-product
+          use, and the title lives here rather than on the page so the two are
+          siblings. Split across the page/panel boundary they ended up in
+          different flex parents, where `ml-auto` cannot reach the page edge.
+
+          The title is rendered here rather than by the page because this panel
+          owns the button's state (which dialog it opens). */}
+      <div className="flex items-center gap-4">
+        <h2 className="text-2xl font-semibold tracking-tight">Team</h2>
         {isAdmin && (
           <Button
+            className="ml-auto"
             onClick={() => {
               setEditing(null)
               setDialogOpen(true)
@@ -105,7 +112,7 @@ export function TeamPanel() {
         <p className="text-sm text-muted-foreground">Hanya admin dapat mengelola anggota.</p>
       )}
 
-      {error && <p className="text-sm text-destructive">Gagal memuat daftar anggota tim.</p>}
+      {error && <p className="text-sm text-destructive">Gagal memuat daftar anggota team.</p>}
       {!error && members === null && (
         <div className="space-y-2">
           <Skeleton className="h-10 w-full" />
@@ -114,7 +121,7 @@ export function TeamPanel() {
         </div>
       )}
       {members !== null && members.length === 0 && (
-        <p className="text-sm text-muted-foreground">Belum ada anggota tim. Daftarkan human atau agent pertama.</p>
+        <p className="text-sm text-muted-foreground">Belum ada anggota. Daftarkan human atau agent pertama.</p>
       )}
       {members !== null && members.length > 0 && (
         <div className="overflow-hidden rounded-lg border">

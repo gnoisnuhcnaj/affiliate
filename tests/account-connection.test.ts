@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { syncAccountConnections, type ConnectionCheckRow, type ConnectionCheckResult } from '@/lib/account-connection'
+import { matchesAkun, syncAccountConnections, type ConnectionCheckRow, type ConnectionCheckResult } from '@/lib/account-connection'
 import type { AutomateToolAccount } from '@/lib/automate-tools/types'
 
 /**
@@ -10,6 +10,14 @@ import type { AutomateToolAccount } from '@/lib/automate-tools/types'
  * keep saying "connected" for an account that can no longer post.
  */
 
+/**
+ * The Akun's username must MATCH the engine's handle for a mapping to be
+ * reported connected (ADR-0037), so these two fixtures are written to agree:
+ * `janjushop` is both the registry username and the engine profile. They used to
+ * disagree (`arora.nathaly` vs `janjushop`), which was invisible while the check
+ * only asked "is this id still listed?" — the handle comparison is what makes
+ * them line up, and a mismatch here is a broken fixture, not a broken rule.
+ */
 const ROWS: ConnectionCheckRow[] = [
   { accountId: 'acc-threads', integrationId: 'integ-1', providerId: 'postnify', platform: 'threads', username: 'janjushop' },
   { accountId: 'acc-fb', integrationId: 'integ-2', providerId: 'postnify', platform: 'facebook', username: 'janjushop' },
@@ -23,7 +31,7 @@ const live = (over: Partial<AutomateToolAccount> = {}): AutomateToolAccount => (
   id: 'integ-1',
   platform: 'threads',
   name: 'arora.nathaly',
-  profile: 'arora.nathaly',
+  profile: 'janjushop',
   ...over,
 })
 
@@ -96,14 +104,104 @@ describe('syncAccountConnections', () => {
 })
 
 /**
+ * Identity, not just existence (ADR-0037).
+ *
+ * An integration that is LISTED is not yet a working connection — it also has to
+ * be listed as the account the Akun claims to be. These are the cases that stop
+ * a mapping to someone else's account from passing silently, which is the whole
+ * point of adding the handle comparison.
+ */
+describe('syncAccountConnections — identity of the mapped account', () => {
+  const AT = '2026-10-05T00:00:00.000Z'
+  const row = (over: Partial<ConnectionCheckRow> = {}): ConnectionCheckRow => ({
+    accountId: 'acc-1',
+    integrationId: 'integ-1',
+    providerId: 'postnify',
+    platform: 'threads',
+    username: 'janjushop',
+    ...over,
+  })
+
+  it('reports MISMATCH when the handle belongs to a different account', async () => {
+    const results = await syncAccountConnections([row()], {
+      clientsByProvider: { postnify: fakeIntegrations([live({ profile: 'orang.lain' })]) },
+      checkedAt: AT,
+    })
+    expect(results[0]?.status).toBe('mismatch')
+    // The check DID happen, so the time is recorded — this is a confirmed fact
+    // about the mapping, not an absence of information.
+    expect(results[0]?.checkedAt).toBe(AT)
+  })
+
+  it('reports MISMATCH when the integration is for a different platform', async () => {
+    // The handle can match while the platform does not; both must agree before
+    // a mapping counts as connected.
+    const results = await syncAccountConnections([row()], {
+      clientsByProvider: { postnify: fakeIntegrations([live({ platform: 'facebook' })]) },
+      checkedAt: AT,
+    })
+    expect(results[0]?.status).toBe('mismatch')
+  })
+
+  it('treats a leading @ and case differences as the same handle', async () => {
+    // Threads and Instagram store the `@`, TikTok and Shopee do not, and people
+    // type handles in whatever case the platform showed them. Spelling must not
+    // decide whether a mapping is sound.
+    const results = await syncAccountConnections([row({ username: '@JanjuShop' })], {
+      clientsByProvider: { postnify: fakeIntegrations([live({ profile: 'janjushop' })]) },
+      checkedAt: AT,
+    })
+    expect(results[0]?.status).toBe('connected')
+  })
+
+  it('is UNKNOWN, not a failure, when the engine exposes no handle to compare', async () => {
+    // Some integrations come back without a handle. That is an absence of
+    // evidence, not evidence of a wrong account — and `unknown` is the honest
+    // answer. Calling it a mismatch would invent a fault and block a mapping
+    // that may be perfectly fine.
+    const results = await syncAccountConnections([row()], {
+      clientsByProvider: { postnify: fakeIntegrations([live({ profile: null })]) },
+      checkedAt: AT,
+    })
+    expect(results).toEqual([{ accountId: 'acc-1', status: 'unknown', checkedAt: null }])
+  })
+
+  it('is UNKNOWN when the Akun has no username to compare against', async () => {
+    const results = await syncAccountConnections([row({ username: '   ' })], {
+      clientsByProvider: { postnify: fakeIntegrations([live()]) },
+      checkedAt: AT,
+    })
+    expect(results).toEqual([{ accountId: 'acc-1', status: 'unknown', checkedAt: null }])
+  })
+
+  it('does not judge identity for an engine it could not reach', async () => {
+    // Ordering matters: unreachable is checked first, because an engine that
+    // said nothing cannot support any verdict — not even a mismatch.
+    const results = await syncAccountConnections([row({ username: 'orang.lain' })], {
+      clientsByProvider: {
+        postnify: {
+          listAccounts: async () => {
+            throw new Error('engine unreachable')
+          },
+        },
+      },
+      checkedAt: AT,
+    })
+    expect(results).toEqual([{ accountId: 'acc-1', status: 'unknown', checkedAt: null }])
+  })
+})
+
+/**
  * Two engines from here on (ADR-0035). An integration id only means something
  * to the machine that issued it, so these are the cases a single shared client
  * gets silently wrong — each one reports a working connection as dead.
  */
 describe('syncAccountConnections — more than one engine', () => {
+  // Usernames here must match the engine profiles below (ADR-0037): each row
+  // says `janjushop`, and `live()` carries that same handle.
   const MIXED: ConnectionCheckRow[] = [
-    { accountId: 'acc-pn', integrationId: 'pn-1', providerId: 'postnify', platform: 'threads', username: 'a' },
-    { accountId: 'acc-other', integrationId: 'other-1', providerId: 'buffer', platform: 'threads', username: 'b' },
+    { accountId: 'acc-pn', integrationId: 'pn-1', providerId: 'postnify', platform: 'threads', username: 'janjushop' },
+    { accountId: 'acc-other', integrationId: 'other-1', providerId: 'buffer', platform: 'threads', username: 'janjushop' },
   ]
 
   it('checks each row against the engine that issued its id', async () => {
@@ -145,7 +243,7 @@ describe('syncAccountConnections — more than one engine', () => {
     // blank out statuses for an engine that was never asked anything.
     let asked = 0
     const results = await syncAccountConnections(
-      [{ accountId: 'acc-pn', integrationId: 'pn-1', providerId: 'postnify', platform: 'threads', username: 'a' }],
+      [{ accountId: 'acc-pn', integrationId: 'pn-1', providerId: 'postnify', platform: 'threads', username: 'janjushop' }],
       {
         clientsByProvider: {
           postnify: {
@@ -172,9 +270,38 @@ describe('syncAccountConnections — more than one engine', () => {
     // "We could not check" and "the connection is gone" are different facts,
     // and only one of them is something a person should act on.
     const results = await syncAccountConnections(
-      [{ accountId: 'acc-other', integrationId: 'other-1', providerId: 'buffer', platform: 'threads', username: 'b' }],
+      [{ accountId: 'acc-other', integrationId: 'other-1', providerId: 'buffer', platform: 'threads', username: 'janjushop' }],
       { clientsByProvider: {}, checkedAt: '2026-10-03T00:00:00.000Z' },
     )
     expect(results).toEqual([{ accountId: 'acc-other', status: 'unknown', checkedAt: null }])
+  })
+})
+
+/**
+ * `matchesAkun` is the one definition of "this engine account is this Akun",
+ * shared by the sync and the link route. That sharing is the point — two copies
+ * would drift, and the drift would surface as a link the dialog warned about
+ * and the server accepted anyway (or the reverse).
+ */
+describe('matchesAkun', () => {
+  const akun = { platform: 'threads', username: 'janjushop' }
+
+  it('accepts the same handle written with an @ and in another case', () => {
+    expect(matchesAkun({ platform: 'threads', profile: '@JanjuShop' }, akun)).toBe(true)
+  })
+
+  it('rejects a different handle', () => {
+    expect(matchesAkun({ platform: 'threads', profile: 'orang.lain' }, akun)).toBe(false)
+  })
+
+  it('rejects the right handle on the wrong platform', () => {
+    expect(matchesAkun({ platform: 'facebook', profile: 'janjushop' }, akun)).toBe(false)
+  })
+
+  it('refuses to judge when the engine gave no handle', () => {
+    // Not a mismatch — an absence of evidence. Returning false here is fine only
+    // because every caller treats a false as "unknown" rather than "wrong"; the
+    // sync checks `profile` itself before reaching this.
+    expect(matchesAkun({ platform: 'threads', profile: null }, akun)).toBe(false)
   })
 })

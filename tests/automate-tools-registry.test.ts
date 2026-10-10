@@ -9,6 +9,7 @@ import {
   providersForPlatform,
   someProviderSupportsComment,
 } from '@/lib/automate-tools/registry'
+import { PROVIDER_METADATA } from '@/lib/automate-tools/metadata'
 import type { AutomateToolAccount, AutomateToolClient, AutomateTool, AutomateToolSubmitResult } from '@/lib/automate-tools/types'
 
 /**
@@ -32,6 +33,13 @@ describe('the Automate Tools registry', () => {
       expect(PROVIDERS[provider.id]).toBe(provider)
     }
     expect(new Set(providers.map((p) => p.id)).size).toBe(providers.length)
+  })
+
+  it('keeps client capabilities and server factories on the same provider inventory', () => {
+    expect(PROVIDER_METADATA.map((provider) => provider.id).sort()).toEqual(listProviders().map((provider) => provider.id).sort())
+    for (const metadata of PROVIDER_METADATA) {
+      expect(getProvider(metadata.id)).toMatchObject(metadata)
+    }
   })
 
   it('resolves a provider by id and returns null for an unknown one', () => {
@@ -136,5 +144,15 @@ describe('the Automate Tool contract', () => {
     // reason the mapping lives behind an interface.
     const state = await second.createClient({ secret: 'k', source: 'env' })!.fetchPostState('p-1')
     expect(state?.status).toBe('queued')
+  })
+
+  it('needs no device grant — a tool that cannot be authorised in-app stays valid', async () => {
+    // `second` above omits deviceGrant entirely and compiles, because the field
+    // is OPTIONAL. That is load-bearing, not incidental (ADR-0036): a provider with
+    // no device flow keeps the paste-a-key path rather than being forced to
+    // pretend it can. Making the field required would silently invalidate the
+    // "provider #2 is one file" claim this whole describe exists to hold.
+    expect(second.deviceGrant).toBeUndefined()
+    expect(getProvider('postnify')?.deviceGrant).toBeDefined()
   })
 })

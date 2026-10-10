@@ -66,14 +66,17 @@ describe('buildQueueForContent', () => {
     expect(rows.map((r) => r.platform).sort()).toEqual(['facebook', 'threads'])
   })
 
-  it('is a no-op for a Content that never went out on TikTok', async () => {
+  it('builds a pending target row before TikTok is published', async () => {
     const db = await createTestDb()
     const contentId = await seedContent(db)
     await seedAccount(db, 'threads')
 
     await buildQueueForContent(db, contentId)
 
-    expect(await listQueueRows(db)).toHaveLength(0)
+    const rows = await listQueueRows(db)
+    expect(rows).toHaveLength(1)
+    expect(rows[0]?.platform).toBe('threads')
+    expect(rows[0]?.status).toBe('pending')
   })
 
   it('never makes the source platform a target', async () => {

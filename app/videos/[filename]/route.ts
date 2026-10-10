@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { getVideoStream } from '@/lib/r2'
+import { getVideoStream, objectStorageConfigured } from '@/lib/r2'
 import { safePhotoFilename } from '@/lib/photos'
 
 export const dynamic = 'force-dynamic'
@@ -16,7 +16,13 @@ export async function GET(request: Request, { params }: { params: Promise<{ file
     return new NextResponse('invalid filename', { status: 400 })
   }
 
-  const video = await getVideoStream(filename, request.headers.get('range'))
+  if (!objectStorageConfigured()) return new NextResponse('Object storage belum dikonfigurasi di server', { status: 503 })
+  let video
+  try {
+    video = await getVideoStream(filename, request.headers.get('range'))
+  } catch {
+    return new NextResponse('Object storage tidak dapat dihubungi atau diakses', { status: 502 })
+  }
   if (!video) return new NextResponse('video tidak ditemukan di storage', { status: 404 })
 
   const headers = new Headers({

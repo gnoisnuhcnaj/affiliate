@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { ContentProductsTable } from '@/components/content-products-table'
+import { ContentTagPicker } from '@/components/content-tag-picker'
 import { GlowEffect } from '@/components/core/glow-effect'
 import { ProductPhotoPicker } from '@/components/product-photo-picker'
 import { ProductPhotoStrip } from '@/components/product-photo-strip'
@@ -83,11 +84,18 @@ export function NewContentSheet({
   products,
   picMembers,
   nextNumber = 1,
+  tagSuggestions = [],
 }: {
   products: UploadableProduct[]
   picMembers: PicMemberOption[]
   /** Next free ID Content sequence number (server-computed) for the readonly preview. */
   nextNumber?: number
+  /**
+   * Every tag already in use, from `mergeTagSuggestions` (2026-10-07). The
+   * picker still accepts anything typed — this is the suggestion list, not a
+   * closed set.
+   */
+  tagSuggestions?: string[]
 }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
@@ -132,6 +140,11 @@ export function NewContentSheet({
    * into every asset created by an operator who just clicks through.
    */
   const [creationMethod, setCreationMethod] = useState<CreationMethod | null>(null)
+  /**
+   * Free-form labels (2026-10-07). Optional — a Content may be registered
+   * untagged, and the field carries no required marker.
+   */
+  const [tags, setTags] = useState<string[]>([])
 
   // Jenis is DERIVED from the queue — never chosen, never stored as state.
   const jenis = deriveJenis(queue)
@@ -211,6 +224,7 @@ export function NewContentSheet({
     setVideoProgress(null)
     setSelectedProducts([])
     setCreationMethod(null)
+    setTags([])
     setAttempted(false)
   }
 
@@ -234,6 +248,9 @@ export function NewContentSheet({
       form.append('jenis', jenis)
       form.append('pic', picMemberId)
       form.append('creationMethod', creationMethod)
+      // JSON string: every multipart field is a string, and the server's
+      // `normalizeTags` parses this shape (and tolerates junk).
+      form.append('tags', JSON.stringify(tags))
       // Featured products in table order — repeated fields, position 1 first.
       for (const p of selectedProducts) form.append('productIds', p.id)
 
@@ -330,8 +347,16 @@ export function NewContentSheet({
         <div className="flex max-h-[calc(100dvh-2rem)] flex-col gap-6 overflow-y-auto lg:max-h-[min(calc(100dvh-120px),853px)] lg:flex-row lg:items-stretch lg:overflow-visible lg:pl-[10.25rem]">
           {/* Left: the media queue. Strip anchors to THIS wrapper (right-full =
               the picker card's left edge); below lg it degrades to an inline
-              row under the card — see ProductPhotoStrip. */}
-          <div className="relative flex w-full max-w-[340px] shrink-0 flex-col items-center gap-3 self-center lg:h-[min(calc(100dvh-120px),853px)] lg:w-auto lg:max-w-none lg:self-auto">
+              row under the card — see ProductPhotoStrip.
+
+              The lg cap is NOT `max-w-none` — same Safari-only bug and same fix
+              as new-product-dialog.tsx (2026-10-06): with `max-w-none` +
+              `w-auto` + `shrink-0`, WebKit sized this wrapper from the picked
+              file's INTRINSIC width, so a large photo pushed the card (and the
+              form beside it) far to the right. The cap equals the picker's own
+              lg width (`height × 9/16`, capped at 853px → 480px), so healthy
+              layout is unchanged. */}
+          <div className="relative flex w-full max-w-[340px] shrink-0 flex-col items-center gap-3 self-center lg:h-[min(calc(100dvh-120px),853px)] lg:w-auto lg:max-w-[min(calc((100dvh-120px)*9/16),480px)] lg:self-auto">
             <ProductPhotoPicker
               previewUrl={queue[previewIndex]?.url ?? null}
               previewKind={queue[previewIndex]?.kind ?? 'photo'}
@@ -353,11 +378,16 @@ export function NewContentSheet({
           </div>
 
           {/* Right: THE one form pane — shell identical across jenis, fields
-              switch conditionally below. */}
-          <div className="flex min-w-0 shrink-0 flex-col self-center overflow-hidden rounded-xl bg-popover text-popover-foreground ring-1 ring-foreground/10 shadow-lg sm:w-md lg:self-stretch">
+              switch conditionally below.
+
+              `sm:w-[26rem]` (416px) — settled 2026-10-07, the same change and
+              the same reasoning as new-product-dialog.tsx: 448px was too wide
+              (wider than the photo it sits beside), 384px too narrow, and
+              416px is the midpoint that keeps every placeholder readable. */}
+          <div className="flex min-w-0 shrink-0 flex-col self-center overflow-hidden rounded-xl bg-popover text-popover-foreground ring-1 ring-foreground/10 shadow-lg sm:w-[26rem] lg:self-stretch">
             <div className="flex items-start justify-between gap-3 border-b p-6 pb-4">
               <div className="min-w-0">
-                <DialogTitle className="text-lg">+ New Content</DialogTitle>
+                <DialogTitle className="text-lg">Register Content</DialogTitle>
                 {/* No description: it listed the fields in order, which the
                     form below already shows, and named the auto-derived jenis
                     before the operator has chosen a file. The primitive stays,
@@ -437,6 +467,21 @@ export function NewContentSheet({
                     </SelectContent>
                   </Select>
                   {attempted && !filled.pic && <FieldError>PIC wajib dipilih.</FieldError>}
+                </Field>
+
+                {/* Tag (2026-10-07): optional, and deliberately last of the
+                    three small controls — Metode and PIC are required picks,
+                    this one is a free-form label. Sitting after them keeps the
+                    required fields in one uninterrupted run. */}
+                <Field>
+                  <FieldLabel htmlFor="content-tags">Tag</FieldLabel>
+                  <ContentTagPicker
+                    id="content-tags"
+                    value={tags}
+                    onChange={setTags}
+                    suggestions={tagSuggestions}
+                    disabled={saving}
+                  />
                 </Field>
 
                 {/* Featured products — shared by every jenis (ADR-0008), last

@@ -61,6 +61,7 @@ import {
   orderedMetricKeys,
 } from '@/lib/metrics-format'
 import { JENIS_LABELS, CREATION_METHOD_LABELS, libraryItemLabel, type CreationMethod } from '@/lib/photos'
+import { mergeTagSuggestions } from '@/lib/tags'
 import { businessDateToday } from '@/lib/day-window'
 import { formatWibRecorded } from '@/lib/wib-time'
 import { toAccountOptions } from '@/lib/account-options'
@@ -298,6 +299,8 @@ export function UnggahanPanel() {
 
   // Filters
   const [platformFilter, setPlatformFilter] = useState('all')
+  /** 'all' | one tag. Case-insensitive exact match, like /content's filter. */
+  const [tagFilter, setTagFilter] = useState('all')
   const [range, setRange] = useState<DateRange | undefined>(undefined)
   const [sortOrder, setSortOrder] = useState<'desc' | 'asc'>('desc')
 
@@ -370,6 +373,15 @@ export function UnggahanPanel() {
     if (!rows) return []
     return rows.filter((r) => {
       if (platformFilter !== 'all' && r.platform !== platformFilter) return false
+      // Tag (2026-10-07): the tags ride the CONTENT, so this filters publications
+      // by their asset's labels. Case-insensitive exact match, the same rule the
+      // picker applies when storing them.
+      if (
+        tagFilter !== 'all' &&
+        !(r.tags ?? []).some((t) => t.toLowerCase() === tagFilter.toLowerCase())
+      ) {
+        return false
+      }
       if (range?.from) {
         const day = r.uploadedAt.slice(0, 10)
         const from = format(range.from, 'yyyy-MM-dd')
@@ -378,7 +390,7 @@ export function UnggahanPanel() {
       }
       return true
     })
-  }, [rows, platformFilter, range])
+  }, [rows, platformFilter, tagFilter, range])
 
   // uploadedAt is yyyy-MM-dd so lexicographic compare sorts chronologically.
   const sorted = useMemo(() => {
@@ -386,6 +398,16 @@ export function UnggahanPanel() {
       sortOrder === 'desc' ? b.uploadedAt.localeCompare(a.uploadedAt) : a.uploadedAt.localeCompare(b.uploadedAt),
     )
   }, [filtered, sortOrder])
+
+  /**
+   * Every tag in the loaded rows (2026-10-07), for the filter dropdown. Read
+   * from `rows`, not `filtered`: the options should not shrink as the operator
+   * narrows, or the tag they just picked would vanish from the list.
+   */
+  const tagOptions = useMemo(
+    () => mergeTagSuggestions((rows ?? []).map((r) => ({ tags: r.tags }))),
+    [rows],
+  )
 
   // Metric keys reported outside the canonical list get their own extra
   // columns after the fixed ones, so nothing a measurement carries is hidden.
@@ -407,7 +429,7 @@ export function UnggahanPanel() {
 
   useEffect(() => {
     setRowSelection({})
-  }, [platformFilter, range])
+  }, [platformFilter, tagFilter, range])
 
   const selectedIds = useMemo(() => Object.keys(rowSelection), [rowSelection])
 
@@ -818,6 +840,55 @@ export function UnggahanPanel() {
           ),
         size: 160,
       },
+      {
+        id: 'tags',
+        header: ({ column }) => <DataGridColumnHeader title="Tag" column={column} visibility />,
+        // The Content's labels (2026-10-07), so every publication of one
+        // Content shows the same set. Two badges then a `+N` count: the column
+        // is a scan aid, not the place to read a long list — the picker in the
+        // Edit tab is. `accessorFn` joins for the sort, since there is no
+        // scalar column to sort on.
+        accessorFn: (u) => (u.tags ?? []).join(' '),
+        sortFn: 'text',
+        cell: ({ row }) => {
+          const tags = row.original.tags ?? []
+          if (tags.length === 0) return <span className="text-muted-foreground">—</span>
+          // ONE badge only, and its text is cut to fit the column.
+          //
+          // Measured 2026-10-07: ReUI's Badge is `shrink-0` + `whitespace-nowrap`
+          // in its own base classes, so `min-w-0`/`truncate` on the badge cannot
+          // win — two long tags plus a `+N` came to 268px inside a 180px cell
+          // and ran over the neighbouring column. Shortening the STRING is the
+          // only lever that holds at every column width, since the reader can
+          // also drag the column narrower.
+          //
+          // The full list is one hover away in the tooltip, which is where a
+          // scan aid should send anyone who needs the detail.
+          const first = tags[0]
+          const label = first.length > 18 ? `${first.slice(0, 17)}…` : first
+          const extra = tags.length - 1
+          return (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <div className="flex min-w-0 items-center gap-1">
+                  <Badge variant="secondary" className="rounded-md">
+                    {label}
+                  </Badge>
+                  {extra > 0 && (
+                    <Badge variant="secondary" className="rounded-md">
+                      +{extra}
+                    </Badge>
+                  )}
+                </div>
+              </TooltipTrigger>
+              <TooltipContent className="max-w-sm">
+                <span className="block">{tags.join(' · ')}</span>
+              </TooltipContent>
+            </Tooltip>
+          )
+        },
+        size: 180,
+      },
       ...METRIC_COLUMNS.map(metricColumn),
       ...extraMetricKeys.map(metricColumn),
       {
@@ -1022,6 +1093,24 @@ export function UnggahanPanel() {
               ))}
             </SelectContent>
           </Select>
+          {/* Tag filter (2026-10-07). Only offered when a tag exists in the
+              library — an empty dropdown is a control that can only ever return
+              nothing. Derived from the loaded rows, so it needs no request. */}
+          {tagOptions.length > 0 && (
+            <Select value={tagFilter} onValueChange={setTagFilter}>
+              <SelectTrigger className="w-[150px]">
+                <SelectValue placeholder="Tag" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Semua tag</SelectItem>
+                {tagOptions.map((tag) => (
+                  <SelectItem key={tag} value={tag}>
+                    {tag}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
           <Popover>
             <PopoverTrigger asChild>
               <Button variant="outline" className="justify-start font-normal">
@@ -1051,12 +1140,13 @@ export function UnggahanPanel() {
               <SelectItem value="asc">Terlama dulu</SelectItem>
             </SelectContent>
           </Select>
-          {(platformFilter !== 'all' || range?.from) && (
+          {(platformFilter !== 'all' || tagFilter !== 'all' || range?.from) && (
             <Button
               variant="ghost"
               size="sm"
               onClick={() => {
                 setPlatformFilter('all')
+                setTagFilter('all')
                 setRange(undefined)
               }}
             >

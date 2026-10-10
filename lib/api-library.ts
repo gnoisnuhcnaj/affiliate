@@ -3,6 +3,7 @@ import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
 import { JENIS_TYPES, contentProducts, contentSlides, contents, teamMembers, unggahans } from '@/db/schema'
 import { parseCreationMethod, type CreationMethod, type MediaKind } from '@/lib/photos'
+import { normalizeTags } from '@/lib/tags'
 import { normalizeUsername } from '@/lib/auto-schedule'
 import { memberNameMap, picDisplayName } from './pic'
 import { countActiveRowsForContent as countActiveQueueRowsForContent, deleteQueueRowsForContent } from './api-auto-schedule'
@@ -37,6 +38,12 @@ export interface LibraryItemView {
    * the raw column if it ever arrives untyped.
    */
   creationMethod: CreationMethod | null
+  /**
+   * Free-form labels for grouping and filtering (2026-10-07). Never null: an
+   * untagged Content carries `[]`, so readers never have to tell "no tags" from
+   * "not loaded". Order is the operator's, not alphabetical — see lib/tags.ts.
+   */
+  tags: string[]
   uploadedAt: string
   /** Featured products in order; [0] is the PRIMARY product ({link}, labels). */
   products: LibraryProductRef[]
@@ -89,6 +96,12 @@ export async function listLibraryItems(db: DbConnection): Promise<LibraryItemVie
     // the union. An unexpected value degrades to null ("Belum diisi") instead
     // of widening the type or throwing — the reader must never break on data.
     creationMethod: parseCreationMethod(p.creationMethod),
+    // Normalised on read as well as on write: rows written before the column
+    // existed arrive as `[]`, and a hand-edited row with junk in it degrades to
+    // a clean list instead of reaching the UI. The column is NOT NULL with an
+    // `[]` default, so `p.tags` is always an array — the `?? []` guards the
+    // type, not a nullable column.
+    tags: normalizeTags(p.tags),
     uploadedAt: p.uploadedAt,
     products: productsByPhoto.get(p.id) ?? [],
     slideFilenames: slidesByPhoto.get(p.id) ?? [],

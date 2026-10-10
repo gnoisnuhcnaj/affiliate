@@ -99,6 +99,20 @@ const LAYER_ABOVE_OVERLAY_SELECTOR =
   '[data-slot="dialog-overlay"], [data-slot="alert-dialog-overlay"], [data-vaul-overlay]'
 
 /**
+ * The pointer's coordinates, from a mouse or touch event.
+ *
+ * Returns null when the event carries no position (a keyboard-driven focus
+ * move, for instance), so the caller can fall back rather than guess.
+ */
+function pointOf(event: MouseEvent | TouchEvent): { x: number; y: number } | null {
+  const touch = 'touches' in event ? (event.touches[0] ?? event.changedTouches[0]) : undefined
+  const x = touch ? touch.clientX : (event as MouseEvent).clientX
+  const y = touch ? touch.clientY : (event as MouseEvent).clientY
+  if (typeof x !== 'number' || typeof y !== 'number') return null
+  return { x, y }
+}
+
+/**
  * The element the user actually aimed at, by COORDINATE.
  *
  * Needed because `event.target` lies while a modal Radix layer is closing.
@@ -124,11 +138,82 @@ const LAYER_ABOVE_OVERLAY_SELECTOR =
  * `event.target` rather than guessing.
  */
 function elementAtPoint(event: MouseEvent | TouchEvent): Element | null {
-  const touch = 'touches' in event ? (event.touches[0] ?? event.changedTouches[0]) : undefined
-  const x = touch ? touch.clientX : (event as MouseEvent).clientX
-  const y = touch ? touch.clientY : (event as MouseEvent).clientY
-  if (typeof x !== 'number' || typeof y !== 'number') return null
-  return document.elementFromPoint(x, y)
+  const point = pointOf(event)
+  if (!point) return null
+  return document.elementFromPoint(point.x, point.y)
+}
+
+/**
+ * Whether a press landed on an open Radix popper (Select, DropdownMenu,
+ * Popover), judged by the popper's BOX rather than by the element under it.
+ *
+ * Geometric on purpose, the same way `lib/dismiss-guard.ts` judges it, and for
+ * the same reason: while a modal popper is open Radix sets `pointer-events:
+ * none` on `<body>`, and Safari can then deliver the press with a frozen
+ * `<html>` target AND a hit-test that resolves to nothing. Neither witness can
+ * see the menu — yet the coordinates are exactly where the item was clicked.
+ *
+ * Without this, choosing an item in /content's Workspace tore the Workspace
+ * back to its thumbnail: the Akun picker in the Auto Schedule tab and Metode
+ * Creation in the Edit tab both closed it (reported 2026-10-06, reproduced by
+ * dispatching that frozen press). Chromium keeps the hit-test resolvable, which
+ * is why only Safari showed it.
+ *
+ * A click that is genuinely outside the popper still reads as outside, so a
+ * deliberate click away still closes this dialog — the popper's own dismiss
+ * handles the menu.
+ */
+function isInsideOpenPopper(event: MouseEvent | TouchEvent): boolean {
+  const popper = document.querySelector('[data-radix-popper-content-wrapper]')
+  if (!popper) return false
+  const point = pointOf(event)
+  if (!point) return false
+  const box = popper.getBoundingClientRect()
+  if (box.width === 0) return false
+  const tolerance = 12
+  return (
+    point.x >= box.left - tolerance &&
+    point.x <= box.right + tolerance &&
+    point.y >= box.top - tolerance &&
+    point.y <= box.bottom + tolerance
+  )
+}
+
+/**
+ * Whether a press landed inside THIS dialog's box while a Radix popper is open.
+ *
+ * The state that makes this necessary: `pointer-events: none` on `<body>`, set
+ * by Radix for every modal popper. With it, BOTH element witnesses above go
+ * blind for ANY press — `event.target` freezes to `<html>` and
+ * `elementFromPoint` resolves to `<html>` too — so a click aimed at the panel
+ * beside the menu is indistinguishable, element-wise, from a click on the
+ * sidebar. The dialog's own box is the only witness left.
+ *
+ * Reported 2026-10-07: in /content's Workspace, dismissing the Akun picker
+ * (Auto Schedule) or Metode Creation (Edit) by clicking elsewhere in the panel
+ * morphed the whole Workspace back to its thumbnail. Reproduced in BOTH
+ * Chromium and WebKit — the blindness is Radix's, not Safari's.
+ *
+ * Gated on the popper being open, deliberately: with no menu open the element
+ * witnesses work, so this can only ever agree with them — leaving it out keeps
+ * the no-menu path byte-identical. A press outside the box still closes this
+ * dialog, so the sidebar behaves exactly as it does with no menu open.
+ */
+function isInsideDialogBoxWhilePopperOpen(
+  event: MouseEvent | TouchEvent,
+  node: HTMLDivElement | null,
+): boolean {
+  if (!document.querySelector('[data-radix-popper-content-wrapper]')) return false
+  const point = pointOf(event)
+  if (!point || !node) return false
+  const box = node.getBoundingClientRect()
+  if (box.width === 0) return false
+  return (
+    point.x >= box.left &&
+    point.x <= box.right &&
+    point.y >= box.top &&
+    point.y <= box.bottom
+  )
 }
 
 function useClickOutside(
@@ -157,6 +242,14 @@ function useClickOutside(
         (target instanceof Element && target.closest(PORTAL_OVERLAY_SELECTOR)) ||
         (hit instanceof Element && hit.closest(PORTAL_OVERLAY_SELECTOR))
       if (!inside && !onPortalSurface) {
+        // Last witness: geometry. With a popper open, Radix's `pointer-events:
+        // none` on <body> blinds BOTH element witnesses above for every press,
+        // so a click on the panel beside the menu looks identical to one on the
+        // sidebar. The dialog's own box still knows. See
+        // `isInsideDialogBoxWhilePopperOpen`; `isInsideOpenPopper` covers the
+        // complementary case of a press ON the menu itself.
+        if (isInsideOpenPopper(event)) return
+        if (isInsideDialogBoxWhilePopperOpen(event, ref.current)) return
         onClickOutside()
       }
     };

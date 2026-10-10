@@ -2,10 +2,14 @@ import { and, asc, eq, inArray, isNull } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
 import { DEFAULT_PROVIDER_ID } from './automate-tools/registry'
+// Type-only: this module already imports plenty from './auto-schedule', and a
+// value import here would risk a cycle for no benefit.
+import type { ConnectionStatus } from './account-connection'
 import {
   accounts,
   autoSchedulePublications,
   autoScheduleQueue,
+  autoScheduleStages,
   contentProducts,
   products,
   unggahanCartProducts,
@@ -26,6 +30,7 @@ import {
 } from './auto-schedule'
 import { createUnggahan, updateUnggahan, validateUnggahan, type UnggahanInput } from './api-unggahan'
 import { ensureStages } from './publication-stages'
+import { parseManualTime } from './wib-time'
 import { businessDateToday } from './day-window'
 import { buildAllCandidates, buildCandidatesForContent, validateTiktokPublication } from './queue-build'
 import type { SourceUpload } from '@/components/auto-schedule-types'
@@ -710,10 +715,16 @@ export async function listIntegrationMappings(db: DbConnection): Promise<
  *
  * Never writes `postnifyIntegrationId`: a failed check must not unlink an
  * account, or one engine outage would force re-linking every account by hand.
+ *
+ * `status` is typed as the closed union rather than `string`. The column is
+ * free text with no constraint, so this parameter is the last place a typo can
+ * be caught before it lands in the database — and a status the badge does not
+ * recognise renders as "Not Connected", which reads as "no problem" for a row
+ * that may well have one.
  */
 export async function recordConnectionStatuses(
   db: DbConnection,
-  results: Array<{ accountId: string; status: string; checkedAt: string | null }>,
+  results: Array<{ accountId: string; status: ConnectionStatus; checkedAt: string | null }>,
 ): Promise<void> {
   for (const result of results) {
     await db
@@ -779,7 +790,18 @@ export async function ensureQueueRowForPlatform(
       .from(autoScheduleQueue)
       .where(and(eq(autoScheduleQueue.contentId, contentId), eq(autoScheduleQueue.platform, platform)))
   )[0]
-  if (existing) return existing.id
+  if (existing) {
+    const [publication] = await db.select().from(unggahans).where(and(
+      eq(unggahans.contentId, contentId), eq(unggahans.platform, platform),
+    )).limit(1)
+    if (publication) {
+      await db.transaction(async (tx) => {
+        await ensureStages(tx as DbConnection, existing.id, platform)
+        await hydrateRecordedMain(tx as DbConnection, existing.id, publication)
+      })
+    }
+    return existing.id
+  }
 
   const candidate = candidates[0]!
   const target = pickQueueTargetFor(candidate, platform)
@@ -787,23 +809,49 @@ export async function ensureQueueRowForPlatform(
   // building a row around an identity nobody chose.
   if (!target) return null
 
+  const [publication] = await db.select().from(unggahans).where(and(
+    eq(unggahans.contentId, contentId), eq(unggahans.platform, platform),
+  )).limit(1)
   const id = nanoid()
-  await db.insert(autoScheduleQueue).values({
-    id,
-    contentId,
-    platform,
-    accountId: target.id,
-    caption: candidate.captionTemplate,
-    productIds: JSON.stringify(candidate.productIds),
-    scheduledFor: candidate.today ?? businessDateToday(),
-    // The Unggahan already exists, so the main post is DONE. Recording it that
-    // way is what `buildQueue` would have concluded had it not skipped the
-    // platform for exactly this reason.
-    status: 'completed',
-    publishedUrl: null,
+  await db.transaction(async (tx) => {
+    await tx.insert(autoScheduleQueue).values({
+      id,
+      contentId,
+      platform,
+      // A completed publication keeps the identity that actually posted it.
+      accountId: publication?.socialAccountId ?? target.id,
+      caption: candidate.captionTemplate,
+      productIds: JSON.stringify(candidate.productIds),
+      scheduledFor: candidate.today ?? businessDateToday(),
+      status: publication && platform === 'shopee' ? 'completed' : 'pending',
+      publishedUrl: publication?.linkUpload ?? null,
+      unggahanId: publication?.id ?? null,
+    })
+    await ensureStages(tx as DbConnection, id, platform)
+    if (publication) await hydrateRecordedMain(tx as DbConnection, id, publication)
   })
-  await ensureStages(db, id, platform)
   return id
+}
+
+async function hydrateRecordedMain(db: DbConnection, queueId: string, publication: typeof unggahans.$inferSelect): Promise<void> {
+  const time = parseManualTime(publication.uploadedAt)
+  // Never overwrite a stage with an automatic attempt still in flight.
+  await db.update(autoScheduleStages).set({
+    status: 'completed',
+    method: publication.method === 'auto' ? 'auto' : 'manual',
+    resultUrl: publication.linkUpload,
+    resultAt: time?.iso ?? null,
+    timePrecision: time?.precision ?? 'unknown',
+    cartConfirmed: publication.cartConfirmed,
+  }).where(and(
+    eq(autoScheduleStages.queueId, queueId), eq(autoScheduleStages.kind, 'main'),
+    eq(autoScheduleStages.status, 'pending'), eq(autoScheduleStages.attemptNumber, 0),
+  ))
+  await db.update(autoScheduleQueue).set({
+    unggahanId: publication.id,
+    publishedUrl: publication.linkUpload,
+    updatedAt: new Date().toISOString(),
+  }).where(and(eq(autoScheduleQueue.id, queueId), isNull(autoScheduleQueue.unggahanId), isNull(autoScheduleQueue.externalPostId)))
 }
 
 /**

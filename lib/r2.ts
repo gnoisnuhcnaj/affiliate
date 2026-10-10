@@ -4,6 +4,7 @@ import {
   CreateMultipartUploadCommand,
   DeleteObjectCommand,
   GetObjectCommand,
+  HeadObjectCommand,
   PutObjectCommand,
   S3Client,
   UploadPartCommand,
@@ -35,12 +36,45 @@ function storageEnv() {
   return { endpoint, accessKey, secretKey, bucket, publicUrl, region }
 }
 
+/** Private S3 reads/HEAD do not require a public download URL. */
+export function objectStorageConfigured(): boolean {
+  const { endpoint, accessKey, secretKey, bucket } = storageEnv()
+  return Boolean(endpoint && accessKey && secretKey && bucket)
+}
+
+export type StorageProbe =
+  | { status: 'available'; bytes?: number; contentType?: string }
+  | { status: 'missing' }
+  | { status: 'unverified'; reason: 'not_configured' | 'access_denied' | 'bucket_unavailable' | 'provider_unavailable' }
+
+/** HEAD only. A missing bucket or denied request is not proof of object absence. */
+export async function probeStorageObject(key: string): Promise<StorageProbe> {
+  if (!objectStorageConfigured()) return { status: 'unverified', reason: 'not_configured' }
+  const client = getClient(2)
+  try {
+    const response = await client.send(new HeadObjectCommand({ Bucket: storageEnv().bucket, Key: key }), {
+      abortSignal: AbortSignal.timeout(8000),
+    })
+    return { status: 'available', bytes: response.ContentLength, contentType: response.ContentType }
+  } catch (error) {
+    const detail = error && typeof error === 'object'
+      ? error as { name?: string; $metadata?: { httpStatusCode?: number } }
+      : {}
+    if (detail.name === 'NoSuchBucket') return { status: 'unverified', reason: 'bucket_unavailable' }
+    if (detail.$metadata?.httpStatusCode === 403) return { status: 'unverified', reason: 'access_denied' }
+    if (detail.name === 'NoSuchKey' || detail.name === 'NotFound' || detail.$metadata?.httpStatusCode === 404) return { status: 'missing' }
+    return { status: 'unverified', reason: 'provider_unavailable' }
+  } finally {
+    client.destroy()
+  }
+}
+
 export function r2Configured(): boolean {
   const { endpoint, accessKey, secretKey, bucket, publicUrl } = storageEnv()
   return Boolean(endpoint && accessKey && secretKey && bucket && publicUrl)
 }
 
-function getClient(): S3Client {
+function getClient(maxAttempts?: number): S3Client {
   const { endpoint, accessKey, secretKey, region } = storageEnv()
   if (!endpoint || !accessKey || !secretKey) {
     throw new Error(
@@ -48,6 +82,7 @@ function getClient(): S3Client {
     )
   }
   return new S3Client({
+    ...(maxAttempts !== undefined ? { maxAttempts } : {}),
     region: region || 'auto',
     endpoint,
     credentials: { accessKeyId: accessKey, secretAccessKey: secretKey },

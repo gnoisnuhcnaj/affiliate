@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { AUTH_CONFIGURATION_ERROR, dashboardAuthMisconfigured, sessionSecret } from '@/lib/session-config'
 
 /**
  * Dashboard lockdown (Next.js 16: the middleware convention is now `proxy`).
@@ -10,8 +11,8 @@ import { NextRequest, NextResponse } from 'next/server'
  * - Authorization (role) is checked in-route via requireRole; this proxy only
  *   authenticates the session cookie and never touches the DB.
  *
- * Without any secret everything passes through (local dev mode); the login
- * page and lib/dashboard-auth warn loudly about it.
+ * Without a secret, only local development passes through. Production refuses
+ * dashboard requests; public routes retain their own bearer/bootstrap gates.
  */
 
 const PUBLIC_PATHS = [
@@ -33,8 +34,11 @@ function isPublic(pathname: string): boolean {
 }
 
 export async function proxy(request: NextRequest) {
-  const enabled = !!process.env.SESSION_SECRET || !!process.env.DASHBOARD_PASSWORD
-  if (!enabled || isPublic(request.nextUrl.pathname)) return NextResponse.next()
+  if (isPublic(request.nextUrl.pathname)) return NextResponse.next()
+  if (dashboardAuthMisconfigured()) {
+    return NextResponse.json({ error: AUTH_CONFIGURATION_ERROR }, { status: 503 })
+  }
+  if (!sessionSecret()) return NextResponse.next()
 
   const token = request.cookies.get('dash_session')?.value
   if (!token || !(await isValidSession(token))) {
@@ -64,7 +68,8 @@ async function isValidSession(token: string): Promise<boolean> {
   const expiresAt = Number(expiresAtStr)
   if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) return false
 
-  const secret = process.env.SESSION_SECRET ?? process.env.DASHBOARD_PASSWORD ?? ''
+  const secret = sessionSecret()
+  if (!secret) return false
   const key = await crypto.subtle.importKey(
     'raw',
     new TextEncoder().encode(secret),

@@ -127,12 +127,22 @@ function DataGridColumnHeaderInner<TData extends object, TValue>({
   }
 
   const headerLabelClassName = cn(
-    "text-secondary-foreground/80 inline-flex h-full items-center gap-1.5 font-normal [&_svg]:opacity-60 text-[0.8125rem] leading-[calc(1.125/0.8125)] [&_svg]:size-3.5",
+    // `min-w-0` on the shrinkable label and `truncate` on the trigger's text.
+    // Under `table-layout: fixed` a long header ("Affiliate - Akun Shopee")
+    // used to render at its full intrinsic width and spill over the NEXT
+    // column's header — the cell no longer grows to fit content the way it
+    // does under `auto`, so nothing clipped it. `truncate` keeps the label
+    // inside its own column and leaves the full text on the trigger's title.
+    "text-secondary-foreground/80 inline-flex h-full min-w-0 items-center gap-1.5 font-normal [&_svg]:opacity-60 [&_svg]:size-3.5 text-[0.8125rem] leading-[calc(1.125/0.8125)]",
     className
   )
 
   const headerButtonClassName = cn(
-    "text-secondary-foreground/80 hover:bg-secondary data-[state=open]:bg-secondary hover:text-foreground data-[state=open]:text-foreground px-2 font-normal h-6 rounded-lg",
+    // `shrink` cancels the shadcn Button's `shrink-0`, which is why a long
+    // header kept its intrinsic width and spilled into the next column under
+    // `table-layout: fixed`. Paired with the parent's `min-w-0` and the inner
+    // label's `truncate`, the header now clips instead of overlapping.
+    "text-secondary-foreground/80 hover:bg-secondary data-[state=open]:bg-secondary hover:text-foreground data-[state=open]:text-foreground h-6 min-w-0 shrink rounded-lg px-2 font-normal",
     className
   )
 
@@ -325,16 +335,19 @@ function DataGridColumnHeaderInner<TData extends object, TValue>({
 
   if (hasControls) {
     return (
-      <div className="-ms-2 flex h-full items-center justify-between gap-1.5">
+      <div className="-ms-2 flex h-full min-w-0 items-center justify-between gap-1.5">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
               variant="ghost"
               className={headerButtonClassName}
               disabled={isLoading}
+              // The visible label truncates once the column is narrowed, so the
+              // full text stays reachable on hover.
+              title={resolvedTitle}
             >
               {icon && icon}
-              {resolvedTitle}
+              <span className="truncate">{resolvedTitle}</span>
               {sortIcon}
             </Button>
           </DropdownMenuTrigger>
@@ -360,15 +373,16 @@ function DataGridColumnHeaderInner<TData extends object, TValue>({
 
   if (canSort || (props.tableLayout?.columnsResizable && canResize)) {
     return (
-      <div className="-ms-2 flex h-full items-center">
+      <div className="-ms-2 flex h-full min-w-0 items-center">
         <Button
           variant="ghost"
           className={headerButtonClassName}
           disabled={isLoading}
           onClick={handleSort}
+          title={resolvedTitle}
         >
           {icon && icon}
-          {resolvedTitle}
+          <span className="truncate">{resolvedTitle}</span>
           {sortIcon}
         </Button>
       </div>
@@ -376,9 +390,9 @@ function DataGridColumnHeaderInner<TData extends object, TValue>({
   }
 
   return (
-    <div className={headerLabelClassName}>
+    <div className={cn(headerLabelClassName, "truncate")} title={resolvedTitle}>
       {icon && icon}
-      {resolvedTitle}
+      <span className="truncate">{resolvedTitle}</span>
     </div>
   )
 }

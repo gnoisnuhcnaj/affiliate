@@ -7,8 +7,8 @@
  * they cannot drift apart, which is the failure ADR-0022 warns about when a
  * hardcoded array starts disagreeing with reality.
  *
- * Adding a second engine is one file plus one line here. That claim is checked
- * by `tests/engines-registry.test.ts`, which also asserts that no provider
+ * A provider adds public metadata in metadata.ts and its factory here. Inventory
+ * parity is checked by `tests/automate-tools-registry.test.ts`, which also asserts that no provider
  * serves Shopee — so adding one is a visible, deliberate break rather than a
  * number that quietly changes.
  */
@@ -58,14 +58,10 @@ export function providersForPlatform(platform: string): AutomateTool[] {
  * integration while posting there still needs a cart and music chosen at
  * upload time (ADR-0022).
  */
-export function autoPublishablePlatforms(): string[] {
-  return [...new Set(listProviders().flatMap((p) => [...p.autoPublishablePlatforms]))].sort()
-}
+export { autoPublishablePlatforms } from './metadata'
 
 /** Whether any provider can automate the comment stage. */
-export function someProviderSupportsComment(): boolean {
-  return listProviders().some((p) => p.supportsComments)
-}
+export { someProviderSupportsComment } from './metadata'
 
 /**
  * Build a live client for one provider from wherever its key currently lives.

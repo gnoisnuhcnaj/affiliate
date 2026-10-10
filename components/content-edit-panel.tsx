@@ -14,6 +14,8 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { ContentTagPicker } from '@/components/content-tag-picker'
+import { tagsEqual } from '@/lib/tags'
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Separator } from '@/components/ui/separator'
 import {
@@ -56,6 +58,7 @@ export function ContentEditPanel({
   product,
   onSaved,
   onDeleted,
+  tagSuggestions = [],
 }: {
   product: ContentEditProduct
   /**
@@ -68,6 +71,11 @@ export function ContentEditPanel({
   onSaved?: () => void
   /** Called after a successful delete, so the Workspace can drop the selection. */
   onDeleted: (product: ContentEditProduct) => void
+  /**
+   * Every tag in use, from `mergeTagSuggestions` (2026-10-07). The picker still
+   * accepts anything typed — this is the suggestion list, not a closed set.
+   */
+  tagSuggestions?: string[]
 }) {
   const router = useRouter()
   const [saving, setSaving] = useState(false)
@@ -86,6 +94,8 @@ export function ContentEditPanel({
    * a guess.
    */
   const [creationMethod, setCreationMethod] = useState<CreationMethod | null>(null)
+  /** Free-form labels (2026-10-07); re-seeded from the row, sent only when changed. */
+  const [tags, setTags] = useState<string[]>([])
   // Registered catalog for the picker — refetched on every mount (see the
   // effect below for why a "fetched once" ref was the bug).
   const [catalog, setCatalog] = useState<UploadableProduct[]>([])
@@ -110,6 +120,9 @@ export function ContentEditPanel({
     // prop type — this normalises undefined to null, so a legacy row still reads
     // as "no change" instead of pre-picking a method nobody chose.
     setCreationMethod(parseCreationMethod(product.creationMethod))
+    // Tags re-seed with the row (2026-10-07). `?? []` because the prop type is
+    // the gallery's, where tags are optional for legacy callers.
+    setTags(product.tags ?? [])
   }, [product])
   /* eslint-enable react-hooks/set-state-in-effect */
 
@@ -179,6 +192,9 @@ export function ContentEditPanel({
           ...(creationMethod !== null && creationMethod !== product.creationMethod
             ? { creationMethod }
             : {}),
+          // Same "only what changed" rule. `tagsEqual` ignores order and case,
+          // so re-adding the same labels in a different order does not write.
+          ...(!tagsEqual(tags, product.tags ?? []) ? { tags } : {}),
         }),
       })
       if (!res.ok) {
@@ -239,6 +255,19 @@ export function ContentEditPanel({
                 ))}
               </SelectContent>
             </Select>
+          </Field>
+
+          {/* Tag (2026-10-07): optional, sits after Metode Creation — the two
+              are the row's metadata pair, and both are free of validation. */}
+          <Field>
+            <FieldLabel htmlFor="edit-content-tags">Tag</FieldLabel>
+            <ContentTagPicker
+              id="edit-content-tags"
+              value={tags}
+              onChange={setTags}
+              suggestions={tagSuggestions}
+              disabled={saving}
+            />
           </Field>
 
           <Field data-invalid={attempted && primaryRef && !productsFilled ? '' : undefined}>

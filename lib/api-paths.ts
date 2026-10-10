@@ -11,6 +11,22 @@ export const AUTO_SCHEDULE_API = '/api/auto-schedule'
  * path change that half-lands is a runtime bug no type-checker sees.
  */
 export const AUTOMATE_TOOLS_API = '/api/automate-tools'
+/**
+ * In-app authorisation of a tool (ADR-0036). `start` returns the code a human
+ * approves; `poll` asks whether they did. The deviceCode travels between them
+ * through the browser — the server keeps nothing (see lib/api-automate-tools.ts).
+ *
+ * These are BARE — no `/api/automate-tools` prefix on their own. The dynamic
+ * segment `[providerId]` sits BETWEEN the two (the routes are
+ * `/[providerId]/connect` and `/[providerId]/connect/poll`), so composing a path
+ * that puts `/connect` first builds a URL that matches no route and 404s. The
+ * caller must interpolate the provider between the two halves.
+ *
+ * Kept as two halves rather than one template because the provider id has to go
+ * in the middle; a single constant would have hidden that.
+ */
+export const AUTOMATE_TOOLS_CONNECT_API = 'connect'
+export const AUTOMATE_TOOLS_CONNECT_POLL_API = 'connect/poll'
 /** Workspace list (ADR-0028) — the whole library with a chip state per platform. */
 export const WORKSPACE_API = '/api/workspace'
 /**

@@ -132,7 +132,7 @@ export async function POST(request: Request) {
     // PIC must resolve to a real team member; their name is snapshotted into
     // picName as the legacy fallback (same convention as contents).
     const picMember = (await db.select().from(teamMembers).where(eq(teamMembers.id, picMemberId)).limit(1))[0]
-    if (!picMember) return NextResponse.json({ error: 'PIC tidak ditemukan di anggota tim' }, { status: 400 })
+    if (!picMember) return NextResponse.json({ error: 'PIC tidak ditemukan di anggota team' }, { status: 400 })
     const picName = picMember.name
 
     const duplicate = (

@@ -43,7 +43,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       const memberId = body.picMemberId.trim()
       if (!memberId) return NextResponse.json({ error: 'PIC wajib dipilih' }, { status: 400 })
       const member = (await db.select().from(teamMembers).where(eq(teamMembers.id, memberId)).limit(1))[0]
-      if (!member) return NextResponse.json({ error: 'PIC tidak ditemukan di anggota tim' }, { status: 400 })
+      if (!member) return NextResponse.json({ error: 'PIC tidak ditemukan di anggota team' }, { status: 400 })
       updates.picMemberId = member.id
       updates.picName = member.name // keep the fallback text in sync
     }

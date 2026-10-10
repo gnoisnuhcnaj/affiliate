@@ -38,8 +38,8 @@ export const PAGE_GROUPS: PageGroup[] = [
   {
     label: 'Sistem',
     pages: [
-      { key: '/accounts', label: 'Akun' },
-      { key: '/team', label: 'Tim' },
+      { key: '/accounts', label: 'Account' },
+      { key: '/team', label: 'Team' },
     ],
   },
 ]

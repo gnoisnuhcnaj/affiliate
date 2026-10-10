@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { nanoid } from 'nanoid'
 import { eq } from 'drizzle-orm'
 import { createTestDb } from './helpers/test-db'
@@ -9,13 +9,13 @@ import {
   products,
   unggahans,
 } from '@/db/schema'
-import { buildCandidatesForContent, needsTiktokBackfill, parsePublicationDate, validateTiktokPublication } from '@/lib/queue-build'
+import { buildAllCandidates, buildCandidatesForContent, needsTiktokBackfill, parsePublicationDate, validateTiktokPublication } from '@/lib/queue-build'
 
 type Db = Awaited<ReturnType<typeof createTestDb>>
 
 async function seedContent(db: Db, contentCode: string | null = '012-C'): Promise<string> {
   const id = nanoid()
-  await db.insert(contents).values({ id, filename: `pic-${id}.jpg`, contentCode })
+  await db.insert(contents).values({ id, filename: `pic-${id}.jpg`, contentCode, accountUsername: 'janjushop' })
   return id
 }
 
@@ -58,6 +58,29 @@ async function seedUnggahan(db: Db, contentId: string, accountId: string, platfo
     uploadedAt: '2026-09-01',
   })
 }
+
+describe('batch candidate reads', () => {
+  it('uses a bounded number of SELECTs as the library grows', async () => {
+    const db = await createTestDb()
+    await seedAccount(db, 'threads')
+    const first = await seedContent(db)
+    await seedProduct(db, first, 'p1', 'Serum', 'Livou')
+    const selects = vi.spyOn(db, 'select')
+    const initial = await buildAllCandidates(db)
+    const count = selects.mock.calls.length
+    selects.mockClear()
+    for (let i = 0; i < 5; i++) {
+      const id = await seedContent(db, `${i + 20}-C`)
+      await seedProduct(db, id, `p${i + 2}`, `Produk ${i}`, 'Livou')
+    }
+    const expanded = await buildAllCandidates(db)
+    expect(initial).toHaveLength(1)
+    expect(expanded).toHaveLength(6)
+    expect(selects.mock.calls.length).toBe(count)
+    expect(count).toBeLessThanOrEqual(7)
+    selects.mockRestore()
+  })
+})
 
 describe('buildCandidatesForContent', () => {
   it('builds a candidate from a Content that already went out on TikTok', async () => {
@@ -106,16 +129,19 @@ describe('buildCandidatesForContent', () => {
     expect(candidate?.primaryLink).toBe('https://shopee.ee/p1')
   })
 
-  it('returns nothing for a Content that never went out on TikTok', async () => {
+  it('builds a candidate from the chosen handle without any TikTok publication', async () => {
     const db = await createTestDb()
     const contentId = await seedContent(db)
-    await seedAccount(db, 'tiktok')
+    await seedAccount(db, 'threads')
     await seedProduct(db, contentId, 'p1', 'Serum Glowing', 'Livou')
 
-    expect(await buildCandidatesForContent(db, contentId)).toEqual([])
+    const [candidate] = await buildCandidatesForContent(db, contentId)
+    expect(candidate?.identityUsername).toBe('janjushop')
+    expect(candidate?.sourceAccount).toBeNull()
+    expect(candidate?.existingPlatforms).toEqual([])
   })
 
-  it('skips a Content whose TikTok Akun is archived', async () => {
+  it('keeps other platforms eligible when the optional TikTok account is archived', async () => {
     // An Akun is archived, never hard-deleted (CONTEXT.md, Arsip Akun) — and
     // the FK would refuse a delete anyway. The builder must not resurrect an
     // archived identity as a source to copy from.
@@ -127,6 +153,19 @@ describe('buildCandidatesForContent', () => {
     await seedUnggahan(db, contentId, tiktok, 'tiktok')
 
     await db.update(accounts).set({ archivedAt: '2026-09-02T00:00:00.000Z' }).where(eq(accounts.id, tiktok))
+    const [candidate] = await buildCandidatesForContent(db, contentId)
+    expect(candidate?.sourceAccount).toBeNull()
+    expect(candidate?.accounts.some((account) => account.id === tiktok)).toBe(false)
+    expect(candidate?.accounts.some((account) => account.platform === 'threads')).toBe(true)
+  })
+
+  it('does not infer an identity from a TikTok account when no handle was chosen', async () => {
+    const db = await createTestDb()
+    const contentId = await seedContent(db)
+    await db.update(contents).set({ accountUsername: null }).where(eq(contents.id, contentId))
+    const tiktok = await seedAccount(db, 'tiktok')
+    await seedProduct(db, contentId, 'p1', 'Serum Glowing', 'Livou')
+    await seedUnggahan(db, contentId, tiktok, 'tiktok')
     expect(await buildCandidatesForContent(db, contentId)).toEqual([])
   })
 })

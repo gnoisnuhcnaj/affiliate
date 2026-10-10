@@ -92,23 +92,33 @@ export async function getStage(
  * an older build still gains its stages instead of looking like brand-new work.
  */
 export async function ensureStages(db: DbConnection, queueId: string, platform: string): Promise<StageRecord[]> {
-  const kinds = stagesForPlatform(platform)
-  const existing = await listStages(db, [queueId])
-  const have = new Set(existing.map((s) => s.kind))
-  const missing = kinds.filter((k) => !have.has(k))
-  if (missing.length > 0) {
-    await db.insert(autoScheduleStages).values(
-      missing.map((kind) => ({
-        id: nanoid(),
-        queueId,
-        kind,
-        status: kind === 'comment' && platform === 'shopee' ? 'not_applicable' : 'pending',
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      })),
-    )
-  }
-  return listStagesInOrder(db, queueId, platform)
+  const stages = await ensureStagesForRows(db, [{ id: queueId, platform }])
+  const order = stagesForPlatform(platform)
+  return stages.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind))
+}
+
+/** Batch legacy repair: existing stages are read once and never overwritten. */
+export async function ensureStagesForRows(
+  db: DbConnection,
+  rows: readonly { id: string; platform: string }[],
+): Promise<StageRecord[]> {
+  if (rows.length === 0) return []
+  const queueIds = [...new Set(rows.map((row) => row.id))]
+  const existing = await listStages(db, queueIds)
+  const have = new Set(existing.map((stage) => `${stage.queueId}:${stage.kind}`))
+  const now = new Date().toISOString()
+  const missing = rows.flatMap((row) => stagesForPlatform(row.platform).flatMap((kind) => {
+    const key = `${row.id}:${kind}`
+    if (have.has(key)) return []
+    have.add(key)
+    return [{ id: nanoid(), queueId: row.id, kind, status: 'pending', createdAt: now, updatedAt: now }]
+  }))
+  if (missing.length === 0) return existing
+  await db.insert(autoScheduleStages).values(missing).onConflictDoNothing({
+    target: [autoScheduleStages.queueId, autoScheduleStages.kind],
+  })
+  // Read back the winning rows when another request inserted concurrently.
+  return listStages(db, queueIds)
 }
 
 /**

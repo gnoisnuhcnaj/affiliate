@@ -142,6 +142,8 @@ export interface GroupableContentLike extends GroupableContent {
   products?: WorkspaceProductRef[]
   /** How the asset was produced — shown as a badge on the card. */
   creationMethod?: GalleryPhoto['creationMethod']
+  /** Free-form labels (2026-10-07) — the Edit tab's tag picker seeds from these. */
+  tags?: string[]
   /** When it was uploaded — drives the freshness badge and Date Register. */
   uploadedAt?: string
 }
@@ -185,6 +187,9 @@ export function buildWorkspaceRows(
         judul: null,
         contentCode: item.contentCode,
         creationMethod: item.creationMethod ?? null,
+        // The Edit tab's tag picker seeds from here (2026-10-07). `?? []` for
+        // legacy callers that build the shape without tags.
+        tags: item.tags ?? [],
         videoFilename: item.videoFilename,
         // The gallery's card counts these for its slide pill, so they have to be
         // the REAL slides — an empty list silently dropped the pill.

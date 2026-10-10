@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { RefreshCw } from 'lucide-react'
+import { RefreshCw, MoreHorizontal } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   AlertDialog,
@@ -16,8 +16,9 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { AccountAutomateToolBadge } from './account-automate-tool-badge'
 import { AccountAutomateToolLinkDialog } from './account-automate-tool-link-dialog'
-import { AutomateToolsKeysDialog } from './automate-tools-keys-dialog'
+import { AutomateToolsPanel } from './automate-tools-panel'
 import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
   DropdownMenu,
@@ -27,7 +28,18 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { TruncatedCell } from './truncated-cell'
+import { type ColumnDef, type SortingState, useTable } from '@tanstack/react-table'
+import {
+  DataGrid,
+  DataGridContainer,
+  dataGridFeatures,
+  type DataGridFeatures,
+} from '@/components/reui/data-grid/data-grid'
+import { DataGridColumnHeader } from '@/components/reui/data-grid/data-grid-column-header'
+import { DataGridScrollArea } from '@/components/reui/data-grid/data-grid-scroll-area'
+import { DataGridTableVirtual } from '@/components/reui/data-grid/data-grid-table-virtual'
 import type { AccountView } from '@/lib/api-accounts'
 import { useCurrentUser } from '@/hooks/use-current-user'
 import { ACCOUNTS_API, AUTOMATE_TOOLS_API } from '@/lib/api-paths'
@@ -148,7 +160,7 @@ export function AccountRegistryPanel() {
     try {
       const res = await fetch(`${ACCOUNTS_API}/sync-postnify`, { method: 'POST' })
       const data = (await res.json().catch(() => null)) as
-        | { connected?: number; broken?: number; error?: string }
+        | { connected?: number; broken?: number; mismatch?: number; error?: string }
         | null
       if (!res.ok) {
         // Not configured is a fact about the server, not about any Akun — so it
@@ -158,10 +170,16 @@ export function AccountRegistryPanel() {
       }
       const connected = data?.connected ?? 0
       const broken = data?.broken ?? 0
-      if (connected === 0 && broken === 0) {
+      const mismatch = data?.mismatch ?? 0
+      if (connected === 0 && broken === 0 && mismatch === 0) {
         toast.success('Belum ada akun yang disambungkan')
       } else {
-        toast.success(`${connected} terhubung · ${broken} terputus`)
+        // Mismatch is counted and named separately (ADR-0037): it is a different
+        // problem with a different fix, and folding it into "terputus" would
+        // tell the reader to reconnect a tool that is working perfectly well.
+        const parts = [`${connected} terhubung`, broken > 0 ? `${broken} terputus` : null]
+        if (mismatch > 0) parts.push(`${mismatch} salah akun`)
+        toast.success(parts.filter(Boolean).join(' · '))
       }
       void load()
     } catch {
@@ -189,18 +207,63 @@ export function AccountRegistryPanel() {
     }
   }
 
+  /**
+   * Every row action the grid can trigger, as one stable object.
+   *
+   * The column defs are memoized, so an inline closure per render would rebuild
+   * all 13 columns on every keystroke elsewhere in the panel. The setters from
+   * `useState` never change identity, so this object never does either.
+   */
+  const tableActions = useMemo(
+    () => ({
+      reveal: (account: AccountView, mode: 'show' | 'copy') => {
+        setRevealMode(mode)
+        setRevealing(account)
+      },
+      link: (account: AccountView) => setLinkingFor(account),
+      edit: (account: AccountView) => {
+        setEditing(account)
+        setDialogOpen(true)
+      },
+      history: (account: AccountView) => setHistoryFor(account),
+      limit: (account: AccountView) => setLimitFor(account),
+      unlink: (account: AccountView) => setPendingUnlink(account),
+      archive: (account: AccountView) => setPendingArchive(account),
+      restore: (account: AccountView) => void restore(account),
+    }),
+    // The setters are stable; `restore` is re-created per render but closes only
+    // over `load` (stable too), so an empty dep list is honest here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  )
+
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex items-center justify-between gap-4">
+    <Tabs defaultValue="akun" className="flex flex-col gap-4">
+      {/* The page title sits ABOVE the tabs so it stays put when the reader
+          switches tabs — a heading that vanished with its tab would read as a
+          different page.
+
+          The controls stay DOWN inside each tab, because they belong to that
+          tab's content: "Periksa Koneksi" and "+ Account" act on the account
+          list, and each tab brings its own actions. Hoisting them above the
+          strip would claim they apply to every tab. */}
+      <h2 className="text-2xl font-semibold tracking-tight">Account</h2>
+
+      <TabsList variant="line">
+        <TabsTrigger value="akun">Account</TabsTrigger>
+        <TabsTrigger value="tools">Automate Tools</TabsTrigger>
+      </TabsList>
+
+      <TabsContent value="akun" className="flex flex-col gap-4">
+      {/* ONE control row inside this tab: the archive toggle beside the actions
+          at the page's real right edge — the arrangement /content,
+          /brand-product and /team use. */}
+      <div className="flex items-center gap-4">
         <Label className="flex cursor-pointer items-center gap-2 text-sm">
           <Checkbox checked={showArchived} onCheckedChange={(v) => setShowArchived(v === true)} />
           Tampilkan arsip
         </Label>
-        <div className="flex items-center gap-2">
-          {/* Admin-only, and the route enforces it too — the gate here just keeps
-              the button out of an editor's way. Same fail-open shape as the KTP
-              columns, so a dev session with no identity still sees everything. */}
-          {isAdmin && <AutomateToolsKeysDialog />}
+        <div className="ml-auto flex items-center gap-2">
           {/* Manual on purpose: nothing in this app runs on a schedule yet, so
               a check only a cron could trigger would never run (ADR-0021). */}
           <Button variant="outline" onClick={() => void checkConnections()} disabled={checking}>
@@ -213,7 +276,7 @@ export function AccountRegistryPanel() {
               setDialogOpen(true)
             }}
           >
-            + Akun
+            + Account
           </Button>
         </div>
       </div>
@@ -231,179 +294,23 @@ export function AccountRegistryPanel() {
       )}
       {accounts !== null && visible.length === 0 && (
         <p className="text-sm text-muted-foreground">
-          {showArchived ? 'Belum ada akun sama sekali.' : 'Belum ada akun aktif. Tambahkan lewat tombol + Akun.'}
+          {showArchived ? 'Belum ada akun sama sekali.' : 'Belum ada akun aktif. Tambahkan lewat tombol + Account.'}
         </p>
       )}
-      {visible.length > 0 && (
-        <div className="overflow-x-auto rounded-lg border">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Platform</TableHead>
-                <TableHead>Username</TableHead>
-                <TableHead>Email</TableHead>
-                <TableHead>Password</TableHead>
-                <TableHead>Persona</TableHead>
-                <TableHead>PIC</TableHead>
-                <TableHead>Verifikasi Komisi</TableHead>
-                {isAdmin && (
-                  <>
-                    <TableHead>Nama KTP</TableHead>
-                    <TableHead>No. KTP</TableHead>
-                  </>
-                )}
-                <TableHead>Status</TableHead>
-                <TableHead>Automate Tools</TableHead>
-                <TableHead>Dibuat</TableHead>
-                <TableHead className="text-right">Aksi</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {visible.map((a) => (
-                <TableRow key={a.id}>
-                  <TableCell className="font-medium capitalize">{a.platform}</TableCell>
-                  <TableCell className="font-medium">{a.username}</TableCell>
-                  <TableCell className="max-w-56 truncate text-muted-foreground">{a.email ?? '—'}</TableCell>
-                  <TableCell>
-                    <div className="flex items-center gap-1">
-                      <span className="font-mono text-xs tracking-widest">{a.hasPassword ? '••••••••' : '—'}</span>
-                      {a.hasPassword && (
-                        <>
-                          {/* Copy copies WITHOUT ever displaying the value —
-                              same typed-name audit trail as the eye. */}
-                          <Button
-                            variant="ghost"
-                            size="icon-xs"
-                            onClick={() => {
-                              setRevealMode('copy')
-                              setRevealing(a)
-                            }}
-                            aria-label="Salin password tanpa membuka"
-                          >
-                            ⧉
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon-xs"
-                            onClick={() => {
-                              setRevealMode('show')
-                              setRevealing(a)
-                            }}
-                            aria-label="Buka password"
-                          >
-                            👁
-                          </Button>
-                        </>
-                      )}
-                    </div>
-                  </TableCell>
-                  <TableCell className="max-w-48 truncate text-muted-foreground">{a.persona ?? '—'}</TableCell>
-                  <TableCell>{a.pic ?? '—'}</TableCell>
-                  {/* Payout eligibility. Tri-state, and "Belum Dicek" is NOT the
-                      same as "Tidak Terverifikasi" — one needs the platform's
-                      KYC flow, the other only needs someone to look. */}
-                  <TableCell>
-                    <Badge
-                      variant={
-                        a.commissionVerified === 'verified'
-                          ? 'default'
-                          : a.commissionVerified === 'unverified'
-                            ? 'destructive'
-                            : 'secondary'
-                      }
-                    >
-                      {a.commissionVerified === 'verified'
-                        ? 'Terverifikasi'
-                        : a.commissionVerified === 'unverified'
-                          ? 'Tidak Terverifikasi'
-                          : 'Belum Dicek'}
-                    </Badge>
-                  </TableCell>
-                  {isAdmin && (
-                    <>
-                      <TableCell className="max-w-48 truncate text-muted-foreground">{a.ktpName ?? '—'}</TableCell>
-                      {/* Masked, and always so. An auditor needs to CONFIRM the
-                          number is right, not to read a national ID off someone
-                          else's screen — the same reasoning the Password column
-                          above is masked behind a deliberate reveal. */}
-                      <TableCell className="font-mono text-xs tracking-widest">
-                        {a.ktpNumber ? maskKtpNumber(a.ktpNumber) : '—'}
-                      </TableCell>
-                    </>
-                  )}
-                  <TableCell>
-                    <div className="flex flex-col gap-1">
-                      {a.archivedAt ? (
-                        <Badge variant="outline">Arsip</Badge>
-                      ) : (
-                        <Badge variant={a.status === 'active' ? 'default' : 'secondary'}>
-                          {a.status === 'active' ? 'Aktif' : 'Paused'}
-                        </Badge>
-                      )}
-                      {a.dailyLimit !== null && (
-                        <span className="text-xs text-muted-foreground">limit {a.dailyLimit}/hari · agent</span>
-                      )}
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <AccountAutomateToolBadge
-                      status={a.automateToolStatus}
-                      integrationId={a.automateToolAccountId}
-                      checkedAt={a.automateToolCheckedAt}
-                      onClick={a.archivedAt ? undefined : () => setLinkingFor(a)}
-                    />
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap text-muted-foreground">
-                    {dateFormat.format(new Date(a.createdAt))}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="icon-xs" aria-label="Aksi akun">
-                          ⋯
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        {!a.archivedAt && (
-                          <DropdownMenuItem
-                            onClick={() => {
-                              setEditing(a)
-                              setDialogOpen(true)
-                            }}
-                          >
-                            Edit
-                          </DropdownMenuItem>
-                        )}
-                        <DropdownMenuItem onClick={() => setHistoryFor(a)}>Riwayat</DropdownMenuItem>
-                        {!a.archivedAt && (
-                          <DropdownMenuItem onClick={() => setLimitFor(a)}>Set batas harian…</DropdownMenuItem>
-                        )}
-                        {!a.archivedAt &&
-                          (a.automateToolAccountId ? (
-                            <DropdownMenuItem variant="destructive" onClick={() => setPendingUnlink(a)}>
-                              Lepas dari Automate Tools
-                            </DropdownMenuItem>
-                          ) : (
-                            <DropdownMenuItem onClick={() => setLinkingFor(a)}>
-                              Sambungkan ke Automate Tools…
-                            </DropdownMenuItem>
-                          ))}
-                        {!a.archivedAt ? (
-                          <DropdownMenuItem variant="destructive" onClick={() => setPendingArchive(a)}>
-                            Arsipkan
-                          </DropdownMenuItem>
-                        ) : (
-                          <DropdownMenuItem onClick={() => void restore(a)}>Pulihkan</DropdownMenuItem>
-                        )}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-      )}
+      {visible.length > 0 && <AccountTable accounts={visible} isAdmin={isAdmin} actions={tableActions} />}
+      </TabsContent>
+
+      {/* Tool management lives on its own tab (ADR-0036). The per-Akun "Tools"
+          column stays in the table above — linking an Akun to a tool account is
+          a different job from configuring the tool itself, and they read
+          differently: one is a row status, the other is a deployment setting.
+
+          No heading of its own: the active tab already says "Automate Tools" in
+          the tab strip right above, and the page title sits above that. A third
+          line repeating the same two words pushed the cards down for nothing. */}
+      <TabsContent value="tools" className="flex flex-col gap-4">
+        <AutomateToolsPanel isAdmin={isAdmin} />
+      </TabsContent>
 
       <AccountFormDialog
         account={editing}
@@ -482,7 +389,427 @@ export function AccountRegistryPanel() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </Tabs>
+  )
+}
+
+/**
+ * Every row action the table can trigger, passed down as one object.
+ *
+ * A single object rather than eight props because the column defs are memoized
+ * on it: spreading the callbacks would put eight dependencies on that memo, and
+ * one of them (`restore`) is re-created every render.
+ */
+interface AccountTableActions {
+  reveal: (account: AccountView, mode: 'show' | 'copy') => void
+  link: (account: AccountView) => void
+  edit: (account: AccountView) => void
+  history: (account: AccountView) => void
+  limit: (account: AccountView) => void
+  unlink: (account: AccountView) => void
+  archive: (account: AccountView) => void
+  restore: (account: AccountView) => void
+}
+
+/**
+ * The account registry as a DataGrid (2026-10-06).
+ *
+ * Same grid the Content, Brand Product and Uploaded pages use: sortable,
+ * resizable, movable and hideable columns over a virtualised body with a
+ * sticky header. The previous plain `<Table>` could do none of that, and with
+ * thirteen columns — two of them admin-only — a reader on a narrow window had
+ * no way to get the ones they care about next to each other.
+ *
+ * The column order answers one question first: Password, Status and Automate
+ * Tools sit together because together they say "can this account work right
+ * now". Persona/PIC/KTP past them are profile facts, read at a different time.
+ */
+function AccountTable({
+  accounts,
+  isAdmin,
+  actions,
+}: {
+  accounts: AccountView[]
+  isAdmin: boolean
+  actions: AccountTableActions
+}) {
+  const [sorting, setSorting] = useState<SortingState>([])
+
+  const columns = useMemo<ColumnDef<DataGridFeatures, AccountView>[]>(() => {
+    const base: ColumnDef<DataGridFeatures, AccountView>[] = [
+      {
+        accessorKey: 'platform',
+        id: 'platform',
+        header: ({ column }) => <DataGridColumnHeader title="Platform" column={column} visibility />,
+        cell: ({ row }) => <span className="font-medium capitalize">{row.original.platform}</span>,
+        sortFn: 'text',
+        size: 110,
+        minSize: 90,
+      },
+      {
+        accessorKey: 'username',
+        id: 'username',
+        header: ({ column }) => <DataGridColumnHeader title="Username" column={column} visibility />,
+        cell: ({ row }) => <span className="font-medium">{row.original.username}</span>,
+        sortFn: 'text',
+        size: 170,
+        minSize: 120,
+      },
+      {
+        accessorKey: 'email',
+        id: 'email',
+        header: ({ column }) => <DataGridColumnHeader title="Email" column={column} visibility />,
+        cell: ({ row }) =>
+          row.original.email ? (
+            <TruncatedCell value={row.original.email} className="text-muted-foreground">
+              {row.original.email}
+            </TruncatedCell>
+          ) : (
+            <span className="text-muted-foreground">—</span>
+          ),
+        accessorFn: (a) => a.email ?? '',
+        sortFn: 'text',
+        size: 200,
+        minSize: 140,
+      },
+      {
+        id: 'password',
+        header: ({ column }) => <DataGridColumnHeader title="Password" column={column} visibility />,
+        cell: ({ row }) => {
+          const a = row.original
+          return (
+            <div className="flex items-center gap-1">
+              <span className="font-mono text-xs tracking-widest">{a.hasPassword ? '••••••••' : '—'}</span>
+              {a.hasPassword && (
+                <>
+                  {/* Copy copies WITHOUT ever displaying the value — same
+                      typed-name audit trail as the eye. */}
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      actions.reveal(a, 'copy')
+                    }}
+                    aria-label="Salin password tanpa membuka"
+                  >
+                    ⧉
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      actions.reveal(a, 'show')
+                    }}
+                    aria-label="Buka password"
+                  >
+                    👁
+                  </Button>
+                </>
+              )}
+            </div>
+          )
+        },
+        enableSorting: false,
+        size: 140,
+        minSize: 120,
+      },
+      {
+        id: 'status',
+        header: ({ column }) => <DataGridColumnHeader title="Status" column={column} visibility />,
+        cell: ({ row }) => {
+          const a = row.original
+          return (
+            <div className="flex flex-col gap-1">
+              {a.archivedAt ? (
+                <Badge variant="outline">Arsip</Badge>
+              ) : (
+                <Badge variant={a.status === 'active' ? 'default' : 'secondary'}>
+                  {a.status === 'active' ? 'Aktif' : 'Paused'}
+                </Badge>
+              )}
+              {a.dailyLimit !== null && (
+                <span className="text-xs text-muted-foreground">limit {a.dailyLimit}/hari · agent</span>
+              )}
+            </div>
+          )
+        },
+        // Sorts on the ARCHIVED flag, not the raw status: that is the state the
+        // badge actually shows, and sorting on `status` would put every archived
+        // active row among the live ones.
+        accessorFn: (a) => (a.archivedAt ? 'arsip' : a.status),
+        sortFn: 'text',
+        size: 140,
+        minSize: 110,
+      },
+      {
+        id: 'automateTool',
+        header: ({ column }) => <DataGridColumnHeader title="Automate Tools" column={column} visibility />,
+        cell: ({ row }) => {
+          const a = row.original
+          return (
+            <AccountAutomateToolBadge
+              status={a.automateToolStatus}
+              integrationId={a.automateToolAccountId}
+              checkedAt={a.automateToolCheckedAt}
+              onClick={a.archivedAt ? undefined : () => actions.link(a)}
+            />
+          )
+        },
+        enableSorting: false,
+        size: 160,
+        minSize: 130,
+      },
+      {
+        accessorKey: 'persona',
+        id: 'persona',
+        header: ({ column }) => <DataGridColumnHeader title="Persona" column={column} visibility />,
+        cell: ({ row }) =>
+          row.original.persona ? (
+            <TruncatedCell value={row.original.persona} className="text-muted-foreground">
+              {row.original.persona}
+            </TruncatedCell>
+          ) : (
+            <span className="text-muted-foreground">—</span>
+          ),
+        accessorFn: (a) => a.persona ?? '',
+        sortFn: 'text',
+        size: 180,
+        minSize: 120,
+      },
+      {
+        accessorKey: 'pic',
+        id: 'pic',
+        header: ({ column }) => <DataGridColumnHeader title="PIC" column={column} visibility />,
+        cell: ({ row }) =>
+          row.original.pic ? (
+            <Badge variant="outline">{row.original.pic}</Badge>
+          ) : (
+            <span className="text-muted-foreground">—</span>
+          ),
+        accessorFn: (a) => a.pic ?? '',
+        sortFn: 'text',
+        size: 130,
+        minSize: 100,
+      },
+      {
+        id: 'commissionVerified',
+        header: ({ column }) => <DataGridColumnHeader title="Verifikasi Komisi" column={column} visibility />,
+        // Payout eligibility. Tri-state, and "Belum Dicek" is NOT the same as
+        // "Tidak Terverifikasi" — one needs the platform's KYC flow, the other
+        // only needs someone to look.
+        cell: ({ row }) => {
+          const a = row.original
+          return (
+            <Badge
+              variant={
+                a.commissionVerified === 'verified'
+                  ? 'default'
+                  : a.commissionVerified === 'unverified'
+                    ? 'destructive'
+                    : 'secondary'
+              }
+            >
+              {a.commissionVerified === 'verified'
+                ? 'Terverifikasi'
+                : a.commissionVerified === 'unverified'
+                  ? 'Tidak Terverifikasi'
+                  : 'Belum Dicek'}
+            </Badge>
+          )
+        },
+        accessorFn: (a) => a.commissionVerified,
+        sortFn: 'text',
+        size: 170,
+        minSize: 140,
+      },
+    ]
+
+    // Admin-only, and appended rather than interleaved: the KTP pair is the one
+    // part of the table an editor must not see, so keeping it in one block makes
+    // the gate visible at a glance — and the grid never has to hide a column
+    // that a viewer could still reveal from the visibility menu.
+    if (isAdmin) {
+      base.push(
+        {
+          id: 'ktpName',
+          header: ({ column }) => <DataGridColumnHeader title="Nama KTP" column={column} visibility />,
+          cell: ({ row }) =>
+            row.original.ktpName ? (
+              <TruncatedCell value={row.original.ktpName} className="text-muted-foreground">
+                {row.original.ktpName}
+              </TruncatedCell>
+            ) : (
+              <span className="text-muted-foreground">—</span>
+            ),
+          accessorFn: (a) => a.ktpName ?? '',
+          sortFn: 'text',
+          size: 170,
+          minSize: 120,
+        },
+        {
+          id: 'ktpNumber',
+          header: ({ column }) => <DataGridColumnHeader title="No. KTP" column={column} visibility />,
+          // Masked, and always so. An auditor needs to CONFIRM the number is
+          // right, not to read a national ID off someone else's screen — the
+          // same reasoning the Password column is masked behind a reveal.
+          cell: ({ row }) => (
+            <span className="font-mono text-xs tracking-widest">
+              {row.original.ktpNumber ? maskKtpNumber(row.original.ktpNumber) : '—'}
+            </span>
+          ),
+          accessorFn: (a) => a.ktpNumber ?? '',
+          sortFn: 'text',
+          size: 160,
+          minSize: 130,
+        },
+      )
+    }
+
+    base.push(
+      {
+        accessorKey: 'createdAt',
+        id: 'createdAt',
+        header: ({ column }) => <DataGridColumnHeader title="Dibuat" column={column} visibility />,
+        cell: ({ row }) => (
+          <span className="whitespace-nowrap text-sm text-muted-foreground">
+            {dateFormat.format(new Date(row.original.createdAt))}
+          </span>
+        ),
+        sortFn: 'datetime',
+        size: 150,
+        minSize: 120,
+      },
+      {
+        id: 'actions',
+        header: ({ column }) => <DataGridColumnHeader title="Aksi" column={column} />,
+        cell: ({ row }) => <AccountRowActions account={row.original} actions={actions} />,
+        enableSorting: false,
+        enableHiding: false,
+        // Icon row: draggable, floored so the icons never overlap.
+        size: 60,
+        minSize: 60,
+      },
+    )
+
+    return base
+  }, [isAdmin, actions])
+
+  const table = useTable({
+    features: dataGridFeatures,
+    data: accounts,
+    // The whole filtered set, unsliced. `manualPagination` is what stops v9's
+    // paginated row model (the bundle registers one) from cutting it to the
+    // default page size of 10.
+    manualPagination: true,
+    columns,
+    getRowId: (a: AccountView) => a.id,
+    state: { sorting },
+    onSortingChange: setSorting,
+  })
+
+  return (
+    <DataGrid
+      table={table}
+      recordCount={accounts.length}
+      emptyMessage="Tidak ada akun yang cocok."
+      tableLayout={{
+        // 'fixed', not 'auto': under `auto` the browser ignores the grid's width
+        // variables and sizes columns from cell content, so a drag commits but
+        // never shows. See products-list.tsx.
+        width: 'fixed',
+        columnsResizable: true,
+        columnsMovable: true,
+        columnsVisibility: true,
+        headerSticky: true,
+      }}
+    >
+      <div className="w-full">
+        <Card className="p-0">
+          <DataGridContainer>
+            {/* `h-`, NOT `max-h-` — see content-table-view.tsx for the full
+                reasoning: the Viewport inside renders `h-full`, and a percentage
+                height only resolves against a parent with a DEFINITE height.
+
+                `208px` is this page's chrome, measured in the browser: the
+                layout's `py-6` (48), the sidebar inset (8+8), the page title
+                (~32), the tab strip (~40), the control row (~40), the Tabs
+                gaps (~16), and 16px of slack. /content and /brand-product use
+                120px because they have no page title above their tab strip;
+                this page measured 196px of chrome, and 196 left the page 12px
+                taller than the viewport — the sidebar inset plus the layout
+                padding the grid does not account for. 208 pulls the bottom
+                edge back above the fold, so the GRID scrolls and the page
+                does not. */}
+            <DataGridScrollArea
+              className="h-[calc(100dvh-208px)] w-full"
+              viewportClassName="overscroll-contain"
+            >
+              <DataGridTableVirtual />
+            </DataGridScrollArea>
+          </DataGridContainer>
+        </Card>
+      </div>
+    </DataGrid>
+  )
+}
+
+/**
+ * One row's action menu.
+ *
+ * Its own component, not inline in the column def, for the reason
+ * content-table-view.tsx documents: holding the open-menu state up in the panel
+ * would rebuild every column when a menu opens, and holding it here keeps the
+ * rebuild to this row.
+ */
+function AccountRowActions({
+  account,
+  actions,
+}: {
+  account: AccountView
+  actions: AccountTableActions
+}) {
+  const a = account
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={`Aksi untuk ${a.username}`}
+          // The grid has no onRowClick here, but the trigger still stops the
+          // event: a row click handler added later must not fire from this menu.
+          onClick={(e) => e.stopPropagation()}
+        >
+          <MoreHorizontal />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
+        {!a.archivedAt && (
+          <DropdownMenuItem onClick={() => actions.edit(a)}>Edit</DropdownMenuItem>
+        )}
+        <DropdownMenuItem onClick={() => actions.history(a)}>Riwayat</DropdownMenuItem>
+        {!a.archivedAt && (
+          <DropdownMenuItem onClick={() => actions.limit(a)}>Set batas harian…</DropdownMenuItem>
+        )}
+        {!a.archivedAt &&
+          (a.automateToolAccountId ? (
+            <DropdownMenuItem variant="destructive" onClick={() => actions.unlink(a)}>
+              Lepas dari Automate Tools
+            </DropdownMenuItem>
+          ) : (
+            <DropdownMenuItem onClick={() => actions.link(a)}>Sambungkan ke Automate Tools…</DropdownMenuItem>
+          ))}
+        {!a.archivedAt ? (
+          <DropdownMenuItem variant="destructive" onClick={() => actions.archive(a)}>
+            Arsipkan
+          </DropdownMenuItem>
+        ) : (
+          <DropdownMenuItem onClick={() => actions.restore(a)}>Pulihkan</DropdownMenuItem>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 

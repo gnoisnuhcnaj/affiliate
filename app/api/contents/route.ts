@@ -14,6 +14,7 @@ import {
   type CreationMethod,
   type MediaKind,
 } from '@/lib/photos'
+import { normalizeTags } from '@/lib/tags'
 import {
   listLibraryItems,
   nextContentCodeNumber,
@@ -129,6 +130,12 @@ async function createMediaItem(
     /** Validated at the request boundary; every new asset declares one. */
     creationMethod: CreationMethod
     /**
+     * Free-form labels, normalised at the request boundary (2026-10-07).
+     * Optional: an asset may be registered untagged, and `[]` is the value
+     * that says so.
+     */
+    tags: string[]
+    /**
      * The TikTok publication, when the request carried one. Null since
      * 2026-09-25: a Content may be created before it is posted anywhere, and
      * the panel records the source publication afterwards.
@@ -189,6 +196,7 @@ async function createMediaItem(
       picName: meta.pic.picName,
       picMemberId: meta.pic.picMemberId,
       creationMethod: meta.creationMethod,
+      tags: meta.tags,
     })
     if (filenames.length > 1) {
       await tx.insert(contentSlides).values(
@@ -276,7 +284,7 @@ export async function POST(request: Request) {
     if (!picRaw) return NextResponse.json({ error: 'PIC wajib dipilih' }, { status: 400 })
     const pic = await picValueFor(picRaw, db).catch(() => null)
     if (!pic) {
-      return NextResponse.json({ error: 'PIC tidak ditemukan di anggota tim' }, { status: 400 })
+      return NextResponse.json({ error: 'PIC tidak ditemukan di anggota team' }, { status: 400 })
     }
 
     // Metode creation is REQUIRED here even though the column is nullable:
@@ -287,6 +295,12 @@ export async function POST(request: Request) {
     if (creationMethod === null) {
       return NextResponse.json({ error: 'Metode creation wajib dipilih' }, { status: 400 })
     }
+
+    // Free-form labels, OPTIONAL (2026-10-07). Sent as a JSON string because
+    // every multipart field is a string; `normalizeTags` accepts that shape and
+    // also tolerates junk, since a malformed tag list is not worth failing a
+    // Content write over.
+    const tags = normalizeTags(form.get('tags'))
 
     // The TikTok publication, OPTIONAL since 2026-09-25. It used to be two
     // required fields, which asked an operator to report a post before they had
@@ -310,6 +324,7 @@ export async function POST(request: Request) {
     return createMediaItem(media, jenis, db, featured.products, contentNumber, {
       pic,
       creationMethod,
+      tags,
       tiktok: tiktokProvided ? { accountId: tiktokAccountId, link: tiktokLink } : null,
     })
   } catch (error) {

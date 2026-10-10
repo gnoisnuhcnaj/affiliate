@@ -53,13 +53,12 @@ export interface EditPhoto {
 }
 
 /**
- * Edit panel for one registry product, mounted in the SAME floating column as
- * Quick Report — to the RIGHT of the photo, never over it.
+ * Edit panel for one registry product, mounted in the floating column to the
+ * RIGHT of the photo, never over it.
  *
  * This replaces the registry drawer that used to open on Edit: the drawer
  * covered the photo, so there was no way to see (let alone manage) the image
- * while editing. Structure mirrors QuickReportPanel exactly: header, scrolling
- * body, footer actions.
+ * while editing. Header, scrolling body, footer actions.
  *
  * Nothing is written until Simpan is pressed — see ProductRegistryDrawer for
  * why save-on-blur was abandoned.
@@ -122,15 +121,19 @@ export function ProductEditPanel({
   // Blur reveals the problem, submit still forces it (2026-09-24). The brand
   // and PIC are committed by picking rather than by finishing a typing pass —
   // `Autocomplete` exposes no onBlur and the Select has no typing phase — so
-  // both use `markTouched` on the pick itself. The TikTok link is optional and
-  // already reports its own format error, so it keeps no touched state.
+  // both use `markTouched` on the pick itself. The TikTok link gets a touched
+  // state now too (2026-10-01) — it used to keep none, on the grounds that its
+  // format error "always showed the moment it exists", which is precisely the
+  // behaviour that reddened the field mid-word.
   const nameField = useTouchedField(setName)
   const brandField = useTouchedField((value) => setBrand(value || null))
   const shopeeField = useTouchedField(setShopeeLink)
+  const tiktokField = useTouchedField(setTiktokLink)
   const picField = useTouchedField(setPicMemberId)
   const { reset: resetNameField } = nameField
   const { reset: resetBrandField } = brandField
   const { reset: resetShopeeField } = shopeeField
+  const { reset: resetTiktokField } = tiktokField
   const { reset: resetPicField } = picField
 
   if (seededFrom !== seedKey) {
@@ -146,11 +149,22 @@ export function ProductEditPanel({
     resetNameField()
     resetBrandField()
     resetShopeeField()
+    resetTiktokField()
     resetPicField()
   }
 
   const shopeeError = platformLinkError('shopee', shopeeLink)
   const tiktokError = platformLinkError('tiktok', tiktokLink)
+
+  // Blur-then-save, like every other field in this form (2026-10-01). Both
+  // errors are computed above as raw values — they exist from the first
+  // keystroke — so what decides whether they are SHOWN is this pair, and the
+  // border, the label and the message all read these two rather than the raw
+  // error. Three elements reading one flag is what keeps them from disagreeing
+  // about whether the row is wrong.
+  const badShopeeLink = shopeeField.show(shopeeError, attempted)
+  const badShopeeRequired = shopeeField.show(!shopeeLink.trim(), attempted) && shopeeError === null
+  const badTiktokLink = tiktokField.show(tiktokError, attempted)
 
   const hasChanges =
     name.trim() !== product.productName ||
@@ -279,16 +293,30 @@ export function ProductEditPanel({
   }
 
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-lg">
-      <div className="flex items-center justify-between gap-2 border-b px-4 py-3">
-        <p className="text-sm font-semibold leading-none">Edit Produk</p>
-        <Button variant="ghost" size="icon-sm" aria-label="Tutup panel" onClick={onClose}>
+    // Surface, title and paddings mirror the Register Produk / Register Content
+    // dialogs (2026-10-07): same `ring-1 ring-foreground/10` instead of a hard
+    // `border`, same `p-6 pb-4` header with an 18px title, same `p-6 pb-2` body
+    // and `p-6 pt-4 bg-muted/50` footer. The two surfaces sit one click apart —
+    // the dialog registers, this edits — and used to read as different
+    // components: this one was 384px with a 14px title against the dialog's
+    // 416px and 18px, so opening Edit after registering felt like landing
+    // somewhere else.
+    <div className="flex h-full w-full flex-col overflow-hidden rounded-xl bg-popover text-popover-foreground ring-1 ring-foreground/10 shadow-lg">
+      <div className="flex items-start justify-between gap-3 border-b p-6 pb-4">
+        <p className="text-lg font-medium leading-none">Edit Produk</p>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Tutup panel"
+          className="mt-0.5 shrink-0 text-muted-foreground hover:text-foreground"
+          onClick={onClose}
+        >
           ✕
         </Button>
       </div>
 
       <ScrollArea className="min-h-0 flex-1">
-        <FieldGroup className="p-4">
+        <FieldGroup className="p-6 pb-2">
           {/* Brand first, then the name: the operator picks (or types) the brand
               they are cataloguing under and only then identifies the product
               inside it — the same top-down order the brand filter implies. */}
@@ -328,7 +356,7 @@ export function ProductEditPanel({
               no longer draws its own, so the pair below stays single. */}
           <Separator />
 
-          <Field data-invalid={shopeeError !== null || undefined}>
+          <Field data-invalid={badShopeeLink || badShopeeRequired || undefined}>
             <FieldLabel htmlFor="edit-panel-shopee">Link produk Shopee</FieldLabel>
             <div className="flex items-center gap-2">
               <Input
@@ -336,33 +364,35 @@ export function ProductEditPanel({
                 value={shopeeLink}
                 onChange={(e) => shopeeField.handlers.onChange(e.target.value)}
                 onBlur={shopeeField.handlers.onBlur}
-                aria-invalid={shopeeField.invalid(shopeeError !== null || !shopeeLink.trim(), attempted)}
+                aria-invalid={badShopeeLink || badShopeeRequired || undefined}
                 className="flex-1 truncate font-mono text-xs"
                 placeholder="Belum diisi"
                 disabled={saving}
               />
             </div>
-            {/* The format error is not part of the touched pattern — it has
-                always shown the moment it exists, and gating it would only hide
-                a problem the operator is looking at. */}
-            {shopeeError !== null && <FieldError>{shopeeError}</FieldError>}
-            {shopeeField.show(!shopeeLink.trim(), attempted) && !shopeeError && (
+            {/* Blur-then-save, like every other field here (2026-10-01). This
+                pair used to read the RAW error, so it reddened from the first
+                keystroke — the message under it said so immediately too. A
+                half-typed `shopee.co.id/...` is mid-typing, not a wrong link. */}
+            {badShopeeLink && <FieldError>{shopeeError}</FieldError>}
+            {badShopeeRequired && (
               <FieldError>Link produk Shopee wajib diisi.</FieldError>
             )}
           </Field>
 
-          <Field data-invalid={tiktokError !== null || undefined}>
+          <Field data-invalid={badTiktokLink || undefined}>
             <FieldLabel htmlFor="edit-panel-tiktok">Link produk TikTok</FieldLabel>
             <Input
               id="edit-panel-tiktok"
               value={tiktokLink}
-              onChange={(e) => setTiktokLink(e.target.value)}
-              aria-invalid={tiktokError !== null || undefined}
+              onChange={(e) => tiktokField.handlers.onChange(e.target.value)}
+              onBlur={tiktokField.handlers.onBlur}
+              aria-invalid={badTiktokLink || undefined}
               className="truncate font-mono text-xs"
               placeholder="Opsional"
               disabled={saving}
             />
-            {tiktokError !== null && <FieldError>{tiktokError}</FieldError>}
+            {badTiktokLink && <FieldError>{tiktokError}</FieldError>}
           </Field>
 
           <Separator />
@@ -409,7 +439,11 @@ export function ProductEditPanel({
         </FieldGroup>
       </ScrollArea>
 
-      <div className="flex items-center justify-end gap-2 border-t px-4 py-3">
+      {/* Same footer shape as the Register Produk dialog: muted strip, 24px
+          side padding, actions against the right edge. `Simpan` leads with the
+          primary variant; Batal appears only when there is something to
+          discard, so a settled panel shows one control. */}
+      <div className="flex items-center justify-end gap-2 border-t bg-muted/50 p-6 pt-4">
         {hasChanges && (
           <Button variant="ghost" onClick={resetDrafts} disabled={saving}>
             Batal

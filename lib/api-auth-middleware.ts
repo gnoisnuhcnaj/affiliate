@@ -6,6 +6,11 @@ import { canEditAffiliateLinks } from './pages'
 import { getDbOrThrow } from '@/db'
 import type { StaffRole } from '@/db/schema'
 import type { TeamMemberView } from './api-team'
+import { AUTH_CONFIGURATION_ERROR, dashboardAuthMisconfigured } from './session-config'
+
+function configurationUnavailable(): NextResponse {
+  return NextResponse.json({ error: AUTH_CONFIGURATION_ERROR }, { status: 503 })
+}
 
 /**
  * Server-side gates for dashboard API routes. Complements the proxy:
@@ -82,6 +87,7 @@ export async function requireRoleWithToken(
 
 /** Signature-only check — used by GET handlers (no DB roundtrip). */
 export async function requireAuth(): Promise<NextResponse | null> {
+  if (dashboardAuthMisconfigured()) return configurationUnavailable()
   // Fail-open dev mode: no secret configured — every request admitted.
   if (!dashboardAuthEnabled()) {
     warnAuthDisabled()
@@ -113,6 +119,7 @@ export function requireAffiliateLinkAccess(gate: RoleGate): RoleGate {
 
 /** Authenticate + authorize a mutation via the request's session cookie. */
 export async function requireRole(minimum: StaffRole): Promise<RoleGate> {
+  if (dashboardAuthMisconfigured()) return { ok: false, response: configurationUnavailable() }
   // Fail-open dev mode: no secret configured — admit as synthetic admin.
   if (!dashboardAuthEnabled()) {
     warnAuthDisabled()
@@ -138,6 +145,7 @@ export async function resolveSessionMember(): Promise<{
   member: (TeamMemberView & { role: StaffRole }) | null
   response: NextResponse | null
 }> {
+  if (dashboardAuthMisconfigured()) return { member: null, response: configurationUnavailable() }
   if (!dashboardAuthEnabled()) {
     warnAuthDisabled()
     return { member: DEV_MEMBER, response: null } // dev fail-open: synthetic admin

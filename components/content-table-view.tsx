@@ -10,6 +10,8 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { TruncatedCell } from './truncated-cell'
+import { ProductListTip } from './product-list-tip'
 import { MoreHorizontal } from 'lucide-react'
 import { type ColumnDef, type SortingState, useTable } from '@tanstack/react-table'
 import {
@@ -22,7 +24,6 @@ import { DataGridColumnHeader } from '@/components/reui/data-grid/data-grid-colu
 import { DataGridScrollArea } from '@/components/reui/data-grid/data-grid-scroll-area'
 import { DataGridTableVirtual } from '@/components/reui/data-grid/data-grid-table-virtual'
 import { ProductCarouselModal } from './product-carousel-modal'
-import { QuickReportPopover, type QuickReportContent } from './quick-report-popover'
 import type { GalleryPhoto } from './gallery-grid'
 import {
   CREATION_METHOD_LABELS,
@@ -104,7 +105,7 @@ export function ContentTableView({ contents }: { contents: GalleryPhoto[] }) {
         accessorFn: (p) => p.contentCode ?? '',
         sortFn: 'text',
         size: 120,
-        enableResizing: false,
+        minSize: 100,
       },
       {
         id: 'media',
@@ -143,7 +144,10 @@ export function ContentTableView({ contents }: { contents: GalleryPhoto[] }) {
         enableSorting: false,
         enableHiding: false,
         size: 80,
-        enableResizing: false,
+        // Thumbnail column: draggable, floored at its own width so the 32px
+        // media never gets squeezed (see products-list.tsx on why this is a
+        // minSize rather than `enableResizing: false`).
+        minSize: 80,
       },
       {
         accessorKey: 'jenis',
@@ -152,7 +156,7 @@ export function ContentTableView({ contents }: { contents: GalleryPhoto[] }) {
         cell: ({ row }) => <Badge variant="outline">{JENIS_LABELS[row.original.jenis] ?? row.original.jenis}</Badge>,
         sortFn: 'text',
         size: 120,
-        enableResizing: false,
+        minSize: 90,
       },
       {
         accessorKey: 'creationMethod',
@@ -171,29 +175,46 @@ export function ContentTableView({ contents }: { contents: GalleryPhoto[] }) {
         accessorFn: (p) => p.creationMethod ?? '',
         sortFn: 'text',
         size: 160,
-        enableResizing: false,
+        minSize: 110,
       },
       {
         id: 'products',
         header: ({ column }) => <DataGridColumnHeader title="Produk" column={column} visibility />,
         cell: ({ row }) => {
           const photo = row.original
-          return photo.products[0] ? (
-            <div className="flex items-center gap-1.5">
-              <span className="truncate">{productLabel(photo)}</span>
-              {photo.products.length > 1 && (
-                <Badge variant="secondary" className="shrink-0">
-                  +{photo.products.length - 1}
-                </Badge>
-              )}
-            </div>
-          ) : (
-            <span className="text-muted-foreground text-sm">—</span>
+          if (!photo.products[0]) {
+            return <span className="text-muted-foreground text-sm">—</span>
+          }
+          const label = productLabel(photo)
+          const extras = photo.products.slice(1)
+          return (
+            // The tooltip wraps the WHOLE cell, not the badge (2026-10-02):
+            // a reader aims at the product, not at a `+1`, and a badge-sized
+            // hover target is easy to miss. The badge stays plain — it is the
+            // trigger's visible half, not a control of its own.
+            <ProductListTip products={photo.products}>
+              <div className="flex min-w-0 items-center gap-1.5">
+                {/* No truncation tooltip while the list tooltip is up: two
+                    tooltips on one hover fight, and the list already shows
+                    this name in full as its item 1. */}
+                {extras.length > 0 ? (
+                  <span className="block min-w-0 max-w-full truncate">{label}</span>
+                ) : (
+                  <TruncatedCell value={label}>{label}</TruncatedCell>
+                )}
+                {extras.length > 0 && (
+                  <Badge variant="secondary" className="shrink-0">
+                    +{extras.length}
+                  </Badge>
+                )}
+              </div>
+            </ProductListTip>
           )
         },
         accessorFn: productLabel,
         sortFn: 'text',
         size: 240,
+        minSize: 140,
       },
       {
         accessorKey: 'picName',
@@ -207,7 +228,7 @@ export function ContentTableView({ contents }: { contents: GalleryPhoto[] }) {
           ),
         sortFn: 'text',
         size: 120,
-        enableResizing: false,
+        minSize: 80,
       },
       {
         accessorKey: 'uploadedAt',
@@ -218,7 +239,7 @@ export function ContentTableView({ contents }: { contents: GalleryPhoto[] }) {
         ),
         sortFn: 'datetime',
         size: 180,
-        enableResizing: false,
+        minSize: 120,
       },
       {
         id: 'actions',
@@ -227,7 +248,8 @@ export function ContentTableView({ contents }: { contents: GalleryPhoto[] }) {
         size: 60,
         enableSorting: false,
         enableHiding: false,
-        enableResizing: false,
+        // Icon row: draggable, floored so the icons never overlap.
+        minSize: 60,
       },
     ]
   }, [openCarousel])
@@ -253,7 +275,10 @@ export function ContentTableView({ contents }: { contents: GalleryPhoto[] }) {
         emptyMessage="Tidak ada konten yang cocok."
         onRowClick={openCarousel}
         tableLayout={{
-          width: 'auto',
+          // 'fixed', not 'auto' (2026-10-02) — see products-list.tsx: under
+          // `auto` the browser ignores the grid's width variables entirely and
+          // sizes columns from cell content, so a drag commits but never shows.
+          width: 'fixed',
           columnsResizable: true,
           columnsMovable: true,
           columnsVisibility: true,
@@ -313,12 +338,12 @@ export function ContentTableView({ contents }: { contents: GalleryPhoto[] }) {
 }
 
 /**
- * One row's action menu and its Quick Report popover.
+ * One row's action menu.
  *
- * These live in their own component, not inline in the column def, because the
- * column defs are memoized on `openCarousel` alone. Holding `menuRowId` and the
- * popover stamp up here means opening a menu does not rebuild every column,
- * while the cell still re-renders on its own state change.
+ * This lives in its own component, not inline in the column def, because the
+ * column defs are memoized on `openCarousel` alone. Holding `menuRowId` up here
+ * means opening a menu does not rebuild every column, while the cell still
+ * re-renders on its own state change.
  */
 function RowActions({
   photo,
@@ -329,12 +354,6 @@ function RowActions({
 }) {
   // Which row's action menu is open — the Edit item opens the row's carousel.
   const [menuRowId, setMenuRowId] = useState<string | null>(null)
-  // Quick Report popover — a row's own report, anchored to its trigger button.
-  const [quickReport, setQuickReport] = useState<QuickReportContent | null>(null)
-  // When that popover was opened. Stamped at the menu click, NOT at mount: the
-  // menu restores focus to its own trigger as it unmounts, and that handoff's
-  // last hop lands seconds later — see keepOpenDuringFocusHandoff.
-  const [quickReportOpenedAt, setQuickReportOpenedAt] = useState(0)
 
   return (
     <>
@@ -363,18 +382,6 @@ function RowActions({
           >
             Edit
           </DropdownMenuItem>
-          <DropdownMenuItem
-            onSelect={(e) => {
-              // Keep the menu's DOM event from closing the popover we are about
-              // to open; the menu itself closes via state.
-              e.preventDefault()
-              setMenuRowId(null)
-              setQuickReportOpenedAt(Date.now())
-              setQuickReport(photo)
-            }}
-          >
-            Quick Report - TikTok
-          </DropdownMenuItem>
           {/* The trigger wraps a SPAN: a disabled menu item has
               pointer-events:none, so a direct asChild trigger never receives
               the hover and the tooltip is dead. */}
@@ -391,26 +398,6 @@ function RowActions({
           </Tooltip>
         </DropdownMenuContent>
       </DropdownMenu>
-
-      {/* One-click report: prefilled from the content, one section per platform,
-          each section becomes one Unggahan row on /upload.
-          The anchor is a real in-viewport box (top-right of this view), NOT the
-          old off-screen `fixed -top-40` span: Radix' collision detection
-          measures the space around the anchor, and an anchor outside the
-          viewport made it report ~804px of room for a 640px panel — so the
-          popover was placed at y=-156 with its header and close button above
-          the top edge. From an on-screen anchor there is no room below, and
-          Radix flips it into view. */}
-      {quickReport && (
-        <QuickReportPopover
-          content={quickReport}
-          open={quickReport !== null}
-          openedAt={quickReportOpenedAt}
-          onOpenChange={(open) => !open && setQuickReport(null)}
-        >
-          <span aria-hidden className="pointer-events-none fixed right-4 top-4 block h-0 w-0" />
-        </QuickReportPopover>
-      )}
     </>
   )
 }

@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
+import { AUTH_CONFIGURATION_ERROR, sessionSecret } from './session-config'
 
 /**
  * Dashboard authentication (ADR-0010): each staff logs in with their own
@@ -8,24 +9,21 @@ import { createHmac, timingSafeEqual } from 'node:crypto'
  *
  * Secret resolution: SESSION_SECRET, falling back to DASHBOARD_PASSWORD so
  * existing deployed environments keep working before the operator rotates
- * envs. Both unset -> fail-open dev mode with a loud warning.
+ * envs. Both unset -> fail-open development only; production gates fail closed.
  */
 
 export const SESSION_COOKIE = 'dash_session'
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000 // 30 days
 
-function secret(): string | null {
-  const s = process.env.SESSION_SECRET ?? process.env.DASHBOARD_PASSWORD
-  return s && s.length > 0 ? s : null
-}
-
 /** True when the dashboard is in lockdown mode (env configured). */
 export function dashboardAuthEnabled(): boolean {
-  return secret() !== null
+  return sessionSecret() !== null
 }
 
 function sign(payload: string): string {
-  return createHmac('sha256', secret() ?? '').update(payload).digest('hex')
+  const secret = sessionSecret()
+  if (!secret) throw new Error(AUTH_CONFIGURATION_ERROR)
+  return createHmac('sha256', secret).update(payload).digest('hex')
 }
 
 /** Build the cookie value for a fresh session: "<memberId>.<expiresAtMs>.<hmac>". */
@@ -47,7 +45,7 @@ export interface SessionMember {
  * wrong shape, bad expiry, or HMAC mismatch.
  */
 export function parseSessionToken(token: string | undefined): SessionMember | null {
-  if (!token) return null
+  if (!token || !sessionSecret()) return null
   const parts = token.split('.')
   if (parts.length !== 3) return null
   const [memberId, expiresAtStr, mac] = parts

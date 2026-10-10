@@ -1,6 +1,7 @@
-import { eq } from 'drizzle-orm'
+import 'server-only'
+import { desc, eq } from 'drizzle-orm'
 import type { DbConnection } from '@/db'
-import { appSettings } from '@/db/schema'
+import { activityLog, appSettings } from '@/db/schema'
 import { credentialsSecretConfigured, decryptSecret, encryptSecret } from '@/lib/crypto'
 import { getProvider, listProviders } from './registry'
 import type { AutomateToolCredential } from './types'
@@ -24,6 +25,97 @@ export const ENGINE_CREDENTIAL_PREFIX = 'engine_api_key:'
 
 export function engineCredentialKey(providerId: string): string {
   return `${ENGINE_CREDENTIAL_PREFIX}${providerId}`
+}
+
+/**
+ * Where the operator's own account name on the tool is kept.
+ *
+ * A SEPARATE key from the credential, and deliberately not encrypted: this is a
+ * label a human types ("akun agency kami"), not a secret. Putting it in the
+ * credential row would mean it could not be read without `CREDENTIALS_SECRET`,
+ * and it would be lost whenever the key is cleared — though the name outlives
+ * any one key.
+ *
+ * Filled BY HAND because it cannot be fetched: PostNify's `/user/self` and
+ * `/user/organizations` both answer 401 to an API key (probed 2026-10-05), and
+ * the device grant returns only codes and a verification URL. The vendor simply
+ * does not expose the account's name to a key.
+ */
+export const ENGINE_ACCOUNT_NAME_PREFIX = 'engine_account_name:'
+
+export function engineAccountNameKey(providerId: string): string {
+  return `${ENGINE_ACCOUNT_NAME_PREFIX}${providerId}`
+}
+
+export async function getStoredEngineAccountName(
+  db: DbConnection,
+  providerId: string,
+): Promise<string | null> {
+  const row = (
+    await db.select().from(appSettings).where(eq(appSettings.key, engineAccountNameKey(providerId)))
+  )[0]
+  return row?.value ?? null
+}
+
+export async function saveEngineAccountName(
+  db: DbConnection,
+  providerId: string,
+  name: string,
+): Promise<void> {
+  const trimmed = name.trim()
+  // An empty name deletes the row rather than storing "": there is no state in
+  // which the operator has deliberately blanked it, and a stored empty string
+  // would render as a blank field that looks broken rather than unset.
+  if (!trimmed) {
+    await clearEngineAccountName(db, providerId)
+    return
+  }
+  await db
+    .insert(appSettings)
+    .values({ key: engineAccountNameKey(providerId), value: trimmed })
+    .onConflictDoUpdate({ target: appSettings.key, set: { value: trimmed } })
+}
+
+export async function clearEngineAccountName(db: DbConnection, providerId: string): Promise<void> {
+  await db.delete(appSettings).where(eq(appSettings.key, engineAccountNameKey(providerId)))
+}
+
+/**
+ * When this tool's key last changed, and how.
+ *
+ * Read from `activity_log` rather than from the credential row's `updatedAt`,
+ * because the row is DELETED when the key is cleared — so the one moment an
+ * operator most wants to see ("when did this break?") is exactly the moment the
+ * row stops existing. The log survives the delete.
+ *
+ * Bounded on purpose: the scan reads a slice of recent events and matches in
+ * JS, because `detail` is JSON text and the provider lives inside it. A SQL JSON
+ * query would need a Postgres-specific operator this codebase otherwise avoids.
+ */
+export async function getLastEngineActivity(
+  db: DbConnection,
+  providerId: string,
+): Promise<{ event: string; at: string } | null> {
+  const RECENT = 50
+  const rows = await db
+    .select({ event: activityLog.event, detail: activityLog.detail, createdAt: activityLog.createdAt })
+    .from(activityLog)
+    .orderBy(desc(activityLog.createdAt))
+    .limit(RECENT)
+
+  for (const row of rows) {
+    if (!row.event.startsWith('engine_api_key')) continue
+    let providerInDetail: unknown
+    try {
+      providerInDetail = (JSON.parse(row.detail ?? '{}') as { providerId?: unknown }).providerId
+    } catch {
+      continue
+    }
+    if (providerInDetail === providerId) {
+      return { event: row.event, at: row.createdAt }
+    }
+  }
+  return null
 }
 
 /**

@@ -46,7 +46,7 @@ export interface TeamMemberData {
 }
 
 /**
- * Controlled create/edit dialog for one Anggota Tim. `member === null` means
+ * Controlled create/edit dialog for one Anggota Team. `member === null` means
  * create mode; pass an existing member to edit it. Login credential fields
  * (username, role, password) ride along — admin-only per ADR-0010 (the server
  * rejects them from anyone else). Empty password in edit mode = keep current.
@@ -154,14 +154,14 @@ export function TeamMemberDialog({
           })
       const data = await res.json()
       if (!res.ok) {
-        toast.error(data.error ?? 'Gagal menyimpan anggota tim')
+        toast.error(data.error ?? 'Gagal menyimpan anggota team')
         return
       }
       toast.success(member ? 'Anggota tim diperbarui' : 'Anggota tim ditambahkan')
       onOpenChange(false)
       onChanged?.()
     } catch {
-      toast.error('Gagal menyimpan anggota tim')
+      toast.error('Gagal menyimpan anggota team')
     } finally {
       setSaving(false)
     }
@@ -194,7 +194,7 @@ export function TeamMemberDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{member ? 'Edit Anggota Tim' : 'Anggota Tim'}</DialogTitle>
+          <DialogTitle>{member ? 'Edit Anggota Team' : 'Anggota Team'}</DialogTitle>
           <DialogDescription>
             {member
               ? 'Perbarui data anggota. Mengarsipkan dilakukan lewat tombol Arsip di bawah.'
@@ -367,7 +367,7 @@ export function TeamMemberDialog({
         <AlertDialog open={confirmArchive} onOpenChange={(next) => !next && setConfirmArchive(false)}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Arsipkan Anggota Tim?</AlertDialogTitle>
+              <AlertDialogTitle>Arsipkan Anggota Team?</AlertDialogTitle>
               <AlertDialogDescription>
                 {member?.name} diarsipkan (bukan dihapus) — datanya tetap terhubung: produk, konten, dan akun
                 yang memakainya sebagai PIC tetap menampilkan namanya sampai PIC-nya diganti. Login anggota ini

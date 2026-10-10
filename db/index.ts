@@ -22,7 +22,10 @@ async function createDb(): Promise<Db> {
     return null
   }
 
-  const databaseUrl = process.env.DATABASE_URL
+  const databaseUrl = process.env.DATABASE_URL?.trim()
+  if (!databaseUrl && process.env.NODE_ENV === 'production') {
+    throw new Error('DATABASE_URL wajib dikonfigurasi di produksi — PGlite hanya untuk lokal')
+  }
   if (databaseUrl) {
     // Production: real PostgreSQL via DATABASE_URL
     const pool = new Pool({ connectionString: databaseUrl })
@@ -73,7 +76,8 @@ function ensureInitialized(): Promise<Db> {
  * Get database instance for executing queries like select(), insert(), update().
  * During build (NEXT_PHASE): returns null (expected, skips migrations)
  * At runtime with DATABASE_URL: returns NodePgDatabase connection
- * At runtime without DATABASE_URL: throws error
+ * Local runtime without DATABASE_URL: returns PGlite; production rejects fallback.
+ * Initialization failure: logs and returns null; getDbOrThrow rejects.
  */
 export async function getDb(): Promise<Db> {
   try {

@@ -28,53 +28,6 @@ type OutsideEvent = {
   preventDefault: () => void
 }
 
-/**
- * How long after the OPENING GESTURE a focus move is still "the menu handing
- * focus back" rather than a real user interaction.
- *
- * Measured end-to-end in the browser (2026-09-04): the last focus hop of the
- * handoff landed ~3.9s after the click on the menu item, because the panel
- * mounts, fetches accounts/members, and only then settles focus. A window
- * sized to the mount (~1s) therefore missed it entirely. 5s covers the whole
- * chain with margin, while a user who deliberately Tabs or clicks away later
- * is far past it.
- */
-export const FOCUS_HANDOFF_WINDOW_MS = 5000
-
-/**
- * Suppress the focus handoff that follows opening a non-modal Radix Popover
- * FROM a DropdownMenu item.
- *
- * `PopoverContentNonModal` forgives a focus-outside dismissal only when a
- * `pointerdown` outside preceded it. A menu item open produces no such
- * pointerdown: the menu unmounts, restores focus to its own trigger, and Radix
- * reads that `focusin` as "the user interacted outside" — the popover closed
- * the instant it opened.
- *
- * Deliberately narrow, in three ways:
- *
- * 1. Only `focusin` is suppressed. A click outside still arrives as
- *    `pointerdown` and still closes the popover.
- * 2. Only within FOCUS_HANDOFF_WINDOW_MS of the opening gesture, so a later
- *    Tab-away is never swallowed.
- * 3. The clock starts at the gesture that opened the popover, NOT at mount —
- *    the handoff's last hop lands seconds after the content mounts.
- *
- * A blanket `onFocusOutside` preventDefault would satisfy 1 and 2 but leave the
- * popover unclosable by any focus move, including the Tab a keyboard user
- * relies on.
- */
-export function keepOpenDuringFocusHandoff(
-  event: { detail: { originalEvent: Event }; preventDefault: () => void },
-  openedAt: number,
-): void {
-  const original = event.detail.originalEvent
-  if (original.type !== 'focusin') return
-  if (!openedAt) return
-  if (Date.now() - openedAt > FOCUS_HANDOFF_WINDOW_MS) return
-  event.preventDefault()
-}
-
 export function keepOpenDuringRadixDropdown(event: OutsideEvent): void {
   const original = event.detail.originalEvent
   // Focus changes carry no coordinates — leave those alone.

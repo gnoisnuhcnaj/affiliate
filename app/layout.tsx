@@ -5,9 +5,8 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { ThemeProvider } from './providers'
 import './globals.css'
 
-// ABC Diatype (Dinamo) self-hosted webfonts. NOTE: unlicensed copies sourced
-// from onlinewebfonts.com per user decision 2026-08-23 — internal tool only;
-// do NOT ship to any public/commercial domain without a Dinamo web license.
+// ABC Diatype (Dinamo) self-hosted webfonts.
+// The operator confirmed the webfont license on 2026-10-09.
 const diatypeSans = localFont({
   src: [
     { path: './fonts/ABCDiatype-Regular.woff2', weight: '400', style: 'normal' },

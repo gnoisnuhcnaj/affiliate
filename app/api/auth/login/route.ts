@@ -3,6 +3,7 @@ import { getDbOrThrow } from '@/db'
 import { authenticateStaff } from '@/lib/api-team'
 import { createSessionToken, SESSION_COOKIE, SESSION_TTL_MS, warnAuthDisabled } from '@/lib/dashboard-auth'
 import { normalizeUsername } from '@/lib/staff-auth'
+import { AUTH_CONFIGURATION_ERROR, sessionSecret } from '@/lib/session-config'
 
 export const dynamic = 'force-dynamic'
 
@@ -10,6 +11,7 @@ export const dynamic = 'force-dynamic'
 const FAILED_LOGIN_DELAY_MS = 300
 
 export async function POST(request: NextRequest) {
+  if (!sessionSecret()) return NextResponse.json({ error: AUTH_CONFIGURATION_ERROR }, { status: 503 })
   warnAuthDisabled()
   const body = (await request.json().catch(() => null)) as { username?: string; password?: string } | null
   const username = typeof body?.username === 'string' ? normalizeUsername(body.username) : ''

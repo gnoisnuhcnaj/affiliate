@@ -396,7 +396,7 @@ export function AccountFormDialog({
                   <FieldLabel>PIC (opsional)</FieldLabel>
                   <Select value={picMemberId || undefined} onValueChange={setPicMemberId}>
                     <SelectTrigger className="w-full">
-                      <SelectValue placeholder="Pilih anggota tim" />
+                      <SelectValue placeholder="Pilih anggota team" />
                     </SelectTrigger>
                     <SelectContent>
                       {picMembers.map((m) => (

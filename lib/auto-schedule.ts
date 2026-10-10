@@ -1,6 +1,6 @@
 import { businessDateToday } from './day-window'
 import type { AutomateToolClient, AutomateToolSubmitResult } from './automate-tools/types'
-import { autoPublishablePlatforms } from './automate-tools/registry'
+import { autoPublishablePlatforms } from './automate-tools/metadata'
 import { renderCaption } from './settings'
 
 /**

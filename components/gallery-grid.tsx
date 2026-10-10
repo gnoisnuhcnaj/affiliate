@@ -29,6 +29,11 @@ export interface GalleryPhoto {
    * every consumer renders that as "Belum diisi" rather than failing.
    */
   creationMethod?: CreationMethod | null
+  /**
+   * Free-form labels (2026-10-07). Optional because legacy snapshot callers
+   * build a `GalleryPhoto` without them; consumers read `?? []`.
+   */
+  tags?: string[]
   videoFilename?: string | null
   /** Carousel slides in playback order (cover excluded). */
   slideFilenames?: string[]

@@ -4,7 +4,14 @@ import { getDbOrThrow } from '@/db'
 import { accounts, contents } from '@/db/schema'
 import { requireAuth, requireRole } from '@/lib/api-auth-middleware'
 import { resolveActiveMember } from '@/lib/identity'
-import { allProductsExist, createUnggahan, listUnggahans, validateUnggahan } from '@/lib/api-unggahan'
+import {
+  allProductsExist,
+  cartTicksAreOwnProducts,
+  createUnggahan,
+  listUnggahans,
+  UnggahanDuplicateError,
+  validateUnggahan,
+} from '@/lib/api-unggahan'
 import { buildQueueForContent } from '@/lib/api-auto-schedule'
 
 export const dynamic = 'force-dynamic'
@@ -40,6 +47,8 @@ export async function POST(request: Request) {
           music?: string
           notes?: string
           picMemberId?: string | null
+          cartConfirmed?: boolean
+          cartProductIds?: string[]
         }
       | null
 
@@ -51,11 +60,28 @@ export async function POST(request: Request) {
     if (!(await allProductsExist(db, body!.productIds!))) {
       return NextResponse.json({ error: 'Ada produk yang tidak ditemukan' }, { status: 400 })
     }
+    // Same rule as the PATCH guard: a cart may only name products the post
+    // markets. On create the marketed set IS the submitted one, so this is
+    // the whole check.
+    if (
+      body!.cartProductIds !== undefined &&
+      !cartTicksAreOwnProducts(body!.cartProductIds, body!.productIds!)
+    ) {
+      return NextResponse.json(
+        { error: 'Produk keranjang harus termasuk produk yang dipasarkan' },
+        { status: 400 },
+      )
+    }
     if (body!.picMemberId && !(await resolveActiveMember(db, body!.picMemberId))) {
       return NextResponse.json({ error: 'Anggota tim tidak ditemukan atau tidak aktif' }, { status: 400 })
     }
     const item = (await db.select({ id: contents.id }).from(contents).where(eq(contents.id, body!.contentId!)).limit(1))[0]
     if (!item) return NextResponse.json({ error: 'Content tidak ditemukan' }, { status: 400 })
+    // The duplicate check (one Content × one platform = one Unggahan,
+    // 2026-09-30) lives INSIDE `createUnggahan` and is mapped to a 400 by the
+    // catch below — it has five callers and a rule kept per-caller is a rule
+    // that is one refactor away from being enforced in four places out of
+    // five.
     const account = (
       await db
         .select({ id: accounts.id })
@@ -76,6 +102,12 @@ export async function POST(request: Request) {
       notes: body?.notes,
       picMemberId: body?.picMemberId ?? null,
       productIds: body!.productIds!,
+      // The cart, on the CREATE path as well as the edit. Without it a
+      // publication recorded here could never carry an attestation at all,
+      // however carefully staff filled one in. Both fields, so the column
+      // rows already rely on stays reachable from this path too.
+      ...(typeof body?.cartConfirmed === 'boolean' ? { cartConfirmed: body.cartConfirmed } : {}),
+      ...(body?.cartProductIds !== undefined ? { cartProductIds: body.cartProductIds } : {}),
     })
     // The queue builds itself here rather than on a button (ADR-0023): this is
     // the write that can make a Content eligible — or settle a platform it
@@ -83,6 +115,11 @@ export async function POST(request: Request) {
     await buildQueueForContent(db, body!.contentId!)
     return NextResponse.json({ id }, { status: 201 })
   } catch (error) {
+    // A refused duplicate is the caller's own input, not a server failure —
+    // 400 with the reason, so the form can show it instead of "gagal".
+    if (error instanceof UnggahanDuplicateError) {
+      return NextResponse.json({ error: error.message }, { status: 400 })
+    }
     console.error('POST unggahan failed:', error)
     return NextResponse.json({ error: 'Failed to create unggahan' }, { status: 500 })
   }

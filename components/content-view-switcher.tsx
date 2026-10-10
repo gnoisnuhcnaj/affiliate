@@ -13,6 +13,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { CREATION_METHOD_LABELS, type CreationMethod } from '@/lib/photos'
+import { mergeTagSuggestions } from '@/lib/tags'
 import { ContentAlbumView } from './content-album-view'
 import { ContentTableView } from './content-table-view'
 import { type GalleryPhoto } from './gallery-grid'
@@ -71,6 +72,8 @@ export function ContentViewSwitcher({ contents, products, initialItemId, headerA
   // 'all' | one of CREATION_METHODS | 'unset' — the last one is the worklist:
   // rows that predate the column and still have no method.
   const [methodFilter, setMethodFilter] = useState('all')
+  /** 'all' | one tag. Filtering is by EXACT label, case-insensitively. */
+  const [tagFilter, setTagFilter] = useState('all')
 
   // Brand facet follows the displayed Brand column: the PRIMARY product only.
   const brandOptions = useMemo(
@@ -86,6 +89,15 @@ export function ContentViewSwitcher({ contents, products, initialItemId, headerA
   )
   const picOptions = useMemo(
     () => [...new Set(contents.map((p) => p.picName).filter(Boolean))].sort(),
+    [contents],
+  )
+  /**
+   * Tag facet (2026-10-07). Every tag in use, deduped case-insensitively via
+   * the same helper the picker suggests from — so the filter and the picker can
+   * never offer different spellings of one tag.
+   */
+  const tagOptions = useMemo(
+    () => mergeTagSuggestions(contents.map((p) => ({ tags: p.tags }))),
     [contents],
   )
 
@@ -140,21 +152,28 @@ export function ContentViewSwitcher({ contents, products, initialItemId, headerA
             : methodFilter === 'unset'
               ? p.creationMethod === null || p.creationMethod === undefined
               : p.creationMethod === methodFilter
-        return matchSearch && matchBrand && matchPic && matchMethod
+        // Case-insensitive exact match: "Promo" and "promo" are one tag, the
+        // same rule `normalizeTags` applies when storing them.
+        const matchTag =
+          tagFilter === 'all' ||
+          (p.tags ?? []).some((t) => t.toLowerCase() === tagFilter.toLowerCase())
+        return matchSearch && matchBrand && matchPic && matchMethod && matchTag
       })
-  }, [contents, products, search, brandFilter, picFilter, methodFilter])
+  }, [contents, products, search, brandFilter, picFilter, methodFilter, tagFilter])
 
   const hasFilter =
     search.trim() !== '' ||
     brandFilter !== 'all' ||
     picFilter !== 'all' ||
-    methodFilter !== 'all'
+    methodFilter !== 'all' ||
+    tagFilter !== 'all'
 
   const resetFilters = () => {
     setSearch('')
     setBrandFilter('all')
     setPicFilter('all')
     setMethodFilter('all')
+    setTagFilter('all')
   }
 
   return (
@@ -251,6 +270,25 @@ export function ContentViewSwitcher({ contents, products, initialItemId, headerA
               )}
             </SelectContent>
           </Select>
+
+          {/* Tag filter (2026-10-07). Hidden entirely when no Content carries a
+              tag: an empty dropdown would offer a filter that can only ever
+              return nothing, and the row is tight enough without it. */}
+          {tagOptions.length > 0 && (
+            <Select value={tagFilter} onValueChange={setTagFilter}>
+              <SelectTrigger className="w-[150px]">
+                <SelectValue placeholder="Tag" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Semua tag</SelectItem>
+                {tagOptions.map((tag) => (
+                  <SelectItem key={tag} value={tag}>
+                    {tag}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
           {hasFilter && (
             <Button variant="ghost" onClick={resetFilters}>
               Reset

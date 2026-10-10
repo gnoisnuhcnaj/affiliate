@@ -126,6 +126,24 @@ export const contents = pgTable('contents', {
    * Read with `normalizeUsername`, never compared raw.
    */
   accountUsername: text('account_username'),
+  /**
+   * Free-form labels for grouping and filtering (2026-10-07).
+   *
+   * A jsonb string array rather than a join table: a tag has no identity of
+   * its own — nothing renames one globally, nothing counts its members, and the
+   * only operations are "which labels does this Content carry" and "which
+   * labels exist". A relation table would add a join to answer both.
+   *
+   * NOT NULL with `[]` default, the `commentBlocks` shape (schema.ts:654):
+   * unlike `creationMethod`, an empty list IS the honest value for a row that
+   * predates the column — "no tags" is a fact, not an unknown — so legacy rows
+   * need no backfill and readers never have to tell null from empty.
+   *
+   * Normalisation (trim, drop blanks, case-insensitive dedupe, length/count
+   * caps) lives in `lib/tags.ts#normalizeTags` and runs at every write
+   * boundary; this column stores whatever that returns.
+   */
+  tags: jsonb('tags').$type<string[]>().notNull().default([]),
   uploadedAt: text('uploaded_at').notNull().$defaultFn(nowIso),
 })
 
@@ -476,7 +494,10 @@ export const unggahans = pgTable(
     refreshStatus: text('refresh_status').notNull().default('idle'), // 'idle' | 'queued'
     createdAt: text('created_at').notNull().$defaultFn(nowIso),
   },
-  (table) => [index('unggahans_uploaded_at_idx').on(table.uploadedAt)],
+  (table) => [
+    index('unggahans_uploaded_at_idx').on(table.uploadedAt),
+    uniqueIndex('unggahans_content_platform_unique').on(table.contentId, table.platform),
+  ],
 )
 
 /**

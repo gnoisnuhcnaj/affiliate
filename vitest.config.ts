@@ -15,6 +15,9 @@ export default defineConfig({
     maxWorkers: 4,
   },
   resolve: {
-    alias: { '@': path.resolve(__dirname, '.') },
+    alias: {
+      '@': path.resolve(__dirname, '.'),
+      'server-only': path.resolve(__dirname, 'tests/helpers/server-only.ts'),
+    },
   },
 })

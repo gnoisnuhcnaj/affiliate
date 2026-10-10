@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
 import { requireRole } from '@/lib/api-auth-middleware'
 import { credentialsUnavailableResponse } from '@/lib/api-accounts'
-import { removeEngineKey, setEngineKey } from '@/lib/api-automate-tools'
+import { removeEngineKey, setEngineAccountName, setEngineKey } from '@/lib/api-automate-tools'
 import { logActivity } from '@/lib/activity-log'
 import { credentialsSecretConfigured } from '@/lib/crypto'
 
@@ -39,6 +39,41 @@ export async function PUT(request: Request, { params }: { params: Promise<{ prov
     return NextResponse.json({ ok: true, providerId })
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Gagal menyimpan API key'
+    const status = /tidak dikenal/i.test(message) ? 404 : 500
+    return NextResponse.json({ error: message }, { status })
+  }
+}
+
+/**
+ * PATCH /api/engines/[providerId] — name the operator's account on this tool.
+ *
+ * Admin only, like the credential routes: it names WHO the deployment's tool
+ * access belongs to, which is the same kind of fact as the key.
+ *
+ * Deliberately NOT gated on `CREDENTIALS_SECRET`. That secret guards secrets;
+ * this is a label, stored unencrypted on purpose so that — more to the point —
+ * it SURVIVES the key being cleared. An account does not stop existing when its
+ * key does.
+ */
+export async function PATCH(request: Request, { params }: { params: Promise<{ providerId: string }> }) {
+  const auth = await requireRole('admin')
+  if (!auth.ok) return auth.response
+
+  const { providerId } = await params
+  const body = (await request.json().catch(() => null)) as { accountName?: unknown } | null
+  if (typeof body?.accountName !== 'string') {
+    return NextResponse.json({ error: 'accountName wajib diisi' }, { status: 400 })
+  }
+
+  try {
+    const db = await getDbOrThrow()
+    await setEngineAccountName(db, providerId, body.accountName)
+    // The label, not a credential — but still an event, because "whose account
+    // does this tool access belong to" is exactly what an audit should answer.
+    await logActivity(db, 'engine_account_named', { providerId, by: auth.member.username })
+    return NextResponse.json({ ok: true, providerId })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Gagal menyimpan nama akun'
     const status = /tidak dikenal/i.test(message) ? 404 : 500
     return NextResponse.json({ error: message }, { status })
   }

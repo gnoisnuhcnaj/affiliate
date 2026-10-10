@@ -4,6 +4,7 @@ import { nanoid } from 'nanoid'
 import { getDbOrThrow } from '@/db'
 import { contentProducts, contentSlides, contents, products, teamMembers } from '@/db/schema'
 import { parseCreationMethod, productLinkRow } from '@/lib/photos'
+import { normalizeTags } from '@/lib/tags'
 import { deleteLibraryItem, updateLibraryItem, validateLibraryMedia } from '@/lib/api-library'
 import { deletePhoto } from '@/lib/r2'
 import { requireRole } from '@/lib/api-auth-middleware'
@@ -32,6 +33,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       /** One of CREATION_METHODS. Omit to leave it untouched; never send '' to clear. */
       creationMethod?: string
       /**
+       * Free-form labels (2026-10-07). Replaces the whole list when sent;
+       * omit to leave it untouched. Normalised server-side, so `[]` is the way
+       * to clear every tag.
+       */
+      tags?: string[]
+      /**
        * The handle this Content posts as on every platform (2026-09-26).
        * Normalized server-side; a blank clears it.
        */
@@ -52,7 +59,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       const memberId = body.picMemberId?.trim() || null
       if (memberId) {
         const member = (await db.select().from(teamMembers).where(eq(teamMembers.id, memberId)).limit(1))[0]
-        if (!member) return NextResponse.json({ error: 'PIC tidak ditemukan di anggota tim' }, { status: 400 })
+        if (!member) return NextResponse.json({ error: 'PIC tidak ditemukan di anggota team' }, { status: 400 })
       }
       picUpdate = { picMemberId: memberId }
     }
@@ -70,6 +77,15 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         return NextResponse.json({ error: 'Metode creation tidak dikenali' }, { status: 400 })
       }
       updates.creationMethod = parsed
+    }
+
+    // Tags: the list is REPLACED wholesale when sent, the same contract
+    // `productIds` follows — the picker holds the full set, so a diff would
+    // only give the server a chance to disagree with what is on screen.
+    // Normalised here rather than trusted: the picker trims and dedupes, but
+    // this route is also reachable by script.
+    if (body.tags !== undefined) {
+      updates.tags = normalizeTags(body.tags)
     }
 
     // Featured products are replaced wholesale (ADR-0008): every listed id is

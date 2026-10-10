@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
 import { requireRole } from '@/lib/api-auth-middleware'
-import { credentialsUnavailableResponse, updateAccount, validateAccount, type AccountInput } from '@/lib/api-accounts'
+import { carriesCommissionPii, credentialsUnavailableResponse, updateAccount, validateAccount, type AccountInput } from '@/lib/api-accounts'
 import { credentialsSecretConfigured } from '@/lib/crypto'
 
 export const dynamic = 'force-dynamic'
@@ -26,6 +26,17 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
     if (body.password !== undefined && !credentialsSecretConfigured()) return credentialsUnavailableResponse()
 
+    // Admin-only fields, refused outright for anyone else (2026-09-30). The
+    // same refusal as the create route, from the same helper — an editor
+    // editing a caption must not be able to write a KTP number by sending an
+    // extra field.
+    if (auth.role !== 'admin' && carriesCommissionPii(body)) {
+      return NextResponse.json(
+        { error: 'Hanya admin yang dapat mengisi data verifikasi komisi dan KTP' },
+        { status: 403 },
+      )
+    }
+
     const db = await getDbOrThrow()
     if (!db) throw new Error('Database not available')
 
@@ -35,7 +46,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       return NextResponse.json({ error: 'Username sudah dipakai akun aktif lain di platform itu' }, { status: 409 })
     }
     if (result === 'bad_pic') {
-      return NextResponse.json({ error: 'PIC tidak ditemukan di anggota tim' }, { status: 400 })
+      return NextResponse.json({ error: 'PIC tidak ditemukan di anggota team' }, { status: 400 })
     }
     return NextResponse.json({ ok: true })
   } catch (error) {

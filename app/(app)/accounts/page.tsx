@@ -5,15 +5,13 @@ export const dynamic = 'force-dynamic'
 
 export default async function AccountsPage() {
   await requirePageAccess('/accounts')
+  // No heading row of its own: the panel owns the title, the "Tampilkan arsip"
+  // toggle and the two actions, so they share ONE control row — the arrangement
+  // /content, /brand-product and /team use. A heading here would put the title
+  // in a different flex parent from the buttons, where `ml-auto` cannot reach
+  // the page's right edge.
   return (
     <div className="flex flex-col gap-6">
-      <div>
-        <h2 className="text-2xl font-semibold tracking-tight">Akun</h2>
-        <p className="text-sm text-muted-foreground">
-          Registry login milik tim — platform apa pun, lengkap persona & PIC. Password terenkripsi; pembukaannya
-          selalu tercatat.
-        </p>
-      </div>
       <AccountRegistryPanel />
     </div>
   )

@@ -1,6 +1,7 @@
 import type { DbConnection } from '@/db'
 import { listQueueRowsWithConnection, listSourceUploads } from './api-auto-schedule'
-import { ensureStages, listStages, overallLabel } from './publication-stages'
+import { ensureStagesForRows, listStages, overallLabel } from './publication-stages'
+import { isNull } from 'drizzle-orm'
 import { availabilityForRow } from './publication-dispatch'
 import { platformAccountAvailability, type AutoSchedulePlatform, type QueueAccount } from './auto-schedule'
 import { automateToolConfigured } from './automate-tools/registry'
@@ -20,6 +21,7 @@ async function listRegistryAccounts(db: DbConnection): Promise<QueueAccount[]> {
   const rows = await db
     .select({ id: accounts.id, username: accounts.username, platform: accounts.platform })
     .from(accounts)
+    .where(isNull(accounts.archivedAt))
   return rows
 }
 
@@ -93,10 +95,7 @@ export async function buildWorkspacePayload(db: DbConnection): Promise<Workspace
   // Stages are ensured on read, exactly as the queue page does: rows built
   // before the stage split gain them here instead of looking like brand-new
   // work. Creation is idempotent and writes nothing when they already exist.
-  for (const row of queueRows) {
-    await ensureStages(db, row.id, row.platform)
-  }
-  const stages = await listStages(db, queueRows.map((r) => r.id))
+  const stages = await ensureStagesForRows(db, queueRows)
   const stagesByQueue = new Map<string, typeof stages>()
   for (const stage of stages) {
     const list = stagesByQueue.get(stage.queueId) ?? []

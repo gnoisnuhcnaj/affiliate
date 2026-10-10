@@ -951,6 +951,8 @@ function DataGridProvider<TData extends object>({
   )
 
   const tableState = table.state
+  const tableLayoutKey = JSON.stringify(props.tableLayout)
+  const tableClassNamesKey = JSON.stringify(props.tableClassNames)
 
   // Memoize context value so consumers don't re-render during column resize.
   // Column sizing state is intentionally excluded from deps -- CSS variables
@@ -984,10 +986,8 @@ function DataGridProvider<TData extends object>({
       props.isLoading,
       props.loadingMode,
       props.className,
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-      JSON.stringify(props.tableLayout),
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-      JSON.stringify(props.tableClassNames),
+      tableLayoutKey,
+      tableClassNamesKey,
       tableState.sorting,
       tableState.pagination,
       tableState.columnFilters,

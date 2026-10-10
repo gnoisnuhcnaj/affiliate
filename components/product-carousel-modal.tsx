@@ -407,7 +407,12 @@ export function CarouselBody({
           // swallowing clicks meant for the card underneath.
           <div
             ref={actionsRef}
-            className={`absolute top-0 left-full z-20 ml-[4.25rem] hidden h-full lg:block w-[min(384px,calc(50vw-50dvh*9/16-4.25rem))] pointer-events-none ${isDarkTheme ? 'text-white' : 'text-black'}`}
+            // 416px, matching the Register Produk / Register Content dialogs
+            // (2026-10-07) — the panel and the dialog are the same surface at
+            // two moments, so a reader who registers and then edits must not
+            // land on a narrower column. The `calc` still clamps it on short
+            // windows, where the carousel's own width shrinks first.
+            className={`absolute top-0 left-full z-20 ml-[4.25rem] hidden h-full lg:block w-[min(416px,calc(50vw-50dvh*9/16-4.25rem))] pointer-events-none ${isDarkTheme ? 'text-white' : 'text-black'}`}
           >
           {editOpen && registryProduct ? (
           <div
@@ -494,11 +499,15 @@ export function CarouselBody({
           // idle strip's centered top-1/2) because the strip's own top edge is
           // what we can anchor; its max-h cap equals the card's height, so both
           // positions coincide whenever the queue fills the column.
-          // mr-3 (12px) + the strip's own lg:mr-5 (20px) = 32px — exactly the
-          // idle strip's mr-8, so both columns sit on one line. The two must
-          // keep summing to the same number: they are the same visual column,
-          // just with a different strip inside it.
-          <div className="pointer-events-none absolute top-0 right-full z-10 mr-3 hidden w-0 lg:block">
+          // Margin is mode-dependent, matching the idle strip's column in each
+          // (2026-10-06). Dialog: mr-[3rem] (48px) + the strip's own lg:mr-5
+          // (20px) = 68px — the idle strip's mr-[4.25rem] — which also clears
+          // the -left-12 arrow sitting in the gutter. At the previous 32px the
+          // strip's right edge ran 16px under that arrow. Workspace: mr-3 + 20
+          // = 32px, matching that pane's `pl-44` reservation (arrows are hidden
+          // there). The two must keep summing to the same number PER MODE: they
+          // are the same visual column, just with a different strip inside it.
+          <div className={`pointer-events-none absolute top-0 right-full z-10 hidden w-0 lg:block ${chrome?.fillHeight ? 'mr-3' : 'mr-[3rem]'}`}>
             <div className="pointer-events-auto overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               <ProductPhotoStrip
                 items={editPhotos}
@@ -541,7 +550,7 @@ export function CarouselBody({
               orderRef.current = next
               setSlotOrder(next)
             }}
-            className={`absolute top-1/2 right-full mr-8 flex w-36 -translate-y-1/2 flex-col gap-3 overflow-y-auto [scrollbar-width:none] ${chrome?.fillHeight ? '[--strip-cap:var(--workspace-pane-content)]' : '[--strip-cap:min(calc(100dvh-120px),853px)]'} [&::-webkit-scrollbar]:hidden ${
+            className={`absolute top-1/2 right-full flex w-36 -translate-y-1/2 flex-col gap-3 overflow-y-auto [scrollbar-width:none] ${chrome?.fillHeight ? 'mr-8' : 'mr-[4.25rem]'} ${chrome?.fillHeight ? '[--strip-cap:var(--workspace-pane-content)]' : '[--strip-cap:min(calc(100dvh-120px),853px)]'} [&::-webkit-scrollbar]:hidden ${
               // The cap is a HEIGHT, not a max-height.
               //
               // `max-h` looked right and did nothing: the strip is absolutely
@@ -899,7 +908,9 @@ export function CarouselBody({
 
           {/* Native shadcn arrows, outside the card in the dialog's px-12
               gutters — identical in both modes now that the strip floats and
-              the card never moves (the strip's 68px offset clears them).
+              the card never moves. The strip's dialog offset is 68px (mr-[3rem]
+              + the strip's own lg:mr-5), which clears the 48px gutter these sit
+              in; the Workspace uses 32px because its arrows are hidden.
 
               Hidden in the Workspace (ADR-0028): with the carousel locked to
               one Content they would still page embla to a neighbour that is not

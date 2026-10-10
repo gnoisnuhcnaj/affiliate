@@ -1,7 +1,8 @@
-import { asc, eq, inArray } from 'drizzle-orm'
+import { asc, eq, inArray, isNull } from 'drizzle-orm'
 import type { DbConnection } from '@/db'
-import { accounts, contentProducts, contents, products, unggahans } from '@/db/schema'
-import { detectPlatform } from './api-unggahan'
+import { accounts, contentProducts, contents, productAffiliateLinks, products, unggahans } from '@/db/schema'
+import { effectiveProductLinks } from './products'
+import { detectPlatformByMarker } from './link-validation'
 import { businessDateToday } from './day-window'
 import { parseManualTime } from './wib-time'
 import { getCaptionTemplate } from './settings'
@@ -15,85 +16,84 @@ import type { QueueCandidate, QueueAccount } from './auto-schedule'
  * database — and what stops SQL from leaking into them.
  */
 
-/** The platform a Content must already have been published on to be copied. */
+/** TikTok publication metadata is optional; the chosen handle drives all targets. */
 const SOURCE_PLATFORM = 'tiktok'
 
-/**
- * Build the candidate for one Content.
- *
- * Returns nothing when the Content has not been out on TikTok: there is nothing
- * to copy yet. That is also why "uploaded but not reported" cannot be detected
- * from inside the system — both states look identical here, which is exactly
- * why tiket 05 makes the TikTok link part of creating a Content.
- */
-export async function buildCandidatesForContent(
-  db: DbConnection,
-  contentId: string,
-): Promise<QueueCandidate[]> {
-  const [item] = await db.select().from(contents).where(eq(contents.id, contentId)).limit(1)
-  if (!item) return []
-
-  const published = await db.select().from(unggahans).where(eq(unggahans.contentId, contentId))
-  if (!published.some((u) => u.platform === SOURCE_PLATFORM)) return []
-
-  const sourceUnggahan = published.find((u) => u.platform === SOURCE_PLATFORM)
-  if (!sourceUnggahan) return []
-
-  // Archived Akun are excluded entirely (CONTEXT.md, Arsip Akun): they are
-  // hidden from the registry, so using one — as the source to copy from, or as
-  // a target to copy to — would post through an identity the team retired.
-  const registry = (await db.select().from(accounts)).filter((a) => a.archivedAt === null)
-  const sourceAccount = registry.find((a) => a.id === sourceUnggahan.socialAccountId)
-  // Without the source Akun there is no username to match targets against, so
-  // there is no safe way to pick where to copy to.
-  if (!sourceAccount) return []
-
-  const featured = await db
-    .select()
-    .from(contentProducts)
-    .where(eq(contentProducts.contentId, contentId))
-    .orderBy(asc(contentProducts.position))
-
-  const ids = featured.map((f) => f.productId).filter((id): id is string => Boolean(id))
-  const liveProducts = ids.length > 0 ? await db.select().from(products).where(inArray(products.id, ids)) : []
-  const byId = new Map(liveProducts.map((p) => [p.id, p]))
-
-  // Registry wins over the snapshot (ADR-0001 / ADR-0008): a renamed or
-  // re-linked product propagates to everything that markets it.
-  const productNames = featured.map((f) => f.productId ? byId.get(f.productId)?.name ?? f.productName : f.productName)
-  const primary = featured[0]
-  const primaryLink = primary?.productId
-    ? byId.get(primary.productId)?.shopeeLink ?? primary.shopeeLink
-    : primary?.shopeeLink ?? ''
-
-  return [
-    {
-      contentId: item.id,
-      contentCode: item.contentCode,
-      productNames,
-      productIds: ids,
-      primaryLink,
-      captionTemplate: await getCaptionTemplate(db),
-      sourceAccount: { id: sourceAccount.id, username: sourceAccount.username, platform: sourceAccount.platform },
-      // The Content's CHOSEN handle, which is what targets are matched
-      // against (2026-09-26) — not the TikTok account's, which routinely
-      // carries a different spelling of the same name.
-      identityUsername: item.accountUsername,
-      accounts: registry.map(toQueueAccount),
-      existingPlatforms: [...new Set(published.map((u) => u.platform))],
-      today: businessDateToday(),
-    },
-  ]
+export async function buildCandidatesForContent(db: DbConnection, contentId: string): Promise<QueueCandidate[]> {
+  const rows = await db.select().from(contents).where(eq(contents.id, contentId)).limit(1)
+  return loadCandidates(db, rows)
 }
 
-/** Candidates for every Content that is out on TikTok and still owes work. */
 export async function buildAllCandidates(db: DbConnection): Promise<QueueCandidate[]> {
-  const rows = await db.select({ id: contents.id }).from(contents)
-  const candidates: QueueCandidate[] = []
-  for (const row of rows) {
-    candidates.push(...(await buildCandidatesForContent(db, row.id)))
+  return loadCandidates(db, await db.select().from(contents))
+}
+
+/** Read each relation once, for either a single Content or the whole rebuild. */
+async function loadCandidates(db: DbConnection, rows: (typeof contents.$inferSelect)[]): Promise<QueueCandidate[]> {
+  const eligible = rows.filter((row) => Boolean(row.accountUsername?.trim()))
+  if (eligible.length === 0) return []
+  const contentIds = eligible.map((row) => row.id)
+  const [published, registry, featured, captionTemplate] = await Promise.all([
+    db.select().from(unggahans).where(inArray(unggahans.contentId, contentIds)),
+    db.select().from(accounts).where(isNull(accounts.archivedAt)),
+    db.select().from(contentProducts).where(inArray(contentProducts.contentId, contentIds)).orderBy(asc(contentProducts.position)),
+    getCaptionTemplate(db),
+  ])
+  const productIds = [...new Set(featured.map((row) => row.productId).filter((id): id is string => Boolean(id)))]
+  const [liveProducts, affiliates] = productIds.length > 0 ? await Promise.all([
+    db.select().from(products).where(inArray(products.id, productIds)),
+    db.select().from(productAffiliateLinks).where(inArray(productAffiliateLinks.productId, productIds)),
+  ]) : [[], []]
+  const byProduct = new Map(liveProducts.map((row) => [row.id, row]))
+  const productsByContent = new Map<string, typeof featured>()
+  const uploadsByContent = new Map<string, typeof published>()
+  for (const row of featured) {
+    const group = productsByContent.get(row.contentId) ?? []
+    group.push(row)
+    productsByContent.set(row.contentId, group)
   }
-  return candidates
+  for (const row of published) {
+    const group = uploadsByContent.get(row.contentId) ?? []
+    group.push(row)
+    uploadsByContent.set(row.contentId, group)
+  }
+  const affiliateByProduct = new Map<string, typeof affiliates>()
+  for (const row of affiliates) {
+    const group = affiliateByProduct.get(row.productId) ?? []
+    group.push(row)
+    affiliateByProduct.set(row.productId, group)
+  }
+  const registryById = new Map(registry.map((row) => [row.id, row]))
+  const targetAccounts = registry.map(toQueueAccount)
+  const today = businessDateToday()
+  return eligible.map((item) => {
+    const selected = productsByContent.get(item.id) ?? []
+    const uploads = uploadsByContent.get(item.id) ?? []
+    const source = uploads.find((row) => row.platform === SOURCE_PLATFORM)
+    const sourceAccount = source ? registryById.get(source.socialAccountId) : undefined
+    const primary = selected[0]
+    const live = primary?.productId ? byProduct.get(primary.productId) : undefined
+    const primaryLink = live ? effectiveProductLinks({
+      directShopeeLink: live.shopeeLink,
+      directTiktokLink: live.tiktokLink,
+      affiliateLinks: (affiliateByProduct.get(live.id) ?? []).flatMap((row) =>
+        row.platform === 'shopee' || row.platform === 'tiktok' ? [{ platform: row.platform, link: row.link }] : [],
+      ),
+    }).shopee ?? '' : primary?.shopeeLink ?? ''
+    return {
+      contentId: item.id,
+      contentCode: item.contentCode,
+      productNames: selected.map((row) => row.productId ? byProduct.get(row.productId)?.name ?? row.productName : row.productName),
+      productIds: selected.map((row) => row.productId).filter((id): id is string => Boolean(id)),
+      primaryLink,
+      captionTemplate,
+      sourceAccount: sourceAccount ? toQueueAccount(sourceAccount) : null,
+      identityUsername: item.accountUsername,
+      accounts: targetAccounts,
+      existingPlatforms: [...new Set(uploads.map((row) => row.platform))],
+      today,
+    }
+  })
 }
 
 /**
@@ -125,8 +125,8 @@ export interface PublishedUpload {
  * Two conditions, both necessary:
  * - **has a product.** A Content with no product cannot be marketed either way,
  *   so flagging it would be noise that never clears.
- * - **no TikTok Unggahan.** Auto Schedule copies FROM that publication, so
- *   without it the Content is invisible to the queue.
+ * - **no TikTok Unggahan.** TikTok recording remains outstanding; other
+ *   platforms can still publish independently through the chosen handle.
  */
 export function needsTiktokBackfill(input: {
   /** Every platform this Content already has an Unggahan on. */
@@ -155,7 +155,7 @@ export function needsTiktokBackfill(input: {
  * is what made this bug invisible in the first place.
  *
  * This had been a third copy of the date rule (the others being
- * `validateQuickReportSections` and `parseManualTime`), inline in the backfill
+ * `validateUnggahan`'s and `parseManualTime`'s), inline in the backfill
  * route — where anchoring on the day alone made it reject every value that
  * carried an hour, silently replacing the operator's time with today's date.
  * Delegating is what keeps that from happening a fourth time.
@@ -172,8 +172,8 @@ export function parsePublicationDate(raw: string | null | undefined, fallback: s
  * Validate the TikTok publication a Content claims to come from.
  *
  * Returns an Indonesian message, or null when the pair is usable — the same
- * contract as `validateUnggahan` and `validateQuickReportSections`, so the
- * route and the form agree on one set of rules.
+ * contract as `validateUnggahan`, so the route and the form agree on one set
+ * of rules.
  *
  * Live here rather than in the route so both ends can share it: a rule that
  * only existed server-side would let the client accept input the server then
@@ -186,8 +186,18 @@ export function validateTiktokPublication(input: {
   if (!input.accountId?.trim()) return 'Akun TikTok wajib dipilih'
   const link = input.link?.trim() ?? ''
   if (!link) return 'Link TikTok wajib diisi'
-  // Subdomain-aware, so the short links staff copy from the app pass.
-  if (detectPlatform(link) !== 'tiktok') return 'Link harus berasal dari TikTok'
+  // `detectPlatformByMarker`, NOT `detectPlatform` — the same one the form
+  // uses. `detectPlatform` reads the HOST only, so it returned null for a
+  // bare `tiktok.com/@akun/video/1` (no scheme → `new URL` throws → caught →
+  // null), which this rule then read as "not TikTok". Staff pasted the link
+  // exactly as it appears, the form accepted it, and the POST refused it with
+  // "Link harus berasal dari TikTok" — a message the form never shows,
+  // because the form never produces it.
+  //
+  // `detectPlatformByMarker` also retries a scheme-less host, and additionally
+  // consults the whole string for redirector links. Both are wanted here:
+  // staff copy whatever the share sheet produced.
+  if (detectPlatformByMarker(link) !== 'tiktok') return 'Link harus berasal dari TikTok'
   return null
 }
 

@@ -3,6 +3,7 @@
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { type ColumnDef, type SortingState, useTable } from '@tanstack/react-table'
 import {
   DataGrid,
@@ -25,6 +26,7 @@ import { affiliateAccountLabel, affiliateLinkLabel } from '@/lib/affiliate-label
 import { canEditAffiliateLinks } from '@/lib/pages'
 import { useCurrentUser } from '@/hooks/use-current-user'
 import { type PicMemberOption } from './gallery-upload-sheet'
+import { TruncatedCell, useIsClipped } from './truncated-cell'
 
 // List view on Brand Product. Filtering happens in ProductViewSwitcher
 // (shared with Gallery view); this component renders the slice it receives.
@@ -162,7 +164,11 @@ export function ProductsList({
         enableSorting: false,
         enableHiding: false,
         size: 70,
-        enableResizing: false,
+        // Frozen to its own size instead of `enableResizing: false` (2026-10-02):
+        // every column is draggable, and the columns that must not get narrower
+        // say so with a minSize floor. A blacklist flag was the reason "cannot
+        // resize" and "resize does nothing" looked like the same thing.
+        minSize: 70,
       },
       {
         accessorKey: 'brand',
@@ -172,13 +178,17 @@ export function ProductsList({
           row.original.brand ? <Badge variant="secondary">{row.original.brand}</Badge> : null,
         sortFn: 'text',
         size: 140,
-        enableResizing: false,
+        minSize: 90,
       },
       {
         accessorKey: 'name',
         id: 'name',
         header: ({ column }) => <DataGridColumnHeader title="Nama Produk" column={column} visibility />,
-        cell: ({ row }) => <span className="font-medium">{row.original.name}</span>,
+        cell: ({ row }) => (
+          <TruncatedCell className="font-medium" value={row.original.name}>
+            {row.original.name}
+          </TruncatedCell>
+        ),
         sortFn: 'text',
         size: 200,
       },
@@ -226,7 +236,7 @@ export function ProductsList({
         accessorFn: (p) => accountLabel(p, 'shopee'),
         sortFn: 'text',
         size: 140,
-        enableResizing: false,
+        minSize: 90,
       },
       {
         id: 'affiliateTiktokLink',
@@ -252,7 +262,7 @@ export function ProductsList({
         accessorFn: (p) => accountLabel(p, 'tiktok'),
         sortFn: 'text',
         size: 140,
-        enableResizing: false,
+        minSize: 90,
       },
       {
         accessorKey: 'picName',
@@ -267,7 +277,7 @@ export function ProductsList({
         accessorFn: (p) => p.picName ?? '',
         sortFn: 'text',
         size: 130,
-        enableResizing: false,
+        minSize: 80,
       },
       {
         accessorKey: 'createdAt',
@@ -278,7 +288,7 @@ export function ProductsList({
         ),
         sortFn: 'datetime',
         size: 180,
-        enableResizing: false,
+        minSize: 120,
       },
     ]
 
@@ -309,7 +319,9 @@ export function ProductsList({
         size: 120,
         enableSorting: false,
         enableHiding: false,
-        enableResizing: false,
+        // Floor, not a lock: the button stays readable at its default width
+        // while the column can still grow for a longer label.
+        minSize: 120,
       },
     ]
   }, [showAffiliateAction])
@@ -335,7 +347,11 @@ export function ProductsList({
         emptyMessage="Tidak ada produk yang cocok."
         onRowClick={openRow}
         tableLayout={{
-          width: 'auto',
+          // 'fixed', not 'auto' (2026-10-02): with `auto` the browser sizes the
+          // table from cell CONTENT and ignores both `<colgroup>` and the
+          // `--col-*-size` variables the grid writes. The drag then worked but
+          // was invisible — the width snapped back to whatever the text needed.
+          width: 'fixed',
           columnsResizable: true,
           columnsMovable: true,
           columnsVisibility: true,
@@ -449,17 +465,35 @@ export function ProductsList({
  * width; the browser still sizes the column from its content.
  */
 function LinkCell({ link }: { link?: string | null }) {
+  const { ref, clipped } = useIsClipped(link)
   if (!link) return <span className="text-muted-foreground text-sm">—</span>
-  return (
+
+  const anchor = (
     <a
+      ref={ref}
       href={link}
       target="_blank"
       rel="noopener noreferrer"
       onClick={(e) => e.stopPropagation()}
-      title={link}
-      className="inline-block max-w-[200px] truncate align-middle text-sm text-primary hover:underline"
+      // `block max-w-full`, not `inline-block max-w-[200px]` (2026-10-02):
+      // a fixed max-width ignored the column width, so narrowing the column
+      // left the link at 200px inside a narrower cell, the text wrapped, and
+      // the row grew taller.
+      className="block min-w-0 max-w-full truncate text-sm text-primary hover:underline"
     >
       {link}
     </a>
+  )
+
+  // Hover reveals the full URL ONLY while the cell is actually clipping it —
+  // a link that fits is already fully readable, and a tooltip on every row
+  // trains the eye to skip them (see truncated-cell.tsx).
+  if (!clipped) return anchor
+
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{anchor}</TooltipTrigger>
+      <TooltipContent className="max-w-sm break-all">{link}</TooltipContent>
+    </Tooltip>
   )
 }

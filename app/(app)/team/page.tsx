@@ -5,14 +5,13 @@ export const dynamic = 'force-dynamic'
 
 export default async function TeamPage() {
   await requirePageAccess('/team')
+  // No heading row here: TeamPanel owns it, together with "+ New Team", so the
+  // two are siblings in ONE control row — the arrangement /content and
+  // /brand-product use. Splitting them across the page/panel boundary put the
+  // button in a flex parent of its own, where `ml-auto` cannot reach the page's
+  // right edge.
   return (
     <div className="flex flex-col gap-6">
-      <div>
-        <h2 className="text-2xl font-semibold tracking-tight">Tim</h2>
-        <p className="text-sm text-muted-foreground">
-          Master pelaku operasional: human yang memproduksi & mengunggah konten, plus nama agent.
-        </p>
-      </div>
       <TeamPanel />
     </div>
   )
