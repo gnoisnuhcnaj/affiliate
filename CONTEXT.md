@@ -19,12 +19,16 @@ Identitas tunggal satu Content yang ditetapkan server saat upload: nomor urut gl
 _Avoid_: kode konten, prefix ID (ambigu dengan huruf jenis)
 
 **Tag**:
-Label bebas untuk mengelompokkan dan mencari Content. Operator boleh memilih saran yang sudah ada atau mengetik Tag baru; tidak ada registry Tag terpisah. Satu Content dapat memiliki beberapa Tag. Tag yang hanya berbeda kapitalisasi dianggap sama dan spasi berlebih dirapikan. Tag Content juga ditampilkan pada Unggahannya.
+Label terdaftar berwarna untuk mengelompokkan dan mencari Content. Registry dapat dilihat semua pengguna dashboard; hanya admin dapat mendaftarkan, mengganti nama/warna, serta mengarsipkan Tag. Register/edit Content hanya memilih Tag aktif yang telah terdaftar, bukan membuat Tag lewat field. Satu Content dapat memiliki beberapa Tag berurutan. Rename/warna berlaku pada Tag yang sama di semua Content dan Unggahan. Arsip melarang relasi baru tetapi mempertahankan relasi lama sampai dilepas. Nama yang hanya berbeda kapitalisasi atau spasi berlebih dianggap sama.
 _Avoid_: kategori, label (terlalu generik), koleksi (fitur itu sudah dihapus, ADR-0007)
 
 **Metode Creation**:
 Cara sebuah Content dihasilkan: **AI Generate**, **Re-edit Asset**, atau **Self Shoot**. Berbeda dari jenis Content yang mengikuti format medianya. Dipilih operator saat registrasi; Content lama yang asal pembuatannya belum diketahui ditampilkan sebagai "Belum diisi", bukan diberi metode hasil tebakan.
 _Avoid_: jenis (itu format media), metode post (itu `auto`/`manual` pada Unggahan), sumber
+
+**Creator**:
+Orang pembuat Content yang dipilih dari Team, baik Staff human aktif maupun Freelance aktif. Creator adalah peran atribusi, bukan registry orang terpisah: admin mengelola orangnya di /team. Identitas atribusi internal tetap memakai ID Creator stabil agar Content lama tidak putus. Creator legacy yang belum terhubung tetap terbaca pada Content lama, tetapi tidak tersedia untuk penugasan baru; admin menghubungkan manual lewat Team tanpa mencocokkan nama otomatis. Berbeda dari PIC Register dan hak login; Freelance tidak otomatis memperoleh akses dashboard/PIC. Arsip melarang penugasan baru tanpa menghapus atribusi lama. Nama Staff mengikuti Team live dan nama Freelance dikelola di tab Freelance. Satu Creator wajib dipilih untuk Content baru; Content lama yang belum diketahui tetap kosong.
+_Avoid_: PIC (penanggung jawab/register), Akun (registry platform), Metode Creation (cara pembuatan)
 
 **Judul**:
 Nama tampilan opsional satu item Content (legacy — tidak lagi wajib dan sudah tidak ada di form). Label tampilan memakai Judul bila ada, lalu fallback "brand · product" dari Produk Utama, terakhir ID Content.
@@ -135,7 +139,7 @@ Penyuntingannya dijaga **revisi**: simpan yang membawa revisi usang ditolak, dan
 _Avoid_: caption per platform, template global (itu aturan pembentukan teks, bukan materi satu Content)
 
 **Komentar Sendiri**:
-Komentar pada Postingan Utama milik Akun yang sama, berisi teks tambahan dan Link Affiliate produk. Tahap publikasi terpisah dengan URL dan waktu sendiri; bukan komentar Hermes pada postingan orang lain. Pada Auto Schedule, Threads dan Facebook memakai tahap ini; Shopee tidak memakainya — produk Shopee masuk lewat Keranjang Produk. Tahap ini dicatat manual karena Automate Tools yang saat ini dipakai belum mendukung komentar otomatis. Ketidaktersediaan komentar otomatis tidak membatalkan Postingan Utama yang sudah tayang.
+Komentar atau balasan pada Postingan Utama milik Akun yang sama, berisi teks tambahan dan Link Affiliate produk; bukan komentar Hermes pada postingan orang lain. Facebook tetap memakai tahap terpisah yang dicatat manual. Threads memakai satu langkah publikasi: pada Auto melalui Buffer, Postingan Utama dan balasan disiapkan serta dikirim bersama sebagai thread baru. Ini bukan kemampuan menambahkan balasan otomatis ke posting lama. Shopee tidak memakainya — produk masuk lewat Keranjang Produk. Histori komentar Threads lama tetap fakta tersendiri; posting lama tanpa balasan tidak dianggap pernah mengirim balasan hanya karena langkahnya kini satu.
 _Avoid_: Posting (istilah komentar Hermes), caption, Unggahan kedua
 
 **Postingan Utama**:
@@ -154,7 +158,7 @@ Dua mekanismenya berbeda dan tidak boleh dicampur:
 _Avoid_: Komentar Sendiri, daftar link komentar, tahap keranjang, syarat penyimpanan
 
 **Antrean Auto Schedule**:
-Satu pekerjaan publikasi satu Content × satu platform tujuan × satu Akun tujuan. Bukan Unggahan: Postingan Utama yang sudah tayang dan diketahui URL-nya menghasilkan Unggahan. Selesainya pekerjaan mencakup seluruh tahap yang berlaku: Postingan Utama dan Komentar Sendiri untuk Threads/Facebook, atau **Postingan Utama saja** untuk Shopee — Keranjang Produk-nya adalah prasyarat, bukan tahap kedua. Pekerjaan dibentuk dari Content dan Akun Konten yang dipilih; tidak perlu menunggu Unggahan TikTok dicatat dan tidak ada tombol penyusunan antrean tersendiri. Semantik dua tahap disepakati 2026-09-10; model Shopee disederhanakan jadi satu tahap pada 2026-09-15 (ADR-0026).
+Satu pekerjaan publikasi satu Content × satu platform tujuan × satu Akun tujuan. Bukan Unggahan: Postingan Utama yang sudah tayang dan diketahui URL-nya menghasilkan Unggahan. Selesainya pekerjaan mencakup seluruh tahap yang berlaku: Postingan Utama dan Komentar Sendiri terpisah untuk Facebook; **satu publikasi root + balasan** untuk Threads Auto melalui Buffer; atau **Postingan Utama saja** untuk Shopee — Keranjang Produk-nya adalah prasyarat, bukan tahap kedua. Pekerjaan dibentuk dari Content dan Akun Konten yang dipilih; tidak perlu menunggu Unggahan TikTok dicatat dan tidak ada tombol penyusunan antrean tersendiri. Semantik dua tahap disepakati 2026-09-10; model Shopee disederhanakan jadi satu tahap pada 2026-09-15 (ADR-0026).
 _Avoid_: jadwal, tugas (itu Task milik agent), antrian
 
 **Lapor Manual**:
@@ -178,12 +182,24 @@ Cara akun "dihapus": disembunyikan dari tampilan default dengan `archivedAt`, ta
 _Avoid_: hapus akun, soft delete (istilah teknis)
 
 **Automate Tools**:
-Layanan pihak ketiga yang dipakai aplikasi untuk menerbitkan konten ke platform — PostNify untuk sekarang, dan tool tersendiri untuk TikTok (browser) maupun Shopee (perangkat) di masa depan (ADR-0022). Yang otomatis adalah unggahannya; "tool" adalah alat yang melakukannya. Satu Akun ditautkan ke satu akun miliknya di tool tersebut, dan statusnya dibaca dengan **Status Koneksi Automate Tools**. Kunci API-nya disimpan terenkripsi di aplikasi, jadi bisa diisi dari dialog tanpa akses server — dengan menempel kunci, atau dengan menyambungkan lewat halaman otorisasi tool itu sendiri tanpa perlu terminal (ADR-0035, ADR-0036). Kuncinya tetap milik akun staf di sisi tool; yang berubah hanya cara memperolehnya.
+Layanan pihak ketiga yang dipakai aplikasi untuk menerbitkan konten ke platform — PostNify dan Buffer untuk Threads/Facebook Pages, serta tool tersendiri untuk TikTok (browser) maupun Shopee (perangkat) di masa depan (ADR-0022). Yang otomatis adalah unggahannya; "tool" adalah alat yang melakukannya. Satu Akun ditautkan ke satu akun miliknya di tool tersebut, dan statusnya dibaca dengan **Status Koneksi Automate Tools**. Kunci API-nya disimpan terenkripsi di aplikasi, jadi bisa diisi dari dialog tanpa akses server — dengan menempel kunci, atau dengan menyambungkan lewat halaman otorisasi tool itu sendiri tanpa perlu terminal (ADR-0035, ADR-0036). Kuncinya tetap milik akun staf di sisi tool; yang berubah hanya cara memperolehnya.
 _Avoid_: mesin/Mesin (metafora yang perlu diganti), engine (istilah kode), Auto Schedule (itu antrean, bukan alatnya)
 
 **Status Koneksi Automate Tools**:
-Keadaan sambungan sebuah Akun ke Automate Tools — empat, bukan dua, dan seluruhnya ditulis dalam bahasa Inggris karena kolom ini berdiri sendiri. **Connected**: tool itu mengenalinya dan username + platform-nya cocok. **Disconnected**: pernah disambung, kini tidak dikenali lagi, biasanya karena token kedaluwarsa. **Wrong Account**: sambungannya hidup dan sehat, tapi menunjuk akun atau platform yang berbeda dari yang tercatat di tabel Akun (ADR-0037). **Not Connected**: belum disambungkan, sudah disambungkan tetapi belum pernah diperiksa, atau toolnya tidak memberi cukup informasi untuk dipastikan. Dua keadaan terakhir sengaja dipisah: menyambungkan bukan memverifikasi, sehingga Akun yang baru saja disambungkan tetap "Not Connected" sampai koneksinya diperiksa — dan muncul sebagai "needs checking". "Not Connected" bukan kegagalan. "Wrong Account" juga gagal, tapi perbaikannya berlawanan dengan "Disconnected": sambungannya tidak putus, jadi yang harus diperbaiki adalah memilih ulang akunnya atau membetulkan username — menyambung ulang tool tidak akan pernah menolong. "Not Connected" bukan sinonim "Disconnected": yang pertama belum pernah ada, yang kedua pernah ada lalu putus.
+Keadaan sambungan sebuah Akun ke Automate Tools — empat, bukan dua, dan seluruhnya ditulis dalam bahasa Inggris karena kolom ini berdiri sendiri. **Connected**: tool mengenali akun dan identitas platformnya cocok. Untuk Facebook Page Buffer, identitas memakai Page ID yang tujuan/link-nya dikonfirmasi operator—bukan menganggap nama Page sebagai username. **Disconnected**: pernah disambung, kini tidak dikenali lagi, biasanya karena token kedaluwarsa. **Wrong Account**: sambungannya hidup dan sehat, tapi menunjuk akun atau platform yang berbeda dari yang tercatat di tabel Akun (ADR-0037). **Not Connected**: belum disambungkan, sudah disambungkan tetapi belum pernah diperiksa, atau toolnya tidak memberi cukup informasi untuk dipastikan. Dua keadaan terakhir sengaja dipisah: menyambungkan bukan memverifikasi, sehingga Akun yang baru saja disambungkan tetap "Not Connected" sampai koneksinya diperiksa — dan muncul sebagai "needs checking". "Not Connected" bukan kegagalan. "Wrong Account" juga gagal, tapi perbaikannya berlawanan dengan "Disconnected": sambungannya tidak putus, jadi yang harus diperbaiki adalah memilih ulang akunnya atau membetulkan username — menyambung ulang tool tidak akan pernah menolong. "Not Connected" bukan sinonim "Disconnected": yang pertama belum pernah ada, yang kedua pernah ada lalu putus.
 _Avoid_: status postnify (nama vendor), koneksi aktif, terautentikasi (menyiratkan verifikasi yang belum tentu terjadi)
+
+**Organisasi Buffer**:
+Ruang kerja Buffer yang menaungi channel-channel tim. Dipilih admin secara eksplisit saat menyambungkan personal API key; kunci tidak otomatis dibatasi pada organisasi itu oleh Buffer. Aplikasi memakai hanya organisasi yang dipilih untuk publikasi. Mengganti organisasi tidak boleh memindahkan pekerjaan yang sudah dikirim ke tujuan baru.
+_Avoid_: akun utama (ambigu dengan Akun Konten), channel (itu akun platform di dalam organisasi)
+
+**Koneksi Buffer**:
+Satu sambungan aplikasi ke satu organisasi Buffer milik satu pemilik akun Buffer. Beberapa koneksi dapat disimpan sekaligus; labelnya mengikuti nama organisasi. Akun sosial memilih koneksi dan channel secara eksplisit. Mengarsipkan koneksi menghentikan publikasi baru, bukan menghapus akses histori. Nama organisasi bukan identitas unik dan bukan quota yang dapat digabung.
+_Avoid_: akun sosial (itu Akun platform), provider (Buffer tetap satu provider)
+
+**Tujuan Publikasi**:
+Automate Tools, koneksi dan organisasi bila berlaku, dan channel yang dipakai pada satu percobaan publikasi. Tujuan ditetapkan sebelum pengiriman dan tetap dipakai untuk membaca hasilnya; mengganti tautan Akun kemudian tidak mengubah pekerjaan yang sudah berjalan.
+_Avoid_: akun sekarang (bisa berubah sesudah pengiriman), ID post saja (tidak unik lintas tool)
 
 **Riwayat Akun**:
 Catatan setiap perubahan nilai field sebuah Akun: nilai lama → baru + waktu, termasuk nilai password lama (terenkripsi). Belum mencatat siapa pengubahnya (auth per-user kini memungkinkan — menyusul bila perlu, lihat ADR-0010).
@@ -207,6 +223,35 @@ _Avoid_: live metrics, snapshot post
 Likes, replies, reposts, quotes pada satu postingan Threads.
 _Avoid_: metrik, stats (tanpa konteks)
 
+### Creator Space
+
+**Creator Space**:
+Halaman /creator-space untuk kiriman, preview dan diskusi dengan panel/tabel bersama bagi staff dan Creator. Staff admin/editor melihat seluruh kiriman sesuai akses; Creator hanya miliknya, Status/Payment read-only dan tanpa aksi import library. URL lama /freelance dan /freelance/login tetap redirect. Freelance adalah status kerja, bukan nama fitur.
+
+**Creator dengan login portal**:
+Creator berstatus Freelance yang diberi login portal tersendiri oleh admin melalui Team → Creator. Bukan staff berperan viewer/editor; hanya dapat melihat dan mengirim hasil sendiri. Arsip profil/Creator atau perubahan status Creator menghentikan akses portal.
+
+**Kiriman Creator**:
+Catatan hasil edit berjudul, satu brand terdaftar, tanggal selesai, serta link satu file Drive publik. Bukan Content library atau Unggahan. Status Need Review, Approve, Reject; setiap perubahan link merupakan versi baru. Need Review/Reject dapat direvisi; Approve terkunci bagi freelancer.
+
+**Kode Creator / Kode Konten**:
+Kode freelancer permanen dialokasikan server (`FR-001`, `FR-002`, dst.). Setiap kiriman mendapat nomor berurutan per freelancer (`FR-001-0001`); revisi, perubahan login, dan arsip tidak mengganti kode. Digit adalah panjang minimum, bukan batas nomor. Kode tampilan bukan kredensial atau izin akses. ID Content library tetap terpisah melalui tautan `linkedContentId`.
+
+**Diskusi Creator Space**:
+Percakapan tersimpan per kiriman, dapat dibuka sebagai panel tambahan oleh pemilik kiriman dan reviewer berwenang. Setiap versi mempunyai room diskusi sendiri; tab preview menentukan room aktif dan pagination pesan dibatasi pada versi itu. Pesan lama tetap pada versi sumber, bukan dipindahkan ke room baru. Reply menyimpan relasi ke pesan chat dalam kiriman dan versi yang sama; kutipan nama/teks sumber tetap tersedia walau pesan sumber berada di halaman sebelumnya. Keputusan review tetap untuk versi terbaru, bukan otomatis versi yang sedang dipreview.
+
+**Sinkronisasi Creator Space**:
+SSE menyampaikan notifikasi perubahan setelah transaksi PostgreSQL commit; browser memuat ulang data lewat API sesuai hak akses. Staff dan Creator memakai stream terpisah, Creator hanya miliknya. NOTIFY bukan penyimpanan event durable: reconnect melakukan resync snapshot dan fallback polling diberi label Sinkron berkala. Chat, status/revisi, Payment dan hasil Add to Library memakai jalur perubahan yang sama; tidak memerlukan Supabase Auth/Realtime. Draft dan history chat yang dimuat tidak dihapus saat pembaruan.
+
+**Review Creator Space**:
+Keputusan admin/editor atas versi terbaru suatu kiriman. Kolom Status dan tombol Review di composer membuka dialog yang sama; Send menyimpan keputusan sekaligus pesan chat dalam satu transaksi. Need Revise (nilai internal rejected) memerlukan alasan; Approve boleh tanpa catatan. Retry request yang sama tidak membuat chat/keputusan ganda. Review lama tanpa pesan terkait tetap ditampilkan sebagai event histori. Tanggal, alasan, reviewer dan link versi lama tetap ada di riwayat; mengirim revisi mengembalikan status Need Review tanpa menghapus keputusan sebelumnya.
+
+**Payment Creator Space**:
+Pencatatan pembayaran manual per kiriman, bukan transfer uang. Kolom kosong sebelum Approve; setelah Approve tampil Ready To Pay sampai admin/editor menandai PAID. Waktu dan staff pencatat disimpan server, tampil pada Riwayat. Freelancer hanya melihat miliknya. PAID tidak dapat dibatalkan lewat UI, tidak memicu impor ke library atau publikasi.
+
+**Auto Register**:
+Aksi admin pada kiriman Approve melalui kolom Library → Add to Library untuk mengambil satu media Drive publik, menyimpannya ke object storage dan mencatat satu Content dengan Creator kiriman. Membuka form Register Content yang sama dengan + New Content, dengan sumber media Drive dan Creator terkunci dari kiriman. Admin memilih produk/PIC/metode creation serta Tag terdaftar opsional sebelum submit. Bukan auto-publish; kiriman tetap catatan terpisah dengan tautan Content. Link privat/folder/konfirmasi/quota tidak dijanjikan dapat diimpor.
+
 ### Tim
 
 **Anggota Tim**:
@@ -224,6 +269,26 @@ _Avoid_: role (di UI pakai Peran), level, jabatan, admin (sebagai istilah bebas 
 **Akses Halaman**:
 Daftar halaman dashboard yang boleh dibuka sebuah Anggota Tim human (lihat ADR-0011): admin mencentang per halaman di dialog Tim; Overview & Documentation selalu terbuka dan admin tak pernah dibatasi. Kosong (NULL) = semua halaman. Sidebar menyembunyikan halaman yang tidak diizinkan dan guard server me-redirect akses langsung via URL ke Overview. Mengatur "apa yang boleh dilihat"; Peran mengatur "apa yang boleh ditulis".
 _Avoid_: permission (di UI pakai Akses Halaman), menu access, visibility
+
+### Identitas lintas aplikasi — kode opt-in, belum cutover produksi
+
+**Identitas Staff Perusahaan**:
+Identitas autentikasi terpusat milik satu staff, ditautkan eksplisit ke principal lokal beberapa aplikasi (ADR-0047). Satu UUID Auth dapat dipakai untuk Affiliate dan Konveksi; bukan berarti otomatis berhak membuka keduanya. Tidak mengganti ID Anggota Tim existing. Login lokal di atas masih berlaku sampai cutover teruji.
+
+**Keanggotaan Perusahaan**:
+Hubungan aktif Identitas Staff Perusahaan dengan perusahaan ber-ID stabil. Bukan Peran aplikasi; pengelola perusahaan tidak otomatis admin semua aplikasi.
+
+**Izin Aplikasi**:
+Grant eksplisit untuk satu identity pada satu perusahaan dan aplikasi. Tanpa grant aktif, akses ditolak. Setelah lolos, Peran, Akses Halaman dan capability lokal tetap diperiksa; grant bukan izin semua aksi. Kode runtime opt-in memeriksanya pada session mapped (ADR-0048), tetapi belum diaktifkan/terverifikasi di produksi.
+
+**Principal Lokal**:
+Identitas operasional dalam aplikasi, misalnya ID Anggota Tim Affiliate yang tetap dirujuk history/PIC/Payment. Identity pusat dipetakan berdasarkan perusahaan + aplikasi; tidak dihubungkan hanya karena nama/email sama. Identity login portal freelancer terpisah dan tidak mendapat izin staff. Staff yang menjadi Creator untuk atribusi Content tetap dapat memakai identity staff; atribusi bukan login portal.
+
+**Login Auth / Migrasi Login**:
+Operasi eksplisit per orang untuk memindahkan credential ke Supabase, bukan edit profil biasa. Reservasi IAM memblokir password/cookie legacy bahkan saat hasil remote pending/uncertain atau provider flag rollback. Session mapped opaque disimpan server-side; admin memerlukan TOTP MFA. Company owner mengelola provisioning/reset, bukan setiap app admin otomatis. Production cutover dan recovery belum terverifikasi; lihat ADR-0048.
+
+**Shared Identity / SSO**:
+Shared Identity berarti identitas/kredensial yang sama dapat digunakan beberapa aplikasi. SSO berarti login pusat dapat mengautentikasi aplikasi lain tanpa mengulang password melalui flow standar yang terverifikasi. Bukan membagikan cookie/secret ke seluruh subdomain. Keduanya belum diaktifkan; lihat ADR-0047 untuk compatibility dan session gates.
 
 ### Agent
 

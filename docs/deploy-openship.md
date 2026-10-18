@@ -2,16 +2,103 @@
 
 Panduan deploy dashboard Affiliate LivouGroup ke VPS via [openship](https://github.com/oblien/openship). Produksi berjalan di `https://affiliate.livougroup.com`.
 
+## Supabase Auth opt-in — belum diaktifkan produksi (2026-10-18)
+
+Kode runtime baru memakai SDK Supabase server-only, private schema IAM (migration0056–0059), opaque cookie/session DB, refresh terkoordinasi dan MFA admin. **Ini tidak berarti cutover produksi sudah siap**: baca [readiness](supabase-auth-readiness.md), [development isolation](supabase-auth-development.md), dan [ADR-0048](adr/0048-session-auth-opaque-dan-migrasi-opt-in.md). Produksi tetap legacy sampai canary eksplisit. Tidak perlu mengubah storage/CREDENTIALS_SECRET/JWT signing key.
+
+Env server (lihat `.env.example`): `AUTH_PROVIDER` default legacy, `SUPABASE_AUTH_URL` gateway origin HTTPS, `SUPABASE_AUTH_PUBLIC_KEY`, server-only `SUPABASE_AUTH_ADMIN_KEY` untuk provisioning/reset, `AUTH_ORGANIZATION_ID`, `AUTH_APPLICATION_ID`, `AUTH_APP_ORIGIN` origin aplikasi HTTPS, dan token operator sementara `AUTH_OWNER_BOOTSTRAP_TOKEN`. Jangan gunakan NEXT_PUBLIC_ untuk admin key. Gateway issuer JWT harus cocok `${SUPABASE_AUTH_URL}/auth/v1`; verifikasi di isolated target, jangan ganti signing keys sebagai workaround.
+
+Sebelum deploy migration: backup app+Auth schema dan key terenkripsi, uji restore terpisah, cek migration0040 unique Unggahan preflight serta semua migration uncommitted0041–0059 dalam scope rilis. Auto-migrate terjadi saat start; deploy backend bisa mengubah schema sebelum provider flag diaktifkan. Jangan push keseluruhan dirty tree tanpa review. IAM schema jangan ditambahkan ke exposed PostgREST schemas, dan anon/authenticated tidak boleh bisa membacanya. ORM credential existing yang luas belum otomatis least-privilege; audit sebelum onboarding app kedua.
+
+Bootstrap owner: login admin legacy, konfigurasi token operator sementara, lakukan `POST /api/team/auth/bootstrap` dengan `x-auth-bootstrap-token`, Origin sama app, body email nyata+password baru+`emailOwnershipConfirmed:true`. Ini langkah account migration yang perlu persetujuan konkret; bukan command fixture. Reservasi menutup credential/cookie legacy principal tersebut. Setelah sukses, login ulang dengan username/password baru dan setup/verifikasi TOTP. Hapus token operator sesudah owner dan recovery terverifikasi. Timeout: jangan ulangi create; operasi uncertain perlu UUID remote+bukti server-written operation, rekonsiliasi operator `/api/setup/auth-reconcile` (token operator, exact operationId/subject/staffId). Tidak mengadopsi dari nama/email; tidak delete remote user. Jika remote tidak pernah dibuat, belum ada retry otomatis: jangan hapus marker secara ad hoc.
+
+Company owner+admin aplikasi dapat memakai Team → Login Auth untuk provision/reset per-orang (`POST /api/team/auth`); ordinary Edit bukan reset Auth. Status pending/uncertain tetap memblokir legacy. Creator memakai identity/email/UUID terpisah dan hanya portal miliknya. Rekonsiliasi biasa `/api/team/auth/reconcile` company-owner-only. Logout mencabut opaque row lokal; reset memajukan identity revision sebelum remote request. `AUTH_PROVIDER=legacy` **bukan rollback** untuk enrolled principal. Jangan rollback ke binary lama yang tidak mengenal IAM marker: bisa menghidupkan scrypt/cookie lama. Pertahankan schema/marker dan deploy recovery build yang failclosed.
+
+Email SMTP masih noop dari log terakhir: tidak ada invitation/recovery email yang dianggap bekerja. Provisioning menggunakan admin-verified real email dan admin-issued password via jalur aman; MFA lost-factor dan first-owner recovery wajib diuji sebelum canary. Jangan masukkan fixture/test data ke produksi. Semua acceptance login/MFA/refresh/logout/reset/revocation/restore harus diuji di target terisolasi; fullsuite mocks/PGlite dan build bukan bukti readiness produksi.
+
+## Realtime Creator Space (2026-10-18)
+
+Implementasi menggunakan REST + SSE + PostgreSQL LISTEN/NOTIFY, **bukan Supabase Realtime**. Realtime tidak membutuhkan Supabase Auth/Realtime. Auth opt-in terpisah dijelaskan di atas; tidak ada SDK/service-role key di browser. Migration0055 memasang trigger submission/message: notifikasi dikirim setelah commit dan rollback tidak mengirim. Payload internal hanya ID, browser menerima invalidation yang sudah disaring dan membaca data melalui API berotorisasi.
+
+Satu koneksi listener PostgreSQL per proses aplikasi; wajib koneksi direct/session, bukan transaction-pooling. `REALTIME_DATABASE_URL` opsional bila `DATABASE_URL` melalui pooler. Lokal menggunakan `listen()` pada PGlite singleton yang sama, tidak membuka data/pg lagi. Stream Staff `/api/freelance-review/events` mengecek role + page grant; stream Creator `/api/freelance/events` hanya miliknya. Revalidasi sebelum event dan heartbeat15s; idle revocation maksimal sekitar15s. Koneksi ditutup5menit lalu browser reconnect. Jangan menafsirkan LISTEN/NOTIFY sebagai antrean durable: reconnect selalu resync snapshot; ada reconciliation berkala dan fallback polling20–25s ketika transport gagal. Badge Sinkron berkala bukan realtime push.
+
+**Rollout belum terverifikasi di produksi:** backup lalu restart graceful untuk0055. Periksa konfigurasi reverse proxy openship: buffering off, no cache/transformation untuk SSE, read timeout minimal60s (di atas heartbeat15s). Header aplikasi `X-Accel-Buffering: no` saja bukan bukti proxy menerapkannya. Jangan membuka port PostgreSQL ke publik. Monitor jumlah koneksi `application_name=creator-space-listener`, reconnect/error dan `pg_notification_queue_usage()`; hindari listener berada dalam transaksi panjang. Batas aplikasi100stream per proses, antrean stream bounded dan burst dicoalesce.
+
+Acceptance sebelum mengklaim siap produksi:
+1. Login Staff dan Creator di profil browser terpisah; browser Network harus menunjukkan text/event-stream, event awal + heartbeat datang bertahap lewat domain publik, bukan sekaligus setelah timeout.
+2. Kirim chat/reply, revisi link, review+chat, Payment, import-link pada fixture yang disetujui. Kedua layar visible berubah tanpa focus/refresh; ukur latency, target normal sekitar<1detik tanpa janji SLA.
+3. Putus sambungan browser dan listener, buat perubahan, lalu reconnect: snapshot mengejar perubahan tanpa duplikasi. Draft/reply/pagination/posisi baca dipertahankan; bukan auto-scroll paksa ketika membaca pesan lama.
+4. Dua Creator berbeda tidak melihat event/data milik lain; demosi/arsip/expiry menghentikan akses. Uji dua instance app pada PostgreSQL test terisolasi untuk memastikan lintas proses.
+5. Setelah logout/unmount/abort, subscription dan timer dilepas. Uji jaringan lambat tidak menghasilkan buffer tidak terbatas. Tanpa Docker/PostgreSQL test atau akses proxy, item tersebut harus dicatat belum diuji, bukan dianggap lulus.
+
+## Creator Space (2026-10-17)
+
+Migration0054 menambah nullable unique review_event_id FK pada pesan dan expected_revision pada review event. Tidak backfill chat lama. Backup lalu restart graceful sebelum menggunakan Send review baru. PATCH review memerlukan requestId idempotent dan staff admin/editor nyata; status/event/chat atomic. Review lama tetap histori, review baru tidak dirender ganda sebagai event+chat. Catatan review+chat maksimal1980karakter agar prefix keputusan tetap muat dalam batas pesan2000.
+
+Form + New Content portal hanya meminta Brand dan Link File Google Drive (versi1; revisi mengikuti nomor berikutnya). Judul internal fallback ke kode kiriman. Tanggal Submit otomatis dari createdAt server; Tanggal Selesai lama tetap dipertahankan, kiriman baru tanpa tanggal selesai ditampilkan —. Migration0053 melonggarkan completed_on pada kiriman/versi tanpa mengubah baris existing; restart graceful setelah backup sebelum submit format baru. Parameter URL ?usp=sharing tidak wajib dan tidak membuktikan file publik.
+
+Nama fitur/portal adalah Creator Space, orangnya Creator; Freelance tetap status kerja. Halaman canonical `/creator-space`, login `/creator-space/login`; URL lama `/freelance`, `/freelance/login`, `/freelance-review` redirect. Page grant lama tetap kompatibel. Sidebar dan Team → Creator memakai label baru. API internal `/api/freelance/*`, `/api/freelance-review/*`, `/api/freelancers`, cookie/session namespace dan kode FR tetap, tanpa migrasi data atau perubahan secret.
+
+Portal owner menggunakan definisi tabel dan panel preview/diskusi yang sama dengan staff, tetapi hanya membaca kiriman miliknya. Review/Payment read-only, library hanya indikator terhubung tanpa link ke dashboard yang tidak diizinkan. Eligibility portal tetap status kerja freelance aktif; rename tidak memberikan portal login kepada Staff otomatis.
+
+## Creator dari Team (2026-10-17)
+
+Migration0052 menambah unique `team_members.creator_id` FK restrict, melonggarkan metadata Creator yang belum diketahui menjadi nullable, dan menghapus unique nama Creator agar dua orang bernama sama tidak digabung. Tidak menghapus baris atau mengganti ID Content/kiriman. Trigger DB membuat identitas atribusi Staff human dari ID staff, bukan mencocokkan nama; mencakup pembuatan melalui UI, bootstrap dan scripts. Metadata Date Join/Status kerja Staff yang belum diketahui tetap null. Trigger menjaga Creator tidak dimiliki Staff dan Freelance bersamaan.
+
+Backup DB sebelum rollout, tinjau SQL dan jumlah orang/atribusi, lalu restart graceful agar auto-migration berjalan. Creator lama tidak dihubungkan otomatis; admin memakai Team → Hubungkan Creator Lama. Profil Freelance dengan kiriman tidak boleh dipindah. POST/PATCH registry Creator mandiri mengembalikan410; New Freelance meminta Nama/Tanggal Bergabung/ID Login/Password dan membuat atribusi internal secara atomic. Tidak membuat login staff atau memberikan hak dashboard ke freelancer.
+
+## Portal Freelance (2026-10-15)
+
+Migration0047 additive profiles/kiriman/versi/review/import attempts. Backup DB sebelum rollout dan restart startup migration. Staff auth tidak berubah; portal memakai cookie freelance_session + HMAC domain terpisah, SESSION_SECRET/DASHBOARD_PASSWORD nonempty wajib bahkan di development. Jangan mengubah secret demi QC; user perlu menyediakan env terkonfigurasi bila ingin login nyata.
+
+Migration0051 menambah nullable `paid_at`, `paid_by_member_id` (FK restrict) dan `paid_by_name`. Backup sebelum rollout, restart graceful untuk auto-migration; existing kiriman approved menjadi Ready To Pay, bukan otomatis PAID. Admin/editor login nyata dapat mencatat PAID sekali secara manual; Dev Mode tidak dapat menjadi staff pencatat. Ini tidak melakukan transfer uang.
+
+Migration0050 menambah nullable `reply_to_message_id` self-FK restrict untuk balasan chat; pesan lama tetap utuh dengan target null. Backup sebelum rollout dan restart graceful agar auto-migration berjalan; jangan reset data. Reply hanya berlaku pada kiriman/versi yang sama.
+
+Migration0048 menambah pesan diskusi persisten dengan konteks versi dan request idempotent. Migration0049 menambah kode freelancer/kiriman: backfill deterministik `created_at,id`, sequence global freelancer, counter kiriman per pemilik, serta unique constraints. Backup sebelum rollout; jangan reset database atau recreate lima fixture lokal. Restart server secara graceful agar auto-migration berjalan sebelum membuka UI baru; HMR saja tidak menjalankan migrasi. Kode tetap saat revisi/arsip, dan ID Content tidak diganti.
+
+Admin membuat Creator Freelance aktif, lalu Team → Freelance → New untuk ID/password. Login /freelance/login; freelancer hanya daftar/riwayat miliknya. Reset/edit profil mencabut sesi lama. Arsip profil/Creator atau employmentStatus bukan freelance menolak login/request berikutnya. Halaman tunggal Hasil Editing /freelance: freelancer owner-scoped tanpa sidebar, admin/editor mode review dengan sidebar, viewer denied. URL halaman lama /freelance-review redirect; API review tetap staff-only /api/freelance-review. Tombol freelancer + Laporan Baru membuka dialog kiriman. Batas 'tidak akses halaman lain' tidak mengubah media/photos/docs yang memang public.
+
+Add to Library (Auto Register) di kolom Library membuka form Register Content yang sama dengan + New Content, memakai satu public Drive file dan Creator dari kiriman, produk brand sama, PIC aktif, metode creation dan Tag terdaftar opsional. Membuka/membatalkan dialog tidak mengunduh atau mengunggah media; impor hanya saat submit admin untuk kiriman Approve. Download anonim tidak dijamin Google: private/login/confirmation/abuse/quota atau redirect ke host di luar allowlist ditolak, tanpa bypass/OAuth. Foto max10MB, video max500MB dengan total download timeout120s lalu upload timeout120s; batas reverse proxy/runtime deployment harus mendukung request hingga300s. File besar bisa timeout; tidak menjanjikan500MB pasti selesai. Media stream temp→R2, bukan seluruh video di memori.
+
+Attempt importing/unknown tidak otomatis dibuka ulang setelah restart. Jika request putus, periksa freelance_import_attempts + submission.linked_content_id dan object ownership read-only sebelum retry; jangan delete object yang mungkin attached atau mengubah status manual di produksi. Recovery operasional untuk attempt uncertain belum memiliki UI khusus; jangan rollout impor tanpa prosedur ini. Satu submission satu Content, tidak auto-post.
+
+Login limiter per-process max8attempt/15min perusername dan bounded map; bukan pengganti upstream IP/rate limit untuk deployment multi-process. Tidak ada password/hash/token di response atau log.
+
+## Registry Creator (2026-10-15)
+
+Migration0046 menambah creators dan nullable contents.creator_id (FK restrict). Backup sebelum rollout; startup auto-migration memerlukan restart graceful, bukan reset data. Creator legacy tetap null, tidak ditebak dari PIC. Setelah upgrade, register Content baru memerlukan creatorId aktif yang didaftarkan admin lewat tombol Creator; unrelated edit legacy tetap boleh tanpa mengisi Creator. Creator terarsip tetap pada Content lama, tidak dapat ditambahkan baru. Rename tampil live di Uploaded. Tidak ada perubahan kontrak Hermes/MCP karena upload Content ini endpoint dashboard.
+
+## Registry Tag (2026-10-13)
+
+Migration0045 menambah tag_registry dan content_tags, tanpa drop/backfill kolom JSON tags lama. Registry mulai kosong sesuai keputusan dummy lokal; legacy JSON disimpan tetapi tidak menjadi Tag terdaftar. Backup dan tinjau Tag nyata di produksi sebelum rollout fresh. Jangan menghapus Content/media untuk membersihkan Tag.
+
+Admin mendaftarkan Tag dengan warna dari tombol Tag pada /content; pengguna dashboard lain dapat melihat registry. Register/edit Content mengirim tagIds terdaftar; field tags free-form ditolak400. Tag arsip tidak dapat ditambahkan baru, tetapi relasi lama dipertahankan; rename/warna memakai ID stable. Startup auto-migration memerlukan restart graceful sebelum QC. Lihat ADR-0041.
+
+## Threads root + balasan (2026-10-12)
+
+Threads sekarang satu langkah publikasi. Auto melalui Buffer mengirim root dan balasan tersimpan bersama; Facebook tetap dua tahap. Completion membutuhkan status sent, permalink root dan metadata dua teks thread sesuai snapshot. Hasil parsial/ambigu tidak boleh di-retry otomatis. Comment stage legacy tetap histori; root lama tidak dikirim ulang dan tidak dianggap pernah punya balasan.
+
+Eksperimen `/api/automate-tools/buffer/thread-test` telah dinonaktifkan untuk mutation (410); catatan audit dan post test tetap ada. Tidak ada schema baru untuk bundle: reply/mode disimpan dalam JSON snapshot existing. Migration0043 dari fitur Sync tetap memerlukan backup dan restart startup migration sebelum QC. Lihat ADR-0039.
+
+## Multi koneksi Buffer (2026-10-12)
+
+Migration0044 menambah buffer_connections dan FK nullable pada Accounts/stages/Unggahan. Backup DB sebelum rollout; restart aplikasi menjalankan auto-migration. Credential+scope lama disalin idempotent sebagai ciphertext ke buffer-legacy lewat server service; settings lama tidak dihapus. Baris historical hanya dipautkan jika org cocok, tanpa menebak scope missing/env-only.
+
+Admin membuka Accounts → Automate Tools → Tambah Buffer, mengisi key, inspect, lalu memilih organisasi. Nama Account otomatis nama organisasi. Registry sosial memilih Buffer → organisasi → channel. Tidak perlu key dikirim lewat chat atau terminal. Org yang sama tidak boleh ditambahkan dua kali; nama org sama diberi penanda ID.
+
+Ganti API key hanya untuk owner/org sama. Arsip mematikan publikasi baru tetapi key dan histori masih bisa dipakai recovery/Sync. Endpoint PUT/PATCH/DELETE singleton Buffer lama menolak mutation; gunakan collection koneksi baru. Jangan menghapus key arsip dengan SQL. Instagram dan pembuatan akun/subscription provider belum termasuk; tidak menjamin kebijakan/quota Free lima akun.
+
 ## Yang dibutuhkan
 
 1. **Service app** — deploy repo ini dari GitHub. Build memakai `Dockerfile` (bukan compose — lihat catatan di bawah).
-2. **Database** — service **Supabase** di openship, disambungkan ke project ini lewat **Use in a project → DATABASE_URL → Internal**. Yang dipakai cuma Postgres-nya.
+2. **Database** — service **Supabase** di openship, disambungkan ke project ini lewat **Use in a project → DATABASE_URL → Internal**. Produksi existing masih legacy login; Auth opt-in akan menambah dependency Auth+Kong hanya setelah cutover teruji.
 
 > **Kenapa Supabase, bukan compose?** Compose pernah dicoba dan **tidak dibaca** openship: `composePath` tetap `null`, `volumes` kosong, dan dashboard melaporkan "No services connected". Satu-satunya yang terbangun adalah container aplikasi sendiri — tanpa database, sehingga aplikasi diam-diam memakai PGlite.
 >
 > Katalog openship juga tidak punya template Postgres polos. Pilihan yang tersedia: Supabase (10 service) dan Neon (minimum 4 GB RAM). VPS ini punya **3,6 GB RAM / 2 core** — Neon ditolak `host-fit check` karena butuh 4096 MB sementara yang tersedia 3659 MB.
 >
-> Dari 10 service Supabase, **hanya `db` yang dipakai**. Sisanya menganggur dan aman dimatikan untuk menghemat RAM. Aplikasi tidak memakai SDK Supabase — pindah penyedia cukup ganti `DATABASE_URL`. File `docker-compose.yml` sengaja dibiarkan di repo sebagai rujukan, tetapi bukan jalur deploy yang aktif.
+> Catatan historis ADR-0016: aplikasi semula hanya memakai `db`. Kode sekarang menambah SDK Auth server-only opt-in; setelah migration akun, Auth dan Kong tidak boleh dimatikan. Jangan menganggap service lain aman dihentikan tanpa audit dependency. File `docker-compose.yml` tetap rujukan, bukan jalur deploy aktif.
 
 ## Cara deploy (ringkas)
 
@@ -40,6 +127,38 @@ Panduan deploy dashboard Affiliate LivouGroup ke VPS via [openship](https://gith
 | `POSTNIFY_AUTH_SERVER` | `https://cli-auth.postnify.com` | Opsional; server otorisasi device-grant untuk fitur Sambungkan. Berbeda dari URL API posting. |
 
 Cara praktis: **Configuration → Object storage** di dashboard openship → pilih provider (Cloudflare R2 eksternal atau MinIO) → **Test & connect** memvalidasi kredensial dengan objek uji. Pastikan nama env yang ditulis sesuai `S3_*` di atas (connector menulis env standar openship; sesuaikan bila beda), dan `S3_PUBLIC_URL` tetap perlu ditambahkan manual di Environment variables karena connector tidak membuatnya.
+
+## Sambungkan Buffer dari dashboard (ADR-0038)
+
+Tidak perlu shell server/API key ter-commit. Admin membuka **Account → Automate Tools → Buffer → Click to connect**:
+
+1. Masukkan personal API key Buffer pada input password, klik **Periksa koneksi**. Jangan mengirim key melalui chat/log.
+2. Pilih organisasi secara eksplisit, lalu **Simpan koneksi**. Server memvalidasi ulang akses dan menyimpan key terenkripsi via CREDENTIALS_SECRET. Key existing tidak dikembalikan ke browser.
+3. Pada Registry Akun, **Hubungkan ke Automate Tools** → Buffer → pilih channel. Threads harus cocok handle pada URL channel. Facebook wajib Page, tampil Page ID/link; konfirmasi tujuan setelah memeriksanya.
+4. Klik **Periksa koneksi** agar status channel terverifikasi. Connected di card tool berarti key configured, bukan semua channel sudah verified.
+5. Workspace Content → pilih Akun Konten → Threads/Facebook → Post → Auto mengirim caption + media melalui provider yang ditautkan. Buffer mode shareNow; hasil dipantau melalui **Periksa status**, belum ada worker/cron background.
+
+**Batas:** Threads/Facebook Pages saja; TikTok musik/keranjang, Shopee, komentar, future-date UI, dan engagement Buffer belum otomatis. Mixed image/video atau multiple video Buffer ditolak, bukan dibuang sebagian. Media URL harus HTTPS publik/direct dan tetap tersedia sampai publish; S3_PUBLIC_URL custom domain yang TLS-nya valid penting.
+
+API key boleh diganti pada **Ubah API key**. Perubahan organisasi/pemilik atau hapus key ditolak selama stage Buffer submitting/progress/unknown. Migrasi0041 additive menyimpan binding tujuan dan provider post ID; binding lama null tetap PostNify. Backup sebelum rollout schema tetap wajib.
+
+`BUFFER_API_KEY` hanya optional env fallback; selected organization tetap harus disimpan melalui UI. GraphQL endpoint `https://api.buffer.com` tidak menerima key di query URL. Endpoint inspect admin POST `/api/automate-tools/buffer/inspect` bersifat read-only; PUT `/api/automate-tools/buffer` menyimpan `{apiKey,organizationId,expectedRevision}` setelah validasi. API Hermes/spec agent tidak berubah.
+
+### Hasil pengiriman belum pasti dan insight read-only
+
+Timeout tidak membuktikan publish gagal. Buffer mutation budget45s dan tidak di-retry otomatis. Query read-only dapat diulang satu kali untuk kegagalan transient pendek; cooldown Retry-After panjang ditampilkan, bukan diabaikan. HTTP202 `stage:unknown` meminta operator memeriksa hasil, bukan menekan Post lagi.
+
+Migration0042 menambah submitted_at/submission_snapshot pada stages. Payload snapshot disimpan sebelum mutation, target/attempt token tetap dipin. Setelah deploy schema atau perubahan lokal ketika server hidup, restart graceful diperlukan agar migration dijalankan; hot reload tidak menjalankan ulang migrate. Jangan reset database untuk kolom yang belum dimigrasikan.
+
+Workspace **Periksa status** membuka Cari hasil Buffer untuk stage unknown tanpa ID. Pilih kandidat dan periksa caption/media/waktu/permalink; **Konfirmasi hasil ini** mengaitkan posting existing dan membaca statusnya, bukan membuat post baru. Tidak ada auto-match berdasarkan caption saja, karena caption berulang dan media bisa di-host ulang oleh Buffer. Nol hasil bukan bukti aman untuk retry.
+
+Endpoint editor read-only:
+- GET `/api/automate-tools/buffer/posts?accountId=<registry-id>&sent=1` (20 post/page; cursor untuk halaman berikutnya).
+- GET `/api/automate-tools/buffer/posts/<buffer-post-id>/insights?accountId=<registry-id>` (scope channel/organisasi diverifikasi; credential tetap server-side).
+
+Metrics tersedia melalui personal API key sesuai izin Buffer. Returned entries mempertahankan unit/type dan metricsUpdatedAt; metric absent tidak dijadikan0. Update biasanya harian, bukan realtime. Ini pemeriksaan insight read-only, bukan ingestion/chart otomatis pada Uploaded.
+
+Brand mark Buffer berasal dari Simple Icons (CC0): https://github.com/simple-icons/simple-icons/blob/develop/icons/buffer.svg .
 
 ## ⚠️ Bucket produksi HARUS berbeda dari bucket dev
 

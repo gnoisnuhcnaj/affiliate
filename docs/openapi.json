@@ -1009,7 +1009,7 @@
       "post": {
         "operationId": "reportUnggahanMetrics",
         "summary": "Lapor hasil pengukuran satu unggahan",
-        "description": "Kirim angka engagement hasil scraping untuk satu unggahan. Setiap laporan disimpan sebagai snapshot immutable; dashboard menampilkan nilai terbaru + delta terhadap snapshot sebelumnya. Gunakan nama metric konsisten per platform (mis. views/likes/comments/shares untuk Threads; plays/likes/comments/shares untuk TikTok). Laporan menghapus item dari antrean (refreshStatus kembali idle).",
+        "description": "Kirim angka engagement hasil scraping untuk satu unggahan. Setiap laporan disimpan sebagai snapshot immutable; dashboard menampilkan nilai terbaru + delta terhadap snapshot sebelumnya. Gunakan nama metric konsisten per platform (mis. views/likes/comments/shares untuk Threads; plays/likes/comments/shares untuk TikTok). Laporan menghapus item dari antrean (refreshStatus kembali idle). Snapshot dan nilai terbaru disimpan atomically; nilai commerce manual dipertahankan. Laporan untuk sync Hermes yang sedang diantrekan mencatat Success setelah penyimpanan berhasil, bukan ketika antrean diterima.",
         "tags": [
           "Metrik unggahan"
         ],

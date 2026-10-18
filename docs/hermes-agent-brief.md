@@ -94,14 +94,15 @@ REST tetap antarmuka utama dan referensi perilaku; kedua jalur menulis ke databa
 
 ## Pengukuran metrik unggahan (polling opsional)
 
-Staff bisa menekan tombol **Refresh** di halaman Uploaded untuk meminta pengukuran ulang engagement sebuah unggahan (Threads/Facebook/Instagram/TikTok/Shopee). Siklusnya:
+Staff bisa menekan tombol **Sync** di halaman Uploaded untuk meminta pengukuran ulang engagement sebuah unggahan. Unggahan dengan binding Buffer memakai insight API read-only langsung; baris lain tetap memakai antrean Hermes berikut. Antrean diterima bukan Success: UI menunjukkan Menunggu sampai laporan pengukuran tersimpan. Kontrak request agent tidak berubah. Siklus Hermes:
 
 1. `GET /api/agent/unggahan-metrics/queue` (atau MCP `listUnggahanMetricsQueue`) — polling tiap 1–2 menit cukup. Item berisi `{id, platform, linkUpload, accountName}`.
 2. Untuk tiap item: buka `linkUpload` di browser dengan akun yang sesuai, baca angka engagement yang terlihat.
 3. `POST /api/agent/unggahan-metrics/report` (atau MCP `reportUnggahanMetrics`) dengan `{id, metrics, measuredAt?}`:
    - `metrics` nama key-nya bebas tapi konsisten per platform — mis. Threads: `views, likes, comments, shares, reposts`; TikTok: `views(plays), likes, comments, shares, saves`; Shopee video: `likes, comments`. Nilai angka ≥ 0, maksimal 30 key.
    - Setiap laporan disimpan sebagai **snapshot immutable**; dashboard menampilkan nilai terbaru + delta terhadap snapshot sebelumnya. Jangan khawatir "menimpa" data lama — tidak mungkin.
-   - Laporan menghapus item dari antrean. Item tetap muncul di antrean sampai laporan diterima, jadi aman untuk retry.
+   - Snapshot/nilai terbaru disimpan atomically dan nilai commerce manual dipertahankan. Laporan sync yang diantrekan mencatat Success beserta waktunya; data tetap tersedia sesudah browser ditutup.
+   - Laporan menghapus item dari antrean. Item tetap muncul di antrean sampai laporan diterima. Belum ada payload laporan gagal Hermes; antrean tanpa laporan tetap Menunggu, bukan Success atau Fail yang ditebak.
 
 ## Melaporkan hasil komentar (WAJIB lengkap)
 
