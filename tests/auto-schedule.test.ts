@@ -91,6 +91,7 @@ describe('platformAccountAvailability', () => {
     // four rows on four platforms. A Content picks the NAME once and this is
     // what each platform answers for it — no TikTok gate in the way.
     expect(platformAccountAvailability(REGISTRY, { username: 'janjushop' })).toEqual({
+      tiktok: true,
       shopee: true,
       threads: true,
       facebook: false,
@@ -103,27 +104,29 @@ describe('platformAccountAvailability', () => {
 
   it('reports "no account" for a platform with no row for that name', () => {
     const availability = platformAccountAvailability(REGISTRY, { username: 'lain' })
-    expect(availability).toEqual({ shopee: false, threads: false, facebook: false })
+    expect(availability).toEqual({ tiktok: false, shopee: false, threads: false, facebook: false })
   })
 
   it('reports nothing available before a name is chosen', () => {
     // There is no identity to look for yet. Claiming otherwise would promise a
     // queue row that cannot be built.
     expect(platformAccountAvailability(REGISTRY, null)).toEqual({
+      tiktok: false,
       shopee: false,
       threads: false,
       facebook: false,
     })
     expect(platformAccountAvailability(REGISTRY, { username: '   ' })).toEqual({
+      tiktok: false,
       shopee: false,
       threads: false,
       facebook: false,
     })
   })
 
-  it('never answers for the source platform — TikTok is a peer, not a target', () => {
-    const result = platformAccountAvailability(REGISTRY, { username: 'janjushop' })
-    expect(Object.keys(result)).toEqual(['shopee', 'threads', 'facebook'])
+  it('does not promise TikTok availability for a handle registered only on Threads', () => {
+    const result = platformAccountAvailability([{ id: 'threads-only', username: '@janxcxs', platform: 'threads' }], { username: 'JANXCXS' })
+    expect(result).toEqual({ tiktok: false, shopee: false, threads: true, facebook: false })
   })
 })
 

@@ -249,3 +249,17 @@
     background-color: var(--muted-foreground);
   }
 }
+
+.discussion-reply {
+  opacity: 1;
+  visibility: hidden;
+}
+[data-slot="message"]:hover .discussion-reply,
+[data-slot="message"]:focus-within .discussion-reply {
+  visibility: visible !important;
+}
+@media (hover: none) {
+  .discussion-reply {
+    visibility: visible !important;
+  }
+}

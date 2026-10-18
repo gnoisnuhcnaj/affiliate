@@ -39,6 +39,8 @@ export interface ConnectionCheckRow {
   providerId: string
   platform: string
   username: string
+  nativeAccountId?: string | null
+  identityConfirmed?: boolean
 }
 
 /**
@@ -155,6 +157,11 @@ export async function syncAccountConnections(
       return { accountId: row.accountId, status: 'broken' as const, checkedAt: deps.checkedAt }
     }
 
+    if (integration.disconnected || integration.locked) return { accountId: row.accountId, status: 'broken' as const, checkedAt: deps.checkedAt }
+    if (row.providerId === 'buffer' && row.platform === 'facebook') {
+      if (!row.identityConfirmed || !row.nativeAccountId || !integration.nativeAccountId) return { accountId: row.accountId, status: 'unknown' as const, checkedAt: null }
+      return { accountId: row.accountId, status: integration.platform === row.platform && integration.nativeAccountId === row.nativeAccountId ? 'connected' as const : 'mismatch' as const, checkedAt: deps.checkedAt }
+    }
     // Listed, but is it listed as THIS account? Where the engine did not give us
     // enough to tell (no handle on the integration, or no username on the Akun),
     // the answer is 'unknown' rather than a failure — see the header. Calling

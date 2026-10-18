@@ -14,7 +14,8 @@ import {
   type CreationMethod,
   type MediaKind,
 } from '@/lib/photos'
-import { normalizeTags } from '@/lib/tags'
+import { assignContentTags, parseTagIds, validateContentTags } from '@/lib/api-tags'
+import { assignCreator, validateCreatorAssignment } from '@/lib/api-creators'
 import {
   listLibraryItems,
   nextContentCodeNumber,
@@ -129,6 +130,7 @@ async function createMediaItem(
     pic: { picMemberId: string | null; picName: string }
     /** Validated at the request boundary; every new asset declares one. */
     creationMethod: CreationMethod
+    creatorId: string
     /**
      * Free-form labels, normalised at the request boundary (2026-10-07).
      * Optional: an asset may be registered untagged, and `[]` is the value
@@ -196,8 +198,10 @@ async function createMediaItem(
       picName: meta.pic.picName,
       picMemberId: meta.pic.picMemberId,
       creationMethod: meta.creationMethod,
-      tags: meta.tags,
+      tags: [],
     })
+    await assignCreator(tx as typeof db, id, meta.creatorId)
+    await assignContentTags(tx as typeof db, id, meta.tags)
     if (filenames.length > 1) {
       await tx.insert(contentSlides).values(
         filenames.slice(1).map((filename, i) => ({ id: nanoid(), contentId: id, filename, position: i + 2 })),
@@ -300,7 +304,13 @@ export async function POST(request: Request) {
     // every multipart field is a string; `normalizeTags` accepts that shape and
     // also tolerates junk, since a malformed tag list is not worth failing a
     // Content write over.
-    const tags = normalizeTags(form.get('tags'))
+    let creatorId: string
+    try { creatorId = await validateCreatorAssignment(db, form.get('creatorId')) }
+    catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : 'Creator wajib dipilih' }, { status: 400 }) }
+    if (form.has('tags')) return NextResponse.json({ error: 'Pilih Tag terdaftar melalui tagIds; Tag bebas tidak diterima' }, { status: 400 })
+    let tags: string[]
+    try { tags = parseTagIds(form.get('tagIds') ?? []); await validateContentTags(db, tags) }
+    catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : 'Tag tidak valid' }, { status: 400 }) }
 
     // The TikTok publication, OPTIONAL since 2026-09-25. It used to be two
     // required fields, which asked an operator to report a post before they had
@@ -324,6 +334,7 @@ export async function POST(request: Request) {
     return createMediaItem(media, jenis, db, featured.products, contentNumber, {
       pic,
       creationMethod,
+      creatorId,
       tags,
       tiktok: tiktokProvided ? { accountId: tiktokAccountId, link: tiktokLink } : null,
     })

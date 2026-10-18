@@ -32,7 +32,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ prov
 
   try {
     const db = await getDbOrThrow()
-    const result = await listEngineAccounts(db, providerId, platform)
+    const result = await listEngineAccounts(db, providerId, platform, new URL(request.url).searchParams.get('connectionId') ?? undefined)
 
     switch (result.kind) {
       case 'ok':

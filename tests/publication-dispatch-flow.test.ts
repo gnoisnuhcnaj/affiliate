@@ -40,7 +40,7 @@ interface Target {
   accountId: string
 }
 
-async function seedTarget(db: Db, platform = 'threads'): Promise<Target> {
+async function seedTarget(db: Db, platform = 'facebook'): Promise<Target> {
   const contentId = nanoid()
   await db.insert(contents).values({ id: contentId, filename: `pic-${contentId}.jpg` })
   const accountId = nanoid()
@@ -92,7 +92,7 @@ async function seedTarget(db: Db, platform = 'threads'): Promise<Target> {
   await upsertQueueRows(db, [
     {
       contentId,
-      platform: platform as 'threads',
+      platform: platform as 'facebook',
       accountId,
       caption: 'Caption bersama',
       productIds: [productId],
@@ -445,12 +445,12 @@ describe('availabilityForRow with a real row', () => {
 
     const ready = availabilityForRow(
       {
-        platform: 'threads',
+        platform: 'facebook',
         accountId,
         status: row?.status ?? 'pending',
         integrationId: 'int-1',
         connectionStatus: 'connected',
-        integrationPlatform: 'threads',
+        integrationPlatform: 'facebook',
       },
       true,
     )
@@ -458,12 +458,12 @@ describe('availabilityForRow with a real row', () => {
 
     const broken = availabilityForRow(
       {
-        platform: 'threads',
+        platform: 'facebook',
         accountId,
         status: row?.status ?? 'pending',
         integrationId: 'int-1',
         connectionStatus: 'broken',
-        integrationPlatform: 'threads',
+        integrationPlatform: 'facebook',
       },
       true,
     )

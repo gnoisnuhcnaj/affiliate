@@ -221,11 +221,11 @@ function targetablePlatforms(candidate: QueueCandidate): AutoSchedulePlatform[] 
 export function platformAccountAvailability(
   accounts: readonly QueueAccount[],
   identity: { username: string } | null,
-): Record<AutoSchedulePlatform, boolean> {
-  const result = { shopee: false, threads: false, facebook: false } as Record<AutoSchedulePlatform, boolean>
+): Record<(typeof PLATFORM_CHIP_ORDER)[number], boolean> {
+  const result = { tiktok: false, shopee: false, threads: false, facebook: false }
   if (!identity || identity.username.trim() === '') return result
   const wanted = normalizeUsername(identity.username)
-  for (const platform of AUTO_SCHEDULE_PLATFORMS) {
+  for (const platform of PLATFORM_CHIP_ORDER) {
     result[platform] = accounts.some(
       (account) => account.platform === platform && normalizeUsername(account.username) === wanted,
     )

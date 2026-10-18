@@ -6,6 +6,18 @@ import { credentialsSecretConfigured, decryptSecret, encryptSecret } from '@/lib
 import { getProvider, listProviders } from './registry'
 import type { AutomateToolCredential } from './types'
 
+export interface EngineScope { organizationId: string; accountId: string; name: string; revision: number }
+export const engineScopeKey = (providerId: string) => `engine_scope:${providerId}`
+
+export async function getEngineScope(db: DbConnection, providerId: string): Promise<EngineScope | null> {
+  const [row] = await db.select().from(appSettings).where(eq(appSettings.key, engineScopeKey(providerId)))
+  if (!row) return null
+  try {
+    const scope = JSON.parse(row.value) as Partial<EngineScope>
+    return typeof scope.organizationId === 'string' && typeof scope.accountId === 'string' && typeof scope.name === 'string' && typeof scope.revision === 'number' ? scope as EngineScope : null
+  } catch { return null }
+}
+
 /**
  * Where an engine's API key lives (ADR-0035).
  *
@@ -172,6 +184,8 @@ export async function resolveEngineCredential(
   providerId: string,
 ): Promise<AutomateToolCredential | null> {
   const stored = await getStoredEngineCredential(db, providerId)
+  const scope = providerId === 'buffer' ? await getEngineScope(db, providerId) : null
+  if (providerId === 'buffer' && !scope) return null
   if (stored) {
     if (credentialsSecretConfigured()) {
       try {
@@ -179,6 +193,7 @@ export async function resolveEngineCredential(
           secret: decryptSecret(stored.value),
           baseUrl: envApiUrl(providerId),
           source: 'app',
+          organizationId: scope?.organizationId,
         }
       } catch (error) {
         // Wrong CREDENTIALS_SECRET, or a row written under a different one.
@@ -194,7 +209,7 @@ export async function resolveEngineCredential(
 
   const secret = envApiKey(providerId)
   if (!secret) return null
-  return { secret, baseUrl: envApiUrl(providerId), source: 'env' }
+  return { secret, baseUrl: envApiUrl(providerId), source: 'env', organizationId: scope?.organizationId }
 }
 
 function envApiKey(providerId: string): string | null {

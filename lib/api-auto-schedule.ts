@@ -168,6 +168,7 @@ export async function listQueueRowsWithConnection(db: DbConnection): Promise<
   Array<
     QueueRowRecord & {
       integrationId: string | null
+      providerId: string
       connectionStatus: string | null
       accountPlatform: string | null
       accountArchived: boolean
@@ -181,6 +182,7 @@ export async function listQueueRowsWithConnection(db: DbConnection): Promise<
        * history must follow, and a rename would separate them.
        */
       accountUsername: string | null
+      bufferConnectionId: string | null
     }
   >
 > {
@@ -188,6 +190,8 @@ export async function listQueueRowsWithConnection(db: DbConnection): Promise<
     .select({
       row: autoScheduleQueue,
       integrationId: accounts.postnifyIntegrationId,
+      providerId: accounts.automateTool,
+      bufferConnectionId: accounts.bufferConnectionId,
       connectionStatus: accounts.postnifyStatus,
       accountPlatform: accounts.platform,
       archivedAt: accounts.archivedAt,
@@ -199,6 +203,8 @@ export async function listQueueRowsWithConnection(db: DbConnection): Promise<
   return rows.map((entry) => ({
     ...toRecord(entry.row),
     integrationId: entry.integrationId ?? null,
+    providerId: entry.providerId ?? 'postnify',
+    bufferConnectionId: entry.bufferConnectionId,
     connectionStatus: entry.connectionStatus ?? null,
     accountPlatform: entry.accountPlatform ?? null,
     accountArchived: entry.archivedAt !== null,
@@ -652,6 +658,7 @@ export async function linkAccountToIntegration(
   accountId: string,
   integrationId: string,
   providerId: string = DEFAULT_PROVIDER_ID,
+  identity?: { nativeAccountId: string; confirmed: boolean; connectionId?: string },
 ): Promise<void> {
   const trimmed = integrationId.trim()
   if (!trimmed) throw new Error('Integration id tidak boleh kosong')
@@ -662,6 +669,9 @@ export async function linkAccountToIntegration(
     .update(accounts)
     .set({
       automateTool: providerId,
+      bufferConnectionId: providerId === 'buffer' ? identity?.connectionId ?? null : null,
+      automateToolNativeAccountId: identity?.nativeAccountId ?? null,
+      automateToolIdentityConfirmed: identity?.confirmed ?? false,
       postnifyIntegrationId: trimmed,
       postnifyStatus: 'unknown',
       postnifyCheckedAt: null,
@@ -681,7 +691,7 @@ export async function linkAccountToIntegration(
 export async function unlinkAccountIntegration(db: DbConnection, accountId: string): Promise<void> {
   await db
     .update(accounts)
-    .set({ postnifyIntegrationId: null, postnifyStatus: 'unknown', postnifyCheckedAt: null })
+    .set({ bufferConnectionId: null, postnifyIntegrationId: null, postnifyStatus: 'unknown', postnifyCheckedAt: null, automateToolNativeAccountId: null, automateToolIdentityConfirmed: false })
     .where(eq(accounts.id, accountId))
 }
 
@@ -693,6 +703,9 @@ export async function listIntegrationMappings(db: DbConnection): Promise<
     providerId: string
     platform: string
     username: string
+    nativeAccountId: string | null
+    identityConfirmed: boolean
+    bufferConnectionId: string | null
   }>
 > {
   const rows = await db
@@ -704,6 +717,9 @@ export async function listIntegrationMappings(db: DbConnection): Promise<
       providerId: accounts.automateTool,
       platform: accounts.platform,
       username: accounts.username,
+      nativeAccountId: accounts.automateToolNativeAccountId,
+      identityConfirmed: accounts.automateToolIdentityConfirmed,
+      bufferConnectionId: accounts.bufferConnectionId,
     })
     .from(accounts)
     .where(isNull(accounts.archivedAt))

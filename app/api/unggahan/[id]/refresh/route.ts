@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
 import { requireRole } from '@/lib/api-auth-middleware'
-import { queueRefresh } from '@/lib/api-unggahan-metrics'
+import { syncUnggahan } from '@/lib/unggahan-sync'
 
 export const dynamic = 'force-dynamic'
 
@@ -13,8 +13,8 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
 
     const db = await getDbOrThrow()
     const { id } = await params
-    await queueRefresh(db, [id])
-    return NextResponse.json({ ok: true })
+    const result = await syncUnggahan(db, id)
+    return NextResponse.json({ ok: result.status !== 'fail' && result.status !== 'not_found', ...result }, { status: result.status === 'not_found' ? 404 : 200 })
   } catch (error) {
     console.error('POST unggahan refresh failed:', error)
     return NextResponse.json({ error: 'Failed to queue refresh' }, { status: 500 })

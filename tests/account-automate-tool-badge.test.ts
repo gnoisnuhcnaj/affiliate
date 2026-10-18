@@ -43,7 +43,7 @@ describe('AccountAutomateToolBadge status maps', () => {
   it('never renders a mismatched mapping as harmless', () => {
     // The specific hazard: 'mismatch' must not fall through to the outline
     // 'unknown' variant, which reads as "not a problem".
-    expect(mapFor('VARIANTS')).toMatch(/mismatch:\s*'destructive'/)
+    expect(mapFor('VARIANTS')).toMatch(/mismatch:\s*'destructive-light'/)
     expect(mapFor('LABELS')).toMatch(/mismatch:\s*'Wrong Account'/)
   })
 })

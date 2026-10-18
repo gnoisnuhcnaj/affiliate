@@ -55,11 +55,11 @@ export interface StageRecord {
  * recording as the main post, and closing the main post closes the cart with it
  * (see `recordManualStage`). Showing it as a step promised a second action that
  * never existed — so the cart is now only what it always really was, a
- * precondition OF the main post (ADR-0026). Threads and Facebook keep the
- * post-then-comment pair.
+ * precondition OF the main post (ADR-0026). Threads bundles root and reply
+ * into its main publication; Facebook keeps the post-then-comment pair.
  */
 export function stagesForPlatform(platform: string): StageKind[] {
-  return platform === 'shopee' ? ['main'] : ['main', 'comment']
+  return platform === 'shopee' || platform === 'threads' ? ['main'] : ['main', 'comment']
 }
 
 export async function listStages(db: DbConnection, queueIds: string[]): Promise<StageRecord[]> {
@@ -149,14 +149,14 @@ export async function listStagesInOrder(
  * decided when the stages were created, so a label that re-derived it from the
  * platform could only ever disagree with the rows it is describing.
  */
-export function overallLabel(stages: Array<{ kind: StageKind; status: StageStatus }>): {
+export function overallLabel(stages: Array<{ kind: StageKind; status: StageStatus }>, platform?: string): {
   label: string
   tone: 'idle' | 'working' | 'partial' | 'done' | 'failed' | 'unknown'
 } {
   // A `cart` stage can still be present on rows written before Shopee became a
   // single-step target. It is never a step of its own, so it is filtered out for
   // every platform — otherwise such a row would need a cart nobody can record.
-  const relevant = stages.filter((s) => s.kind !== 'cart')
+  const relevant = stages.filter((s) => s.kind !== 'cart' && (!platform || stagesForPlatform(platform).includes(s.kind)))
   const applicable = relevant.filter((s) => s.status !== 'not_applicable')
 
   if (applicable.some((s) => s.status === 'unknown')) {

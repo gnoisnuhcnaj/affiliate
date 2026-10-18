@@ -4,7 +4,8 @@ import { accounts, contentProducts, contentSlides, contents, unggahans } from '@
 import { memberNameMap, picDisplayName } from './pic'
 import type { PublishedUpload } from './queue-build'
 import { parseCreationMethod, type CreationMethod } from './photos'
-import { normalizeTags } from './tags'
+import { listContentTagDetails } from './api-tags'
+import { listCreators } from './api-creators'
 
 /**
  * One featured product of a Content, as the Edit tab's table needs it.
@@ -42,6 +43,8 @@ export async function listAllLibraryContents(db: DbConnection): Promise<
     videoFilename: string | null
     jenis: string
     creationMethod: CreationMethod | null
+    creatorId: string | null
+    creatorName: string | null
     uploadedAt: string
     slideFilenames: string[]
     picName: string | null
@@ -59,8 +62,13 @@ export async function listAllLibraryContents(db: DbConnection): Promise<
      * made the picker look broken.
      */
     products: WorkspaceProductRef[]
+    tags: string[]
+    tagIds: string[]
+    tagDetails: import('./tag-registry').RegisteredTag[]
   }>
 > {
+  const tagDetails = await listContentTagDetails(db)
+  const creatorNames = new Map((await listCreators(db)).map((creator) => [creator.id, creator.name]))
   const [rows, slides, memberNames, published, productRows] = await Promise.all([
     db
       .select({
@@ -70,6 +78,7 @@ export async function listAllLibraryContents(db: DbConnection): Promise<
         videoFilename: contents.videoFilename,
         jenis: contents.jenis,
         creationMethod: contents.creationMethod,
+        creatorId: contents.creatorId,
         uploadedAt: contents.uploadedAt,
         picMemberId: contents.picMemberId,
         picName: contents.picName,
@@ -164,6 +173,8 @@ export async function listAllLibraryContents(db: DbConnection): Promise<
     // known methods, so anything else reads as "Belum diisi" rather than
     // reaching a lookup that would render nothing.
     creationMethod: parseCreationMethod(r.creationMethod),
+    creatorId: r.creatorId,
+    creatorName: r.creatorId ? creatorNames.get(r.creatorId) ?? null : null,
     uploadedAt: r.uploadedAt,
     slideFilenames: slidesByContent.get(r.id) ?? [],
     publishedUploads: uploadsByContent.get(r.id) ?? [],
@@ -175,6 +186,8 @@ export async function listAllLibraryContents(db: DbConnection): Promise<
     // whose name is genuinely blank.
     picName: picDisplayName(r.picMemberId, r.picName, memberNames),
     accountUsername: r.accountUsername ?? null,
-    tags: normalizeTags(r.tags),
+    tags: (tagDetails.get(r.id) ?? []).map((tag) => tag.name),
+    tagIds: (tagDetails.get(r.id) ?? []).map((tag) => tag.id),
+    tagDetails: tagDetails.get(r.id) ?? [],
   }))
 }

@@ -1,4 +1,4 @@
-import { and, eq, isNull } from 'drizzle-orm'
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
 import {
@@ -7,12 +7,17 @@ import {
   autoScheduleQueue,
   autoScheduleStages,
   publicationAttempts,
+  bufferConnections,
 } from '@/db/schema'
 import type { AutomateToolStageClient } from './automate-tools/types'
-import { API_SERVABLE_PLATFORMS } from './auto-schedule'
-import { someProviderSupportsComment } from './automate-tools/registry'
+import { someProviderSupportsComment } from './automate-tools/metadata'
+import { providerMetadata } from './automate-tools/metadata'
+import { contentMediaKeys } from './publication-media'
+import { getEngineScope } from './automate-tools/credentials'
+import type { SubmissionSnapshot } from './buffer-recovery-types'
+import { photoPublicUrl } from './r2'
 import { getQueueRow } from './api-auto-schedule'
-import { listPublicationLinks } from './publication-draft'
+import { composeCommentBlocks, listPublicationLinks } from './publication-draft'
 import { computeOverallStatus } from './publication-status'
 import { ensureStages, getStage, stagesForPlatform, type StageKind } from './publication-stages'
 
@@ -49,6 +54,7 @@ export interface AvailabilityRow {
   integrationId?: string | null
   connectionStatus?: string | null
   integrationPlatform?: string | null
+  providerId?: string
 }
 
 /**
@@ -75,7 +81,11 @@ export function availabilityForRow(row: AvailabilityRow, automateToolConfigured:
       reason: 'Automate Tools belum dikonfigurasi',
     }
   }
-  if (!(API_SERVABLE_PLATFORMS as readonly string[]).includes(row.platform)) {
+  const capabilities = providerMetadata(row.providerId ?? 'postnify')
+  if (row.platform === 'threads' && capabilities && !capabilities.supportsThreadsBundle) {
+    return { ready: false, supportedStages: 'none', reasonCode: 'platform_unsupported', reason: 'Posting Threads beserta balasan otomatis memerlukan Buffer' }
+  }
+  if (!capabilities?.autoPublishablePlatforms.includes(row.platform)) {
     return {
       ready: false,
       supportedStages: 'none',
@@ -122,7 +132,8 @@ export function availabilityForRow(row: AvailabilityRow, automateToolConfigured:
             : 'Koneksi akun belum pernah diperiksa',
     }
   }
-  if (!COMMENT_AUTOMATION_SUPPORTED) {
+  if (row.platform === 'threads' && capabilities.supportsThreadsBundle) return { ready: true, supportedStages: 'main', reasonCode: 'ready', reason: 'Postingan utama dan balasan dikirim bersama melalui Buffer' }
+  if (!capabilities.supportsComments) {
     return {
       ready: true,
       supportedStages: 'main',
@@ -152,6 +163,8 @@ export async function claimStage(
   queueId: string,
   kind: StageKind,
   attemptToken: string = nanoid(),
+  target?: { providerId: string; accountId: string; organizationId?: string; scopeRevision?: number; connectionId?: string },
+  submission?: { at: string; snapshot: SubmissionSnapshot },
 ): Promise<{ ok: boolean; claim?: string; attemptNumber?: number }> {
   const stage = await getStage(db, queueId, kind)
   if (!stage) return { ok: false }
@@ -170,11 +183,13 @@ export async function claimStage(
       status: 'submitting',
       attemptToken,
       attemptNumber,
+      ...(target ? { providerId: target.providerId, providerAccountId: target.accountId, providerOrganizationId: target.organizationId ?? null, bufferConnectionId: target.connectionId ?? null } : {}),
+      ...(submission ? { submittedAt: submission.at, submissionSnapshot: submission.snapshot } : {}),
       failureCode: null,
       failureMessage: null,
       updatedAt: new Date().toISOString(),
     })
-    .where(and(eq(autoScheduleStages.id, stage.id), tokenGuard))
+    .where(and(eq(autoScheduleStages.id, stage.id), tokenGuard, inArray(autoScheduleStages.status, ['pending', 'failed'])))
     .returning()
 
   if (updated.length === 0) return { ok: false }
@@ -225,6 +240,7 @@ export async function startAutoMain(
     client: AutomateToolStageClient
     automateToolConfigured: boolean
     expectedRevision?: number
+    target?: { providerId: string; accountId: string; organizationId?: string; scopeRevision?: number; connectionId?: string }
     nowIso?: () => string
   },
 ): Promise<StartResult> {
@@ -240,6 +256,7 @@ export async function startAutoMain(
       integrationId: account?.postnifyIntegrationId ?? null,
       connectionStatus: account?.postnifyStatus ?? null,
       integrationPlatform: account?.platform ?? null,
+      providerId: account?.automateTool ?? 'postnify',
     },
     deps.automateToolConfigured,
   )
@@ -258,18 +275,39 @@ export async function startAutoMain(
 
   const draft = await readDraft(db, row.contentId, deps.expectedRevision)
   if (!draft.ok) return { ok: false, error: draft.error }
+  const reply = row.platform === 'threads' ? composeCommentBlocks(draft.commentBlocks, links, draft.commentText) : undefined
+  if (row.platform === 'threads' && (!draft.caption.trim() || !reply?.trim())) return { ok: false, error: 'Caption dan balasan Threads wajib diisi' }
+  if (row.platform === 'threads' && account?.automateTool !== 'buffer') return { ok: false, error: 'Posting Threads beserta balasan otomatis hanya tersedia melalui Buffer' }
 
-  const claim = await claimStage(db, queueId, 'main')
+  const mediaKeys = await contentMediaKeys(db, row.contentId)
+  const target = deps.target ?? { providerId: account?.automateTool ?? 'postnify', accountId: String(account?.postnifyIntegrationId) }
+  if (target.providerId !== account?.automateTool || target.accountId !== account?.postnifyIntegrationId) return { ok: false, error: 'Tujuan akun sudah berubah — muat ulang sebelum mengirim' }
+  const nowIso = deps.nowIso ?? (() => new Date().toISOString())
+  const submittedAt = nowIso()
+  const submission = target.providerId === 'buffer' ? { at: submittedAt, snapshot: {
+    version: 1 as const, caption: draft.caption, ...(reply ? { reply, publicationMode: 'threads_bundle' as const } : {}), mediaKeys, mediaUrls: mediaKeys.map(photoPublicUrl),
+    draftRevision: draft.revision, providerId: target.providerId, channelId: target.accountId, organizationId: target.organizationId ?? null, ...('connectionId' in target ? { connectionId: target.connectionId } : {}),
+  } } : undefined
+  const claim = target.providerId === 'buffer' ? await db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(74291)`)
+    const [connection] = target.connectionId ? await tx.select().from(bufferConnections).where(eq(bufferConnections.id, target.connectionId)) : []
+    const scope = target.connectionId ? connection : await getEngineScope(tx as DbConnection, 'buffer')
+    const [currentAccount] = await tx.select().from(accounts).where(eq(accounts.id, row.accountId))
+    if (connection?.archivedAt || scope?.organizationId !== target.organizationId || ('scopeRevision' in target && scope?.revision !== target.scopeRevision) || (target.connectionId && currentAccount?.bufferConnectionId !== target.connectionId) || currentAccount?.postnifyIntegrationId !== target.accountId) return { ok: false }
+    return claimStage(tx as DbConnection, queueId, 'main', nanoid(), target, submission)
+  }) : await claimStage(db, queueId, 'main', nanoid(), target)
   if (!claim.ok) return { ok: false, error: 'Tahap ini sedang diproses atau sudah selesai' }
 
-  const nowIso = deps.nowIso ?? (() => new Date().toISOString())
+  let accepted = false
   try {
     const submitted = await deps.client.submitMain({
-      accountId: String(account?.postnifyIntegrationId),
+      accountId: target.accountId,
       caption: draft.caption,
-      mediaKeys: [],
-      scheduledAt: nowIso(),
+      mediaKeys,
+      scheduledAt: submittedAt,
+      ...(reply ? { reply } : {}),
     })
+    accepted = true
 
     await db
       .update(autoScheduleStages)
@@ -281,14 +319,14 @@ export async function startAutoMain(
         failureMessage: null,
         updatedAt: new Date().toISOString(),
       })
-      .where(and(eq(autoScheduleStages.queueId, queueId), eq(autoScheduleStages.kind, 'main')))
+      .where(and(eq(autoScheduleStages.queueId, queueId), eq(autoScheduleStages.kind, 'main'), eq(autoScheduleStages.attemptToken, claim.claim!), eq(autoScheduleStages.status, 'submitting')))
     await syncRowStatus(db, queueId, row.platform)
 
     return { ok: true, stage: 'progress', externalId: submitted.postId }
   } catch (error) {
     // `uncertain` means the request may have reached the provider. Calling that
     // a failure would invite a retry that duplicates a real post.
-    const uncertain = (error as Error & { uncertain?: boolean }).uncertain === true
+    const uncertain = accepted || (error as Error & { uncertain?: boolean }).uncertain === true
     const failureCode = uncertain ? 'uncertain_dispatch' : 'dispatch_failed'
     const failureMessage = error instanceof Error ? error.message : String(error)
     await db
@@ -299,7 +337,7 @@ export async function startAutoMain(
         failureMessage,
         updatedAt: new Date().toISOString(),
       })
-      .where(and(eq(autoScheduleStages.queueId, queueId), eq(autoScheduleStages.kind, 'main')))
+      .where(and(eq(autoScheduleStages.queueId, queueId), eq(autoScheduleStages.kind, 'main'), eq(autoScheduleStages.attemptToken, claim.claim!), eq(autoScheduleStages.status, 'submitting')))
     // The claim already stamped the attempt number, so this is attempt N as the
     // engine saw it — not a fresh read that could race a retry.
     if (claim.attemptNumber !== undefined) {
@@ -316,6 +354,7 @@ export interface ReconcileResponse {
   url: string | null
   publishedAt: string | null
   message?: string
+  threadTexts?: string[]
 }
 
 /**
@@ -335,6 +374,13 @@ export async function reconcileFromResponse(
   const stage = await getStage(db, queueId, 'main')
   if (!stage) return { kind: 'unchanged' }
   if (stage.status === 'completed' && stage.method === 'manual') return { kind: 'unchanged' }
+  const [storedStage] = await db.select().from(autoScheduleStages).where(eq(autoScheduleStages.id, stage.id)).limit(1)
+  const snapshot = storedStage?.submissionSnapshot
+  if (snapshot?.publicationMode === 'threads_bundle') {
+    const normalize = (value: string) => value.trim().replace(/\s+/g, ' ')
+    const verified = response.threadTexts?.length === 2 && !!snapshot.reply && normalize(response.threadTexts[0]) === normalize(snapshot.caption) && normalize(response.threadTexts[1]) === normalize(snapshot.reply)
+    if (response.kind === 'failed' || (response.kind === 'published' && !verified)) return { kind: 'progress' }
+  }
 
   if (response.kind === 'failed') {
     const failureMessage = response.message ?? 'Automate Tools melaporkan kegagalan'
@@ -409,7 +455,7 @@ async function readDraft(
   db: DbConnection,
   contentId: string,
   expectedRevision?: number,
-): Promise<{ ok: true; caption: string } | { ok: false; error: string }> {
+): Promise<({ ok: true } & Pick<typeof autoSchedulePublications.$inferSelect, 'caption' | 'commentText' | 'commentBlocks' | 'revision'>) | { ok: false; error: string }> {
   const [draft] = await db
     .select()
     .from(autoSchedulePublications)
@@ -420,7 +466,7 @@ async function readDraft(
   if (expectedRevision !== undefined && expectedRevision !== draft.revision) {
     return { ok: false, error: 'Materi publikasi sudah berubah — muat ulang lalu coba lagi' }
   }
-  return { ok: true, caption: draft.caption }
+  return { ok: true, caption: draft.caption, commentText: draft.commentText, commentBlocks: draft.commentBlocks, revision: draft.revision }
 }
 
 /** Keeps the row's stages in step after a manual change made elsewhere. */

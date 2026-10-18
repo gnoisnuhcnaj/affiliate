@@ -1,0 +1,236 @@
+'use client'
+
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { LinkIcon, ListChecksIcon, ArrowUpIcon, ReplyIcon, XIcon, LoaderCircleIcon, ExternalLinkIcon } from 'lucide-react'
+import { useReducedMotion } from 'motion/react'
+import { BorderTrail } from '@/components/core/border-trail'
+import { toast } from 'sonner'
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Field, FieldError, FieldLabel } from '@/components/ui/field'
+import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import { Bubble, BubbleContent } from '@/components/ui/bubble'
+import { Message, MessageAvatar, MessageContent, MessageGroup, MessageHeader } from '@/components/ui/message'
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from '@/components/ui/input-group'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { ScrollArea } from '@/components/ui/scroll-area'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Badge } from '@/components/reui/badge'
+import { businessDayKey } from '@/lib/day-window'
+import { discussionClock, discussionDate, formatDiscussionTime } from '@/lib/freelance-types'
+import { drivePreviewUrl, type DiscussionReply, type DiscussionMessage, type FreelanceSubmissionView } from '@/lib/freelance-types'
+
+const AUTHOR_COLORS = ['#3b82f6', '#8b5cf6', '#0d9488', '#d97706', '#db2777', '#16a34a'] as const
+function authorColor(name: string): string {
+  let hash = 0
+  for (const char of name) hash = (hash * 31 + char.codePointAt(0)!) >>> 0
+  return AUTHOR_COLORS[hash % AUTHOR_COLORS.length]
+}
+
+interface Detail {
+  revisions: { id: string; sequence: number; driveUrl: string; submittedAt: string }[]
+  reviews: { messageId: string | null; id: string; revisionId: string; decision: string; reason: string | null; reviewerName: string; occurredAt: string }[]
+}
+type ReviewAction = (row: FreelanceSubmissionView, decision: 'approved' | 'rejected') => void
+interface WorkspaceProps { realtimeVersion?: number; onRevise?: (row: FreelanceSubmissionView) => void; onReview?: ReviewAction; table: ReactNode; selected: FreelanceSubmissionView | null; mode: 'staff' | 'freelancer'; filters?: ReactNode }
+export function FreelanceWorkspace({ table, selected, mode, filters, onReview, onRevise, realtimeVersion = 0 }: WorkspaceProps) {
+  const [discussionFor, setDiscussionFor] = useState<string | null>(null)
+  const discussionOpen = !!selected && discussionFor === selected.id
+  // Keyed detail state prevents responses and composer drafts leaking across selections.
+  return <div style={{ '--preview-width': 'clamp(340px, calc((100dvh - 240px) * 9 / 16 + 48px), 460px)' } as CSSProperties} className={`grid min-h-[32rem] gap-4 xl:h-[calc(100dvh-120px)] xl:min-h-0 ${discussionOpen ? 'xl:grid-cols-[minmax(0,1fr)_var(--preview-width)_var(--preview-width)]' : 'xl:grid-cols-[minmax(0,1fr)_var(--preview-width)]'}`}>
+    <Card className="min-h-0 min-w-0 border-2 border-border"><CardContent className="flex min-h-0 flex-1 flex-col gap-4">{filters}<div className="flex h-[32rem] min-h-0 flex-1 flex-col overflow-hidden xl:h-auto">{table}</div></CardContent></Card>
+    {selected ? <SelectedWorkspace realtimeVersion={realtimeVersion} key={selected.id} selected={selected} mode={mode} onReview={onReview} onRevise={onRevise} discussionOpen={discussionOpen} onDiscussionChange={(open) => setDiscussionFor(open ? selected.id : null)} /> : <Card><CardContent className="flex h-full min-h-64 items-center justify-center text-muted-foreground">Pilih kiriman pada tabel untuk membuka preview.</CardContent></Card>}
+  </div>
+}
+function SelectedWorkspace({ selected, mode, discussionOpen, onDiscussionChange, onReview, onRevise, realtimeVersion }: { realtimeVersion: number; onRevise?: (row: FreelanceSubmissionView) => void; onReview?: ReviewAction; selected: FreelanceSubmissionView; mode: 'staff' | 'freelancer'; discussionOpen: boolean; onDiscussionChange: (open: boolean) => void }) {
+  const reduceMotion = useReducedMotion()
+  const base = mode === 'staff' ? '/api/freelance-review' : '/api/freelance/submissions'
+  const [detail, setDetail] = useState<Detail | null>(null), [error, setError] = useState('')
+  const [revisionId, setRevisionId] = useState('')
+  const mounted = useRef(true)
+  const requestVersion = useRef(0)
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
+  const refresh = useCallback(async (signal?: AbortSignal) => {
+    const version = ++requestVersion.current
+    try {
+      const response = await fetch(`${base}/${selected.id}`, { signal })
+      if (!response.ok) throw new Error('Gagal memuat versi kiriman')
+      const value: Detail = await response.json()
+      if (!mounted.current || signal?.aborted || version !== requestVersion.current) return
+      setDetail(value); setRevisionId((before) => value.revisions.some((item) => item.id === before) ? before : value.revisions.at(-1)?.id ?? ''); setError('')
+    } catch { if (mounted.current && !signal?.aborted && version === requestVersion.current) setError('Detail kiriman tidak dapat dibaca. Coba Refresh.') }
+  }, [base, selected.id])
+  useEffect(() => { const controller = new AbortController(); void refresh(controller.signal); const focus = () => void refresh(controller.signal); window.addEventListener('focus', focus); return () => { controller.abort(); window.removeEventListener('focus', focus) } }, [refresh, selected.revision, realtimeVersion])
+  const revision = detail?.revisions.find((item) => item.id === revisionId)
+  let preview: string | null = null
+  try { if (revision) preview = drivePreviewUrl(revision.driveUrl) } catch { /* Invalid stored links never become arbitrary iframe sources. */ }
+  return <>
+    <Card className="min-h-0 min-w-0 w-full max-w-[460px] justify-self-center overflow-y-auto xl:max-w-none">
+      <CardHeader className="gap-3">
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <span className="min-w-0 break-words font-mono text-xl font-semibold">{selected.submissionCode}</span>
+          <Button size="sm" variant="outline" className="shrink-0" aria-expanded={discussionOpen} onClick={() => onDiscussionChange(!discussionOpen)}>Diskusi</Button>
+        </div>
+        <Tabs value={revisionId} onValueChange={setRevisionId} className="min-w-0 overflow-x-auto pb-1">
+          <TabsList variant="line" aria-label="Versi preview">
+            {detail?.revisions.map((item) => <TabsTrigger key={item.id} value={item.id} className="relative overflow-hidden"><span className="relative z-20">Versi {item.sequence}</span>{item.id === revisionId && (reduceMotion ? <span aria-hidden="true" className="pointer-events-none absolute inset-0 rounded-[inherit] border-2 border-blue-500" /> : <BorderTrail size={36} className="from-blue-200 via-blue-500 to-blue-200 dark:from-blue-400 dark:via-blue-500 dark:to-blue-700" />)}</TabsTrigger>)}
+          </TabsList>
+        </Tabs>
+      </CardHeader>
+      <CardContent className="flex min-h-0 flex-1 flex-col gap-3">
+        {error === 'Detail kiriman tidak dapat dibaca. Coba Refresh.' ? <Button variant="outline" size="sm" aria-label="Coba muat ulang detail kiriman" onClick={() => void refresh()}>Coba lagi</Button> : error && <FieldError>{error}</FieldError>}
+        {preview ? <div className="relative aspect-[9/16] w-full xl:min-h-0 xl:flex-1 xl:[container-type:size]"><div className="relative mx-auto aspect-[9/16] w-full xl:w-[min(100cqw,calc(100cqh*9/16))]">
+          <iframe key={`${selected.id}:${revisionId}`} title={`Preview ${selected.title} versi ${revision?.sequence}`} src={preview} loading="lazy" referrerPolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-presentation" allow="fullscreen" allowFullScreen className="absolute inset-0 h-full w-full rounded-lg border" />
+          <Button asChild size="icon-sm" variant="secondary" className="absolute top-2 right-2"><a href={revision?.driveUrl} target="_blank" rel="noopener noreferrer" aria-label="Buka di Google Drive" title="Buka di Google Drive"><ExternalLinkIcon /></a></Button>
+        </div></div> : <p className="text-muted-foreground">{detail ? 'Preview tidak tersedia; periksa link file.' : 'Memuat versi kiriman…'}</p>}
+      </CardContent>
+    </Card>
+    {discussionOpen && revision && detail && <DiscussionRoom realtimeVersion={realtimeVersion} key={revision.id} selected={selected} base={base} revision={revision} detail={detail} onRevise={mode === 'freelancer' ? onRevise : undefined} onReview={mode === 'staff' ? onReview : undefined} /> }
+  </>
+}
+
+function DiscussionRoom({ selected, base, revision, detail, onReview, onRevise, realtimeVersion }: { realtimeVersion: number; onRevise?: (row: FreelanceSubmissionView) => void; onReview?: ReviewAction; selected: FreelanceSubmissionView; base: string; revision: Detail['revisions'][number]; detail: Detail }) {
+  const [messages, setMessages] = useState<DiscussionMessage[]>([]), [cursor, setCursor] = useState<string | null>(null)
+  const [text, setText] = useState(''), [attempted, setAttempted] = useState(false), [sending, setSending] = useState(false)
+  const [replyTarget, setReplyTarget] = useState<DiscussionReply | null>(null)
+  const reduceMotion = useReducedMotion()
+  const jumpTarget = useRef<string | null>(null)
+  const [jumping, setJumping] = useState(false)
+  const timelineRef = useRef<HTMLDivElement>(null)
+  const stickToBottom = useRef(false)
+  const knownMessages = useRef(new Set<string>())
+  const [hasNewMessages, setHasNewMessages] = useState(false)
+  const hideDateTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const prependAnchor = useRef<{ height: number; top: number } | null>(null)
+  const [scrollDate, setScrollDate] = useState('')
+  const [dateVisible, setDateVisible] = useState(false)
+  useEffect(() => () => { if (hideDateTimer.current) clearTimeout(hideDateTimer.current) }, [])
+  useLayoutEffect(() => {
+    const viewport = timelineRef.current, anchor = prependAnchor.current
+    if (viewport && stickToBottom.current && !anchor) { viewport.scrollTop = viewport.scrollHeight; stickToBottom.current = false }
+    if (!viewport || !anchor) return
+    viewport.scrollTop = anchor.top + viewport.scrollHeight - anchor.height
+    prependAnchor.current = null
+  }, [messages])
+  const showScrollDate = () => {
+    const viewport = timelineRef.current
+    if (!viewport) return
+    if (viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 80) setHasNewMessages(false)
+    const top = viewport.getBoundingClientRect().top
+    const first = [...viewport.querySelectorAll<HTMLElement>('[data-chat-date]')].find((node) => node.getBoundingClientRect().bottom > top)
+    if (!first) return
+    setScrollDate(first.dataset.chatDate ?? '')
+    setDateVisible(true)
+    if (hideDateTimer.current) clearTimeout(hideDateTimer.current)
+    hideDateTimer.current = setTimeout(() => setDateVisible(false), 1000)
+  }
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const sendAttempt = useRef<{ id: string; body: string; revisionId: string; replyToMessageId: string | null } | null>(null)
+  const mounted = useRef(true)
+  const messagesLoaded = useRef(false)
+  const messageRequestVersion = useRef(0)
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
+  const loadMessages = useCallback(async (older?: string, signal?: AbortSignal) => {
+    const version = ++messageRequestVersion.current
+    try {
+      const response = await fetch(`${base}/${selected.id}/messages?revisionId=${encodeURIComponent(revision.id)}${older ? `&cursor=${encodeURIComponent(older)}` : ''}`, { signal })
+      if (!response.ok) throw new Error('failed')
+      const page: { messages: DiscussionMessage[]; nextCursor: string | null } = await response.json()
+      if (!mounted.current || signal?.aborted || version !== messageRequestVersion.current) return
+      // A reconnect can hide more than one page of new messages. Fetch back to
+      // the known window before merging, rather than silently leaving a gap.
+      if (!older && messagesLoaded.current && page.messages.length && !page.messages.some((message) => knownMessages.current.has(message.id))) {
+        let next = page.nextCursor
+        const visited = new Set<string>()
+        while (next && !visited.has(next)) {
+          visited.add(next)
+          const previous = await fetch(`${base}/${selected.id}/messages?revisionId=${encodeURIComponent(revision.id)}&cursor=${encodeURIComponent(next)}`, { signal })
+          if (!previous.ok) throw new Error('failed')
+          const olderPage: { messages: DiscussionMessage[]; nextCursor: string | null } = await previous.json()
+          if (!mounted.current || signal?.aborted || version !== messageRequestVersion.current) return
+          page.messages.unshift(...olderPage.messages)
+          next = olderPage.nextCursor
+          if (olderPage.messages.some((message) => knownMessages.current.has(message.id))) break
+        }
+      }
+      if (older && timelineRef.current) prependAnchor.current = { height: timelineRef.current.scrollHeight, top: timelineRef.current.scrollTop }
+      const firstLoad = !messagesLoaded.current
+      const viewport = timelineRef.current
+      const added = page.messages.some((message) => !knownMessages.current.has(message.id))
+      if (!older && added) {
+        stickToBottom.current = firstLoad || !!viewport && viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 80
+        if (!stickToBottom.current) setHasNewMessages(true)
+      }
+      page.messages.forEach((message) => knownMessages.current.add(message.id))
+      setMessages((before) => older ? [...page.messages, ...before.filter((item) => !page.messages.some((message) => message.id === item.id))] : [...before.filter((item) => !page.messages.some((message) => message.id === item.id)), ...page.messages].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))); setCursor((before) => older || firstLoad ? page.nextCursor : before); messagesLoaded.current = true
+    } catch { if (mounted.current && !signal?.aborted && !messagesLoaded.current) toast.error('Diskusi tidak dapat dibaca. Coba buka ulang Diskusi.', { id: `discussion-load:${selected.id}:${revision.id}` }) }
+  }, [base, selected.id, revision.id])
+  const revealMessage = useCallback((id: string) => {
+    const viewport = timelineRef.current
+    const node = [...(viewport?.querySelectorAll<HTMLElement>('[data-message-id]') ?? [])].find((item) => item.dataset.messageId === id)
+    if (!viewport || !node) return false
+    viewport.scrollTo({ top: viewport.scrollTop + node.getBoundingClientRect().top - viewport.getBoundingClientRect().top - viewport.clientHeight / 3, behavior: reduceMotion ? 'instant' : 'smooth' })
+    node.focus({ preventScroll: true })
+    return true
+  }, [reduceMotion])
+  useLayoutEffect(() => {
+    if (jumpTarget.current && revealMessage(jumpTarget.current)) jumpTarget.current = null
+  }, [messages, revealMessage])
+  const jumpToMessage = async (id: string) => {
+    if (jumping || revealMessage(id)) return
+    setJumping(true)
+    const version = ++messageRequestVersion.current
+    let older = cursor
+    const seen = new Set<string>()
+    try {
+      while (older && !seen.has(older)) {
+        seen.add(older)
+        const response = await fetch(`${base}/${selected.id}/messages?revisionId=${encodeURIComponent(revision.id)}&cursor=${encodeURIComponent(older)}`)
+        if (!response.ok) throw new Error('Pesan asal tidak dapat dimuat')
+        const page: { messages: DiscussionMessage[]; nextCursor: string | null } = await response.json()
+        if (!mounted.current || version !== messageRequestVersion.current) return
+        jumpTarget.current = id
+        if (timelineRef.current) prependAnchor.current = { height: timelineRef.current.scrollHeight, top: timelineRef.current.scrollTop }
+        setMessages((before) => [...page.messages, ...before.filter((item) => !page.messages.some((message) => message.id === item.id))])
+        setCursor(page.nextCursor)
+        if (page.messages.some((message) => message.id === id)) return
+        older = page.nextCursor
+      }
+      jumpTarget.current = null
+      toast.error('Pesan asal tidak ditemukan di versi ini')
+    } catch (error) {
+      jumpTarget.current = null
+      if (mounted.current) toast.error(error instanceof Error ? error.message : 'Pesan asal tidak dapat dimuat')
+    } finally { if (mounted.current) setJumping(false) }
+  }
+  useEffect(() => { const controller = new AbortController(); void loadMessages(undefined, controller.signal); const focus = () => void loadMessages(undefined, controller.signal); window.addEventListener('focus', focus); return () => { controller.abort(); window.removeEventListener('focus', focus) } }, [loadMessages, selected.revision, realtimeVersion])
+  const sendInFlight = useRef(false)
+  const sendMessage = async () => {
+    if (sendInFlight.current) return
+
+      setAttempted(true); if (!text.trim() || text.trim().length > 2000 || !revision) return
+      const body = text.trim(), contextId = revision.id
+      if (!sendAttempt.current || sendAttempt.current.body !== body || sendAttempt.current.revisionId !== contextId || sendAttempt.current.replyToMessageId !== (replyTarget?.id ?? null)) sendAttempt.current = { id: crypto.randomUUID(), body, revisionId: contextId, replyToMessageId: replyTarget?.id ?? null }
+      const attempt = sendAttempt.current
+      sendInFlight.current = true
+      setSending(true)
+      try { const response = await fetch(`${base}/${selected.id}/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ body, revisionId: contextId, requestId: attempt.id, replyToMessageId: attempt.replyToMessageId }) }); if (!response.ok) { const failure: { error?: string } = await response.json().catch(() => ({})); throw new Error(failure.error ?? 'Pesan belum terkonfirmasi. Teks tetap disimpan di form; coba kirim lagi untuk request yang sama.') } if (!mounted.current) return; stickToBottom.current = true; setText(''); setReplyTarget(null); setAttempted(false); sendAttempt.current = null; await loadMessages() }
+      catch (error) { if (mounted.current) toast.error(error instanceof Error ? error.message : 'Pesan belum terkonfirmasi. Teks tetap disimpan di form; coba kirim lagi untuk request yang sama.') } finally { sendInFlight.current = false; if (mounted.current) setSending(false) }
+  }
+  const timeline = [
+    ...(detail?.reviews.filter((item) => !item.messageId).map((item) => ({ id: `review:${item.id}`, at: item.occurredAt, sequence: detail.revisions.find((value) => value.id === item.revisionId)?.sequence ?? 0, replyTo: null, message: null, senderKey: `review:${item.id}`, name: item.reviewerName, body: `${item.decision === 'approved' ? 'Approve' : 'Reject'}${item.reason ? `: ${item.reason}` : ''}` })) ?? []),
+    ...messages.map((item) => ({ id: item.id, at: item.createdAt, sequence: item.sequence, replyTo: item.replyTo, message: item, senderKey: `message:${item.authorKind}:${item.authorName}`, name: item.authorName, body: item.body })),
+  ].filter((item) => item.sequence === revision.sequence).sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id))
+  const messageGroups: (typeof timeline)[] = []
+  for (const item of timeline) {
+    const last = messageGroups.at(-1)
+    if (last?.[0].senderKey === item.senderKey && last[0].sequence === item.sequence && businessDayKey(last[0].at) === businessDayKey(item.at)) last.push(item)
+    else messageGroups.push([item])
+  }
+  return <Card className="min-h-0 min-w-0"><CardHeader><div className="flex items-center justify-between gap-2"><CardTitle className="text-xl font-semibold">DISKUSI</CardTitle><span className="text-xl font-semibold">Versi {revision.sequence}</span></div></CardHeader><CardContent className="flex min-h-0 flex-1 flex-col gap-3"><div className="relative min-h-48 flex-1"><div aria-hidden="true" style={{ opacity: dateVisible ? 1 : 0 }} className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center transition-opacity duration-200 motion-reduce:transition-none"><Badge variant="secondary">{scrollDate}</Badge></div><ScrollArea ref={(node) => { timelineRef.current = node?.querySelector<HTMLDivElement>('[data-slot="scroll-area-viewport"]') ?? null }} onScrollCapture={showScrollDate} className="h-full min-h-0 rounded-2xl" aria-label="Timeline diskusi"><div className="flex min-w-0 flex-col gap-4 py-2 pr-4">{cursor && <Button size="sm" variant="outline" onClick={() => void loadMessages(cursor)}>Muat pesan lama</Button>}{messageGroups.map((group) => <MessageGroup key={group[0].id}>{group.map((item, index) => <Message key={item.id} align={item.message?.isOwn ? 'end' : 'start'} data-message-id={item.message?.id} data-chat-date={discussionDate(item.at)} tabIndex={0}><MessageAvatar>{index === group.length - 1 && <Avatar><AvatarFallback style={{ backgroundColor: authorColor(item.name), color: 'white' }}>{item.name.trim().split(/\s+/).slice(0, 2).map((part) => Array.from(part)[0]).join('')}</AvatarFallback></Avatar>}</MessageAvatar><MessageContent className="gap-1">{index === 0 && item.senderKey.startsWith('message:') && <MessageHeader className="group-has-data-[variant=ghost]/message:px-3">{item.name}</MessageHeader>}<Bubble align={item.message?.isOwn ? 'end' : 'start'} variant="muted"><BubbleContent className="whitespace-pre-wrap">{item.replyTo && <Button variant="ghost" disabled={jumping} aria-label={`Lihat pesan asal dari ${item.replyTo.authorName}`} style={{ borderLeft: `3px solid ${authorColor(item.replyTo.authorName)}` }} className="mb-2 h-auto w-full justify-start whitespace-normal rounded-md border-0 bg-foreground/5 p-2 text-left shadow-none hover:bg-foreground/10 dark:bg-background/30 dark:hover:bg-background/40 focus-visible:border-transparent focus-visible:ring-1" onClick={() => { if (item.replyTo) void jumpToMessage(item.replyTo.id) }}><span className="min-w-0"><span className="block text-xs font-semibold">{item.replyTo.authorName}</span><span className="line-clamp-1 text-xs text-muted-foreground">{item.replyTo.body}</span></span></Button>}<div className="flex items-end gap-2"><span className="min-w-0 flex-1">{item.body}</span><time dateTime={item.at} aria-label={formatDiscussionTime(item.at)} className="shrink-0 translate-y-0.5 text-xs leading-none text-muted-foreground">{discussionClock(item.at)}</time></div></BubbleContent>{item.message && <Button size="sm" variant="outline" className={`discussion-reply absolute top-0 z-10 h-4 w-fit gap-0.5 px-1 text-[10px] leading-none [&_svg]:size-2.5 ${item.message.isOwn ? '-left-1 -translate-x-full' : '-right-1 translate-x-full'}`} disabled={sending} onClick={() => { setReplyTarget({ id: item.message.id, body: item.body, authorName: item.name }); textareaRef.current?.focus() }}><ReplyIcon aria-hidden="true" className="size-2.5" />Reply</Button>}</Bubble></MessageContent></Message>)}</MessageGroup>)}</div></ScrollArea>{hasNewMessages && <Button size="sm" variant="secondary" className="absolute right-3 bottom-3" onClick={() => { timelineRef.current?.scrollTo({ top: timelineRef.current.scrollHeight, behavior: reduceMotion ? 'instant' : 'smooth' }); setHasNewMessages(false) }}>Pesan baru ↓</Button>}</div><Field data-invalid={attempted && (!text.trim() || text.trim().length > 2000)}><FieldLabel className="sr-only" htmlFor={`discussion-${selected.id}`}>Pesan diskusi · v{revision?.sequence ?? '—'}</FieldLabel><InputGroup className="grid! grid-cols-[minmax(0,1fr)_auto] rounded-2xl border-border/60 bg-muted/50 has-disabled:opacity-100 has-[textarea:disabled]:opacity-50 has-[[data-slot=input-group-control]:focus-visible]:ring-1">{replyTarget && <InputGroupAddon align="block-start" className="col-span-2 gap-2"><div style={{ borderLeft: `3px solid ${authorColor(replyTarget.authorName)}` }} className="min-w-0 flex-1 rounded-md bg-foreground/5 p-2 dark:bg-background/30"><p className="text-xs font-semibold">{replyTarget.authorName}</p><p className="line-clamp-1 text-xs">{replyTarget.body}</p></div><Button size="icon-sm" variant="ghost" aria-label="Batalkan balasan" disabled={sending} onClick={() => setReplyTarget(null)}><XIcon /></Button></InputGroupAddon>}<InputGroupTextarea ref={textareaRef} id={`discussion-${selected.id}`} placeholder="Tulis pesan…" rows={1} className="min-h-11 max-h-48 min-w-0 px-3 py-3" value={text} disabled={sending} onChange={(event) => setText(event.target.value)} onKeyDown={(event) => {
+      if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
+      event.preventDefault()
+      if (!event.repeat) void sendMessage()
+    }} aria-invalid={attempted && (!text.trim() || text.trim().length > 2000)} /><InputGroupAddon align="inline-end" className="self-end p-1.5 has-[>button]:mr-0">{onRevise && <Tooltip><TooltipTrigger asChild><span className="inline-flex" tabIndex={selected.status !== 'rejected' ? 0 : undefined} aria-label={selected.status !== 'rejected' ? 'Revisi hanya tersedia saat status Need Revise' : undefined}><InputGroupButton size="icon-sm" variant="ghost" aria-label={`Kirim link revisi versi ${selected.latestSequence + 1}`} disabled={sending || selected.status !== 'rejected'} onClick={() => { if (selected.status === 'rejected') onRevise(selected) }}><LinkIcon /></InputGroupButton></span></TooltipTrigger><TooltipContent>{selected.status !== 'rejected' ? 'Revisi hanya tersedia saat status Need Revise.' : `Kirim link revisi versi ${selected.latestSequence + 1}`}</TooltipContent></Tooltip>}{onReview && <DropdownMenu><DropdownMenuTrigger asChild><InputGroupButton size="icon-sm" variant="ghost" aria-label="Review konten" title={selected.status !== 'need_review' ? 'Konten sudah direview' : revision.sequence !== selected.latestSequence ? 'Review hanya untuk versi terbaru' : 'Review konten'} disabled={sending || selected.status !== 'need_review' || revision.sequence !== selected.latestSequence}><ListChecksIcon /></InputGroupButton></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem onSelect={() => { if (selected.status === 'need_review' && revision.sequence === selected.latestSequence) onReview(selected, 'approved') }}>Approve</DropdownMenuItem><DropdownMenuItem onSelect={() => { if (selected.status === 'need_review' && revision.sequence === selected.latestSequence) onReview(selected, 'rejected') }}>Need Revise</DropdownMenuItem></DropdownMenuContent></DropdownMenu>}<InputGroupButton size="icon-sm" variant="default" className="ml-auto rounded-full" aria-label={sending ? 'Mengirim pesan' : 'Kirim pesan'} title="Kirim pesan" disabled={sending} onClick={() => void sendMessage()}>{sending ? <LoaderCircleIcon className="animate-spin" /> : <ArrowUpIcon />}</InputGroupButton></InputGroupAddon></InputGroup></Field></CardContent></Card>
+}

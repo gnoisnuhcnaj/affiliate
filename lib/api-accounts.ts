@@ -7,6 +7,7 @@ import { logActivity } from './activity-log'
 import { pruneOrphanQueueRows } from './api-auto-schedule'
 import { decryptSecret, encryptSecret } from './crypto'
 import { memberNameMap, picDisplayName } from './pic'
+import { listBufferConnections } from './buffer-connections'
 
 /**
  * The unified account registry (ADR-0009). All credential handling lives
@@ -74,6 +75,8 @@ export interface AccountView {
    * account at PostNify the first time somebody opened the dialog.
    */
   automateTool: string
+  bufferConnectionId?: string | null
+  bufferOrganizationName?: string | null
   /** When the status was last verified. Null = never checked. */
   automateToolCheckedAt: string | null
   /**
@@ -181,8 +184,10 @@ function toView(
 
 /** All accounts, newest first. Archived ones included — UI filters them. */
 export async function listAccounts(db: DbConnection, canSeePii = false): Promise<AccountView[]> {
+  const connections = await listBufferConnections(db)
+  const names = new Map(connections.map((connection) => [connection.id, connection.organizationName]))
   const [all, memberNames] = await Promise.all([db.select().from(accounts).orderBy(desc(accounts.createdAt)), memberNameMap(db)])
-  return all.map((row) => toView(row, memberNames, canSeePii))
+  return all.map((row) => ({ ...toView(row, memberNames, canSeePii), bufferConnectionId: row.bufferConnectionId, bufferOrganizationName: row.bufferConnectionId ? names.get(row.bufferConnectionId) ?? null : null }))
 }
 
 /**

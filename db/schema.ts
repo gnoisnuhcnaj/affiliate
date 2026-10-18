@@ -1,10 +1,14 @@
 import { sql } from 'drizzle-orm'
 import {
+  type AnyPgColumn,
   boolean,
+  check,
   index,
   integer,
   jsonb,
   pgTable,
+  pgSchema,
+  foreignKey,
   primaryKey,
   text,
   uniqueIndex,
@@ -46,6 +50,19 @@ export const teamMembers = pgTable('team_members', {
    * some of them manage affiliate programs.
    */
   canManageAffiliateLinks: boolean('can_manage_affiliate_links').notNull().default(false),
+  creatorId: text('creator_id').unique().references((): AnyPgColumn => creators.id, { onDelete: 'restrict' }),
+})
+
+export const bufferConnections = pgTable('buffer_connections', {
+  id: text('id').primaryKey(),
+  organizationId: text('organization_id').notNull().unique(),
+  organizationName: text('organization_name').notNull(),
+  ownerAccountId: text('owner_account_id').notNull(),
+  credentialEncrypted: text('credential_encrypted').notNull(),
+  revision: integer('revision').notNull().default(1),
+  archivedAt: text('archived_at'),
+  createdAt: text('created_at').notNull().$defaultFn(nowIso),
+  updatedAt: text('updated_at').notNull().$defaultFn(nowIso),
 })
 
 export const SOCIAL_PLATFORMS = ['threads', 'facebook', 'instagram', 'tiktok', 'shopee'] as const
@@ -82,8 +99,21 @@ export type JenisType = (typeof JENIS_TYPES)[number]
  * on `contentCode` for identity. Products live in content_products (many
  * per asset, see ADR-0008) — position 1 is the primary product.
  */
+export const creators = pgTable('creators', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  nameKey: text('name_key').notNull(),
+  employmentStatus: text('employment_status'),
+  dateJoin: text('date_join'),
+  revision: integer('revision').notNull().default(1),
+  archivedAt: text('archived_at'),
+  createdAt: text('created_at').notNull().$defaultFn(nowIso),
+  updatedAt: text('updated_at').notNull().$defaultFn(nowIso),
+})
+
 export const contents = pgTable('contents', {
   id: text('id').primaryKey(),
+  creatorId: text('creator_id').references(() => creators.id, { onDelete: 'restrict' }),
   filename: text('filename').notNull(),
   jenis: text('jenis').notNull().default('single_photo'), // JENIS_TYPES
   judul: text('judul'), // legacy display name; new items leave it null
@@ -154,6 +184,112 @@ export const contents = pgTable('contents', {
  * (ADR-0001 semantics, moved off the contents columns); productId goes NULL via
  * SET NULL when the product itself is deleted while the snapshot survives.
  */
+export const freelancerProfiles = pgTable('freelancer_profiles', {
+  id: text('id').primaryKey(),
+  creatorId: text('creator_id').notNull().unique().references(() => creators.id, { onDelete: 'restrict' }),
+  freelancerNumber: integer('freelancer_number').notNull().unique().default(sql`nextval('freelancer_number_seq')`),
+  submissionCounter: integer('submission_counter').notNull().default(0),
+  username: text('username').notNull().unique(),
+  passwordHash: text('password_hash').notNull(),
+  sessionVersion: integer('session_version').notNull().default(1),
+  revision: integer('revision').notNull().default(1),
+  archivedAt: text('archived_at'),
+  createdAt: text('created_at').notNull().$defaultFn(nowIso),
+  updatedAt: text('updated_at').notNull().$defaultFn(nowIso),
+})
+
+export const freelanceSubmissions = pgTable('freelance_submissions', {
+  id: text('id').primaryKey(),
+  submissionNumber: integer('submission_number').notNull(),
+  submissionCode: text('submission_code').notNull().unique(),
+  freelancerProfileId: text('freelancer_profile_id').notNull().references(() => freelancerProfiles.id, { onDelete: 'restrict' }),
+  creatorId: text('creator_id').notNull().references(() => creators.id, { onDelete: 'restrict' }),
+  title: text('title').notNull(),
+  brand: text('brand').notNull(),
+  completedOn: text('completed_on'),
+  status: text('status').notNull().default('need_review'),
+  revision: integer('revision').notNull().default(1),
+  latestSequence: integer('latest_sequence').notNull().default(1),
+  paidAt: text('paid_at'),
+  paidByMemberId: text('paid_by_member_id').references(() => teamMembers.id, { onDelete: 'restrict' }),
+  paidByName: text('paid_by_name'),
+  linkedContentId: text('linked_content_id').unique().references(() => contents.id, { onDelete: 'restrict' }),
+  createdAt: text('created_at').notNull().$defaultFn(nowIso),
+  updatedAt: text('updated_at').notNull().$defaultFn(nowIso),
+}, (table) => [uniqueIndex('freelance_owner_submission_number_unique').on(table.freelancerProfileId, table.submissionNumber)])
+
+export const freelanceSubmissionRevisions = pgTable('freelance_submission_revisions', {
+  id: text('id').primaryKey(),
+  submissionId: text('submission_id').notNull().references(() => freelanceSubmissions.id, { onDelete: 'restrict' }),
+  sequence: integer('sequence').notNull(),
+  driveUrl: text('drive_url').notNull(),
+  title: text('title').notNull(),
+  brand: text('brand').notNull(),
+  completedOn: text('completed_on'),
+  submittedAt: text('submitted_at').notNull().$defaultFn(nowIso),
+}, (table) => [uniqueIndex('freelance_revision_sequence_unique').on(table.submissionId, table.sequence)])
+
+export const freelanceReviewEvents = pgTable('freelance_review_events', {
+  id: text('id').primaryKey(),
+  submissionId: text('submission_id').notNull().references(() => freelanceSubmissions.id, { onDelete: 'restrict' }),
+  revisionId: text('revision_id').notNull().references(() => freelanceSubmissionRevisions.id, { onDelete: 'restrict' }),
+  decision: text('decision').notNull(),
+  reason: text('reason'),
+  reviewerId: text('reviewer_id').references(() => teamMembers.id, { onDelete: 'restrict' }),
+  reviewerName: text('reviewer_name').notNull(),
+  occurredAt: text('occurred_at').notNull().$defaultFn(nowIso),
+  expectedRevision: integer('expected_revision'),
+})
+
+export const freelanceDiscussionMessages = pgTable('freelance_discussion_messages', {
+  id: text('id').primaryKey(),
+  submissionId: text('submission_id').notNull().references(() => freelanceSubmissions.id, { onDelete: 'restrict' }),
+  sourceRevisionId: text('source_revision_id').notNull().references(() => freelanceSubmissionRevisions.id, { onDelete: 'restrict' }),
+  authorKind: text('author_kind').notNull(),
+  staffId: text('staff_id').references(() => teamMembers.id, { onDelete: 'restrict' }),
+  freelancerId: text('freelancer_id').references(() => freelancerProfiles.id, { onDelete: 'restrict' }),
+  reviewEventId: text('review_event_id').unique().references(() => freelanceReviewEvents.id, { onDelete: 'restrict' }),
+  replyToMessageId: text('reply_to_message_id').references((): AnyPgColumn => freelanceDiscussionMessages.id, { onDelete: 'restrict' }),
+  authorKey: text('author_key').notNull(),
+  authorName: text('author_name').notNull(),
+  requestId: text('request_id').notNull(),
+  body: text('body').notNull(),
+  createdAt: text('created_at').notNull().$defaultFn(nowIso),
+}, (table) => [
+  uniqueIndex('freelance_message_request_unique').on(table.submissionId, table.authorKey, table.requestId),
+  index('freelance_message_timeline_idx').on(table.submissionId, table.createdAt, table.id),
+  check('freelance_message_author_check', sql`(${table.authorKind} = 'staff' AND ${table.staffId} IS NOT NULL AND ${table.freelancerId} IS NULL) OR (${table.authorKind} = 'freelancer' AND ${table.freelancerId} IS NOT NULL AND ${table.staffId} IS NULL)`),
+])
+
+export const freelanceImportAttempts = pgTable('freelance_import_attempts', {
+  id: text('id').primaryKey(),
+  submissionId: text('submission_id').notNull().references(() => freelanceSubmissions.id, { onDelete: 'restrict' }),
+  status: text('status').notNull(),
+  snapshot: jsonb('snapshot').notNull(),
+  objectKey: text('object_key'),
+  contentId: text('content_id').references(() => contents.id, { onDelete: 'restrict' }),
+  error: text('error'),
+  createdAt: text('created_at').notNull().$defaultFn(nowIso),
+  updatedAt: text('updated_at').notNull().$defaultFn(nowIso),
+})
+
+export const tagRegistry = pgTable('tag_registry', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  nameKey: text('name_key').notNull().unique(),
+  color: text('color').notNull(),
+  revision: integer('revision').notNull().default(1),
+  archivedAt: text('archived_at'),
+  createdAt: text('created_at').notNull().$defaultFn(nowIso),
+  updatedAt: text('updated_at').notNull().$defaultFn(nowIso),
+})
+
+export const contentTags = pgTable('content_tags', {
+  contentId: text('content_id').notNull().references(() => contents.id, { onDelete: 'cascade' }),
+  tagId: text('tag_id').notNull().references(() => tagRegistry.id, { onDelete: 'restrict' }),
+  position: integer('position').notNull(),
+}, (table) => [primaryKey({ columns: [table.contentId, table.tagId] })])
+
 export const contentProducts = pgTable(
   'content_products',
   {
@@ -235,6 +371,7 @@ export const accounts = pgTable(
      * `automateToolStatus` / `automateToolAccountId` since ADR-0022.
      */
     automateTool: text('engine_provider').notNull().default('postnify'),
+    bufferConnectionId: text('buffer_connection_id').references(() => bufferConnections.id, { onDelete: 'restrict' }),
     /**
      * Mapping to the publishing engine's own account.
      *
@@ -245,6 +382,8 @@ export const accounts = pgTable(
      * identify a target on its own.
      */
     postnifyIntegrationId: text('postnify_integration_id'),
+    automateToolNativeAccountId: text('engine_native_account_id'),
+    automateToolIdentityConfirmed: boolean('engine_identity_confirmed').notNull().default(false),
     /**
      * Whether that mapping is still usable: 'unknown' | 'connected' | 'broken'.
      *
@@ -486,12 +625,24 @@ export const unggahans = pgTable(
      * column is the only record of what was really sent.
      */
     commentText: text('comment_text'),
+    providerId: text('provider_id'),
+    providerPostId: text('provider_post_id'),
+    providerAccountId: text('provider_account_id'),
+    providerOrganizationId: text('provider_organization_id'),
+    bufferConnectionId: text('buffer_connection_id').references(() => bufferConnections.id, { onDelete: 'restrict' }),
+    nativePostId: text('native_post_id'),
     // Latest measurement, denormalized for the tracking table. Delta is
     // computed server-side against the previous snapshot.
     latestMetrics: jsonb('latest_metrics'), // { views?, likes?, comments?, shares?, sales?, klikEtalase?, revenue? }
     latestDelta: jsonb('latest_delta'), // same keys, change vs previous snapshot
     latestMeasuredAt: text('latest_measured_at'),
     refreshStatus: text('refresh_status').notNull().default('idle'), // 'idle' | 'queued'
+    lastSyncStatus: text('last_sync_status'),
+    lastSyncAttemptAt: text('last_sync_attempt_at'),
+    lastSyncCompletedAt: text('last_sync_completed_at'),
+    lastSyncError: text('last_sync_error'),
+    syncToken: text('sync_token'),
+    latestProviderMetrics: jsonb('latest_provider_metrics'),
     createdAt: text('created_at').notNull().$defaultFn(nowIso),
   },
   (table) => [
@@ -721,6 +872,13 @@ export const autoScheduleStages = pgTable(
     timePrecision: text('time_precision').default('unknown'),
     /** Engine-side handle, when the stage was dispatched automatically. */
     externalId: text('external_id'),
+    // Immutable target for this attempt; null legacy entries belong to PostNify.
+    providerId: text('provider_id'),
+    providerAccountId: text('provider_account_id'),
+    providerOrganizationId: text('provider_organization_id'),
+    bufferConnectionId: text('buffer_connection_id').references(() => bufferConnections.id, { onDelete: 'restrict' }),
+    submittedAt: text('submitted_at'),
+    submissionSnapshot: jsonb('submission_snapshot').$type<import('@/lib/buffer-recovery-types').SubmissionSnapshot>(),
     /** Guards against a late response or a retry overwriting a newer result. */
     attemptToken: text('attempt_token'),
     attemptNumber: integer('attempt_number').notNull().default(0),
@@ -810,7 +968,8 @@ export const unggahanMetrics = pgTable(
       .notNull()
       .references(() => unggahans.id, { onDelete: 'cascade' }),
     metrics: jsonb('metrics').$type<Record<string, number>>().notNull(),
-    source: text('source').notNull().default('agent'), // 'agent' | 'manual'
+    source: text('source').notNull().default('agent'), // 'agent' | 'manual' | 'buffer'
+    providerMetrics: jsonb('provider_metrics'),
     measuredAt: text('measured_at').notNull(),
   },
   (table) => [index('unggahan_metrics_unggahan_measured_idx').on(table.unggahanId, table.measuredAt)],
@@ -850,3 +1009,128 @@ export const productPhotos = pgTable(
   },
   (table) => [index('product_photos_product_position_idx').on(table.productId, table.position)],
 )
+
+/** Private company identity registry, never an exposed PostgREST schema. */
+export const iam = pgSchema('iam')
+
+export const iamOrganizations = iam.table('organizations', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  active: boolean('active').notNull().default(true),
+})
+
+export const iamApplications = iam.table('applications', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  active: boolean('active').notNull().default(true),
+})
+
+export const iamIdentities = iam.table('identities', {
+  id: text('id').primaryKey(),
+  issuer: text('issuer').notNull(),
+  subject: text('subject'),
+  realm: text('realm').notNull(),
+  username: text('username').notNull(),
+  email: text('email').notNull(),
+  state: text('state').notNull().default('pending'),
+  active: boolean('active').notNull().default(true),
+  revision: integer('revision').notNull().default(1),
+  createdAt: text('created_at').notNull().$defaultFn(nowIso),
+}, (table) => [
+  uniqueIndex('iam_identity_subject_unique').on(table.issuer, table.subject),
+  uniqueIndex('iam_identity_email_unique').on(table.issuer, table.email),
+  uniqueIndex('iam_identity_username_unique').on(table.issuer, table.realm, table.username),
+  uniqueIndex('iam_identity_realm_unique').on(table.id, table.realm),
+  check('iam_identity_realm_check', sql`${table.realm} in ('staff', 'creator')`),
+  check('iam_identity_state_check', sql`${table.state} in ('pending', 'provisioned', 'uncertain', 'failed')`),
+  check('iam_identity_subject_check', sql`${table.state} <> 'provisioned' or (${table.subject} is not null and ${table.subject} ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')`),
+  check('iam_identity_username_check', sql`${table.username} = lower(trim(${table.username})) and length(${table.username}) between 3 and 20`),
+  check('iam_identity_email_check', sql`${table.email} = lower(trim(${table.email})) and ${table.email} like '%_@_%._%'`),
+])
+
+export const iamMemberships = iam.table('memberships', {
+  organizationId: text('organization_id').notNull().references(() => iamOrganizations.id, { onDelete: 'restrict' }),
+  identityId: text('identity_id').notNull().references(() => iamIdentities.id, { onDelete: 'restrict' }),
+  role: text('role').notNull().default('member'),
+  active: boolean('active').notNull().default(true),
+}, (table) => [
+  primaryKey({ columns: [table.organizationId, table.identityId] }),
+  check('iam_membership_role_check', sql`${table.role} in ('owner', 'member')`),
+])
+
+export const iamGrants = iam.table('application_grants', {
+  organizationId: text('organization_id').notNull(),
+  identityId: text('identity_id').notNull(),
+  applicationId: text('application_id').notNull().references(() => iamApplications.id, { onDelete: 'restrict' }),
+  active: boolean('active').notNull().default(true),
+}, (table) => [
+  primaryKey({ columns: [table.organizationId, table.applicationId, table.identityId] }),
+  foreignKey({ columns: [table.organizationId, table.identityId], foreignColumns: [iamMemberships.organizationId, iamMemberships.identityId] }),
+])
+
+export const iamPrincipalMappings = iam.table('principal_mappings', {
+  id: text('id').primaryKey(),
+  organizationId: text('organization_id').notNull().references(() => iamOrganizations.id, { onDelete: 'restrict' }),
+  applicationId: text('application_id').notNull().references(() => iamApplications.id, { onDelete: 'restrict' }),
+  identityId: text('identity_id').notNull(),
+  realm: text('realm').notNull(),
+  staffId: text('staff_id').references(() => teamMembers.id, { onDelete: 'restrict' }),
+  creatorProfileId: text('creator_profile_id').references(() => freelancerProfiles.id, { onDelete: 'restrict' }),
+  active: boolean('active').notNull().default(true),
+}, (table) => [
+  uniqueIndex('iam_principal_context_unique').on(table.organizationId, table.applicationId, table.identityId),
+  uniqueIndex('iam_staff_principal_unique').on(table.applicationId, table.staffId),
+  uniqueIndex('iam_creator_principal_unique').on(table.applicationId, table.creatorProfileId),
+  foreignKey({ columns: [table.identityId, table.realm], foreignColumns: [iamIdentities.id, iamIdentities.realm] }),
+  check('iam_principal_realm_check', sql`(${table.realm} = 'staff' and ${table.staffId} is not null and ${table.creatorProfileId} is null) or (${table.realm} = 'creator' and ${table.creatorProfileId} is not null and ${table.staffId} is null)`),
+])
+
+export const iamSessions = iam.table('sessions', {
+  tokenHash: text('token_hash').primaryKey(),
+  mappingId: text('mapping_id').notNull().references(() => iamPrincipalMappings.id, { onDelete: 'restrict' }),
+  identityRevision: integer('identity_revision').notNull(),
+  tokensEncrypted: text('tokens_encrypted').notNull(),
+  expiresAt: text('expires_at').notNull(),
+  accessExpiresAt: text('access_expires_at').notNull(),
+  revokedAt: text('revoked_at'),
+  refreshLease: text('refresh_lease'),
+  refreshLeaseExpiresAt: text('refresh_lease_expires_at'),
+  version: integer('version').notNull().default(1),
+  createdAt: text('created_at').notNull().$defaultFn(nowIso),
+}, (table) => [index('iam_session_mapping_idx').on(table.mappingId)])
+
+export const iamLoginChallenges = iam.table('login_challenges', {
+  tokenHash: text('token_hash').primaryKey(),
+  mappingId: text('mapping_id').notNull().references(() => iamPrincipalMappings.id, { onDelete: 'restrict' }),
+  identityRevision: integer('identity_revision').notNull(),
+  tokensEncrypted: text('tokens_encrypted').notNull(),
+  factorId: text('factor_id').notNull(),
+  challengeId: text('challenge_id').notNull(),
+  expiresAt: text('expires_at').notNull(),
+  consumedAt: text('consumed_at'),
+  attempts: integer('attempts').notNull().default(0),
+})
+
+export const iamProvisionOperations = iam.table('provision_operations', {
+  id: text('id').primaryKey(),
+  identityId: text('identity_id').notNull().unique().references(() => iamIdentities.id, { onDelete: 'restrict' }),
+  state: text('state').notNull().default('pending'),
+  remoteSubject: text('remote_subject'),
+  emailOwnershipConfirmed: boolean('email_ownership_confirmed').notNull().default(false),
+  createdByStaffId: text('created_by_staff_id').notNull().references(() => teamMembers.id, { onDelete: 'restrict' }),
+  createdAt: text('created_at').notNull().$defaultFn(nowIso),
+}, (table) => [check('iam_provision_state_check', sql`${table.state} in ('pending', 'provisioned', 'uncertain', 'failed')`)])
+
+export const iamLoginLimits = iam.table('login_limits', {
+  key: text('key').primaryKey(),
+  count: integer('count').notNull().default(1),
+  expiresAt: text('expires_at').notNull(),
+})
+
+export const iamAudit = iam.table('audit', {
+  id: text('id').primaryKey(),
+  identityId: text('identity_id').notNull().references(() => iamIdentities.id, { onDelete: 'restrict' }),
+  actorStaffId: text('actor_staff_id').references(() => teamMembers.id, { onDelete: 'restrict' }),
+  action: text('action').notNull(),
+  createdAt: text('created_at').notNull().$defaultFn(nowIso),
+})

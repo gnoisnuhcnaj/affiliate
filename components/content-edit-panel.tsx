@@ -15,7 +15,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { ContentTagPicker } from '@/components/content-tag-picker'
-import { tagsEqual } from '@/lib/tags'
+import { CreatorPicker } from '@/components/creator-picker'
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Separator } from '@/components/ui/separator'
 import {
@@ -96,6 +96,7 @@ export function ContentEditPanel({
   const [creationMethod, setCreationMethod] = useState<CreationMethod | null>(null)
   /** Free-form labels (2026-10-07); re-seeded from the row, sent only when changed. */
   const [tags, setTags] = useState<string[]>([])
+  const [creatorId, setCreatorId] = useState('')
   // Registered catalog for the picker — refetched on every mount (see the
   // effect below for why a "fetched once" ref was the bug).
   const [catalog, setCatalog] = useState<UploadableProduct[]>([])
@@ -122,7 +123,8 @@ export function ContentEditPanel({
     setCreationMethod(parseCreationMethod(product.creationMethod))
     // Tags re-seed with the row (2026-10-07). `?? []` because the prop type is
     // the gallery's, where tags are optional for legacy callers.
-    setTags(product.tags ?? [])
+    setTags(product.tagIds ?? [])
+    setCreatorId(product.creatorId ?? '')
   }, [product])
   /* eslint-enable react-hooks/set-state-in-effect */
 
@@ -194,7 +196,8 @@ export function ContentEditPanel({
             : {}),
           // Same "only what changed" rule. `tagsEqual` ignores order and case,
           // so re-adding the same labels in a different order does not write.
-          ...(!tagsEqual(tags, product.tags ?? []) ? { tags } : {}),
+          ...(creatorId !== (product.creatorId ?? '') ? { creatorId } : {}),
+          ...(tags.length !== (product.tagIds ?? []).length || tags.some((id, index) => id !== product.tagIds?.[index]) ? { tagIds: tags } : {}),
         }),
       })
       if (!res.ok) {
@@ -257,6 +260,7 @@ export function ContentEditPanel({
             </Select>
           </Field>
 
+          <Field><FieldLabel htmlFor="edit-content-creator">Creator</FieldLabel><CreatorPicker id="edit-content-creator" value={creatorId} onChange={setCreatorId} disabled={saving} /></Field>
           {/* Tag (2026-10-07): optional, sits after Metode Creation — the two
               are the row's metadata pair, and both are free of validation. */}
           <Field>

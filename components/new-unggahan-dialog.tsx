@@ -33,7 +33,7 @@ import {
   normalizePostUrl,
   selectableProductIds,
   suggestSocialAccountHandle,
-} from '@/lib/api-unggahan'
+} from '@/lib/unggahan-client'
 import { generateUnggahanCaption } from '@/lib/products'
 import { JENIS_LABELS } from '@/lib/photos'
 import { toDatetimeLocalValue } from '@/lib/wib-time'
@@ -118,11 +118,13 @@ export interface UnggahanData {
   method?: 'auto' | 'manual'
   /** How the CONTENT asset was made; enriched for the table. */
   creationMethod?: string | null
+  creatorName?: string | null
   /**
    * The Content's free-form labels (2026-10-07); enriched for the table.
    * Optional because rows built locally (before a refetch) carry none.
    */
   tags?: string[]
+  tagDetails?: import('@/lib/tag-registry').RegisteredTag[]
   /** The comment text that went out; null = this publication has no comment. */
   commentText?: string | null
   /** Cart attestation; null = nobody ever confirmed one. */
@@ -142,6 +144,10 @@ export interface UnggahanData {
   latestDelta?: Record<string, number> | null
   latestMeasuredAt?: string | null
   refreshStatus?: string
+  lastSyncStatus?: string | null
+  lastSyncAttemptAt?: string | null
+  lastSyncCompletedAt?: string | null
+  lastSyncError?: string | null
 }
 
 /** One failed attempt at one stage — see `publication_attempts`. */

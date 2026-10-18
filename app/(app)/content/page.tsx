@@ -4,7 +4,7 @@ import { getDb } from '@/db'
 import type { DbConnection } from '@/db'
 import { products } from '@/db/schema'
 import { listLibraryItems } from '@/lib/api-library'
-import { mergeTagSuggestions } from '@/lib/tags'
+import { TagRegistrySheet } from '@/components/tag-registry-sheet'
 import { listHumanMembers } from '@/lib/api-team'
 import { requirePageAccess } from '@/lib/page-access'
 import { buildWorkspacePayload } from '@/lib/workspace-server'
@@ -55,7 +55,7 @@ export default async function ContentPage({ searchParams }: { searchParams: Prom
       // Every tag in use, so the picker can suggest them (2026-10-07). Computed
       // here rather than fetched: the page already holds every item, and a
       // second request would race the first paint.
-      tagSuggestions={mergeTagSuggestions(items)}
+      tagSuggestions={[]}
     />
   )
 
@@ -83,7 +83,7 @@ export default async function ContentPage({ searchParams }: { searchParams: Prom
           sourceUploads: workspace.sourceUploads,
         }}
         canEdit={canEdit}
-        headerActions={newContentButton}
+        headerActions={<><TagRegistrySheet />{canEdit && newContentButton}</>}
       />
     </div>
   )

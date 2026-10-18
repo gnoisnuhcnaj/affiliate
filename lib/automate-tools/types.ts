@@ -28,6 +28,11 @@ export interface AutomateToolAccount {
    * notably NOT the same as `name` (ADR-0021).
    */
   profile: string | null
+  nativeAccountId?: string
+  organizationId?: string
+  externalLink?: string | null
+  disconnected?: boolean
+  locked?: boolean
 }
 
 /** One post destined for one engine account. */
@@ -40,6 +45,8 @@ export interface AutomateToolSubmitInput {
   scheduledAt: string
   /** Public URLs of media to attach. */
   mediaUrls?: string[]
+  /** Bundled reply authored together with a new Threads root. */
+  reply?: string
 }
 
 /** Result of submitting one post to the engine. */
@@ -91,6 +98,7 @@ export interface AutomateToolPostState {
    * stage records unknown precision rather than guessing.
    */
   publishedAt: string | null
+  threadTexts?: string[]
 }
 
 /**
@@ -124,7 +132,7 @@ export interface AutomateToolClient {
   /** Submit one post to one account; resolves with the engine's post id. */
   submitPost(input: AutomateToolSubmitInput): Promise<AutomateToolSubmitResult>
   /** Read the current state of one post, including its public URL when out. */
-  fetchPostState(postId: string): Promise<AutomateToolPostState | null>
+  fetchPostState(postId: string, expectedAccountId?: string): Promise<AutomateToolPostState | null>
 }
 
 /**
@@ -194,6 +202,7 @@ export interface AutomateToolCredential {
   secret: string
   /** Provider-specific endpoint override, when it has one. */
   baseUrl?: string
+  organizationId?: string
   /** Which store answered — the admin UI shows this so nobody wonders which key is live. */
   source: 'app' | 'env'
   /** Injected only by tests. Never present on a real credential. */
@@ -209,6 +218,8 @@ export interface AutomateTool {
   readonly id: string
   /** Human label for the picker ("PostNify"). */
   readonly label: string
+  readonly authMethod?: 'device_grant' | 'api_key'
+  readonly logo?: string
   /**
    * How a human obtains a key for this tool, when that is not obvious.
    *
@@ -281,8 +292,10 @@ export interface AutomateToolStageClient {
     caption: string
     mediaKeys: string[]
     scheduledAt: string
+    reply?: string
   }): Promise<{ kind: 'accepted'; postId: string }>
   fetchState(
     postId: string,
-  ): Promise<{ status: AutomateToolPostStatus; releaseUrl: string | null; publishedAt: string | null } | null>
+    expectedAccountId?: string,
+  ): Promise<{ status: AutomateToolPostStatus; releaseUrl: string | null; publishedAt: string | null; threadTexts?: string[] } | null>
 }

@@ -33,6 +33,7 @@ export const PAGE_GROUPS: PageGroup[] = [
       { key: '/uploaded', label: 'Uploaded' },
       { key: '/auto-comment', label: 'Auto Comment' },
       { key: '/hunting', label: 'Viral Hunting' },
+      { key: '/creator-space', label: 'Creator Space' },
     ],
   },
   {
@@ -54,7 +55,7 @@ export const ALL_PAGE_KEYS: string[] = PAGE_GROUPS.flatMap((g) => g.pages.map((p
  */
 export function normalizeAllowedPages(pages: string[] | null | undefined): string[] | null {
   if (!pages) return null
-  const known = pages.filter((k) => ALL_PAGE_KEYS.includes(k))
+  const known = pages.map((key) => ['/freelance', '/freelance-review'].includes(key) ? '/creator-space' : key).filter((k) => ALL_PAGE_KEYS.includes(k))
   return known.length === 0 ? null : Array.from(new Set(known))
 }
 
@@ -68,10 +69,12 @@ export function canAccessPage(
   role: StaffRole,
   key: string,
 ): boolean {
+  if (key === '/freelance' || key === '/freelance-review') key = '/creator-space'
   if (role === 'admin') return true
+  if ((key === '/creator-space') && role !== 'editor') return false
   if (!ALL_PAGE_KEYS.includes(key)) return true
   if (!allowedPages || allowedPages.length === 0) return true
-  return allowedPages.includes(key)
+  return allowedPages.includes(key) || (key === '/creator-space' && (allowedPages.includes('/freelance-review') || allowedPages.includes('/freelance')))
 }
 
 /**

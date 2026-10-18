@@ -7,12 +7,12 @@ import { availabilityForRow, COMMENT_AUTOMATION_SUPPORTED } from '@/lib/publicat
  */
 
 const row = {
-  platform: 'threads',
+  platform: 'facebook',
   accountId: 'acc-1',
   status: 'pending',
   integrationId: 'int-1',
   connectionStatus: 'connected',
-  integrationPlatform: 'threads',
+  integrationPlatform: 'facebook',
 }
 
 describe('availabilityForRow', () => {

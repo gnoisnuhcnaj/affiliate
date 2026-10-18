@@ -1,6 +1,7 @@
 'use client'
 
-import { Badge } from '@/components/ui/badge'
+import { Badge } from '@/components/reui/badge'
+import { TAG_BADGE_VARIANTS } from '@/lib/tag-registry'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import {
@@ -176,6 +177,30 @@ export function ContentTableView({ contents }: { contents: GalleryPhoto[] }) {
         sortFn: 'text',
         size: 160,
         minSize: 110,
+      },
+      {
+        id: 'creator',
+        accessorFn: (photo) => photo.creatorName ?? '',
+        header: ({ column }) => <DataGridColumnHeader title="Creator" column={column} visibility />,
+        cell: ({ row }) => row.original.creatorName ? <TruncatedCell value={row.original.creatorName}>{row.original.creatorName}</TruncatedCell> : <span className="text-muted-foreground">—</span>,
+        sortFn: 'text',
+        size: 160,
+        minSize: 100,
+      },
+      {
+        id: 'tags',
+        accessorFn: (photo) => (photo.tags ?? []).join(' '),
+        header: ({ column }) => <DataGridColumnHeader title="Tag" column={column} visibility />,
+        cell: ({ row }) => {
+          const tags = row.original.tags ?? []
+          if (!tags.length) return <span className="text-muted-foreground">—</span>
+          const first = tags[0]
+          const label = first.length > 18 ? `${first.slice(0, 17)}…` : first
+          return <Tooltip><TooltipTrigger asChild><div className="flex min-w-0 items-center gap-1"><Badge variant={TAG_BADGE_VARIANTS[row.original.tagDetails?.[0]?.color ?? 'neutral']}>{label}</Badge>{tags.length > 1 && <Badge variant="secondary">+{tags.length - 1}</Badge>}</div></TooltipTrigger><TooltipContent>{tags.join(' · ')}</TooltipContent></Tooltip>
+        },
+        sortFn: 'text',
+        size: 180,
+        minSize: 120,
       },
       {
         id: 'products',

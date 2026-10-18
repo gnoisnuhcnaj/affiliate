@@ -12,6 +12,7 @@ import { execSync } from 'child_process'
 import * as fs from 'fs'
 import * as path from 'path'
 import { analyzeMigrationSql, destructiveFindings, isMigrationFile } from '../lib/migration-safety'
+import { credentialLiterals } from '../lib/credential-safety'
 
 // Colors for console output
 const RED = '\x1b[31m'
@@ -135,7 +136,7 @@ try {
   // block every future commit touching the file.
   const diffByFile: Record<string, string[]> = {}
   let diffFile = ''
-  for (const l of execSync('git diff --cached -U0', { encoding: 'utf-8' }).split('\n')) {
+  for (const l of execSync('git diff --cached -U0', { encoding: 'utf-8', maxBuffer: 32 * 1024 * 1024 }).split('\n')) {
     if (l.startsWith('+++ b/')) diffFile = l.slice(6)
     else if (l.startsWith('+') && !l.startsWith('+++')) (diffByFile[diffFile] ??= []).push(l.slice(1))
   }
@@ -158,9 +159,16 @@ try {
         { pattern: /DATABASE_URL\s*=\s*["']?(?!(?:\.\.\.|<|\$\{|change-me|your-|<your))(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?):\/\/[^"'\s]+["']?/g, type: 'database_credentials' },
         { pattern: /S3_SECRET_KEY\s*=\s*["']?(?!(?:\.\.\.|<|\$\{|change-me|your-|<your))[^\s"']{8,}["']?/g, type: 'storage_secret' },
         { pattern: /AGENT_API_KEY\s*=\s*["']?(?!(?:\.\.\.|<|\$\{|change-me|your-|<your))[^\s"']{16,}["']?/g, type: 'api_key' },
-        // Only flag if followed by actual credentials (not comments or examples)
-        { pattern: /(password|token):\s*["']?[A-Za-z0-9_@.-]{8,}\s*(?!\#)/g, type: 'credential' }
+        // Credential object literals are checked separately below; unquoted
+        // references such as password: input.password are not secret values.
       ]
+
+      const literals = credentialLiterals(content)
+      if (literals.length > 0) {
+        results.push({ passed: false, message: `Potential hard-coded credential in ${file}`, type: 'error' })
+        console.log(`${RED}❌ ERROR: Possible credential literal detected in ${file}${RESET}`)
+        allPassed = false
+      }
 
       for (const { pattern, type } of sensitivePatterns) {
         const matches = content.match(pattern)

@@ -3,7 +3,9 @@ import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
 import { JENIS_TYPES, contentProducts, contentSlides, contents, teamMembers, unggahans } from '@/db/schema'
 import { parseCreationMethod, type CreationMethod, type MediaKind } from '@/lib/photos'
-import { normalizeTags } from '@/lib/tags'
+import { listContentTagDetails } from '@/lib/api-tags'
+import { listCreators } from '@/lib/api-creators'
+import type { RegisteredTag } from '@/lib/tag-registry'
 import { normalizeUsername } from '@/lib/auto-schedule'
 import { memberNameMap, picDisplayName } from './pic'
 import { countActiveRowsForContent as countActiveQueueRowsForContent, deleteQueueRowsForContent } from './api-auto-schedule'
@@ -38,12 +40,16 @@ export interface LibraryItemView {
    * the raw column if it ever arrives untyped.
    */
   creationMethod: CreationMethod | null
+  creatorId?: string | null
+  creatorName?: string | null
   /**
    * Free-form labels for grouping and filtering (2026-10-07). Never null: an
    * untagged Content carries `[]`, so readers never have to tell "no tags" from
    * "not loaded". Order is the operator's, not alphabetical — see lib/tags.ts.
    */
   tags: string[]
+  tagIds: string[]
+  tagDetails: RegisteredTag[]
   uploadedAt: string
   /** Featured products in order; [0] is the PRIMARY product ({link}, labels). */
   products: LibraryProductRef[]
@@ -53,6 +59,8 @@ export interface LibraryItemView {
 
 /** Every library item, newest upload first. */
 export async function listLibraryItems(db: DbConnection): Promise<LibraryItemView[]> {
+  const tagDetails = await listContentTagDetails(db)
+  const creatorNames = new Map((await listCreators(db)).map((creator) => [creator.id, creator.name]))
   // All four only need `db` — fetched concurrently instead of queueing four
   // round-trips per call (this backs the /content page and the agent's reads).
   const [rows, slides, productRows, memberNames] = await Promise.all([
@@ -96,12 +104,16 @@ export async function listLibraryItems(db: DbConnection): Promise<LibraryItemVie
     // the union. An unexpected value degrades to null ("Belum diisi") instead
     // of widening the type or throwing — the reader must never break on data.
     creationMethod: parseCreationMethod(p.creationMethod),
+    creatorId: p.creatorId,
+    creatorName: p.creatorId ? creatorNames.get(p.creatorId) ?? null : null,
     // Normalised on read as well as on write: rows written before the column
     // existed arrive as `[]`, and a hand-edited row with junk in it degrades to
     // a clean list instead of reaching the UI. The column is NOT NULL with an
     // `[]` default, so `p.tags` is always an array — the `?? []` guards the
     // type, not a nullable column.
-    tags: normalizeTags(p.tags),
+    tags: (tagDetails.get(p.id) ?? []).map((tag) => tag.name),
+    tagIds: (tagDetails.get(p.id) ?? []).map((tag) => tag.id),
+    tagDetails: tagDetails.get(p.id) ?? [],
     uploadedAt: p.uploadedAt,
     products: productsByPhoto.get(p.id) ?? [],
     slideFilenames: slidesByPhoto.get(p.id) ?? [],

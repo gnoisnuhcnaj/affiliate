@@ -264,7 +264,7 @@ async function loginSession(): Promise<string | null> {
   }
   const res = await fetch(`${BASE_URL}/api/auth/login`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', origin: new URL(BASE_URL).origin },
     body: JSON.stringify({ username, password }),
   })
   const result = (await res.json()) as { error?: string }

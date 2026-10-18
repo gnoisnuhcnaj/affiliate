@@ -1,7 +1,9 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { Check as CheckIcon } from 'lucide-react'
+import { Check as CheckIcon, PlusIcon } from 'lucide-react'
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { FieldLabel } from '@/components/ui/field'
 import { cn } from 'cn'
 import { toast } from 'sonner'
 import {
@@ -15,6 +17,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { Card, CardContent } from '@/components/ui/card'
 import { Field, FieldError, FieldGroup } from '@/components/ui/field'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -22,6 +25,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { Alert, AlertDescription, AlertTitle } from '@/components/reui/alert'
 import { AUTOMATE_TOOLS_API } from '@/lib/api-paths'
 import { AutomateToolConnectDialog } from './automate-tool-connect-dialog'
+import { AutomateToolApiKeyDialog } from './automate-tool-api-key-dialog'
 
 /**
  * Management of the publishing engines, on its own tab (ADR-0036).
@@ -40,6 +44,8 @@ interface EngineStatus {
   label: string
   platforms: readonly string[]
   connectable?: boolean
+  authMethod?: 'device_grant' | 'api_key'
+  logo?: string
   source: 'app' | 'env' | null
   updatedAt: string | null
   /** Typed by hand — PostNify exposes no endpoint for it. Null = not named yet. */
@@ -55,6 +61,15 @@ interface EngineStatus {
 
 export function AutomateToolsPanel({ isAdmin }: { isAdmin: boolean }) {
   const [engines, setEngines] = useState<EngineStatus[] | null>(null)
+  const [buffers, setBuffers] = useState<{ id: string; organizationName: string; organizationId: string; revision: number; archivedAt: string | null }[]>([])
+  const [bufferDialog, setBufferDialog] = useState(false)
+  const [newToolsOpen, setNewToolsOpen] = useState(false)
+  const [newProviderId, setNewProviderId] = useState('')
+  const [newToolsAttempted, setNewToolsAttempted] = useState(false)
+  const [deviceProvider, setDeviceProvider] = useState<EngineStatus | null>(null)
+  const [archiveTarget, setArchiveTarget] = useState<{ id: string; organizationName: string } | null>(null)
+  const [archiving, setArchiving] = useState(false)
+  const [editingBuffer, setEditingBuffer] = useState<{ id: string; revision: number } | undefined>()
   const [credentialsConfigured, setCredentialsConfigured] = useState(true)
   const [failed, setFailed] = useState(false)
 
@@ -67,6 +82,10 @@ export function AutomateToolsPanel({ isAdmin }: { isAdmin: boolean }) {
         credentialsConfigured?: boolean
       }
       setEngines(data.engines ?? [])
+      const bufferResponse = await fetch(`${AUTOMATE_TOOLS_API}/buffer/connections`)
+      if (!bufferResponse.ok) throw new Error('gagal')
+      const bufferData: { connections: typeof buffers } = await bufferResponse.json()
+      setBuffers(bufferData.connections)
       setCredentialsConfigured(data.credentialsConfigured !== false)
       setFailed(false)
     } catch {
@@ -101,6 +120,20 @@ export function AutomateToolsPanel({ isAdmin }: { isAdmin: boolean }) {
 
   return (
     <div className="flex flex-col gap-4">
+      {isAdmin && <Button className="self-end" disabled={!credentialsConfigured} onClick={() => { setNewProviderId(''); setNewToolsAttempted(false); setNewToolsOpen(true) }}><PlusIcon data-icon="inline-start" />New Tools</Button>}
+      <Dialog open={newToolsOpen} onOpenChange={setNewToolsOpen}><DialogContent><DialogHeader><DialogTitle>New Tools</DialogTitle><DialogDescription>Pilih tool yang ingin disambungkan.</DialogDescription></DialogHeader>
+        <FieldGroup><Field data-invalid={newToolsAttempted && !newProviderId}><FieldLabel>Tools</FieldLabel><Select value={newProviderId} onValueChange={setNewProviderId}><SelectTrigger aria-invalid={newToolsAttempted && !newProviderId}><SelectValue placeholder="Pilih Tools" /></SelectTrigger><SelectContent><SelectGroup>{engines.filter((engine) => engine.connectable).map((engine) => <SelectItem key={engine.id} value={engine.id} disabled={engine.id !== 'buffer' && engine.source !== null}>{engine.label}{engine.id !== 'buffer' && engine.source !== null ? ' — sudah terhubung' : ''}</SelectItem>)}</SelectGroup></SelectContent></Select>{newToolsAttempted && !newProviderId && <FieldError>Pilih Tools terlebih dahulu.</FieldError>}</Field></FieldGroup>
+        <div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setNewToolsOpen(false)}>Batal</Button><Button onClick={() => { setNewToolsAttempted(true); const selected = engines.find((engine) => engine.id === newProviderId); if (!selected) return; setNewToolsOpen(false); if (selected.id === 'buffer') { setEditingBuffer(undefined); setBufferDialog(true) } else if (selected.source === null) setDeviceProvider(selected) }}>Lanjut</Button></div>
+      </DialogContent></Dialog>
+      {deviceProvider && <AutomateToolConnectDialog providerId={deviceProvider.id} label={deviceProvider.label} accountName={deviceProvider.accountName} open onOpenChange={(open) => { if (!open) setDeviceProvider(null) }} onConnected={() => { setDeviceProvider(null); void load() }} />}
+      <AlertDialog open={archiveTarget !== null} onOpenChange={(open) => { if (!open && !archiving) setArchiveTarget(null) }}>
+        <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Arsipkan {archiveTarget?.organizationName}?</AlertDialogTitle><AlertDialogDescription>Publikasi baru melalui koneksi ini dinonaktifkan. Key dan binding histori tetap tersimpan untuk recovery dan Sync.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel disabled={archiving}>Batal</AlertDialogCancel><Button disabled={archiving} onClick={async () => {
+          if (!archiveTarget) return
+          setArchiving(true)
+          try { const res = await fetch(`${AUTOMATE_TOOLS_API}/buffer/connections/${archiveTarget.id}`, { method: 'PATCH' }); if (!res.ok) throw new Error('gagal'); setArchiveTarget(null); await load(); toast.success('Koneksi diarsipkan') } catch { toast.error('Koneksi gagal diarsipkan') } finally { setArchiving(false) }
+        }}>Arsipkan</Button></AlertDialogFooter></AlertDialogContent>
+      </AlertDialog>
+      <AutomateToolApiKeyDialog key={editingBuffer?.id ?? 'new-buffer'} open={bufferDialog} onOpenChange={setBufferDialog} onConnected={() => void load()} connection={editingBuffer} />
       {!credentialsConfigured && (
         <Alert variant="destructive">
           <AlertTitle>Penyimpanan kunci belum siap</AlertTitle>
@@ -119,7 +152,7 @@ export function AutomateToolsPanel({ isAdmin }: { isAdmin: boolean }) {
         // actually fits. A fixed `xl:grid-cols-3` would leave dead space beside the
         // cards instead of letting them sit closer together.
         <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(20rem,1fr))]">
-          {engines.map((engine) => (
+          {engines.filter((engine) => engine.id !== 'buffer').map((engine) => (
             <EngineCard
               key={engine.id}
               engine={engine}
@@ -127,6 +160,13 @@ export function AutomateToolsPanel({ isAdmin }: { isAdmin: boolean }) {
               onChanged={load}
             />
           ))}
+          {buffers.map((connection) => <EngineCard
+            key={connection.id}
+            engine={{ id: 'buffer', label: 'Buffer', logo: '/platform/buffer.svg', platforms: ['threads', 'facebook'], source: 'app', updatedAt: null, accountName: connection.organizationName, connectable: true }}
+            canSave={isAdmin && credentialsConfigured}
+            onChanged={load}
+            bufferConnection={{ archived: !!connection.archivedAt, onRotate: () => { setEditingBuffer(connection); setBufferDialog(true) }, onArchive: () => setArchiveTarget(connection) }}
+          />)}
         </div>
       )}
     </div>
@@ -144,14 +184,17 @@ function EngineCard({
   engine,
   canSave,
   onChanged,
+  bufferConnection,
 }: {
   engine: EngineStatus
   canSave: boolean
   onChanged: () => Promise<void>
+  bufferConnection?: { archived: boolean; onRotate: () => void; onArchive: () => void }
 }) {
   const [clearing, setClearing] = useState(false)
   const [confirmClear, setConfirmClear] = useState(false)
   const [connecting, setConnecting] = useState(false)
+  const [bufferActionsOpen, setBufferActionsOpen] = useState(false)
 
   /** Behind a confirm: clearing sends the engine back to whatever .env holds. */
   const clear = async () => {
@@ -172,7 +215,7 @@ function EngineCard({
     }
   }
 
-  const status = keyStatus(engine)
+  const status = bufferConnection?.archived ? { label: 'Diarsipkan', tone: 'disconnected' as const } : keyStatus(engine)
 
   return (
     <>
@@ -192,10 +235,10 @@ function EngineCard({
                   CLAUDE.md, Logo platform). Served from public/ as a static asset
                   rather than object storage: it is UI furniture, not Content. */}
               <img
-                src="/platform/postnify.svg"
+                src={engine.logo ?? '/platform/postnify.svg'}
                 alt=""
                 aria-hidden="true"
-                className="relative size-16"
+                className={cn('relative size-16', engine.id === 'buffer' && 'dark:invert')}
               />
             </div>
             <h3 className="text-foreground text-lg font-semibold">{engine.label}</h3>
@@ -227,7 +270,8 @@ function EngineCard({
               <Button
                 variant="outline"
                 size="sm"
-                aria-disabled={!canSave || status.tone === 'connected'}
+                aria-disabled={!canSave || (bufferConnection ? bufferConnection.archived : status.tone === 'connected')}
+                aria-expanded={bufferConnection && !bufferConnection.archived && canSave ? bufferActionsOpen : undefined}
                 // Kept enabled on purpose — see above. `cursor-not-allowed`
                 // carries "this does nothing" without the opacity.
                 className={cn(
@@ -241,7 +285,12 @@ function EngineCard({
                     'border-destructive/40 bg-destructive/10 text-destructive',
                 )}
                 onClick={() => {
-                  if (status.tone === 'connected' || !canSave) return
+                  if (!canSave) return
+                  if (bufferConnection) {
+                    if (!bufferConnection.archived) setBufferActionsOpen((open) => !open)
+                    return
+                  }
+                  if (status.tone === 'connected') return
                   setConnecting(true)
                 }}
               >
@@ -249,9 +298,10 @@ function EngineCard({
                 {status.label}
               </Button>
             )}
+            {!bufferConnection && engine.authMethod === 'api_key' && engine.source !== null && <Button variant="outline" size="sm" disabled={!canSave} onClick={() => setConnecting(true)}>Ubah API key</Button>}
           </div>
 
-          {engine.source === 'app' && (
+          {!bufferConnection && engine.source === 'app' && (
             <div className="flex w-full justify-center px-4 pb-6">
               <Button
                 variant="ghost"
@@ -266,6 +316,11 @@ function EngineCard({
         </CardContent>
       </Card>
 
+      {bufferConnection && canSave && !bufferConnection.archived && <Dialog open={bufferActionsOpen} onOpenChange={setBufferActionsOpen}>
+        <DialogContent><DialogHeader><DialogTitle>Kelola Buffer</DialogTitle><DialogDescription>{engine.accountName}</DialogDescription></DialogHeader>
+          <div className="flex flex-col gap-2"><Button variant="outline" onClick={() => { setBufferActionsOpen(false); bufferConnection.onRotate() }}>Ganti API key</Button><Button variant="destructive" onClick={() => { setBufferActionsOpen(false); bufferConnection.onArchive() }}>Arsipkan</Button></div>
+        </DialogContent>
+      </Dialog>}
       <AlertDialog open={confirmClear} onOpenChange={setConfirmClear}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -290,7 +345,7 @@ function EngineCard({
         </AlertDialogContent>
       </AlertDialog>
 
-      <AutomateToolConnectDialog
+      {engine.authMethod === 'api_key' ? <AutomateToolApiKeyDialog open={connecting} onOpenChange={setConnecting} onConnected={() => { void onChanged() }} /> : <AutomateToolConnectDialog
         providerId={engine.id}
         label={engine.label}
         accountName={engine.accountName}
@@ -299,7 +354,7 @@ function EngineCard({
         onConnected={() => {
           void onChanged()
         }}
-      />
+      />}
 
     </>
   )

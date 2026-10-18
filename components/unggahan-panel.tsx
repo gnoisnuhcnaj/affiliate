@@ -62,6 +62,7 @@ import {
 } from '@/lib/metrics-format'
 import { JENIS_LABELS, CREATION_METHOD_LABELS, libraryItemLabel, type CreationMethod } from '@/lib/photos'
 import { mergeTagSuggestions } from '@/lib/tags'
+import { TAG_BADGE_VARIANTS } from '@/lib/tag-registry'
 import { businessDateToday } from '@/lib/day-window'
 import { formatWibRecorded } from '@/lib/wib-time'
 import { toAccountOptions } from '@/lib/account-options'
@@ -456,17 +457,22 @@ export function UnggahanPanel() {
   // drives by clicking a `DataGridColumnHeader`. Both can be active at once.
   const [sorting, setSorting] = useState<SortingState>([])
 
+  const [syncingIds, setSyncingIds] = useState<Set<string>>(new Set())
   const refreshOne = useCallback(async (id: string) => {
+    setSyncingIds((previous) => new Set(previous).add(id))
     try {
       const res = await fetch(`/api/unggahan/${id}/refresh`, { method: 'POST' })
-      if (!res.ok) {
-        toast.error('Gagal mengantrekan refresh')
-        return
-      }
-      toast.success('Metrik diantrekan — Hermes akan mengukur segera')
-      void load()
+      const result: { status?: string; error?: string } = await res.json()
+      if (!res.ok || result.status === 'fail') toast.error(result.error ?? 'Sync gagal')
+      else if (result.status === 'success') toast.success('Sync berhasil — metrik tersimpan')
+      else toast.info(result.status === 'queued' ? 'Menunggu pengukuran Hermes' : 'Sync sedang diproses')
+      return result.status ?? 'fail'
     } catch {
-      toast.error('Gagal mengantrekan refresh')
+      toast.error('Hasil sync belum dapat dibaca — muat ulang untuk memeriksa')
+      return 'fail'
+    } finally {
+      setSyncingIds((previous) => { const next = new Set(previous); next.delete(id); return next })
+      void load()
     }
   }, [load])
 
@@ -603,6 +609,40 @@ export function UnggahanPanel() {
           ),
         size: 150,
         minSize: 100,
+      },
+      {
+        accessorKey: 'creatorName',
+        id: 'creator',
+        header: ({ column }) => <DataGridColumnHeader title="Creator" column={column} visibility />,
+        cell: ({ row }) => row.original.creatorName ? <TruncatedCell className="text-sm" value={row.original.creatorName}>{row.original.creatorName}</TruncatedCell> : <span className="text-muted-foreground">—</span>,
+        size: 160,
+        minSize: 100,
+      },
+      {
+        id: 'tags',
+        header: ({ column }) => <DataGridColumnHeader title="Tag" column={column} visibility />,
+        accessorFn: (u) => (u.tags ?? []).join(' '),
+        sortFn: 'text',
+        cell: ({ row }) => {
+          const tags = row.original.tags ?? []
+          if (tags.length === 0) return <span className="text-muted-foreground">—</span>
+          // Keep one shortened badge so it cannot overlap the adjacent column.
+          const first = tags[0]
+          const label = first.length > 18 ? `${first.slice(0, 17)}…` : first
+          const extra = tags.length - 1
+          return (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <div className="flex min-w-0 items-center gap-1">
+                  <Badge variant={TAG_BADGE_VARIANTS[row.original.tagDetails?.[0]?.color ?? 'neutral']} className="rounded-md">{label}</Badge>
+                  {extra > 0 && <Badge variant="secondary" className="rounded-md">+{extra}</Badge>}
+                </div>
+              </TooltipTrigger>
+              <TooltipContent className="max-w-sm"><span className="block">{tags.join(' · ')}</span></TooltipContent>
+            </Tooltip>
+          )
+        },
+        size: 180,
       },
       {
         accessorKey: 'platform',
@@ -840,55 +880,6 @@ export function UnggahanPanel() {
           ),
         size: 160,
       },
-      {
-        id: 'tags',
-        header: ({ column }) => <DataGridColumnHeader title="Tag" column={column} visibility />,
-        // The Content's labels (2026-10-07), so every publication of one
-        // Content shows the same set. Two badges then a `+N` count: the column
-        // is a scan aid, not the place to read a long list — the picker in the
-        // Edit tab is. `accessorFn` joins for the sort, since there is no
-        // scalar column to sort on.
-        accessorFn: (u) => (u.tags ?? []).join(' '),
-        sortFn: 'text',
-        cell: ({ row }) => {
-          const tags = row.original.tags ?? []
-          if (tags.length === 0) return <span className="text-muted-foreground">—</span>
-          // ONE badge only, and its text is cut to fit the column.
-          //
-          // Measured 2026-10-07: ReUI's Badge is `shrink-0` + `whitespace-nowrap`
-          // in its own base classes, so `min-w-0`/`truncate` on the badge cannot
-          // win — two long tags plus a `+N` came to 268px inside a 180px cell
-          // and ran over the neighbouring column. Shortening the STRING is the
-          // only lever that holds at every column width, since the reader can
-          // also drag the column narrower.
-          //
-          // The full list is one hover away in the tooltip, which is where a
-          // scan aid should send anyone who needs the detail.
-          const first = tags[0]
-          const label = first.length > 18 ? `${first.slice(0, 17)}…` : first
-          const extra = tags.length - 1
-          return (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <div className="flex min-w-0 items-center gap-1">
-                  <Badge variant="secondary" className="rounded-md">
-                    {label}
-                  </Badge>
-                  {extra > 0 && (
-                    <Badge variant="secondary" className="rounded-md">
-                      +{extra}
-                    </Badge>
-                  )}
-                </div>
-              </TooltipTrigger>
-              <TooltipContent className="max-w-sm">
-                <span className="block">{tags.join(' · ')}</span>
-              </TooltipContent>
-            </Tooltip>
-          )
-        },
-        size: 180,
-      },
       ...METRIC_COLUMNS.map(metricColumn),
       ...extraMetricKeys.map(metricColumn),
       {
@@ -897,19 +888,26 @@ export function UnggahanPanel() {
         header: ({ column }) => <DataGridColumnHeader title="Update Terakhir" column={column} visibility />,
         cell: ({ row }) => {
           const u = row.original
+          const syncing = syncingIds.has(u.id) || (u.lastSyncStatus === 'syncing' && !!u.lastSyncAttemptAt && Date.now() - Date.parse(u.lastSyncAttemptAt) < 120_000)
           const queued = u.refreshStatus === 'queued'
+          const at = u.lastSyncAttemptAt ?? u.latestMeasuredAt
+          const status = syncing ? 'Syncing' : queued ? 'Menunggu' : u.lastSyncStatus === 'success' ? 'Success' : u.lastSyncStatus === 'fail' ? 'Fail' : 'Belum sync'
           return (
             <div className="flex items-center gap-2 whitespace-nowrap">
-              <span className="text-sm text-muted-foreground">
-                {u.latestMeasuredAt ? formatRelativeTime(u.latestMeasuredAt) : '—'}
-              </span>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                title="Refresh metrik via Hermes"
-                disabled={queued}
-                onClick={() => void refreshOne(u.id)}
-              >
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <div className="flex flex-col gap-1">
+                    <span className="text-sm text-muted-foreground">{at ? formatRelativeTime(at) : '—'}</span>
+                    <Badge size="sm" variant={status === 'Success' ? 'success-light' : status === 'Fail' ? 'destructive-light' : 'secondary'}>{status}</Badge>
+                  </div>
+                </TooltipTrigger>
+                <TooltipContent>
+                  <p>{u.lastSyncError ?? 'Waktu percobaan sync terakhir'}</p>
+                  {at && <p>{formatWibRecorded(at)}</p>}
+                  {u.latestMeasuredAt && <p>Data metrik: {formatWibRecorded(u.latestMeasuredAt)}</p>}
+                </TooltipContent>
+              </Tooltip>
+              <Button variant="ghost" size="icon-sm" title="Sync metrik" disabled={queued || syncing} onClick={() => void refreshOne(u.id)}>
                 <RefreshCw />
               </Button>
             </div>
@@ -985,7 +983,7 @@ export function UnggahanPanel() {
         minSize: 200,
       },
     ]
-  }, [extraMetricKeys, refreshOne])
+  }, [extraMetricKeys, refreshOne, syncingIds])
 
   // Column widths that outlive a reload, kept per signed-in person (2026-10-01).
   // Null until the session resolves — the hook then reads the key that matches
@@ -1018,16 +1016,15 @@ export function UnggahanPanel() {
     if (selectedIds.length === 0 || bulkRefreshing) return
     setBulkRefreshing(true)
     try {
-      const res = await fetch('/api/unggahan/refresh', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids: selectedIds }),
-      })
-      if (!res.ok) {
-        toast.error('Gagal mengantrekan refresh massal')
-        return
-      }
-      toast.success(`${selectedIds.length} unggahan diantrekan untuk diukur`)
+      const outcomes: string[] = []
+      const pending = [...selectedIds]
+      await Promise.all(Array.from({ length: Math.min(2, pending.length) }, async () => {
+        while (pending.length) {
+          const id = pending.shift()
+          if (id) outcomes.push(await refreshOne(id))
+        }
+      }))
+      toast.info(`Sync: ${outcomes.filter((s) => s === 'success').length} Success, ${outcomes.filter((s) => s === 'fail').length} Fail, ${outcomes.filter((s) => s === 'queued' || s === 'in_progress').length} menunggu` )
       setRowSelection({})
       void load()
     } catch {
@@ -1167,7 +1164,7 @@ export function UnggahanPanel() {
               <span className="text-sm text-muted-foreground">{selectedIds.length} dipilih</span>
               <Button size="sm" onClick={() => void refreshSelected()} disabled={bulkRefreshing}>
                 <RefreshCw />
-                Refresh metrik terpilih
+                Sync metrik terpilih
               </Button>
               <Button size="sm" variant="ghost" onClick={() => setRowSelection({})}>
                 Batal

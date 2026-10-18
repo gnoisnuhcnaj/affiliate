@@ -1,9 +1,11 @@
 import type { DbConnection } from '@/db'
+import { LEGACY_BUFFER_CONNECTION_ID, resolveBufferConnection } from './buffer-connections'
 import { credentialsSecretConfigured } from './crypto'
 import { logActivity } from './activity-log'
 import {
   clearEngineCredential,
   getLastEngineActivity,
+  getEngineScope,
   getStoredEngineAccountName,
   listEngineCredentialStatuses,
   resolveEngineCredential,
@@ -39,6 +41,10 @@ export interface AutomateToolView {
    * 404 — a control that cannot work is worse than an absent one.
    */
   connectable: boolean
+  authMethod?: 'device_grant' | 'api_key'
+  logo?: string
+  organizationId?: string
+  revision?: number
   /** Where the live key comes from, or null when configured nowhere. */
   source: 'app' | 'env' | null
   updatedAt: string | null
@@ -83,16 +89,21 @@ export async function listEngines(db: DbConnection): Promise<AutomateToolView[]>
   return Promise.all(
     statuses.map(async (status) => {
       const provider = getProvider(status.providerId)
-      const [accountName, lastActivity] = await Promise.all([
+      const [accountName, lastActivity, scope] = await Promise.all([
         getStoredEngineAccountName(db, status.providerId),
         getLastEngineActivity(db, status.providerId),
+        status.providerId === 'buffer' ? getEngineScope(db, status.providerId) : Promise.resolve(null),
       ])
       return {
         id: status.providerId,
         label: status.label,
         keyInstructions: provider?.keyInstructions,
         platforms: provider?.platforms ?? [],
-        connectable: provider?.deviceGrant !== undefined,
+        connectable: provider?.deviceGrant !== undefined || provider?.authMethod === 'api_key',
+        authMethod: provider?.authMethod,
+        logo: provider?.logo,
+        organizationId: scope?.organizationId,
+        revision: scope?.revision ?? 0,
         source: status.source,
         updatedAt: status.updatedAt,
         // Typed by hand because PostNify exposes no endpoint for it (ADR-0036):
@@ -128,6 +139,7 @@ export async function listEngineAccounts(
   db: DbConnection,
   providerId: string,
   platform: string,
+  connectionId?: string,
 ): Promise<EngineAccountsResult> {
   const provider = getProvider(providerId)
   if (!provider) return { kind: 'unknown_provider', providerId }
@@ -139,7 +151,9 @@ export async function listEngineAccounts(
     return { kind: 'platform_unsupported', providerId, platform }
   }
 
-  const credential = await resolveEngineCredential(db, providerId)
+  const credential = providerId === 'buffer'
+    ? await resolveBufferConnection(db, connectionId ?? LEGACY_BUFFER_CONNECTION_ID)
+    : await resolveEngineCredential(db, providerId)
   const client = provider.createClient(credential)
   if (!client) return { kind: 'unconfigured', providerId }
 
@@ -164,6 +178,7 @@ export async function listEngineAccounts(
 
 export async function setEngineKey(db: DbConnection, providerId: string, apiKey: string): Promise<void> {
   if (!getProvider(providerId)) throw new Error('Automate Tools tidak dikenal')
+  if (providerId === 'buffer') throw new Error('Kunci Buffer harus divalidasi bersama organisasi melalui koneksi Buffer')
   await saveEngineCredential(db, providerId, apiKey.trim())
 }
 

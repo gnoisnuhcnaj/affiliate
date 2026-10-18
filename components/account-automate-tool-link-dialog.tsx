@@ -10,6 +10,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { Alert, AlertDescription, AlertTitle } from '@/components/reui/alert'
 import { ACCOUNTS_API, AUTOMATE_TOOLS_API } from '@/lib/api-paths'
 import { matchesAkun } from '@/lib/account-connection'
+import { Checkbox } from '@/components/ui/checkbox'
 
 interface EngineOption {
   id: string
@@ -23,6 +24,10 @@ interface EngineAccountOption {
   platform: string
   name: string
   profile: string | null
+  nativeAccountId?: string
+  externalLink?: string | null
+  disconnected?: boolean
+  locked?: boolean
 }
 
 /** How the account list came back. Mirrors the server's `kind` discriminant. */
@@ -58,10 +63,13 @@ export function AccountAutomateToolLinkDialog({
   const [engines, setEngines] = useState<EngineOption[] | null>(null)
   const [enginesFailed, setEnginesFailed] = useState(false)
   const [providerId, setProviderId] = useState<string | undefined>(undefined)
+  const [connectionId, setConnectionId] = useState<string | undefined>()
+  const [bufferConnections, setBufferConnections] = useState<{ id: string; organizationName: string; organizationId: string; archivedAt: string | null }[]>([])
   const [engineAccountId, setEngineAccountId] = useState<string | undefined>(undefined)
   const [accounts, setAccounts] = useState<AccountsState>({ status: 'idle' })
   const [attempted, setAttempted] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [identityConfirmed, setIdentityConfirmed] = useState(false)
 
   const platform = account?.platform ?? ''
 
@@ -71,6 +79,10 @@ export function AccountAutomateToolLinkDialog({
       if (!res.ok) throw new Error('gagal')
       const data = (await res.json()) as { engines?: EngineOption[] }
       setEngines(data.engines ?? [])
+      const response = await fetch(`${AUTOMATE_TOOLS_API}/buffer/connections`)
+      if (!response.ok) throw new Error('gagal')
+      const connections: { connections: typeof bufferConnections } = await response.json()
+      setBufferConnections(connections.connections.filter((item) => !item.archivedAt))
       setEnginesFailed(false)
     } catch {
       setEnginesFailed(true)
@@ -85,14 +97,14 @@ export function AccountAutomateToolLinkDialog({
    * time somebody links an account rather than being cached from last Tuesday.
    */
   const loadAccounts = useCallback(async () => {
-    if (!providerId || !platform) {
+    if (!providerId || !platform || (providerId === 'buffer' && !connectionId)) {
       setAccounts({ status: 'idle' })
       return
     }
     setAccounts({ status: 'loading' })
     try {
       const res = await fetch(
-        `${AUTOMATE_TOOLS_API}/${providerId}/accounts?platform=${encodeURIComponent(platform)}`,
+        `${AUTOMATE_TOOLS_API}/${providerId}/accounts?platform=${encodeURIComponent(platform)}${connectionId ? `&connectionId=${encodeURIComponent(connectionId)}` : ''}`,
       )
       const data = (await res.json().catch(() => null)) as
         | { kind?: string; accounts?: EngineAccountOption[]; error?: string }
@@ -115,13 +127,16 @@ export function AccountAutomateToolLinkDialog({
     } catch {
       setAccounts({ status: 'engine_error', message: 'Automate Tools tidak dapat dihubungi' })
     }
-  }, [providerId, platform])
+  }, [providerId, platform, connectionId])
 
   // Reset when the dialog opens for a different Akun.
   useEffect(() => {
     if (!account) return
-    setProviderId(account.automateTool ?? undefined)
+    // A saved provider is not a new selection: always ask for the tool first.
+    setProviderId(undefined)
+    setConnectionId(undefined)
     setEngineAccountId(undefined)
+    setIdentityConfirmed(false)
     setAccounts({ status: 'idle' })
     setAttempted(false)
   }, [account])
@@ -148,7 +163,7 @@ export function AccountAutomateToolLinkDialog({
    * from one function is the whole point of extracting it.
    */
   const mismatchWarning = useMemo(() => {
-    if (!account || !engineAccountId || accounts.status !== 'ready') return null
+    if (!account || !engineAccountId || accounts.status !== 'ready' || (providerId === 'buffer' && platform === 'facebook')) return null
     const option = accounts.accounts.find((a) => a.id === engineAccountId)
     if (!option || matchesAkun(option, { platform, username: account.username })) return null
     // Name both sides: the reader has to know WHICH of the two to correct, and
@@ -156,7 +171,7 @@ export function AccountAutomateToolLinkDialog({
     const engineSide = option.profile ? `@${option.profile}` : 'tanpa username'
     const akunSide = account.username ? `@${account.username}` : 'tanpa username'
     return `Di tool ini terdaftar sebagai ${engineSide} (${option.platform}), sedangkan Akun ini tercatat ${akunSide} (${platform}). Perbaiki salah satunya sebelum menyambung.`
-  }, [account, engineAccountId, accounts, platform])
+  }, [account, engineAccountId, accounts, platform, providerId])
 
   const noEngineForPlatform = engines !== null && candidates.length === 0
   const accountPicked = engineAccountId !== undefined
@@ -164,13 +179,13 @@ export function AccountAutomateToolLinkDialog({
   const save = async () => {
     if (!account) return
     setAttempted(true)
-    if (!providerId || !accountPicked) return
+    if (!providerId || (providerId === 'buffer' && !connectionId) || !accountPicked || (providerId === 'buffer' && platform === 'facebook' && !identityConfirmed)) return
     setSaving(true)
     try {
       const res = await fetch(`${ACCOUNTS_API}/${account.id}/postnify`, {
         method: 'PUT',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ integrationId: engineAccountId, providerId }),
+        body: JSON.stringify({ integrationId: engineAccountId, providerId, identityConfirmed, connectionId }),
       })
       if (!res.ok) {
         const data = (await res.json().catch(() => null)) as { error?: string } | null
@@ -192,8 +207,8 @@ export function AccountAutomateToolLinkDialog({
         <DialogTitle>Hubungkan ke Automate Tools</DialogTitle>
 
         <FieldGroup>
-          <Field>
-            <FieldLabel>Tool</FieldLabel>
+          <Field data-invalid={attempted && !providerId}>
+            <FieldLabel>Tools</FieldLabel>
             {enginesFailed ? (
               <FieldError>Gagal memuat daftar tool.</FieldError>
             ) : engines === null ? (
@@ -213,31 +228,43 @@ export function AccountAutomateToolLinkDialog({
               </Alert>
             ) : (
               <Select
-                value={providerId}
+                value={providerId ?? ''}
                 onValueChange={(next) => {
                   setProviderId(next)
+                  setConnectionId(undefined)
                   // Clearing the account is required, not cosmetic: the old id
                   // belongs to the engine we just left.
                   setEngineAccountId(undefined)
+                  setAccounts({ status: 'idle' })
+                  setIdentityConfirmed(false)
                   setAttempted(false)
                 }}
               >
-                <SelectTrigger className="w-full">
-                  <SelectValue placeholder="Pilih tool" />
+                <SelectTrigger className="w-full" aria-invalid={attempted && !providerId}>
+                  <SelectValue placeholder="Pilih Tools" />
                 </SelectTrigger>
                 <SelectContent>
                   {candidates.map((engine) => (
                     <SelectItem key={engine.id} value={engine.id}>
                       {engine.label}
-                      {engine.source === null ? ' — belum dikonfigurasi' : ''}
+                      {engine.source === null && !(engine.id === 'buffer' && bufferConnections.length > 0) ? ' — belum dikonfigurasi' : ''}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             )}
+            {attempted && !providerId && !noEngineForPlatform && <FieldError>Pilih Tools terlebih dahulu.</FieldError>}
           </Field>
 
-          {providerId && !noEngineForPlatform && (
+          {providerId === 'buffer' && <Field data-invalid={attempted && !connectionId}>
+            <FieldLabel>Organisasi Buffer</FieldLabel>
+            <Select value={connectionId} onValueChange={(value) => { setConnectionId(value); setEngineAccountId(undefined); setIdentityConfirmed(false); setAccounts({ status: 'idle' }) }}>
+              <SelectTrigger className="w-full" aria-invalid={attempted && !connectionId}><SelectValue placeholder="Pilih organisasi Buffer" /></SelectTrigger>
+              <SelectContent>{bufferConnections.map((item) => <SelectItem key={item.id} value={item.id}>{item.organizationName} · {item.organizationId.slice(-6)}</SelectItem>)}</SelectContent>
+            </Select>
+            {attempted && !connectionId && <FieldError>Pilih organisasi Buffer.</FieldError>}
+          </Field>}
+          {providerId && (providerId !== 'buffer' || connectionId) && !noEngineForPlatform && (
             <Field data-invalid={attempted && !accountPicked ? true : undefined}>
               <FieldLabel>Akun di tool</FieldLabel>
               {accounts.status === 'unconfigured' ? (
@@ -270,7 +297,7 @@ export function AccountAutomateToolLinkDialog({
                   </AlertDescription>
                 </Alert>
               ) : accounts.status === 'ready' ? (
-                <Select value={engineAccountId} onValueChange={setEngineAccountId}>
+                <Select value={engineAccountId} onValueChange={(value) => { setEngineAccountId(value); setIdentityConfirmed(false) }}>
                   <SelectTrigger className="w-full">
                     <SelectValue placeholder="Pilih akun" />
                   </SelectTrigger>
@@ -285,6 +312,16 @@ export function AccountAutomateToolLinkDialog({
                   </SelectContent>
                 </Select>
               ) : null}
+              {providerId === 'buffer' && platform === 'facebook' && accounts.status === 'ready' && engineAccountId && (() => {
+                const selected = accounts.accounts.find((item) => item.id === engineAccountId)
+                return <Field>
+                  <FieldLabel>Konfirmasi Page tujuan</FieldLabel>
+                  <p className="text-sm">Page ID: {selected?.nativeAccountId ?? 'Tidak tersedia'}</p>
+                  {selected?.externalLink && <a href={selected.externalLink} target="_blank" rel="noopener noreferrer" className="text-sm underline">Buka Facebook Page</a>}
+                  <Field orientation="horizontal"><Checkbox id="buffer-page-confirm" checked={identityConfirmed} onCheckedChange={(checked) => setIdentityConfirmed(checked === true)} /><FieldLabel htmlFor="buffer-page-confirm">Saya sudah memeriksa bahwa Page ID dan link ini adalah tujuan Akun yang dipilih.</FieldLabel></Field>
+                  {attempted && !identityConfirmed && <FieldError>Konfirmasi Page tujuan wajib diisi.</FieldError>}
+                </Field>
+              })()}
               {/* Shown BEFORE saving, from data the dialog already holds (ADR-0037).
                   Non-blocking on purpose — the server refuses a mismatched link
                   anyway, and disabling the button here would hide why. Saying it
@@ -299,7 +336,6 @@ export function AccountAutomateToolLinkDialog({
               {attempted && !accountPicked && accounts.status === 'ready' && (
                 <FieldError>Pilih akun di mesin.</FieldError>
               )}
-              {attempted && !providerId && <FieldError>Pilih mesin dulu.</FieldError>}
             </Field>
           )}
         </FieldGroup>

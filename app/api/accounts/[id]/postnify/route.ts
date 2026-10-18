@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { accounts } from '@/db/schema'
 import { getDbOrThrow } from '@/db'
 import { requireRole } from '@/lib/api-auth-middleware'
@@ -7,6 +7,7 @@ import { linkAccountToIntegration, unlinkAccountIntegration } from '@/lib/api-au
 import { matchesAkun } from '@/lib/account-connection'
 import { normalizeUsername } from '@/lib/auto-schedule'
 import { listEngineAccounts } from '@/lib/api-automate-tools'
+import { resolveBufferConnection } from '@/lib/buffer-connections'
 
 /**
  * PUT /api/accounts/[id]/postnify — link an Akun to the engine's own account.
@@ -25,7 +26,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
 
   const { id } = await params
   const body = (await request.json().catch(() => null)) as
-    | { integrationId?: unknown; providerId?: unknown }
+    | { integrationId?: unknown; providerId?: unknown; identityConfirmed?: unknown; connectionId?: unknown }
     | null
   if (!body || typeof body.integrationId !== 'string' || !body.integrationId.trim()) {
     return NextResponse.json({ error: 'Integration id wajib diisi' }, { status: 400 })
@@ -46,6 +47,30 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
     // The status is still left 'unknown' afterwards — linking is not verifying,
     // and this check is about refusing an impossible mapping, not about
     // declaring the connection good.
+    if (providerId === 'buffer') {
+      const [akun] = await db.select().from(accounts).where(eq(accounts.id, id)).limit(1)
+      if (!akun || akun.archivedAt) return NextResponse.json({ error: 'Akun tidak ditemukan atau sudah diarsipkan' }, { status: 404 })
+      if (typeof body.connectionId !== 'string' || !body.connectionId) return NextResponse.json({ error: 'Pilih organisasi Buffer' }, { status: 400 })
+      const connectionId = body.connectionId
+      const connection = await resolveBufferConnection(db, connectionId)
+      if (!connection) return NextResponse.json({ error: 'Koneksi Buffer tidak tersedia' }, { status: 409 })
+      const listed = await listEngineAccounts(db, 'buffer', akun.platform, connectionId)
+      if (listed.kind !== 'ok') return NextResponse.json({ error: 'Channel Buffer tidak dapat diverifikasi' }, { status: 400 })
+      const channel = listed.accounts.find((item) => item.id === body.integrationId)
+      if (!channel?.nativeAccountId || channel.disconnected || channel.locked) return NextResponse.json({ error: 'Channel Buffer tidak tersedia' }, { status: 400 })
+      if (akun.platform === 'facebook') {
+        if (body.identityConfirmed !== true || !channel.externalLink) return NextResponse.json({ error: 'Konfirmasi Page ID dan link tujuan sebelum menyambungkan' }, { status: 400 })
+      } else if (!matchesAkun(channel, akun)) return NextResponse.json({ error: 'Username Threads tidak cocok dengan link channel Buffer' }, { status: 400 })
+      const integrationId = body.integrationId
+      const nativeAccountId = channel.nativeAccountId
+      await db.transaction(async (tx) => {
+        await tx.execute(sql`select pg_advisory_xact_lock(74291)`)
+        const current = await resolveBufferConnection(tx as typeof db, connectionId)
+        if (!current || current.revision !== connection.revision) throw new Error('Koneksi Buffer berubah — periksa ulang')
+        await linkAccountToIntegration(tx as typeof db, id, integrationId, 'buffer', { nativeAccountId, confirmed: akun.platform === 'facebook', connectionId })
+      })
+      return NextResponse.json({ ok: true })
+    }
     const verdict = await verifyLinkTarget(db, id, body.integrationId, providerId)
     if (verdict) return verdict
 

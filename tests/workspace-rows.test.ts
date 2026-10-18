@@ -126,6 +126,19 @@ describe('buildWorkspaceRows', () => {
     expect(rows[0]?.chips.map((c) => c.platform)).toEqual(['tiktok', 'shopee', 'threads', 'facebook'])
   })
 
+  it('carries all-platform availability in the initial payload without inventing a TikTok account', () => {
+    const availability = { tiktok: false, shopee: false, threads: true, facebook: false }
+    const [workspace] = buildWorkspaceRows([content()], [], { c1: availability })
+    expect(workspace?.platformAccounts).toEqual(availability)
+    expect(platformChipState(workspace!, 'tiktok')).toBe('no-account')
+    expect(platformChipState(workspace!, 'threads')).toBe('waiting')
+  })
+
+  it('reports TikTok waiting only when that platform actually has a matching account', () => {
+    const [workspace] = buildWorkspaceRows([content()], [], { c1: { tiktok: true } })
+    expect(platformChipState(workspace!, 'tiktok')).toBe('waiting')
+  })
+
   it('reads the source platform as no-account when the Content has no TikTok Unggahan', () => {
     // The Workspace lists the whole library, so it can hold a Content that was
     // never out on TikTok — which the queue view could never show. Claiming

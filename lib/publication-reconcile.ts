@@ -1,6 +1,6 @@
-import { eq } from 'drizzle-orm'
+import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm'
 import type { DbConnection } from '@/db'
-import { autoScheduleQueue, autoScheduleStages } from '@/db/schema'
+import { autoScheduleQueue, autoScheduleStages, unggahans } from '@/db/schema'
 import type { AutomateToolStageClient } from './automate-tools/types'
 import { reconcileFromResponse, syncRowStatus } from './publication-dispatch'
 import { createUnggahan } from './api-unggahan'
@@ -34,36 +34,57 @@ export interface ReconcileOutcome {
 export async function reconcileInFlight(
   db: DbConnection,
   client: AutomateToolStageClient,
+  providerId = 'postnify',
+  organizationId?: string,
+  connectionId?: string,
 ): Promise<ReconcileOutcome[]> {
   const rows = await db
-    .select({ queueId: autoScheduleStages.queueId, externalId: autoScheduleStages.externalId })
+    .select({ queueId: autoScheduleStages.queueId, externalId: autoScheduleStages.externalId, providerAccountId: autoScheduleStages.providerAccountId, submissionSnapshot: autoScheduleStages.submissionSnapshot })
     .from(autoScheduleStages)
-    .where(eq(autoScheduleStages.kind, 'main'))
+    .where(and(
+      eq(autoScheduleStages.kind, 'main'), inArray(autoScheduleStages.status, ['submitting', 'progress', 'unknown']),
+      providerId === 'postnify' ? or(eq(autoScheduleStages.providerId, providerId), isNull(autoScheduleStages.providerId)) : eq(autoScheduleStages.providerId, providerId),
+      ...(organizationId ? [eq(autoScheduleStages.providerOrganizationId, organizationId)] : []),
+      ...(connectionId ? [eq(autoScheduleStages.bufferConnectionId, connectionId)] : []),
+    ))
 
   const inFlight = rows.filter(
-    (row): row is { queueId: string; externalId: string } =>
+    (row): row is typeof row & { externalId: string } =>
       Boolean(row.externalId),
   )
 
   const outcomes: ReconcileOutcome[] = []
   for (const row of inFlight) {
     try {
-      const state = await client.fetchState(String(row.externalId))
+      const state = row.providerAccountId ? await client.fetchState(String(row.externalId), row.providerAccountId) : await client.fetchState(String(row.externalId))
       if (!state) {
         // The engine not knowing the post yet is not proof it was rejected —
         // its read endpoint is eventually consistent.
         outcomes.push({ queueId: row.queueId, result: 'skipped' })
         continue
       }
-      if (state.status === 'published') {
-        const outcome = await reconcileFromResponse(db, row.queueId, {
-          kind: 'published',
-          url: state.releaseUrl,
-          publishedAt: state.publishedAt,
-        })
-        if (outcome.kind === 'completed') {
-          await ensureUnggahan(db, row.queueId, String(state.releaseUrl), state.publishedAt)
+      const snapshot = row.submissionSnapshot
+      if (snapshot?.publicationMode === 'threads_bundle') {
+        const normalize = (value: string) => value.trim().replace(/\s+/g, ' ')
+        const verified = state.threadTexts?.length === 2 && !!snapshot.reply && normalize(state.threadTexts[0]) === normalize(snapshot.caption) && normalize(state.threadTexts[1]) === normalize(snapshot.reply)
+        if (state.status === 'failed' || (state.status === 'published' && !verified)) {
+          await db.update(autoScheduleStages).set({ status: 'unknown', failureCode: 'thread_unverified', failureMessage: 'Postingan utama atau balasan belum dapat dipastikan — jangan kirim ulang' }).where(and(eq(autoScheduleStages.queueId, row.queueId), eq(autoScheduleStages.externalId, row.externalId), inArray(autoScheduleStages.status, ['submitting', 'progress', 'unknown'])))
+          outcomes.push({ queueId: row.queueId, result: 'skipped' })
+          continue
         }
+      }
+      if (state.status === 'published') {
+        const outcome = await db.transaction(async (tx) => {
+          await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${row.queueId}))`)
+          const [current] = await tx.select().from(autoScheduleStages).where(and(eq(autoScheduleStages.queueId, row.queueId), eq(autoScheduleStages.kind, 'main'))).limit(1)
+          if (!current || (connectionId && current.bufferConnectionId !== connectionId) || current.externalId !== row.externalId || !['submitting', 'progress', 'unknown'].includes(current.status)) return { kind: 'unchanged' as const }
+          const connection = tx as DbConnection
+          const result = await reconcileFromResponse(connection, row.queueId, {
+            kind: 'published', url: state.releaseUrl, publishedAt: state.publishedAt, threadTexts: state.threadTexts,
+          })
+          if (result.kind === 'completed') await ensureUnggahan(connection, row.queueId, String(state.releaseUrl), state.publishedAt)
+          return result
+        })
         outcomes.push({ queueId: row.queueId, result: outcome.kind, url: state.releaseUrl })
         continue
       }
@@ -100,39 +121,33 @@ async function ensureUnggahan(
   url: string,
   publishedAt: string | null,
 ): Promise<void> {
-  const row = await getQueueRow(db, queueId)
-  if (!row) return
-  if (row.unggahanId) {
-    await db
-      .update(autoScheduleQueue)
-      .set({ publishedUrl: url, updatedAt: new Date().toISOString() })
-      .where(eq(autoScheduleQueue.id, queueId))
-    return
-  }
-
-  const unggahanId = await createUnggahan(db, {
-    contentId: row.contentId,
-    platform: row.platform,
-    socialAccountId: row.accountId,
-    linkUpload: url,
-    // Falls back to the scheduled day when the engine gives no timestamp: the
-    // column is NOT NULL, and 'unknown' precision is recorded alongside so the
-    // value is never mistaken for a measured instant.
-    uploadedAt: publishedAt ?? row.scheduledFor,
-    caption: row.caption,
-    productIds: row.productIds,
-    // This module only ever runs on the engine's confirmation, so the
-    // publication is automatic by definition. Stamped HERE rather than left to
-    // a later join with the queue row: this row outlives that work item, and
-    // the method must still be answerable when the queue row is gone.
-    method: 'auto',
+  await db.transaction(async (tx) => {
+    const connection = tx as DbConnection
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${queueId}))`)
+    const row = await getQueueRow(connection, queueId)
+    if (!row) return
+    if (row.unggahanId) {
+      await tx.update(autoScheduleQueue).set({ publishedUrl: url, updatedAt: new Date().toISOString() }).where(eq(autoScheduleQueue.id, queueId))
+      return
+    }
+    const [stage] = await tx.select().from(autoScheduleStages).where(and(eq(autoScheduleStages.queueId, queueId), eq(autoScheduleStages.kind, 'main'))).limit(1)
+    const unggahanId = await createUnggahan(connection, {
+      contentId: row.contentId, platform: row.platform, socialAccountId: row.accountId,
+      linkUpload: url,
+      // Unknown provider time uses the stored day, never claims instant precision.
+      uploadedAt: publishedAt ?? row.scheduledFor,
+      caption: stage?.submissionSnapshot?.caption ?? row.caption, productIds: row.productIds, method: 'auto',
+      ...(stage?.submissionSnapshot?.publicationMode === 'threads_bundle' ? { commentText: stage.submissionSnapshot.reply } : {}),
+    })
+    await tx.update(unggahans).set({
+      ...(stage?.submissionSnapshot?.publicationMode === 'threads_bundle' ? { commentText: stage.submissionSnapshot.reply } : {}),
+      bufferConnectionId: stage?.bufferConnectionId ?? null,
+      providerId: stage?.providerId ?? 'postnify', providerPostId: stage?.externalId ?? null,
+      providerAccountId: stage?.providerAccountId ?? null, providerOrganizationId: stage?.providerOrganizationId ?? null,
+    }).where(eq(unggahans.id, unggahanId))
+    await tx.update(autoScheduleQueue).set({ unggahanId, publishedUrl: url, updatedAt: new Date().toISOString() }).where(eq(autoScheduleQueue.id, queueId))
+    await syncRowStatus(connection, queueId, row.platform)
   })
-
-  await db
-    .update(autoScheduleQueue)
-    .set({ unggahanId, publishedUrl: url, updatedAt: new Date().toISOString() })
-    .where(eq(autoScheduleQueue.id, queueId))
-  await syncRowStatus(db, queueId, row.platform)
 }
 
 /**

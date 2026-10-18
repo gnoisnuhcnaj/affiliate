@@ -34,6 +34,9 @@ function isPublic(pathname: string): boolean {
 }
 
 export async function proxy(request: NextRequest) {
+  // Portal handlers have a distinct cookie/token namespace and fresh owner gate.
+  const path = request.nextUrl.pathname
+  if (path === '/creator-space' || path.startsWith('/creator-space/') || path === '/freelance' || path.startsWith('/freelance/') || path === '/api/freelance' || path.startsWith('/api/freelance/')) return NextResponse.next()
   if (isPublic(request.nextUrl.pathname)) return NextResponse.next()
   if (dashboardAuthMisconfigured()) {
     return NextResponse.json({ error: AUTH_CONFIGURATION_ERROR }, { status: 503 })
@@ -41,7 +44,10 @@ export async function proxy(request: NextRequest) {
   if (!sessionSecret()) return NextResponse.next()
 
   const token = request.cookies.get('dash_session')?.value
-  if (!token || !(await isValidSession(token))) {
+  // Opaque cookies are only a routing hint here. Every protected handler/layout
+  // performs the authoritative DB session + fresh principal/grant check.
+  const opaque = Boolean(token && /^sb1_[A-Za-z0-9_-]{43}$/.test(token))
+  if (!token || (!opaque && !(await isValidSession(token)))) {
     // API requests get JSON; page navigations get redirected to /login.
     if (request.nextUrl.pathname.startsWith('/api/')) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })

@@ -10,10 +10,12 @@ import { POSTABLE_JENIS } from '@/lib/task-generation'
 import { isAgentOnline, lastHeartbeatAt } from '@/lib/heartbeat'
 import { businessDayKey, daysAgoIso, startOfTodayIso } from '@/lib/day-window'
 import { timeAgo } from '@/lib/format'
+import { requirePageAccess } from '@/lib/page-access'
 
 export const dynamic = 'force-dynamic'
 
 export default async function OverviewPage() {
+  await requirePageAccess('overview')
   const db = await getDb()
   if (!db) return <div className="text-destructive">Database not available</div>
 

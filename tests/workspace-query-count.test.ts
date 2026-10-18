@@ -24,7 +24,7 @@ describe('Workspace payload batching', () => {
     selects.mockClear()
     const payload = await buildWorkspacePayload(db)
     expect(payload.rows).toHaveLength(6)
-    expect(payload.rows.every((row) => row.stages.length === 2)).toBe(true)
+    expect(payload.rows.every((row) => row.stages.length === 1)).toBe(true)
     expect(selects.mock.calls.length).toBe(initial)
     selects.mockRestore()
   })
@@ -37,7 +37,7 @@ describe('Workspace payload batching', () => {
     await db.update(autoScheduleStages).set({ status: 'completed', resultUrl: 'https://threads.net/post/1' }).where(and(eq(autoScheduleStages.queueId, 'q0'), eq(autoScheduleStages.kind, 'main')))
     await ensureStages(db, 'q0', 'threads')
     const stages = await listStages(db, ['q0'])
-    expect(stages).toHaveLength(2)
+    expect(stages).toHaveLength(1)
     expect(stages.find((stage) => stage.kind === 'main')?.status).toBe('completed')
   })
 

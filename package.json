@@ -9,6 +9,7 @@
     "lint": "eslint",
     "db:generate": "drizzle-kit generate",
     "test": "vitest run",
+    "test:auth:integration": "vitest run --config vitest.auth-integration.config.ts",
     "agent:mock": "tsx scripts/agent-mock.ts",
     "seed:demo": "tsx scripts/seed-demo.ts",
     "staff:create": "tsx scripts/create-staff.ts"
@@ -23,6 +24,7 @@
     "@dnd-kit/utilities": "^3.2.2",
     "@electric-sql/pglite": "^0.5.5",
     "@modelcontextprotocol/sdk": "1.32.1",
+    "@supabase/supabase-js": "2.118.0",
     "@tanstack/react-table": "^9.2.4",
     "@tanstack/react-virtual": "^3.14.13",
     "class-variance-authority": "^0.7.1",

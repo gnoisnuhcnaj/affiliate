@@ -4,6 +4,7 @@ import type { DbConnection } from '@/db'
 import { STAFF_ROLES, TEAM_MEMBER_TYPES, teamMembers, type StaffRole, type TeamMemberType } from '@/db/schema'
 import { normalizeUsername, verifyPasswordHash } from './staff-auth'
 import { normalizeAllowedPages } from './pages'
+import { principalMappings, revokePrincipalSessions } from './auth/enrollment-guard'
 
 export interface TeamMemberView {
   id: string
@@ -207,6 +208,16 @@ export interface TeamMemberUpdates {
 
 /** Deactivating (status inactive) keeps the row — past attribution stays resolvable. */
 export async function updateTeamMember(db: DbConnection, id: string, updates: TeamMemberUpdates): Promise<void> {
+  const mappings = await principalMappings(db, 'staff', id)
+  if (mappings.length && (updates.username !== undefined || updates.passwordHash !== undefined || updates.type === 'agent')) {
+    const [current] = await db.select({ username: teamMembers.username }).from(teamMembers).where(eq(teamMembers.id, id)).limit(1)
+    if (updates.passwordHash !== undefined || updates.type === 'agent' || updates.username !== current?.username) {
+      throw new Error('Login sudah dikelola Auth pusat; gunakan operasi Login Auth untuk password, bukan kredensial lokal')
+    }
+  }
+  if (updates.status === 'inactive' || updates.role !== undefined || updates.allowedPages !== undefined || updates.canManageAffiliateLinks !== undefined) {
+    await revokePrincipalSessions(db, 'staff', id)
+  }
   const set: Record<string, unknown> = {}
   if (updates.name !== undefined) set.name = updates.name.trim()
   if (updates.type !== undefined) set.type = updates.type
@@ -263,6 +274,7 @@ export async function authenticateStaff(
  * kill-switch: inactive members cannot authenticate.
  */
 export async function archiveTeamMember(db: DbConnection, id: string): Promise<{ ok: boolean }> {
+  await revokePrincipalSessions(db, 'staff', id)
   await db.update(teamMembers).set({ status: 'inactive' }).where(eq(teamMembers.id, id))
   return { ok: true }
 }

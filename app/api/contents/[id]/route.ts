@@ -4,7 +4,8 @@ import { nanoid } from 'nanoid'
 import { getDbOrThrow } from '@/db'
 import { contentProducts, contentSlides, contents, products, teamMembers } from '@/db/schema'
 import { parseCreationMethod, productLinkRow } from '@/lib/photos'
-import { normalizeTags } from '@/lib/tags'
+import { assignContentTags, parseTagIds, validateContentTags } from '@/lib/api-tags'
+import { assignCreator, validateCreatorAssignment } from '@/lib/api-creators'
 import { deleteLibraryItem, updateLibraryItem, validateLibraryMedia } from '@/lib/api-library'
 import { deletePhoto } from '@/lib/r2'
 import { requireRole } from '@/lib/api-auth-middleware'
@@ -38,6 +39,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
        * to clear every tag.
        */
       tags?: string[]
+      tagIds?: unknown
+      creatorId?: unknown
       /**
        * The handle this Content posts as on every platform (2026-09-26).
        * Normalized server-side; a blank clears it.
@@ -84,8 +87,16 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     // only give the server a chance to disagree with what is on screen.
     // Normalised here rather than trusted: the picker trims and dedupes, but
     // this route is also reachable by script.
-    if (body.tags !== undefined) {
-      updates.tags = normalizeTags(body.tags)
+    if (body.tags !== undefined) return NextResponse.json({ error: 'Pilih Tag terdaftar melalui tagIds; Tag bebas tidak diterima' }, { status: 400 })
+    let creatorId: string | undefined
+    if (body.creatorId !== undefined) {
+      try { creatorId = await validateCreatorAssignment(db, body.creatorId, id) }
+      catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : 'Creator tidak valid' }, { status: 400 }) }
+    }
+    let tagIds: string[] | undefined
+    if (body.tagIds !== undefined) {
+      try { tagIds = parseTagIds(body.tagIds); await validateContentTags(db, tagIds, id) }
+      catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : 'Tag tidak valid' }, { status: 400 }) }
     }
 
     // Featured products are replaced wholesale (ADR-0008): every listed id is
@@ -149,9 +160,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       if (mediaError) return NextResponse.json({ error: mediaError }, { status: 400 })
     }
 
-    if (Object.keys(updates).length > 0) {
-      await db.update(contents).set(updates).where(eq(contents.id, id))
-    }
+    await db.transaction(async (tx) => {
+      if (creatorId !== undefined) await assignCreator(tx as typeof db, id, creatorId)
+      if (tagIds !== undefined) await assignContentTags(tx as typeof db, id, tagIds)
+      if (Object.keys(updates).length > 0) await tx.update(contents).set(updates).where(eq(contents.id, id))
+    })
 
     // Primary-row text edit: find the position-1 row first so a legacy item
     // without join rows fails cleanly instead of silently updating nothing.
@@ -201,7 +214,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       }
     }
 
-    if (Object.keys(updates).length === 0 && !hasLibraryFields && !replacementRows && !primaryText) {
+    if (Object.keys(updates).length === 0 && tagIds === undefined && creatorId === undefined && !hasLibraryFields && !replacementRows && !primaryText) {
       return NextResponse.json({ error: 'Tidak ada field untuk diubah' }, { status: 400 })
     }
     return NextResponse.json({ ok: true })

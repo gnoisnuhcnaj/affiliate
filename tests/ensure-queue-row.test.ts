@@ -33,7 +33,7 @@ describe('platform recording without TikTok', () => {
     expect((await listStages(db, [id!])).find((stage) => stage.kind === 'main')?.status).toBe('completed')
   })
 
-  it('hydrates a previously recorded main publication for its later comment, without creating another Unggahan', async () => {
+  it('hydrates a previously recorded Threads publication without creating a comment stage or another Unggahan', async () => {
     const db = await createTestDb()
     await seed(db)
     await db.insert(unggahans).values({ id: 'u', contentId: 'c', platform: 'threads', socialAccountId: 'a', linkUpload: 'https://threads.net/@handle/post/1', uploadedAt: '2026-10-08' })
@@ -43,7 +43,7 @@ describe('platform recording without TikTok', () => {
     expect(row?.unggahanId).toBe('u')
     const stages = await listStages(db, [id!])
     expect(stages.find((stage) => stage.kind === 'main')).toMatchObject({ status: 'completed', resultUrl: 'https://threads.net/@handle/post/1', timePrecision: 'date' })
-    expect(stages.find((stage) => stage.kind === 'comment')?.status).toBe('pending')
+    expect(stages.find((stage) => stage.kind === 'comment')).toBeUndefined()
     expect(await db.select().from(unggahans)).toHaveLength(1)
   })
 })

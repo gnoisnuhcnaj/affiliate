@@ -46,7 +46,7 @@ async function seedTarget(db: Db, platform: string): Promise<{ contentId: string
   await upsertQueueRows(db, [
     {
       contentId,
-      platform: platform as 'threads',
+      platform: platform as 'facebook',
       accountId,
       caption: 'caption',
       productIds: [productId],
@@ -118,12 +118,12 @@ async function seedPublicationWithLinks(db: Db, contentId: string): Promise<void
 describe('recordManualStage — main post', () => {
   it('records the main post and leaves the comment pending', async () => {
     const db = await createTestDb()
-    const { contentId, queueId } = await seedTarget(db, 'threads')
+    const { contentId, queueId } = await seedTarget(db, 'facebook')
     await seedPublicationWithLinks(db, contentId)
 
     await recordManualStage(db, queueId, {
       kind: 'main',
-      url: 'https://www.threads.com/@u/post/abc',
+      url: 'https://www.facebook.com/@u/post/abc',
       publishedAtInput: '2026-09-10T14:30',
       expectedRevision: 3,
     })
@@ -132,7 +132,7 @@ describe('recordManualStage — main post', () => {
     const comment = await getStage(db, queueId, 'comment')
 
     expect(main?.status).toBe('completed')
-    expect(main?.resultUrl).toBe('https://www.threads.com/@u/post/abc')
+    expect(main?.resultUrl).toBe('https://www.facebook.com/@u/post/abc')
     expect(main?.timePrecision).toBe('instant')
     // The whole point of stages: a published main post is not a finished job.
     expect(comment?.status).toBe('pending')
@@ -140,11 +140,11 @@ describe('recordManualStage — main post', () => {
 
   it('creates exactly one Unggahan even when the same result is submitted twice', async () => {
     const db = await createTestDb()
-    const { contentId, queueId } = await seedTarget(db, 'threads')
+    const { contentId, queueId } = await seedTarget(db, 'facebook')
     await seedPublicationWithLinks(db, contentId)
     const input = {
       kind: 'main' as const,
-      url: 'https://www.threads.com/@u/post/abc',
+      url: 'https://www.facebook.com/@u/post/abc',
       publishedAtInput: '2026-09-10T14:30',
       expectedRevision: 3,
     }
@@ -164,12 +164,12 @@ describe('recordManualStage — main post', () => {
     // straight after recording. The Unggahan still carries the caption, which
     // is what actually went out.
     const db = await createTestDb()
-    const { contentId, queueId } = await seedTarget(db, 'threads')
+    const { contentId, queueId } = await seedTarget(db, 'facebook')
     await seedPublicationWithLinks(db, contentId)
 
     await recordManualStage(db, queueId, {
       kind: 'main',
-      url: 'https://www.threads.com/@u/post/abc',
+      url: 'https://www.facebook.com/@u/post/abc',
       publishedAtInput: '2026-09-10T14:30',
       expectedRevision: 3,
     })
@@ -186,7 +186,7 @@ describe('recordManualStage — main post', () => {
 
   it('refuses a URL that belongs to another platform', async () => {
     const db = await createTestDb()
-    const { contentId, queueId } = await seedTarget(db, 'threads')
+    const { contentId, queueId } = await seedTarget(db, 'facebook')
     await seedPublicationWithLinks(db, contentId)
 
     await expect(
@@ -196,18 +196,18 @@ describe('recordManualStage — main post', () => {
         publishedAtInput: '2026-09-10T14:30',
         expectedRevision: 3,
       }),
-    ).rejects.toThrow(/Threads/i)
+    ).rejects.toThrow(/Facebook/i)
   })
 
   it('refuses a missing time rather than inventing one', async () => {
     const db = await createTestDb()
-    const { contentId, queueId } = await seedTarget(db, 'threads')
+    const { contentId, queueId } = await seedTarget(db, 'facebook')
     await seedPublicationWithLinks(db, contentId)
 
     await expect(
       recordManualStage(db, queueId, {
         kind: 'main',
-        url: 'https://www.threads.com/@u/post/abc',
+        url: 'https://www.facebook.com/@u/post/abc',
         publishedAtInput: '',
         expectedRevision: 3,
       }),
@@ -218,13 +218,13 @@ describe('recordManualStage — main post', () => {
 describe('recordManualStage — comment', () => {
   it('refuses a comment before the main post exists', async () => {
     const db = await createTestDb()
-    const { contentId, queueId } = await seedTarget(db, 'threads')
+    const { contentId, queueId } = await seedTarget(db, 'facebook')
     await seedPublicationWithLinks(db, contentId)
 
     await expect(
       recordManualStage(db, queueId, {
         kind: 'comment',
-        url: 'https://www.threads.com/@u/post/abc/reply/1',
+        url: 'https://www.facebook.com/@u/post/abc/reply/1',
         publishedAtInput: '2026-09-10T15:00',
       }),
     ).rejects.toThrow(/Postingan utama/i)
@@ -232,18 +232,18 @@ describe('recordManualStage — comment', () => {
 
   it('records the comment without creating another Unggahan', async () => {
     const db = await createTestDb()
-    const { contentId, queueId } = await seedTarget(db, 'threads')
+    const { contentId, queueId } = await seedTarget(db, 'facebook')
     await seedPublicationWithLinks(db, contentId)
 
     await recordManualStage(db, queueId, {
       kind: 'main',
-      url: 'https://www.threads.com/@u/post/abc',
+      url: 'https://www.facebook.com/@u/post/abc',
       publishedAtInput: '2026-09-10T14:30',
       expectedRevision: 3,
     })
     await recordManualStage(db, queueId, {
       kind: 'comment',
-      url: 'https://www.threads.com/@u/post/abc/reply/1',
+      url: 'https://www.facebook.com/@u/post/abc/reply/1',
       publishedAtInput: '2026-09-10T15:00',
     })
 
@@ -257,12 +257,12 @@ describe('recordManualStage — comment', () => {
 
   it('refuses a comment recorded before its own main post', async () => {
     const db = await createTestDb()
-    const { contentId, queueId } = await seedTarget(db, 'threads')
+    const { contentId, queueId } = await seedTarget(db, 'facebook')
     await seedPublicationWithLinks(db, contentId)
 
     await recordManualStage(db, queueId, {
       kind: 'main',
-      url: 'https://www.threads.com/@u/post/abc',
+      url: 'https://www.facebook.com/@u/post/abc',
       publishedAtInput: '2026-09-10T14:30',
       expectedRevision: 3,
     })
@@ -270,7 +270,7 @@ describe('recordManualStage — comment', () => {
     await expect(
       recordManualStage(db, queueId, {
         kind: 'comment',
-        url: 'https://www.threads.com/@u/post/abc/reply/1',
+        url: 'https://www.facebook.com/@u/post/abc/reply/1',
         publishedAtInput: '2026-09-10T10:00',
       }),
     ).rejects.toThrow(/lebih awal/i)
@@ -278,12 +278,12 @@ describe('recordManualStage — comment', () => {
 
   it('refuses a comment link from another platform — same gate as the main post', async () => {
     const db = await createTestDb()
-    const { contentId, queueId } = await seedTarget(db, 'threads')
+    const { contentId, queueId } = await seedTarget(db, 'facebook')
     await seedPublicationWithLinks(db, contentId)
 
     await recordManualStage(db, queueId, {
       kind: 'main',
-      url: 'https://www.threads.com/@u/post/abc',
+      url: 'https://www.facebook.com/@u/post/abc',
       publishedAtInput: '2026-09-10T14:30',
       expectedRevision: 3,
     })
@@ -294,7 +294,7 @@ describe('recordManualStage — comment', () => {
         url: 'https://www.tiktok.com/@u/video/123',
         publishedAtInput: '2026-09-10T15:00',
       }),
-    ).rejects.toThrow(/Link harus berasal dari threads/)
+    ).rejects.toThrow(/Link harus berasal dari facebook/)
   })
 })
 
@@ -384,17 +384,17 @@ describe('recordManualStage — Shopee cart', () => {
 describe('recordManualStage — what actually went out', () => {
   it('captures the composed comment on the Unggahan when the stage is recorded', async () => {
     const db = await createTestDb()
-    const { contentId, queueId } = await seedTarget(db, 'threads')
+    const { contentId, queueId } = await seedTarget(db, 'facebook')
     await seedPublicationWithLinks(db, contentId)
 
     await recordManualStage(db, queueId, {
       kind: 'main',
-      url: 'https://www.threads.com/@u/post/abc',
+      url: 'https://www.facebook.com/@u/post/abc',
       publishedAtInput: '2026-09-10T14:30',
     })
     await recordManualStage(db, queueId, {
       kind: 'comment',
-      url: 'https://www.threads.com/@u/post/abc/reply/1',
+      url: 'https://www.facebook.com/@u/post/abc/reply/1',
       publishedAtInput: '2026-09-10T15:00',
     })
 
@@ -406,17 +406,17 @@ describe('recordManualStage — what actually went out', () => {
 
   it('leaves the captured comment alone when the draft is edited afterwards', async () => {
     const db = await createTestDb()
-    const { contentId, queueId } = await seedTarget(db, 'threads')
+    const { contentId, queueId } = await seedTarget(db, 'facebook')
     await seedPublicationWithLinks(db, contentId)
 
     await recordManualStage(db, queueId, {
       kind: 'main',
-      url: 'https://www.threads.com/@u/post/abc',
+      url: 'https://www.facebook.com/@u/post/abc',
       publishedAtInput: '2026-09-10T14:30',
     })
     await recordManualStage(db, queueId, {
       kind: 'comment',
-      url: 'https://www.threads.com/@u/post/abc/reply/1',
+      url: 'https://www.facebook.com/@u/post/abc/reply/1',
       publishedAtInput: '2026-09-10T15:00',
     })
 
@@ -433,12 +433,12 @@ describe('recordManualStage — what actually went out', () => {
 
   it('records method=manual for a hand-posted publication', async () => {
     const db = await createTestDb()
-    const { contentId, queueId } = await seedTarget(db, 'threads')
+    const { contentId, queueId } = await seedTarget(db, 'facebook')
     await seedPublicationWithLinks(db, contentId)
 
     await recordManualStage(db, queueId, {
       kind: 'main',
-      url: 'https://www.threads.com/@u/post/abc',
+      url: 'https://www.facebook.com/@u/post/abc',
       publishedAtInput: '2026-09-10T14:30',
     })
 
@@ -458,12 +458,12 @@ describe('recordManualStage — what actually went out', () => {
 describe('recordManualStage — queue status mirror', () => {
   it('leaves the row pending while its comment stage is still owed', async () => {
     const db = await createTestDb()
-    const { contentId, queueId } = await seedTarget(db, 'threads')
+    const { contentId, queueId } = await seedTarget(db, 'facebook')
     await seedPublicationWithLinks(db, contentId)
 
     await recordManualStage(db, queueId, {
       kind: 'main',
-      url: 'https://www.threads.com/@u/post/abc',
+      url: 'https://www.facebook.com/@u/post/abc',
       publishedAtInput: '2026-09-10T14:30',
     })
 
@@ -474,17 +474,17 @@ describe('recordManualStage — queue status mirror', () => {
 
   it('marks the row completed once every stage is recorded', async () => {
     const db = await createTestDb()
-    const { contentId, queueId } = await seedTarget(db, 'threads')
+    const { contentId, queueId } = await seedTarget(db, 'facebook')
     await seedPublicationWithLinks(db, contentId)
 
     await recordManualStage(db, queueId, {
       kind: 'main',
-      url: 'https://www.threads.com/@u/post/abc',
+      url: 'https://www.facebook.com/@u/post/abc',
       publishedAtInput: '2026-09-10T14:30',
     })
     await recordManualStage(db, queueId, {
       kind: 'comment',
-      url: 'https://www.threads.com/@u/post/abc/reply/1',
+      url: 'https://www.facebook.com/@u/post/abc/reply/1',
       publishedAtInput: '2026-09-10T15:00',
     })
 

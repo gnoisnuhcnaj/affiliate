@@ -1,6 +1,6 @@
 'use client'
 
-import { Badge } from '@/components/ui/badge'
+import { Badge } from '@/components/reui/badge'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { timeAgo } from '@/lib/format'
@@ -30,15 +30,15 @@ const LABELS: Record<string, string> = {
   mismatch: 'Wrong Account',
 }
 
-const VARIANTS: Record<string, 'default' | 'destructive' | 'outline'> = {
-  connected: 'default',
-  broken: 'destructive',
-  unknown: 'outline',
+const VARIANTS: Record<string, 'success-light' | 'destructive-light'> = {
+  connected: 'success-light',
+  broken: 'destructive-light',
+  unknown: 'destructive-light',
   // Same destructive as `broken`, on purpose: a wrong-account mapping blocks
   // posting just as hard. The label and the subtext carry the distinction —
   // failing toward "not a problem" is the one direction this badge must never
   // fail, because `?? LABELS.unknown` below would render it as harmless.
-  mismatch: 'destructive',
+  mismatch: 'destructive-light',
 }
 
 export function AccountAutomateToolBadge({
@@ -46,15 +46,17 @@ export function AccountAutomateToolBadge({
   integrationId,
   checkedAt,
   onClick,
+  connectionName,
 }: {
   status: string
   integrationId: string | null
   checkedAt: string | null
+  connectionName?: string
   /** When given, the cell becomes a control that opens the linking dialog. */
   onClick?: () => void
 }) {
-  const label = LABELS[status] ?? LABELS.unknown
-  const variant = VARIANTS[status] ?? VARIANTS.outline
+  const label = status === 'connected' && connectionName ? connectionName : LABELS[status] ?? LABELS.unknown
+  const variant = VARIANTS[status] ?? VARIANTS.unknown
 
   // How long ago the engine was last asked. Absent for `unknown`, because
   // nothing was checked — showing a stale time there would invent a check.

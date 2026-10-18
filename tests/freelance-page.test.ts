@@ -1,0 +1,35 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+const mocks = vi.hoisted(() => ({ freelancer: vi.fn(), staff: vi.fn(), access: vi.fn(), db: vi.fn(), cookie: vi.fn() }))
+vi.mock('next/navigation', () => ({ redirect: (url: string) => { throw new Error(`redirect:${url}`) } }))
+vi.mock('next/headers', () => ({ cookies: async () => ({ get: mocks.cookie }) }))
+vi.mock('@/lib/freelancer-auth', () => ({ requireFreelancer: mocks.freelancer }))
+vi.mock('@/lib/api-auth-middleware', () => ({ requireRole: mocks.staff }))
+vi.mock('@/lib/page-access', () => ({ requirePageAccess: mocks.access }))
+vi.mock('@/db', () => ({ getDbOrThrow: mocks.db }))
+vi.mock('@/components/freelance-portal', () => ({ FreelancePortal: () => null }))
+vi.mock('@/components/freelance-review-panel', () => ({ FreelanceReviewPanel: () => null }))
+vi.mock('@/app/(app)/layout', () => ({ default: () => null }))
+import Page from '@/app/creator-space/page'
+beforeEach(() => { vi.clearAllMocks(); mocks.cookie.mockReturnValue(undefined) })
+describe('unified Creator Space page', () => {
+  it('never evaluates staff fallback for a valid freelancer', async () => {
+    mocks.freelancer.mockResolvedValue({ ok: true, identity: { name: 'Creator' } })
+    await Page()
+    expect(mocks.staff).not.toHaveBeenCalled()
+    expect(mocks.db).not.toHaveBeenCalled()
+  })
+  it('serves staff review only after the editor gate and canonical page grant', async () => {
+    mocks.freelancer.mockResolvedValue({ ok: false })
+    mocks.staff.mockResolvedValue({ ok: true, role: 'editor' })
+    await Page()
+    expect(mocks.staff).toHaveBeenCalledWith('editor')
+    expect(mocks.access).toHaveBeenCalledWith('/creator-space')
+    expect(mocks.db).toHaveBeenCalledTimes(1)
+  })
+  it('does not turn an expired freelancer cookie into development admin fallback', async () => {
+    mocks.cookie.mockImplementation((name: string) => name === 'freelance_session' ? { value: 'expired' } : undefined)
+    mocks.freelancer.mockResolvedValue({ ok: false })
+    await expect(Page()).rejects.toThrow('redirect:/creator-space/login')
+    expect(mocks.staff).not.toHaveBeenCalled()
+  })
+})

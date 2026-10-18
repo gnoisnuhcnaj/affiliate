@@ -1,0 +1,2 @@
+ALTER TABLE "freelance_discussion_messages" ADD COLUMN "reply_to_message_id" text;--> statement-breakpoint
+ALTER TABLE "freelance_discussion_messages" ADD CONSTRAINT "freelance_discussion_messages_reply_to_message_id_freelance_discussion_messages_id_fk" FOREIGN KEY ("reply_to_message_id") REFERENCES "public"."freelance_discussion_messages"("id") ON DELETE restrict ON UPDATE no action;

@@ -1,11 +1,14 @@
 'use client'
 
+import { drivePreviewUrl } from '@/lib/freelance-types'
+
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { ContentProductsTable } from '@/components/content-products-table'
 import { ContentTagPicker } from '@/components/content-tag-picker'
+import { CreatorPicker } from '@/components/creator-picker'
 import { GlowEffect } from '@/components/core/glow-effect'
 import { ProductPhotoPicker } from '@/components/product-photo-picker'
 import { ProductPhotoStrip } from '@/components/product-photo-strip'
@@ -85,7 +88,13 @@ export function NewContentSheet({
   picMembers,
   nextNumber = 1,
   tagSuggestions = [],
+  freelanceSource,
+  onClose,
+  onCreated,
 }: {
+  freelanceSource?: { id: string; revision: number; driveUrl: string; creatorId: string; freelancerName: string; brand: string }
+  onClose?: () => void
+  onCreated?: () => void | Promise<void>
   products: UploadableProduct[]
   picMembers: PicMemberOption[]
   /** Next free ID Content sequence number (server-computed) for the readonly preview. */
@@ -98,7 +107,7 @@ export function NewContentSheet({
   tagSuggestions?: string[]
 }) {
   const router = useRouter()
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(!!freelanceSource)
   const [saving, setSaving] = useState(false)
   const [attempted, setAttempted] = useState(false)
 
@@ -145,6 +154,7 @@ export function NewContentSheet({
    * untagged, and the field carries no required marker.
    */
   const [tags, setTags] = useState<string[]>([])
+  const [creatorId, setCreatorId] = useState(freelanceSource?.creatorId ?? '')
 
   // Jenis is DERIVED from the queue — never chosen, never stored as state.
   const jenis = deriveJenis(queue)
@@ -154,8 +164,9 @@ export function NewContentSheet({
     products: selectedProducts.length > 0,
     creationMethod: creationMethod !== null,
     pic: picMemberId !== null,
+    creator: creatorId !== '',
     // No media at all → the jenis is undecidable, so the form is incomplete.
-    media: queue.length > 0,
+    media: !!freelanceSource || queue.length > 0,
   }
 
   const missingRequired = Object.values(filled).some((ok) => !ok)
@@ -225,12 +236,14 @@ export function NewContentSheet({
     setSelectedProducts([])
     setCreationMethod(null)
     setTags([])
+    setCreatorId('')
     setAttempted(false)
   }
 
   const handleOpenChange = (next: boolean) => {
+    if (saving) return
     setOpen(next)
-    if (!next) resetForm()
+    if (!next) { resetForm(); onClose?.() }
   }
 
   const handleSubmit = async () => {
@@ -238,7 +251,22 @@ export function NewContentSheet({
       setAttempted(true)
       return
     }
-    if (!jenis || !picMemberId || creationMethod === null) return
+    if (saving) return
+    if (freelanceSource) {
+      setSaving(true)
+      try {
+        const response = await fetch(`/api/freelance-review/${freelanceSource.id}/register-content`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ expectedRevision: freelanceSource.revision, productIds: selectedProducts.map((product) => product.id), picMemberId, creationMethod, tagIds: tags }) })
+        const data: { error?: string } = await response.json()
+        if (!response.ok) throw new Error(data.error ?? 'Impor belum terkonfirmasi; periksa sebelum mengulangi')
+        toast.success('Content tersimpan di library')
+        setOpen(false)
+        await onCreated?.()
+        onClose?.()
+      } catch (error) { toast.error(error instanceof Error ? error.message : 'Impor belum terkonfirmasi; periksa sebelum mengulangi') }
+      finally { setSaving(false) }
+      return
+    }
+    if (!jenis || !picMemberId || creationMethod === null || !creatorId) return
     setSaving(true)
     // Declared OUTSIDE the try so the catch can still reach the ledger: videos
     // already sealed in the bucket must be discarded on the failure path too.
@@ -248,9 +276,10 @@ export function NewContentSheet({
       form.append('jenis', jenis)
       form.append('pic', picMemberId)
       form.append('creationMethod', creationMethod)
+      form.append('creatorId', creatorId)
       // JSON string: every multipart field is a string, and the server's
       // `normalizeTags` parses this shape (and tolerates junk).
-      form.append('tags', JSON.stringify(tags))
+      form.append('tagIds', JSON.stringify(tags))
       // Featured products in table order — repeated fields, position 1 first.
       for (const p of selectedProducts) form.append('productIds', p.id)
 
@@ -310,7 +339,7 @@ export function NewContentSheet({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogTrigger asChild>
+      {!freelanceSource && <DialogTrigger asChild>
         {/* relative wrapper + backdrop GlowEffect — same recipe as the
             "+ New Product" trigger in new-product-dialog.tsx.
 
@@ -332,7 +361,7 @@ export function NewContentSheet({
           />
           <Button className="relative">+ New Content</Button>
         </span>
-      </DialogTrigger>
+      </DialogTrigger>}
 
       {/* ONE dialog, ONE media queue: the left preview pane is always the same
           tree (picker + strip) whatever the media, so nothing ever shifts —
@@ -344,7 +373,7 @@ export function NewContentSheet({
         {/* lg+ left padding reserves the floating strip's footprint INSIDE the
             dialog (w-36 thumb column + mr-5 gap), so [strip | card | form]
             centers as one composition — same value as new-product-dialog. */}
-        <div className="flex max-h-[calc(100dvh-2rem)] flex-col gap-6 overflow-y-auto lg:max-h-[min(calc(100dvh-120px),853px)] lg:flex-row lg:items-stretch lg:overflow-visible lg:pl-[10.25rem]">
+        <div className={"flex max-h-[calc(100dvh-2rem)] flex-col gap-6 overflow-y-auto lg:max-h-[min(calc(100dvh-120px),853px)] lg:flex-row lg:items-stretch lg:overflow-visible" + (freelanceSource ? '' : ' lg:pl-[10.25rem]')}>
           {/* Left: the media queue. Strip anchors to THIS wrapper (right-full =
               the picker card's left edge); below lg it degrades to an inline
               row under the card — see ProductPhotoStrip.
@@ -357,6 +386,7 @@ export function NewContentSheet({
               lg width (`height × 9/16`, capped at 853px → 480px), so healthy
               layout is unchanged. */}
           <div className="relative flex w-full max-w-[340px] shrink-0 flex-col items-center gap-3 self-center lg:h-[min(calc(100dvh-120px),853px)] lg:w-auto lg:max-w-[min(calc((100dvh-120px)*9/16),480px)] lg:self-auto">
+            {freelanceSource ? <iframe title="Preview kiriman untuk library" src={drivePreviewUrl(freelanceSource.driveUrl)} sandbox="allow-scripts allow-same-origin allow-presentation" referrerPolicy="no-referrer" allow="fullscreen" className="aspect-[9/16] h-full w-full rounded-xl border" /> : <>
             <ProductPhotoPicker
               previewUrl={queue[previewIndex]?.url ?? null}
               previewKind={queue[previewIndex]?.kind ?? 'photo'}
@@ -375,6 +405,7 @@ export function NewContentSheet({
               onSelect={setPreviewIndex}
               onReorder={reorderQueue}
             />
+            </>}
           </div>
 
           {/* Right: THE one form pane — shell identical across jenis, fields
@@ -401,7 +432,8 @@ export function NewContentSheet({
                 size="icon-sm"
                 aria-label="Tutup"
                 className="mt-0.5 shrink-0 text-muted-foreground hover:text-foreground"
-                onClick={() => setOpen(false)}
+                disabled={saving}
+                onClick={() => handleOpenChange(false)}
               >
                 ✕
               </Button>
@@ -416,7 +448,7 @@ export function NewContentSheet({
                   <FieldLabel htmlFor="new-content-code">ID Content</FieldLabel>
                   <Input
                     id="new-content-code"
-                    value={formatContentCode(nextNumber, jenis ?? 'single_photo')}
+                    value={freelanceSource ? 'Ditentukan setelah media divalidasi' : formatContentCode(nextNumber, jenis ?? 'single_photo')}
                     readOnly
                     className="bg-muted font-mono"
                   />
@@ -452,6 +484,7 @@ export function NewContentSheet({
                   )}
                 </Field>
 
+                <Field data-invalid={attempted && !filled.creator}><FieldLabel htmlFor="content-creator">Creator</FieldLabel>{freelanceSource ? <Input id="content-creator" value={freelanceSource.freelancerName} readOnly /> : <CreatorPicker id="content-creator" value={creatorId} onChange={setCreatorId} disabled={saving} invalid={attempted && !filled.creator} />}{attempted && !filled.creator && <FieldError>Creator wajib dipilih.</FieldError>}</Field>
                 <Field data-invalid={(attempted && !filled.pic) || undefined}>
                   <FieldLabel>PIC</FieldLabel>
                   <Select value={picMemberId ?? undefined} onValueChange={setPicMemberId}>
@@ -490,7 +523,7 @@ export function NewContentSheet({
                 <Field data-invalid={(attempted && !filled.products) || undefined}>
                   <FieldLabel>Produk</FieldLabel>
                   <ContentProductsTable
-                    products={products}
+                    products={freelanceSource ? products.filter((product) => product.brand.trim().toLowerCase() === freelanceSource.brand.trim().toLowerCase()) : products}
                     selected={selectedProducts}
                     onChange={setSelectedProducts}
                     showEmptyHint={false}
@@ -516,7 +549,7 @@ export function NewContentSheet({
             </div>
             <DialogFooter className="border-t p-6 pt-4">
               <Button onClick={handleSubmit} disabled={saving}>
-                {saving ? 'Mengunggah...' : 'Upload'}
+                {saving ? (freelanceSource ? 'Menambahkan…' : 'Mengunggah...') : freelanceSource ? 'Add to Library' : 'Upload'}
               </Button>
             </DialogFooter>
           </div>

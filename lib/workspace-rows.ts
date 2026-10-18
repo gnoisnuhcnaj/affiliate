@@ -94,6 +94,8 @@ export interface WorkspaceRow {
   backlog: boolean
   rows: GroupableRow[]
   chips: WorkspacePlatformChip[]
+  /** Availability, including TikTok, carried with the initial server payload. */
+  platformAccounts?: Partial<Record<string, boolean>>
   /**
    * The PRIMARY product's identity (position 1, ADR-0008). Carried because the
    * centre pane shows it under the photo — the same fields the preview morph's
@@ -142,8 +144,12 @@ export interface GroupableContentLike extends GroupableContent {
   products?: WorkspaceProductRef[]
   /** How the asset was produced — shown as a badge on the card. */
   creationMethod?: GalleryPhoto['creationMethod']
+  creatorId?: string | null
+  creatorName?: string | null
   /** Free-form labels (2026-10-07) — the Edit tab's tag picker seeds from these. */
   tags?: string[]
+  tagIds?: string[]
+  tagDetails?: GalleryPhoto['tagDetails']
   /** When it was uploaded — drives the freshness badge and Date Register. */
   uploadedAt?: string
 }
@@ -176,6 +182,7 @@ export function buildWorkspaceRows(
       contentCode: item.contentCode,
       picName: item.picName ?? null,
       accountUsername: item.accountUsername ?? null,
+      platformAccounts: accounts,
       jenis: item.jenis ?? (item.videoFilename ? 'reel' : (item.slideFilenames?.length ?? 0) > 0 ? 'carousel' : 'single_photo'),
       primaryProductName: item.primaryProductName ?? '',
       primaryBrand: item.primaryBrand ?? '',
@@ -187,9 +194,13 @@ export function buildWorkspaceRows(
         judul: null,
         contentCode: item.contentCode,
         creationMethod: item.creationMethod ?? null,
+        creatorId: item.creatorId ?? null,
+        creatorName: item.creatorName ?? null,
         // The Edit tab's tag picker seeds from here (2026-10-07). `?? []` for
         // legacy callers that build the shape without tags.
         tags: item.tags ?? [],
+        tagIds: item.tagIds ?? [],
+        tagDetails: item.tagDetails ?? [],
         videoFilename: item.videoFilename,
         // The gallery's card counts these for its slide pill, so they have to be
         // the REAL slides — an empty list silently dropped the pill.

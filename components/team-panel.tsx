@@ -1,5 +1,6 @@
 'use client'
 
+import { refreshCreatorRegistry } from '@/hooks/use-creator-registry'
 import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
@@ -16,11 +17,12 @@ import {
 } from '@/components/ui/table'
 import { useCurrentUser } from '@/hooks/use-current-user'
 import { TeamMemberDialog, type TeamMemberData } from './team-member-dialog'
+import { AuthMigrationDialog } from './auth-migration-dialog'
 
 const ROLE_LABEL: Record<string, string> = { admin: 'Admin', editor: 'Editor', viewer: 'Viewer' }
 
 /** Client-side panel so the table refetches after add/edit/toggle/delete without a page reload. */
-export function TeamPanel() {
+export function TeamPanel({ title = 'Team' }: { title?: string }) {
   const { user, loading: userLoading } = useCurrentUser()
   const isAdmin = user?.role === 'admin'
   const [members, setMembers] = useState<TeamMemberData[] | null>(null)
@@ -57,7 +59,7 @@ export function TeamPanel() {
         return
       }
       toast.success(next === 'active' ? 'Anggota diaktifkan' : 'Anggota dinonaktifkan')
-      void load()
+      void load(); void refreshCreatorRegistry()
     } catch {
       toast.error('Gagal menyimpan')
     }
@@ -77,7 +79,7 @@ export function TeamPanel() {
         return
       }
       toast.success(next ? 'Hak link affiliate diberikan' : 'Hak link affiliate dicabut')
-      void load()
+      void load(); void refreshCreatorRegistry()
     } catch {
       toast.error('Gagal menyimpan')
     }
@@ -94,7 +96,7 @@ export function TeamPanel() {
           The title is rendered here rather than by the page because this panel
           owns the button's state (which dialog it opens). */}
       <div className="flex items-center gap-4">
-        <h2 className="text-2xl font-semibold tracking-tight">Team</h2>
+        {title && <h2 className="text-2xl font-semibold tracking-tight">{title}</h2>}
         {isAdmin && (
           <Button
             className="ml-auto"
@@ -189,6 +191,7 @@ export function TeamPanel() {
                         >
                           Edit
                         </Button>
+                        {m.type === 'human' && m.status === 'active' && <AuthMigrationDialog realm="staff" principalId={m.id} name={m.name} />}
                         {m.status === 'inactive' && (
                           <Button variant="secondary" size="sm" onClick={() => void toggleStatus(m)}>
                             Aktifkan
@@ -205,7 +208,7 @@ export function TeamPanel() {
       )}
 
       {isAdmin && (
-        <TeamMemberDialog member={editing} open={dialogOpen} onOpenChange={setDialogOpen} onChanged={() => void load()} />
+        <TeamMemberDialog member={editing} open={dialogOpen} onOpenChange={setDialogOpen} onChanged={() => { void load(); void refreshCreatorRegistry() }} />
       )}
     </div>
   )

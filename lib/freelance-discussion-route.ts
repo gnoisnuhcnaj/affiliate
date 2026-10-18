@@ -1,0 +1,21 @@
+import 'server-only'
+import { NextResponse } from 'next/server'
+import type { DbConnection } from '@/db'
+import { listDiscussionMessages, postDiscussionMessage, type DiscussionAuthor } from './freelance-discussion'
+export async function discussionGet(request: Request, db: DbConnection, id: string, ownerId?: string, viewer?: { kind: DiscussionAuthor['kind']; id: string }) {
+  const params = new URL(request.url).searchParams
+  const cursor = params.get('cursor') ?? undefined
+  const revisionId = params.get('revisionId') ?? undefined
+  if (revisionId !== undefined && !/^[A-Za-z0-9_-]{1,200}$/.test(revisionId)) return NextResponse.json({ error: 'Versi tidak valid' }, { status: 400 })
+  if (cursor && cursor.length > 1000) return NextResponse.json({ error: 'Cursor tidak valid' }, { status: 400 })
+  try { return NextResponse.json(await listDiscussionMessages(db, id, { ownerId, cursor, revisionId, viewer: ownerId ? { kind: 'freelancer', id: ownerId } : viewer }), { headers: { 'Cache-Control': 'no-store' } }) }
+  catch { return NextResponse.json({ error: 'Diskusi tidak ditemukan atau cursor tidak valid' }, { status: 404 }) }
+}
+export async function discussionPost(request: Request, db: DbConnection, id: string, author: DiscussionAuthor) {
+  const origin = request.headers.get('origin')
+  if (origin !== new URL(request.url).origin) return NextResponse.json({ error: 'Origin ditolak' }, { status: 403 })
+  const body: { body?: unknown; revisionId?: unknown; requestId?: unknown; replyToMessageId?: unknown } | null = await request.json().catch(() => null)
+  if (!body || Object.keys(body).some((key) => !['body', 'revisionId', 'requestId', 'replyToMessageId'].includes(key)) || typeof body.body !== 'string' || typeof body.revisionId !== 'string' || typeof body.requestId !== 'string' || (body.replyToMessageId != null && (typeof body.replyToMessageId !== 'string' || !/^[A-Za-z0-9_-]{1,200}$/.test(body.replyToMessageId)))) return NextResponse.json({ error: 'Pesan/versi tidak valid' }, { status: 400 })
+  try { return NextResponse.json(await postDiscussionMessage(db, id, { body: body.body, revisionId: body.revisionId, requestId: body.requestId, replyToMessageId: typeof body.replyToMessageId === 'string' ? body.replyToMessageId : null }, author), { status: 201 }) }
+  catch { return NextResponse.json({ error: 'Pesan gagal disimpan; periksa akses, isi, dan versi kiriman' }, { status: 409 }) }
+}

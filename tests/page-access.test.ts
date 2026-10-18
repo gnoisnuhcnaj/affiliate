@@ -46,9 +46,17 @@ describe('canAccessPage', () => {
     expect(canAccessPage(restricted, 'viewer', '/accounts')).toBe(false)
   })
 
+  it('preserves legacy Creator Space grants without admitting viewers', () => {
+    expect(canAccessPage(['/freelance'], 'editor', '/creator-space')).toBe(true)
+    expect(canAccessPage(['/freelance-review'], 'editor', '/creator-space')).toBe(true)
+    expect(canAccessPage(['/creator-space'], 'editor', '/freelance')).toBe(true)
+    expect(canAccessPage(null, 'viewer', '/creator-space')).toBe(false)
+    expect(canAccessPage(null, 'viewer', '/freelance')).toBe(false)
+    expect(normalizeAllowedPages(['/freelance', '/freelance-review'])).toEqual(['/creator-space'])
+  })
   it('governed keys match ALL_PAGE_KEYS exactly', () => {
     for (const key of ALL_PAGE_KEYS) {
-      expect(canAccessPage([], 'viewer', key)).toBe(true)
+      expect(canAccessPage([], 'viewer', key)).toBe(key !== '/creator-space')
       expect(canAccessPage(['/content'], 'viewer', key)).toBe(key === '/content')
     }
   })

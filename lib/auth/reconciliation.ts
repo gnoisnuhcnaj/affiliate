@@ -1,0 +1,49 @@
+import 'server-only'
+import { randomUUID } from 'node:crypto'
+import { and, eq } from 'drizzle-orm'
+import { z } from 'zod'
+import type { DbConnection } from '@/db'
+import { iamAudit, iamGrants, iamIdentities, iamMemberships, iamPrincipalMappings, iamProvisionOperations, teamMembers } from '@/db/schema'
+import { requireCompanyOwner } from './admin-access'
+
+type ReconciliationInput = { operationId: string; subject: string; organizationId: string; applicationId: string; issuer: string; actorStaffId: string; bootstrap?: boolean }
+
+/** Explicit UUID lookup with server-written operation proof, never email search.
+ * Bootstrap bypass is permitted only by the operator-secret route, for the exact
+ * reserved first-owner operation; it does not establish an ordinary app session.
+ */
+export async function reconcileProvisioning(db: DbConnection, input: ReconciliationInput,
+  lookup: (subject: string) => Promise<{ subject: string; email?: string; operationId: unknown }>,
+) {
+  if (!z.uuid().safeParse(input.subject).success) throw new Error('Identitas remote tidak valid')
+  const [row] = await db.select({ operation: iamProvisionOperations, identity: iamIdentities, mapping: iamPrincipalMappings })
+    .from(iamProvisionOperations).innerJoin(iamIdentities, eq(iamIdentities.id, iamProvisionOperations.identityId))
+    .innerJoin(iamPrincipalMappings, eq(iamPrincipalMappings.identityId, iamIdentities.id))
+    .where(and(eq(iamProvisionOperations.id, input.operationId), eq(iamIdentities.issuer, input.issuer),
+      eq(iamPrincipalMappings.organizationId, input.organizationId), eq(iamPrincipalMappings.applicationId, input.applicationId))).limit(1)
+  if (!row || row.operation.state === 'provisioned' || row.identity.state === 'provisioned' || !row.operation.emailOwnershipConfirmed ||
+    (row.operation.remoteSubject && row.operation.remoteSubject !== input.subject)) throw new Error('Operasi tidak dapat direkonsiliasi')
+  if (input.bootstrap) {
+    const [actor] = await db.select().from(teamMembers).where(eq(teamMembers.id, input.actorStaffId)).limit(1)
+    const [proof] = await db.select().from(iamAudit).where(and(eq(iamAudit.identityId, row.identity.id), eq(iamAudit.action, 'owner_bootstrap_requested'))).limit(1)
+    const owners = await db.select().from(iamMemberships).where(and(eq(iamMemberships.organizationId, input.organizationId), eq(iamMemberships.role, 'owner'))).limit(1)
+    if (!actor || actor.type !== 'human' || actor.role !== 'admin' || actor.status !== 'active' || !proof || owners.length ||
+      row.operation.createdByStaffId !== actor.id || row.mapping.staffId !== actor.id || row.identity.realm !== 'staff') throw new Error('Pemulihan bootstrap ditolak')
+  } else await requireCompanyOwner(db, input, input.actorStaffId)
+  const remote = await lookup(input.subject)
+  if (remote.subject !== input.subject || remote.operationId !== row.operation.id || remote.email?.trim().toLowerCase() !== row.identity.email) {
+    throw new Error('Bukti operasi remote tidak cocok')
+  }
+  await db.transaction(async tx => {
+    const [updated] = await tx.update(iamIdentities).set({ subject: input.subject, state: 'provisioned' })
+      .where(and(eq(iamIdentities.id, row.identity.id), eq(iamIdentities.revision, row.identity.revision), eq(iamIdentities.state, row.identity.state))).returning()
+    if (!updated) throw new Error('Identitas sudah berubah')
+    await tx.update(iamProvisionOperations).set({ remoteSubject: input.subject, state: 'provisioned' }).where(eq(iamProvisionOperations.id, row.operation.id))
+    if (row.identity.realm === 'staff') {
+      await tx.insert(iamMemberships).values({ organizationId: input.organizationId, identityId: row.identity.id, role: input.bootstrap ? 'owner' : 'member' }).onConflictDoNothing()
+      await tx.insert(iamGrants).values({ organizationId: input.organizationId, applicationId: input.applicationId, identityId: row.identity.id }).onConflictDoNothing()
+    }
+    await tx.insert(iamAudit).values({ id: randomUUID(), identityId: row.identity.id, actorStaffId: input.actorStaffId, action: 'provision_reconciled' })
+  })
+  return { state: 'provisioned' as const }
+}

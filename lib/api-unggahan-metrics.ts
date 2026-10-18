@@ -1,9 +1,9 @@
-import { desc, eq, inArray } from 'drizzle-orm'
+import { and, desc, eq, inArray, ne, or, isNull, sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
 import { accounts, unggahanMetrics, unggahans } from '@/db/schema'
 
-export type MetricSource = 'agent' | 'manual'
+export type MetricSource = 'agent' | 'manual' | 'buffer'
 type Metrics = Record<string, number>
 
 /** Commerce keys staff may fill from the dashboard — extensible without migration. */
@@ -24,35 +24,38 @@ export async function recordSnapshot(
   metrics: Metrics,
   source: MetricSource,
   measuredAt?: string,
+  providerMetrics?: unknown,
 ): Promise<{ delta: Metrics } | null> {
-  const row = (await db.select().from(unggahans).where(eq(unggahans.id, unggahanId)).limit(1))[0]
-  if (!row) return null
-
-  const prev = (row.latestMetrics ?? {}) as Metrics
-  const delta: Metrics = {}
-  for (const [key, value] of Object.entries(metrics)) {
-    if (typeof prev[key] === 'number') delta[key] = value - (prev[key] as number)
-  }
-
-  await db.insert(unggahanMetrics).values({
-    id: nanoid(),
-    unggahanId,
-    metrics,
-    source,
-    measuredAt: measuredAt ?? nowIso(),
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${unggahanId}))`)
+    const [row] = await tx.select().from(unggahans).where(eq(unggahans.id, unggahanId)).limit(1)
+    if (!row || (source === 'agent' && (row.providerId === 'buffer' || row.lastSyncStatus === 'syncing'))) return null
+    const prev = (row.latestMetrics ?? {}) as Metrics
+    const next = source === 'manual' ? { ...prev, ...metrics } : {
+      ...Object.fromEntries(COMMERCE_KEYS.flatMap((key) => typeof prev[key] === 'number' ? [[key, prev[key]]] : [])),
+      ...metrics,
+    }
+    const delta: Metrics = {}
+    for (const [key, value] of Object.entries(next)) {
+      if (typeof prev[key] === 'number') delta[key] = value - prev[key]
+    }
+    const at = measuredAt ?? nowIso()
+    await tx.insert(unggahanMetrics).values({ id: nanoid(), unggahanId, metrics: next, source, measuredAt: at, providerMetrics })
+    await tx.update(unggahans).set({
+      latestMetrics: next, latestDelta: delta, latestMeasuredAt: at,
+      ...(source === 'buffer' ? { latestProviderMetrics: providerMetrics } : {}),
+      ...(source === 'agent' && row.refreshStatus === 'queued' && row.lastSyncStatus === 'queued' ? {
+        lastSyncStatus: 'success', lastSyncCompletedAt: nowIso(), lastSyncError: null, refreshStatus: 'idle',
+      } : {}),
+    }).where(eq(unggahans.id, unggahanId))
+    return { delta }
   })
-  await db
-    .update(unggahans)
-    .set({ latestMetrics: metrics, latestDelta: delta, latestMeasuredAt: measuredAt ?? nowIso() })
-    .where(eq(unggahans.id, unggahanId))
-
-  return { delta }
 }
 
 /** Mark unggahan as awaiting an agent measurement. */
 export async function queueRefresh(db: DbConnection, ids: string[]): Promise<void> {
   if (ids.length === 0) return
-  await db.update(unggahans).set({ refreshStatus: 'queued' }).where(inArray(unggahans.id, ids))
+  await db.update(unggahans).set({ refreshStatus: 'queued', lastSyncStatus: 'queued', lastSyncAttemptAt: nowIso(), lastSyncCompletedAt: null, lastSyncError: null }).where(and(inArray(unggahans.id, ids), or(isNull(unggahans.providerId), ne(unggahans.providerId, 'buffer')), or(isNull(unggahans.lastSyncStatus), ne(unggahans.lastSyncStatus, 'syncing')), ne(unggahans.refreshStatus, 'queued')))
 }
 
 /** Clear the queued flag after a successful report. */
@@ -103,8 +106,7 @@ export async function updateCommerceMetrics(
   }
   if (Object.keys(clean).length === 0) return null
 
-  const merged: Metrics = { ...((row.latestMetrics ?? {}) as Metrics), ...clean }
-  return recordSnapshot(db, unggahanId, merged, 'manual')
+  return recordSnapshot(db, unggahanId, clean, 'manual')
 }
 
 /** Snapshot history of one Unggahan, newest first. */

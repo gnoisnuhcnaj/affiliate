@@ -10,6 +10,7 @@ import {
   UploadPartCommand,
 } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
+import { createReadStream } from 'node:fs'
 
 /**
  * Generic S3-compatible object storage — one client for every provider:
@@ -93,6 +94,15 @@ export async function uploadPhoto(key: string, buffer: Uint8Array, contentType: 
   const { bucket } = storageEnv()
   if (!bucket) throw new Error('S3_BUCKET belum dikonfigurasi')
   await getClient().send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: buffer, ContentType: contentType }))
+}
+
+/** Upload a bounded local import without buffering the entire video in memory. */
+export async function uploadImportedMedia(key: string, filename: string, contentType: string, size: number): Promise<void> {
+  const { bucket } = storageEnv()
+  if (!bucket) throw new Error('S3_BUCKET belum dikonfigurasi')
+  const stream = createReadStream(filename)
+  try { await getClient().send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: stream, ContentType: contentType, ContentLength: size }), { abortSignal: AbortSignal.timeout(120_000) }) }
+  finally { stream.destroy() }
 }
 
 /** Read a photo's bytes + content type from storage — used to proxy photos through the app. */

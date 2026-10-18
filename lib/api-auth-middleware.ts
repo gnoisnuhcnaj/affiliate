@@ -1,7 +1,7 @@
 import { cookies } from 'next/headers'
 import { NextResponse } from 'next/server'
-import { dashboardAuthEnabled, parseSessionToken, verifySessionToken, warnAuthDisabled, SESSION_COOKIE } from './dashboard-auth'
-import { getActiveStaffMember } from './api-team'
+import { dashboardAuthEnabled, warnAuthDisabled, SESSION_COOKIE } from './dashboard-auth'
+import { resolveStaffToken } from './auth/runtime'
 import { canEditAffiliateLinks } from './pages'
 import { getDbOrThrow } from '@/db'
 import type { StaffRole } from '@/db/schema'
@@ -14,7 +14,7 @@ function configurationUnavailable(): NextResponse {
 
 /**
  * Server-side gates for dashboard API routes. Complements the proxy:
- * - requireAuth(): signature-only session check — GETs stay DB-free.
+ * - requireAuth(): fresh session/principal/application-grant check, including GETs.
  * - requireRole(): session + fresh DB role check for mutations (ADR-0010).
  * - resolveSessionMember(): session member with current role, for /identity.
  *
@@ -71,11 +71,7 @@ export async function requireRoleWithToken(
   token: string | undefined,
   db: NonNullable<Awaited<ReturnType<typeof getDbOrThrow>>>,
 ): Promise<RoleGate> {
-  const session = parseSessionToken(token)
-  if (!session) {
-    return { ok: false, response: unauthorized() }
-  }
-  const member = await getActiveStaffMember(db, session.memberId)
+  const member = await resolveStaffToken(db, token).catch(() => null)
   if (!member) {
     return { ok: false, response: unauthorized() } // inactive or unknown member
   }
@@ -85,7 +81,7 @@ export async function requireRoleWithToken(
   return { ok: true, member, role: member.role }
 }
 
-/** Signature-only check — used by GET handlers (no DB roundtrip). */
+/** Fresh session/principal check for GET handlers; enrolled sessions also require current app access. */
 export async function requireAuth(): Promise<NextResponse | null> {
   if (dashboardAuthMisconfigured()) return configurationUnavailable()
   // Fail-open dev mode: no secret configured — every request admitted.
@@ -94,10 +90,10 @@ export async function requireAuth(): Promise<NextResponse | null> {
     return null
   }
   const token = (await cookies()).get(SESSION_COOKIE)?.value
-  if (!verifySessionToken(token)) {
-    return unauthorized()
-  }
-  return null
+  try {
+    const db = await getDbOrThrow()
+    return await resolveStaffToken(db, token) ? null : unauthorized()
+  } catch { return configurationUnavailable() }
 }
 
 /**
@@ -152,14 +148,9 @@ export async function resolveSessionMember(): Promise<{
   }
 
   const token = (await cookies()).get(SESSION_COOKIE)?.value
-  const session = parseSessionToken(token)
-  if (!session) {
-    return { member: null, response: unauthorized() }
-  }
-
   const db = await getDbOrThrow()
   if (!db) return { member: null, response: unauthorized() }
-  const member = await getActiveStaffMember(db, session.memberId)
+  const member = await resolveStaffToken(db, token).catch(() => null)
   if (!member) {
     return { member: null, response: unauthorized() } // archived/unknown → force re-login
   }

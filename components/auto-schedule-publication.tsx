@@ -283,7 +283,7 @@ function stageSubtitle(stage: StageRecord | undefined): ReactNode {
  * keeps it so those legacy rows can still be READ; this list keeps it off the
  * screen.
  */
-const STEP_ORDER: StageKind[] = ['main', 'comment']
+// Applicable steps come from stagesForPlatform, including legacy rows.
 
 /**
  * Whether the engine can dispatch this stage on its own, TODAY.
@@ -707,7 +707,7 @@ export function AutoScheduleDraftFields({
         </Field>
 
         <Field data-invalid={attempted && commentProblem ? true : undefined}>
-          <FieldLabel>Komentar</FieldLabel>
+          <FieldLabel>Komentar / Balasan Threads</FieldLabel>
           <FieldContent className="relative">
             <CommentComposer
               blocks={blocks}
@@ -959,6 +959,7 @@ export function AutoSchedulePlatformRows({
                   canEdit={canEdit}
                   busy={busy}
                   identityChosen={identityChosen === true}
+                  hasAccount={platformAccounts?.tiktok === true}
                   onManualSource={onManualSource}
                   onEditCart={onEditCart}
                 />
@@ -1226,6 +1227,7 @@ function TiktokSourceRow({
   canEdit,
   busy,
   identityChosen,
+  hasAccount,
   onManualSource,
   onEditCart,
 }: {
@@ -1234,6 +1236,8 @@ function TiktokSourceRow({
   busy: boolean
   /** Whether a handle has been chosen for this Content at all. */
   identityChosen?: boolean
+  /** A live TikTok Akun carries the chosen handle, not merely a peer-platform account. */
+  hasAccount: boolean
   /** Record the source publication. Wired to the existing backfill dialog. */
   onManualSource: () => void
   /** Open the cart-only recorder (request 2026-09-30). */
@@ -1249,7 +1253,7 @@ function TiktokSourceRow({
    * (reported 2026-09-26). Nothing here is actionable until an identity exists,
    * so it reads the same as its siblings until one does.
    */
-  const idle = !upload && !identityChosen
+  const idle = !upload && (!identityChosen || !hasAccount)
   /**
    * Whether this publication still owes cart work (request 2026-09-29).
    *
@@ -1298,6 +1302,8 @@ function TiktokSourceRow({
             <Badge variant={BADGE_STATES.completed.variant} size="sm">
               {BADGE_STATES.completed.label}
             </Badge>
+          ) : identityChosen && !hasAccount ? (
+            <Badge variant="destructive-light" size="sm">No Account</Badge>
           ) : identityChosen ? (
             /* `Waiting` — the panel's own word for "not done yet", the same
                state a queue row sits in before it is approved. Only meaningful
@@ -1484,6 +1490,9 @@ function TiktokSourceRow({
                     busy={busy}
                     autoReasonCode={SOURCE_UNSUPPORTED}
                     autoDisabled
+                    triggerDisabled={!identityChosen || !hasAccount}
+                    manualDisabled={!identityChosen || !hasAccount}
+                    disabledReason={blockedFor(!identityChosen, hasAccount)}
                     onManual={onManualSource}
                   />
                 )}
@@ -1618,7 +1627,7 @@ function NoQueueRow({
     // answer about ITSELF — a row whose posting was finished and recorded still
     // said "Lakukan Posting Dulu" (008-S, reported 2026-09-27).
     const mainCompleted = stages.find((s) => s.kind === 'main')?.status === 'completed'
-    const badge = badgeFor(overallLabel(stages).tone)
+    const badge = badgeFor(overallLabel(stages, platform).tone)
     // Which step the stepper highlights: the first one still owed, or the last
     // when nothing is. Hardcoding 1 (as an earlier revision did) highlighted a
     // step that was already done on every multi-step platform.
@@ -1684,7 +1693,7 @@ function NoQueueRow({
                     captionReady: kind === 'comment' || materialReady === true,
                     commentReady: commentReady === true,
                     mainCompleted,
-                    isTwoStage: kinds.length > 1,
+                    isTwoStage: kinds.length > 1 || platform === 'threads',
                   })
                   return (
                     <StepperItem
@@ -2030,13 +2039,10 @@ function PlatformBody({
   onAutoPost: (rowId: string) => void
   onManual: (rowId: string, kind: StageKind) => void
 }) {
-  // Steps come from what the row actually has, in reading order — not from the
-  // platform. `STEP_ORDER` filters out `cart`, so a legacy Shopee row carrying a
-  // cart stage shows only its main post, and a Shopee row created since shows
-  // the same one step. Which stages a platform owes is already decided when the
-  // stages are created; re-deriving it here could only disagree with them.
+  // Filter by applicable platform steps; historical comment/cart rows stay in
+  // storage without creating a new action on Threads or Shopee.
   const bykind = new Map(row.stages.map((s) => [s.kind, s]))
-  const kinds = STEP_ORDER.filter((kind) => bykind.has(kind))
+  const kinds = stagesForPlatform(row.platform).filter((kind) => bykind.has(kind))
   const firstUnfinished = kinds.findIndex((k) => bykind.get(k)?.status !== 'completed')
   const activeStep = firstUnfinished === -1 ? kinds.length : firstUnfinished + 1
   const mainCompleted = bykind.get('main')?.status === 'completed'
@@ -2055,7 +2061,7 @@ function PlatformBody({
       captionReady,
       commentReady,
       mainCompleted,
-      isTwoStage: kinds.length > 1,
+      isTwoStage: kinds.length > 1 || row.platform === 'threads',
     }) === null
   // The caption has to exist before anything goes out: an empty post publishes
   // successfully and says nothing, and the operator only finds out at the
@@ -2109,7 +2115,7 @@ function PlatformBody({
                 captionReady,
                 commentReady,
                 mainCompleted,
-                isTwoStage: kinds.length > 1,
+                isTwoStage: kinds.length > 1 || row.platform === 'threads',
               })
               const manualDisabled = busy || blockedReason !== null
               return (

@@ -3,6 +3,8 @@ import { getDbOrThrow } from '@/db'
 import { requireRole } from '@/lib/api-auth-middleware'
 import { parseUnggahanMetricsQueueInput } from '@/lib/api-inputs'
 import { queueRefresh } from '@/lib/api-unggahan-metrics'
+import { unggahans } from '@/db/schema'
+import { inArray } from 'drizzle-orm'
 
 export const dynamic = 'force-dynamic'
 
@@ -17,8 +19,12 @@ export async function POST(request: Request) {
     if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 })
 
     const db = await getDbOrThrow()
+    const rows = await db.select({ id: unggahans.id, providerId: unggahans.providerId }).from(unggahans).where(inArray(unggahans.id, parsed.value.ids))
+    if (rows.some((row) => row.providerId === 'buffer')) {
+      return NextResponse.json({ error: 'Gunakan Sync per Unggahan untuk Buffer; UI memproses pilihan dengan concurrency terbatas' }, { status: 400 })
+    }
     await queueRefresh(db, parsed.value.ids)
-    return NextResponse.json({ ok: true })
+    return NextResponse.json({ ok: true, status: 'queued' })
   } catch (error) {
     console.error('POST unggahan bulk refresh failed:', error)
     return NextResponse.json({ error: 'Failed to queue refresh' }, { status: 500 })

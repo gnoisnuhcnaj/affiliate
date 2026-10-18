@@ -1,4 +1,5 @@
 import type { AutomateToolClient, AutomateToolStageClient } from './types'
+import { photoPublicUrl } from '@/lib/r2'
 
 /**
  * Adapt an engine client to the stage model.
@@ -18,16 +19,14 @@ export function toStageClient(client: AutomateToolClient): AutomateToolStageClie
       const result = await client.submitPost({
         accountId: input.accountId,
         content: input.caption,
-        // Media is not attached yet: nothing in the dispatch path populates
-        // mediaKeys, and passing an empty list is honest about that rather than
-        // quietly dropping the field.
-        mediaUrls: [],
+        mediaUrls: input.mediaKeys.map(photoPublicUrl),
         scheduledAt: input.scheduledAt,
+        ...(input.reply ? { reply: input.reply } : {}),
       })
       return { kind: 'accepted', postId: result.postId }
     },
-    async fetchState(postId: string) {
-      const state = await client.fetchPostState(postId)
+    async fetchState(postId: string, expectedAccountId?: string) {
+      const state = await client.fetchPostState(postId, expectedAccountId)
       if (!state) return null
       return {
         status: state.status,
@@ -36,6 +35,7 @@ export function toStageClient(client: AutomateToolClient): AutomateToolStageClie
         // read route has no publish timestamp), which is the honest answer; a
         // provider that DOES know the time gets to use it.
         publishedAt: state.publishedAt,
+        ...(state.threadTexts ? { threadTexts: state.threadTexts } : {}),
       }
     },
   }

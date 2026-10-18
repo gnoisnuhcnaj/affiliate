@@ -1,0 +1,4 @@
+ALTER TABLE "freelance_discussion_messages" ADD COLUMN "review_event_id" text;--> statement-breakpoint
+ALTER TABLE "freelance_review_events" ADD COLUMN "expected_revision" integer;--> statement-breakpoint
+ALTER TABLE "freelance_discussion_messages" ADD CONSTRAINT "freelance_discussion_messages_review_event_id_freelance_review_events_id_fk" FOREIGN KEY ("review_event_id") REFERENCES "public"."freelance_review_events"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "freelance_discussion_messages" ADD CONSTRAINT "freelance_discussion_messages_review_event_id_unique" UNIQUE("review_event_id");

@@ -1,6 +1,7 @@
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { AppSidebar } from '@/components/app-sidebar'
 import { MotionProvider } from '@/components/motion-provider'
+import { requirePageAccess } from '@/lib/page-access'
 
 /**
  * Dashboard chrome for every authenticated page.
@@ -11,7 +12,8 @@ import { MotionProvider } from '@/components/motion-provider'
  * sidebar it was supposed to unlock, showing an empty navigation and a
  * "mode terbuka (dev)" footer for a visitor who had not logged in yet.
  */
-export default function AppLayout({ children }: { children: React.ReactNode }) {
+export default async function AppLayout({ children }: { children: React.ReactNode }) {
+  await requirePageAccess('overview')
   return (
     <MotionProvider>
       <SidebarProvider

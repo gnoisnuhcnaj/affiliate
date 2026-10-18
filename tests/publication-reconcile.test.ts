@@ -32,7 +32,7 @@ async function seedTarget(db: Db): Promise<{ contentId: string; queueId: string 
   const accountId = nanoid()
   await db.insert(accounts).values({
     id: accountId,
-    platform: 'threads',
+    platform: 'facebook',
     username: `u-${accountId}`,
     postnifyIntegrationId: 'int-1',
     postnifyStatus: 'connected',
@@ -78,7 +78,7 @@ async function seedTarget(db: Db): Promise<{ contentId: string; queueId: string 
   await upsertQueueRows(db, [
     {
       contentId,
-      platform: 'threads',
+      platform: 'facebook',
       accountId,
       caption: 'Caption',
       productIds: [productId],
@@ -91,7 +91,7 @@ async function seedTarget(db: Db): Promise<{ contentId: string; queueId: string 
   ])
   const [row] = await db.select().from(autoScheduleQueue).where(eq(autoScheduleQueue.contentId, contentId)).limit(1)
   const queueId = String(row?.id)
-  await ensureStages(db, queueId, 'threads')
+  await ensureStages(db, queueId, 'facebook')
   return { contentId, queueId }
 }
 

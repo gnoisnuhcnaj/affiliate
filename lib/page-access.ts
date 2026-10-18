@@ -1,7 +1,7 @@
 import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
-import { SESSION_COOKIE, dashboardAuthEnabled, parseSessionToken, warnAuthDisabled } from './dashboard-auth'
-import { getActiveStaffMember } from './api-team'
+import { SESSION_COOKIE, dashboardAuthEnabled, warnAuthDisabled } from './dashboard-auth'
+import { resolveStaffToken } from './auth/runtime'
 import { getDbOrThrow } from '@/db'
 import { canAccessPage } from './pages'
 import { AUTH_CONFIGURATION_ERROR, dashboardAuthMisconfigured } from './session-config'
@@ -24,10 +24,10 @@ export async function requirePageAccess(pageKey: string): Promise<void> {
     warnAuthDisabled()
     return
   }
-  const session = parseSessionToken((await cookies()).get(SESSION_COOKIE)?.value)
-  if (!session) redirect('/login')
+  const token = (await cookies()).get(SESSION_COOKIE)?.value
+  if (!token) redirect('/login')
   const db = await getDbOrThrow()
-  const member = db ? await getActiveStaffMember(db, session.memberId) : null
+  const member = db ? await resolveStaffToken(db, token).catch(() => null) : null
   if (!member) redirect('/login') // archived/unknown → force re-login
   if (!canAccessPage(member.allowedPages, member.role, pageKey)) redirect('/')
 }

@@ -1,9 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
 import { requireRole } from '@/lib/api-auth-middleware'
-import { automateToolConfigured, getAutomateToolClient } from '@/lib/automate-tools/registry'
-import { toStageClient } from '@/lib/automate-tools/stage-adapter'
-import { startAutoMain } from '@/lib/publication-dispatch'
+import { dispatchQueueMain } from '@/lib/provider-dispatch'
 
 /**
  * POST /api/auto-schedule/auto-post — dispatch the MAIN post for one row.
@@ -30,13 +28,10 @@ export async function POST(request: Request) {
     const db = await getDbOrThrow()
     // Credential resolved per request, database first: a key an admin replaced
     // from the app applies on the next dispatch, with no restart (ADR-0035).
-    const engineClient = await getAutomateToolClient(db)
-    if (!engineClient) {
-      return NextResponse.json({ error: 'Automate Tools belum dikonfigurasi' }, { status: 503 })
+    const result = await dispatchQueueMain(db, queueId, expectedRevision)
+    if (result.stage === 'unknown') {
+      return NextResponse.json({ ok: true, stage: 'unknown', message: 'Hasil sedang diverifikasi — jangan kirim ulang' }, { status: 202 })
     }
-    const client = toStageClient(engineClient)
-    const configured = await automateToolConfigured(db)
-    const result = await startAutoMain(db, queueId, { client, automateToolConfigured: configured, expectedRevision })
     if (!result.ok) {
       // A refused dispatch is a conflict or a precondition, not a server error:
       // the operator can act on the message.

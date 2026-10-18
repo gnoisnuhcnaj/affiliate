@@ -31,13 +31,14 @@ type Handle = Awaited<ReturnType<typeof boot>>
  * good — they are never re-created, since migrations run only once per file.
  */
 async function captureBaseline(client: PGlite) {
-  const tables = await client.query<{ table_name: string }>(
-    `select table_name from information_schema.tables where table_schema = 'public'`,
+  const tables = await client.query<{ table_schema: string; table_name: string }>(
+    `select table_schema, table_name from information_schema.tables where table_schema in ('public', 'iam')`,
   )
   const seeded: { table: string; rows: Row[] }[] = []
-  for (const { table_name } of tables.rows) {
-    const { rows } = await client.query<Row>(`select * from "${table_name}"`)
-    if (rows.length > 0) seeded.push({ table: table_name, rows })
+  for (const { table_schema, table_name } of tables.rows) {
+    const table = `"${table_schema}"."${table_name}"`
+    const { rows } = await client.query<Row>(`select * from ${table}`)
+    if (rows.length > 0) seeded.push({ table, rows })
   }
   return seeded
 }
@@ -46,8 +47,8 @@ async function captureBaseline(client: PGlite) {
 async function reset({ client, baseline }: Handle) {
   await client.exec(`
     do $$ declare r record; begin
-      for r in (select tablename from pg_tables where schemaname = 'public') loop
-        execute 'truncate table ' || quote_ident(r.tablename) || ' restart identity cascade';
+      for r in (select schemaname, tablename from pg_tables where schemaname in ('public', 'iam')) loop
+        execute 'truncate table ' || quote_ident(r.schemaname) || '.' || quote_ident(r.tablename) || ' restart identity cascade';
       end loop;
     end $$;
   `)
@@ -57,7 +58,7 @@ async function reset({ client, baseline }: Handle) {
       const target = columns.map((column) => `"${column}"`).join(', ')
       const values = columns.map((_, index) => `$${index + 1}`).join(', ')
       await client.query(
-        `insert into "${table}" (${target}) values (${values})`,
+        `insert into ${table} (${target}) values (${values})`,
         columns.map((column) => row[column]),
       )
     }

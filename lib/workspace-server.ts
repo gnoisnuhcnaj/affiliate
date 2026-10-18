@@ -3,12 +3,14 @@ import { listQueueRowsWithConnection, listSourceUploads } from './api-auto-sched
 import { ensureStagesForRows, listStages, overallLabel } from './publication-stages'
 import { isNull } from 'drizzle-orm'
 import { availabilityForRow } from './publication-dispatch'
+import { computeOverallStatus } from './publication-status'
 import { platformAccountAvailability, type AutoSchedulePlatform, type QueueAccount } from './auto-schedule'
 import { automateToolConfigured } from './automate-tools/registry'
 import { listAllLibraryContents } from './workspace-library'
 import { buildWorkspaceRows, type WorkspaceRow } from './workspace-rows'
 import type { QueueRowRecord } from './api-auto-schedule'
 import { accounts } from '@/db/schema'
+import { ensureLegacyBufferConnection, listBufferConnections } from './buffer-connections'
 
 /**
  * Every LIVE Akun, in the shape the identity rules read.
@@ -61,6 +63,8 @@ export interface WorkspacePayload {
 }
 
 export async function buildWorkspacePayload(db: DbConnection): Promise<WorkspacePayload> {
+  await ensureLegacyBufferConnection(db)
+  const bufferConnections = new Map((await listBufferConnections(db)).map((connection) => [connection.id, connection]))
   const [library, queueRows, registry] = await Promise.all([
     listAllLibraryContents(db),
     listQueueRowsWithConnection(db),
@@ -90,8 +94,6 @@ export async function buildWorkspacePayload(db: DbConnection): Promise<Workspace
     ]),
   )
 
-  const contents = buildWorkspaceRows(library, queueRows, platformAccounts)
-
   // Stages are ensured on read, exactly as the queue page does: rows built
   // before the stage split gain them here instead of looking like brand-new
   // work. Creation is idempotent and writes nothing when they already exist.
@@ -103,16 +105,22 @@ export async function buildWorkspacePayload(db: DbConnection): Promise<Workspace
     stagesByQueue.set(stage.queueId, list)
   }
 
+  // Legacy comment rows remain historical facts, not an outstanding Threads step.
+  const refreshedQueueRows = queueRows.map((row) => row.platform === 'threads'
+    ? { ...row, status: computeOverallStatus(['main'], stagesByQueue.get(row.id) ?? []) } : row)
+  const contents = buildWorkspaceRows(library, refreshedQueueRows, platformAccounts)
+
   // Async because the key may now live in the database (ADR-0035). Resolved
   // here, during a server render, so it must degrade rather than throw.
-  const engineIsConfigured = await automateToolConfigured(db)
-  const rows = queueRows.map((row) => {
+  const configuredByProvider = new Map(await Promise.all([...new Set(queueRows.map((row) => row.providerId))].map(async (providerId) => [providerId, await automateToolConfigured(db, providerId)] as const)))
+  const engineIsConfigured = [...configuredByProvider.values()].some(Boolean) || [...bufferConnections.values()].some((connection) => !connection.archivedAt)
+  const rows = refreshedQueueRows.map((row) => {
     const rowStages = stagesByQueue.get(row.id) ?? []
     return {
       ...row,
       stages: rowStages,
-      overall: overallLabel(rowStages),
-      auto: availabilityForRow(row, engineIsConfigured),
+      overall: overallLabel(rowStages, row.platform),
+      auto: availabilityForRow(row, row.providerId === 'buffer' ? !!row.bufferConnectionId && !!bufferConnections.get(row.bufferConnectionId) && !bufferConnections.get(row.bufferConnectionId)?.archivedAt : configuredByProvider.get(row.providerId) === true),
     }
   })
 

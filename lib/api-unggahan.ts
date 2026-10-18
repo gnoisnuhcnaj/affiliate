@@ -17,7 +17,7 @@ import {
   unggahans,
 } from '@/db/schema'
 import { libraryItemLabel } from './photos'
-import { normalizeTags } from './tags'
+import type { RegisteredTag } from './tag-registry'
 import { businessDateToday } from './day-window'
 
 /**
@@ -197,11 +197,13 @@ export interface UnggahanView {
   method: 'auto' | 'manual'
   /** How the CONTENT asset was produced; null on legacy Content rows. */
   creationMethod: string | null
+  creatorName?: string | null
   /**
    * The Content's free-form labels (2026-10-07), shared by every publication of
    * that Content. `[]` when the Content has none.
    */
   tags: string[]
+  tagDetails: RegisteredTag[]
   /** The Komentar Sendiri text that went out; null when it has no comment. */
   commentText: string | null
   /** Cart attestation; null when nobody ever confirmed one. */
@@ -242,10 +244,18 @@ export interface UnggahanView {
   latestDelta: Record<string, number> | null
   latestMeasuredAt: string | null
   refreshStatus: string
+  lastSyncStatus?: string | null
+  lastSyncAttemptAt?: string | null
+  lastSyncCompletedAt?: string | null
+  lastSyncError?: string | null
 }
 
 /** All Unggahan rows, newest upload first — enriched for the tracking table. */
 export async function listUnggahans(db: DbConnection): Promise<UnggahanView[]> {
+  const { listContentTagDetails } = await import('./api-tags')
+  const tagDetails = await listContentTagDetails(db)
+  const { listCreators } = await import('./api-creators')
+  const creatorNames = new Map((await listCreators(db)).map((creator) => [creator.id, creator.name]))
   // Every lookup below only needs `db` (or an id it already has), so they run
   // concurrently instead of queueing six round-trips on every /uploaded render.
   const [rows, photoRows, accountRows, productRows, assetProductRows, memberRows, attemptRows, commentStageRows, cartRows] = await Promise.all([
@@ -385,10 +395,12 @@ export async function listUnggahans(db: DbConnection): Promise<UnggahanView[]> {
       picName: u.picMemberId ? (memberNameById.get(u.picMemberId) ?? null) : null,
       method: u.method as 'auto' | 'manual',
       creationMethod: item?.creationMethod ?? null,
+      creatorName: item?.creatorId ? creatorNames.get(item.creatorId) ?? null : null,
       // From the CONTENT, not the unggahan row (2026-10-07): a tag labels the
       // asset, so every publication of one Content reports the same labels.
       // `normalizeTags` because the value crosses a process boundary here.
-      tags: normalizeTags(item?.tags),
+      tags: (tagDetails.get(u.contentId) ?? []).map((tag) => tag.name),
+      tagDetails: tagDetails.get(u.contentId) ?? [],
       commentText: u.commentText,
       cartConfirmed: u.cartConfirmed,
       cartProductIds: cartByUnggahan.get(u.id) ?? [],
@@ -404,6 +416,10 @@ export async function listUnggahans(db: DbConnection): Promise<UnggahanView[]> {
       latestDelta: (u.latestDelta as Record<string, number> | null) ?? null,
       latestMeasuredAt: u.latestMeasuredAt,
       refreshStatus: u.refreshStatus,
+      lastSyncStatus: u.lastSyncStatus,
+      lastSyncAttemptAt: u.lastSyncAttemptAt,
+      lastSyncCompletedAt: u.lastSyncCompletedAt,
+      lastSyncError: u.lastSyncError,
     }
   })
 }

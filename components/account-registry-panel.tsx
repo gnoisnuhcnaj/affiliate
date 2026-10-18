@@ -13,7 +13,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { Badge } from '@/components/ui/badge'
+import { Badge } from '@/components/reui/badge'
 import { AccountAutomateToolBadge } from './account-automate-tool-badge'
 import { AccountAutomateToolLinkDialog } from './account-automate-tool-link-dialog'
 import { AutomateToolsPanel } from './automate-tools-panel'
@@ -525,7 +525,7 @@ function AccountTable({
               {a.archivedAt ? (
                 <Badge variant="outline">Arsip</Badge>
               ) : (
-                <Badge variant={a.status === 'active' ? 'default' : 'secondary'}>
+                <Badge variant={a.status === 'active' ? 'success-light' : 'secondary'}>
                   {a.status === 'active' ? 'Aktif' : 'Paused'}
                 </Badge>
               )}
@@ -549,12 +549,15 @@ function AccountTable({
         cell: ({ row }) => {
           const a = row.original
           return (
-            <AccountAutomateToolBadge
-              status={a.automateToolStatus}
-              integrationId={a.automateToolAccountId}
-              checkedAt={a.automateToolCheckedAt}
-              onClick={a.archivedAt ? undefined : () => actions.link(a)}
-            />
+            <div className="flex min-w-0 flex-col gap-1">
+              <AccountAutomateToolBadge
+                status={a.automateToolStatus}
+                integrationId={a.automateToolAccountId}
+                checkedAt={a.automateToolCheckedAt}
+                connectionName={a.automateTool === 'buffer' ? `Buffer${a.bufferOrganizationName ? ` - ${a.bufferOrganizationName}` : ''}` : 'PostNify'}
+                onClick={a.archivedAt ? undefined : () => actions.link(a)}
+              />
+            </div>
           )
         },
         enableSorting: false,
@@ -601,6 +604,7 @@ function AccountTable({
         // only needs someone to look.
         cell: ({ row }) => {
           const a = row.original
+          if (a.platform !== 'tiktok' && a.platform !== 'shopee') return <Badge variant="destructive-light">Skip</Badge>
           return (
             <Badge
               variant={
@@ -619,7 +623,7 @@ function AccountTable({
             </Badge>
           )
         },
-        accessorFn: (a) => a.commissionVerified,
+        accessorFn: (a) => a.platform === 'tiktok' || a.platform === 'shopee' ? a.commissionVerified : 'skip',
         sortFn: 'text',
         size: 170,
         minSize: 140,

@@ -17,9 +17,17 @@ import type { DbConnection } from '@/db'
 import { resolveEngineCredential } from './credentials'
 import { POSTNIFY_PROVIDER } from './postnify'
 import type { AutomateToolClient, AutomateTool } from './types'
+import { BUFFER_METADATA } from './metadata'
+import { createBufferClient } from './buffer'
 
 export const PROVIDERS: Record<string, AutomateTool> = {
   [POSTNIFY_PROVIDER.id]: POSTNIFY_PROVIDER,
+  buffer: {
+    ...BUFFER_METADATA,
+    createClient: (credential) => credential?.organizationId ? createBufferClient({
+      apiKey: credential.secret, organizationId: credential.organizationId, fetchImpl: credential.fetchImpl,
+    }) : null,
+  },
 }
 
 /** The provider used when an Akun records no provider of its own. */
@@ -81,6 +89,10 @@ export async function getAutomateToolClient(
 ): Promise<AutomateToolClient | null> {
   const provider = getProvider(providerId)
   if (!provider) return null
+  if (providerId === 'buffer') {
+    const { LEGACY_BUFFER_CONNECTION_ID, resolveBufferConnection } = await import('../buffer-connections')
+    return provider.createClient(await resolveBufferConnection(db, LEGACY_BUFFER_CONNECTION_ID))
+  }
   return provider.createClient(await resolveEngineCredential(db, providerId))
 }
 

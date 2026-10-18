@@ -27,9 +27,11 @@ function runtimeGraph(entry: string): Set<string> {
 
 describe('browser-safe publishing rules', () => {
   it('keeps credential crypto, provider HTTP factories and database runtime outside Content client imports', () => {
-    const graph = runtimeGraph('components/content-view-switcher.tsx')
-    for (const serverFile of ['lib/crypto.ts', 'lib/automate-tools/credentials.ts', 'lib/automate-tools/postnify.ts', 'db/index.ts']) {
-      expect(graph.has(serverFile), serverFile).toBe(false)
+    for (const entry of ['components/content-view-switcher.tsx', 'components/automate-tools-panel.tsx', 'components/account-automate-tool-link-dialog.tsx', 'components/tag-registry-sheet.tsx', 'components/content-tag-picker.tsx', 'components/unggahan-panel.tsx', 'components/creator-registry-dialog.tsx', 'components/creator-picker.tsx', 'components/freelance-portal.tsx', 'components/freelance-review-panel.tsx', 'components/freelancer-management-panel.tsx', 'components/freelance-workspace.tsx', 'components/login-form.tsx', 'components/auth-migration-dialog.tsx', 'components/team-panel.tsx']) {
+      const graph = runtimeGraph(entry)
+      for (const serverFile of ['lib/crypto.ts', 'lib/automate-tools/credentials.ts', 'lib/automate-tools/postnify.ts', 'lib/automate-tools/buffer.ts', 'db/index.ts', 'lib/api-tags.ts', 'lib/api-creators.ts', 'lib/freelancer-auth.ts', 'lib/freelance-content-import.ts', 'lib/drive-media-import.ts', 'lib/auth/supabase-client.ts', 'lib/auth/runtime-config.ts', 'lib/auth/session-store.ts', 'lib/auth/runtime.ts', 'lib/auth/provisioning.ts']) {
+        expect(graph.has(serverFile), `${entry}: ${serverFile}`).toBe(false)
+      }
     }
   })
 })

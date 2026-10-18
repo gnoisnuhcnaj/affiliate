@@ -5,6 +5,7 @@ import { credentialsUnavailableResponse } from '@/lib/api-accounts'
 import { removeEngineKey, setEngineAccountName, setEngineKey } from '@/lib/api-automate-tools'
 import { logActivity } from '@/lib/activity-log'
 import { credentialsSecretConfigured } from '@/lib/crypto'
+import { BufferConnectionConflict } from '@/lib/buffer-connection'
 
 export const dynamic = 'force-dynamic'
 
@@ -27,17 +28,22 @@ export async function PUT(request: Request, { params }: { params: Promise<{ prov
   if (!credentialsSecretConfigured()) return credentialsUnavailableResponse()
 
   const { providerId } = await params
-  const body = (await request.json().catch(() => null)) as { apiKey?: unknown } | null
+  const body = (await request.json().catch(() => null)) as { apiKey?: unknown; organizationId?: unknown; expectedRevision?: unknown } | null
   const apiKey = typeof body?.apiKey === 'string' ? body.apiKey.trim() : ''
   if (!apiKey) return NextResponse.json({ error: 'API key wajib diisi' }, { status: 400 })
 
   try {
     const db = await getDbOrThrow()
-    await setEngineKey(db, providerId, apiKey)
+    if (providerId === 'buffer') {
+      return NextResponse.json({ error: 'Gunakan endpoint koneksi Buffer untuk menambah atau merotasi key per organisasi' }, { status: 409 })
+    } else {
+      await setEngineKey(db, providerId, apiKey)
+    }
     // The event, never the value — the same rule the password reveal follows.
     await logActivity(db, 'engine_api_key_updated', { providerId, by: auth.member.username })
     return NextResponse.json({ ok: true, providerId })
   } catch (error) {
+    if (providerId === 'buffer') return NextResponse.json({ error: error instanceof BufferConnectionConflict ? error.message : 'Koneksi Buffer tidak dapat disimpan — periksa API key, organisasi, dan izin' }, { status: error instanceof BufferConnectionConflict ? 409 : 502, headers: { 'Cache-Control': 'no-store' } })
     const message = error instanceof Error ? error.message : 'Gagal menyimpan API key'
     const status = /tidak dikenal/i.test(message) ? 404 : 500
     return NextResponse.json({ error: message }, { status })
@@ -67,6 +73,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ pr
 
   try {
     const db = await getDbOrThrow()
+    if (providerId === 'buffer') return NextResponse.json({ error: 'Nama koneksi Buffer mengikuti organisasi dan tidak dapat diubah manual' }, { status: 409 })
     await setEngineAccountName(db, providerId, body.accountName)
     // The label, not a credential — but still an event, because "whose account
     // does this tool access belong to" is exactly what an audit should answer.
@@ -93,10 +100,13 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
   const { providerId } = await params
   try {
     const db = await getDbOrThrow()
-    await removeEngineKey(db, providerId)
+    if (providerId === 'buffer') {
+      return NextResponse.json({ error: 'Arsipkan koneksi Buffer; key histori tidak dihapus' }, { status: 409 })
+    } else await removeEngineKey(db, providerId)
     await logActivity(db, 'engine_api_key_cleared', { providerId, by: auth.member.username })
     return NextResponse.json({ ok: true, providerId })
   } catch (error) {
+    if (error instanceof BufferConnectionConflict) return NextResponse.json({ error: error.message }, { status: 409 })
     const message = error instanceof Error ? error.message : 'Gagal menghapus API key'
     const status = /tidak dikenal/i.test(message) ? 404 : 500
     return NextResponse.json({ error: message }, { status })

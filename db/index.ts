@@ -46,6 +46,7 @@ async function createDb(): Promise<Db> {
   }
 
   const client = new PGlite(pgDir)
+  globalForDb.pgliteClient = client
   const db = drizzlePglite(client, { schema })
   await migratePglite(db, { migrationsFolder: MIGRATIONS_DIR })
   return db
@@ -59,6 +60,14 @@ async function createDb(): Promise<Db> {
 // process even when requests race during cold start.
 const globalForDb = globalThis as unknown as {
   dbPromise?: Promise<Db>
+  pgliteClient?: PGlite
+}
+
+/** Subscribe using the already-owned local runtime, never a second data/pg instance. */
+export async function listenLocalDatabase(channel: string, callback: (payload: string) => void) {
+  await ensureInitialized()
+  if (!globalForDb.pgliteClient) throw new Error('Local database listener unavailable; restart development server')
+  return globalForDb.pgliteClient.listen(channel, callback)
 }
 
 function ensureInitialized(): Promise<Db> {

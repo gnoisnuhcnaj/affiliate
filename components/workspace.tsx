@@ -12,6 +12,7 @@ import { ContentEditPanel } from './content-edit-panel'
 import { AutoScheduleManualDialog, type ManualTarget } from './auto-schedule-manual-dialog'
 import { TiktokBackfillDialog } from './tiktok-backfill-dialog'
 import { TikTokCartDialog } from './tiktok-cart-dialog'
+import { BufferRecoveryDialog } from './buffer-recovery-dialog'
 import { AutoScheduleDraftFields, AutoSchedulePlatformRows } from './auto-schedule-publication'
 import type { PublicationRowView } from './auto-schedule-publication'
 import type { PublicationView } from '@/lib/publication-draft'
@@ -163,6 +164,7 @@ export function Workspace({
   const [platformAccounts, setPlatformAccounts] = useState<Record<string, Record<string, boolean>>>({})
   const [busy, setBusy] = useState(false)
   const [manualTarget, setManualTarget] = useState<ManualTarget | null>(null)
+  const [recoveryQueueId, setRecoveryQueueId] = useState<string | null>(null)
   /**
    * The Content whose TikTok publication is being filled in.
    *
@@ -410,16 +412,18 @@ export function Workspace({
         const res = await fetch(AUTO_SCHEDULE_AUTO_POST_API, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ rowId }),
+          body: JSON.stringify({ queueId: rowId, expectedRevision: publication?.revision }),
         })
-        if (!res.ok) toast.error('Gagal mengirim ke mesin')
+        const result = await res.json().catch(() => null) as { stage?: string; error?: string; message?: string } | null
+        if (result?.stage === 'unknown') toast.warning('Hasil pengiriman belum pasti — periksa status, jangan kirim ulang')
+        else if (!res.ok) toast.error(result?.error ?? 'Gagal mengirim ke Automate Tools')
         await loadDetail(selectedId)
         await loadList()
       } finally {
         setBusy(false)
       }
     },
-    [selectedId, loadDetail, loadList],
+    [selectedId, publication?.revision, loadDetail, loadList],
   )
 
   /**
@@ -482,6 +486,8 @@ export function Workspace({
   )
 
   const sync = useCallback(async () => {
+    const uncertain = rowViews.find((row) => 'providerId' in row && row.providerId === 'buffer' && row.stages.some((stage) => stage.kind === 'main' && (stage.status === 'unknown' || stage.status === 'submitting') && !stage.externalId))
+    if (uncertain) { setRecoveryQueueId(uncertain.id); return }
     setBusy(true)
     try {
       await fetch(AUTO_SCHEDULE_APPROVE_API, { method: 'PATCH' })
@@ -491,7 +497,7 @@ export function Workspace({
     } finally {
       setBusy(false)
     }
-  }, [selectedId, loadDetail, loadList, router])
+  }, [rowViews, selectedId, loadDetail, loadList, router])
 
   /**
    * The Edit tab's subject, shaped from the selected row.
@@ -539,12 +545,16 @@ export function Workspace({
             brand: selected.primaryBrand,
             picName: selected.picName ?? '',
             creationMethod: selected.photo.creationMethod ?? null,
+            creatorId: selected.photo.creatorId ?? null,
+            creatorName: selected.photo.creatorName ?? null,
             // The Edit tab's tag picker seeds from this (2026-10-07). It has to
             // ride the memo, not a fresh read: the memo's identity is what the
             // panel keys its re-seed on, so a value that changed without the
             // memo changing would leave stale badges, and one read outside the
             // memo would rebuild the object every render and wipe unsaved picks.
             tags: selected.photo.tags ?? [],
+            tagIds: selected.photo.tagIds ?? [],
+            tagDetails: selected.photo.tagDetails ?? [],
             // Date Register reads this. It was hardcoded to '' — the panel then
             // rendered nothing where the registration date belongs.
             uploadedAt: selected.photo.uploadedAt,
@@ -622,7 +632,7 @@ export function Workspace({
                 contentId={selectedId}
                 // The same map the left-hand chips read, so a platform cannot be
                 // `Waiting` on one side and `No Account` on the other.
-                platformAccounts={platformAccounts[selectedId] ?? {}}
+                platformAccounts={platformAccounts[selectedId] ?? selected?.platformAccounts ?? {}}
                 // The SAVED handle only. An unsaved pick must not move the platform rows
                 // out of 'Pilih akun dulu' — the operator has not committed an
                 // identity yet, and every badge below answers for the saved one
@@ -693,6 +703,7 @@ export function Workspace({
         />
       }
       />
+      <BufferRecoveryDialog queueId={recoveryQueueId} onClose={() => setRecoveryQueueId(null)} onRecovered={() => { void loadDetail(selectedId); void loadList() }} />
       <AutoScheduleManualDialog
         target={manualTarget}
         onClose={() => setManualTarget(null)}

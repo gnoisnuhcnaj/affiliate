@@ -75,8 +75,8 @@ function stage(kind: string, status: string): StageRecord {
 }
 
 describe('stagesForPlatform', () => {
-  it('gives Threads and Facebook a post-then-comment pair', () => {
-    expect(stagesForPlatform('threads')).toEqual(['main', 'comment'])
+  it('bundles Threads in one step while Facebook keeps two steps', () => {
+    expect(stagesForPlatform('threads')).toEqual(['main'])
     expect(stagesForPlatform('facebook')).toEqual(['main', 'comment'])
   })
 
@@ -97,8 +97,8 @@ describe('ensureStages', () => {
     const first = await ensureStages(db, queueId, 'threads')
     const second = await ensureStages(db, queueId, 'threads')
 
-    expect(first.map((s) => s.kind)).toEqual(['main', 'comment'])
-    expect(second).toHaveLength(2)
+    expect(first.map((s) => s.kind)).toEqual(['main'])
+    expect(second).toHaveLength(1)
   })
 
   it('gives Shopee exactly one stage — no comment and no separate cart', async () => {
@@ -157,13 +157,13 @@ describe('overallLabel', () => {
 
 describe('activeStepIndex', () => {
   it('opens the first unfinished step, not the last clicked one', () => {
-    const index = activeStepIndex([stage('main', 'completed'), stage('comment', 'pending')], 'threads')
+    const index = activeStepIndex([stage('main', 'completed'), stage('comment', 'pending')], 'facebook')
 
     expect(index).toBe(2)
   })
 
   it('stays on the last step once everything is complete', () => {
-    const index = activeStepIndex([stage('main', 'completed'), stage('comment', 'completed')], 'threads')
+    const index = activeStepIndex([stage('main', 'completed'), stage('comment', 'completed')], 'facebook')
 
     expect(index).toBe(2)
   })

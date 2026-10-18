@@ -130,6 +130,8 @@ async function run(db: StaffDb): Promise<void> {
       console.error('Agent tidak boleh punya login')
       process.exit(1)
     }
+    const enrolled = (await db.select({ id: schema.iamPrincipalMappings.id }).from(schema.iamPrincipalMappings).where(eq(schema.iamPrincipalMappings.staffId, memberId)).limit(1))[0]
+    if (enrolled) throw new Error('Member sudah dimigrasikan ke Auth pusat. Gunakan workflow reset Auth; CLI legacy tidak diizinkan.')
     await db
       .update(schema.teamMembers)
       .set({
