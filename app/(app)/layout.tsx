@@ -2,6 +2,7 @@ import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { AppSidebar } from '@/components/app-sidebar'
 import { MotionProvider } from '@/components/motion-provider'
 import { requirePageAccess } from '@/lib/page-access'
+import { connection } from 'next/server'
 
 /**
  * Dashboard chrome for every authenticated page.
@@ -13,6 +14,8 @@ import { requirePageAccess } from '@/lib/page-access'
  * "mode terbuka (dev)" footer for a visitor who had not logged in yet.
  */
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
+  // Authentication needs runtime secrets; never evaluate it during prerendering.
+  await connection()
   await requirePageAccess('overview')
   return (
     <MotionProvider>
