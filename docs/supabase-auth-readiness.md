@@ -10,6 +10,14 @@ Status: local implementation under release verification, 2026-10-18. **Productio
 - User-reported disk after cleanup: 20 GB available, 71% used; total RAM remains approximately 3.6 GB. This does not establish capacity for a second staging stack.
 - No remote test accounts were provisioned and no existing app users were migrated. Do not use this production Auth instance for fixtures.
 
+## Fresh-start update — 2026-10-19
+
+User selected **all Affiliate application data reset and new native Supabase registration**, not legacy-account migration. Read-only user-supplied inventory:19rows/11publictables; IAMallzero; auth.users0. This scope choice is not final destructive-command approval. Do not clear shared Supabase Auth/IAM, database volumes, migration metadata or buckets globally. Media/FK exact inventory and final approval remain pending; no deletion performed.
+
+Local patch adds `/setup` + operator-token-only `/api/setup/owner`, with serialized empty-registry reservation, inactive local staff/passwordHashNULL until provisioning succeeds, pending/uncertain no-retry and exactproof reconciliation. No session cookie is issued by setup; existing login+adminMFA reused afterward. Legacy bootstrap closes in Supabase mode. Setup code must be deployed **before** removing legacy staff. See ADR-0049.
+
+Local verification:1286tests/155files passed, lint errorgate and no-secret production build passed (existing broad-data tracing warning remains). Browserfixture DOM interactions:6invalid blank fields/no request, one valid request/operatorheader/redirectlogin, secretscleared, uncertainretryblocked/recoveryreference. Next navigation in fixture uses shim; actual server/provider flow not yet tested. All QC tabs closed/server stopped; no screenshot visual proof for this patch.
+
 ## Confirmed requirements
 
 - Keep self-hosted Supabase on the existing VPS; no Cloud migration approved.

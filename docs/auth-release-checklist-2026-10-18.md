@@ -3,6 +3,14 @@
 Tanggal: 2026-10-18
 Status: **initial production rollout under preparation, live login not yet verified**. On 2026-10-18 the user clarified that the production instance is not used by anyone, declined a separate staging deployment, and waived backup as a prerequisite for this initial release. Preserve all existing data; this is not permission to reset/delete databases, overwrite secrets or claim backup/restore was tested. Release code with legacy login first, then explicitly enroll the approved first real owner and verify actual Auth behavior. Implementasi lokal bukan bukti readiness remote. Referensi keputusan ADR-0047/0048.
 
+## Fresh-start decision — 2026-10-19
+
+User now requests clearing **all Affiliate application data** and registering a new native Supabase owner, not migrating old accounts. Inventory19rows/11publictables; IAMempty/Authusers0. Reset scope must still be rechecked and concretely approved before destructive commands. Do not wipe sharedAuth/IAM/migrationjournal/volumes/wholebucket/otherprojects. Preserve keys/config. No data deleted at this checkpoint.
+
+Deploy `/setup`+operator-token `/api/setup/owner` **before** reset. New staff reserves inactive/passwordHashNULL, becomes active only after explicit remoteUUID finalization; no legacy session/hash required or issued. Setup refuses any existinghuman/localIAM registry. Uncertain remains blocked and recoverable only via exact operation proof, not blind retry/adoptemail. Existing legacy migration route remains compatible but is not the chosen path. See ADR-0049.
+
+Freshsetup local check:1286tests/155files passed; lint errorgate and build withoutSESSION_SECRET passed, existingtracewarning retained. UI DOMfixture:blank6invalid/noHTTP, validonerequest/header/redirectlogin/secretsclear, uncertainblocksretry/recoveryIDsvisible. All Affiliate-QC tabs closed and fixtureSIGTERM. No actual owner registration/deploy/reset performed by this patch yet; screenshot visual capture not verified.
+
 ## Implementasi lokal
 
 - Private IAM migration0056 identities/company/apps/membership/grant/local mapping/sessions/provision audit,0057 MFA challenges,0058 login limits,0059 persistent revocation triggers (update/delete grants, profile/company/app changes). Tidak ada enrollment otomatis atau drop/rename data bisnis.
