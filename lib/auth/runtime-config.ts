@@ -3,7 +3,7 @@ import { readAuthProviderPreparation } from './provider-config'
 
 export type SupabaseRuntimeConfig = {
   provider: 'supabase'; url: string; issuer: string; publicKey: string
-  organizationId: string; applicationId: string; appOrigin: string; adminKey?: string
+  organizationId: string; applicationId: string; appOrigin: string; adminKey?: string; internalUrl?: string
 }
 
 export function readAuthRuntimeConfig(
@@ -21,6 +21,23 @@ export function readAuthRuntimeConfig(
   if ((url.protocol !== 'https:' && !(local && url.protocol === 'http:')) || url.username || url.password ||
     url.pathname !== '/' || url.search || url.hash) throw new Error('Origin aplikasi tidak valid')
   const config: SupabaseRuntimeConfig = { ...preparation, issuer: `${preparation.url}/auth/v1`, organizationId, applicationId, appOrigin: url.origin }
+  const internalValue = env.SUPABASE_AUTH_INTERNAL_URL?.trim()
+  const internalHost = env.SUPABASE_AUTH_INTERNAL_HOST?.trim()
+  if (internalValue || internalHost) {
+    if (!internalValue || !internalHost) throw new Error('URL dan host internal Auth harus diisi bersama')
+    let internal: URL
+    try { internal = new URL(internalValue) } catch { throw new Error('Origin internal Auth tidak valid') }
+    // Exact server-configured Docker DNS label, not arbitrary HTTP/IP/FQDN.
+    // Private DNS routing is still enforced by the deployment network, not by
+    // this string validation. Never derive this allowlist from request input.
+    const dockerLabel = /^[a-z][a-z0-9-]{0,61}[a-z0-9]$/
+    if (!dockerLabel.test(internalHost) || ['localhost', 'metadata'].includes(internalHost) ||
+      !['http:', 'https:'].includes(internal.protocol) || internal.hostname !== internalHost || internal.port !== '8000' ||
+      internal.username || internal.password || internal.pathname !== '/' || internal.search || internal.hash) {
+      throw new Error('Origin internal Auth harus host Docker yang diizinkan pada port 8000')
+    }
+    config.internalUrl = internal.origin
+  }
   if (options.admin) {
     const adminKey = env.SUPABASE_AUTH_ADMIN_KEY?.trim()
     if (!adminKey) throw new Error('Admin key Supabase Auth belum dikonfigurasi')

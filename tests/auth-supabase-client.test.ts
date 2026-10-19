@@ -28,6 +28,68 @@ describe('official SDK server-only provider transport', () => {
     expect(options.body).toContain('staff@example.test')
   })
 
+  it('routes password, refresh, user, logout and admin calls internally while preserving public issuer', async () => {
+    const internalUrl = 'http://shared-svc-auth-123:8000'
+    const user = (await response().json()).user
+    const transport = vi.fn().mockImplementation(async (input: string) => {
+      const url = new URL(input)
+      if (url.pathname.endsWith('/token')) return response()
+      if (url.pathname.endsWith('/logout')) return new Response(null, { status: 204 })
+      return Response.json(user)
+    })
+    const provider = createAuthProvider({ ...config, internalUrl }, transport)
+    expect((await provider.password('staff@example.test', 'synthetic-password')).subject).toBe(subject)
+    expect((await provider.refresh('synthetic-refresh')).subject).toBe(subject)
+    expect(await provider.user('synthetic-access')).toEqual({ subject })
+    await provider.logout('synthetic-access')
+    await provider.provision({ email: 'staff@example.test', password: 'synthetic-password', operationId: 'operation', emailOwnershipConfirmed: true })
+    for (const [input, options] of transport.mock.calls) {
+      expect(new URL(input).origin).toBe(internalUrl)
+      expect(new URL(input).pathname.startsWith('/auth/v1/')).toBe(true)
+      expect(options.headers.apikey).toBe(new URL(input).pathname.includes('/admin/') ? config.adminKey : config.publicKey)
+    }
+    expect(transport).toHaveBeenCalledTimes(5)
+  })
+
+  it('keeps MFA factor/challenge/verify and assurance lookups on the internal transport', async () => {
+    const internalUrl = 'http://shared-svc-auth-123:8000'
+    const session = await response().json()
+    const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url')
+    session.access_token = `${header}.${session.access_token.split('.')[1]}.c3ludGhldGlj`
+    session.user.factors = [{ id: 'factor', factor_type: 'totp', status: 'verified' }]
+    const elevated = structuredClone(session)
+    const claims = JSON.parse(Buffer.from(elevated.access_token.split('.')[1], 'base64url').toString('utf8'))
+    elevated.access_token = `${header}.${Buffer.from(JSON.stringify({ ...claims, aal: 'aal2' })).toString('base64url')}.c3ludGhldGlj`
+    const transport = vi.fn().mockImplementation(async (input: string) => {
+      const path = new URL(input).pathname
+      if (path.endsWith('/user')) return Response.json(session.user)
+      if (path.endsWith('/challenge')) return Response.json({ id: 'challenge', expires_at: Math.floor(Date.now() / 1000) + 300 })
+      if (path.endsWith('/verify')) return Response.json(elevated)
+      return Response.json({ error_code: 'unexpected_request' }, { status: 400 })
+    })
+    const provider = createAuthProvider({ ...config, internalUrl }, transport)
+    const tokens = { accessToken: session.access_token, refreshToken: session.refresh_token, accessExpiresAt: new Date(session.expires_at * 1000).toISOString() }
+    expect(await provider.mfaStart(tokens)).toMatchObject({ factorId: 'factor', challengeId: 'challenge' })
+    expect(await provider.mfaVerify(tokens, 'factor', 'challenge', '123456')).toMatchObject({ subject, assuranceLevel: 'aal2' })
+    for (const [input, options] of transport.mock.calls) {
+      expect(new URL(input).origin).toBe(internalUrl)
+      expect(options.headers.apikey).toBe(config.publicKey)
+    }
+  })
+
+  it('never accepts an internal token issuer or falls back to public on internal failure', async () => {
+    const internalUrl = 'http://shared-svc-auth-123:8000'
+    const body = await response().json()
+    const claims = JSON.parse(Buffer.from(body.access_token.split('.')[1], 'base64url').toString('utf8'))
+    body.access_token = `synthetic.${Buffer.from(JSON.stringify({ ...claims, iss: `${internalUrl}/auth/v1` })).toString('base64url')}.synthetic`
+    for (const result of [Response.json(body), new Response(null, { status: 302, headers: { location: config.url } })]) {
+      const transport = vi.fn().mockResolvedValue(result)
+      await expect(createAuthProvider({ ...config, internalUrl }, transport).password('staff@example.test', 'synthetic-password')).rejects.toMatchObject({ kind: 'unavailable' })
+      expect(transport).toHaveBeenCalledOnce()
+      expect(String(transport.mock.calls[0][0])).toContain(internalUrl)
+    }
+  })
+
   it.each([
     { iss: 'https://other.example.test/auth/v1' }, { aud: 'service_role' }, { sub: 'other-user' }, { aal: 'unknown' }, { exp: 1 },
   ])('rejects incorrect provider token bindings: %j', async (change) => {

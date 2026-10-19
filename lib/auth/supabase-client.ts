@@ -12,6 +12,8 @@ export class AuthProviderError extends Error {
 
 /** New client per operation; no shared user session, browser storage or refresh loop. */
 export function createAuthProvider(config: SupabaseRuntimeConfig, transport: typeof fetch = fetch) {
+  const transportUrl = config.internalUrl ?? config.url
+  const transportOrigin = new URL(transportUrl).origin
   const boundedFetch: typeof fetch = async (input, init) => {
     // auth-js retries refresh transport/5xx failures internally. An ambiguous
     // rotating-token exchange must instead end this session and require login.
@@ -30,6 +32,9 @@ export function createAuthProvider(config: SupabaseRuntimeConfig, transport: typ
     const exchange = async (): Promise<Response> => {
       try {
         if (signal.aborted) return unavailable()
+        const destination = new URL(input instanceof Request ? input.url : String(input))
+        if (destination.origin !== transportOrigin || destination.username || destination.password ||
+          !destination.pathname.startsWith('/auth/v1/')) return unavailable()
         const response = await transport(input, { ...init, redirect: 'error', cache: 'no-store', signal })
         if (signal.aborted) { void response.body?.cancel().catch(() => {}); return unavailable() }
         if (response.status >= 500 || response.status === 429 || response.status >= 300 && response.status < 400) {
@@ -68,7 +73,7 @@ export function createAuthProvider(config: SupabaseRuntimeConfig, transport: typ
   const client = (admin = false) => {
     const key = admin ? config.adminKey : config.publicKey
     if (!key) throw new AuthProviderError('unavailable')
-    return createClient(config.url, key, {
+    return createClient(transportUrl, key, {
       auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false }, global: { fetch: boundedFetch },
     })
   }

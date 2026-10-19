@@ -9,6 +9,9 @@ export function readAuthIntegrationTarget(env: Record<string, string | undefined
   if (env.AUTH_INTEGRATION_APPROVED !== 'isolated-test-target') throw new Error('Isolated Auth target approval missing')
   const config = readAuthRuntimeConfig(env, { admin: true })
   if (config.provider !== 'supabase') throw new Error('Supabase Auth test configuration required')
+  // Fixture approval is for one exact origin. A second transport could point
+  // at production while the canonical URL merely looks like staging.
+  if (config.internalUrl) throw new Error('Internal transport is not approved by this fixture harness')
   const host = new URL(config.url).hostname
   if (host === 'supabase.livougroup.com' || env.AUTH_INTEGRATION_ALLOWED_ORIGIN !== config.url ||
     !/(^|[.-])(test|staging|dev|localhost)([.-]|$)/i.test(host)) throw new Error('Refusing non-isolated Auth target')

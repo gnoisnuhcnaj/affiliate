@@ -10,6 +10,10 @@ describe('real integration safety target', () => {
   it('accepts only explicitly approved exact staging origin with distinct emails', () => {
     expect(readAuthIntegrationTarget(env).config.applicationId).toBe('affiliate-test')
   })
+  it('does not let internal transport bypass the approved live-fixture origin', () => {
+    expect(() => readAuthIntegrationTarget({ ...env, SUPABASE_AUTH_INTERNAL_URL: 'http://shared-svc-production:8000',
+      SUPABASE_AUTH_INTERNAL_HOST: 'shared-svc-production' })).toThrow()
+  })
   it('rejects missing approval, prod target, aliases and repeated emails', () => {
     for (const change of [
       { AUTH_INTEGRATION_APPROVED: '' }, { SUPABASE_AUTH_URL: 'https://supabase.livougroup.com' },

@@ -21,6 +21,34 @@ describe('opt-in runtime auth configuration', () => {
       expect(() => readAuthRuntimeConfig({ ...env, AUTH_APP_ORIGIN: origin })).toThrow()
     }
   })
+  it('uses an explicitly allowed Docker origin without changing the canonical issuer', () => {
+    const config = readAuthRuntimeConfig({ ...env,
+      SUPABASE_AUTH_INTERNAL_URL: 'http://shared-svc-auth-123:8000/',
+      SUPABASE_AUTH_INTERNAL_HOST: 'shared-svc-auth-123',
+    })
+    expect(config).toMatchObject({ url: env.SUPABASE_AUTH_URL, issuer: `${env.SUPABASE_AUTH_URL}/auth/v1`, internalUrl: 'http://shared-svc-auth-123:8000' })
+    expect(readAuthRuntimeConfig(env)).not.toHaveProperty('internalUrl')
+  })
+
+  it('requires both internal settings and rejects malformed or non-Docker destinations', () => {
+    for (const change of [
+      { SUPABASE_AUTH_INTERNAL_URL: 'http://kong:8000' },
+      { SUPABASE_AUTH_INTERNAL_HOST: 'kong' },
+      { SUPABASE_AUTH_INTERNAL_URL: 'http://other:8000', SUPABASE_AUTH_INTERNAL_HOST: 'kong' },
+    ]) expect(() => readAuthRuntimeConfig({ ...env, ...change })).toThrow()
+    for (const [url, host] of [
+      ['http://127.0.0.1:8000', '127.0.0.1'], ['http://[::1]:8000', '[::1]'],
+      ['http://169.254.169.254:8000', '169.254.169.254'], ['http://2130706433:8000', '2130706433'],
+      ['http://localhost:8000', 'localhost'], ['http://metadata:8000', 'metadata'],
+      ['http://auth.example.com:8000', 'auth.example.com'], ['http://kong:9999', 'kong'],
+      ['http://user:pass@kong:8000', 'kong'], ['http://kong:8000/auth/v1', 'kong'],
+      ['http://kong:8000?key=x', 'kong'], ['http://kong:8000#fragment', 'kong'],
+      ['ftp://kong:8000', 'kong'], ['http://kong.:8000', 'kong.'],
+    ]) expect(() => readAuthRuntimeConfig({ ...env, SUPABASE_AUTH_INTERNAL_URL: url, SUPABASE_AUTH_INTERNAL_HOST: host })).toThrow()
+    expect(() => readAuthRuntimeConfig({ ...env, SUPABASE_AUTH_URL: 'http://kong:8000',
+      SUPABASE_AUTH_INTERNAL_URL: 'http://kong:8000', SUPABASE_AUTH_INTERNAL_HOST: 'kong' })).toThrow()
+  })
+
   it('requires an admin key only for provisioning, never uses public key as admin', () => {
     expect(() => readAuthRuntimeConfig(env)).not.toThrow()
     expect(() => readAuthRuntimeConfig(env, { admin: true })).toThrow()
