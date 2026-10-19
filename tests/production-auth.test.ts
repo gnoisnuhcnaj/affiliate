@@ -35,6 +35,14 @@ describe('production dashboard configuration', () => {
     expect((await proxy(new NextRequest('https://example.com/api/agent/tasks'))).status).toBe(200)
   })
 
+  it('exempts only the exact setup page, not arbitrary setup-prefixed pages', async () => {
+    withoutSecret('production')
+    vi.stubEnv('SESSION_SECRET', 'synthetic-session-secret')
+    expect((await proxy(new NextRequest('https://example.com/setup'))).status).toBe(200)
+    expect((await proxy(new NextRequest('https://example.com/setup/private'))).status).toBe(307)
+    expect((await proxy(new NextRequest('https://example.com/setup-other'))).status).toBe(307)
+  })
+
   it('keeps local development open without signing an empty-secret session', async () => {
     withoutSecret('development')
     expect(await requireAuth()).toBeNull()

@@ -23,11 +23,17 @@ export async function reconcileProvisioning(db: DbConnection, input: Reconciliat
       eq(iamPrincipalMappings.organizationId, input.organizationId), eq(iamPrincipalMappings.applicationId, input.applicationId))).limit(1)
   if (!row || row.operation.state === 'provisioned' || row.identity.state === 'provisioned' || !row.operation.emailOwnershipConfirmed ||
     (row.operation.remoteSubject && row.operation.remoteSubject !== input.subject)) throw new Error('Operasi tidak dapat direkonsiliasi')
+  let activateFreshOwner = false
   if (input.bootstrap) {
     const [actor] = await db.select().from(teamMembers).where(eq(teamMembers.id, input.actorStaffId)).limit(1)
     const [proof] = await db.select().from(iamAudit).where(and(eq(iamAudit.identityId, row.identity.id), eq(iamAudit.action, 'owner_bootstrap_requested'))).limit(1)
+    const [freshProof] = await db.select().from(iamAudit).where(and(eq(iamAudit.identityId, row.identity.id),
+      eq(iamAudit.actorStaffId, input.actorStaffId), eq(iamAudit.action, 'fresh_owner_requested'))).limit(1)
+    activateFreshOwner = Boolean(freshProof && actor?.status === 'inactive' && actor.passwordHash === null &&
+      actor.username === row.identity.username && row.mapping.active && row.identity.active)
+    const validActorState = activateFreshOwner || Boolean(proof && actor?.status === 'active')
     const owners = await db.select().from(iamMemberships).where(and(eq(iamMemberships.organizationId, input.organizationId), eq(iamMemberships.role, 'owner'))).limit(1)
-    if (!actor || actor.type !== 'human' || actor.role !== 'admin' || actor.status !== 'active' || !proof || owners.length ||
+    if (!actor || actor.type !== 'human' || actor.role !== 'admin' || !validActorState || owners.length ||
       row.operation.createdByStaffId !== actor.id || row.mapping.staffId !== actor.id || row.identity.realm !== 'staff') throw new Error('Pemulihan bootstrap ditolak')
   } else await requireCompanyOwner(db, input, input.actorStaffId)
   const remote = await lookup(input.subject)
@@ -42,6 +48,11 @@ export async function reconcileProvisioning(db: DbConnection, input: Reconciliat
     if (row.identity.realm === 'staff') {
       await tx.insert(iamMemberships).values({ organizationId: input.organizationId, identityId: row.identity.id, role: input.bootstrap ? 'owner' : 'member' }).onConflictDoNothing()
       await tx.insert(iamGrants).values({ organizationId: input.organizationId, applicationId: input.applicationId, identityId: row.identity.id }).onConflictDoNothing()
+    }
+    if (activateFreshOwner) {
+      const [activated] = await tx.update(teamMembers).set({ status: 'active' }).where(and(eq(teamMembers.id, input.actorStaffId),
+        eq(teamMembers.status, 'inactive'), eq(teamMembers.role, 'admin'), eq(teamMembers.type, 'human'))).returning()
+      if (!activated) throw new Error('Reservasi pengelola sudah berubah')
     }
     await tx.insert(iamAudit).values({ id: randomUUID(), identityId: row.identity.id, actorStaffId: input.actorStaffId, action: 'provision_reconciled' })
   })

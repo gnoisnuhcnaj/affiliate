@@ -30,6 +30,7 @@ const PUBLIC_PATHS = [
 ]
 
 function isPublic(pathname: string): boolean {
+  if (pathname === '/setup') return true // Exact first-owner page; API has its own operator gate.
   return PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))
 }
 

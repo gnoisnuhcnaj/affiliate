@@ -31,6 +31,8 @@ function forbidden(): NextResponse {
 }
 
 export async function POST(request: Request) {
+  // Fresh Supabase installs must not create a competing local-password admin.
+  if (process.env.AUTH_PROVIDER?.trim() === 'supabase') return forbidden()
   try {
     const expected = process.env.BOOTSTRAP_ADMIN_TOKEN
     if (!expected) return forbidden()
