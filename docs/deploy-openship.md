@@ -8,6 +8,24 @@ Kode runtime baru memakai SDK Supabase server-only, private schema IAM (migratio
 
 Env server (lihat `.env.example`): `AUTH_PROVIDER` default legacy, `SUPABASE_AUTH_URL` gateway origin HTTPS, `SUPABASE_AUTH_PUBLIC_KEY`, server-only `SUPABASE_AUTH_ADMIN_KEY` untuk provisioning/reset, `AUTH_ORGANIZATION_ID`, `AUTH_APPLICATION_ID`, `AUTH_APP_ORIGIN` origin aplikasi HTTPS, dan token operator sementara `AUTH_OWNER_BOOTSTRAP_TOKEN`. Jangan gunakan NEXT_PUBLIC_ untuk admin key. Gateway issuer JWT harus cocok `${SUPABASE_AUTH_URL}/auth/v1`; verifikasi di isolated target, jangan ganti signing keys sebagai workaround.
 
+### Auth melalui jaringan internal Openship (2026-10-19)
+
+`SUPABASE_AUTH_URL` tetap origin publik canonical `https://supabase.livougroup.com`; issuer yang dipercaya tetap `${SUPABASE_AUTH_URL}/auth/v1`. Ini identitas penerbit token, bukan pemilihan jalur network. Backend memakai `SUPABASE_AUTH_INTERNAL_URL` bila dikonfigurasi, tanpa fallback publik saat koneksi internal gagal. Tidak perlu mengubah JWT secret, API_EXTERNAL_URL, identity mappings atau cookie.
+
+Di **Supabase → Overview → Use in a project**, tujuan Affiliate, pilih **Internal** dan hanya tiga output berikut:
+
+| Output | Nama variable tujuan |
+| --- | --- |
+| Project URL | `SUPABASE_AUTH_INTERNAL_URL` |
+| Anon (public) key | `SUPABASE_AUTH_PUBLIC_KEY` |
+| Service role key | `SUPABASE_AUTH_ADMIN_KEY` |
+
+Jangan pilih ulang Database URL/password atau Studio. `DATABASE_URL` existing tetap internal dan tidak dihapus. Masukkan canonical `SUPABASE_AUTH_URL` secara terpisah di Affiliate. Tambahkan `SUPABASE_AUTH_INTERNAL_HOST` berisi **hostname persis** dari URL internal yang ditautkan, tanpa protocol/port. Openship v0.9.3 membentuk alias `shared-<service-id-yang-dinormalisasi>`; jangan menebak `kong` sebagai host live. URL contoh `http://shared-svc-example:8000` berarti HOST=`shared-svc-example`; contoh itu bukan nilai target produksi.
+
+Kedua variabel internal wajib diisi bersama. Parser hanya menerima origin HTTP/HTTPS dengan exact Docker DNS label yang diizinkan dan port8000; menolak IP, loopback, metadata, public FQDN, credentials, path tambahan, query/hash. Validasi string tidak membuktikan DNS privat: attachment network Openship dan alias service yang benar tetap harus diverifikasi. SDK membatasi request ke origin transport terkonfigurasi dan path `/auth/v1/`, redirect ditolak. Key hanya di server, bukan `NEXT_PUBLIC_*`/browser.
+
+Penautan bisa memicu redeploy. Terapkan patch pendukung Internal terlebih dahulu dan lengkapi env sebelum enrollment owner; tidak perlu mempublikasikan port database/Auth. Pastikan container Affiliate bergabung ke shared network Kong. Verifikasi issuer JWT aktual tetap canonical sebelum akun pertama diaktifkan; jangan memakai alamat internal sebagai issuer atau melemahkan validasi untuk meloloskan token. Tests local/mock membuktikan routing SDK termasuk MFA/refresh; reachability Docker dan login nyata tetap perlu dibuktikan setelah deployment.
+
 Sebelum deploy migration: backup app+Auth schema dan key terenkripsi, uji restore terpisah, cek migration0040 unique Unggahan preflight serta semua migration uncommitted0041–0059 dalam scope rilis. Auto-migrate terjadi saat start; deploy backend bisa mengubah schema sebelum provider flag diaktifkan. Jangan push keseluruhan dirty tree tanpa review. IAM schema jangan ditambahkan ke exposed PostgREST schemas, dan anon/authenticated tidak boleh bisa membacanya. ORM credential existing yang luas belum otomatis least-privilege; audit sebelum onboarding app kedua.
 
 Bootstrap owner: login admin legacy, konfigurasi token operator sementara, lakukan `POST /api/team/auth/bootstrap` dengan `x-auth-bootstrap-token`, Origin sama app, body email nyata+password baru+`emailOwnershipConfirmed:true`. Ini langkah account migration yang perlu persetujuan konkret; bukan command fixture. Reservasi menutup credential/cookie legacy principal tersebut. Setelah sukses, login ulang dengan username/password baru dan setup/verifikasi TOTP. Hapus token operator sesudah owner dan recovery terverifikasi. Timeout: jangan ulangi create; operasi uncertain perlu UUID remote+bukti server-written operation, rekonsiliasi operator `/api/setup/auth-reconcile` (token operator, exact operationId/subject/staffId). Tidak mengadopsi dari nama/email; tidak delete remote user. Jika remote tidak pernah dibuat, belum ada retry otomatis: jangan hapus marker secara ad hoc.

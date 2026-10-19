@@ -49,6 +49,8 @@ Before any remote setup, obtain the chosen staging provider/host, ownership/auth
 
 Runtime uses official server-only SDK `supabase-client.ts`, `identity-store.ts`, opaque `session-store.ts`/`session-refresh.ts`, MFA challenge and explicit provisioning/reset/reconciliation. The original `provider.ts`/`supabase-server.ts` transport remains a mock-tested preparation seam, not the live token-retaining session implementation. Tests inject fake provider HTTP or dependencies and in-memory PGlite; no real credentials or network calls. See ADR-0048 for authority, no-downgrade, refresh uncertainty and owner recovery boundaries.
 
+Internal transport tests use only injected mocked fetch and synthetic Docker aliases. `SUPABASE_AUTH_URL` remains canonical HTTPS issuer identity; pair optional `SUPABASE_AUTH_INTERNAL_URL` with exact `SUPABASE_AUTH_INTERNAL_HOST` on port8000 for server SDK transport. Never point the fixture harness at production merely to verify internal routing. Keep the old preparation-only direct fetch helper public-only; it is not the runtime SDK path. No secret/network change is implied by enabling mocked internal configuration.
+
 Run the focused mock/regression checks without opening app PGlite:
 
 ```bash

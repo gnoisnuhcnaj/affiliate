@@ -10,6 +10,10 @@ Release pertama menggunakan Supabase password API melalui SDK resmi server-only,
 
 Schema private `iam` menyimpan identities, memberships, app grants, principal mappings, sessions, provisioning operations, MFA challenges, login limits dan audit tanpa secret. Migration 0056–0058 additive dan tidak memigrasikan akun existing. ID staff/Creator dan relasi bisnis tidak berubah. `PUBLIC`, anon/authenticated/service_role tidak diberi akses ke schema/tables IAM; backend saat ini masih menggunakan credential DB existing dan least-privilege deployment tetap perlu diverifikasi. Backend kedua tidak otomatis boleh membaca/menulis IAM atau semua data bisnis.
 
+## Internal transport dan canonical issuer — 2026-10-19
+
+Backend dapat menggunakan `SUPABASE_AUTH_INTERNAL_URL` origin Kong port8000 dengan `SUPABASE_AUTH_INTERNAL_HOST` exact Docker alias allowlist. `SUPABASE_AUTH_URL` tetap canonical HTTPS dan issuer `${url}/auth/v1`; tidak berubah karena network internal. Host bukan input request, tidak boleh IP/loopback/public FQDN/metadata, URL bukan path/query/credential. Attachment network/DNS privat tetap tanggung jawab deployment. SDK hanya mengirim ke origin transport/path Auth yang dikonfigurasi, tanpa redirect/fallback publik; key administrative tetap server-only. Password, refresh, user, logout, provisioning serta MFA memakai transport yang sama. Tidak mengubah schema/cookie/identity mappings/signing keys. Tests mocked tidak membuktikan reachability/issuer aktual VPS; verifikasi sebelum enrollment.
+
 ## Session authority dan downgrade
 
 - Never-enrolled principal masih memakai login/cookie HMAC existing. Kehadiran mapping IAM, termasuk pending/uncertain/failed/inactive, menutup jalur scrypt dan cookie legacy untuk principal itu, terlepas AUTH_PROVIDER. Mengubah flag ke legacy tidak menjadi rollback kredensial migrated.
