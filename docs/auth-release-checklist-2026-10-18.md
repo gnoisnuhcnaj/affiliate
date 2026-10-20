@@ -3,7 +3,14 @@
 Tanggal: 2026-10-18
 Status: **initial production rollout under preparation, live login not yet verified**. On 2026-10-18 the user clarified that the production instance is not used by anyone, declined a separate staging deployment, and waived backup as a prerequisite for this initial release. Preserve all existing data; this is not permission to reset/delete databases, overwrite secrets or claim backup/restore was tested. Release code with legacy login first, then explicitly enroll the approved first real owner and verify actual Auth behavior. Implementasi lokal bukan bukti readiness remote. Referensi keputusan ADR-0047/0048.
 
-## Fresh-start decision — 2026-10-19
+## Status terkini — 2026-10-20
+
+- Reset19baris pada11tabel yang disetujui user telah COMMIT melalui SQLguard/checksum. Aplikasi sudah dinyalakan kembali; pendaftaran ownerSupabase baru dilaporkan berhasil. Auth/IAM kosong diverifikasi sebelum reset, bukan berarti kosong setelah owner dibuat. Jangan menjalankan reset ulang.
+- ErrorOrigin diperbaiki034d1d2; setelah issuer GoTrue dilengkapi operator, user melihat form MFA. **Dashboard/loginSupabase akhir belum terverifikasi**; laporan sukses sebelumnya dikoreksi user. Dua oldmedia yang disetujui untuk dihapus masih tersisa.
+- User memilih **tanpa autentikator** (ADR-0050). Patch password-only admin/staff mempertahankan authorization/revocation/rate limit; tidak reset akun atau menghapus faktor. Setelah deploy, gunakan username/password owner yang sama. Uji logout/login ulang, bukan setupulang.
+- Local browserfixture password-only blankvalidation/noHTTP, validonerequest/redirectcontent/noMFA, invalidpasswordgenericerror/noredirect lolos. Route/regresi adminAAL1/grantrevocation lolos; fullsuite1294tests/156files, ESLint errorgate, TypeScript dan no-secret productionbuild lolos. Warning broadlocaldata tracing masih ada. Patch belum dipush/deploy dan password-only login nyata belum diverifikasi. Catatan MFA wajib pada bagian lama di bawah digantikan ADR-0050.
+
+## Fresh-start decision — 2026-10-19 (historical)
 
 User now requests clearing **all Affiliate application data** and registering a new native Supabase owner, not migrating old accounts. Inventory19rows/11publictables; IAMempty/Authusers0. Reset scope must still be rechecked and concretely approved before destructive commands. Do not wipe sharedAuth/IAM/migrationjournal/volumes/wholebucket/otherprojects. Preserve keys/config. No data deleted at this checkpoint.
 

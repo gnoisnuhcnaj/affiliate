@@ -2,6 +2,10 @@
 
 Status: isolated test-environment specification and local opt-in runtime implementation, 2026-10-18. No staging infrastructure or test accounts provisioned; production authentication has not switched. Separately, the user configured the existing production gateway/Auth and supplied logs showing Auth startup migrations; see `supabase-auth-readiness.md` for provenance and limits. Production remains out of bounds for test fixtures.
 
+## Current login policy — 2026-10-20
+
+User selected username/password-only login for every staff role, including admin (ADR-0050). The app no longer starts an MFA challenge at login or requires AAL2 for admin authorization. Existing account identities and provider factors are preserved; no password/key reset is required. Role, page, company/app grant, owner checks, CSRF, rate limiting and opaque-session revocation remain mandatory. Existing MFA helpers/tests cover compatibility, not an optional MFA feature currently offered to users. Earlier MFA-required acceptance notes below are superseded by this policy.
+
 ## Confirmed identity model
 
 - Admin creates accounts; no public signup.
@@ -72,7 +76,7 @@ Use two approved test identities (Staff and Creator) with different real emails 
 3. Verify username resolves to the intended realm-specific Auth UUID, and wrong credentials return generic errors without email disclosure.
 4. Verify session expiry, refresh, logout, admin reset, archive and role/page revocation. Confirm no fallback to legacy credentials for migrated accounts.
 5. Open Staff and Creator in separate browser profiles; confirm no identity/role crossover, and no other Creator data.
-6. Test recovery of the first admin on the isolated stack before attempting a real rollout. Require admin/owner MFA policy and secret-free audit of provisioning, grant/revoke and reset before live onboarding.
+6. Test recovery of the first admin on the isolated stack before attempting a real rollout. Verify the selected password-only admin/owner policy and secret-free audit of provisioning, grant/revoke and reset before live onboarding.
 7. Verify two applications with one staff identity but independent local IDs/roles: missing grant denied, company/app revocation effective, creator attribution does not change login realm, and other-company identities denied. Verify central-store authority and least-privilege DB credentials before sharing business data infrastructure. SSO additionally requires installed-version compatibility, per-client exact callbacks, PKCE/state/nonce, issuer/audience rejection, app vs global logout and isolated host-only cookies. Do not rotate shared signing keys as part of a preparation test.
 8. Only then evaluate private Realtime Broadcast with topic authorization and documented JWT revocation bounds. Keep SSE until transport parity is proven.
 9. Capture evidence and a rollback rehearsal. A local pass does not establish production proxy/mail/resource readiness.

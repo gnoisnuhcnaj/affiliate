@@ -2,9 +2,15 @@
 
 Panduan deploy dashboard Affiliate LivouGroup ke VPS via [openship](https://github.com/oblien/openship). Produksi berjalan di `https://affiliate.livougroup.com`.
 
-## Supabase Auth opt-in — belum diaktifkan produksi (2026-10-18)
+## Kebijakan login saat ini — username/password (2026-10-20)
 
-Kode runtime baru memakai SDK Supabase server-only, private schema IAM (migration0056–0059), opaque cookie/session DB, refresh terkoordinasi dan MFA admin. **Ini tidak berarti cutover produksi sudah siap**: baca [readiness](supabase-auth-readiness.md), [development isolation](supabase-auth-development.md), dan [ADR-0048](adr/0048-session-auth-opaque-dan-migrasi-opt-in.md). Produksi tetap legacy sampai canary eksplisit. Tidak perlu mengubah storage/CREDENTIALS_SECRET/JWT signing key.
+User memilih login tanpa autentikator wajib untuk semua role termasuk admin (ADR-0050). Setelah patch ini diterapkan, akun owner yang sudah terdaftar tetap dipakai: login dengan username/password Supabase lalu opaque app session, tanpa challenge MFA. Tidak perlu reset, daftar ulang, menghapus faktor, mengganti env atau signing/encryption keys. Origin, rate limit, UUID/issuer/audience validation, grant dan role/ownership fresh tetap berlaku. Risiko password bocor tanpa faktor kedua sudah dijelaskan dan diterima user. Infrastruktur MFA lama bukan fitur MFA optional yang aktif.
+
+Status terakhir yang dilaporkan: reset database19baris sudah COMMIT dan owner baru berhasil didaftarkan. Error Origin diatasi patch034d1d2; setelah issuer di Auth dilengkapi operator, form MFA sudah muncul. Login dashboard akhir belum terverifikasi; patch password-only belum di-deploy saat bagian ini ditulis. Dua media lama yang disetujui untuk dihapus belum dibersihkan. Catatan MFA di bagian lama berikut bersifat historis dan digantikan ADR-0050.
+
+## Supabase Auth opt-in — catatan implementasi awal (2026-10-18)
+
+Kode runtime baru memakai SDK Supabase server-only, private schema IAM (migration0056–0059), opaque cookie/session DB, refresh terkoordinasi dan login password-only (ADR-0050). **Ini tidak berarti cutover produksi sudah siap**: baca [readiness](supabase-auth-readiness.md), [development isolation](supabase-auth-development.md), dan [ADR-0048](adr/0048-session-auth-opaque-dan-migrasi-opt-in.md). Produksi tetap legacy sampai canary eksplisit. Tidak perlu mengubah storage/CREDENTIALS_SECRET/JWT signing key.
 
 Env server (lihat `.env.example`): `AUTH_PROVIDER` default legacy, `SUPABASE_AUTH_URL` gateway origin HTTPS, `SUPABASE_AUTH_PUBLIC_KEY`, server-only `SUPABASE_AUTH_ADMIN_KEY` untuk provisioning/reset, `AUTH_ORGANIZATION_ID`, `AUTH_APPLICATION_ID`, `AUTH_APP_ORIGIN` origin aplikasi HTTPS, dan token operator sementara `AUTH_OWNER_BOOTSTRAP_TOKEN`. Jangan gunakan NEXT_PUBLIC_ untuk admin key. Gateway issuer JWT harus cocok `${SUPABASE_AUTH_URL}/auth/v1`; verifikasi di isolated target, jangan ganti signing keys sebagai workaround.
 
