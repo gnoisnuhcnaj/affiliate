@@ -3,8 +3,17 @@ import 'server-only'
 /** Browser mutations must originate at this application, not a sibling domain. */
 export function sameOriginMutation(request: Request): boolean {
   const origin = request.headers.get('origin')
+  if (!origin || origin === 'null') return false
   const configuredOrigin = process.env.AUTH_APP_ORIGIN?.trim()
-  return origin !== null && origin === new URL(request.url).origin && (!configuredOrigin || origin === configuredOrigin)
+  if (!configuredOrigin) return origin === new URL(request.url).origin
+  try {
+    // TLS may terminate at Openship: request.url can describe the internal hop.
+    // Trust only server configuration, never arbitrary X-Forwarded-* headers.
+    const canonical = new URL(configuredOrigin)
+    if (!['https:', 'http:'].includes(canonical.protocol) || canonical.username || canonical.password ||
+      canonical.pathname !== '/' || canonical.search || canonical.hash) return false
+    return origin === canonical.origin
+  } catch { return false }
 }
 
 /** Enforce the actual streamed byte count, not only a forgeable Content-Length. */

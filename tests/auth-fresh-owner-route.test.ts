@@ -32,6 +32,13 @@ describe('fresh owner route without legacy session', () => {
     expect(response.headers.get('cache-control')).toBe('no-store')
     expect((await db.select().from(teamMembers))[0].passwordHash).toBeNull()
   })
+  it('accepts the configured public origin when proxy request URL is internal', async () => {
+    const forwarded = new Request('http://0.0.0.0:3000/api/setup/owner', { method: 'POST', headers: {
+      origin: 'https://affiliate.example.test', 'x-auth-bootstrap-token': 'synthetic-operator-token', 'content-type': 'application/json',
+    }, body: JSON.stringify(body) })
+    expect((await POST(forwarded)).status).toBe(201)
+    expect(mocks.provision).toHaveBeenCalledOnce()
+  })
   it('rejects wrong token/origin before database access and disables when secret missing', async () => {
     expect((await POST(request('wrong'))).status).toBe(401)
     expect((await POST(request('synthetic-operator-token', 'https://other.example.test'))).status).toBe(403)
