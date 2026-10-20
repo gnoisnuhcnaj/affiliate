@@ -3,6 +3,8 @@ import { asc, eq, sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
 import { creators, freelancerProfiles } from '@/db/schema'
+import { provisionNewPrincipal, type ProvisionPrincipalInput } from './auth/provisioning'
+import { readAuthRuntimeConfig } from './auth/runtime-config'
 import { hashPassword, isValidPassword, isValidUsername, normalizeUsername } from './staff-auth'
 import { validateCreator } from './creators'
 import { formatFreelancerCode } from './freelance-types'
@@ -11,25 +13,50 @@ export async function listFreelancers(db: DbConnection) {
   const rows = await db.select({ id: freelancerProfiles.id, freelancerNumber: freelancerProfiles.freelancerNumber, creatorId: freelancerProfiles.creatorId, dateJoin: creators.dateJoin, username: freelancerProfiles.username, name: creators.name, archivedAt: freelancerProfiles.archivedAt, creatorArchivedAt: creators.archivedAt, employmentStatus: creators.employmentStatus, revision: freelancerProfiles.revision, createdAt: freelancerProfiles.createdAt }).from(freelancerProfiles).innerJoin(creators, eq(creators.id, freelancerProfiles.creatorId)).orderBy(asc(creators.nameKey))
   return rows.map(({ freelancerNumber, ...row }) => ({ ...row, freelancerCode: formatFreelancerCode(freelancerNumber) }))
 }
-export async function createFreelancer(db: DbConnection, input: { name: string; dateJoin: string; username: string; password: string }) {
+export type CreateFreelancerInput = {
+  id?: string; creatorId?: string; name: string; dateJoin: string; username: string; password?: string; email?: string; emailOwnershipConfirmed?: boolean
+}
+const ENROLLED_PASSWORD_SENTINEL = '!supabase-auth-managed!'
+
+export async function createFreelancer(db: DbConnection, input: CreateFreelancerInput,
+  options: { provider?: 'legacy' | 'supabase'; provision?: { scope: Omit<ProvisionPrincipalInput, 'realm' | 'principalId' | 'username' | 'email' | 'password' | 'emailOwnershipConfirmed'>; remote: (input: { email: string; password: string; operationId: string; emailOwnershipConfirmed: boolean }) => Promise<{ subject: string }> } } = {}) {
   const username = normalizeUsername(input.username)
-  if (!isValidUsername(username) || !isValidPassword(input.password) || input.password.length > 256) throw new Error('ID login 3–20 karakter dan password minimal 8 karakter')
+  if (!isValidUsername(username)) throw new Error('ID login 3–20 karakter tidak valid')
+  if (options.provider === 'supabase') {
+    if (!input.password || input.password.length < 12 || input.password.length > 256 || !input.email || input.emailOwnershipConfirmed !== true || !options.provision) throw new Error('Email, konfirmasi kepemilikan, dan password minimal 12 karakter diperlukan')
+    const creatorId = input.creatorId ?? nanoid(), id = input.id ?? nanoid()
+    const result = await provisionNewPrincipal(db, { ...options.provision.scope, realm: 'creator', principalId: id, username,
+      email: input.email, emailOwnershipConfirmed: true, password: input.password }, options.provision.remote, async tx => {
+      await tx.execute(sql`select pg_advisory_xact_lock(74293)`)
+      const clean = validateCreator({ name: input.name, dateJoin: input.dateJoin, employmentStatus: 'freelance' })
+      await tx.insert(creators).values({ id: creatorId, ...clean, nameKey: clean.name.toLowerCase() })
+      await tx.insert(freelancerProfiles).values({ id, creatorId, username, passwordHash: ENROLLED_PASSWORD_SENTINEL })
+      return username
+    })
+    return { id, state: result.state, identityId: result.identityId, operationId: result.operationId }
+  }
+  if (!input.password || !isValidPassword(input.password) || input.password.length > 256) throw new Error('Password minimal 8 karakter')
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(74293)`)
     const clean = validateCreator({ name: input.name, dateJoin: input.dateJoin, employmentStatus: 'freelance' })
     const creatorId = nanoid()
     await tx.insert(creators).values({ id: creatorId, ...clean, nameKey: clean.name.toLowerCase() })
     const id = nanoid()
-    await tx.insert(freelancerProfiles).values({ id, creatorId, username, passwordHash: hashPassword(input.password) })
+    await tx.insert(freelancerProfiles).values({ id, creatorId, username, passwordHash: hashPassword(input.password ?? '') })
     return { id }
   })
 }
 export async function updateFreelancer(db: DbConnection, id: string, input: { expectedRevision: number; username?: string; password?: string; name?: string; dateJoin?: string; archived?: boolean }) {
   const mappings = await principalMappings(db, 'creator', id)
+  let provider = process.env.AUTH_PROVIDER?.trim() || 'legacy'
+  try { provider = readAuthRuntimeConfig(process.env).provider } catch { provider = 'supabase' }
+  if (provider === 'supabase' && input.password !== undefined && !mappings.length) {
+    throw new Error('Kredensial lokal dinonaktifkan saat Supabase Auth aktif')
+  }
   if (mappings.length && (input.username !== undefined || input.password !== undefined)) {
     const [current] = await db.select({ username: freelancerProfiles.username }).from(freelancerProfiles).where(eq(freelancerProfiles.id, id)).limit(1)
     if (input.password !== undefined || (input.username !== undefined && normalizeUsername(input.username) !== current?.username)) {
-      throw new Error('Login sudah dikelola Auth pusat; gunakan operasi Login Auth untuk password')
+      throw new Error('Login sudah dikelola Auth pusat; gunakan aksi Reset password terpisah')
     }
   }
   await revokePrincipalSessions(db, 'creator', id)

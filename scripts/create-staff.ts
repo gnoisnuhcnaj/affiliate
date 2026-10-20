@@ -75,6 +75,12 @@ function resolveEnv(key: string): string | undefined {
   return envVars[key] ?? process.env[key]
 }
 
+const configuredProvider = resolveEnv('AUTH_PROVIDER')?.trim() || 'legacy'
+if (configuredProvider !== 'legacy') {
+  console.error('staff:create hanya tersedia saat AUTH_PROVIDER=legacy; kelola akun melalui dashboard Auth.')
+  process.exit(1)
+}
+
 async function main(): Promise<void> {
   const migrationsFolder = path.join(process.cwd(), 'drizzle')
 

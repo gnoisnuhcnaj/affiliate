@@ -10,64 +10,97 @@ import { requireCompanyOwner } from './admin-access'
 
 export type ProvisionPrincipalInput = {
   issuer: string; organizationId: string; applicationId: string; realm: AuthRealm; principalId: string
-  actorStaffId: string; email: string; password: string; emailOwnershipConfirmed: boolean
+  actorStaffId: string; email: string; password: string; emailOwnershipConfirmed: boolean; username?: string
 }
 type RemoteProvision = (input: { email: string; password: string; operationId: string; emailOwnershipConfirmed: boolean }) => Promise<{ subject: string }>
+type ReserveLocalPrincipal = (tx: DbConnection) => Promise<string>
 const invalid = () => new Error('Provisioning tidak diizinkan atau identitas sudah terdaftar')
 
-/** No cross-service transaction exists. A reserved identity never falls back to
- * legacy; ambiguous remote outcomes remain blocked for explicit reconciliation.
- */
-export async function provisionPrincipal(db: DbConnection, input: ProvisionPrincipalInput, remote: RemoteProvision) {
+function validateCredentials(input: ProvisionPrincipalInput) {
   const email = input.email.trim().toLowerCase()
   if (!z.email().safeParse(email).success || input.emailOwnershipConfirmed !== true || input.password.length < 12 || input.password.length > 256) throw invalid()
-  await requireCompanyOwner(db, input, input.actorStaffId)
+  return email
+}
 
-  let username: string | null
+async function assertPrincipalEligible(db: DbConnection, input: ProvisionPrincipalInput, username: string) {
   if (input.realm === 'staff') {
-    const [member] = await db.select().from(teamMembers).where(eq(teamMembers.id, input.principalId)).limit(1)
-    if (!member || member.type !== 'human' || member.status !== 'active') throw invalid()
-    username = member.username
-  } else {
-    const [row] = await db.select({ profile: freelancerProfiles, creator: creators }).from(freelancerProfiles)
-      .innerJoin(creators, eq(creators.id, freelancerProfiles.creatorId)).where(eq(freelancerProfiles.id, input.principalId)).limit(1)
-    if (!row || row.profile.archivedAt || row.creator.archivedAt || row.creator.employmentStatus !== 'freelance') throw invalid()
-    username = row.profile.username
+    const [member] = await db.select({ username: teamMembers.username, type: teamMembers.type, status: teamMembers.status })
+      .from(teamMembers).where(eq(teamMembers.id, input.principalId)).limit(1)
+    if (!member || member.type !== 'human' || member.status !== 'active' || member.username !== username) throw invalid()
+    return
   }
-  if (!username || await findPrincipalEnrollment(db, input)) throw invalid()
+  const [row] = await db.select({ profile: freelancerProfiles, creator: creators }).from(freelancerProfiles)
+    .innerJoin(creators, eq(creators.id, freelancerProfiles.creatorId)).where(eq(freelancerProfiles.id, input.principalId)).limit(1)
+  if (!row || row.profile.archivedAt || row.creator.archivedAt || row.creator.employmentStatus !== 'freelance' || row.profile.username !== username) throw invalid()
+}
+
+async function insertReservation(db: DbConnection, input: ProvisionPrincipalInput, identityId: string, operationId: string,
+  username: string, email: string, reserveLocal: ReserveLocalPrincipal) {
+  await db.transaction(async tx => {
+    const connection = tx as DbConnection
+    await requireCompanyOwner(connection, input, input.actorStaffId)
+    const actualUsername = await reserveLocal(connection)
+    if (actualUsername !== username) throw invalid()
+    await assertPrincipalEligible(connection, input, username)
+    if (await findPrincipalEnrollment(connection, input)) throw invalid()
+    await connection.insert(iamIdentities).values({ id: identityId, issuer: input.issuer, realm: input.realm, username, email })
+    await connection.insert(iamPrincipalMappings).values({ id: randomUUID(), identityId, organizationId: input.organizationId, applicationId: input.applicationId,
+      realm: input.realm, staffId: input.realm === 'staff' ? input.principalId : null, creatorProfileId: input.realm === 'creator' ? input.principalId : null })
+    await connection.insert(iamProvisionOperations).values({ id: operationId, identityId, createdByStaffId: input.actorStaffId, emailOwnershipConfirmed: true })
+    await connection.insert(iamAudit).values({ id: randomUUID(), identityId, actorStaffId: input.actorStaffId, action: 'provision_requested' })
+  })
+}
+
+async function markUncertain(db: DbConnection, input: ProvisionPrincipalInput, identityId: string, operationId: string) {
+  await db.transaction(async tx => {
+    const connection = tx as DbConnection
+    await connection.update(iamIdentities).set({ state: 'uncertain' }).where(eq(iamIdentities.id, identityId))
+    await connection.update(iamProvisionOperations).set({ state: 'uncertain' }).where(eq(iamProvisionOperations.id, operationId))
+    await connection.insert(iamAudit).values({ id: randomUUID(), identityId, actorStaffId: input.actorStaffId, action: 'provision_uncertain' })
+  })
+}
+
+/** Reserves the local principal and IAM identity atomically; provider I/O stays outside the transaction. */
+export async function provisionNewPrincipal(db: DbConnection, input: ProvisionPrincipalInput, remote: RemoteProvision,
+  reserveLocal: ReserveLocalPrincipal) {
+  const email = validateCredentials(input)
+  await requireCompanyOwner(db, input, input.actorStaffId)
   const identityId = randomUUID()
   const operationId = randomUUID()
-  await db.transaction(async tx => {
-    await tx.insert(iamIdentities).values({ id: identityId, issuer: input.issuer, realm: input.realm, username, email })
-    await tx.insert(iamPrincipalMappings).values({ id: randomUUID(), identityId, organizationId: input.organizationId, applicationId: input.applicationId,
-      realm: input.realm, staffId: input.realm === 'staff' ? input.principalId : null, creatorProfileId: input.realm === 'creator' ? input.principalId : null })
-    await tx.insert(iamProvisionOperations).values({ id: operationId, identityId, createdByStaffId: input.actorStaffId, emailOwnershipConfirmed: true })
-    await tx.insert(iamAudit).values({ id: randomUUID(), identityId, actorStaffId: input.actorStaffId, action: 'provision_requested' })
-  })
+  const username = input.username
+  if (!username) throw invalid()
+  await insertReservation(db, input, identityId, operationId, username, email, reserveLocal)
+
   let subject: string
   try {
     const result = await remote({ email, password: input.password, operationId, emailOwnershipConfirmed: true })
     if (!z.uuid().safeParse(result.subject).success) throw invalid()
     subject = result.subject
   } catch {
-    await db.transaction(async tx => {
-      await tx.update(iamIdentities).set({ state: 'uncertain' }).where(eq(iamIdentities.id, identityId))
-      await tx.update(iamProvisionOperations).set({ state: 'uncertain' }).where(eq(iamProvisionOperations.id, operationId))
-      await tx.insert(iamAudit).values({ id: randomUUID(), identityId, actorStaffId: input.actorStaffId, action: 'provision_uncertain' })
-    })
+    await markUncertain(db, input, identityId, operationId)
     return { state: 'uncertain' as const, identityId, operationId }
   }
-  // Preserve the returned UUID even if final local commit fails. Never delete
-  // the remote user as compensation; an operator can reconcile this operation.
+
+  // Retain a returned UUID before finalization can fail; recovery verifies this exact subject.
   await db.update(iamProvisionOperations).set({ remoteSubject: subject }).where(eq(iamProvisionOperations.id, operationId))
-  await db.transaction(async tx => {
-    await tx.update(iamIdentities).set({ subject, state: 'provisioned' }).where(eq(iamIdentities.id, identityId))
-    await tx.update(iamProvisionOperations).set({ state: 'provisioned' }).where(eq(iamProvisionOperations.id, operationId))
-    if (input.realm === 'staff') {
-      await tx.insert(iamMemberships).values({ organizationId: input.organizationId, identityId })
-      await tx.insert(iamGrants).values({ organizationId: input.organizationId, applicationId: input.applicationId, identityId })
-    }
-    await tx.insert(iamAudit).values({ id: randomUUID(), identityId, actorStaffId: input.actorStaffId, action: 'provision_completed' })
-  })
+  try {
+    await db.transaction(async tx => {
+      const connection = tx as DbConnection
+      await requireCompanyOwner(connection, input, input.actorStaffId)
+      await assertPrincipalEligible(connection, input, username ?? '')
+      const enrollment = await findPrincipalEnrollment(connection, input)
+      if (!enrollment || !enrollment.mapping.active || !enrollment.identity.active || enrollment.identity.state !== 'pending') throw invalid()
+      await connection.update(iamIdentities).set({ subject, state: 'provisioned' }).where(eq(iamIdentities.id, identityId))
+      await connection.update(iamProvisionOperations).set({ state: 'provisioned' }).where(eq(iamProvisionOperations.id, operationId))
+      if (input.realm === 'staff') {
+        await connection.insert(iamMemberships).values({ organizationId: input.organizationId, identityId })
+        await connection.insert(iamGrants).values({ organizationId: input.organizationId, applicationId: input.applicationId, identityId })
+      }
+      await connection.insert(iamAudit).values({ id: randomUUID(), identityId, actorStaffId: input.actorStaffId, action: 'provision_completed' })
+    })
+  } catch {
+    await markUncertain(db, input, identityId, operationId)
+    return { state: 'uncertain' as const, identityId, operationId }
+  }
   return { state: 'provisioned' as const, identityId, operationId }
 }

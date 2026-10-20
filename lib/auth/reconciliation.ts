@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import type { DbConnection } from '@/db'
-import { iamAudit, iamGrants, iamIdentities, iamMemberships, iamPrincipalMappings, iamProvisionOperations, teamMembers } from '@/db/schema'
+import { creators, freelancerProfiles, iamAudit, iamGrants, iamIdentities, iamMemberships, iamPrincipalMappings, iamProvisionOperations, teamMembers } from '@/db/schema'
 import { requireCompanyOwner } from './admin-access'
 
 type ReconciliationInput = { operationId: string; subject: string; organizationId: string; applicationId: string; issuer: string; actorStaffId: string; bootstrap?: boolean }
@@ -26,14 +26,14 @@ export async function reconcileProvisioning(db: DbConnection, input: Reconciliat
   let activateFreshOwner = false
   if (input.bootstrap) {
     const [actor] = await db.select().from(teamMembers).where(eq(teamMembers.id, input.actorStaffId)).limit(1)
-    const [proof] = await db.select().from(iamAudit).where(and(eq(iamAudit.identityId, row.identity.id), eq(iamAudit.action, 'owner_bootstrap_requested'))).limit(1)
     const [freshProof] = await db.select().from(iamAudit).where(and(eq(iamAudit.identityId, row.identity.id),
       eq(iamAudit.actorStaffId, input.actorStaffId), eq(iamAudit.action, 'fresh_owner_requested'))).limit(1)
+    const [actorMapping] = await db.select().from(iamPrincipalMappings).where(eq(iamPrincipalMappings.id, row.mapping.id)).limit(1)
+    const [target] = await db.select().from(teamMembers).where(eq(teamMembers.id, row.mapping.staffId ?? '')).limit(1)
     activateFreshOwner = Boolean(freshProof && actor?.status === 'inactive' && actor.passwordHash === null &&
-      actor.username === row.identity.username && row.mapping.active && row.identity.active)
-    const validActorState = activateFreshOwner || Boolean(proof && actor?.status === 'active')
+      actor.username === row.identity.username && actorMapping?.active && row.identity.active && target?.status === 'inactive' && target.passwordHash === null)
     const owners = await db.select().from(iamMemberships).where(and(eq(iamMemberships.organizationId, input.organizationId), eq(iamMemberships.role, 'owner'))).limit(1)
-    if (!actor || actor.type !== 'human' || actor.role !== 'admin' || !validActorState || owners.length ||
+    if (!actor || actor.type !== 'human' || actor.role !== 'admin' || !activateFreshOwner || owners.length ||
       row.operation.createdByStaffId !== actor.id || row.mapping.staffId !== actor.id || row.identity.realm !== 'staff') throw new Error('Pemulihan bootstrap ditolak')
   } else await requireCompanyOwner(db, input, input.actorStaffId)
   const remote = await lookup(input.subject)
@@ -41,8 +41,25 @@ export async function reconcileProvisioning(db: DbConnection, input: Reconciliat
     throw new Error('Bukti operasi remote tidak cocok')
   }
   await db.transaction(async tx => {
+    const connection = tx as DbConnection
+    if (!input.bootstrap) await requireCompanyOwner(connection, input, input.actorStaffId)
+    const [mapping] = await tx.select().from(iamPrincipalMappings).where(eq(iamPrincipalMappings.id, row.mapping.id)).limit(1)
+    if (!mapping?.active || mapping.identityId !== row.identity.id) throw new Error('Reservasi sudah dicabut')
+    if (row.identity.realm === 'staff') {
+      const [staff] = await tx.select().from(teamMembers).where(eq(teamMembers.id, mapping.staffId ?? '')).limit(1)
+      if (!staff || staff.type !== 'human' || staff.username !== row.identity.username ||
+        (activateFreshOwner ? staff.status !== 'inactive' || staff.role !== 'admin' || staff.passwordHash !== null : staff.status !== 'active')) {
+        throw new Error('Principal sudah berubah')
+      }
+    } else {
+      const [target] = await tx.select({ profile: freelancerProfiles, creator: creators }).from(freelancerProfiles)
+        .innerJoin(creators, eq(creators.id, freelancerProfiles.creatorId)).where(eq(freelancerProfiles.id, mapping.creatorProfileId ?? '')).limit(1)
+      if (!target || target.profile.archivedAt || target.creator.archivedAt || target.creator.employmentStatus !== 'freelance' || target.profile.username !== row.identity.username) {
+        throw new Error('Principal sudah berubah')
+      }
+    }
     const [updated] = await tx.update(iamIdentities).set({ subject: input.subject, state: 'provisioned' })
-      .where(and(eq(iamIdentities.id, row.identity.id), eq(iamIdentities.revision, row.identity.revision), eq(iamIdentities.state, row.identity.state))).returning()
+      .where(and(eq(iamIdentities.id, row.identity.id), eq(iamIdentities.revision, row.identity.revision), eq(iamIdentities.state, row.identity.state), eq(iamIdentities.active, true))).returning()
     if (!updated) throw new Error('Identitas sudah berubah')
     await tx.update(iamProvisionOperations).set({ remoteSubject: input.subject, state: 'provisioned' }).where(eq(iamProvisionOperations.id, row.operation.id))
     if (row.identity.realm === 'staff') {
@@ -51,7 +68,7 @@ export async function reconcileProvisioning(db: DbConnection, input: Reconciliat
     }
     if (activateFreshOwner) {
       const [activated] = await tx.update(teamMembers).set({ status: 'active' }).where(and(eq(teamMembers.id, input.actorStaffId),
-        eq(teamMembers.status, 'inactive'), eq(teamMembers.role, 'admin'), eq(teamMembers.type, 'human'))).returning()
+        eq(teamMembers.status, 'inactive'), eq(teamMembers.role, 'admin'), eq(teamMembers.type, 'human'), eq(teamMembers.username, row.identity.username))).returning()
       if (!activated) throw new Error('Reservasi pengelola sudah berubah')
     }
     await tx.insert(iamAudit).values({ id: randomUUID(), identityId: row.identity.id, actorStaffId: input.actorStaffId, action: 'provision_reconciled' })

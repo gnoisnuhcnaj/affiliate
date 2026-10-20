@@ -9,7 +9,7 @@ import type { SupabaseRuntimeConfig } from './runtime-config'
 
 type OwnerCredentials = { email: string; password: string; emailOwnershipConfirmed: boolean }
 type RemoteProvision = (input: OwnerCredentials & { operationId: string }) => Promise<{ subject: string }>
-type Reservation = { identityId: string; mappingId: string; operationId: string; staffId: string; fresh: boolean }
+type Reservation = { identityId: string; mappingId: string; operationId: string; staffId: string }
 
 export class OwnerSetupClosedError extends Error {
   constructor() { super('Setup awal sudah tertutup: staff atau registry perusahaan sudah ada') }
@@ -40,11 +40,11 @@ async function reserveOwner(db: DbConnection, config: SupabaseRuntimeConfig, res
   await db.insert(iamProvisionOperations).values({ id: reservation.operationId, identityId: reservation.identityId,
     createdByStaffId: reservation.staffId, emailOwnershipConfirmed: true })
   await db.insert(iamAudit).values({ id: randomUUID(), identityId: reservation.identityId, actorStaffId: reservation.staffId,
-    action: reservation.fresh ? 'fresh_owner_requested' : 'owner_bootstrap_requested' })
+    action: 'fresh_owner_requested' })
 }
 
 async function provisionReservedOwner(db: DbConnection, config: SupabaseRuntimeConfig, reservation: Reservation, input: OwnerCredentials, remote: RemoteProvision) {
-  const { identityId, operationId, staffId, fresh } = reservation
+  const { identityId, operationId, staffId } = reservation
   let subject: string
   try {
     const result = await remote({ ...input, operationId })
@@ -65,24 +65,13 @@ async function provisionReservedOwner(db: DbConnection, config: SupabaseRuntimeC
     await tx.update(iamProvisionOperations).set({ state: 'provisioned' }).where(eq(iamProvisionOperations.id, operationId))
     await tx.insert(iamMemberships).values({ organizationId: config.organizationId, identityId, role: 'owner' })
     await tx.insert(iamGrants).values({ organizationId: config.organizationId, applicationId: config.applicationId, identityId })
-    if (fresh) await tx.update(teamMembers).set({ status: 'active' }).where(eq(teamMembers.id, staffId))
-    await tx.insert(iamAudit).values({ id: randomUUID(), identityId, actorStaffId: staffId,
-      action: fresh ? 'fresh_owner_completed' : 'owner_bootstrap_completed' })
+    const [activated] = await tx.update(teamMembers).set({ status: 'active' }).where(eq(teamMembers.id, staffId)).returning()
+    if (!activated) throw new Error('Reservasi owner berubah sebelum aktivasi')
+    await tx.insert(iamAudit).values({ id: randomUUID(), identityId, actorStaffId: staffId, action: 'fresh_owner_completed' })
   })
   return { state: 'provisioned' as const, identityId, operationId, staffId }
 }
 
-/** Existing-account migration: the route requires an active admin plus operator token. */
-export async function bootstrapCompanyOwner(db: DbConnection, config: SupabaseRuntimeConfig,
-  input: OwnerCredentials & { staffId: string }, remote: RemoteProvision,
-) {
-  const credentials = validatedCredentials(input)
-  const [staff] = await db.select().from(teamMembers).where(eq(teamMembers.id, input.staffId)).limit(1)
-  if (!staff || staff.type !== 'human' || staff.status !== 'active' || staff.role !== 'admin' || !staff.username) throw new Error('Admin aktif diperlukan')
-  const reservation: Reservation = { identityId: randomUUID(), mappingId: randomUUID(), operationId: randomUUID(), staffId: staff.id, fresh: false }
-  await db.transaction(async tx => { await reserveOwner(tx as DbConnection, config, reservation, staff.username!, credentials.email) })
-  return provisionReservedOwner(db, config, reservation, credentials, remote)
-}
 
 /** Empty-install setup: no legacy credential or authenticated session required. */
 export async function createFirstSupabaseOwner(db: DbConnection, config: SupabaseRuntimeConfig,
@@ -92,7 +81,7 @@ export async function createFirstSupabaseOwner(db: DbConnection, config: Supabas
   const username = normalizeUsername(input.username)
   const name = input.name.trim()
   if (!name || name.length > 100 || !isValidUsername(username)) throw new Error('Nama atau username tidak valid')
-  const reservation: Reservation = { identityId: randomUUID(), mappingId: randomUUID(), operationId: randomUUID(), staffId: randomUUID(), fresh: true }
+  const reservation: Reservation = { identityId: randomUUID(), mappingId: randomUUID(), operationId: randomUUID(), staffId: randomUUID() }
   await db.transaction(async tx => {
     await tx.execute(sql`select pg_advisory_xact_lock(740019)`)
     // Serialize the empty check with ordinary writes too, not just setup callers.

@@ -169,6 +169,7 @@ export async function usernameTaken(
 export async function createTeamMember(
   db: DbConnection,
   body: {
+    id?: string
     name: string
     type: TeamMemberType
     notes?: string
@@ -178,7 +179,7 @@ export async function createTeamMember(
     allowedPages?: string[] | null
   },
 ): Promise<string> {
-  const id = nanoid()
+  const id = body.id ?? nanoid()
   await db.insert(teamMembers).values({
     id,
     name: body.name.trim(),
@@ -209,10 +210,15 @@ export interface TeamMemberUpdates {
 /** Deactivating (status inactive) keeps the row — past attribution stays resolvable. */
 export async function updateTeamMember(db: DbConnection, id: string, updates: TeamMemberUpdates): Promise<void> {
   const mappings = await principalMappings(db, 'staff', id)
+  let provider = process.env.AUTH_PROVIDER?.trim() || 'legacy'
+  try { provider = (await import('./auth/runtime-config')).readAuthRuntimeConfig(process.env).provider } catch { provider = 'supabase' }
+  if (provider === 'supabase' && !mappings.length && (updates.username !== undefined || updates.passwordHash !== undefined)) {
+    throw new Error('Kredensial lokal dinonaktifkan saat Supabase Auth aktif')
+  }
   if (mappings.length && (updates.username !== undefined || updates.passwordHash !== undefined || updates.type === 'agent')) {
     const [current] = await db.select({ username: teamMembers.username }).from(teamMembers).where(eq(teamMembers.id, id)).limit(1)
     if (updates.passwordHash !== undefined || updates.type === 'agent' || updates.username !== current?.username) {
-      throw new Error('Login sudah dikelola Auth pusat; gunakan operasi Login Auth untuk password, bukan kredensial lokal')
+      throw new Error('Login sudah dikelola Auth pusat; gunakan endpoint pengelolaan password, bukan kredensial lokal')
     }
   }
   if (updates.status === 'inactive' || updates.role !== undefined || updates.allowedPages !== undefined || updates.canManageAffiliateLinks !== undefined) {
