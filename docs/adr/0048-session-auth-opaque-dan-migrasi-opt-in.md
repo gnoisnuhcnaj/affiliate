@@ -4,6 +4,8 @@ Tanggal: 2026-10-18
 Status: implementasi lokal dalam verifikasi; aktivasi produksi belum disetujui/terverifikasi
 Terkait: ADR-0010, ADR-0011, ADR-0016, ADR-0047
 
+Update 2026-10-20: owner fresh-start Supabase berhasil login/logout/login ulang menurut konfirmasi user. Kewajiban MFA di bawah digantikan ADR-0050; workflow migrasi per-orang dan bootstrap existing-owner digantikan pengelolaan akun native ADR-0051. Detail session/IAM/no-downgrade tetap berlaku. Bukti login tidak menggantikan verifikasi refresh/recovery/backup/SSO.
+
 ## Keputusan
 
 Release pertama menggunakan Supabase password API melalui SDK resmi server-only, dengan session aplikasi opaque di database. Ini shared identity dengan session per aplikasi, bukan SSO lintas website. Username/password tetap menjadi input login; email nyata di-resolve server dari identity yang dipetakan eksplisit. Tidak memakai OAuth beta atau merotasi signing key.

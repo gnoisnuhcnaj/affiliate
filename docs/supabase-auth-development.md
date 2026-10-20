@@ -1,6 +1,6 @@
 # Supabase Auth Development
 
-Status: isolated test-environment specification and local opt-in runtime implementation, 2026-10-18. No staging infrastructure or test accounts provisioned; production authentication has not switched. Separately, the user configured the existing production gateway/Auth and supplied logs showing Auth startup migrations; see `supabase-auth-readiness.md` for provenance and limits. Production remains out of bounds for test fixtures.
+Status diperbarui 2026-10-20: owner fresh-start Supabase sudah berhasil login/logout/login ulang di produksi menurut konfirmasi user. Staging tidak dibuat dan production tetap di luar batas fixture tests. Dokumentasi ini menyimpan spesifikasi isolated testing dan checkpoint historis; status terbaru serta batas bukti ada di `supabase-auth-readiness.md`. Cleanup ADR-0051 menghapus workflow migrasi dan memindahkan create/reset ke pengelolaan akun biasa; perubahan cleanup masih lokal sampai rilis terpisah disetujui.
 
 ## Current login policy — 2026-10-20
 
@@ -17,7 +17,7 @@ User selected username/password-only login for every staff role, including admin
 
 ## Current initial-release decision: production first, no separate staging
 
-Updated decision confirmed 2026-10-18: user cancelled staging and clarified that the production instance is not used by anyone. Backup was explicitly waived as a prerequisite for this initial rollout. Preserve all existing data; no database reset/deletion, credential rotation or bulk account migration is implied. Release through GitHub → Openship with legacy login first, then explicitly enroll the approved real owner through the UI and verify actual login/MFA/session behavior. Do not run fixture tests against production. Backup/restore has not been verified; establish it before operational use.
+Keputusan 2026-10-18: user membatalkan staging dan menegaskan instance belum dipakai; backup diwaive sebagai prasyarat initial rollout. Keputusan berikutnya memilih fresh start, bukan enroll legacy owner. Reset exact19baris/11tabel dan dua media memperoleh persetujuan terpisah, sudah selesai, lalu owner native berhasil login/logout/login ulang. Itu bukan izin reset/credential rotation baru. Release tetap GitHub → Openship setelah instruksi push konkret. Fixture tests tidak memakai produksi; backup/restore belum diverifikasi dan perlu disiapkan sebelum operasional rutin.
 
 The earlier same-VPS staging plan and three-file staging-only branch remain historical/unused. Do not run their setup/clone instructions for this rollout. Host resource inspection showed approximately1GiB available RAM,20GiB available disk and no swap-out during the short vmstat sample; this is not a sustained load test. The specifications below remain requirements only if isolated testing is selected again, not prerequisites to create a cancelled staging stack.
 
@@ -49,7 +49,7 @@ Before any remote setup, obtain the chosen staging provider/host, ownership/auth
 | Storage | No production storage credentials; Auth tests do not require media uploads |
 | Application provider | Existing legacy login unchanged until a tested opt-in runtime adapter is implemented |
 
-`lib/auth/runtime-config.ts` now selects opt-in runtime provider configuration, default legacy. `AUTH_PROVIDER=supabase` plus required settings makes explicit per-account provisioning available; it does not automatically migrate users. Existing enrolled markers block legacy fallback even if configuration is disabled. Do not enable on production before release gates.
+`lib/auth/runtime-config.ts` selects provider configuration, default legacy. `AUTH_PROVIDER=supabase` plus required settings selects native provisioning in normal account forms (ADR-0051); it does not automatically migrate existing local users. Enrolled markers block legacy fallback even if configuration is disabled. Production owner is already enrolled through fresh setup; do not rerun setup or use test fixtures there.
 
 Runtime uses official server-only SDK `supabase-client.ts`, `identity-store.ts`, opaque `session-store.ts`/`session-refresh.ts`, MFA challenge and explicit provisioning/reset/reconciliation. The original `provider.ts`/`supabase-server.ts` transport remains a mock-tested preparation seam, not the live token-retaining session implementation. Tests inject fake provider HTTP or dependencies and in-memory PGlite; no real credentials or network calls. See ADR-0048 for authority, no-downgrade, refresh uncertainty and owner recovery boundaries.
 
@@ -61,7 +61,7 @@ Run the focused mock/regression checks without opening app PGlite:
 pnpm exec vitest run tests/auth-application-access.test.ts tests/supabase-auth-adapter.test.ts tests/auth-provider-config.test.ts tests/staff-auth.test.ts tests/session-token.test.ts
 ```
 
-Full suite/build requires the development server to be stopped gracefully. Login MFA and per-account migration UI changed; Affiliate-QC browser verification is required before declaring UI complete. Live provider/session acceptance remains pending. Fullsuite checkpoints and build pass do not remove isolated integration/restore requirements.
+Full suite/build requires the development server to be stopped gracefully. Normal Staff/Creator create/reset UI changed under ADR-0051; Affiliate-QC browser verification is required before declaring UI complete. Use real components with mock APIs, never real credentials/provider targets. Owner login/logout/login is user-confirmed; live provisioning/reset/refresh expiry/recovery remain unverified. Fullsuite/build passes do not establish restore or full provider lifecycle acceptance.
 
 ## Separate app test data
 

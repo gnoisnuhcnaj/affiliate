@@ -1,7 +1,7 @@
 # Login password tanpa autentikator wajib
 
 Tanggal: 2026-10-20
-Status: diterima; implementasi lokal diuji, deployment/login nyata menunggu verifikasi
+Status: diterima; di-deploy, login/logout/login ulang nyata dikonfirmasi user pada 2026-10-20
 Menggantikan: kewajiban MFA admin pada ADR-0048/0049, bukan pemisahan identity/authorization
 
 ## Konteks
@@ -25,4 +25,4 @@ Password unik kuat dan rate limiting tetap diperlukan, tetapi tidak menggantikan
 
 Tests database in-memory/provider mocks menguji admin AAL1 login langsung tanpa mfaStart, currentrole gate menerima sessionvalid dan menolak setelah grant dicabut. Route tests memastikan app cookie langsung, stale challenge cleared, no secret/session dalam responseJSON, rate-limit/outage tidak menerbitkan session. Existing refresh/AAL2 guards tetap diuji.
 
-Browser fixture komponen asli: blank2invalid/noHTTP/submitenabled, validonerequest/redirectcontent/noMFAfield, invalidpasswordgenericerror/noredirect/noMFAfield. API/provider fake, bukan bukti login produksi. Seluruh tab Affiliate-QC ditutup dan fixtureSIGTERM. Perlu live login+logout+login setelah push/deploy terarah. Dua oldmedia yang sebelumnya disetujui dihapus masih pending, bukan dianggap selesai.
+Browser fixture komponen asli: blank2invalid/noHTTP/submitenabled, validonerequest/redirectcontent/noMFAfield, invalidpasswordgenericerror/noredirect/noMFAfield. API/provider fake, bukan bukti login produksi. Seluruh tab Affiliate-QC ditutup dan fixtureSIGTERM. Update setelah rilis2e356df/53af06a: user mengonfirmasi dashboard terbuka, logout menolak halaman terlindungi dan login ulang berhasil. Dua oldmedia yang disetujui sudah dihapus dan HEAD memverifikasi tidak ada. Refresh expiry, reset/recovery, SMTP dan backup/restore tetap belum terverifikasi; bukan disimpulkan lolos dari login ini. Alur migrasi form pada checkpoint sebelumnya digantikan pengelolaan akun native ADR-0051.

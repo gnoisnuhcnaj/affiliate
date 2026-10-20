@@ -4,6 +4,8 @@ Tanggal: 2026-10-19
 Status: diterima; implementasi lokal, reset/deploy/pendaftaran nyata belum dilakukan
 Terkait: ADR-0010, ADR-0047, ADR-0048
 
+Update 2026-10-20: reset tepat19baris/11tabel dan dua media yang disetujui sudah selesai; owner native berhasil didaftarkan dan login/logout/login ulang dikonfirmasi user. Jangan menjalankan ulang reset atau setup. MFA wajib pada checkpoint di bawah digantikan ADR-0050. ADR-0051 menghapus bootstrap existing-owner/migrasi, tetapi mempertahankan fresh setup dan recovery proof pada keputusan ini.
+
 ## Konteks
 
 User memilih memulai seluruh data Affiliate dari nol dan mendaftarkan admin baru langsung ke Supabase, bukan memigrasikan login lama. Inventori read-only dari terminal VPS menunjukkan19baris pada11tabel aplikasi, seluruh IAM kosong dan auth.users0. Pemilihan scope bukan konfirmasi perintah penghapusan; backup initial instance sebelumnya diwaive user. Jangan menghapus data sampai target konkret disetujui.

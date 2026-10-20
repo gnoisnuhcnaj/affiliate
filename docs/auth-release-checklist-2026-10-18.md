@@ -1,14 +1,14 @@
 # Auth Release Checklist
 
 Tanggal: 2026-10-18
-Status: **initial production rollout under preparation, live login not yet verified**. On 2026-10-18 the user clarified that the production instance is not used by anyone, declined a separate staging deployment, and waived backup as a prerequisite for this initial release. Preserve all existing data; this is not permission to reset/delete databases, overwrite secrets or claim backup/restore was tested. Release code with legacy login first, then explicitly enroll the approved first real owner and verify actual Auth behavior. Implementasi lokal bukan bukti readiness remote. Referensi keputusan ADR-0047/0048.
+Status pada checkpoint awal 2026-10-18 (historis; hasil terkini ada di bagian berikut): **initial production rollout under preparation, live login not yet verified**. On 2026-10-18 the user clarified that the production instance is not used by anyone, declined a separate staging deployment, and waived backup as a prerequisite for this initial release. Preserve all existing data; this is not permission to reset/delete databases, overwrite secrets or claim backup/restore was tested. Release code with legacy login first, then explicitly enroll the approved first real owner and verify actual Auth behavior. Implementasi lokal bukan bukti readiness remote. Referensi keputusan ADR-0047/0048.
 
 ## Status terkini — 2026-10-20
 
 - Reset19baris pada11tabel yang disetujui user telah COMMIT melalui SQLguard/checksum. Aplikasi sudah dinyalakan kembali; pendaftaran ownerSupabase baru dilaporkan berhasil. Auth/IAM kosong diverifikasi sebelum reset, bukan berarti kosong setelah owner dibuat. Jangan menjalankan reset ulang.
-- ErrorOrigin diperbaiki034d1d2; setelah issuer GoTrue dilengkapi operator, user melihat form MFA. **Dashboard/loginSupabase akhir belum terverifikasi**; laporan sukses sebelumnya dikoreksi user. Dua oldmedia yang disetujui untuk dihapus masih tersisa.
+- ErrorOrigin diperbaiki034d1d2 dan issuer GoTrue dilengkapi operator. Patch password-only2e356df/53af06a sudah di-push dan di-deploy; user mengonfirmasi dashboard Supabase terbuka, logout/protected-page redirect dan login ulang berhasil. Dua exact oldmedia sudah dihapus; HEAD memastikan keduanya tidak ada. Reset/media cleanup selesai, jangan diulang.
 - User memilih **tanpa autentikator** (ADR-0050). Patch password-only admin/staff mempertahankan authorization/revocation/rate limit; tidak reset akun atau menghapus faktor. Setelah deploy, gunakan username/password owner yang sama. Uji logout/login ulang, bukan setupulang.
-- Local browserfixture password-only blankvalidation/noHTTP, validonerequest/redirectcontent/noMFA, invalidpasswordgenericerror/noredirect lolos. Route/regresi adminAAL1/grantrevocation lolos; fullsuite1294tests/156files, ESLint errorgate, TypeScript dan no-secret productionbuild lolos. Warning broadlocaldata tracing masih ada. Patch belum dipush/deploy dan password-only login nyata belum diverifikasi. Catatan MFA wajib pada bagian lama di bawah digantikan ADR-0050.
+- Local browserfixture password-only blankvalidation/noHTTP, validonerequest/redirectcontent/noMFA, invalidpasswordgenericerror/noredirect lolos. Route/regresi adminAAL1/grantrevocation lolos; fullsuite1294tests/156files, ESLint errorgate, TypeScript dan no-secret productionbuild lolos. Warning broadlocaldata tracing masih ada. Patch password-only sudah dirilis dan login nyata dikonfirmasi user. Cleanup ADR-0051 untuk UI/backend khusus migrasi sudah diimplementasikan lokal; create/reset dipindah ke form Staff/Creator biasa. Belum termasuk rilis tersebut; kode sudah di-commit efb2e54 pada branch cleanup/auth-native-accounts, belum di-push/deploy. Verifikasi lokal terperinci dicatat pada ADR-0051. Catatan MFA wajib dan migrasi akun pada bagian historis di bawah digantikan ADR-0050/0051. Refresh expiry, password reset/recovery, SMTP, backup/restore dan aplikasi kedua belum diklaim lolos.
 
 ## Fresh-start decision — 2026-10-19 (historical)
 
@@ -37,7 +37,9 @@ Freshsetup local check:1286tests/155files passed; lint errorgate and build witho
 - Screenshot capture gagal dengan `CdpRequestTimeoutError: Page.captureScreenshot`. Bukti browser adalah DOM/interaksi, **bukan visual screenshot pass**. Semua tab QC ditutup, fixture server dihentikan SIGTERM; tidak membuka data/pg.
 - `test:auth:integration` fail-fast tanpa approval target (expected nonzero). Harness live tidak dijalankan terhadap server mana pun; tidak ada remote fixture/user/email dibuat. Guard menolak production known host dan membutuhkan exact staging-origin approval; marker bukan bukti isolasi sebenarnya.
 
-## Gate yang BELUM terpenuhi
+## Gate pada checkpoint awal (historis; sebagian sudah selesai)
+
+Owner registration, deployment serta password-only login/logout/login ulang sudah dikonfirmasi pada status terkini di atas. Tabel berikut mencatat kekurangan pada checkpoint awal, bukan daftar tindakan reset/setup yang harus diulang. Refresh expiry, recovery, SMTP, backup/restore dan aplikasi kedua tetap belum terverifikasi.
 
 | Gate | Status | Bukti yang diperlukan |
 | --- | --- | --- |

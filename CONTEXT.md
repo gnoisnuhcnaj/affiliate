@@ -270,22 +270,22 @@ _Avoid_: role (di UI pakai Peran), level, jabatan, admin (sebagai istilah bebas 
 Daftar halaman dashboard yang boleh dibuka sebuah Anggota Tim human (lihat ADR-0011): admin mencentang per halaman di dialog Tim; Overview & Documentation selalu terbuka dan admin tak pernah dibatasi. Kosong (NULL) = semua halaman. Sidebar menyembunyikan halaman yang tidak diizinkan dan guard server me-redirect akses langsung via URL ke Overview. Mengatur "apa yang boleh dilihat"; Peran mengatur "apa yang boleh ditulis".
 _Avoid_: permission (di UI pakai Akses Halaman), menu access, visibility
 
-### Identitas lintas aplikasi — kode opt-in, belum cutover produksi
+### Identitas Auth dan akses lintas aplikasi
 
 **Identitas Staff Perusahaan**:
-Identitas autentikasi terpusat milik satu staff, ditautkan eksplisit ke principal lokal beberapa aplikasi (ADR-0047). Satu UUID Auth dapat dipakai untuk Affiliate dan Konveksi; bukan berarti otomatis berhak membuka keduanya. Tidak mengganti ID Anggota Tim existing. Login lokal di atas masih berlaku sampai cutover teruji.
+Identitas autentikasi terpusat milik satu staff, ditautkan eksplisit ke principal lokal beberapa aplikasi (ADR-0047). Satu UUID Auth dapat dipakai untuk Affiliate dan Konveksi; bukan berarti otomatis berhak membuka keduanya. Tidak mengganti ID Anggota Tim existing. Owner Affiliate fresh-start telah memakai Supabase; legacy hanya kompatibilitas bagi principal yang belum enrolled, bukan fallback bagi akun IAM.
 
 **Keanggotaan Perusahaan**:
 Hubungan aktif Identitas Staff Perusahaan dengan perusahaan ber-ID stabil. Bukan Peran aplikasi; pengelola perusahaan tidak otomatis admin semua aplikasi.
 
 **Izin Aplikasi**:
-Grant eksplisit untuk satu identity pada satu perusahaan dan aplikasi. Tanpa grant aktif, akses ditolak. Setelah lolos, Peran, Akses Halaman dan capability lokal tetap diperiksa; grant bukan izin semua aksi. Kode runtime opt-in memeriksanya pada session mapped (ADR-0048), tetapi belum diaktifkan/terverifikasi di produksi.
+Grant eksplisit untuk satu identity pada satu perusahaan dan aplikasi. Tanpa grant aktif, akses ditolak. Setelah lolos, Peran, Akses Halaman dan capability lokal tetap diperiksa; grant bukan izin semua aksi. Runtime memeriksanya pada session mapped (ADR-0048). Login owner Affiliate sudah dikonfirmasi; grant lintas aplikasi/SSO belum diverifikasi di produksi.
 
 **Principal Lokal**:
 Identitas operasional dalam aplikasi, misalnya ID Anggota Tim Affiliate yang tetap dirujuk history/PIC/Payment. Identity pusat dipetakan berdasarkan perusahaan + aplikasi; tidak dihubungkan hanya karena nama/email sama. Identity login portal freelancer terpisah dan tidak mendapat izin staff. Staff yang menjadi Creator untuk atribusi Content tetap dapat memakai identity staff; atribusi bukan login portal.
 
-**Login Auth / Migrasi Login**:
-Operasi eksplisit per orang untuk memindahkan credential ke Supabase, bukan edit profil biasa. Reservasi IAM memblokir password/cookie legacy bahkan saat hasil remote pending/uncertain atau provider flag rollback. Session mapped opaque disimpan server-side; semua role termasuk admin memakai username/password tanpa autentikator wajib sesuai ADR-0050. Company owner mengelola provisioning/reset, bukan setiap app admin otomatis. Production cutover dan recovery belum terverifikasi; lihat ADR-0048.
+**Pengelolaan Akun Login**:
+Pembuatan akun Supabase dilakukan company owner yang juga admin melalui form Staff/Creator biasa (ADR-0051), bukan tombol migrasi Login Auth. Email nyata dan konfirmasi kontrol email diperlukan; pengguna tetap login memakai username/password tanpa autentikator wajib (ADR-0050). Local principal dan reservasi IAM dibuat atomic tanpa hash password lokal yang dapat dipakai. Pending/uncertain memblokir login dan retry create; pemulihan memakai UUID+bukti operation, bukan adopsi email. Edit profil terpisah dari reset password dan username enrolled read-only. Session opaque disimpan server-side; owner production sudah berhasil login/logout/login ulang, bukan berarti refresh/recovery/SSO sudah seluruhnya terverifikasi.
 
 **Shared Identity / SSO**:
 Shared Identity berarti identitas/kredensial yang sama dapat digunakan beberapa aplikasi. SSO berarti login pusat dapat mengautentikasi aplikasi lain tanpa mengulang password melalui flow standar yang terverifikasi. Bukan membagikan cookie/secret ke seluruh subdomain. Keduanya belum diaktifkan; lihat ADR-0047 untuk compatibility dan session gates.
