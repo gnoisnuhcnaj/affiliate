@@ -1,7 +1,7 @@
 import 'server-only'
 import { and, eq } from 'drizzle-orm'
 import type { DbConnection } from '@/db'
-import { creators, freelancerProfiles, iamIdentities, iamPrincipalMappings, teamMembers } from '@/db/schema'
+import { creators, freelancerProfiles, iamIdentities, iamPrincipalMappings } from '@/db/schema'
 import { getActiveStaffMember } from '@/lib/api-team'
 import { normalizeUsername } from '@/lib/staff-auth'
 import { parseSessionToken } from '@/lib/dashboard-auth'
@@ -10,7 +10,6 @@ import { createAuthProvider, AuthProviderError } from './supabase-client'
 import { createOpaqueSession, isOpaqueSessionToken, readOpaqueSession, revokeOpaqueSession } from './session-store'
 import { refreshOpaqueSession } from './session-refresh'
 import { resolveStaffApplicationAccess } from './identity-store'
-import { beginMfaLogin } from './mfa'
 import type { AuthRealm } from './provider'
 
 /** Deliberately ignores provider configuration and active/state flags: once an
@@ -41,9 +40,7 @@ export async function resolveStaffToken(db: DbConnection, token: string | undefi
   if (isOpaqueSessionToken(token)) {
     const session = await resolveProviderSession(db, token, 'staff')
     if (!session) return null
-    const member = await getActiveStaffMember(db, session.principalId)
-    if (member?.role === 'admin' && session.envelope.assuranceLevel !== 'aal2') return null
-    return member
+    return getActiveStaffMember(db, session.principalId)
   }
   const legacy = parseSessionToken(token)
   if (!legacy || await hasPrincipalEnrollment(db, 'staff', legacy.memberId)) return null
@@ -86,16 +83,8 @@ export async function loginEnrolledPrincipal(db: DbConnection, realm: AuthRealm,
     await provider.logout(tokens.accessToken).catch(() => {})
     throw new AuthProviderError('invalid_credentials')
   }
-  // Privileged login gets a five-minute MFA challenge, never an app session.
-  if (realm === 'staff') {
-    const [staff] = await db.select({ role: teamMembers.role }).from(teamMembers).where(eq(teamMembers.id, enrollment.mapping.staffId ?? '')).limit(1)
-    if (staff?.role === 'admin') {
-      const challenge = await provider.mfaStart(tokens)
-      const pending = await beginMfaLogin(db, { mappingId: enrollment.mapping.id, identityRevision: enrollment.identity.revision,
-        tokens, factorId: challenge.factorId, challengeId: challenge.challengeId })
-      return { status: 'mfa_required' as const, ...pending, enrollment: challenge.enrollment }
-    }
-  }
+  // Password-only login is the selected policy for every role. Authorization
+  // still depends on fresh company/app grants and the local principal's role.
   return createOpaqueSession(db, { mappingId: enrollment.mapping.id, identityRevision: enrollment.identity.revision, ...tokens, assuranceLevel: 'aal1' })
 }
 

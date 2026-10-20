@@ -1,0 +1,59 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { NextRequest } from 'next/server'
+import { POST } from '@/app/api/auth/login/route'
+
+const mocks = vi.hoisted(() => ({ db: vi.fn(), login: vi.fn(), limit: vi.fn() }))
+vi.mock('@/db', () => ({ getDbOrThrow: mocks.db }))
+vi.mock('@/lib/auth/login-service', () => ({ loginStaff: mocks.login }))
+vi.mock('@/lib/auth/rate-limit', () => ({ reserveLoginAttempt: mocks.limit }))
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  vi.stubEnv('SESSION_SECRET', 'synthetic-session-secret')
+  vi.stubEnv('AUTH_APP_ORIGIN', 'https://affiliate.example.test')
+  vi.stubEnv('NODE_ENV', 'production')
+  mocks.db.mockResolvedValue({})
+  mocks.limit.mockResolvedValue(true)
+})
+afterEach(() => vi.unstubAllEnvs())
+
+function request() {
+  return new NextRequest('http://internal:3000/api/auth/login?next=%2Fcontent', { method: 'POST',
+    headers: { origin: 'https://affiliate.example.test', 'content-type': 'application/json' },
+    body: JSON.stringify({ username: ' Admin ', password: 'synthetic-password' }) })
+}
+
+describe('password-only staff login response', () => {
+  it('sets the app session directly and clears a stale MFA challenge cookie', async () => {
+    const token = `sb1_${'a'.repeat(43)}`
+    mocks.login.mockResolvedValue({ status: 'authenticated', token, expiresAt: new Date(Date.now() + 3600_000).toISOString() })
+    const response = await POST(request())
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ ok: true, next: '/content' })
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    expect(response.cookies.get('dash_session')?.value).toBe(token)
+    expect(response.cookies.get('dash_mfa')?.value).toBe('')
+    const cookie = response.headers.get('set-cookie') ?? ''
+    expect(cookie).toContain('HttpOnly')
+    expect(cookie).toContain('Secure')
+    expect(cookie).toContain('SameSite=lax')
+    expect(cookie).not.toContain('Domain=')
+    expect(mocks.login).toHaveBeenCalledWith({}, 'admin', 'synthetic-password')
+  })
+
+  it('preserves rate-limit rejection without issuing a session or checking password', async () => {
+    mocks.limit.mockResolvedValue(false)
+    const response = await POST(request())
+    expect(response.status).toBe(429)
+    expect(response.cookies.get('dash_session')).toBeUndefined()
+    expect(mocks.login).not.toHaveBeenCalled()
+  })
+
+  it('does not issue a session when the password provider is unavailable', async () => {
+    mocks.login.mockResolvedValue({ status: 'unavailable' })
+    const response = await POST(request())
+    expect(response.status).toBe(503)
+    expect(response.cookies.get('dash_session')).toBeUndefined()
+    expect(await response.json()).toEqual({ error: 'Layanan autentikasi tidak tersedia' })
+  })
+})

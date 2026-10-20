@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createTestDb } from './helpers/test-db'
+import { eq } from 'drizzle-orm'
+import { requireRoleWithToken } from '@/lib/api-auth-middleware'
+import { readOpaqueSession } from '@/lib/auth/session-store'
 import { iamApplications, iamGrants, iamIdentities, iamMemberships, iamOrganizations, iamPrincipalMappings, teamMembers } from '@/db/schema'
 import { loginStaff } from '@/lib/auth/login-service'
 import { resolveStaffToken, logoutProviderSession } from '@/lib/auth/runtime'
@@ -43,6 +46,23 @@ describe('runtime plus database integration with MOCKED provider', () => {
     await logoutProviderSession(db, result.token, 'staff')
     expect(await resolveStaffToken(db, result.token)).toBeNull()
     expect(mocks.logout).toHaveBeenCalledExactlyOnceWith('access')
+  })
+
+  it('logs in an admin with password alone without creating an MFA challenge', async () => {
+    await db.update(teamMembers).set({ role: 'admin' }).where(eq(teamMembers.id, 'editor'))
+    mocks.password.mockResolvedValueOnce({ subject, accessToken: 'access', refreshToken: 'refresh',
+      accessExpiresAt: new Date(Date.now() + 3600_000).toISOString(), assuranceLevel: 'aal1' })
+    const result = await loginStaff(db, 'editor', 'synthetic-password')
+    expect(result.status).toBe('authenticated')
+    if (result.status !== 'authenticated') throw new Error('Expected password-only admin session')
+    expect(mocks.mfaStart).not.toHaveBeenCalled()
+    expect((await resolveStaffToken(db, result.token))?.role).toBe('admin')
+    const gate = await requireRoleWithToken('admin', result.token, db)
+    expect(gate.ok).toBe(true)
+    expect((await readOpaqueSession(db, result.token, { realm: 'staff', issuer: 'https://auth.example.test/auth/v1', organizationId: 'company', applicationId: 'affiliate' }))?.envelope.assuranceLevel).toBe('aal1')
+    await db.update(iamGrants).set({ active: false })
+    expect(await resolveStaffToken(db, result.token)).toBeNull()
+    expect((await requireRoleWithToken('admin', result.token, db)).ok).toBe(false)
   })
 
   it('rejects provider identity crossover and provider outage', async () => {

@@ -87,7 +87,7 @@ export function InitialOwnerForm() {
       {attempted && !confirmed && <FieldError>Konfirmasi kepemilikan email diperlukan.</FieldError>}
       {error && <FieldError>{error}</FieldError>}
       {recovery && <FieldDescription>Referensi pemulihan — Operasi: {recovery.operationId}; Staff: {recovery.staffId}. Ini bukan password atau token.</FieldDescription>}
-      <FieldDescription>Sesudah berhasil, masuk dengan username/password baru lalu setup autentikator admin. Tidak ada email otomatis yang dijanjikan.</FieldDescription>
+      <FieldDescription>Sesudah berhasil, masuk dengan username dan password baru. Tidak memerlukan autentikator; tidak ada email otomatis yang dijanjikan.</FieldDescription>
       {!blocked && <Button type="submit" disabled={saving}>{saving ? 'Menyiapkan…' : 'Daftarkan admin pertama'}</Button>}
       {blocked && <FieldDescription>{saving ? 'Pendaftaran sedang diproses. Jangan tutup halaman atau kirim ulang.' : 'Pengiriman ulang ditutup sampai hasil setup diperiksa.'}</FieldDescription>}
       <Button asChild variant="outline"><Link href="/login">Kembali ke login</Link></Button>

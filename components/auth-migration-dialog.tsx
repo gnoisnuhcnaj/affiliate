@@ -79,7 +79,7 @@ export function AuthMigrationDialog({ realm, principalId, name }: { realm: 'staf
       if (bootstrap) {
         toast[data?.state === 'uncertain' ? 'warning' : 'success'](data?.state === 'uncertain'
           ? 'Setup belum pasti. Jangan ulangi create; diperlukan rekonsiliasi operator.'
-          : 'Pengelola pertama terdaftar. Masuk ulang dengan password baru, lalu verifikasi autentikator.')
+          : 'Pengelola pertama terdaftar. Masuk ulang dengan username dan password baru.')
         clearCurrentUserCache()
         router.replace('/login')
         return
@@ -122,7 +122,7 @@ export function AuthMigrationDialog({ realm, principalId, name }: { realm: 'staf
             </>}
             <Field data-invalid={attempted && badPassword}><FieldLabel htmlFor={`${id}-password`}>Password baru</FieldLabel>
               <Input id={`${id}-password`} type="password" autoComplete="new-password" value={password} onChange={event => setPassword(event.target.value)} aria-invalid={attempted && badPassword} />
-              <FieldDescription>Minimal 12 karakter. Sampaikan melalui jalur aman, bukan email otomatis. Admin wajib verifikasi autentikator saat login.</FieldDescription>
+              <FieldDescription>Minimal 12 karakter. Sampaikan melalui jalur aman, bukan email otomatis. Login menggunakan username dan password.</FieldDescription>
               {attempted && badPassword && <FieldError>Password harus 12–256 karakter.</FieldError>}
             </Field>
           </>}

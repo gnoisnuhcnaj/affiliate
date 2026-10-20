@@ -32,12 +32,6 @@ export async function POST(request: NextRequest) {
   if (!await reserveLoginAttempt(db, 'staff', username)) return NextResponse.json({ error: 'Terlalu banyak percobaan; coba lagi nanti' }, { status: 429 })
   const result = await loginStaff(db, username, password)
   if (result.status === 'unavailable') return NextResponse.json({ error: 'Layanan autentikasi tidak tersedia' }, { status: 503 })
-  if (result.status === 'mfa_required') {
-    const response = NextResponse.json({ mfaRequired: true, enrollment: result.enrollment })
-    response.headers.set('Cache-Control', 'no-store')
-    response.cookies.set('dash_mfa', result.challengeToken, { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', path: '/api/auth', maxAge: 300 })
-    return response
-  }
   if (result.status !== 'authenticated') {
     // One generic failure path — never reveals whether the username exists.
     await sleep(FAILED_LOGIN_DELAY_MS)
@@ -45,7 +39,8 @@ export async function POST(request: NextRequest) {
   }
 
   const redirectTo = safeLoginRedirect(new URL(request.url).searchParams.get('next'))
-  const res = NextResponse.json({ ok: true, next: redirectTo })
+  const res = NextResponse.json({ ok: true, next: redirectTo }, { headers: { 'Cache-Control': 'no-store' } })
+  res.cookies.set('dash_mfa', '', { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', path: '/api/auth', maxAge: 0 })
   res.cookies.set(SESSION_COOKIE, result.token, {
     httpOnly: true,
     sameSite: 'lax',

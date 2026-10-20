@@ -12,14 +12,12 @@ import { AuthProviderError } from './supabase-client'
 import type { AuthRealm } from './provider'
 
 type LoginResult = { status: 'authenticated'; token: string; expiresAt: string }
-  | { status: 'mfa_required'; challengeToken: string; enrollment?: { qrCode: string; secret: string } }
   | { status: 'invalid_credentials' } | { status: 'unavailable' }
 
 async function enrolled(db: DbConnection, realm: AuthRealm, username: string, password: string, principalId?: string): Promise<LoginResult | null> {
   if (!(await findUsernameEnrollment(db, realm, username)).length && !(principalId && await hasPrincipalEnrollment(db, realm, principalId))) return null
   try {
     const session = await loginEnrolledPrincipal(db, realm, username, password)
-    if ('status' in session) return session
     return { status: 'authenticated', ...session }
   } catch (error) {
     return { status: error instanceof AuthProviderError && error.kind === 'invalid_credentials' ? 'invalid_credentials' : 'unavailable' }

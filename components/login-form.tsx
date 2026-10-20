@@ -8,7 +8,6 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field'
 import { clearCurrentUserCache } from '@/hooks/use-current-user'
 
 /**
@@ -22,8 +21,6 @@ export function LoginForm({ authEnabled }: { authEnabled: boolean }) {
   const [password, setPassword] = useState('')
   const [attempted, setAttempted] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [mfa, setMfa] = useState<{ secret?: string } | null>(null)
-  const [code, setCode] = useState('')
 
   // Blur reveals the problem, submit still forces it (2026-09-24). Two fields,
   // so two pairs of flags — `attempted` remains the shared "show everything"
@@ -45,15 +42,9 @@ export function LoginForm({ authEnabled }: { authEnabled: boolean }) {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ username, password }),
       })
-      const data = (await res.json().catch(() => null)) as { error?: string; next?: string; mfaRequired?: boolean; enrollment?: { secret?: string } } | null
+      const data = (await res.json().catch(() => null)) as { error?: string; next?: string } | null
       if (!res.ok) {
         toast.error(data?.error ?? 'Login gagal')
-        return
-      }
-      if (data?.mfaRequired) {
-        setMfa({ secret: data.enrollment?.secret })
-        setPassword('')
-        setAttempted(false)
         return
       }
       const target = data?.next && data.next.startsWith('/') && !data.next.startsWith('//') ? data.next : '/'
@@ -69,24 +60,6 @@ export function LoginForm({ authEnabled }: { authEnabled: boolean }) {
     }
   }
 
-  const submitMfa = async (event: React.FormEvent) => {
-    event.preventDefault()
-    setAttempted(true)
-    if (!/^\d{6}$/.test(code) || saving) return
-    setSaving(true)
-    try {
-      const next = searchParams.get('next') ?? '/'
-      const response = await fetch(`/api/auth/mfa?next=${encodeURIComponent(next)}`, {
-        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code }),
-      })
-      const data = await response.json().catch(() => null) as { error?: string; next?: string } | null
-      if (!response.ok) { toast.error(data?.error ?? 'Verifikasi gagal'); setMfa(null); setCode(''); return }
-      clearCurrentUserCache()
-      router.replace(data?.next?.startsWith('/') && !data.next.startsWith('//') ? data.next : '/')
-    } catch { toast.error('Verifikasi gagal — coba lagi') }
-    finally { setSaving(false) }
-  }
-
   return (
     <Card className="w-full max-w-sm">
       <CardHeader>
@@ -98,22 +71,6 @@ export function LoginForm({ authEnabled }: { authEnabled: boolean }) {
           <p className="rounded-md bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-400">
             SESSION_SECRET belum diset di server — mode terbuka (dev). Set env tersebut untuk mengaktifkan login.
           </p>
-        ) : mfa ? (
-          <form onSubmit={submitMfa} className="flex flex-col gap-4" noValidate>
-            {mfa.secret && <Field>
-              <FieldLabel htmlFor="mfa-secret">Setup autentikator</FieldLabel>
-              <FieldDescription>Tambahkan kunci ini ke aplikasi autentikator. Jangan bagikan kunci kepada siapa pun.</FieldDescription>
-              <Input id="mfa-secret" value={mfa.secret} readOnly autoComplete="off" />
-            </Field>}
-            <Field data-invalid={attempted && !/^\d{6}$/.test(code)}>
-              <FieldLabel htmlFor="mfa-code">Kode autentikator</FieldLabel>
-              <Input id="mfa-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code}
-                onChange={event => setCode(event.target.value.replace(/\D/g, ''))} aria-invalid={attempted && !/^\d{6}$/.test(code)} autoFocus />
-              {attempted && !/^\d{6}$/.test(code) && <FieldError>Masukkan kode 6 digit.</FieldError>}
-            </Field>
-            <Button type="submit" disabled={saving}>{saving ? 'Memeriksa…' : 'Verifikasi'}</Button>
-            <Button type="button" variant="outline" disabled={saving} onClick={() => { setMfa(null); setCode(''); setAttempted(false) }}>Kembali</Button>
-          </form>
         ) : (
           <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
             <div className="grid gap-2">
