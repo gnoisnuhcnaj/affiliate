@@ -48,21 +48,32 @@ export async function resolveStaffToken(db: DbConnection, token: string | undefi
 }
 
 /** Presence of a mapping is distinct from a successful provider login. */
-export async function findUsernameEnrollment(db: DbConnection, realm: AuthRealm, rawUsername: string) {
-  const username = normalizeUsername(rawUsername)
+export function normalizeLoginIdentifier(rawIdentifier: string) {
+  const trimmed = rawIdentifier.trim().toLowerCase()
+  return trimmed.includes('@') ? trimmed : normalizeUsername(trimmed)
+}
+
+export async function findLoginEnrollment(db: DbConnection, realm: AuthRealm, rawIdentifier: string) {
+  const identifier = normalizeLoginIdentifier(rawIdentifier)
   const config = readAuthRuntimeConfig(process.env)
+  const emailLogin = identifier.includes('@')
+  if (emailLogin && config.provider !== 'supabase') return []
+  const identityColumn = emailLogin ? iamIdentities.email : iamIdentities.username
   const rows = await db.select({ identity: iamIdentities, mapping: iamPrincipalMappings }).from(iamIdentities)
     .innerJoin(iamPrincipalMappings, eq(iamPrincipalMappings.identityId, iamIdentities.id))
-    .where(and(eq(iamIdentities.realm, realm), eq(iamIdentities.username, username),
+    .where(and(eq(iamIdentities.realm, realm), eq(identityColumn, identifier),
       ...(config.provider === 'supabase' ? [eq(iamIdentities.issuer, config.issuer), eq(iamPrincipalMappings.organizationId, config.organizationId), eq(iamPrincipalMappings.applicationId, config.applicationId)] : [])))
     .limit(2)
   return rows
 }
 
-export async function loginEnrolledPrincipal(db: DbConnection, realm: AuthRealm, username: string, password: string) {
+export const findUsernameEnrollment = findLoginEnrollment
+
+export async function loginEnrolledPrincipal(db: DbConnection, realm: AuthRealm, identifier: string, password: string) {
   const config = readAuthRuntimeConfig(process.env)
   if (config.provider !== 'supabase') throw new AuthProviderError('unavailable')
-  const rows = await findUsernameEnrollment(db, realm, username)
+  const identifierNormalized = normalizeLoginIdentifier(identifier)
+  const rows = await findLoginEnrollment(db, realm, identifierNormalized)
   const enrollment = rows.find(row => row.identity.issuer === config.issuer && row.mapping.organizationId === config.organizationId && row.mapping.applicationId === config.applicationId)
   if (!enrollment || !enrollment.mapping.active || !enrollment.identity.active || enrollment.identity.state !== 'provisioned' || !enrollment.identity.subject) {
     throw new AuthProviderError('invalid_credentials')
@@ -79,7 +90,7 @@ export async function loginEnrolledPrincipal(db: DbConnection, realm: AuthRealm,
   const provider = createAuthProvider(config)
   if (rows.length !== 1) throw new AuthProviderError('invalid_credentials')
   const tokens = await provider.password(enrollment.identity.email, password)
-  if (tokens.subject !== enrollment.identity.subject) {
+  if (tokens.subject !== enrollment.identity.subject || tokens.email !== enrollment.identity.email || !tokens.emailConfirmedAt) {
     await provider.logout(tokens.accessToken).catch(() => {})
     throw new AuthProviderError('invalid_credentials')
   }

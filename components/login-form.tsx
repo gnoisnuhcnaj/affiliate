@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import Link from 'next/link'
 import { useTouchedField } from '@/hooks/use-touched-field'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { toast } from 'sonner'
@@ -74,7 +75,7 @@ export function LoginForm({ authEnabled }: { authEnabled: boolean }) {
         ) : (
           <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
             <div className="grid gap-2">
-              <Label htmlFor="username">Username</Label>
+              <Label htmlFor="username">Username atau Email</Label>
               <Input
                 id="username"
                 type="text"
@@ -104,6 +105,7 @@ export function LoginForm({ authEnabled }: { authEnabled: boolean }) {
             <Button type="submit" disabled={saving}>
               {saving ? 'Memeriksa…' : 'Masuk'}
             </Button>
+            <Link href="/recover" className="text-center text-sm text-muted-foreground underline underline-offset-4">Lupa password?</Link>
           </form>
         )}
       </CardContent>

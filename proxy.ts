@@ -17,7 +17,7 @@ import { AUTH_CONFIGURATION_ERROR, dashboardAuthMisconfigured, sessionSecret } f
 
 const PUBLIC_PATHS = [
   '/login',
-  '/api/auth', // login/logout themselves must be reachable pre-session
+  '/api/auth', // login/logout/invitation/recovery endpoints apply their own gates
   '/api/agent', // bearer-authenticated by lib/api-auth, never cookie-gated
   '/api/mcp', // MCP endpoint: same AGENT_API_KEY bearer check in the route
   // One-time bootstrap for the first admin. It cannot use a session cookie —
@@ -30,6 +30,8 @@ const PUBLIC_PATHS = [
 ]
 
 function isPublic(pathname: string): boolean {
+  // Invitation pages are exact public entrypoints, not a broad prefix exemption.
+  if (pathname === '/join' || pathname === '/recover') return true
   if (pathname === '/setup') return true // Exact first-owner page; API has its own operator gate.
   return PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))
 }
@@ -38,7 +40,14 @@ export async function proxy(request: NextRequest) {
   // Portal handlers have a distinct cookie/token namespace and fresh owner gate.
   const path = request.nextUrl.pathname
   if (path === '/creator-space' || path.startsWith('/creator-space/') || path === '/freelance' || path.startsWith('/freelance/') || path === '/api/freelance' || path.startsWith('/api/freelance/')) return NextResponse.next()
-  if (isPublic(request.nextUrl.pathname)) return NextResponse.next()
+  if (path === '/join' || path === '/recover') {
+    const response = NextResponse.next()
+    response.headers.set('Cache-Control', 'no-store, max-age=0')
+    response.headers.set('Referrer-Policy', 'no-referrer')
+    response.headers.set('X-Robots-Tag', 'noindex, nofollow, noarchive')
+    return response
+  }
+  if (isPublic(path)) return NextResponse.next()
   if (dashboardAuthMisconfigured()) {
     return NextResponse.json({ error: AUTH_CONFIGURATION_ERROR }, { status: 503 })
   }

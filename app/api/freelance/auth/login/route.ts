@@ -6,16 +6,17 @@ import { FREELANCER_COOKIE } from '@/lib/freelancer-session'
 import { sessionSecret } from '@/lib/session-config'
 import { reserveLoginAttempt } from '@/lib/auth/rate-limit'
 import { readAuthJson } from '@/lib/auth/request-security'
+import { normalizeLoginIdentifier } from '@/lib/auth/runtime'
 export async function POST(request: Request) {
   const denied = checkFreelancerOrigin(request)
   if (denied) return denied
   if (!sessionSecret()) return NextResponse.json({ error: 'Login Creator Space belum dikonfigurasi' }, { status: 503 })
   const body = await readAuthJson(request) as { username?: unknown; password?: unknown } | null
-  if (typeof body?.username !== 'string' || body.username.length > 100 || typeof body.password !== 'string' || body.password.length > 256) return NextResponse.json({ error: 'ID login atau password salah' }, { status: 400 })
-  const key = body.username.trim().toLowerCase()
+  if (typeof body?.username !== 'string' || body.username.length > (body.username.includes('@') ? 320 : 100) || typeof body.password !== 'string' || body.password.length > 256) return NextResponse.json({ error: 'ID login atau password salah' }, { status: 400 })
+  const identifier = normalizeLoginIdentifier(body.username)
   const db = await getDbOrThrow()
-  if (!await reserveLoginAttempt(db, 'creator', key)) return NextResponse.json({ error: 'Terlalu banyak percobaan; coba lagi nanti' }, { status: 429 })
-  const result = await loginCreator(db, body.username, body.password)
+  if (!await reserveLoginAttempt(db, 'creator', identifier)) return NextResponse.json({ error: 'Terlalu banyak percobaan; coba lagi nanti' }, { status: 429 })
+  const result = await loginCreator(db, identifier, body.password)
   if (result.status === 'unavailable') return NextResponse.json({ error: 'Layanan autentikasi tidak tersedia' }, { status: 503 })
   if (result.status !== 'authenticated') return NextResponse.json({ error: 'ID login atau password salah' }, { status: 401 })
   const response = NextResponse.json({ ok: true, next: '/creator-space' })

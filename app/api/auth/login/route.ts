@@ -4,7 +4,7 @@ import { loginStaff } from '@/lib/auth/login-service'
 import { readAuthJson, safeLoginRedirect, sameOriginMutation } from '@/lib/auth/request-security'
 import { reserveLoginAttempt } from '@/lib/auth/rate-limit'
 import { SESSION_COOKIE, warnAuthDisabled } from '@/lib/dashboard-auth'
-import { normalizeUsername } from '@/lib/staff-auth'
+import { normalizeLoginIdentifier } from '@/lib/auth/runtime'
 import { AUTH_CONFIGURATION_ERROR, sessionSecret } from '@/lib/session-config'
 
 export const dynamic = 'force-dynamic'
@@ -17,10 +17,10 @@ export async function POST(request: NextRequest) {
   if (!sameOriginMutation(request)) return NextResponse.json({ error: 'Origin ditolak' }, { status: 403 })
   warnAuthDisabled()
   const body = await readAuthJson(request) as { username?: string; password?: string } | null
-  const username = typeof body?.username === 'string' ? normalizeUsername(body.username) : ''
+  const identifier = typeof body?.username === 'string' ? normalizeLoginIdentifier(body.username) : ''
   const password = typeof body?.password === 'string' ? body.password : ''
-  if (!username || !password) {
-    return NextResponse.json({ error: 'Username dan password wajib diisi' }, { status: 400 })
+  if (!identifier || !password) {
+    return NextResponse.json({ error: 'Username atau email dan password wajib diisi' }, { status: 400 })
   }
 
   const db = await getDbOrThrow()
@@ -28,9 +28,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Database tidak tersedia' }, { status: 500 })
   }
 
-  if (username.length > 100 || password.length > 1024) return NextResponse.json({ error: 'Username atau password salah' }, { status: 400 })
-  if (!await reserveLoginAttempt(db, 'staff', username)) return NextResponse.json({ error: 'Terlalu banyak percobaan; coba lagi nanti' }, { status: 429 })
-  const result = await loginStaff(db, username, password)
+  if (identifier.length > (identifier.includes('@') ? 320 : 100) || password.length > 1024) return NextResponse.json({ error: 'Username atau password salah' }, { status: 400 })
+  if (!await reserveLoginAttempt(db, 'staff', identifier)) return NextResponse.json({ error: 'Terlalu banyak percobaan; coba lagi nanti' }, { status: 429 })
+  const result = await loginStaff(db, identifier, password)
   if (result.status === 'unavailable') return NextResponse.json({ error: 'Layanan autentikasi tidak tersedia' }, { status: 503 })
   if (result.status !== 'authenticated') {
     // One generic failure path — never reveals whether the username exists.

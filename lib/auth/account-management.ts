@@ -5,22 +5,23 @@ import { creators, freelancerProfiles, iamAudit, iamGrants, iamIdentities, iamMe
 import { requireCompanyOwner } from './admin-access'
 import { readAuthRuntimeConfig } from './runtime-config'
 import type { AuthRealm } from './provider'
+import { isInvitationsEnabled, isSelfServiceEnabled } from './self-service'
 
 export type AccountAuthState = 'none' | 'pending' | 'uncertain' | 'provisioned' | 'failed'
-export type AccountAuthView = { state: AccountAuthState; identityId?: string; operationId?: string; canReset?: boolean }
-export type AccountManagementView = { provider: 'legacy' | 'supabase' | 'unavailable'; canManage: boolean; currentStaffId: string }
+export type AccountAuthView = { state: AccountAuthState; identityId?: string; operationId?: string; canReset?: boolean; email?: string; emailVerified?: boolean }
+export type AccountManagementView = { provider: 'legacy' | 'supabase' | 'unavailable'; canManage: boolean; currentStaffId: string; selfServiceEnabled?: boolean; invitationsEnabled?: boolean }
 
 export async function getAccountManagement(db: DbConnection, currentStaffId: string): Promise<AccountManagementView> {
   try {
     const config = readAuthRuntimeConfig(process.env)
-    if (config.provider === 'legacy') return { provider: 'legacy', canManage: true, currentStaffId }
+    if (config.provider === 'legacy') return { provider: 'legacy', canManage: true, currentStaffId, selfServiceEnabled: false, invitationsEnabled: false }
     const [adminConfig, owner] = await Promise.all([
       Promise.resolve().then(() => readAuthRuntimeConfig(process.env, { admin: true })).catch(() => null),
       requireCompanyOwner(db, config, currentStaffId).then(() => true).catch(() => false),
     ])
-    return { provider: adminConfig ? 'supabase' : 'unavailable', canManage: Boolean(adminConfig && owner), currentStaffId }
+    return { provider: adminConfig ? 'supabase' : 'unavailable', canManage: Boolean(adminConfig && owner), currentStaffId, selfServiceEnabled: Boolean(adminConfig && isSelfServiceEnabled()), invitationsEnabled: Boolean(adminConfig && isInvitationsEnabled()) }
   } catch {
-    return { provider: 'unavailable', canManage: false, currentStaffId }
+    return { provider: 'unavailable', canManage: false, currentStaffId, selfServiceEnabled: false, invitationsEnabled: false }
   }
 }
 
@@ -73,8 +74,8 @@ export async function listPrincipalAuthViews(db: DbConnection, realm: AuthRealm,
         principalEligible = Boolean(profile)
       }
     }
-    result.set(principalId, { state, ...(scoped ? { identityId: row.identity.id, ...(row.operation ? { operationId: row.operation.id } : {}) } : {}),
-      ...(scoped ? { canReset: mayReset && principalEligible && !selfOwner && (state === 'provisioned' || resetProof) } : {}) })
+    result.set(principalId, { state, ...(scoped ? { identityId: row.identity.id, email: row.identity.email, emailVerified: state === 'provisioned' && row.operation?.emailOwnershipConfirmed === true, ...(row.operation ? { operationId: row.operation.id } : {}) } : {}),
+      ...(scoped ? { canReset: mayReset && principalEligible && !selfOwner && row.operation?.emailOwnershipConfirmed === true && (state === 'provisioned' || resetProof) } : {}) })
   }
   return result
 }

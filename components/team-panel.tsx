@@ -1,27 +1,27 @@
 'use client'
 
 import { refreshCreatorRegistry } from '@/hooks/use-creator-registry'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { Badge } from '@/components/ui/badge'
+import { Badge } from '@/components/reui/badge'
 import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
+import { type ColumnDef, useTable } from '@tanstack/react-table'
+import { DataGrid, DataGridContainer, dataGridFeatures, type DataGridFeatures } from '@/components/reui/data-grid/data-grid'
+import { DataGridColumnHeader } from '@/components/reui/data-grid/data-grid-column-header'
+import { DataGridScrollArea } from '@/components/reui/data-grid/data-grid-scroll-area'
+import { DataGridTable } from '@/components/reui/data-grid/data-grid-table'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
 import { useCurrentUser } from '@/hooks/use-current-user'
 import { TeamMemberDialog, type TeamMemberData } from './team-member-dialog'
 import { AccountAuthStatus, AccountPasswordResetDialog } from './account-password-reset-dialog'
 import type { AccountManagement } from './account-management-types'
+import { AccountRowActions } from './account-row-actions'
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
+import { InvitationManagementPanel } from './invitation-management-panel'
 
 const ROLE_LABEL: Record<string, string> = { admin: 'Admin', editor: 'Editor', viewer: 'Viewer' }
-const RESET_OWNER_MESSAGE = 'Pengelola owner yang sedang login tidak dapat mereset password-nya sendiri.'
 
 /** Client-side panel so the table refetches after add/edit/toggle/delete without a page reload. */
 export function TeamPanel({ title = 'Team' }: { title?: string }) {
@@ -36,7 +36,15 @@ export function TeamPanel({ title = 'Team' }: { title?: string }) {
   const load = useCallback(async () => {
     try {
       const res = await fetch('/api/team', { cache: 'no-store' })
-      if (!res.ok) throw new Error('Failed to fetch team')
+      if (!res.ok) {
+        if (res.status === 401 || res.status === 403) {
+          setMembers([])
+          setAccountManagement(null)
+          setEditing(null)
+          setDialogOpen(false)
+        }
+        throw new Error('Failed to fetch team')
+      }
       const data = await res.json() as { members: TeamMemberData[]; accountManagement?: AccountManagement }
       setMembers(data.members)
       setEditing((current) => current ? data.members.find((member) => member.id === current.id) ?? current : null)
@@ -49,17 +57,9 @@ export function TeamPanel({ title = 'Team' }: { title?: string }) {
     }
   }, [])
 
-  const findByUsername = useCallback(async (username: string) => {
-    const response = await fetch('/api/team', { cache: 'no-store' })
-    if (!response.ok) throw new Error('Failed to read team status')
-    const data = await response.json() as { members: TeamMemberData[] }
-    setMembers(data.members)
-    return data.members.find((member) => member.username?.toLowerCase() === username.toLowerCase())
-  }, [])
-
   useEffect(() => { void load() }, [load])
 
-  const toggleStatus = async (member: TeamMemberData) => {
+  const toggleStatus = useCallback(async (member: TeamMemberData) => {
     const next = member.status === 'active' ? 'inactive' : 'active'
     try {
       const res = await fetch(`/api/team/${member.id}`, {
@@ -77,9 +77,9 @@ export function TeamPanel({ title = 'Team' }: { title?: string }) {
     } catch {
       toast.error('Gagal menyimpan')
     }
-  }
+  }, [load])
 
-  const toggleAffiliateAccess = async (member: TeamMemberData) => {
+  const toggleAffiliateAccess = useCallback(async (member: TeamMemberData) => {
     const next = !member.canManageAffiliateLinks
     try {
       const res = await fetch(`/api/team/${member.id}`, {
@@ -97,7 +97,7 @@ export function TeamPanel({ title = 'Team' }: { title?: string }) {
     } catch {
       toast.error('Gagal menyimpan')
     }
-  }
+  }, [load])
 
   const readAccount = useCallback(async (id: string) => {
     const response = await fetch('/api/team', { cache: 'no-store' })
@@ -109,63 +109,77 @@ export function TeamPanel({ title = 'Team' }: { title?: string }) {
     return fresh
   }, [])
 
-  return (
-    <div className="flex flex-col gap-6">
-      <div className="flex items-center gap-4">
-        {title && <h2 className="text-2xl font-semibold tracking-tight">{title}</h2>}
-        {isAdmin && <Button className="ml-auto" onClick={() => { setEditing(null); setDialogOpen(true) }}>+ New Team</Button>}
-      </div>
+  const columns = useMemo<ColumnDef<DataGridFeatures, TeamMemberData>[]>(() => [
+    { id: 'status', accessorFn: (m) => m.status === 'active' ? 'Aktif' : 'Nonaktif', size: 130,
+      meta: { headerTitle: "Status" }, header: ({ column }) => <DataGridColumnHeader title="Status" column={column} visibility />,
+      cell: ({ row }) => <Badge variant={row.original.status === 'active' ? 'success-light' : 'outline'}>{row.getValue('status')}</Badge> },
+    { id: 'name', accessorKey: 'name', size: 200,
+      meta: { headerTitle: "Nama" }, header: ({ column }) => <DataGridColumnHeader title="Nama" column={column} visibility />,
+      cell: ({ row }) => <span className="font-medium">{row.original.name}</span> },
+    { id: 'username', accessorFn: (m) => m.username ?? '', size: 170,
+      meta: { headerTitle: "Username" }, header: ({ column }) => <DataGridColumnHeader title="Username" column={column} visibility />,
+      cell: ({ row }) => <span className="font-mono text-xs">{row.original.username ?? '—'}</span> },
+    { id: 'type', accessorFn: (m) => m.type === 'agent' ? 'Agent' : 'Human', size: 120,
+      meta: { headerTitle: "Tipe" }, header: ({ column }) => <DataGridColumnHeader title="Tipe" column={column} visibility />,
+      cell: ({ row }) => <Badge variant="outline">{row.getValue('type')}</Badge> },
+    { id: 'role', accessorFn: (m) => m.type === 'agent' ? '—' : ROLE_LABEL[m.role ?? 'viewer'] ?? m.role, size: 120,
+      meta: { headerTitle: "Peran" }, header: ({ column }) => <DataGridColumnHeader title="Peran" column={column} visibility />,
+      cell: ({ row }) => row.original.type === 'agent' ? <span className="text-muted-foreground">—</span> : <Badge variant="outline">{row.getValue('role')}</Badge> },
+    { id: 'affiliate', accessorFn: (m) => m.type === 'agent' ? '—' : m.role === 'admin' ? 'Selalu bisa' : m.canManageAffiliateLinks ? 'Bisa' : 'Tidak', size: 170,
+      meta: { headerTitle: "Link affiliate" }, header: ({ column }) => <DataGridColumnHeader title="Link affiliate" column={column} visibility />,
+      cell: ({ row }) => {
+        const m = row.original
+        return m.type === 'agent' ? (
+          <span className="text-muted-foreground">—</span>
+        ) : m.role === 'admin' ? (
+          <Badge variant="outline">Selalu bisa</Badge>
+        ) : (
+          <div className="flex items-center gap-2">
+            <Switch checked={Boolean(m.canManageAffiliateLinks)} onCheckedChange={() => void toggleAffiliateAccess(m)} disabled={!isAdmin} aria-label={`Hak link affiliate untuk ${m.name}`} />
+            <span className="text-xs text-muted-foreground">{m.canManageAffiliateLinks ? 'Bisa' : 'Tidak'}</span>
+          </div>
+        )
+      } },
+    { id: 'notes', accessorFn: (m) => m.notes ?? '', size: 220,
+      meta: { headerTitle: "Catatan" }, header: ({ column }) => <DataGridColumnHeader title="Catatan" column={column} visibility />,
+      cell: ({ row }) => <span className="block truncate text-muted-foreground" title={row.original.notes ?? undefined}>{row.original.notes ?? '—'}</span> },
+    ...(isAdmin ? [{ id: 'actions', header: 'Aksi', size: 100, enableSorting: false, enableHiding: false,
+      cell: ({ row }) => {
+        const m = row.original
+        return <div className="flex items-center justify-end gap-2">
+          {accountManagement?.provider === 'supabase' && accountManagement.selfServiceEnabled === true && m.type === 'human' ? <>
+            <AccountAuthStatus auth={m.auth} />
+            <AccountPasswordResetDialog endpoint={`/api/team/${m.id}/password`} name={m.name} auth={m.auth}
+              canManage={accountManagement.canManage} selfServiceEnabled={accountManagement.selfServiceEnabled === true}
+              onChanged={async () => { await load() }} onReadStatus={async () => (await readAccount(m.id))?.auth}
+              menuActions={(resetItem) => <AccountRowActions name={m.name}>
+                <DropdownMenuItem onSelect={() => { setEditing(m); setDialogOpen(true) }}>Edit</DropdownMenuItem>
+                {resetItem}
+                {m.status === 'inactive' && <DropdownMenuItem onSelect={() => void toggleStatus(m)}>Aktifkan</DropdownMenuItem>}
+              </AccountRowActions>} />
+          </> : <AccountRowActions name={m.name}>
+            <DropdownMenuItem onSelect={() => { setEditing(m); setDialogOpen(true) }}>Edit</DropdownMenuItem>
+            {m.status === 'inactive' && <DropdownMenuItem onSelect={() => void toggleStatus(m)}>Aktifkan</DropdownMenuItem>}
+          </AccountRowActions>}
+        </div>
+      } } satisfies ColumnDef<DataGridFeatures, TeamMemberData>] : []),
+  ], [accountManagement, isAdmin, load, readAccount, toggleAffiliateAccess, toggleStatus])
+  const data = useMemo(() => error ? [] : members ?? [], [error, members])
+  const table = useTable({ features: dataGridFeatures, data, columns, defaultColumn: { meta: { skeleton: <Skeleton className="h-4 w-20" /> } }, manualPagination: true, autoResetPageIndex: false, getRowId: (m: TeamMemberData) => m.id })
 
+  return (
+    <div className="flex min-w-0 flex-col gap-4">
+      {title && <h2 className="text-2xl font-semibold tracking-tight">{title}</h2>}
       {!userLoading && !isAdmin && <p className="text-sm text-muted-foreground">Hanya admin dapat mengelola anggota.</p>}
-      {error && <p className="text-sm text-destructive">Gagal memuat daftar anggota team.</p>}
-      {!error && members === null && <div className="space-y-2"><Skeleton className="h-10 w-full" /><Skeleton className="h-10 w-full" /><Skeleton className="h-10 w-full" /></div>}
-      {members !== null && members.length === 0 && <p className="text-sm text-muted-foreground">Belum ada anggota. Daftarkan human atau agent pertama.</p>}
-      {members !== null && members.length > 0 && <div className="overflow-hidden rounded-lg border">
-        <Table>
-          <TableHeader><TableRow>
-            <TableHead>Status</TableHead><TableHead>Nama</TableHead><TableHead>Username</TableHead><TableHead>Tipe</TableHead><TableHead>Peran</TableHead><TableHead>Link affiliate</TableHead><TableHead>Catatan</TableHead>
-            {isAdmin && <TableHead className="text-right">Aksi</TableHead>}
-          </TableRow></TableHeader>
-          <TableBody>{members.map((m) => <TableRow key={m.id}>
-            <TableCell><Badge variant={m.status === 'active' ? 'default' : 'secondary'}>{m.status === 'active' ? 'Aktif' : 'Nonaktif'}</Badge></TableCell>
-            <TableCell className="font-medium">{m.name}</TableCell>
-            <TableCell className="font-mono text-xs">{m.username ?? '—'}</TableCell>
-            <TableCell><Badge variant="outline">{m.type === 'agent' ? 'Agent' : 'Human'}</Badge></TableCell>
-            <TableCell>{m.type === 'agent' ? <span className="text-muted-foreground">—</span> : <Badge variant="outline">{ROLE_LABEL[m.role ?? 'viewer'] ?? m.role}</Badge>}</TableCell>
-            <TableCell>
-              {m.type === 'agent' ? (
-                <span className="text-muted-foreground">—</span>
-              ) : m.role === 'admin' ? (
-                <Badge variant="outline">Selalu bisa</Badge>
-              ) : (
-                <div className="flex items-center gap-2">
-                  <Switch checked={Boolean(m.canManageAffiliateLinks)} onCheckedChange={() => void toggleAffiliateAccess(m)} disabled={!isAdmin} aria-label={`Hak link affiliate untuk ${m.name}`} />
-                  <span className="text-xs text-muted-foreground">{m.canManageAffiliateLinks ? 'Bisa' : 'Tidak'}</span>
-                </div>
-              )}
-            </TableCell>
-            <TableCell className="max-w-64 truncate text-muted-foreground">{m.notes ?? '—'}</TableCell>
-            {isAdmin && <TableCell className="text-right"><div className="inline-flex justify-end gap-2">
-              <Button variant="ghost" size="sm" onClick={() => { setEditing(m); setDialogOpen(true) }}>Edit</Button>
-              {accountManagement?.provider === 'supabase' && m.type === 'human' && <>
-                <AccountAuthStatus auth={m.auth} />
-                <AccountPasswordResetDialog
-                  endpoint={`/api/team/${m.id}/password`}
-                  name={m.name}
-                  auth={m.auth}
-                  canManage={accountManagement.canManage}
-                  selfOwner={accountManagement.currentStaffId === m.id}
-                  onChanged={async () => { await load() }}
-                  onReadStatus={async () => (await readAccount(m.id))?.auth}
-                />
-                {accountManagement.currentStaffId === m.id && m.auth?.state === 'provisioned' && <span className="sr-only" title={RESET_OWNER_MESSAGE}>{RESET_OWNER_MESSAGE}</span>}
-              </>}
-              {m.status === 'inactive' && <Button variant="secondary" size="sm" onClick={() => void toggleStatus(m)}>Aktifkan</Button>}
-            </div></TableCell>}
-          </TableRow>)}</TableBody>
-        </Table>
-      </div>}
-      {isAdmin && accountManagement && <TeamMemberDialog member={editing} open={dialogOpen} onOpenChange={setDialogOpen} onChanged={async () => { await load(); await refreshCreatorRegistry() }} onReadAccount={findByUsername} onReadMember={readAccount} accountManagement={accountManagement} />}
+      {isAdmin && accountManagement && <InvitationManagementPanel realm="staff" enabled={accountManagement.provider === 'supabase' && accountManagement.invitationsEnabled === true} canManage={accountManagement.canManage} unavailableMessage={accountManagement.provider === 'legacy' ? 'Undangan belum tersedia pada mode lokal legacy.' : undefined} />}
+      <DataGrid table={table} recordCount={data.length} isLoading={members === null && !error}
+        emptyMessage={error ? <div className="flex items-center justify-center gap-3"><span>Gagal memuat daftar anggota team.</span><Button variant="outline" size="sm" onClick={() => void load()}>Coba lagi</Button></div> : 'Belum ada anggota.'}
+        tableLayout={{ width: 'fixed', columnsResizable: true, columnsMovable: true, columnsVisibility: true }}>
+        <Card className="min-w-0 w-full border border-border p-0">
+          <DataGridContainer><DataGridScrollArea orientation="horizontal"><DataGridTable /></DataGridScrollArea></DataGridContainer>
+        </Card>
+      </DataGrid>
+      {isAdmin && accountManagement && <TeamMemberDialog member={editing} open={dialogOpen} onOpenChange={setDialogOpen} onChanged={async () => { await load(); await refreshCreatorRegistry() }} accountManagement={accountManagement} />}
     </div>
   )
 }

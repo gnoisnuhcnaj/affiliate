@@ -4,7 +4,6 @@ import { createTestDb } from './helpers/test-db'
 import { contents, creators, freelancerProfiles, teamMembers } from '@/db/schema'
 import { createFreelancer, updateFreelancer } from '@/lib/api-freelancers'
 import { assignCreator, listCreators } from '@/lib/api-creators'
-import { linkLegacyCreator } from '@/lib/team-creator-link'
 
 describe('Team-owned Creator identities', () => {
   it('provisions duplicate names independently, scopes eligibility and retains legacy attribution', async () => {
@@ -19,12 +18,13 @@ describe('Team-owned Creator identities', () => {
     await db.insert(contents).values({ id: 'new', filename: 'new.jpg' })
     await expect(assignCreator(db, 'new', 'legacy')).rejects.toThrow()
     await assignCreator(db, 'old', 'legacy')
-    await linkLegacyCreator(db, 'legacy', 'staff-a', 'staff')
-    await assignCreator(db, 'new', 'legacy')
     expect((await db.select().from(contents).where(eq(contents.id, 'old')))[0].creatorId).toBe('legacy')
-    await expect(linkLegacyCreator(db, 'legacy', 'staff-b', 'staff')).rejects.toThrow()
+    const [staff] = await db.select().from(teamMembers).where(eq(teamMembers.id, 'staff-a'))
+    const staffCreator = rows.find((row) => row.id === staff.creatorId)!
+    await assignCreator(db, 'new', staffCreator.id)
     await db.update(teamMembers).set({ name: 'Renamed', status: 'inactive' }).where(eq(teamMembers.id, 'staff-a'))
-    expect((await listCreators(db)).find((row) => row.id === 'legacy')).toMatchObject({ name: 'Renamed', selectable: false })
+    expect((await listCreators(db)).find((row) => row.id === staffCreator.id)).toMatchObject({ name: 'Renamed', selectable: false })
+    expect((await listCreators(db)).find((row) => row.id === 'legacy')).toMatchObject({ name: 'Legacy', selectable: false })
     await assignCreator(db, 'old', 'legacy')
   })
   it('creates freelance identity atomically without staff access and rolls back duplicate login', async () => {

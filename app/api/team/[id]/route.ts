@@ -12,7 +12,8 @@ import { z } from 'zod'
 export const dynamic = 'force-dynamic'
 const noStore = { 'Cache-Control': 'no-store' }
 const patchSchema = z.object({
-  name: z.string().optional(), type: z.string().optional(), status: z.string().optional(), notes: z.string().nullable().optional(),
+  name: z.string().optional(), firstName: z.string().optional(), lastName: z.string().optional(),
+  type: z.string().optional(), status: z.string().optional(), notes: z.string().nullable().optional(),
   username: z.string().optional(), password: z.string().optional(), role: z.string().optional(),
   allowedPages: z.array(z.string()).nullable().optional(), canManageAffiliateLinks: z.boolean().optional(),
   email: z.string().optional(), emailOwnershipConfirmed: z.boolean().optional(),
@@ -36,7 +37,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const body = parsed.data
 
     const updates: Parameters<typeof updateTeamMember>[2] = {}
-    if (body.name !== undefined) {
+    if (body.firstName !== undefined || body.lastName !== undefined) {
+      updates.firstName = body.firstName
+      updates.lastName = body.lastName
+    } else if (body.name !== undefined) {
       if (!body.name.trim()) return NextResponse.json({ error: 'Nama wajib diisi' }, { status: 400, headers: noStore })
       updates.name = body.name.trim()
     }

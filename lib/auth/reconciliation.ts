@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import type { DbConnection } from '@/db'
-import { creators, freelancerProfiles, iamAudit, iamGrants, iamIdentities, iamMemberships, iamPrincipalMappings, iamProvisionOperations, teamMembers } from '@/db/schema'
+import { creators, freelancerProfiles, iamAudit, iamGrants, iamIdentities, iamInvitations, iamMemberships, iamPrincipalMappings, iamProvisionOperations, teamMembers } from '@/db/schema'
 import { requireCompanyOwner } from './admin-access'
 
 type ReconciliationInput = { operationId: string; subject: string; organizationId: string; applicationId: string; issuer: string; actorStaffId: string; bootstrap?: boolean }
@@ -23,6 +23,8 @@ export async function reconcileProvisioning(db: DbConnection, input: Reconciliat
       eq(iamPrincipalMappings.organizationId, input.organizationId), eq(iamPrincipalMappings.applicationId, input.applicationId))).limit(1)
   if (!row || row.operation.state === 'provisioned' || row.identity.state === 'provisioned' || !row.operation.emailOwnershipConfirmed ||
     (row.operation.remoteSubject && row.operation.remoteSubject !== input.subject)) throw new Error('Operasi tidak dapat direkonsiliasi')
+  const [invitation] = await db.select({ id: iamInvitations.id }).from(iamInvitations).where(eq(iamInvitations.identityId, row.identity.id)).limit(1)
+  if (invitation) throw new Error('Undangan wajib diselesaikan melalui verifikasi email, bukan rekonsiliasi provisioning lama')
   let activateFreshOwner = false
   if (input.bootstrap) {
     const [actor] = await db.select().from(teamMembers).where(eq(teamMembers.id, input.actorStaffId)).limit(1)

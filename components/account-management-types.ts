@@ -7,6 +7,10 @@ export interface AccountManagement {
   provider: AccountProvider
   canManage: boolean
   currentStaffId: string
+  /** Auth is configured for private invitations; SMTP is not required. */
+  invitationsEnabled?: boolean
+  /** Separate readiness acknowledgement for verified-email recovery. */
+  selfServiceEnabled?: boolean
 }
 
 export interface ManagedAccountAuth {
@@ -14,6 +18,7 @@ export interface ManagedAccountAuth {
   identityId?: string
   operationId?: string
   canReset?: boolean
+  emailVerified?: boolean
 }
 
 export interface AccountListIdentity {

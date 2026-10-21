@@ -5,7 +5,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import { useTheme } from 'next-themes'
 import { toast } from 'sonner'
 
-import { BookOpenText, Clapperboard, Flame, GalleryVerticalEnd, Images, LayoutDashboard, LogOut, MoonIcon, Package, Share2, SunIcon, UploadCloud, Users, UsersRound } from 'lucide-react'
+import { BookOpenText, Clapperboard, ContactRound, Flame, GalleryVerticalEnd, Images, LayoutDashboard, LogOut, MoonIcon, Package, Share2, SunIcon, UploadCloud, UsersRound } from 'lucide-react'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { clearCurrentUserCache, useCurrentUser } from '@/hooks/use-current-user'
 import { canAccessPage, PAGE_GROUPS } from '@/lib/pages'
@@ -27,6 +27,7 @@ export interface NavItem {
   href: string
   label: string
   icon: React.ComponentType<{ className?: string }>
+  disabledReason?: string
 }
 
 export interface NavGroup {
@@ -43,7 +44,7 @@ const NAV_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   '/auto-comment': Share2,
   '/hunting': Flame,
   '/creator-space': Clapperboard,
-  '/accounts': Users,
+  '/accounts': ContactRound,
   '/team': UsersRound,
   '/docs': BookOpenText,
 }
@@ -51,25 +52,20 @@ const NAV_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
 const OverviewItem: NavItem = { href: '/', label: 'Overview', icon: LayoutDashboard }
 const DocsItem: NavItem = { href: '/docs', label: 'Documentation', icon: BookOpenText }
 
-/**
- * Single source of truth for the app's navigation — consumed by the sidebar
- * and the site header. Page keys/labels come from the governed registry
- * (lib/pages.ts, ADR-0011); Overview and /docs are ungoverned and always shown.
- */
-export const NAV_GROUPS: NavGroup[] = [
-  {
-    label: PAGE_GROUPS[0].label,
-    items: [OverviewItem, ...PAGE_GROUPS[0].pages.map((p) => ({ href: p.key, label: p.label, icon: NAV_ICONS[p.key] }))],
-  },
-  {
-    label: PAGE_GROUPS[1].label,
-    items: PAGE_GROUPS[1].pages.map((p) => ({ href: p.key, label: p.label, icon: NAV_ICONS[p.key] })),
-  },
-  {
-    label: PAGE_GROUPS[2].label,
-    items: [...PAGE_GROUPS[2].pages.map((p) => ({ href: p.key, label: p.label, icon: NAV_ICONS[p.key] })), DocsItem],
-  },
-]
+/** Navigation labels and grouping follow the page registry; grants remain server-authoritative. */
+export const NAV_GROUPS: NavGroup[] = PAGE_GROUPS.map((group, index) => ({
+  label: group.label,
+  items: [
+    ...(index === 0 ? [OverviewItem] : []),
+    ...group.pages.map((page): NavItem => ({
+      href: page.key,
+      label: page.label,
+      icon: NAV_ICONS[page.key],
+      ...(['/auto-comment', '/hunting'].includes(page.key) ? { disabledReason: 'Belum tersedia untuk dibuka' } : {}),
+    })),
+    ...(index === PAGE_GROUPS.length - 1 ? [DocsItem] : []),
+  ],
+}))
 
 export function isActivePath(pathname: string, href: string): boolean {
   return href === '/' ? pathname === '/' : pathname.startsWith(href)
@@ -198,12 +194,12 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const pathname = usePathname()
   const { user } = useCurrentUser()
 
-  // Filter a derived copy — NAV_GROUPS itself feeds the site header titles.
+  // Disabled placeholders are visible but grant no navigation or page access.
   // user === null (dev fail-open / still loading) sees everything.
   const visibleGroups = NAV_GROUPS.map((group) => ({
     ...group,
     items: group.items.filter((item) =>
-      canAccessPage(user?.allowedPages, user?.role ?? 'viewer', item.href),
+      item.disabledReason || canAccessPage(user?.allowedPages, user?.role ?? 'viewer', item.href),
     ),
   })).filter((group) => group.items.length > 0)
 
@@ -212,7 +208,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       <SidebarHeader>
         <SidebarBrand />
       </SidebarHeader>
-      <SidebarContent>
+      <SidebarContent className="gap-4">
         {visibleGroups.map((group) => (
           <SidebarGroup key={group.label}>
             <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
@@ -220,7 +216,16 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
               <SidebarMenu>
                 {group.items.map((item) => (
                   <SidebarMenuItem key={item.href}>
-                    <SidebarMenuButton
+                    {item.disabledReason ? <SidebarMenuButton
+                      type="button"
+                      aria-disabled="true"
+                      aria-label={`${item.label} — ${item.disabledReason}`}
+                      tooltip={`${item.label} — ${item.disabledReason}`}
+                      className="cursor-not-allowed aria-disabled:pointer-events-auto"
+                    >
+                      <item.icon />
+                      <span>{item.label}</span>
+                    </SidebarMenuButton> : <SidebarMenuButton
                       asChild
                       tooltip={item.label}
                       isActive={isActivePath(pathname, item.href)}
@@ -229,7 +234,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                         <item.icon />
                         <span>{item.label}</span>
                       </Link>
-                    </SidebarMenuButton>
+                    </SidebarMenuButton>}
                   </SidebarMenuItem>
                 ))}
               </SidebarMenu>

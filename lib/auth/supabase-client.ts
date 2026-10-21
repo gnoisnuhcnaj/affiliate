@@ -4,6 +4,27 @@ import type { SupabaseRuntimeConfig } from './runtime-config'
 import type { SessionTokens } from './session-store'
 
 const TIMEOUT_MS = 10_000
+
+function memoryStorage(accessToken: string, config: SupabaseRuntimeConfig) {
+  let claims: unknown
+  try { claims = JSON.parse(Buffer.from(accessToken.split('.')[1] ?? '', 'base64url').toString('utf8')) }
+  catch { throw new AuthProviderError('invalid_credentials') }
+  if (!claims || typeof claims !== 'object' || !('sub' in claims) || typeof claims.sub !== 'string' ||
+    !('iss' in claims) || claims.iss !== config.issuer || !('aud' in claims) || claims.aud !== 'authenticated' ||
+    !('exp' in claims) || typeof claims.exp !== 'number' || claims.exp * 1000 <= Date.now() + 120_000) {
+    throw new AuthProviderError('invalid_credentials')
+  }
+  // User-scoped password replacement must never trigger a refresh exchange.
+  const disabledRefreshToken = 'unused-no-refresh'
+  const session = JSON.stringify({ access_token: accessToken, refresh_token: disabledRefreshToken, expires_at: claims.exp,
+    user: { id: claims.sub } })
+  return {
+    async getItem() { return session },
+    async setItem() {},
+    async removeItem() {},
+  }
+}
+
 export class AuthProviderError extends Error {
   constructor(readonly kind: 'invalid_credentials' | 'unavailable' | 'conflict') {
     super(kind === 'invalid_credentials' ? 'Username atau password salah' : 'Layanan autentikasi tidak tersedia')
@@ -70,14 +91,19 @@ export function createAuthProvider(config: SupabaseRuntimeConfig, transport: typ
       signal.removeEventListener('abort', onAbort)
     }
   }
-  const client = (admin = false) => {
+  const client = (admin = false, authorization?: string, storage?: {
+    getItem(key: string): Promise<string | null>
+    setItem(key: string, value: string): Promise<void>
+    removeItem(key: string): Promise<void>
+  }) => {
     const key = admin ? config.adminKey : config.publicKey
     if (!key) throw new AuthProviderError('unavailable')
     return createClient(transportUrl, key, {
-      auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false }, global: { fetch: boundedFetch },
+      auth: { autoRefreshToken: false, persistSession: Boolean(storage), detectSessionInUrl: false, ...(storage ? { storage } : {}) },
+      global: { fetch: boundedFetch, ...(authorization ? { headers: { Authorization: `Bearer ${authorization}` } } : {}) },
     })
   }
-  const credentials = (session: { access_token: string; refresh_token: string; expires_at?: number; user: { id: string } } | null): SessionTokens & { subject: string; assuranceLevel: 'aal1' | 'aal2' } => {
+  const credentials = (session: { access_token: string; refresh_token: string; expires_at?: number; user: { id: string; email?: string | null; email_confirmed_at?: string | null } } | null): SessionTokens & { subject: string; assuranceLevel: 'aal1' | 'aal2'; email: string | null; emailConfirmedAt: string | null } => {
     if (!session?.user.id || !session.access_token || !session.refresh_token || !session.expires_at || session.expires_at * 1000 <= Date.now()) throw new AuthProviderError('unavailable')
     // This is binding validation of tokens returned by the trusted Auth server,
     // not standalone JWT authentication. Runtime also calls getUser server-side.
@@ -89,7 +115,8 @@ export function createAuthProvider(config: SupabaseRuntimeConfig, transport: typ
       !('exp' in claims) || typeof claims.exp !== 'number' || claims.exp * 1000 <= Date.now() ||
       !('aal' in claims) || (claims.aal !== 'aal1' && claims.aal !== 'aal2')) throw new AuthProviderError('unavailable')
     return { subject: session.user.id, accessToken: session.access_token, refreshToken: session.refresh_token,
-      accessExpiresAt: new Date(Math.min(session.expires_at, claims.exp) * 1000).toISOString(), assuranceLevel: claims.aal }
+      accessExpiresAt: new Date(Math.min(session.expires_at, claims.exp) * 1000).toISOString(), assuranceLevel: claims.aal,
+      email: session.user.email?.trim().toLowerCase() || null, emailConfirmedAt: session.user.email_confirmed_at ?? null }
   }
   return {
     async password(email: string, password: string) {
@@ -160,7 +187,78 @@ export function createAuthProvider(config: SupabaseRuntimeConfig, transport: typ
     async inspectProvisionedUser(subject: string) {
       const { data, error } = await client(true).auth.admin.getUserById(subject)
       if (error || !data.user) throw new AuthProviderError('unavailable')
-      return { subject: data.user.id, email: data.user.email, operationId: data.user.app_metadata.provisioning_operation as unknown }
+      return { subject: data.user.id, email: data.user.email, emailConfirmedAt: data.user.email_confirmed_at ?? null,
+        operationId: data.user.app_metadata.provisioning_operation as unknown,
+        provisioningSource: data.user.app_metadata.provisioning_source as unknown,
+        emailOwnershipVerified: data.user.app_metadata.email_ownership_verified as unknown }
+    },
+    /** Technical confirmation permits password login; it is NOT proof of inbox ownership. */
+    async provisionInvited(input: { email: string; password: string; operationId: string }) {
+      try {
+        const { data, error } = await client(true).auth.admin.createUser({ email: input.email, password: input.password,
+          email_confirm: true, app_metadata: { provisioning_operation: input.operationId, provisioning_source: 'invitation', email_ownership_verified: false } })
+        if (error) throw new AuthProviderError(['email_exists', 'user_already_exists'].includes(error.code ?? '') ? 'conflict' : 'unavailable')
+        if (!data.user) throw new AuthProviderError('unavailable')
+        return { subject: data.user.id }
+      } catch (error) {
+        if (error instanceof AuthProviderError) throw error
+        throw new AuthProviderError('unavailable')
+      }
+    },
+    async provisionUnconfirmed(input: { email: string; password: string; operationId: string }) {
+      try {
+        const { data, error } = await client(true).auth.admin.createUser({ email: input.email, password: input.password,
+          email_confirm: false, app_metadata: { provisioning_operation: input.operationId } })
+        if (error) throw new AuthProviderError(['email_exists', 'user_already_exists'].includes(error.code ?? '') ? 'conflict' : 'unavailable')
+        if (!data.user) throw new AuthProviderError('unavailable')
+        return { subject: data.user.id }
+      } catch (error) {
+        if (error instanceof AuthProviderError) throw error
+        throw new AuthProviderError('unavailable')
+      }
+    },
+    async resendSignup(email: string): Promise<void> {
+      try {
+        const { error } = await client().auth.resend({ type: 'signup', email })
+        if (error) throw new AuthProviderError('unavailable')
+      } catch { throw new AuthProviderError('unavailable') }
+    },
+    async verifyEmailCode(email: string, code: string, type: 'signup' | 'recovery') {
+      let accessToken: string | undefined
+      try {
+        const { data, error } = await client().auth.verifyOtp({ email, token: code, type })
+        if (error) throw new AuthProviderError(['invalid_credentials', 'otp_expired', 'otp_disabled', 'otp_not_found'].includes(error.code ?? '') ? 'invalid_credentials' : 'unavailable')
+        accessToken = data.session?.access_token
+        const tokens = credentials(data.session)
+        return { subject: tokens.subject, accessToken: tokens.accessToken, refreshToken: tokens.refreshToken,
+          accessExpiresAt: tokens.accessExpiresAt, assuranceLevel: tokens.assuranceLevel }
+      } catch (error) {
+        if (accessToken) await client().auth.admin.signOut(accessToken, 'local').catch(() => {})
+        if (error instanceof AuthProviderError) throw error
+        throw new AuthProviderError('unavailable')
+      }
+    },
+    async sendRecovery(email: string): Promise<void> {
+      try {
+        const { error } = await client().auth.resetPasswordForEmail(email, { redirectTo: `${config.appOrigin}/recover` })
+        if (error) throw new AuthProviderError('unavailable')
+      } catch { throw new AuthProviderError('unavailable') }
+    },
+    async changeOwnPassword(accessToken: string, password: string) {
+      let subjectId: string | undefined
+      try {
+        const auth = client(false, accessToken, memoryStorage(accessToken, config))
+        const { data: current, error: lookupError } = await auth.auth.getUser(accessToken)
+        if (lookupError || !current.user?.id) throw new AuthProviderError('invalid_credentials')
+        subjectId = current.user.id
+        const { data, error } = await auth.auth.updateUser({ password })
+        if (error || data.user?.id !== subjectId) throw new AuthProviderError('unavailable')
+        return { subject: data.user.id }
+      } catch (error) {
+        if (subjectId) await client().auth.admin.signOut(accessToken, 'local').catch(() => {})
+        if (error instanceof AuthProviderError) throw error
+        throw new AuthProviderError('unavailable')
+      }
     },
     async resetPassword(subject: string, password: string) {
       const { error } = await client(true).auth.admin.updateUserById(subject, { password })

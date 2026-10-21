@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
+import Link from 'next/link'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
 import { Field, FieldGroup, FieldLabel, FieldError } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
@@ -15,5 +16,5 @@ export function FreelancerLoginForm() {
     setSaving(true); setError('')
     try { const response = await fetch('/api/freelance/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) }); const data: { error?: string } = await response.json(); if (!response.ok) throw new Error(data.error ?? 'Login gagal'); router.replace('/creator-space'); router.refresh() }
     catch (error) { setError(error instanceof Error ? error.message : 'Login gagal') } finally { setSaving(false) }
-  }}><FieldGroup><Field data-invalid={attempted && !username.trim()}><FieldLabel htmlFor="freelance-username">ID Login</FieldLabel><Input id="freelance-username" autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} aria-invalid={attempted && !username.trim()} />{attempted && !username.trim() && <FieldError>ID wajib diisi.</FieldError>}</Field><Field data-invalid={attempted && !password}><FieldLabel htmlFor="freelance-password">Password</FieldLabel><Input id="freelance-password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} aria-invalid={attempted && !password} />{attempted && !password && <FieldError>Password wajib diisi.</FieldError>}</Field>{error && <FieldError>{error}</FieldError>}<Button disabled={saving} type="submit">{saving ? 'Memproses…' : 'Masuk'}</Button></FieldGroup></form></CardContent></Card>
+  }}><FieldGroup><Field data-invalid={attempted && !username.trim()}><FieldLabel htmlFor="freelance-username">Username atau Email</FieldLabel><Input id="freelance-username" autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} aria-invalid={attempted && !username.trim()} />{attempted && !username.trim() && <FieldError>ID wajib diisi.</FieldError>}</Field><Field data-invalid={attempted && !password}><FieldLabel htmlFor="freelance-password">Password</FieldLabel><Input id="freelance-password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} aria-invalid={attempted && !password} />{attempted && !password && <FieldError>Password wajib diisi.</FieldError>}</Field>{error && <FieldError>{error}</FieldError>}<Button disabled={saving} type="submit">{saving ? 'Memproses…' : 'Masuk'}</Button><Link href="/recover?realm=creator" className="text-center text-sm text-muted-foreground underline underline-offset-4">Lupa password?</Link></FieldGroup></form></CardContent></Card>
 }

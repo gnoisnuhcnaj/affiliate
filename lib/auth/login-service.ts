@@ -7,17 +7,17 @@ import { createSessionToken, SESSION_TTL_MS } from '@/lib/dashboard-auth'
 import { createFreelancerToken, FREELANCER_TTL_MS } from '@/lib/freelancer-session'
 import { normalizeUsername } from '@/lib/staff-auth'
 import { authenticateFreelancer } from '@/lib/freelancer-auth'
-import { hasPrincipalEnrollment, loginEnrolledPrincipal, findUsernameEnrollment } from './runtime'
+import { hasPrincipalEnrollment, loginEnrolledPrincipal, findLoginEnrollment, normalizeLoginIdentifier } from './runtime'
 import { AuthProviderError } from './supabase-client'
 import type { AuthRealm } from './provider'
 
 type LoginResult = { status: 'authenticated'; token: string; expiresAt: string }
   | { status: 'invalid_credentials' } | { status: 'unavailable' }
 
-async function enrolled(db: DbConnection, realm: AuthRealm, username: string, password: string, principalId?: string): Promise<LoginResult | null> {
-  if (!(await findUsernameEnrollment(db, realm, username)).length && !(principalId && await hasPrincipalEnrollment(db, realm, principalId))) return null
+async function enrolled(db: DbConnection, realm: AuthRealm, identifier: string, password: string, principalId?: string): Promise<LoginResult | null> {
+  if (!(await findLoginEnrollment(db, realm, identifier)).length && !(principalId && await hasPrincipalEnrollment(db, realm, principalId))) return null
   try {
-    const session = await loginEnrolledPrincipal(db, realm, username, password)
+    const session = await loginEnrolledPrincipal(db, realm, identifier, password)
     return { status: 'authenticated', ...session }
   } catch (error) {
     return { status: error instanceof AuthProviderError && error.kind === 'invalid_credentials' ? 'invalid_credentials' : 'unavailable' }
@@ -25,8 +25,13 @@ async function enrolled(db: DbConnection, realm: AuthRealm, username: string, pa
 }
 
 export async function loginStaff(db: DbConnection, rawUsername: string, password: string): Promise<LoginResult> {
-  const username = normalizeUsername(rawUsername)
-  if (!username || username.length > 100 || !password || password.length > 1024) return { status: 'invalid_credentials' }
+  const identifier = normalizeLoginIdentifier(rawUsername)
+  if (!identifier || identifier.length > (identifier.includes('@') ? 320 : 100) || !password || password.length > 1024) return { status: 'invalid_credentials' }
+  if (identifier.includes('@')) {
+    try { return (await enrolled(db, 'staff', identifier, password)) ?? { status: 'invalid_credentials' } }
+    catch { return { status: 'unavailable' } }
+  }
+  const username = normalizeUsername(identifier)
   try {
     const [local] = await db.select({ id: teamMembers.id }).from(teamMembers).where(eq(teamMembers.username, username)).limit(1)
     const migrated = await enrolled(db, 'staff', username, password, local?.id)
@@ -38,8 +43,13 @@ export async function loginStaff(db: DbConnection, rawUsername: string, password
 }
 
 export async function loginCreator(db: DbConnection, rawUsername: string, password: string): Promise<LoginResult> {
-  const username = normalizeUsername(rawUsername)
-  if (!username || username.length > 100 || !password || password.length > 1024) return { status: 'invalid_credentials' }
+  const identifier = normalizeLoginIdentifier(rawUsername)
+  if (!identifier || identifier.length > (identifier.includes('@') ? 320 : 100) || !password || password.length > 1024) return { status: 'invalid_credentials' }
+  if (identifier.includes('@')) {
+    try { return (await enrolled(db, 'creator', identifier, password)) ?? { status: 'invalid_credentials' } }
+    catch { return { status: 'unavailable' } }
+  }
+  const username = normalizeUsername(identifier)
   try {
     const [local] = await db.select({ id: freelancerProfiles.id }).from(freelancerProfiles).where(eq(freelancerProfiles.username, username)).limit(1)
     const migrated = await enrolled(db, 'creator', username, password, local?.id)

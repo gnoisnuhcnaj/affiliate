@@ -25,15 +25,20 @@ export const PAGE_GROUPS: PageGroup[] = [
     pages: [
       { key: '/content', label: 'Content' },
       { key: '/brand-product', label: 'Brand Product' },
+      { key: '/uploaded', label: 'Uploaded' },
     ],
   },
   {
-    label: 'Monitoring',
+    label: 'Creator',
     pages: [
-      { key: '/uploaded', label: 'Uploaded' },
+      { key: '/creator-space', label: 'Creator Space' },
+    ],
+  },
+  {
+    label: 'Automasi',
+    pages: [
       { key: '/auto-comment', label: 'Auto Comment' },
       { key: '/hunting', label: 'Viral Hunting' },
-      { key: '/creator-space', label: 'Creator Space' },
     ],
   },
   {

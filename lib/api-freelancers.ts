@@ -9,8 +9,10 @@ import { hashPassword, isValidPassword, isValidUsername, normalizeUsername } fro
 import { validateCreator } from './creators'
 import { formatFreelancerCode } from './freelance-types'
 import { principalMappings, revokePrincipalSessions } from './auth/enrollment-guard'
+import { composePersonName, isReservedPersonUsername, personUsernameCandidate } from './auth/person-name'
+import { businessDateToday } from './day-window'
 export async function listFreelancers(db: DbConnection) {
-  const rows = await db.select({ id: freelancerProfiles.id, freelancerNumber: freelancerProfiles.freelancerNumber, creatorId: freelancerProfiles.creatorId, dateJoin: creators.dateJoin, username: freelancerProfiles.username, name: creators.name, archivedAt: freelancerProfiles.archivedAt, creatorArchivedAt: creators.archivedAt, employmentStatus: creators.employmentStatus, revision: freelancerProfiles.revision, createdAt: freelancerProfiles.createdAt }).from(freelancerProfiles).innerJoin(creators, eq(creators.id, freelancerProfiles.creatorId)).orderBy(asc(creators.nameKey))
+  const rows = await db.select({ id: freelancerProfiles.id, freelancerNumber: freelancerProfiles.freelancerNumber, creatorId: freelancerProfiles.creatorId, dateJoin: creators.dateJoin, username: freelancerProfiles.username, name: creators.name, firstName: creators.firstName, lastName: creators.lastName, archivedAt: freelancerProfiles.archivedAt, creatorArchivedAt: creators.archivedAt, employmentStatus: creators.employmentStatus, revision: freelancerProfiles.revision, createdAt: freelancerProfiles.createdAt }).from(freelancerProfiles).innerJoin(creators, eq(creators.id, freelancerProfiles.creatorId)).orderBy(asc(creators.nameKey))
   return rows.map(({ freelancerNumber, ...row }) => ({ ...row, freelancerCode: formatFreelancerCode(freelancerNumber) }))
 }
 export type CreateFreelancerInput = {
@@ -18,9 +20,14 @@ export type CreateFreelancerInput = {
 }
 const ENROLLED_PASSWORD_SENTINEL = '!supabase-auth-managed!'
 
-export async function createFreelancer(db: DbConnection, input: CreateFreelancerInput,
+export async function createFreelancer(db: DbConnection, input: Omit<CreateFreelancerInput, 'dateJoin'> & { dateJoin?: string; firstName?: string; lastName?: string; usernameEntropy?: string },
   options: { provider?: 'legacy' | 'supabase'; provision?: { scope: Omit<ProvisionPrincipalInput, 'realm' | 'principalId' | 'username' | 'email' | 'password' | 'emailOwnershipConfirmed'>; remote: (input: { email: string; password: string; operationId: string; emailOwnershipConfirmed: boolean }) => Promise<{ subject: string }> } } = {}) {
-  const username = normalizeUsername(input.username)
+  const structuredName = input.firstName !== undefined || input.lastName !== undefined
+    ? composePersonName({ firstName: input.firstName, lastName: input.lastName }) : null
+  const name = structuredName?.name ?? input.name.trim()
+  if (!name || name.length > 100) throw new Error('Nama wajib diisi, maksimal 100 karakter')
+  const usernameInput = input.username ?? (structuredName ? personUsernameCandidate(structuredName, 0, input.usernameEntropy ?? input.id ?? nanoid()) : '')
+  const username = normalizeUsername(usernameInput)
   if (!isValidUsername(username)) throw new Error('ID login 3–20 karakter tidak valid')
   if (options.provider === 'supabase') {
     if (!input.password || input.password.length < 12 || input.password.length > 256 || !input.email || input.emailOwnershipConfirmed !== true || !options.provision) throw new Error('Email, konfirmasi kepemilikan, dan password minimal 12 karakter diperlukan')
@@ -28,8 +35,8 @@ export async function createFreelancer(db: DbConnection, input: CreateFreelancer
     const result = await provisionNewPrincipal(db, { ...options.provision.scope, realm: 'creator', principalId: id, username,
       email: input.email, emailOwnershipConfirmed: true, password: input.password }, options.provision.remote, async tx => {
       await tx.execute(sql`select pg_advisory_xact_lock(74293)`)
-      const clean = validateCreator({ name: input.name, dateJoin: input.dateJoin, employmentStatus: 'freelance' })
-      await tx.insert(creators).values({ id: creatorId, ...clean, nameKey: clean.name.toLowerCase() })
+      const clean = validateCreator({ name, dateJoin: businessDateToday(), employmentStatus: 'freelance' })
+      await tx.insert(creators).values({ id: creatorId, ...clean, firstName: structuredName?.firstName ?? null, lastName: structuredName?.lastName ?? null, nameKey: clean.name.toLowerCase() })
       await tx.insert(freelancerProfiles).values({ id, creatorId, username, passwordHash: ENROLLED_PASSWORD_SENTINEL })
       return username
     })
@@ -38,15 +45,15 @@ export async function createFreelancer(db: DbConnection, input: CreateFreelancer
   if (!input.password || !isValidPassword(input.password) || input.password.length > 256) throw new Error('Password minimal 8 karakter')
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(74293)`)
-    const clean = validateCreator({ name: input.name, dateJoin: input.dateJoin, employmentStatus: 'freelance' })
+    const clean = validateCreator({ name, dateJoin: businessDateToday(), employmentStatus: 'freelance' })
     const creatorId = nanoid()
-    await tx.insert(creators).values({ id: creatorId, ...clean, nameKey: clean.name.toLowerCase() })
+    await tx.insert(creators).values({ id: creatorId, ...clean, firstName: structuredName?.firstName ?? null, lastName: structuredName?.lastName ?? null, nameKey: clean.name.toLowerCase() })
     const id = nanoid()
     await tx.insert(freelancerProfiles).values({ id, creatorId, username, passwordHash: hashPassword(input.password ?? '') })
     return { id }
   })
 }
-export async function updateFreelancer(db: DbConnection, id: string, input: { expectedRevision: number; username?: string; password?: string; name?: string; dateJoin?: string; archived?: boolean }) {
+export async function updateFreelancer(db: DbConnection, id: string, input: { expectedRevision: number; username?: string; password?: string; name?: string; firstName?: string; lastName?: string; dateJoin?: string; archived?: boolean }) {
   const mappings = await principalMappings(db, 'creator', id)
   let provider = process.env.AUTH_PROVIDER?.trim() || 'legacy'
   try { provider = readAuthRuntimeConfig(process.env).provider } catch { provider = 'supabase' }
@@ -65,10 +72,15 @@ export async function updateFreelancer(db: DbConnection, id: string, input: { ex
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`freelancer-profile:${id}`}))`)
     const [row] = await tx.select().from(freelancerProfiles).where(eq(freelancerProfiles.id, id)).limit(1)
     if (!row || row.revision !== input.expectedRevision) throw new Error('Profil sudah berubah')
-    if (input.name !== undefined || input.dateJoin !== undefined) {
+    if (input.dateJoin !== undefined) throw new Error('Tanggal bergabung dikelola sistem')
+    if (input.name !== undefined || input.firstName !== undefined || input.lastName !== undefined) {
       const [creator] = await tx.select().from(creators).where(eq(creators.id, row.creatorId)).limit(1)
-      const clean = validateCreator({ name: input.name ?? creator.name, dateJoin: input.dateJoin ?? creator.dateJoin ?? '', employmentStatus: 'freelance' })
-      await tx.update(creators).set({ ...clean, nameKey: clean.name.toLowerCase(), revision: creator.revision + 1, updatedAt: new Date().toISOString() }).where(eq(creators.id, row.creatorId))
+      const person = input.firstName !== undefined || input.lastName !== undefined
+        ? composePersonName({ firstName: input.firstName ?? creator.firstName, lastName: input.lastName ?? creator.lastName }) : null
+      if (!person && creator.firstName && creator.lastName && input.name !== creator.name) throw new Error('Gunakan nama depan dan nama belakang')
+      const name = person?.name ?? input.name?.trim() ?? creator.name
+      if (!name || name.length > 100) throw new Error('Nama maksimal 100 karakter')
+      await tx.update(creators).set({ name, ...(person ? { firstName: person.firstName, lastName: person.lastName } : {}), nameKey: name.toLowerCase(), revision: creator.revision + 1, updatedAt: new Date().toISOString() }).where(eq(creators.id, row.creatorId))
     }
     const username = input.username === undefined ? row.username : normalizeUsername(input.username)
     if (!isValidUsername(username) || (input.password !== undefined && (!isValidPassword(input.password) || input.password.length > 256))) throw new Error('ID login atau password tidak valid')

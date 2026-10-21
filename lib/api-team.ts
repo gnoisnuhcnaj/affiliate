@@ -1,14 +1,17 @@
 import { and, desc, eq, ne } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
-import { STAFF_ROLES, TEAM_MEMBER_TYPES, teamMembers, type StaffRole, type TeamMemberType } from '@/db/schema'
+import { creators, STAFF_ROLES, TEAM_MEMBER_TYPES, teamMembers, type StaffRole, type TeamMemberType } from '@/db/schema'
 import { normalizeUsername, verifyPasswordHash } from './staff-auth'
 import { normalizeAllowedPages } from './pages'
 import { principalMappings, revokePrincipalSessions } from './auth/enrollment-guard'
+import { composePersonName, isReservedPersonUsername, personUsernameCandidate } from './auth/person-name'
 
 export interface TeamMemberView {
   id: string
   name: string
+  firstName?: string | null
+  lastName?: string | null
   type: string
   status: string
   notes: string | null
@@ -28,6 +31,8 @@ export interface TeamMemberView {
 export const memberColumns = {
   id: teamMembers.id,
   name: teamMembers.name,
+  firstName: teamMembers.firstName,
+  lastName: teamMembers.lastName,
   type: teamMembers.type,
   status: teamMembers.status,
   notes: teamMembers.notes,
@@ -41,6 +46,8 @@ export const memberColumns = {
 type MemberRow = {
   id: string
   name: string
+  firstName: string | null
+  lastName: string | null
   type: string
   status: string
   notes: string | null
@@ -55,6 +62,8 @@ function toView(row: MemberRow): TeamMemberView {
   return {
     id: row.id,
     name: row.name,
+    firstName: row.firstName ?? null,
+    lastName: row.lastName ?? null,
     type: row.type,
     status: row.status,
     notes: row.notes ?? null,
@@ -108,8 +117,15 @@ export async function getActiveStaffMember(
 }
 
 /** Indonesian error message, or null when the input is valid. */
-export function validateTeamMember(body: { name?: string; type?: string }): string | null {
-  if (!body.name?.trim()) return 'Nama wajib diisi'
+export function validateTeamMember(body: { name?: string; firstName?: string; lastName?: string; type?: string }): string | null {
+  const structured = body.firstName !== undefined || body.lastName !== undefined
+  if (structured) {
+    try { composePersonName({ firstName: body.firstName, lastName: body.lastName }) }
+    catch { return 'Nama depan dan nama belakang wajib diisi, maksimal 100 karakter gabungan' }
+  } else {
+    if (!body.name?.trim()) return 'Nama wajib diisi'
+    if (body.name.trim().length > 100) return 'Nama maksimal 100 karakter'
+  }
   if (!(TEAM_MEMBER_TYPES as readonly string[]).includes(body.type?.trim() ?? '')) {
     return 'Tipe harus human atau agent'
   }
@@ -170,22 +186,32 @@ export async function createTeamMember(
   db: DbConnection,
   body: {
     id?: string
-    name: string
+    name?: string
+    firstName?: string
+    lastName?: string
     type: TeamMemberType
     notes?: string
     username?: string
+    usernameEntropy?: string
     passwordHash?: string
     role?: StaffRole
     allowedPages?: string[] | null
   },
 ): Promise<string> {
   const id = body.id ?? nanoid()
+  const structuredName = body.firstName !== undefined || body.lastName !== undefined
+    ? composePersonName({ firstName: body.firstName, lastName: body.lastName }) : null
+  const name = structuredName?.name ?? body.name?.trim()
+  if (!name || name.length > 100) throw new Error('Nama wajib diisi, maksimal 100 karakter')
+  const username = body.username ?? (structuredName ? await generateTeamUsername(db, structuredName, body.usernameEntropy ?? id) : null)
   await db.insert(teamMembers).values({
     id,
-    name: body.name.trim(),
+    name,
+    firstName: structuredName?.firstName ?? null,
+    lastName: structuredName?.lastName ?? null,
     type: body.type,
     notes: body.notes?.trim() || null,
-    username: body.username ?? null,
+    username,
     passwordHash: body.passwordHash ?? null,
     role: body.role ?? 'viewer',
     allowedPages: normalizeAllowedPages(body.allowedPages),
@@ -193,8 +219,23 @@ export async function createTeamMember(
   return id
 }
 
+export async function generateTeamUsername(
+  db: DbConnection,
+  person: { firstName: string; lastName: string },
+  fallbackEntropy: string,
+): Promise<string> {
+  for (let collision = 0; collision < 1_000; collision++) {
+    const username = personUsernameCandidate(person, collision, fallbackEntropy)
+    if (isReservedPersonUsername(username) || await usernameTaken(db, username)) continue
+    return username
+  }
+  throw new Error('Tidak dapat membuat username unik')
+}
+
 export interface TeamMemberUpdates {
   name?: string
+  firstName?: string
+  lastName?: string
   type?: TeamMemberType
   status?: 'active' | 'inactive'
   notes?: string | null
@@ -221,11 +262,22 @@ export async function updateTeamMember(db: DbConnection, id: string, updates: Te
       throw new Error('Login sudah dikelola Auth pusat; gunakan endpoint pengelolaan password, bukan kredensial lokal')
     }
   }
-  if (updates.status === 'inactive' || updates.role !== undefined || updates.allowedPages !== undefined || updates.canManageAffiliateLinks !== undefined) {
+  if (updates.name !== undefined || updates.firstName !== undefined || updates.lastName !== undefined || updates.type !== undefined || updates.status !== undefined || updates.notes !== undefined || updates.role !== undefined || updates.allowedPages !== undefined || updates.canManageAffiliateLinks !== undefined) {
     await revokePrincipalSessions(db, 'staff', id)
   }
   const set: Record<string, unknown> = {}
-  if (updates.name !== undefined) set.name = updates.name.trim()
+  if (updates.firstName !== undefined || updates.lastName !== undefined) {
+    const [current] = await db.select({ firstName: teamMembers.firstName, lastName: teamMembers.lastName })
+      .from(teamMembers).where(eq(teamMembers.id, id)).limit(1)
+    const person = composePersonName({ firstName: updates.firstName ?? current?.firstName, lastName: updates.lastName ?? current?.lastName })
+    set.name = person.name
+    set.firstName = person.firstName
+    set.lastName = person.lastName
+  } else if (updates.name !== undefined) {
+    const name = updates.name.trim()
+    if (!name || name.length > 100) throw new Error('Nama wajib diisi, maksimal 100 karakter')
+    set.name = name
+  }
   if (updates.type !== undefined) set.type = updates.type
   if (updates.status !== undefined) set.status = updates.status
   if (updates.notes !== undefined) set.notes = updates.notes?.trim() || null

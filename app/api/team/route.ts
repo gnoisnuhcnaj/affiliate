@@ -1,5 +1,4 @@
 import { NextResponse } from 'next/server'
-import { nanoid } from 'nanoid'
 import { getDbOrThrow } from '@/db'
 import type { TeamMemberType } from '@/db/schema'
 import { requireAuth, requireRole, resolveSessionMember } from '@/lib/api-auth-middleware'
@@ -12,12 +11,8 @@ import {
 } from '@/lib/api-team'
 import { hashPassword, isValidPassword, isValidUsername, normalizeUsername } from '@/lib/staff-auth'
 import type { StaffRole } from '@/db/schema'
-import { readAuthRuntimeConfig, type SupabaseRuntimeConfig } from '@/lib/auth/runtime-config'
-import { createAuthProvider } from '@/lib/auth/supabase-client'
-import { provisionNewPrincipal, type ProvisionPrincipalInput } from '@/lib/auth/provisioning'
+import { readAuthRuntimeConfig } from '@/lib/auth/runtime-config'
 import { getAccountManagement, listPrincipalAuthViews } from '@/lib/auth/account-management'
-import { credentialsSecretConfigured } from '@/lib/crypto'
-import { sessionSecret } from '@/lib/session-config'
 import { readAuthJson, sameOriginMutation } from '@/lib/auth/request-security'
 import { z } from 'zod'
 
@@ -39,7 +34,7 @@ export async function GET() {
     if (!session.member || session.member.role !== 'admin') return NextResponse.json({ members }, { headers: noStore })
     const accountManagement = await getAccountManagement(db, session.member.id)
     const auth = await listPrincipalAuthViews(db, 'staff', members.map(member => member.id), session.member.id, accountManagement)
-    return NextResponse.json({ members: members.map(member => ({ ...member, auth: auth.get(member.id) ?? { state: 'none' } })), accountManagement }, { headers: noStore })
+    return NextResponse.json({ members: members.map(member => ({ ...member, auth: auth.get(member.id) ?? { state: 'none' }, email: auth.get(member.id)?.email, emailVerified: auth.get(member.id)?.emailVerified })), accountManagement }, { headers: noStore })
   } catch (error) {
     console.error('GET team failed:', error)
     return NextResponse.json({ error: 'Failed to fetch team members' }, { status: 500, headers: noStore })
@@ -71,38 +66,9 @@ export async function POST(request: Request) {
     const db = await getDbOrThrow()
     if (username && await usernameTaken(db, username)) return NextResponse.json({ error: 'Username sudah dipakai' }, { status: 409, headers: noStore })
 
-    if (config.provider === 'supabase' && password !== undefined && (type !== 'human' || !username)) {
-      return NextResponse.json({ error: 'Kredensial hanya berlaku untuk human dengan username saat Supabase Auth aktif' }, { status: 400, headers: noStore })
+    if (config.provider === 'supabase' && (username !== undefined || password !== undefined || body.email !== undefined || body.emailOwnershipConfirmed !== undefined)) {
+      return NextResponse.json({ error: 'Pembuatan login langsung dihentikan. Gunakan undangan Staff.' }, { status: 410, headers: noStore })
     }
-    if (type === 'human' && username && config.provider === 'supabase') {
-      let adminConfig: SupabaseRuntimeConfig
-      try {
-        const adminRuntime = readAuthRuntimeConfig(process.env, { admin: true })
-        if (adminRuntime.provider !== 'supabase') return NextResponse.json({ error: 'Supabase Auth belum diaktifkan' }, { status: 503, headers: noStore })
-        adminConfig = adminRuntime
-      } catch { return NextResponse.json({ error: 'Konfigurasi Supabase Auth belum siap' }, { status: 503, headers: noStore }) }
-      if (!sessionSecret() || !credentialsSecretConfigured()) return NextResponse.json({ error: 'Konfigurasi sesi atau enkripsi Auth belum siap' }, { status: 503, headers: noStore })
-      if (typeof body?.email !== 'string' || body.email.length > 320 || body.emailOwnershipConfirmed !== true || typeof password !== 'string' || password.length < 12 || password.length > 256) {
-        return NextResponse.json({ error: 'Email, konfirmasi kepemilikan, dan password 12–256 karakter diperlukan' }, { status: 400, headers: noStore })
-      }
-      const id = nanoid()
-      const provisionInput: ProvisionPrincipalInput = { ...adminConfig, realm: 'staff', principalId: id, username, email: body.email,
-        password, emailOwnershipConfirmed: true, actorStaffId: auth.member.id }
-      try {
-        const remote = createAuthProvider(adminConfig).provision
-        const result = await provisionNewPrincipal(db, provisionInput, remote, async tx => {
-          await createTeamMember(tx, { id, name: body.name!, type, notes: body?.notes, username,
-            role: (body?.role as StaffRole | undefined) ?? undefined, allowedPages: body?.allowedPages })
-          return username
-        })
-        return NextResponse.json({ id, state: result.state, identityId: result.identityId, operationId: result.operationId },
-          { status: result.state === 'uncertain' ? 202 : 201, headers: noStore })
-      } catch {
-        return NextResponse.json({ error: 'Akun tidak dapat dibuat atau sudah direservasi. Periksa status sebelum mencoba lagi.' }, { status: 409, headers: noStore })
-      }
-    }
-
-    if (config.provider === 'supabase' && password !== undefined) return NextResponse.json({ error: 'Kredensial lokal dinonaktifkan saat Supabase Auth aktif' }, { status: 400, headers: noStore })
     const id = await createTeamMember(db, {
       name: body.name!, type, notes: body?.notes, username,
       passwordHash: password !== undefined ? hashPassword(password) : undefined,

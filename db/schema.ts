@@ -31,6 +31,8 @@ export type StaffRole = (typeof STAFF_ROLES)[number]
 export const teamMembers = pgTable('team_members', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),
+  firstName: text('first_name'),
+  lastName: text('last_name'),
   type: text('type').notNull().default('human'), // 'human' | 'agent' (was 'staff' — 2026-08-26 rename)
   status: text('status').notNull().default('active'), // 'active' | 'inactive'
   notes: text('notes'),
@@ -102,6 +104,8 @@ export type JenisType = (typeof JENIS_TYPES)[number]
 export const creators = pgTable('creators', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),
+  firstName: text('first_name'),
+  lastName: text('last_name'),
   nameKey: text('name_key').notNull(),
   employmentStatus: text('employment_status'),
   dateJoin: text('date_join'),
@@ -1134,3 +1138,65 @@ export const iamAudit = iam.table('audit', {
   action: text('action').notNull(),
   createdAt: text('created_at').notNull().$defaultFn(nowIso),
 })
+
+export const iamInvitations = iam.table('invitations', {
+  id: text('id').primaryKey(),
+  tokenHash: text('token_hash').notNull().unique(),
+  issuer: text('issuer').notNull(),
+  organizationId: text('organization_id').notNull().references(() => iamOrganizations.id, { onDelete: 'restrict' }),
+  applicationId: text('application_id').notNull().references(() => iamApplications.id, { onDelete: 'restrict' }),
+  realm: text('realm').notNull(),
+  inviterStaffId: text('inviter_staff_id').notNull().references(() => teamMembers.id, { onDelete: 'restrict' }),
+  firstName: text('first_name'),
+  lastName: text('last_name'),
+  email: text('email'),
+  state: text('state').notNull().default('open'),
+  expiresAt: text('expires_at').notNull(),
+  revokedAt: text('revoked_at'),
+  claimedAt: text('claimed_at'),
+  completedAt: text('completed_at'),
+  identityId: text('identity_id').references(() => iamIdentities.id, { onDelete: 'restrict' }),
+  operationId: text('operation_id').references(() => iamProvisionOperations.id, { onDelete: 'restrict' }),
+  claimedSessionHash: text('claimed_session_hash'),
+  principalRevision: integer('principal_revision'),
+  profileRevision: integer('profile_revision'),
+  principalSnapshot: text('principal_snapshot'),
+  createdAt: text('created_at').notNull().$defaultFn(nowIso),
+}, (table) => [
+  index('iam_invitation_scope_created_idx').on(table.organizationId, table.applicationId, table.createdAt),
+  check('iam_invitation_realm_check', sql`${table.realm} in ('staff', 'creator')`),
+  check('iam_invitation_state_check', sql`${table.state} in ('open', 'claimed', 'uncertain', 'completed', 'revoked')`),
+  check('iam_invitation_binding_check', sql`(${table.identityId} is null and ${table.operationId} is null and ${table.state} in ('open', 'revoked')) or (${table.identityId} is not null and ${table.operationId} is not null and ${table.state} in ('claimed', 'uncertain', 'completed', 'revoked'))`),
+])
+
+export const iamInvitationClaimSessions = iam.table('invitation_claim_sessions', {
+  tokenHash: text('token_hash').primaryKey(),
+  invitationId: text('invitation_id').notNull().references(() => iamInvitations.id, { onDelete: 'cascade' }),
+  expiresAt: text('expires_at').notNull(),
+  createdAt: text('created_at').notNull().$defaultFn(nowIso),
+  attempts: integer('attempts').notNull().default(0),
+}, (table) => [index('iam_invitation_claim_invitation_idx').on(table.invitationId)])
+
+export const iamRecoveryAttempts = iam.table('recovery_attempts', {
+  tokenHash: text('token_hash').primaryKey(),
+  attemptId: text('attempt_id').notNull().unique(),
+  issuer: text('issuer'),
+  realm: text('realm').notNull(),
+  identityId: text('identity_id').references(() => iamIdentities.id, { onDelete: 'restrict' }),
+  subject: text('subject'),
+  email: text('email'),
+  identityRevision: integer('identity_revision'),
+  state: text('state').notNull().default('unknown'),
+  recoverableState: text('recoverable_state'),
+  providerTokensEncrypted: text('provider_tokens_encrypted'),
+  createdAt: text('created_at').notNull().$defaultFn(nowIso),
+  expiresAt: text('expires_at').notNull(),
+  verifiedAt: text('verified_at'),
+  completedAt: text('completed_at'),
+  attempts: integer('attempts').notNull().default(0),
+}, (table) => [
+  index('iam_recovery_identity_created_idx').on(table.identityId, table.createdAt),
+  check('iam_recovery_realm_check', sql`${table.realm} in ('staff', 'creator')`),
+  check('iam_recovery_state_check', sql`${table.state} in ('unknown', 'pending', 'verified', 'uncertain', 'completed', 'failed')`),
+  check('iam_recovery_proof_check', sql`(${table.state} not in ('verified', 'uncertain') or (${table.providerTokensEncrypted} is not null and ${table.verifiedAt} is not null and ${table.identityId} is not null and ${table.subject} is not null and ${table.identityRevision} is not null))`),
+])

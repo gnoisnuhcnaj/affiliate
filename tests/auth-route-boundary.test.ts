@@ -25,6 +25,22 @@ describe('Auth route entry boundaries', () => {
     expect((await ownerRecovery(request('/api/setup/auth-reconcile'))).status).toBe(404)
   })
 
+  it('opens only exact invitation/recovery pages with private non-indexed response headers', async () => {
+    vi.stubEnv('SESSION_SECRET', 'synthetic-test-secret')
+    for (const path of ['/join', '/recover']) {
+      const response = await proxy(new NextRequest(`https://app.example.test${path}`))
+      expect(response.status).toBe(200)
+      expect(response.headers.get('cache-control')).toContain('no-store')
+      expect(response.headers.get('referrer-policy')).toBe('no-referrer')
+      expect(response.headers.get('x-robots-tag')).toContain('noindex')
+    }
+    for (const path of ['/join/private', '/recover/private']) {
+      const response = await proxy(new NextRequest(`https://app.example.test${path}`))
+      expect(response.status).toBe(307)
+      expect(response.headers.get('location')).toContain('/login')
+    }
+  })
+
   it('treats opaque cookie as coarse proxy routing only, not a verified principal', async () => {
     vi.stubEnv('SESSION_SECRET', 'synthetic-test-secret')
     const response = await proxy(new NextRequest('https://app.example.test/api/contents', { headers: { cookie: `dash_session=sb1_${'a'.repeat(43)}` } }))
