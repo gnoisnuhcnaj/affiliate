@@ -1,13 +1,11 @@
 'use client'
 
 import Link from 'next/link'
-import { usePathname, useRouter } from 'next/navigation'
-import { useTheme } from 'next-themes'
-import { toast } from 'sonner'
+import { usePathname } from 'next/navigation'
 
-import { BookOpenText, Clapperboard, ContactRound, Flame, GalleryVerticalEnd, Images, LayoutDashboard, LogOut, MoonIcon, Package, Share2, SunIcon, UploadCloud, UsersRound } from 'lucide-react'
-import { Avatar, AvatarFallback } from '@/components/ui/avatar'
-import { clearCurrentUserCache, useCurrentUser } from '@/hooks/use-current-user'
+import { BookOpenText, Clapperboard, ContactRound, Flame, GalleryVerticalEnd, Images, LayoutDashboard, Package, Share2, UploadCloud, UsersRound } from 'lucide-react'
+import { useCurrentUser } from '@/hooks/use-current-user'
+import { NavUser } from './nav-user'
 import { canAccessPage, PAGE_GROUPS } from '@/lib/pages'
 import {
   Sidebar,
@@ -82,108 +80,6 @@ function SidebarBrand() {
           <div className="grid flex-1 text-left text-sm leading-tight">
             <span className="truncate font-medium">Affiliate LivouGroup</span>
           </div>
-        </SidebarMenuButton>
-      </SidebarMenuItem>
-    </SidebarMenu>
-  )
-}
-
-const initialsOf = (name: string) =>
-  name
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? '')
-    .join('') || '?'
-
-const ROLE_LABEL: Record<string, string> = { admin: 'Admin', editor: 'Editor', viewer: 'Viewer' }
-
-/**
- * The logged-in staff member (ADR-0010): identity is established by the login
- * itself — display only, no switching. Logout lives in the site header. A 401
- * from /api/auth/identity (archived member / expired session) redirects to
- * /login via useCurrentUser.
- */
-function NavUser() {
-  const { user } = useCurrentUser()
-  const router = useRouter()
-  const { setTheme } = useTheme()
-
-  /**
-   * Reads the DOM, not `resolvedTheme`.
-   *
-   * next-themes resolves the theme in a pre-paint script and writes `.dark` on
-   * <html>; `resolvedTheme` only catches up on a later render, so on the first
-   * click it can still be undefined — which made the button a no-op for anyone
-   * already on dark. The class IS what the user sees, so toggling from it can
-   * never disagree with the screen.
-   */
-  const toggleTheme = () =>
-    setTheme(document.documentElement.classList.contains('dark') ? 'light' : 'dark')
-
-  const logout = async () => {
-    try {
-      const res = await fetch('/api/auth/logout', { method: 'POST' })
-      if (!res.ok) {
-        toast.error('Gagal logout')
-        return
-      }
-      // Drop the cached identity so the next login doesn't inherit this
-      // member's sidebar state.
-      clearCurrentUserCache()
-      router.replace('/login')
-    } catch {
-      toast.error('Gagal logout')
-    }
-  }
-
-  return (
-    <SidebarMenu>
-      <SidebarMenuItem>
-        <SidebarMenuButton size="lg" className="cursor-default">
-          <Avatar className="size-8 rounded-lg">
-            <AvatarFallback className="rounded-lg">{initialsOf(user?.name ?? 'Livou')}</AvatarFallback>
-          </Avatar>
-          <div className="grid flex-1 text-left text-sm leading-tight">
-            <span className="truncate font-medium">{user?.name ?? 'Tidak masuk'}</span>
-            <span className="truncate text-xs text-muted-foreground">
-              {user ? (ROLE_LABEL[user.role] ?? user.role) : 'Mode terbuka (dev)'}
-            </span>
-          </div>
-        </SidebarMenuButton>
-      </SidebarMenuItem>
-
-      {/* Account controls, moved down here from the site header that no longer
-          exists. Kept as menu buttons so they inherit the rail's icon sizing
-          and tooltips instead of floating as stray buttons. */}
-      <SidebarMenuItem>
-        <SidebarMenuButton tooltip="Ganti tema" onClick={toggleTheme}>
-          {/* Both the icon and the label are chosen by CSS, not by
-              `resolvedTheme`.
-
-              next-themes cannot know the theme during SSR — it reads
-              localStorage in the inline script that runs before paint — so
-              `resolvedTheme` is undefined on the server and the first client
-              render. Branching on it rendered "Mode gelap" on the server and
-              "Mode terang" in the browser for anyone on dark, which is a
-              hydration mismatch React recovers from by re-rendering this tree.
-
-              The `dark:` variant is exactly equivalent here: next-themes sets
-              `.dark` on <html> from the same resolved value, so CSS picks the
-              right half before React even hydrates — no flicker, no state, no
-              effect. Both halves are always rendered; `display: none` keeps the
-              hidden one out of the accessibility tree. */}
-          <SunIcon className="dark:hidden" aria-hidden="true" />
-          <MoonIcon className="hidden dark:block" aria-hidden="true" />
-          <span className="dark:hidden">Mode gelap</span>
-          <span className="hidden dark:block">Mode terang</span>
-        </SidebarMenuButton>
-      </SidebarMenuItem>
-
-      <SidebarMenuItem>
-        <SidebarMenuButton tooltip="Keluar" onClick={() => void logout()}>
-          <LogOut aria-hidden="true" />
-          <span>Keluar</span>
         </SidebarMenuButton>
       </SidebarMenuItem>
     </SidebarMenu>
