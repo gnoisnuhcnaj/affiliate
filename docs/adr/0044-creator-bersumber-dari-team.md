@@ -3,6 +3,8 @@
 Tanggal: 2026-10-17
 Status: diterima; menggantikan bagian registry independen ADR-0042
 
+Update 2026-10-20: alur penghubungan Creator lama pada keputusan historis di bawah dihentikan melalui ADR-0052 setelah fresh start. Tombol/dialog, endpoint dan helper khusus linking dihapus; provisioning Creator dari Team dan retensi atribusi lama tetap berlaku.
+
 ## Context
 
 User menetapkan /team sebagai sumber orang yang bisa dipilih sebagai Creator Content, baik Staff maupun Freelance. Pendaftaran Freelance tidak boleh mewajibkan registrasi Creator terpisah. User memilih penghubungan Creator lama secara manual, bukan pencocokan nama.

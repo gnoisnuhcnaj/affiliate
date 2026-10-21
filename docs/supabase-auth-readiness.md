@@ -29,8 +29,8 @@ Local verification:1286tests/155files passed, lint errorgate and no-secret produ
 ## Confirmed requirements
 
 - Keep self-hosted Supabase on the existing VPS; no Cloud migration approved.
-- Accounts created by admin, no public self-registration.
-- Users keep username/password login. Admin supplies a real email for the internal Supabase identity.
+- Invitation-only onboarding (ADR-0053): authorized owner/admin shares a private one-claim expiring link; no public self-registration. Recipient supplies required first/last names, email and password; Staff default Viewer, Creator portal-only.
+- Login accepts Username or Email plus password. Username is generated from the full name and stable on edits. ADR-0054 now permits immediate invitation activation without OTP/SMTP. Provider technicalconfirmation is not inbox ownership; local emailVerified remainsfalse. Only recovery email stays gated and denies unverified invited addresses; the app gate does not block upstream provider recovery. Existing owner login is unchanged.
 - No fabricated email, no automatic identity adoption by matching names/email.
 - Preserve Staff/Creator authorization, local IDs, Creator codes, history, Payment, storage and secrets.
 

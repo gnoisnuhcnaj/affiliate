@@ -42,7 +42,15 @@ Jika hasiluncertain, jangan kirim ulang/create/adoptemail. Simpan operationId/st
 
 Reset **seluruh data Affiliate** yang disetujui secara konkret telah selesai:19baris/11tabel dan dua referenced media key. Auth/IAM kosong diperiksa sebelum reset; setelahnya owner baru didaftarkan sehingga jangan menganggap IAM masih kosong. Shared Auth, schema/migrationjournal, secret, volume, bucket lain dan Openship tidak direset. Jangan menjalankan ulang perintah historis ini. Backup prerequisite initialunusedinstance diwaive user; restore tetap belum diverifikasi.
 
-### Pengelolaan akun setelah fresh start (ADR-0051)
+### Invitation-only langsung aktif — perubahan lokal ADR-0054
+
+Implementasi baru mengganti admin-input identity/password dengan undangan: company owner sekaligus app-admin membuat link Staff/Creator, penerima mengisi First Name/Last Name wajib, email dan password. Username otomatis/stabil; login memakai Username atau Email dalam satu field. Staff default Viewer (read/page semantics existing), Creator portal-only; tanggal bergabung server WIB tersembunyi dari dialog. Link privat24jam sekali claim, dapat dicabut, token hash-only/fragment, tidak public signup. Mengirim link ke orang yang salah dapat memberikan hak claim; bagikan hanya melalui jalur privat.
+
+Undangan kini **tidak memerlukan SMTP/OTP**: penerima submit form, backend membuat akun Supabase dan langsung mengaktifkan Viewer/portal setelah exactUUID/operation/email/provenance+currentinvitation checks. Provider memakai technical email confirmation untuk password login, tetapi local emailOwnershipConfirmed tetapfalse dan UI menyebut email belum terverifikasi. Kesiapan undangan hanya konfigurasi Supabase/admin/session/encryption; `AUTH_SELF_SERVICE_ENABLED=false` tidak memblokir undangan. Public signup tetapdisabled. Tidak mengarang email atau mengadopsi email existing.
+
+Flag `AUTH_SELF_SERVICE_ENABLED` hanya mengatur recovery email yang masih defaultnonaktif. App menolak recovery untuk akun undangan yang emailnya belum ownership-verified; hubungi pengelola untuk bantuan akses, bukan admin-setpassword otomatis. Existing owner dengan bukti lama tetap identity/password yang sama. **Ini tidak mematikan Supabase /recover langsung**: jika mail/provider recovery nanti diaktifkan, pemilik alamat yang salah dapat berpotensi memulihkan akun. Tinjau kebijakan gateway/provider sebelum SMTP/recovery activation; jangan mengklaim appflag melindungi endpoint upstream. `/setup` tetap instalasikosong, locallegacy tidak memakai Authproduksi. Kode belum dipush/deploy; env/SMTP/signup/secrets tidak diubah.
+
+### Pengelolaan akun setelah fresh start (ADR-0051; checkpoint historis, onboarding digantikan ADR-0053)
 
 Alur migrasi **Login Auth**, endpoint standalone `/api/team/auth` dan bootstrap existing-owner `/api/team/auth/bootstrap` dihapus dari kode. Tidak perlu memigrasikan akun lama atau mendaftarkan ulang owner yang sudah bekerja. `/setup` tetap hanya untuk registry kosong, bukan jalan untuk mereset/join perusahaan yang sudah ada.
 

@@ -8,9 +8,9 @@ User selected username/password-only login for every staff role, including admin
 
 ## Confirmed identity model
 
-- Admin creates accounts; no public signup.
-- Login uses username/password.
-- Admin supplies a real email for Supabase Auth internally.
+- Admin creates a private, expiring, one-claim invitation; no public signup (ADR-0053). The recipient supplies required first/last names, email and their own password.
+- Login accepts Username or Email in one field plus password; Username is generated once from the full name and remains stable.
+- ADR-0054 replaces signup OTP with immediate invitation activation after exact UUID/email/operation/server-provenance proof. SMTP is not required for invitations; email ownership is NOT verified even though provider technical confirmation permits password login. Local ownershipfalse blocks app recovery. Recovery SMTP remains separate/defaultoff, and app restrictions do not secure direct upstream recovery.
 - Staff and freelancer portal login use separate Auth UUIDs and separate real email addresses, even if operated by the same person. Creator attribution may include staff; attribution is not a portal login.
 - One company staff identity may map explicitly to several applications; organization membership, application grant and local principal/role are separate. Do not duplicate staff Auth UUIDs per app or grant access by email/name.
 - App DB roles, ownership, archive state and page grants remain authoritative. Private IAM store/session integration is implemented locally and under verification; SSO and a second-app onboarding are not implemented. See [ADR-0047](adr/0047-identitas-staff-perusahaan-dan-akses-aplikasi.md).

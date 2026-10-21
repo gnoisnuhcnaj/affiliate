@@ -4,6 +4,8 @@ Tanggal: 2026-10-20
 Status: diterima; implementasi dan verifikasi lokal selesai; kode di-commit efb2e54 pada branch cleanup/auth-native-accounts, belum di-push/deploy
 Menggantikan: workflow migrasi per-orang dan bootstrap existing-owner pada ADR-0048/0049, bukan model IAM/session atau fresh setup
 
+Update keputusan: ADR-0053 menggantikan pengisian nama/email/password oleh admin dengan invitation-only dan pemulihan email oleh pengguna. Bukti verifikasi di bawah tetap checkpoint historis, bukan bukti alur invitation. Penghapusan migrasi, no-legacy-fallback dan pemisahan authority tetap berlaku.
+
 ## Konteks
 
 User memilih fresh start seluruh data Affiliate, bukan migrasi akun lama. Reset terarah telah selesai; owner Supabase baru berhasil didaftarkan dan password-only login, logout/protected-page redirect serta login ulang sudah dikonfirmasi. Dua referenced media lama juga sudah dihapus dengan pemeriksaan HEAD. Tombol **Login Auth** dan backend migrasi tidak lagi relevan.
