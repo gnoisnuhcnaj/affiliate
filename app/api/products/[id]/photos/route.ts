@@ -4,7 +4,8 @@ import { nanoid } from 'nanoid'
 import { getDbOrThrow } from '@/db'
 import { productPhotos, products } from '@/db/schema'
 import { requireRole } from '@/lib/api-auth-middleware'
-import { extensionFor, productObjectKey, validatePhoto } from '@/lib/photos'
+import { finalProductObjectKey } from '@/lib/media-object-key'
+import { extensionFor, validatePhoto } from '@/lib/photos'
 import { r2Configured, uploadPhoto } from '@/lib/r2'
 
 export const dynamic = 'force-dynamic'
@@ -62,10 +63,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
     const created: string[] = []
     for (const file of files) {
-      const filename = productObjectKey(nanoid(), extensionFor(file.type), {
-        brand: product.brand,
-        name: product.name,
-      })
+      const filename = finalProductObjectKey(id, nextPosition + 1, nanoid(), extensionFor(file.type))
       // uploadPhoto wants bytes, not an ArrayBuffer.
       await uploadPhoto(filename, new Uint8Array(await file.arrayBuffer()), file.type)
       await db.insert(productPhotos).values({

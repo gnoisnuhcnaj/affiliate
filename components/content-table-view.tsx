@@ -25,7 +25,7 @@ import { DataGridColumnHeader } from '@/components/reui/data-grid/data-grid-colu
 import { DataGridScrollArea } from '@/components/reui/data-grid/data-grid-scroll-area'
 import { DataGridTableVirtual } from '@/components/reui/data-grid/data-grid-table-virtual'
 import { ProductCarouselModal } from './product-carousel-modal'
-import type { GalleryPhoto } from './gallery-grid'
+import type { ContentItem } from './content-grid'
 import {
   CREATION_METHOD_LABELS,
   JENIS_LABELS,
@@ -38,13 +38,13 @@ import { useCallback, useMemo, useState } from 'react'
 
 // List view on the Content page. Filtering happens in ContentViewSwitcher
 // (shared with Gallery view); clicking a row opens the same carousel modal.
-export function ContentTableView({ contents }: { contents: GalleryPhoto[] }) {
+export function ContentTableView({ contents }: { contents: ContentItem[] }) {
   const [selectedSlideIndex, setSelectedSlideIndex] = useState<number>(0)
   const [showCarousel, setShowCarousel] = useState(false)
 
   // The image modal only plays single contents & carousels. Memoized: both
   // derivations were rebuilt on every render (they only change with `contents`),
-  // matching how gallery-grid.tsx already does it.
+  // matching how content-grid.tsx already does it.
   const imageItems = useMemo(() => contents.filter((p) => p.jenis !== 'reel'), [contents])
   const modalItems = useMemo(
     () =>
@@ -63,7 +63,7 @@ export function ContentTableView({ contents }: { contents: GalleryPhoto[] }) {
   // filtered set changes — but not on every menu open or popover stamp, which
   // is what rebuilding all columns on each of those would cost.
   const openCarousel = useCallback(
-    (photo: GalleryPhoto) => {
+    (photo: ContentItem) => {
       if (photo.jenis === 'reel') return // reels play inline in the thumbnail
       const index = imageItems.findIndex((p) => p.id === photo.id)
       setSelectedSlideIndex(index !== -1 ? index : 0)
@@ -84,10 +84,10 @@ export function ContentTableView({ contents }: { contents: GalleryPhoto[] }) {
    * type argument, so the row type sits second, and cells still receive
    * `row.original`.
    */
-  const columns = useMemo<ColumnDef<DataGridFeatures, GalleryPhoto>[]>(() => {
+  const columns = useMemo<ColumnDef<DataGridFeatures, ContentItem>[]>(() => {
 
     /** The primary product's identity, the same string the cell shows. */
-    const productLabel = (p: GalleryPhoto) =>
+    const productLabel = (p: ContentItem) =>
       p.products[0]
         ? [p.products[0].brand, p.products[0].productName]
             .map((s) => s.trim())
@@ -287,7 +287,7 @@ export function ContentTableView({ contents }: { contents: GalleryPhoto[] }) {
     // default page size of 10.
     manualPagination: true,
     columns,
-    getRowId: (p: GalleryPhoto) => p.id,
+    getRowId: (p: ContentItem) => p.id,
     state: { sorting },
     onSortingChange: setSorting,
   })
@@ -374,8 +374,8 @@ function RowActions({
   photo,
   openCarousel,
 }: {
-  photo: GalleryPhoto
-  openCarousel: (photo: GalleryPhoto) => void
+  photo: ContentItem
+  openCarousel: (photo: ContentItem) => void
 }) {
   // Which row's action menu is open — the Edit item opens the row's carousel.
   const [menuRowId, setMenuRowId] = useState<string | null>(null)

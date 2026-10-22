@@ -386,8 +386,12 @@ export function AffiliateLinkSection({ productId }: { productId: string }) {
 
   return (
     <FieldGroup>
-      {renderPlatform('shopee')}
-      {renderPlatform('tiktok')}
+      {canManage ? renderPlatform('shopee') : (
+        <Field>
+          <FieldLabel>{affiliateLinkLabel('shopee')}</FieldLabel>
+          <p className="text-sm text-muted-foreground">Hanya bisa diisi oleh staff yang memiliki akses.</p>
+        </Field>
+      )}
     </FieldGroup>
   )
 }

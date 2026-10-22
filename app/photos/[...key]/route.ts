@@ -5,8 +5,9 @@ import { safePhotoFilename } from '@/lib/photos'
 export const dynamic = 'force-dynamic'
 
 /** Proxy only from object storage; local files never mask missing bucket objects. */
-export async function GET(_request: Request, { params }: { params: Promise<{ filename: string }> }) {
-  const { filename } = await params
+export async function GET(_request: Request, { params }: { params: Promise<{ key: string[] }> }) {
+  const { key } = await params
+  const filename = key.join('/')
   if (!safePhotoFilename(filename)) return new NextResponse('invalid filename', { status: 400 })
   if (!objectStorageConfigured()) {
     return new NextResponse('Object storage belum dikonfigurasi di server', { status: 503 })

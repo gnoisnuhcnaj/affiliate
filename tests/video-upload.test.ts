@@ -42,8 +42,8 @@ describe('video upload helpers (ticket 04)', () => {
   it('composes presigned part PUT URLs against the configured bucket (offline SigV4)', async () => {
     // Dummy values — SigV4 signing is computed offline, no network, no real credentials.
     vi.stubEnv('S3_ENDPOINT', 'https://test-account.r2.cloudflarestorage.com')
-    vi.stubEnv('S3_ACCESS_KEY', 'test-key')
-    vi.stubEnv('S3_SECRET_KEY', 'test-secret-value-dummy')
+    vi.stubEnv('S3_ACCESS_KEY_ID', 'test-key')
+    vi.stubEnv('S3_SECRET_ACCESS_KEY', 'test-secret-value-dummy')
     vi.stubEnv('S3_BUCKET', 'affiliate-product')
     vi.stubEnv('S3_PUBLIC_URL', 'https://example.com/storage')
 

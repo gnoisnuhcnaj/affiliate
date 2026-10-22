@@ -37,9 +37,9 @@ import {
   parseCreationMethod,
   type CreationMethod,
 } from '@/lib/photos'
-import type { GalleryPhoto } from './gallery-grid'
+import type { ContentItem } from './content-grid'
 import { ContentProductsTable } from '@/components/content-products-table'
-import type { UploadableProduct } from '@/components/gallery-upload-sheet'
+import type { UploadableProduct } from '@/components/content-upload-sheet'
 import { formatDateTime } from '@/lib/format'
 
 // The 9:16 carousel card is sized by viewport height, so its rendered width is
@@ -50,7 +50,7 @@ export const CAROUSEL_CARD_HEIGHT = 'h-[min(calc(100dvh-120px),853px)]'
 export const CAROUSEL_DRAWER_WIDTH =
   'w-[min(calc((100dvh-120px)*9/16),480px,calc(100%-2rem))]'
 
-export interface ProductDetail extends GalleryPhoto {
+export interface ProductDetail extends ContentItem {
   productName: string
   brand: string
 }

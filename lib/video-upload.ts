@@ -3,6 +3,8 @@
  * server body limit via presigned multipart PUTs straight to the bucket.
  */
 
+import { safeMediaObjectKey } from './media-object-key'
+
 export const ALLOWED_VIDEO_TYPES = ['video/mp4', 'video/webm', 'video/quicktime'] as const
 
 const EXT_BY_TYPE: Record<string, string> = {
@@ -52,11 +54,7 @@ export function planParts(sizeBytes: number, partSize: number = PART_SIZE_BYTES)
 /** Storage key guard for completed video objects (nanoid.ext, no path tricks). */
 export function safeVideoKey(key: string): boolean {
   return (
-    key.length > 0 &&
-    !key.includes('/') &&
-    !key.includes('\\') &&
-    key !== '..' &&
-    key !== '.' &&
+    safeMediaObjectKey(key) &&
     /\.(mp4|webm|mov)$/.test(key)
   )
 }

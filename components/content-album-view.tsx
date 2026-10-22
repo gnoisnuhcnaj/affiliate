@@ -4,7 +4,7 @@ import { useCallback, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { motion } from 'motion/react'
 import { InView } from '@/components/core/in-view'
-import { GalleryGrid, type GalleryPhoto } from './gallery-grid'
+import { ContentGrid, type ContentItem } from './content-grid'
 import { Workspace } from './workspace'
 import type { WorkspaceRow } from '@/lib/workspace-rows'
 import type { WorkspaceRowView } from '@/lib/workspace-server'
@@ -13,7 +13,7 @@ import type { SourceUpload } from './auto-schedule-types'
 /**
  * The Content page's gallery, plus the Workspace it opens into (ADR-0028).
  *
- * This is where the two halves meet: `GalleryGrid` owns the cards and their
+ * This is where the two halves meet: `ContentGrid` owns the cards and their
  * morph triggers, and this component decides what each morph OPENS — the
  * three-pane Workspace, rendered inside the clicked card's dialog so Motion has
  * a trigger on both ends of the animation.
@@ -29,7 +29,7 @@ export function ContentAlbumView({
   workspace,
   canEdit,
 }: {
-  photos: GalleryPhoto[]
+  photos: ContentItem[]
   /** Deep-linked item id passed straight through to the grid. */
   autoOpenItemId?: string | null
   /** The Workspace payload, built by the page so every pane paints complete. */
@@ -80,7 +80,7 @@ export function ContentAlbumView({
       }}
     >
       <motion.div variants={{ hidden: { opacity: 0, y: 8 }, visible: { opacity: 1, y: 0 } }}>
-        <GalleryGrid
+        <ContentGrid
           initialPhotos={photos}
           autoOpenItemId={autoOpenItemId}
           openItemId={hostItemId}

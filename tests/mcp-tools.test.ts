@@ -13,8 +13,8 @@ import { seedContent, seedHunt, seedTask } from './helpers/seed-content'
 // fake config is enough to pass the configured() gate.
 beforeAll(() => {
   process.env.S3_ENDPOINT ??= 'https://s3.example.com'
-  process.env.S3_ACCESS_KEY ??= 'test-key'
-  process.env.S3_SECRET_KEY ??= 'test-secret'
+  process.env.S3_ACCESS_KEY_ID ??= 'test-key'
+  process.env.S3_SECRET_ACCESS_KEY ??= 'test-secret'
   process.env.S3_BUCKET ??= 'test-bucket'
   process.env.S3_PUBLIC_URL ??= 'https://cdn.example.com'
 })
@@ -252,7 +252,7 @@ describe('dispatchTool — attachFailureScreenshot ordering', () => {
     }, fakeStorage)
     expect(result.isError).toBe(false)
     const { filename } = JSON.parse(result.text)
-    expect(filename.startsWith('screenshot-')).toBe(true)
+    expect(filename.startsWith('agent/screenshots/')).toBe(true)
     expect(fakeStorage.uploads.length).toBe(1)
 
     const row = (await db.select().from(tasks).where(eq(tasks.id, taskId)))[0]

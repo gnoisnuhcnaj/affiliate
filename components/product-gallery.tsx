@@ -6,11 +6,11 @@ import { InView } from '@/components/core/in-view'
 import { type ProductForCarousel } from './product-carousel-modal'
 import { ProductCarouselMorph } from './product-carousel-morph'
 import { ProductRegistryDrawer } from './product-registry-drawer'
-import { type PicMemberOption } from './gallery-upload-sheet'
+import { type PicMemberOption } from './content-upload-sheet'
 import type { ProductAffiliateLinks } from '@/lib/api-products'
 import { FreshnessBadge, useBusinessNow } from './use-business-now'
 import { freshnessLabel } from '@/lib/day-window'
-import { BADGE_SIZE, CORNER_INSET, OVERLAY_INSET } from './gallery-grid'
+import { BADGE_SIZE, CORNER_INSET, OVERLAY_INSET } from './content-grid'
 
 export interface ProductForGallery {
   id: string
@@ -132,7 +132,7 @@ export function ProductGallery({
                 registryEdit={{ brandOptions, picMembers }}
                 cardVariants={CARD_VARIANTS}
                 // `@container/card` matches the /content card: `BADGE_SIZE`
-                // (imported from gallery-grid) sizes itself against the CARD's
+                // (imported from content-grid) sizes itself against the CARD's
                 // width, not the viewport — the same page shows this grid and
                 // the narrower Workspace pane at once, so only the card can
                 // tell them apart.
@@ -148,7 +148,7 @@ export function ProductGallery({
                       className="aspect-[4/5] w-full object-cover"
                     />
                     {/* Age, top-right — the SAME corner and the same pill as the
-                        /content card (`CardOverlay` in gallery-grid.tsx). It
+                        /content card (`CardOverlay` in content-grid.tsx). It
                         used to sit inline beside the brand under the photo,
                         which put two different vocabularies on one card: a
                         corner badge here, an inline one there, for the same
@@ -160,7 +160,7 @@ export function ProductGallery({
                     {/* Overlay gradient for better text readability */}
                     <div className={`absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent ${OVERLAY_INSET}`}>
                       {/* Same two-line recipe as the /content grid (CardOverlay
-                          in gallery-grid.tsx): a leading medium label over a
+                          in content-grid.tsx): a leading medium label over a
                           smaller dimmed subtitle, both truncated. */}
                       <span
                         className="block truncate text-sm font-medium text-white drop-shadow-md"

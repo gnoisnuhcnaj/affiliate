@@ -428,6 +428,13 @@
       "when": 1792507120655,
       "tag": "0060_auth_invitations_recovery",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1792641647475,
+      "tag": "0061_curvy_scarecrow",
+      "breakpoints": true
     }
   ]
 }

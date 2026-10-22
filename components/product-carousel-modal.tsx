@@ -33,10 +33,10 @@ import { CAROUSEL_DRAWER_WIDTH, ProductDetailDrawer } from './product-detail-dra
 import { keepOpenDuringRadixDropdown } from '@/lib/dismiss-guard'
 import { ProductEditPanel, type EditPhoto } from './product-edit-panel'
 import { ProductPhotoStrip } from './product-photo-strip'
-import type { PicMemberOption } from './gallery-upload-sheet'
-import type { GalleryPhoto } from './gallery-grid'
+import type { PicMemberOption } from './content-upload-sheet'
+import type { ContentItem } from './content-grid'
 
-export interface ProductForCarousel extends GalleryPhoto {
+export interface ProductForCarousel extends ContentItem {
   productName: string
   brand: string
   picName: string
@@ -65,7 +65,7 @@ export interface ProductCarouselModalProps {
   products: ProductForCarousel[]
   initialIndex: number
   onClose: () => void
-  onPhotoDeleted?: (photo: GalleryPhoto) => void
+  onPhotoDeleted?: (photo: ContentItem) => void
   /**
    * Bottom-left overlay identity: 'code' shows ID Content + jenis (Content
    * page default); 'product' shows product name + brand (Brand Product

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { GET as photo } from '@/app/photos/[filename]/route'
-import { GET as video } from '@/app/videos/[filename]/route'
+import { GET as photo } from '@/app/photos/[...key]/route'
+import { GET as video } from '@/app/videos/[...key]/route'
 
 const storage = vi.hoisted(() => ({ configured: vi.fn(), photo: vi.fn(), video: vi.fn() }))
 vi.mock('@/lib/r2', () => ({
@@ -13,7 +13,7 @@ const disk = vi.hoisted(() => ({ existsSync: vi.fn(() => true), readFileSync: vi
 vi.mock('node:fs', () => ({ default: disk }))
 
 afterEach(() => { vi.clearAllMocks(); vi.unstubAllEnvs() })
-const params = (filename: string) => ({ params: Promise.resolve({ filename }) })
+const params = (filename: string) => ({ params: Promise.resolve({ key: filename.split('/') }) })
 const request = new Request('http://localhost/photos/example.jpg')
 
 describe('object-storage-only media proxy', () => {
@@ -28,6 +28,14 @@ describe('object-storage-only media proxy', () => {
     expect(response.headers.get('cache-control')).toContain('31536000')
     expect(disk.existsSync).not.toHaveBeenCalled()
     expect(disk.readFileSync).not.toHaveBeenCalled()
+  })
+
+  it('serves a nested key without dropping its prefix', async () => {
+    storage.configured.mockReturnValue(true)
+    storage.photo.mockResolvedValue({ bytes: new Uint8Array([1]), contentType: 'image/jpeg' })
+    const key = 'contents/002-C/002-C_01_abc.jpg'
+    expect((await photo(request, params(key))).status).toBe(200)
+    expect(storage.photo).toHaveBeenCalledWith(key)
   })
 
   it('reports missing configuration instead of local fallback or a false 404', async () => {

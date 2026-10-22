@@ -34,7 +34,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Autocomplete } from './autocomplete-combobox'
-import { type PicMemberOption } from './gallery-upload-sheet'
+import { type PicMemberOption } from './content-upload-sheet'
 import { AffiliateLinkSection } from './affiliate-link-section'
 import { CAROUSEL_DRAWER_WIDTH } from './product-detail-drawer'
 import { formatDateTime } from '@/lib/format'

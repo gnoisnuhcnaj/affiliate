@@ -17,7 +17,7 @@ import {
 } from '@/lib/photos'
 import type { LibraryProductRef } from '@/lib/api-library'
 
-export interface GalleryPhoto {
+export interface ContentItem {
   id: string
   filename: string
   jenis: string
@@ -33,7 +33,7 @@ export interface GalleryPhoto {
   creatorName?: string | null
   /**
    * Free-form labels (2026-10-07). Optional because legacy snapshot callers
-   * build a `GalleryPhoto` without them; consumers read `?? []`.
+   * build a `ContentItem` without them; consumers read `?? []`.
    */
   tags?: string[]
   tagIds?: string[]
@@ -153,7 +153,7 @@ function CreationBadge({ method }: { method?: CreationMethod | null }) {
   )
 }
 
-export function CardOverlay({ photo, now }: { photo: GalleryPhoto; now: Date | null }) {
+export function CardOverlay({ photo, now }: { photo: ContentItem; now: Date | null }) {
   // null until the client settles "today" — the badge simply isn't rendered
   // for that first paint, which keeps server and client markup identical.
   const freshness = now ? freshnessLabel(photo.uploadedAt, now) : null
@@ -197,7 +197,7 @@ export function CardOverlay({ photo, now }: { photo: GalleryPhoto; now: Date | n
  * asked to keep must not exist in two copies that drift — the panel row used to
  * carry only a bare thumbnail, which is why it looked like a different thing.
  */
-export function GalleryCardMedia({ photo, now }: { photo: GalleryPhoto; now: Date | null }) {
+export function ContentCardMedia({ photo, now }: { photo: ContentItem; now: Date | null }) {
   return (
     <>
       {/* A carousel's cover may be a video — render it as one. */}
@@ -225,14 +225,14 @@ export function GalleryCardMedia({ photo, now }: { photo: GalleryPhoto; now: Dat
   )
 }
 
-export function GalleryGrid({
+export function ContentGrid({
   initialPhotos,
   autoOpenItemId,
   renderWorkspace,
   openItemId,
   onSelectItem,
 }: {
-  initialPhotos: GalleryPhoto[]
+  initialPhotos: ContentItem[]
   /** Deep-linked item whose preview opens on load (?item=…); ignored if absent. */
   autoOpenItemId?: string | null
   /**
@@ -251,7 +251,7 @@ export function GalleryGrid({
    * the shared-layout id, so the caller can put that id on the element that
    * should morph (the centre pane) rather than on the whole dialog box.
    */
-  renderWorkspace?: (item: GalleryPhoto) => React.ReactNode | ((morphLayoutId: string) => React.ReactNode)
+  renderWorkspace?: (item: ContentItem) => React.ReactNode | ((morphLayoutId: string) => React.ReactNode)
   /** The Content whose Workspace is open, or null. Only that card mounts a dialog. */
   openItemId?: string | null
   /** Called with the clicked card's id, before the morph dialog opens. */
@@ -315,7 +315,7 @@ export function GalleryGrid({
                 label={photo.contentCode ?? ''}
                 cardVariants={CARD_VARIANTS}
                 cardClassName={CARD_SHELL}
-                card={<GalleryCardMedia photo={photo} now={now} />}
+                card={<ContentCardMedia photo={photo} now={now} />}
                 onSelect={() => onSelectItem?.(photo.id)}
               >
                 {/* Only the SELECTED card gets a dialog body. Passing it to
@@ -333,7 +333,7 @@ export function GalleryGrid({
                 onPhotoDeleted={() => router.refresh()}
                 cardVariants={CARD_VARIANTS}
                 cardClassName={CARD_SHELL}
-                card={<GalleryCardMedia photo={photo} now={now} />}
+                card={<ContentCardMedia photo={photo} now={now} />}
               />
             ))}
 

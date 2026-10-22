@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { and, eq, inArray } from 'drizzle-orm'
+import { and, eq, inArray, sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { getDbOrThrow } from '@/db'
 import { contentProducts, contentSlides, contents, products, teamMembers } from '@/db/schema'
@@ -9,6 +9,7 @@ import { assignCreator, validateCreatorAssignment } from '@/lib/api-creators'
 import { deleteLibraryItem, updateLibraryItem, validateLibraryMedia } from '@/lib/api-library'
 import { deletePhoto } from '@/lib/r2'
 import { requireRole } from '@/lib/api-auth-middleware'
+import { promoteEditedContentMedia } from '@/lib/content-media-edit'
 
 export const dynamic = 'force-dynamic'
 
@@ -54,6 +55,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (!photo) return NextResponse.json({ error: 'Foto tidak ditemukan' }, { status: 404 })
 
     const hasLibraryFields = LIBRARY_KEYS.some((k) => body[k] !== undefined)
+    if ((body.coverFilename !== undefined && typeof body.coverFilename !== 'string') || (body.videoFilename !== undefined && typeof body.videoFilename !== 'string') || (body.slideFilenames !== undefined && (!Array.isArray(body.slideFilenames) || body.slideFilenames.some((key) => typeof key !== 'string')))) return NextResponse.json({ error: 'Daftar media tidak valid' }, { status: 400 })
 
     const updates: Partial<typeof contents.$inferInsert> = {}
     // PIC goes through updateLibraryItem (it owns the name-snapshot sync).
@@ -160,59 +162,47 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       if (mediaError) return NextResponse.json({ error: mediaError }, { status: 400 })
     }
 
+    if (body.coverFilename !== undefined || body.videoFilename !== undefined || body.slideFilenames !== undefined) {
+      const slides = await db.select().from(contentSlides).where(eq(contentSlides.contentId, id))
+      const attached = new Set([photo.filename, photo.videoFilename ?? '', ...slides.map((slide) => slide.filename)].filter(Boolean))
+      const proposed = [body.coverFilename ?? photo.filename, ...(body.slideFilenames ?? slides.map((slide) => slide.filename)), body.videoFilename ?? photo.videoFilename ?? ''].filter(Boolean)
+      if (!photo.contentCode && proposed.some((key) => !attached.has(key))) return NextResponse.json({ error: 'Content legacy tanpa kode perlu diperiksa sebelum mengganti media' }, { status: 409 })
+      try {
+        const replacements = await promoteEditedContentMedia(db, photo.contentCode ?? '', auth.member.id, attached, proposed)
+        if (body.coverFilename) body.coverFilename = replacements.get(body.coverFilename) ?? body.coverFilename
+        if (body.videoFilename) body.videoFilename = replacements.get(body.videoFilename) ?? body.videoFilename
+        if (body.slideFilenames) body.slideFilenames = body.slideFilenames.map((key) => replacements.get(key) ?? key)
+      } catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : 'Media belum dapat diganti' }, { status: 409 }) }
+    }
+
+
     await db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`content-edit:${id}`}))`)
+      const [current] = await tx.select().from(contents).where(eq(contents.id, id))
+      if (!current || JSON.stringify(current) !== JSON.stringify(photo)) throw new Error('Content sudah berubah; muat ulang sebelum menyimpan')
+      if (primaryText) {
+        const [primary] = await tx.select().from(contentProducts).where(and(eq(contentProducts.contentId, id), eq(contentProducts.position, 1)))
+        if (!primary) throw new Error('Konten belum terhubung ke produk terdaftar')
+        await tx.update(contentProducts).set(primaryText).where(eq(contentProducts.id, primary.id))
+      }
       if (creatorId !== undefined) await assignCreator(tx as typeof db, id, creatorId)
       if (tagIds !== undefined) await assignContentTags(tx as typeof db, id, tagIds)
       if (Object.keys(updates).length > 0) await tx.update(contents).set(updates).where(eq(contents.id, id))
-    })
-
-    // Primary-row text edit: find the position-1 row first so a legacy item
-    // without join rows fails cleanly instead of silently updating nothing.
-    if (primaryText) {
-      const primaryRow = (
-        await db
-          .select()
-          .from(contentProducts)
-          .where(and(eq(contentProducts.contentId, id), eq(contentProducts.position, 1)))
-      )[0]
-      if (!primaryRow) {
-        return NextResponse.json({ error: 'Konten belum terhubung ke produk terdaftar' }, { status: 400 })
+      if (replacementRows) {
+        await tx.delete(contentProducts).where(eq(contentProducts.contentId, id))
+        await tx.insert(contentProducts).values(replacementRows)
       }
-      await db.update(contentProducts).set(primaryText).where(eq(contentProducts.id, primaryRow.id))
-    }
-
-    // Applied after the scalar updates succeeded — the wholesale product
-    // replace is its own concern and must not be half-applied on a 400 above.
-    if (replacementRows) {
-      await db.delete(contentProducts).where(eq(contentProducts.contentId, id))
-      await db.insert(contentProducts).values(replacementRows)
-    }
-
-    // Media sets are replaced wholesale; whatever keys the item no longer
-    // references is deleted from storage after the DB write succeeded.
-    if (hasLibraryFields) {
-      const removedKeys = await updateLibraryItem(db, id, {
+      if (hasLibraryFields) await updateLibraryItem(tx as typeof db, id, {
         judul: body.judul,
-        // picMemberId wins; updateLibraryItem syncs the picName fallback text.
         ...(picUpdate !== undefined ? { picMemberId: picUpdate.picMemberId } : {}),
         videoFilename: body.videoFilename,
         coverFilename: body.coverFilename,
         slideFilenames: body.slideFilenames,
-        // Undefined leaves the handle untouched; null clears it. Normalized in
-        // updateLibraryItem so the stored form is the same whatever `@` the
-        // operator typed.
-        ...(body.accountUsername !== undefined
-          ? { accountUsername: body.accountUsername }
-          : {}),
+        ...(body.accountUsername !== undefined ? { accountUsername: body.accountUsername } : {}),
       })
-      for (const key of removedKeys) {
-        try {
-          await deletePhoto(key)
-        } catch (err) {
-          console.error(`Orphaned storage object after photo update: ${key}`, err)
-        }
-      }
-    }
+      // Retain dropped objects until reference-aware cleanup can prove them unused.
+      // A failed or ambiguous edit must never authorize deleting an attached object.
+    })
 
     if (Object.keys(updates).length === 0 && tagIds === undefined && creatorId === undefined && !hasLibraryFields && !replacementRows && !primaryText) {
       return NextResponse.json({ error: 'Tidak ada field untuk diubah' }, { status: 400 })

@@ -2,7 +2,7 @@
 
 import { cn } from '@/lib/utils'
 import { BorderTrail } from '@/components/core/border-trail'
-import { GalleryCardMedia } from './gallery-grid'
+import { ContentCardMedia } from './content-grid'
 import { useBusinessNow } from './use-business-now'
 import { logoInvertsOnDark, platformLogo } from '@/lib/platform-logo'
 import type { ChipState, WorkspaceRow } from '@/lib/workspace-rows'
@@ -208,9 +208,9 @@ export function WorkspaceList({
                 `@container/card` is what lets the badges inside size themselves
                 against THIS thumbnail: it is ~162px here against ~259px in the
                 gallery, and a pill that reads as a label on one is a banner on
-                the other. See BADGE_SIZE in gallery-grid.tsx. */}
+                the other. See BADGE_SIZE in content-grid.tsx. */}
             <div className="relative w-full overflow-hidden rounded-lg @container/card">
-              <GalleryCardMedia photo={row.photo} now={now} />
+              <ContentCardMedia photo={row.photo} now={now} />
             </div>
 
             {/* Every platform, always, in the project's fixed order: the eye

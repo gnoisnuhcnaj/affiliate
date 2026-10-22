@@ -16,14 +16,14 @@ import { CREATION_METHOD_LABELS, type CreationMethod } from '@/lib/photos'
 import { mergeTagSuggestions } from '@/lib/tags'
 import { ContentAlbumView } from './content-album-view'
 import { ContentTableView } from './content-table-view'
-import { type GalleryPhoto } from './gallery-grid'
-import { type UploadableProduct } from './gallery-upload-sheet'
+import { type ContentItem } from './content-grid'
+import { type UploadableProduct } from './content-upload-sheet'
 import type { WorkspaceRow } from '@/lib/workspace-rows'
 import type { WorkspaceRowView } from '@/lib/workspace-server'
 import type { SourceUpload } from './auto-schedule-types'
 
 interface ContentViewSwitcherProps {
-  contents: GalleryPhoto[]
+  contents: ContentItem[]
   products: UploadableProduct[]
   /** ?item= deep link — the album view auto-opens that item's preview. */
   initialItemId?: string | null

@@ -189,7 +189,11 @@ export async function nextContentCodeNumber(db: DbConnection): Promise<number> {
   const rows = await db
     .select({ max: sql<number>`coalesce(max(cast(split_part(${contents.contentCode}, '-', 1) as integer)), 0)` })
     .from(contents)
-  return (rows[0]?.max ?? 0) + 1
+  const result = await db.execute(sql`select last_value, is_called from content_code_number_seq`)
+  const sequenceRows = 'rows' in result ? result.rows : result
+  const sequence = (sequenceRows as Array<{ last_value: string | number; is_called: boolean }>)[0]
+  const sequenceNext = Number(sequence.last_value) + (sequence.is_called ? 1 : 0)
+  return Math.max((rows[0]?.max ?? 0) + 1, sequenceNext)
 }
 
 /**

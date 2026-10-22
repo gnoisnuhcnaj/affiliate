@@ -1,13 +1,16 @@
 import { NextResponse } from 'next/server'
-import { eq, inArray } from 'drizzle-orm'
+import { and, eq, inArray, isNull } from 'drizzle-orm'
+import { createHash } from 'node:crypto'
+import { mediaRegistrationOperations, stagedMediaUploads } from '@/db/schema'
+import { stagedObjectKey } from '@/lib/media-object-key'
+import { reserveMediaRegistration, promoteMediaRegistration, registrationSnapshot } from '@/lib/media-registration'
+import { requireOwnedStagedMedia } from '@/lib/staged-media'
 import { nanoid } from 'nanoid'
 import { getDbOrThrow } from '@/db'
 import { contentProducts, contentSlides, contents, products, teamMembers } from '@/db/schema'
 import {
-  contentObjectKey,
   deriveJenis,
   extensionFor,
-  formatContentCode,
   productLinkRow,
   validatePhoto,
   parseCreationMethod,
@@ -18,7 +21,6 @@ import { assignContentTags, parseTagIds, validateContentTags } from '@/lib/api-t
 import { assignCreator, validateCreatorAssignment } from '@/lib/api-creators'
 import {
   listLibraryItems,
-  nextContentCodeNumber,
   readMediaQueue,
   validateLibraryMedia,
   type LibraryProductRef,
@@ -120,7 +122,7 @@ async function createMediaItem(
   jenis: string,
   db: Awaited<ReturnType<typeof getDbOrThrow>>,
   featured: Array<typeof products.$inferSelect>,
-  contentNumber: number,
+  registration: { operationId: string; ownerId: string; fingerprint: string },
   /**
    * Metadata resolved from the request before any upload happens. Bundled into
    * one object rather than a sixth positional argument — the signature was
@@ -145,11 +147,40 @@ async function createMediaItem(
     tiktok: { accountId: string; link: string } | null
   },
 ) {
+  const fingerprints: string[] = []
+  for (const item of media) fingerprints.push(item.file ? createHash('sha256').update(new Uint8Array(await item.file.arrayBuffer())).digest('hex') : item.key ?? '')
+  const fingerprint = createHash('sha256').update(JSON.stringify([registration.fingerprint, fingerprints, meta, featured.map((p) => p.id)])).digest('hex')
+  const [existing] = await db.select().from(mediaRegistrationOperations).where(eq(mediaRegistrationOperations.id, registration.operationId))
+  if (existing) {
+    const snapshot = registrationSnapshot(existing.snapshot)
+    if (existing.ownerId !== registration.ownerId || snapshot.fingerprint !== fingerprint) return NextResponse.json({ error: 'Operasi registrasi tidak cocok' }, { status: 409 })
+    if (existing.status === 'completed') {
+      const [saved] = await db.select().from(contents).where(eq(contents.id, existing.contentId))
+      const refs = await db.select().from(contentProducts).where(eq(contentProducts.contentId, existing.contentId))
+      return NextResponse.json({ added: saved ? [{ ...saved, products: productRefRows(refs), url: saved.filename ? photoPublicUrl(saved.filename) : '' }] : [], errors: [] }, { status: 200 })
+    }
+    if (existing.status === 'promoting') return NextResponse.json({ error: 'Registrasi sedang berjalan; periksa kembali tanpa membuat operasi baru' }, { status: 409 })
+  }
+  const plannedSources = media.map((item, index) => item.kind === 'video' ? item.key ?? '' : stagedObjectKey(registration.operationId, `media-${index + 1}`, extensionFor(item.file?.type ?? '')))
+  const reservationBeforeUpload = await reserveMediaRegistration(db, registration.operationId, registration.ownerId, jenis, fingerprint, existing ? registrationSnapshot(existing.snapshot).media.map((item) => item.sourceKey) : plannedSources)
+  if (!existing && !reservationBeforeUpload.fresh) return NextResponse.json({ error: 'Registrasi yang sama sedang berjalan; coba periksa kembali' }, { status: 409 })
+  if (reservationBeforeUpload.fresh) {
+    const claimed = await db.update(mediaRegistrationOperations).set({ status: 'staging' }).where(and(eq(mediaRegistrationOperations.id, registration.operationId), eq(mediaRegistrationOperations.status, 'reserved'))).returning()
+    if (claimed.length !== 1) return NextResponse.json({ error: 'Upload sedang berjalan' }, { status: 409 })
+  } else if (reservationBeforeUpload.operation.status === 'staging') return NextResponse.json({ error: 'Upload awal belum terkonfirmasi; periksa operasi sebelum mengulangi' }, { status: 409 })
   const filenames: string[] = []
   let videoFilename: string | null = null
 
-  if (jenis === 'reel') {
-    // The lone video was staged client→bucket; only its key is referenced.
+  for (const item of existing ? [] : media) {
+    if (item.kind !== 'video' || !item.key) continue
+    const staged = await requireOwnedStagedMedia(db, item.key, registration.ownerId)
+    if (staged.status !== 'ready') return NextResponse.json({ error: 'Upload video belum siap' }, { status: 409 })
+  }
+  if (existing) {
+    const sources = registrationSnapshot(existing.snapshot).media.map((item) => item.sourceKey)
+    if (jenis === 'reel') videoFilename = sources[0]
+    else filenames.push(...sources)
+  } else if (jenis === 'reel') {
     videoFilename = media[0].key ?? null
   } else {
     // Validate EVERYTHING before touching storage — one bad file must not
@@ -163,7 +194,7 @@ async function createMediaItem(
     }
     // One item, all-or-nothing at the DB layer: objects land first, the row
     // + slides are written only after every upload succeeded.
-    for (const item of media) {
+    for (const [index, item] of media.entries()) {
       if (item.kind === 'video') {
         filenames.push(item.key ?? '')
         continue
@@ -171,8 +202,10 @@ async function createMediaItem(
       const file = item.file
       if (!file) continue
       const buffer = new Uint8Array(await file.arrayBuffer())
-      const filename = contentObjectKey(nanoid(), 'photo', extensionFor(file.type))
+      const filename = plannedSources[index]
+      await db.insert(stagedMediaUploads).values({ key: filename, ownerId: registration.ownerId, status: 'uploading', metadata: { mime: file.type, size: file.size, kind: 'photo' } })
       await uploadPhoto(filename, buffer, file.type)
+      await db.update(stagedMediaUploads).set({ status: 'ready' }).where(eq(stagedMediaUploads.key, filename))
       filenames.push(filename)
     }
   }
@@ -185,8 +218,21 @@ async function createMediaItem(
   })
   if (mediaError) return NextResponse.json({ error: mediaError }, { status: 400 })
 
-  const contentCode = formatContentCode(contentNumber, jenis)
-  const id = nanoid()
+  const sourceKeys = jenis === 'reel' ? [videoFilename!] : filenames
+  const reserved = reservationBeforeUpload
+  if (reserved.fresh) await db.transaction(async (tx) => {
+    for (const key of sourceKeys) {
+      const rows = await tx.update(stagedMediaUploads).set({ operationId: registration.operationId }).where(and(eq(stagedMediaUploads.key, key), eq(stagedMediaUploads.ownerId, registration.ownerId), eq(stagedMediaUploads.status, 'ready'), isNull(stagedMediaUploads.operationId))).returning()
+      if (rows.length !== 1 || rows[0].operationId !== registration.operationId) throw new Error('Media staging tidak tersedia')
+    }
+    await tx.update(mediaRegistrationOperations).set({ status: 'reserved' }).where(and(eq(mediaRegistrationOperations.id, registration.operationId), eq(mediaRegistrationOperations.status, 'staging')))
+  })
+  await promoteMediaRegistration(db, registration.operationId, registration.ownerId)
+  const targets = reserved.snapshot.media.map((item) => item.targetKey)
+  if (jenis === 'reel') videoFilename = targets[0]
+  else filenames.splice(0, filenames.length, ...targets)
+  const contentCode = reserved.operation.contentCode
+  const id = reserved.operation.contentId
   const productRows = joinRowsFor(featured, id)
   await db.transaction(async (tx) => {
     await tx.insert(contents).values({
@@ -208,6 +254,8 @@ async function createMediaItem(
       )
     }
     await tx.insert(contentProducts).values(productRows)
+    await tx.update(mediaRegistrationOperations).set({ status: 'completed', updatedAt: new Date().toISOString() }).where(eq(mediaRegistrationOperations.id, registration.operationId))
+    await tx.update(stagedMediaUploads).set({ status: 'consumed', updatedAt: new Date().toISOString() }).where(eq(stagedMediaUploads.operationId, registration.operationId))
     // The TikTok Unggahan, in the SAME transaction as the Content when the
     // request carried one. Products come from the Content's own featured list;
     // TikTok's one-brand rule lives in the picker UI, as it does everywhere
@@ -330,8 +378,10 @@ export async function POST(request: Request) {
 
     // ID Content numbers come from the server (race-safe enough at this team
     // size; the UNIQUE index rejects the rare concurrent collision).
-    const contentNumber = await nextContentCodeNumber(db)
-    return createMediaItem(media, jenis, db, featured.products, contentNumber, {
+    const requestedOperation = String(form.get('operationId') ?? '').trim()
+    const operationId = requestedOperation || nanoid()
+    if (!/^[A-Za-z0-9_-]{8,100}$/.test(operationId)) return NextResponse.json({ error: 'Identitas registrasi tidak valid' }, { status: 400 })
+    return await createMediaItem(media, jenis, db, featured.products, { operationId, ownerId: auth.member.id, fingerprint: jenis }, {
       pic,
       creationMethod,
       creatorId,

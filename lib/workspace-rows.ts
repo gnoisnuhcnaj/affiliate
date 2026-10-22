@@ -2,7 +2,7 @@ import { PLATFORM_CHIP_ORDER } from './auto-schedule'
 import type { QueueRowRecord } from './api-auto-schedule'
 import { needsTiktokBackfill, type PublishedUpload } from './queue-build'
 import type { WorkspaceProductRef } from './workspace-library'
-import type { GalleryPhoto } from '@/components/gallery-grid'
+import type { ContentItem } from '@/components/content-grid'
 
 /**
  * The Workspace's left panel, as a pure function.
@@ -116,17 +116,17 @@ export interface WorkspaceRow {
    * which surface shows it, and a second rendering is exactly how the two drift
    * (the row used to show a bare thumbnail with no overlay).
    */
-  photo: GalleryPhotoLike
+  photo: ContentItemLike
 }
 
 /**
  * The gallery's own card type, reused rather than re-declared.
  *
- * A loosened copy would compile today and drift the moment `GalleryPhoto` gains
+ * A loosened copy would compile today and drift the moment `ContentItem` gains
  * a field — and the whole point of carrying this is that the panel renders the
  * SAME card component, so the types have to be the same type.
  */
-export type GalleryPhotoLike = GalleryPhoto
+export type ContentItemLike = ContentItem
 
 export interface GroupableContentLike extends GroupableContent {
   /** The Content's jenis — carried so the centre pane can branch on a reel. */
@@ -143,13 +143,13 @@ export interface GroupableContentLike extends GroupableContent {
    */
   products?: WorkspaceProductRef[]
   /** How the asset was produced — shown as a badge on the card. */
-  creationMethod?: GalleryPhoto['creationMethod']
+  creationMethod?: ContentItem['creationMethod']
   creatorId?: string | null
   creatorName?: string | null
   /** Free-form labels (2026-10-07) — the Edit tab's tag picker seeds from these. */
   tags?: string[]
   tagIds?: string[]
-  tagDetails?: GalleryPhoto['tagDetails']
+  tagDetails?: ContentItem['tagDetails']
   /** When it was uploaded — drives the freshness badge and Date Register. */
   uploadedAt?: string
 }

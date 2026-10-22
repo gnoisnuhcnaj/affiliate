@@ -265,6 +265,29 @@ export const freelanceDiscussionMessages = pgTable('freelance_discussion_message
   check('freelance_message_author_check', sql`(${table.authorKind} = 'staff' AND ${table.staffId} IS NOT NULL AND ${table.freelancerId} IS NULL) OR (${table.authorKind} = 'freelancer' AND ${table.freelancerId} IS NOT NULL AND ${table.staffId} IS NULL)`),
 ])
 
+export const mediaRegistrationOperations = pgTable('media_registration_operations', {
+  id: text('id').primaryKey(),
+  ownerId: text('owner_id').notNull(),
+  contentId: text('content_id').notNull().unique(),
+  contentCode: text('content_code').notNull().unique(),
+  status: text('status').notNull(),
+  snapshot: jsonb('snapshot').notNull(),
+  error: text('error'),
+  createdAt: text('created_at').notNull().$defaultFn(nowIso),
+  updatedAt: text('updated_at').notNull().$defaultFn(nowIso),
+})
+
+export const stagedMediaUploads = pgTable('staged_media_uploads', {
+  key: text('key').primaryKey(),
+  ownerId: text('owner_id').notNull(),
+  uploadId: text('upload_id'),
+  status: text('status').notNull(),
+  operationId: text('operation_id'),
+  metadata: jsonb('metadata').notNull(),
+  createdAt: text('created_at').notNull().$defaultFn(nowIso),
+  updatedAt: text('updated_at').notNull().$defaultFn(nowIso),
+})
+
 export const freelanceImportAttempts = pgTable('freelance_import_attempts', {
   id: text('id').primaryKey(),
   submissionId: text('submission_id').notNull().references(() => freelanceSubmissions.id, { onDelete: 'restrict' }),

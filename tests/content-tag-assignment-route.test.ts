@@ -25,5 +25,8 @@ describe('Content registered tag write boundary', () => {
     expect((await PATCH(request({ tagIds: [] }), params)).status).toBe(200)
     expect((await listContentTagDetails(db)).get('c')).toBeUndefined()
     expect((await db.select().from(contents).where(eq(contents.id, 'c')))[0].filename).toBe('image.jpg')
+    // Missing primary product must roll back the metadata in the same PATCH.
+    expect((await PATCH(request({ productName: 'Changed', brand: 'Brand', creationMethod: 'ai_generate' }), params)).status).toBe(500)
+    expect((await db.select().from(contents).where(eq(contents.id, 'c')))[0].creationMethod).toBe('self_shoot')
   })
 })

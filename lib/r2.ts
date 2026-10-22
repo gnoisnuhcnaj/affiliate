@@ -1,6 +1,7 @@
 import {
   AbortMultipartUploadCommand,
   CompleteMultipartUploadCommand,
+  CopyObjectCommand,
   CreateMultipartUploadCommand,
   DeleteObjectCommand,
   GetObjectCommand,
@@ -11,30 +12,35 @@ import {
 } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 import { createReadStream } from 'node:fs'
+import { encodedMediaKey, safeMediaObjectKey } from './media-object-key'
 
 /**
  * Generic S3-compatible object storage — one client for every provider:
  * Cloudflare R2 today, MinIO / openship object storage later. The endpoint
  * decides where objects land, so switching providers is an env change only.
  *
- * Env vars (first alias that is set wins):
- *   S3_ENDPOINT          — S3 API endpoint, e.g. https://<account>.r2.cloudflarestorage.com
- *   S3_ACCESS_KEY        — also S3_ACCESS_KEY_ID / AWS_ACCESS_KEY_ID
- *   S3_SECRET_KEY        — also S3_SECRET_ACCESS_KEY / AWS_SECRET_ACCESS_KEY
- *   S3_BUCKET            — also S3_BUCKET_NAME
- *   S3_PUBLIC_URL        — public base URL used to build photo URLs for agents/UI
- *   S3_REGION            — optional (also AWS_REGION); most providers accept any value
+ * Native OpenShip environment only (no credential aliases):
+ *   S3_ENDPOINT          — S3 API endpoint
+ *   S3_ACCESS_KEY_ID     — access key ID
+ *   S3_SECRET_ACCESS_KEY — secret access key
+ *   S3_BUCKET            — bucket name
+ *   S3_PUBLIC_URL        — public base URL for agents/providers, managed separately
+ *   S3_REGION            — region, defaults to auto
+ *   S3_FORCE_PATH_STYLE  — true/false, defaults to false
  *
  * R2 mapping: endpoint https://<R2_ACCOUNT_ID>.r2.cloudflarestorage.com, region "auto".
  */
 function storageEnv() {
   const endpoint = process.env.S3_ENDPOINT
-  const accessKey = process.env.S3_ACCESS_KEY ?? process.env.S3_ACCESS_KEY_ID ?? process.env.AWS_ACCESS_KEY_ID
-  const secretKey = process.env.S3_SECRET_KEY ?? process.env.S3_SECRET_ACCESS_KEY ?? process.env.AWS_SECRET_ACCESS_KEY
-  const bucket = process.env.S3_BUCKET ?? process.env.S3_BUCKET_NAME
+  const accessKey = process.env.S3_ACCESS_KEY_ID
+  const secretKey = process.env.S3_SECRET_ACCESS_KEY
+  const bucket = process.env.S3_BUCKET
   const publicUrl = process.env.S3_PUBLIC_URL
-  const region = process.env.S3_REGION ?? process.env.AWS_REGION
-  return { endpoint, accessKey, secretKey, bucket, publicUrl, region }
+  const region = process.env.S3_REGION
+  const pathStyle = process.env.S3_FORCE_PATH_STYLE
+  if (pathStyle !== undefined && pathStyle !== '' && pathStyle !== 'true' && pathStyle !== 'false') throw new Error('S3_FORCE_PATH_STYLE harus true atau false')
+  const forcePathStyle = pathStyle === 'true'
+  return { endpoint, accessKey, secretKey, bucket, publicUrl, region, forcePathStyle }
 }
 
 /** Private S3 reads/HEAD do not require a public download URL. */
@@ -76,10 +82,10 @@ export function r2Configured(): boolean {
 }
 
 function getClient(maxAttempts?: number): S3Client {
-  const { endpoint, accessKey, secretKey, region } = storageEnv()
+  const { endpoint, accessKey, secretKey, region, forcePathStyle } = storageEnv()
   if (!endpoint || !accessKey || !secretKey) {
     throw new Error(
-      'Object storage belum dikonfigurasi: isi S3_ENDPOINT, S3_ACCESS_KEY, S3_SECRET_KEY, S3_BUCKET, S3_PUBLIC_URL (lihat .env.example)',
+      'Object storage belum dikonfigurasi: isi S3_ENDPOINT, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, S3_BUCKET, S3_PUBLIC_URL (lihat .env.example)',
     )
   }
   return new S3Client({
@@ -87,6 +93,7 @@ function getClient(maxAttempts?: number): S3Client {
     region: region || 'auto',
     endpoint,
     credentials: { accessKeyId: accessKey, secretAccessKey: secretKey },
+    forcePathStyle,
   })
 }
 
@@ -121,6 +128,33 @@ export async function getPhoto(key: string): Promise<{ bytes: Uint8Array; conten
   return { bytes: await res.Body.transformToByteArray(), contentType: res.ContentType ?? 'application/octet-stream' }
 }
 
+export interface MediaObjectIdentity { etag: string; size: number; contentType: string }
+
+export async function mediaObjectIdentity(key: string): Promise<MediaObjectIdentity | null> {
+  if (!safeMediaObjectKey(key)) throw new Error('Key media tidak valid')
+  try {
+    const object = await getClient().send(new HeadObjectCommand({ Bucket: storageEnv().bucket, Key: key }), { abortSignal: AbortSignal.timeout(8000) })
+    if (!object.ETag || !object.ContentLength || !object.ContentType) throw new Error('Identitas media belum dapat diverifikasi')
+    return { etag: object.ETag, size: object.ContentLength, contentType: object.ContentType }
+  } catch (error) {
+    if ((error as { name?: string }).name === 'NotFound' || (error as { name?: string }).name === 'NoSuchKey') return null
+    throw error
+  }
+}
+
+export async function copyMediaObject(sourceKey: string, targetKey: string, expected?: MediaObjectIdentity): Promise<void> {
+  if (!safeMediaObjectKey(sourceKey) || !safeMediaObjectKey(targetKey) || sourceKey === targetKey) throw new Error('Key promosi media tidak valid')
+  const { bucket } = storageEnv()
+  if (!bucket || !objectStorageConfigured()) throw new Error('Object storage belum dikonfigurasi')
+  const client = getClient()
+  const before = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: sourceKey }))
+  if (!before.ETag || !before.ContentLength) throw new Error('Media sumber belum dapat diverifikasi')
+  if (expected && (before.ETag !== expected.etag || before.ContentLength !== expected.size || before.ContentType !== expected.contentType)) throw new Error('Media sumber berubah sejak operasi dimulai')
+  await client.send(new CopyObjectCommand({ Bucket: bucket, Key: targetKey, CopySource: `${encodeURIComponent(bucket)}/${encodedMediaKey(sourceKey)}`, CopySourceIfMatch: before.ETag }), { abortSignal: AbortSignal.timeout(120_000) })
+  const after = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: targetKey }))
+  if (after.ContentLength !== before.ContentLength || after.ContentType !== before.ContentType) throw new Error('Hasil promosi media belum dapat diverifikasi')
+}
+
 export async function deletePhoto(key: string): Promise<void> {
   const { bucket } = storageEnv()
   if (!bucket || !r2Configured()) return // best-effort: tanpa konfigurasi, tidak ada yang dihapus
@@ -130,7 +164,7 @@ export async function deletePhoto(key: string): Promise<void> {
 export function photoPublicUrl(filename: string): string {
   const { publicUrl } = storageEnv()
   if (!publicUrl) throw new Error('S3_PUBLIC_URL belum dikonfigurasi')
-  return `${publicUrl.replace(/\/$/, '')}/${filename}`
+  return `${publicUrl.replace(/\/$/, '')}/${encodedMediaKey(filename)}`
 }
 
 // --- Multipart video upload (reel) -----------------------------------------

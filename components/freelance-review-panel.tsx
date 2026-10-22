@@ -16,7 +16,7 @@ import { Field, FieldGroup, FieldLabel, FieldError } from '@/components/ui/field
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { NewContentSheet, type UploadableProduct } from '@/components/gallery-upload-sheet'
+import { NewContentSheet, type UploadableProduct } from '@/components/content-upload-sheet'
 import { FREELANCE_STATUS_LABELS, type FreelanceSubmissionView } from '@/lib/freelance-types'
 import { formatDateTime } from '@/lib/format'
 import { FreelanceTableSelection } from './freelance-table-selection'

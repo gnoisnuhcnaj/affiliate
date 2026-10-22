@@ -27,7 +27,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import type { UploadableProduct } from './gallery-upload-sheet'
+import type { UploadableProduct } from './content-upload-sheet'
 
 /**
  * "Produk" field of + New Content (ADR-0008): an ordered mini-table of the

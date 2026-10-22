@@ -1,0 +1,33 @@
+export type FreelanceMediaStatus =
+  | { status: 'idle' }
+  | { status: 'importing' | 'failed' | 'unknown' | 'stale'; attemptId: string; error?: string }
+  | { status: 'ready'; attemptId: string; kind: 'photo' | 'video'; previewUrl: string }
+  | { status: 'completed'; contentId: string }
+
+export interface StagedMediaSnapshot {
+  format: 'staged-media-v1'
+  revision: number
+  sourceRevisionId: string
+  creatorId: string
+  media?: { kind: 'photo' | 'video'; mime: string; extension: string; size: number }
+}
+
+export function stagedMediaSnapshot(value: unknown): StagedMediaSnapshot | null {
+  if (!value || typeof value !== 'object') return null
+  const row = value as Record<string, unknown>
+  if (row.format !== 'staged-media-v1' || !Number.isInteger(row.revision) || typeof row.sourceRevisionId !== 'string' || typeof row.creatorId !== 'string') return null
+  const base: StagedMediaSnapshot = { format: 'staged-media-v1', revision: row.revision as number, sourceRevisionId: row.sourceRevisionId, creatorId: row.creatorId }
+  if (row.media === undefined) return base
+  if (!row.media || typeof row.media !== 'object') return null
+  const media = row.media as Record<string, unknown>
+  if ((media.kind !== 'photo' && media.kind !== 'video') || typeof media.mime !== 'string' || typeof media.extension !== 'string' || typeof media.size !== 'number' || !Number.isSafeInteger(media.size) || media.size <= 0) return null
+  const formats: Record<string, { mime: string; kind: 'photo' | 'video'; maxBytes: number }> = {
+    jpg: { mime: 'image/jpeg', kind: 'photo', maxBytes: 10 * 1024 * 1024 },
+    png: { mime: 'image/png', kind: 'photo', maxBytes: 10 * 1024 * 1024 },
+    webp: { mime: 'image/webp', kind: 'photo', maxBytes: 10 * 1024 * 1024 },
+    mp4: { mime: 'video/mp4', kind: 'video', maxBytes: 500 * 1024 * 1024 },
+  }
+  const format = formats[media.extension]
+  if (!format || format.mime !== media.mime || format.kind !== media.kind || media.size > format.maxBytes) return null
+  return { ...base, media: { kind: media.kind, mime: media.mime, extension: media.extension, size: media.size } }
+}

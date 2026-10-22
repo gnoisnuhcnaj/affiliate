@@ -1,9 +1,9 @@
 import { ContentViewSwitcher } from '@/components/content-view-switcher'
-import { NewContentSheet } from '@/components/gallery-upload-sheet'
+import { NewContentSheet } from '@/components/content-upload-sheet'
 import { getDb } from '@/db'
 import type { DbConnection } from '@/db'
 import { products } from '@/db/schema'
-import { listLibraryItems } from '@/lib/api-library'
+import { listLibraryItems, nextContentCodeNumber } from '@/lib/api-library'
 import { TagRegistrySheet } from '@/components/tag-registry-sheet'
 import { listHumanMembers } from '@/lib/api-team'
 import { requirePageAccess } from '@/lib/page-access'
@@ -44,8 +44,7 @@ export default async function ContentPage({ searchParams }: { searchParams: Prom
 
   // Next ID Content number for the "+ New Content" readonly preview — global
   // max numeric prefix of "NNN-S/C/R" + 1 (server assigns the final number).
-  const nextNumber =
-    items.reduce((max, i) => Math.max(max, Number.parseInt(i.contentCode ?? '', 10) || 0), 0) + 1
+  const nextNumber = await nextContentCodeNumber(typedDb)
 
   const newContentButton = (
     <NewContentSheet

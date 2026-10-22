@@ -10,7 +10,8 @@ import {
   teamMembers,
   type AffiliatePlatform,
 } from '@/db/schema'
-import { extensionFor, productObjectKey, validatePhoto } from '@/lib/photos'
+import { finalProductObjectKey } from '@/lib/media-object-key'
+import { extensionFor, validatePhoto } from '@/lib/photos'
 import { effectiveProductLinks, platformLinkError } from '@/lib/products'
 import { memberNameMap, picDisplayName } from '@/lib/pic'
 import { photoPublicUrl, r2Configured, uploadPhoto } from '@/lib/r2'
@@ -143,9 +144,8 @@ export async function POST(request: Request) {
     }
 
     const buffer = new Uint8Array(await file.arrayBuffer())
-    const filename = productObjectKey(nanoid(), extensionFor(file.type), { brand, name })
-
     const id = nanoid()
+    const filename = finalProductObjectKey(id, 1, nanoid(), extensionFor(file.type))
     // Validate link owners in the registry (ADR-0009) BEFORE uploading so a
     // bad account id cannot leave an orphaned storage object behind. Archived
     // rows are not valid owners.
@@ -183,7 +183,7 @@ export async function POST(request: Request) {
     for (let i = 0; i < extraFiles.length; i++) {
       const extraFile = extraFiles[i]
       const key = {
-        filename: productObjectKey(nanoid(), extensionFor(extraFile.type), { brand, name }),
+        filename: finalProductObjectKey(id, i + 2, nanoid(), extensionFor(extraFile.type)),
         buffer: new Uint8Array(await extraFile.arrayBuffer()),
         type: extraFile.type,
         position: i + 1,

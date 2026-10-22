@@ -10,8 +10,9 @@ export const dynamic = 'force-dynamic'
  * same reason as /photos). Range requests pass through so <video> can seek;
  * responses cache immutable since keys are nanoid-based and never change.
  */
-export async function GET(request: Request, { params }: { params: Promise<{ filename: string }> }) {
-  const { filename } = await params
+export async function GET(request: Request, { params }: { params: Promise<{ key: string[] }> }) {
+  const { key } = await params
+  const filename = key.join('/')
   if (!safePhotoFilename(filename) || !/\.(mp4|webm|mov)$/i.test(filename)) {
     return new NextResponse('invalid filename', { status: 400 })
   }

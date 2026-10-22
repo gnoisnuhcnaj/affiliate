@@ -31,9 +31,9 @@ import {
   parseCreationMethod,
   type CreationMethod,
 } from '@/lib/photos'
-import type { GalleryPhoto } from './gallery-grid'
+import type { ContentItem } from './content-grid'
 import { ContentProductsTable } from '@/components/content-products-table'
-import type { UploadableProduct } from '@/components/gallery-upload-sheet'
+import type { UploadableProduct } from '@/components/content-upload-sheet'
 import { formatDateTime } from '@/lib/format'
 
 /**
@@ -49,7 +49,7 @@ import { formatDateTime } from '@/lib/format'
  * No `Drawer` shell and no open/close state: the tab is the container, so
  * mounting this component IS entering edit mode — the same rule the drawer had.
  */
-export interface ContentEditProduct extends GalleryPhoto {
+export interface ContentEditProduct extends ContentItem {
   productName: string
   brand: string
 }

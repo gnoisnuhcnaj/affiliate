@@ -1,6 +1,9 @@
 import { NextResponse } from 'next/server'
 import { nanoid } from 'nanoid'
-import { contentObjectKey, extensionFor, validatePhoto } from '@/lib/photos'
+import { getDbOrThrow } from '@/db'
+import { stagedMediaUploads } from '@/db/schema'
+import { stagedObjectKey } from '@/lib/media-object-key'
+import { extensionFor, validatePhoto } from '@/lib/photos'
 import { r2Configured, uploadPhoto } from '@/lib/r2'
 import { requireRole } from '@/lib/api-auth-middleware'
 
@@ -29,8 +32,12 @@ export async function POST(request: Request) {
     if (validationError) return NextResponse.json({ error: validationError }, { status: 400 })
 
     const buffer = new Uint8Array(await file.arrayBuffer())
-    const filename = contentObjectKey(nanoid(), 'photo', extensionFor(file.type))
+    const filename = stagedObjectKey(nanoid(), nanoid(), extensionFor(file.type))
+    const db = await getDbOrThrow()
+    await db.insert(stagedMediaUploads).values({ key: filename, ownerId: auth.member.id, status: 'uploading', metadata: { mime: file.type, size: file.size, kind: 'photo' } })
     await uploadPhoto(filename, buffer, file.type)
+    const { eq } = await import('drizzle-orm')
+    await db.update(stagedMediaUploads).set({ status: 'ready', updatedAt: new Date().toISOString() }).where(eq(stagedMediaUploads.key, filename))
     return NextResponse.json({ filename }, { status: 201 })
   } catch (error) {
     console.error('POST uploads/photo failed:', error)

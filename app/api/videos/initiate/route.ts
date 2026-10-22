@@ -2,7 +2,10 @@ import { NextResponse } from 'next/server'
 import { nanoid } from 'nanoid'
 import { requireRole } from '@/lib/api-auth-middleware'
 import { r2Configured, createVideoUpload, presignVideoParts } from '@/lib/r2'
-import { contentObjectKey } from '@/lib/photos'
+import { getDbOrThrow } from '@/db'
+import { stagedMediaUploads } from '@/db/schema'
+import { eq } from 'drizzle-orm'
+import { stagedObjectKey } from '@/lib/media-object-key'
 import { PART_SIZE_BYTES, planParts, validateVideoDeclaration, videoExtensionFor } from '@/lib/video-upload'
 
 export const dynamic = 'force-dynamic'
@@ -29,8 +32,11 @@ export async function POST(request: Request) {
     const validationError = validateVideoDeclaration(contentType, size)
     if (validationError) return NextResponse.json({ error: validationError }, { status: 400 })
 
-    const key = contentObjectKey(nanoid(), 'video', videoExtensionFor(contentType))
+    const key = stagedObjectKey(nanoid(), nanoid(), videoExtensionFor(contentType))
+    const db = await getDbOrThrow()
+    await db.insert(stagedMediaUploads).values({ key, ownerId: auth.member.id, status: 'initiating', metadata: { mime: contentType, size, kind: 'video' } })
     const uploadId = await createVideoUpload(key, contentType)
+    await db.update(stagedMediaUploads).set({ uploadId, status: 'uploading', updatedAt: new Date().toISOString() }).where(eq(stagedMediaUploads.key, key))
     const parts = planParts(size)
     const urls = await presignVideoParts(
       key,

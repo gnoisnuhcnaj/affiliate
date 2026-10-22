@@ -70,6 +70,12 @@ describe('baris link afiliasi', () => {
     })
   })
 
+  it('hanya merender affiliate Shopee dan mengganti field tanpa akses dengan keterangan', () => {
+    expect(SOURCE).not.toContain("renderPlatform('tiktok')")
+    expect(SOURCE).toContain("canManage ? renderPlatform('shopee')")
+    expect(SOURCE).toContain('Hanya bisa diisi oleh staff yang memiliki akses.')
+  })
+
   it('tidak memakai window.confirm untuk konfirmasi apa pun', () => {
     // Aturan repo: konfirmasi destruktif memakai AlertDialog. Tidak ada lagi
     // aksi destruktif di sini, tetapi window.confirm tidak boleh muncul kembali.

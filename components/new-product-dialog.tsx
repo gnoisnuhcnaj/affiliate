@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { Autocomplete } from '@/components/autocomplete-combobox'
-import { type PicMemberOption } from '@/components/gallery-upload-sheet'
+import { type PicMemberOption } from '@/components/content-upload-sheet'
 import { affiliateLinkLabel } from '@/lib/affiliate-labels'
 import { canEditAffiliateLinks } from '@/lib/pages'
 import { useCurrentUser } from '@/hooks/use-current-user'
@@ -52,8 +52,6 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
   const [affiliateOptions, setAffiliateOptions] = useState<PickerAccountOption[]>([])
   const [affiliateShopeeLink, setAffiliateShopeeLink] = useState('')
   const [affiliateShopeeAccountId, setAffiliateShopeeAccountId] = useState<string | null>(null)
-  const [affiliateTiktokLink, setAffiliateTiktokLink] = useState('')
-  const [affiliateTiktokAccountId, setAffiliateTiktokAccountId] = useState<string | null>(null)
   // Affiliate fields are hidden (not disabled) when the member may not fill
   // them — same predicate as the server gate, so the form never offers a
   // submit the server would refuse. `user === null` (dev fail-open / not yet
@@ -107,13 +105,11 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
   const shopeeLinkValid = shopeeLinkError === null
   const tiktokLinkValid = tiktokLinkError === null
   const shopeeAffiliateLinkError = platformLinkError('shopee', affiliateShopeeLink)
-  const tiktokAffiliateLinkError = platformLinkError('tiktok', affiliateTiktokLink)
   const picFilled = picMemberId !== null
   const requiredFilled =
     photoFilled && brandFilled && nameFilled && shopeeFilled && picFilled && shopeeLinkValid && tiktokLinkValid
   // Optional affiliate entries are pairwise: a link always needs its owner account.
   const shopeeAffiliateValid = Boolean(affiliateShopeeLink.trim()) === Boolean(affiliateShopeeAccountId)
-  const tiktokAffiliateValid = Boolean(affiliateTiktokLink.trim()) === Boolean(affiliateTiktokAccountId)
 
   // Blur reveals the problem, submit still forces it (2026-09-24) — the button
   // is never disabled for an empty form, only the timing of the message moves.
@@ -131,7 +127,6 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
   const shopeeField = useTouchedField(setShopeeLink)
   const tiktokField = useTouchedField(setTiktokLink)
   const affiliateShopeeField = useTouchedField(setAffiliateShopeeLink)
-  const affiliateTiktokField = useTouchedField(setAffiliateTiktokLink)
   const picField = useTouchedField(() => {})
 
   const missingPhoto = photoField.show(!photoFilled, attempted)
@@ -141,7 +136,6 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
   const badShopeeLink = shopeeField.show(shopeeLinkError, attempted)
   const badTiktokLink = tiktokField.show(tiktokLinkError, attempted)
   const badShopeeAffiliateLink = affiliateShopeeField.show(shopeeAffiliateLinkError, attempted)
-  const badTiktokAffiliateLink = affiliateTiktokField.show(tiktokAffiliateLinkError, attempted)
   const missingPic = picField.show(!picFilled, attempted)
 
   /**
@@ -162,7 +156,6 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
    * one product; the two must not drift.
    */
   const badShopeePair = attempted && !shopeeAffiliateValid
-  const badTiktokPair = attempted && !tiktokAffiliateValid
 
   // Every pick APPENDS to the queue and the preview jumps to the newest slide.
   const handlePickFiles = useCallback((picked: FileList | null) => {
@@ -229,8 +222,6 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
     setPicMemberId(identityMemberId)
     setAffiliateShopeeLink('')
     setAffiliateShopeeAccountId(null)
-    setAffiliateTiktokLink('')
-    setAffiliateTiktokAccountId(null)
     setAttempted(false)
     photoField.reset()
     brandField.reset()
@@ -238,7 +229,6 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
     shopeeField.reset()
     tiktokField.reset()
     affiliateShopeeField.reset()
-    affiliateTiktokField.reset()
     picField.reset()
   }
 
@@ -248,7 +238,7 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
   }
 
   const handleSubmit = async () => {
-    if (!requiredFilled || !shopeeAffiliateValid || !tiktokAffiliateValid) {
+    if (!requiredFilled || (showAffiliateFields && (!shopeeAffiliateValid || shopeeAffiliateLinkError))) {
       setAttempted(true)
       return
     }
@@ -265,13 +255,9 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
       form.append('shopeeLink', shopeeLink.trim())
       form.append('tiktokLink', tiktokLink.trim())
       form.append('picMemberId', picMemberId)
-      if (affiliateShopeeLink.trim() && affiliateShopeeAccountId) {
+      if (showAffiliateFields && affiliateShopeeLink.trim() && affiliateShopeeAccountId) {
         form.append('affiliateShopeeLink', affiliateShopeeLink.trim())
         form.append('affiliateShopeeAccountId', affiliateShopeeAccountId)
-      }
-      if (affiliateTiktokLink.trim() && affiliateTiktokAccountId) {
-        form.append('affiliateTiktokLink', affiliateTiktokLink.trim())
-        form.append('affiliateTiktokAccountId', affiliateTiktokAccountId)
       }
       const res = await fetch('/api/products', { method: 'POST', body: form })
       const data = await res.json()
@@ -478,12 +464,7 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
               onChange={(e) => affiliateShopeeField.handlers.onChange(e.target.value)}
               onBlur={affiliateShopeeField.handlers.onBlur}
               placeholder="s.shopee.co.id/..."
-              // The link's OWN format error, alongside the pair's — the TikTok
-              // pair below already did this, and Shopee did not (reported
-              // 2026-10-01). The result was lopsided in both directions: a
-              // malformed Shopee link reddened only the ACCOUNT Select beside
-              // it, never the field being typed into, while the TikTok row lit
-              // up both. One rule, both rows.
+              // Keep format and pair errors on the link, not the account picker.
               aria-invalid={badShopeePair || badShopeeAffiliateLink || undefined}
             />
             {/* The account half of the pair is a pick, and that pick is progress
@@ -534,52 +515,13 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
             {badShopeePair && <FieldError>Link dan akun affiliate harus diisi berpasangan.</FieldError>}
             {badShopeeAffiliateLink && <FieldError>{shopeeAffiliateLinkError}</FieldError>}
           </Field>
-          <Field data-invalid={badTiktokPair || badTiktokAffiliateLink || undefined}>
-            <FieldLabel htmlFor="affiliate-tiktok">{affiliateLinkLabel('tiktok')} (opsional)</FieldLabel>
-            <Input
-              id="affiliate-tiktok"
-              value={affiliateTiktokLink}
-              onChange={(e) => affiliateTiktokField.handlers.onChange(e.target.value)}
-              onBlur={affiliateTiktokField.handlers.onBlur}
-              placeholder="vt.tiktok.com/..."
-              aria-invalid={badTiktokPair || badTiktokAffiliateLink || undefined}
-            />
-            {/* Same pairing as Shopee, and the same reason for not flagging the
-                pick: it moves the pair toward valid, not away. */}
-            <Select
-              value={affiliateTiktokAccountId ?? undefined}
-              onValueChange={setAffiliateTiktokAccountId}
-            >
-              <SelectTrigger
-                className="w-full text-foreground *:text-foreground"
-                // `*:text-foreground` cancels the red the value text inherits
-                // from the wrapping Field's `data-[invalid=true]:text-destructive`
-                // (2026-10-02). The border was already exempt; the glyphs inside
-                // the trigger were not, so a correct account name rendered red.
-                // Never red — same rule, and same reason, as the Shopee Select
-                // above (2026-10-01). No `aria-invalid` attribute at all.
-              >
-                <SelectValue placeholder="Pilih akun affiliate pemilik link" />
-              </SelectTrigger>
-              <SelectContent>
-                {affiliateOptions
-                  .filter((a) => samePlatform(a.platform, 'tiktok'))
-                  .map((a) => (
-                    <SelectItem key={a.id} value={a.id}>
-                      {a.name}
-                    </SelectItem>
-                  ))}
-              </SelectContent>
-            </Select>
-            {affiliateOptions.filter((a) => samePlatform(a.platform, 'tiktok')).length === 0 && (
-              <p className="text-xs text-muted-foreground">
-                Belum ada Akun Affiliate TikTok — daftarkan dulu di halaman Akun.
-              </p>
-            )}
-            {badTiktokPair && <FieldError>Link dan akun affiliate harus diisi berpasangan.</FieldError>}
-            {badTiktokAffiliateLink && <FieldError>{tiktokAffiliateLinkError}</FieldError>}
-          </Field>
           </>
+          )}
+          {!showAffiliateFields && (
+            <Field>
+              <FieldLabel>{affiliateLinkLabel('shopee')}</FieldLabel>
+              <p className="text-sm text-muted-foreground">Hanya bisa diisi oleh staff yang memiliki akses.</p>
+            </Field>
           )}
           <Separator />
           <Field data-invalid={picField.invalid(!picFilled, attempted)}>

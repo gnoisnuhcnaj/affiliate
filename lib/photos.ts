@@ -1,3 +1,4 @@
+import { encodedMediaKey, safeMediaObjectKey } from './media-object-key'
 import type { contentProducts, products } from '@/db/schema'
 import type { JenisType } from '@/db/schema'
 import { ALLOWED_VIDEO_TYPES } from '@/lib/video-upload'
@@ -90,7 +91,7 @@ export function mediaKindFor(filename: string): MediaKind {
  * domain is unreachable from Indonesian networks.
  */
 export function mediaProxyUrl(filename: string): string {
-  return mediaKindFor(filename) === 'video' ? `/videos/${filename}` : `/photos/${filename}`
+  return mediaKindFor(filename) === 'video' ? `/videos/${encodedMediaKey(filename)}` : `/photos/${encodedMediaKey(filename)}`
 }
 
 /**
@@ -171,9 +172,9 @@ export function validatePhoto(contentType: string, sizeBytes: number): string | 
   return null
 }
 
-/** Reject anything that is not a plain filename (path traversal protection). */
+/** Accept legacy filenames and recognized storage prefixes, rejecting traversal. */
 export function safePhotoFilename(filename: string): boolean {
-  return filename.length > 0 && !filename.includes('/') && !filename.includes('\\') && filename !== '..' && filename !== '.'
+  return safeMediaObjectKey(filename)
 }
 
 /**

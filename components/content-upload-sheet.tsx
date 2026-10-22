@@ -2,7 +2,8 @@
 
 import { drivePreviewUrl } from '@/lib/freelance-types'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import type { FreelanceMediaStatus } from '@/lib/freelance-import-types'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
@@ -155,6 +156,55 @@ export function NewContentSheet({
    */
   const [tags, setTags] = useState<string[]>([])
   const [creatorId, setCreatorId] = useState(freelanceSource?.creatorId ?? '')
+  const [importMedia, setImportMedia] = useState<FreelanceMediaStatus>({ status: 'idle' })
+  const [checkingImport, setCheckingImport] = useState(Boolean(freelanceSource))
+  const [uploadingImport, setUploadingImport] = useState(false)
+  const [importError, setImportError] = useState<string | null>(null)
+  const importRequest = useRef(false)
+  const registrationOperation = useRef<string | null>(null)
+  const registrationVideoKeys = useRef(new Map<string, string>())
+  const importGeneration = useRef(0)
+  const [importRefresh, setImportRefresh] = useState(0)
+  const sourceId = freelanceSource?.id
+  const sourceRevision = freelanceSource?.revision
+
+  useEffect(() => {
+    if (!sourceId || sourceRevision === undefined || !open) return
+    const generation = ++importGeneration.current
+    let cancelled = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let polls = 0
+    const check = async () => {
+      try {
+        const response = await fetch(`/api/freelance-review/${sourceId}/import-media?expectedRevision=${sourceRevision}`, { cache: 'no-store' })
+        const data = await response.json() as FreelanceMediaStatus & { error?: string }
+        if (!response.ok) throw new Error(data.error ?? 'Status upload belum dapat diperiksa')
+        if (cancelled || generation !== importGeneration.current) return
+        setImportMedia(data)
+        setImportError(null)
+        if (data.status === 'importing' && ++polls < 100) timer = setTimeout(() => void check(), 3000)
+      } catch (error) {
+        if (!cancelled) setImportError(error instanceof Error ? error.message : 'Status upload belum dapat diperiksa')
+      } finally { if (!cancelled) setCheckingImport(false) }
+    }
+    void check()
+    return () => { cancelled = true; if (timer) clearTimeout(timer) }
+  }, [sourceId, sourceRevision, open, importRefresh])
+
+  const startImport = async () => {
+    if (!freelanceSource || importRequest.current || checkingImport || importError || (importMedia.status !== 'idle' && importMedia.status !== 'failed')) return
+    importRequest.current = true
+    setUploadingImport(true)
+    const generation = importGeneration.current
+    try {
+      const response = await fetch(`/api/freelance-review/${freelanceSource.id}/import-media`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ expectedRevision: freelanceSource.revision }) })
+      const data = await response.json() as FreelanceMediaStatus & { error?: string }
+      if (!response.ok) throw new Error(data.error ?? 'Upload belum dapat dimulai')
+      if (generation === importGeneration.current) setImportMedia(data)
+    } catch (error) {
+      if (generation === importGeneration.current) setImportError(error instanceof Error ? error.message : 'Upload belum terkonfirmasi. Periksa status sebelum mengulangi.')
+    } finally { importRequest.current = false; setUploadingImport(false); setImportRefresh((value) => value + 1) }
+  }
 
   // Jenis is DERIVED from the queue — never chosen, never stored as state.
   const jenis = deriveJenis(queue)
@@ -166,7 +216,7 @@ export function NewContentSheet({
     pic: picMemberId !== null,
     creator: creatorId !== '',
     // No media at all → the jenis is undecidable, so the form is incomplete.
-    media: !!freelanceSource || queue.length > 0,
+    media: freelanceSource ? importMedia.status === 'ready' : queue.length > 0,
   }
 
   const missingRequired = Object.values(filled).some((ok) => !ok)
@@ -226,6 +276,8 @@ export function NewContentSheet({
   }
 
   const resetForm = () => {
+    registrationOperation.current = null
+    registrationVideoKeys.current.clear()
     // ONE queue owns every object URL — revoking is a single loop now.
     for (const item of queue) URL.revokeObjectURL(item.url)
     // Re-default PIC to the identity (or clear it when none is known).
@@ -253,9 +305,10 @@ export function NewContentSheet({
     }
     if (saving) return
     if (freelanceSource) {
+      if (importMedia.status !== 'ready') return
       setSaving(true)
       try {
-        const response = await fetch(`/api/freelance-review/${freelanceSource.id}/register-content`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ expectedRevision: freelanceSource.revision, productIds: selectedProducts.map((product) => product.id), picMemberId, creationMethod, tagIds: tags }) })
+        const response = await fetch(`/api/freelance-review/${freelanceSource.id}/register-content`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ attemptId: importMedia.attemptId, expectedRevision: freelanceSource.revision, productIds: selectedProducts.map((product) => product.id), picMemberId, creationMethod, tagIds: tags }) })
         const data: { error?: string } = await response.json()
         if (!response.ok) throw new Error(data.error ?? 'Impor belum terkonfirmasi; periksa sebelum mengulangi')
         toast.success('Content tersimpan di library')
@@ -271,9 +324,12 @@ export function NewContentSheet({
     // Declared OUTSIDE the try so the catch can still reach the ledger: videos
     // already sealed in the bucket must be discarded on the failure path too.
     const stagedVideos: string[] = []
+    let registrationSent = false
+    registrationOperation.current ??= crypto.randomUUID()
     try {
       const form = new FormData()
       form.append('jenis', jenis)
+      form.append('operationId', registrationOperation.current)
       form.append('pic', picMemberId)
       form.append('creationMethod', creationMethod)
       form.append('creatorId', creatorId)
@@ -292,7 +348,8 @@ export function NewContentSheet({
       const videoKeys = new Map<string, string>()
       for (const item of queue) {
         if (item.kind !== 'video') continue
-        const key = await uploadVideoMultipart(item.file, VIDEO_ENDPOINTS, setVideoProgress)
+        const key = registrationVideoKeys.current.get(item.url) ?? await uploadVideoMultipart(item.file, VIDEO_ENDPOINTS, setVideoProgress)
+        registrationVideoKeys.current.set(item.url, key)
         videoKeys.set(item.url, key)
         stagedVideos.push(key)
       }
@@ -308,6 +365,7 @@ export function NewContentSheet({
         if (item.kind === 'video') form.append('videoKeys', videoKeys.get(item.url) ?? '')
       }
 
+      registrationSent = true
       const res = await fetch('/api/contents', { method: 'POST', body: form })
       let data: { added?: unknown[]; errors?: string[]; error?: string } | null = null
       try {
@@ -316,11 +374,13 @@ export function NewContentSheet({
         // Non-JSON body (e.g. an HTML error page from a 500)
       }
       if (!res.ok) {
-        // The row was never created, so no content references these keys.
-        void discardUploadedVideos(stagedVideos)
+        // An error response does not establish that a storage/DB commit failed.
+        // Keep this operation and staged keys for readback/retry.
         toast.error(data?.error ?? `Upload gagal (HTTP ${res.status})`)
         return
       }
+      registrationOperation.current = null
+      registrationVideoKeys.current.clear()
       toast.success('Content tersimpan')
       for (const error of data?.errors ?? []) toast.error(error)
       resetForm()
@@ -329,7 +389,10 @@ export function NewContentSheet({
     } catch (err) {
       // Covers a throw from the video staging loop, the fetch itself, or a
       // network drop mid-POST — in all of those the row may not exist.
-      void discardUploadedVideos(stagedVideos)
+      if (!registrationSent) {
+        void discardUploadedVideos(stagedVideos)
+        registrationVideoKeys.current.clear()
+      }
       toast.error(err instanceof Error ? `Upload gagal: ${err.message}` : 'Upload gagal')
     } finally {
       setSaving(false)
@@ -373,7 +436,7 @@ export function NewContentSheet({
         {/* lg+ left padding reserves the floating strip's footprint INSIDE the
             dialog (w-36 thumb column + mr-5 gap), so [strip | card | form]
             centers as one composition — same value as new-product-dialog. */}
-        <div className={"flex max-h-[calc(100dvh-2rem)] flex-col gap-6 overflow-y-auto lg:max-h-[min(calc(100dvh-120px),853px)] lg:flex-row lg:items-stretch lg:overflow-visible" + (freelanceSource ? '' : ' lg:pl-[10.25rem]')}>
+        <div className="flex max-h-[calc(100dvh-2rem)] flex-col gap-6 overflow-y-auto lg:max-h-[min(calc(100dvh-120px),853px)] lg:flex-row lg:items-stretch lg:overflow-visible lg:pl-[10.25rem]">
           {/* Left: the media queue. Strip anchors to THIS wrapper (right-full =
               the picker card's left edge); below lg it degrades to an inline
               row under the card — see ProductPhotoStrip.
@@ -386,7 +449,29 @@ export function NewContentSheet({
               lg width (`height × 9/16`, capped at 853px → 480px), so healthy
               layout is unchanged. */}
           <div className="relative flex w-full max-w-[340px] shrink-0 flex-col items-center gap-3 self-center lg:h-[min(calc(100dvh-120px),853px)] lg:w-auto lg:max-w-[min(calc((100dvh-120px)*9/16),480px)] lg:self-auto">
-            {freelanceSource ? <iframe title="Preview kiriman untuk library" src={drivePreviewUrl(freelanceSource.driveUrl)} sandbox="allow-scripts allow-same-origin allow-presentation" referrerPolicy="no-referrer" allow="fullscreen" className="aspect-[9/16] h-full w-full rounded-xl border" /> : <>
+            {freelanceSource ? <>
+              <div data-slot="import-media-preview" className="relative aspect-[9/16] h-auto w-full max-w-[340px] shrink-0 self-center overflow-hidden rounded-[38px] bg-black dark:bg-white lg:h-[min(calc(100dvh-120px),853px)] lg:w-auto lg:max-w-none lg:self-auto">
+                {importMedia.status === 'ready' ? importMedia.kind === 'video' ? (
+                  <video src={importMedia.previewUrl} controls playsInline className="h-full w-full object-contain" />
+                ) : (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={importMedia.previewUrl} alt="Preview media yang sudah diunggah" className="h-full w-full object-contain" />
+                ) : <iframe title="Preview kiriman untuk library" src={drivePreviewUrl(freelanceSource.driveUrl)} sandbox="allow-scripts allow-same-origin allow-presentation" referrerPolicy="no-referrer" allow="fullscreen" className="h-full w-full" />}
+              <div className="absolute inset-x-0 bottom-0 flex flex-col gap-2 bg-background/90 p-4 backdrop-blur-md" aria-live="polite">
+                {importError && <p className="text-sm text-destructive">{importError}</p>}
+                {checkingImport || uploadingImport || importMedia.status === 'importing' ? <p className="text-sm text-muted-foreground">{checkingImport ? 'Memeriksa status upload…' : 'Mengunduh dari Google Drive dan mengunggah ke storage…'}</p> : importMedia.status === 'ready' ? <p className="text-sm text-muted-foreground">Upload selesai — lengkapi Register Content.</p> : importMedia.status === 'completed' ? <p className="text-sm text-muted-foreground">Content sudah tersimpan di Library.</p> : importMedia.status === 'unknown' || importMedia.status === 'stale' ? <p className="text-sm text-muted-foreground">{importMedia.error ?? 'Upload perlu diperiksa sebelum dilanjutkan.'}</p> : <Button onClick={() => void startImport()} disabled={uploadingImport || checkingImport || Boolean(importError)}>{importMedia.status === 'failed' ? 'Coba Upload Lagi' : 'Mulai Upload'}</Button>}
+                {importMedia.status === 'failed' && <p className="text-sm text-destructive">{importMedia.error}</p>}
+                {(importError || importMedia.status === 'unknown' || importMedia.status === 'importing' || importMedia.status === 'completed') && <Button variant="outline" disabled={checkingImport || uploadingImport} onClick={() => { setCheckingImport(true); setImportRefresh((value) => value + 1) }}>Periksa Status</Button>}
+                {importError && <p className="text-sm text-muted-foreground">Periksa status sebelum mengulangi upload.</p>}
+              </div>
+              </div>
+              <ProductPhotoStrip
+                items={importMedia.status === 'ready' ? [{ url: importMedia.previewUrl, kind: importMedia.kind }] : []}
+                selectedIndex={0}
+                onSelect={() => {}}
+                onReorder={() => {}}
+              />
+            </> : <>
             <ProductPhotoPicker
               previewUrl={queue[previewIndex]?.url ?? null}
               previewKind={queue[previewIndex]?.kind ?? 'photo'}
@@ -424,7 +509,7 @@ export function NewContentSheet({
                     before the operator has chosen a file. The primitive stays,
                     empty, so its aria wiring is intact (2026-09-24). */}
                 <DialogDescription className="sr-only">
-                  Isi data content, lalu unggah foto atau video.
+                  {freelanceSource ? 'Mulai upload media dari preview, lalu lengkapi dan simpan Register Content.' : 'Isi data content, lalu unggah foto atau video.'}
                 </DialogDescription>
               </div>
               <Button
@@ -543,13 +628,13 @@ export function NewContentSheet({
                 </Field>
 
                 {attempted && !filled.media && (
-                  <FieldError>Unggah minimal satu foto atau video.</FieldError>
+                  <FieldError>{freelanceSource ? 'Klik Mulai Upload dan tunggu upload selesai sebelum Simpan Register.' : 'Unggah minimal satu foto atau video.'}</FieldError>
                 )}
               </FieldGroup>
             </div>
             <DialogFooter className="border-t p-6 pt-4">
-              <Button onClick={handleSubmit} disabled={saving}>
-                {saving ? (freelanceSource ? 'Menambahkan…' : 'Mengunggah...') : freelanceSource ? 'Add to Library' : 'Upload'}
+              <Button onClick={handleSubmit} disabled={saving || uploadingImport || (freelanceSource !== undefined && importMedia.status === 'importing')}>
+                {saving ? (freelanceSource ? 'Menambahkan…' : 'Mengunggah...') : freelanceSource ? 'Simpan Register' : 'Upload'}
               </Button>
             </DialogFooter>
           </div>

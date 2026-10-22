@@ -18,6 +18,7 @@ import {
 import { parseFailReason, parseHuntsInput, parsePostingsInput, parseUnggahanMetricsReport } from './api-inputs'
 import { extensionFor, validatePhoto } from './photos'
 import { uploadPhoto, r2Configured } from './r2'
+import { agentScreenshotObjectKey } from './media-object-key'
 import { getTrackerSummary, listContentPhotos } from './api-content'
 
 /**
@@ -335,7 +336,7 @@ async function attachScreenshot(
   const validationError = validatePhoto(mimeType, buffer.byteLength)
   if (validationError) return err(validationError)
 
-  const filename = `screenshot-${nanoid()}.${extensionFor(mimeType)}`
+  const filename = agentScreenshotObjectKey(nanoid(), extensionFor(mimeType))
   await storage.uploadPhoto(filename, new Uint8Array(buffer), mimeType)
 
   const attached = await attachFailureScreenshot(db, taskId, filename)

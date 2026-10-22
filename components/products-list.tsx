@@ -25,7 +25,7 @@ import { formatDateTime } from '@/lib/format'
 import { affiliateAccountLabel, affiliateLinkLabel } from '@/lib/affiliate-labels'
 import { canEditAffiliateLinks } from '@/lib/pages'
 import { useCurrentUser } from '@/hooks/use-current-user'
-import { type PicMemberOption } from './gallery-upload-sheet'
+import { type PicMemberOption } from './content-upload-sheet'
 import { TruncatedCell, useIsClipped } from './truncated-cell'
 
 // List view on Brand Product. Filtering happens in ProductViewSwitcher
@@ -234,32 +234,6 @@ export function ProductsList({
           )
         },
         accessorFn: (p) => accountLabel(p, 'shopee'),
-        sortFn: 'text',
-        size: 140,
-        minSize: 90,
-      },
-      {
-        id: 'affiliateTiktokLink',
-        header: ({ column }) => (
-          <DataGridColumnHeader title={affiliateLinkLabel('tiktok')} column={column} visibility />
-        ),
-        cell: ({ row }) => <LinkCell link={row.original.affiliateLinks?.tiktok?.link} />,
-        accessorFn: (p) => p.affiliateLinks?.tiktok?.link ?? '',
-        sortFn: 'text',
-        size: 180,
-      },
-      {
-        id: 'affiliateTiktokAccount',
-        header: ({ column }) => (
-          <DataGridColumnHeader title={affiliateAccountLabel('tiktok')} column={column} visibility />
-        ),
-        cell: ({ row }) => {
-          const name = accountLabel(row.original, 'tiktok')
-          return name ? <Badge variant="outline">{name}</Badge> : (
-            <span className="text-muted-foreground text-sm">—</span>
-          )
-        },
-        accessorFn: (p) => accountLabel(p, 'tiktok'),
         sortFn: 'text',
         size: 140,
         minSize: 90,

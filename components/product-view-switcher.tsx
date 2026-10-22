@@ -12,7 +12,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { type PicMemberOption } from '@/components/gallery-upload-sheet'
+import { type PicMemberOption } from '@/components/content-upload-sheet'
 import type { ProductAffiliateLinks } from '@/lib/api-products'
 import { ProductGallery } from '@/components/product-gallery'
 import { ProductsList } from '@/components/products-list'

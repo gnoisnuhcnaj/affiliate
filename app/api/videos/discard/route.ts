@@ -1,4 +1,8 @@
 import { NextResponse } from 'next/server'
+import { getDbOrThrow } from '@/db'
+import { requireOwnedStagedMedia } from '@/lib/staged-media'
+import { stagedMediaUploads } from '@/db/schema'
+import { and, eq, isNull } from 'drizzle-orm'
 import { requireRole } from '@/lib/api-auth-middleware'
 import { deletePhoto, r2Configured } from '@/lib/r2'
 import { safeVideoKey } from '@/lib/video-upload'
@@ -39,6 +43,17 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ error: 'Kunci video tidak valid' }, { status: 400 })
     }
 
+    // Legacy reads remain supported, but untracked objects cannot be deleted safely.
+    if (!body.key.startsWith('staging/')) return NextResponse.json({ error: 'Hanya upload staging milik Anda yang dapat dibersihkan otomatis' }, { status: 403 })
+    if (body.key.includes('/')) {
+      try {
+        const db = await getDbOrThrow()
+        await requireOwnedStagedMedia(db, body.key, auth.member.id)
+        const claimed = await db.update(stagedMediaUploads).set({ status: 'discarding' }).where(and(eq(stagedMediaUploads.key, body.key), eq(stagedMediaUploads.ownerId, auth.member.id), eq(stagedMediaUploads.status, 'ready'), isNull(stagedMediaUploads.operationId))).returning()
+        if (claimed.length !== 1) throw new Error('Upload sedang dipakai')
+      }
+      catch { return NextResponse.json({ error: 'Upload tidak dapat dihapus' }, { status: 403 }) }
+    }
     try {
       await deletePhoto(body.key)
       return NextResponse.json({ ok: true, deleted: true })

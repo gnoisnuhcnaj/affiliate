@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { nanoid } from 'nanoid'
+import { agentScreenshotObjectKey } from '@/lib/media-object-key'
 import { getDbOrThrow } from '@/db'
 import { verifyAgentAuth } from '@/lib/api-auth'
 import { attachFailureScreenshot, getAssignedTask } from '@/lib/api-tasks'
@@ -41,7 +42,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (validationError) return NextResponse.json({ error: validationError }, { status: 400 })
 
   const buffer = new Uint8Array(await file.arrayBuffer())
-  const filename = `screenshot-${nanoid()}.${extensionFor(file.type)}`
+  const filename = agentScreenshotObjectKey(nanoid(), extensionFor(file.type))
   await uploadPhoto(filename, buffer, file.type)
 
   const ok = await attachFailureScreenshot(db, id, filename)
