@@ -20,7 +20,9 @@ This repo is **single-context**: one `CONTEXT.md` at the root and one `docs/adr/
 ├── docs/adr/
 │   ├── 0001-<decision>.md
 │   └── 0002-<decision>.md
-└── src/
+├── app/
+├── components/
+└── lib/
 ```
 
 ## Use the glossary's vocabulary
@@ -33,4 +35,10 @@ If the concept you need isn't in the glossary yet, that's a signal — either yo
 
 If your output contradicts an existing ADR, surface it explicitly rather than silently overriding:
 
-> _Contradicts ADR-0007 (event-sourced orders) — but worth reopening because…_
+> _Contradicts ADR-0055 (upload before registration) — explain the proposed lifecycle change before editing._
+
+## Keep current meaning separate from history
+
+`CONTEXT.md` is a glossary: define business terms and distinctions, not table columns, transaction algorithms, test counts or deployment checklists. Put implementation choices in ADRs and operational instructions in `docs/deploy-openship.md`.
+
+When a decision changes, preserve the dated ADR and add a scoped supersession link. A later ADR may replace only onboarding or storage behavior, not the entire earlier security model. Do not treat local tests, fixture browser checks or a code commit as evidence of production deployment. Superseded records are history, not executable runbooks.

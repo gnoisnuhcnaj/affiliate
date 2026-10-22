@@ -20,6 +20,10 @@ Referensi: **12 foto Content**, **6 cover Produk**, **4 foto Produk tambahan**. 
 
 Database lokal tidak memiliki referensi video, carousel slide, failure screenshot, atau snapshot historis yang dapat diperiksa di bucket nyata. Jalurnya dicakup inventory implementation/tests; **bukan klaim video/screenshot produksi telah terverifikasi**. Audit tidak mencakup staged upload tanpa DB reference atau orphan bucket objects.
 
+## Pembaruan key bertingkat (2026-10-22)
+
+Proxy implementasi kini catch-all `/photos/[...key]` dan `/videos/[...key]`, tetap melayani key flat. Inventory menyimpan full prefix contents/products/staging/agent; validator menerima prefix yang dikenal tanpa traversal. Cakupan audit referensi tetap tidak mencakup seluruh staging/ledger promosi atau orphan bucket; tidak boleh digunakan sebagai bukti aman menghapus prefix staging. Hasil runtime 2026-10-09 di bawah adalah historis, bukan verifikasi live R2 untuk CopyObject/key baru.
+
 ## Perubahan kode
 
 - `/photos/[filename]` tidak membaca folder lokal atau S3_ENABLED lagi. Semua bytes foto dari S3 client/R2 yang configured.

@@ -3,6 +3,10 @@
 Tanggal: 2026-08-31
 Status: diterima
 
+## Status terkini — 2026-10-22
+
+`.env` laptop sudah diarahkan ke bucket `affiliate-development` dengan nama credential native OpenShip; database lokal tetap PGlite. Bucket produksi yang dipilih user adalah `affiliate-livougroup`; bucket lama telah dihapus oleh user. Batas izin token per bucket dan aktivasi konfigurasi OpenShip melalui deployment belum diverifikasi. Detail cutover terbaru ada di [deploy-openship](../deploy-openship.md). Temuan dan tindakan belum selesai di bawah adalah catatan historis tanggal ADR, bukan status provisioning saat ini. Backup/restore produksi tetap tidak boleh dianggap teruji tanpa bukti baru.
+
 ## Konteks
 
 Saat website mulai dipakai staff, muncul kekhawatiran yang masuk akal: development

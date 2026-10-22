@@ -3,6 +3,10 @@
 Tanggal: 2026-10-15
 Status: diterima
 
+## Pembaruan dan pengganti
+
+Route/nama fitur mengikuti ADR-0045 (Creator Space). Onboarding login mengikuti ADR-0054, bukan admin-input password pada checkpoint awal. Alur impor gabungan pada ADR ini digantikan dua tahap upload/register oleh ADR-0055; key staging/final dan promosi folder diperluas ADR-0056. Ini bukan dukungan impor folder Google Drive: sumber tetap satu file publik. Batas downloader/security di bawah tetap berlaku kecuali dinyatakan diganti. Implementasi lokal baru bukan bukti deploy atau network Drive/R2 live.
+
 ## Context
 
 User meminta login individual freelancer, hanya akses kiriman sendiri, review admin/editor, riwayat reject/revisi dan Auto Register approved media dari file Drive publik ke library/R2. Freelancer dikelola pada Team tab Freelance dan ditautkan ke Creator Freelance.

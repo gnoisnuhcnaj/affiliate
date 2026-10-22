@@ -643,9 +643,9 @@
                     },
                     "filename": {
                       "type": "string",
-                      "description": "Nama file di object storage.",
+                      "description": "Object key lengkap di storage, termasuk prefix agent/screenshots/. Perlakukan sebagai nilai opaque; key legacy flat tetap didukung.",
                       "examples": [
-                        "screenshot-yuLRunyzhBnFG8PsNYjiH.png"
+                        "agent/screenshots/yuLRunyzhBnFG8PsNYjiH.png"
                       ]
                     }
                   },
@@ -658,7 +658,7 @@
                   "ok": {
                     "value": {
                       "ok": true,
-                      "filename": "screenshot-yuLRunyzhBnFG8PsNYjiH.png"
+                      "filename": "agent/screenshots/yuLRunyzhBnFG8PsNYjiH.png"
                     }
                   }
                 }

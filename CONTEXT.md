@@ -11,11 +11,11 @@ Produk brand yang terdaftar di registry, memegang Link Produk Langsung (Shopee w
 _Avoid_: item, barang
 
 **Content**:
-Satu-satunya item aset library di halaman `/content` — berjenis `single_photo` (satu gambar, bahan komentar posting), `carousel` (slide berurutan, boleh **campur foto dan video**; Cover = slide 1 di kolom filename, slide 2..N di tabel content_slides), atau `reel` (satu video; key-nya di video_filename). Jenis **diturunkan otomatis** dari media yang diunggah: 1 foto → single_photo, 1 video → reel, lebih dari 1 media apa pun → carousel. Satu Content menampilkan **daftar produk berurutan** (tabel content_products, snapshot saat link — lihat ADR-0008); wajib minimal satu produk. `single_photo` dan `carousel` bisa jadi bahan Task agent; `reel` tidak (lihat ADR-0012).
+Satu item library di halaman Content: `single_photo` berisi satu foto, `reel` satu video, atau `carousel` beberapa media berurutan yang boleh campur foto dan video. Cover adalah media pertama. Jenis diturunkan otomatis dari media, bukan dipilih operator. Setiap Content menampilkan minimal satu Produk dalam daftar berurutan; posisi pertama adalah Produk Utama. `single_photo` dan `carousel` bisa menjadi bahan Task agent; `reel` belum didukung untuk komentar agent (ADR-0008/0012/0013).
 _Avoid_: image, gambar, asset, foto
 
 **ID Content**:
-Identitas tunggal satu Content yang ditetapkan server saat upload: nomor urut global semua jenis di belakang huruf jenis — `NNN-S/C/R` (S = single_photo, C = carousel, R = reel). Huruf mengikuti jenis yang **diturunkan otomatis dari media yang diunggah** (bukan pilihan user); nomor tidak pernah dipakai ulang dan tidak bisa diedit. Menggantikan Judul sebagai identitas form.
+Identitas satu Content dengan format `NNN-S/C/R`: nomor urut global diikuti huruf jenis (S = single_photo, C = carousel, R = reel). Huruf mengikuti jenis media, bukan pilihan operator. Nomor yang telah direservasi tidak dipakai ulang dan boleh memiliki jeda bila registrasi gagal; identitas tidak bisa diedit. Berbeda dari Kode Konten kiriman Creator.
 _Avoid_: kode konten, prefix ID (ambigu dengan huruf jenis)
 
 **Tag**:
@@ -47,7 +47,7 @@ URL katalog produk tanpa tracking afiliasi, langsung ke halaman produk di Shopee
 _Avoid_: link organik, clean link, URL produk (ambigu)
 
 **Link Affiliate**:
-URL afiliasi terlacak yang tertanam di komentar, dimiliki satu Akun Affiliate. Terdaftar per produk per platform; maksimal satu aktif per platform per produk. Diganti langsung saat link lama tidak aktif lagi — tanpa riwayat link lama. Di layar SELALU ditulis "Affiliate - Link Shopee" / "Affiliate - Link TikTok" (lihat ADR-0017) — awalan itu pembeda dari Link Produk Langsung, yang duduk bersebelahan di tabel Brand Product.
+URL afiliasi terlacak yang tertanam di komentar, dimiliki satu Akun Affiliate. Terdaftar per produk per platform; maksimal satu aktif per platform per produk. Diganti langsung saat link lama tidak aktif lagi — tanpa riwayat link lama. Di layar memakai awalan "Affiliate - Link" untuk membedakannya dari Link Produk Langsung (ADR-0017). Form dan tabel Brand Product saat ini hanya menampilkan affiliate Shopee; penghilangan affiliate TikTok dari UI tidak menghapus data atau kontrak platform historis.
 _Avoid_: link, URL produk
 
 **Akun**:
@@ -73,7 +73,7 @@ _Avoid_: link aktif, current link
 ### Distribusi
 
 **Template Caption**:
-Teks caption global (disimpan di tabel `app_settings`, diedit dari halaman `/content`) dengan placeholder `{produk}` dan `{link}` yang tersubstitusi saat Task diambil agent: `{produk}` = daftar nama produk Content dipisah koma, `{link}` = Link Efektif Produk Utama.
+Teks caption global yang dikelola dari halaman Content, dengan placeholder `{produk}` dan `{link}` yang tersubstitusi saat Task diambil agent: `{produk}` = daftar nama produk Content dipisah koma, `{link}` = Link Efektif Produk Utama.
 _Avoid_: template teks, caption per album
 
 **Task**:
@@ -110,7 +110,7 @@ Pratinjau besar satu Content yang terbuka saat kartu di halaman Content di-klik 
 _Avoid_: modal, dialog, lightbox, preview pane
 
 **Unggahan**:
-Satu publikasi satu Content ke satu platform oleh satu Akun (peran publikasi organik; beberapa label UI masih menyebutnya "Akun Sosmed", bukan entitas akun terpisah), dengan link unggahan, riwayat metriknya, dan minimal satu Produk yang dipasarkan. Aturan brand: unggahan ke TikTok hanya boleh memasarkan produk dari satu brand; platform lain bebas mencampur brand. Metrik terdiri dari engagement publik (hasil scraping) dan metrik commerce (sales, klik etalase — dari dashboard platform). Setiap Unggahan mencatat **metode post** (`auto` = Automate Tools PostNify, `manual` = staf) dan, bila punya Komentar Sendiri, **teks komentar yang benar-benar tayang** — bukan draft, yang boleh diedit setelah publikasi.
+Satu publikasi satu Content ke satu platform oleh satu Akun (peran publikasi organik; beberapa label UI masih menyebutnya "Akun Sosmed", bukan entitas akun terpisah), dengan link unggahan, riwayat metriknya, dan minimal satu Produk yang dipasarkan. Aturan brand: unggahan ke TikTok hanya boleh memasarkan produk dari satu brand; platform lain bebas mencampur brand. Metrik terdiri dari engagement publik (hasil scraping) dan metrik commerce (sales, klik etalase — dari dashboard platform). Setiap Unggahan mencatat **metode post** (`auto` = Automate Tools sesuai provider Akun, `manual` = staf) dan, bila punya Komentar Sendiri, **teks komentar yang benar-benar tayang** — bukan draft, yang boleh diedit setelah publikasi.
 
 **Satu Content × satu platform = satu Unggahan** (2026-09-30). Tidak ada duplikasi: Content yang sama tidak boleh punya dua unggahan di platform yang sama, berapa pun Akun atau link-nya. Unggahan kedua yang muncul berarti **koreksi** baris pertama — ia memperbaiki catatan yang sama, bukan menambah riwayat. Diterapkan di `POST /api/unggahan` dan `backfillTiktokPublication`, yang menolak baris kedua untuk content × platform yang sama.
 _Avoid_: post, Posting (itu komentar agent), share, konten
@@ -174,7 +174,7 @@ Karakter yang dimainkan sebuah Akun di platform-nya (mis. "ibu rumah tangga 30-a
 _Avoid_: karakter fiksi, bio
 
 **PIC**:
-Person in Charge — orang yang bertanggung jawab atas sebuah Akun. Bebas teks; bukan identitas login.
+Person in Charge — Anggota Tim human aktif yang bertanggung jawab atas Akun atau registrasi Produk/Content. Dipilih dari Team, bukan identitas login tersendiri. Atribusi historis tetap terbaca ketika anggota diarsipkan; PIC Register berbeda dari Creator yang membuat Content.
 _Avoid_: owner, admin
 
 **Arsip Akun**:
@@ -232,7 +232,7 @@ Halaman /creator-space untuk kiriman, preview dan diskusi dengan panel/tabel ber
 Creator berstatus Freelance yang diberi login portal tersendiri oleh admin melalui Team → Creator. Bukan staff berperan viewer/editor; hanya dapat melihat dan mengirim hasil sendiri. Arsip profil/Creator atau perubahan status Creator menghentikan akses portal.
 
 **Kiriman Creator**:
-Catatan hasil edit berjudul, satu brand terdaftar, tanggal selesai, serta link satu file Drive publik. Bukan Content library atau Unggahan. Status Need Review, Approve, Reject; setiap perubahan link merupakan versi baru. Need Review/Reject dapat direvisi; Approve terkunci bagi freelancer.
+Catatan hasil editing untuk satu Brand terdaftar dan satu file Drive publik, dengan Tanggal Submit serta riwayat versi. Judul/tanggal selesai lama merupakan data historis, bukan field wajib kiriman baru. Bukan Content library atau Unggahan. Status Need Review, Approve, atau Need Revise; revisi mempertahankan versi lama dan mengembalikan status Need Review. Kiriman Approve terkunci bagi Creator.
 
 **Kode Creator / Kode Konten**:
 Kode freelancer permanen dialokasikan server (`FR-001`, `FR-002`, dst.). Setiap kiriman mendapat nomor berurutan per freelancer (`FR-001-0001`); revisi, perubahan login, dan arsip tidak mengganti kode. Digit adalah panjang minimum, bukan batas nomor. Kode tampilan bukan kredensial atau izin akses. ID Content library tetap terpisah melalui tautan `linkedContentId`.
@@ -241,7 +241,7 @@ Kode freelancer permanen dialokasikan server (`FR-001`, `FR-002`, dst.). Setiap 
 Percakapan tersimpan per kiriman, dapat dibuka sebagai panel tambahan oleh pemilik kiriman dan reviewer berwenang. Setiap versi mempunyai room diskusi sendiri; tab preview menentukan room aktif dan pagination pesan dibatasi pada versi itu. Pesan lama tetap pada versi sumber, bukan dipindahkan ke room baru. Reply menyimpan relasi ke pesan chat dalam kiriman dan versi yang sama; kutipan nama/teks sumber tetap tersedia walau pesan sumber berada di halaman sebelumnya. Keputusan review tetap untuk versi terbaru, bukan otomatis versi yang sedang dipreview.
 
 **Sinkronisasi Creator Space**:
-SSE menyampaikan notifikasi perubahan setelah transaksi PostgreSQL commit; browser memuat ulang data lewat API sesuai hak akses. Staff dan Creator memakai stream terpisah, Creator hanya miliknya. NOTIFY bukan penyimpanan event durable: reconnect melakukan resync snapshot dan fallback polling diberi label Sinkron berkala. Chat, status/revisi, Payment dan hasil Add to Library memakai jalur perubahan yang sama; tidak memerlukan Supabase Auth/Realtime. Draft dan history chat yang dimuat tidak dihapus saat pembaruan.
+Pembaruan kiriman, diskusi, review, Payment dan tautan Library tampil pada layar pihak yang berhak tanpa refresh manual. Creator hanya menerima pembaruan miliknya. Setelah koneksi terputus, layar menyelaraskan ulang data dan menandai fallback sebagai Sinkron berkala. Pembaruan tidak membuang draft atau riwayat diskusi yang sedang dibaca. Mekanisme teknis dan batas verifikasi ada pada ADR-0046 serta panduan deployment.
 
 **Review Creator Space**:
 Keputusan admin/editor atas versi terbaru suatu kiriman. Kolom Status dan tombol Review di composer membuka dialog yang sama; Send menyimpan keputusan sekaligus pesan chat dalam satu transaksi. Need Revise (nilai internal rejected) memerlukan alasan; Approve boleh tanpa catatan. Retry request yang sama tidak membuat chat/keputusan ganda. Review lama tanpa pesan terkait tetap ditampilkan sebagai event histori. Tanggal, alasan, reviewer dan link versi lama tetap ada di riwayat; mengirim revisi mengembalikan status Need Review tanpa menghapus keputusan sebelumnya.
@@ -250,12 +250,12 @@ Keputusan admin/editor atas versi terbaru suatu kiriman. Kolom Status dan tombol
 Pencatatan pembayaran manual per kiriman, bukan transfer uang. Kolom kosong sebelum Approve; setelah Approve tampil Ready To Pay sampai admin/editor menandai PAID. Waktu dan staff pencatat disimpan server, tampil pada Riwayat. Freelancer hanya melihat miliknya. PAID tidak dapat dibatalkan lewat UI, tidak memicu impor ke library atau publikasi.
 
 **Auto Register**:
-Aksi admin pada kiriman Approve melalui kolom Library → Add to Library untuk mengambil satu media Drive publik, menyimpannya ke object storage dan mencatat satu Content dengan Creator kiriman. Membuka form Register Content yang sama dengan + New Content, dengan sumber media Drive dan Creator terkunci dari kiriman. Admin memilih produk/PIC/metode creation serta Tag terdaftar opsional sebelum submit. Bukan auto-publish; kiriman tetap catatan terpisah dengan tautan Content. Link privat/folder/konfirmasi/quota tidak dijanjikan dapat diimpor.
+Aksi admin melalui Library → Add to Library untuk menjadikan kiriman Approve sebagai Content dengan Creator yang sama. Mulai Upload menyiapkan satu file Drive publik dan menampilkan preview media tersimpan; menutup form mempertahankan hasil upload untuk dilanjutkan. Media yang siap belum menjadi Content. Setelah Produk, PIC Register, Metode Creation dan Tag opsional dilengkapi, Simpan Register membuat satu Content dan menautkannya ke kiriman. Bukan auto-publish dan bukan impor folder Google Drive. Detail staging, folder storage, recovery dan batas provider dijelaskan dalam ADR-0055/0056 serta panduan deployment.
 
 ### Tim
 
 **Anggota Tim**:
-Orang yang terdaftar sebagai pelaku operasional — tipe `human` (eksekutor produksi & upload konten; dulu `staff`) atau `agent` (identitas Hermes). Sejak ADR-0007, PIC pada item library/produk adalah teks bebas — tidak lagi FK wajib ke anggota bertipe human.
+Pelaku operasional yang terdaftar di Team — tipe `human` untuk staff atau `agent` untuk identitas Hermes. PIC registrasi Produk/Content dipilih dari anggota human aktif; nama historis tetap dipertahankan. Hanya human yang dapat memiliki Login dashboard.
 _Avoid_: user, karyawan, PIC (itu peran pemakaian Anggota Tim, bukan entitas)
 
 **Login**:

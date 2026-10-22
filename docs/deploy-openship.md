@@ -2,6 +2,30 @@
 
 Panduan deploy dashboard Affiliate LivouGroup ke VPS via [openship](https://github.com/oblien/openship). Produksi berjalan di `https://affiliate.livougroup.com`.
 
+## Koneksi storage native OpenShip (2026-10-22; cutover belum dilakukan)
+
+Adapter hanya membaca `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION`, `S3_FORCE_PATH_STYLE` dan `S3_PUBLIC_URL`. Tidak ada fallback nama lama atau AWS. Path-style harus literal true/false; absent/empty default false. Private HEAD/read tetap tidak memerlukan public URL; upload/agent tetap memerlukannya.
+
+Sumber utama koneksi produksi adalah Settings → Object storage → External provider → Cloudflare R2. Connector mengelola kredensial dalam environment terenkripsi, bukan menyalin media. `S3_PUBLIC_URL` tetap Project environment karena connector tidak menyediakan field public URL. Tidak perlu menyimpan credential kedua di DB aplikasi.
+
+**Prasyarat deploy:** jangan kirim kode native-only sebelum credential native tersedia. Cutover produksi terpisah: user mengisi endpoint/region/bucket/key yang sama; setelah otorisasi eksplisit jalankan Test & connect (membuat/membaca/menghapus objek tes, lalu menyimpan koneksi); periksa hasil variable binding serta override Compose/service; hapus hanya entri manual obsolete setelah target disetujui, jangan env yang dikelola connector. Pertahankan S3_PUBLIC_URL dan Auth/Kong. Konfigurasi berlaku next deployment menurut dokumentasi, restart-only belum dibuktikan. Deploy hanya setelah diminta, lalu verifikasi HEAD/read/media dan authorized disposable upload/multipart/copy; jangan menggabungkan perubahan kode lain secara tidak sengaja.
+
+Nama lama `S3_ACCESS_KEY`/`S3_SECRET_KEY` harus dihapus dari produksi setelah native berhasil disiapkan, tidak dipertahankan sebagai fallback. Siapkan rollback konfigurasi melalui secret manager OpenShip, bukan repo/chat. Pemeriksaan OpenShip0.9.3 pada sesi ini read-only: belum Test & connect, delete env, atau deploy. `.env` development telah diganti nama credential-nya tanpa mengganti nilai; tetap gitignored.
+
+Referensi: https://openship.io/docs/guides/persistent-storage
+
+## Folder media baru (2026-10-22; belum deploy)
+
+Upload baru menggunakan `contents/<kode>/<kode>_<slot-awal>_<unique>.<ext>` untuk seluruh foto/video satu Content, `products/<id>/<id>_<slot-awal>_<unique>.jpg`, `staging/<operasi>/<unique>.<ext>` sebelum register dan `agent/screenshots/<unique>.<ext>`. DB menyimpan full key. Proxy catch-all photos/videos tetap mendukung flat legacy dan video Range. Jangan memindahkan object existing manual; tidak ada migrasi objek massal.
+
+Migration0061 additive menambah media_registration_operations, staged_media_uploads dan content_code_number_seq (diinisialisasi dari kode existing). Review SQL dan backup DB sebelum deploy; restart graceful diperlukan untuk auto-migrate. Nomor boleh melompat saat operasi gagal, tidak dipakai ulang. UI mengirim operationId stabil saat retry, video staging dipakai ulang. Promosi memakai server-side CopyObject dengan source ETag serta HEAD size/type; network tidak berjalan di dalam transaction DB. Hasil copy/commit yang belum pasti menahan ledger promoting untuk pemeriksaan, bukan copy/delete otomatis. Jangan menghapus staging/target hanya karena response request gagal.
+
+Staging/target yang tertinggal belum mempunyai TTL/janitor. Cleanup tidak dilakukan otomatis pada finalisasi ini: source dipertahankan dan ditandai consumed/claimed agar tidak dihapus cleanup browser. Rekonsiliasi/cleanup produksi harus terotorisasi tersendiri, read-only audit dulu pada ledger, Content refs dan HEAD; access denied/unverified bukan missing. Upload multipart flat yang dimulai sebelum upgrade memakai jalur kompatibilitas existing; nested upload baru wajib owner ledger. Verifikasi live R2/CopyObject dan seluruh failure/recovery di produksi belum diklaim.
+
+### Checkpoint recovery storage lokal (2026-10-22)
+
+Retry operasi yang sama kini memeriksa identitas sumber/progres target dan bisa melanjutkan setelah respons copy hilang jika target cocok; tidak menyalin ulang otomatis ketika copy sebelumnya uncertain dan HEAD masih missing. Klaim registrasi lokal dibuat sebelum PUT foto, source staging deterministik per slot. Edit metadata/produk/tag/media memakai satu transaksi; dropped objects sementara dipertahankan, bukan langsung dihapus. Crash writer pada staging/promoting, target mismatch/unverified dan copy edit uncertain masih perlu rekonsiliasi operator terotorisasi; belum ada endpoint/UI operator/fencing takeover yang dinyatakan siap. Full suite/build lokal bukan bukti R2 live atau izin deploy. Status release tetap ditahan sampai batas tersebut diputuskan dan diverifikasi.
+
 ## Kebijakan login saat ini — username/password (2026-10-20)
 
 User memilih login tanpa autentikator wajib untuk semua role termasuk admin (ADR-0050). Setelah patch ini diterapkan, akun owner yang sudah terdaftar tetap dipakai: login dengan username/password Supabase lalu opaque app session, tanpa challenge MFA. Tidak perlu reset, daftar ulang, menghapus faktor, mengganti env atau signing/encryption keys. Origin, rate limit, UUID/issuer/audience validation, grant dan role/ownership fresh tetap berlaku. Risiko password bocor tanpa faktor kedua sudah dijelaskan dan diterima user. Infrastruktur MFA lama bukan fitur MFA optional yang aktif.
@@ -105,9 +129,9 @@ Migration0048 menambah pesan diskusi persisten dengan konteks versi dan request 
 
 Admin membuat Creator Freelance aktif, lalu Team → Freelance → New untuk ID/password. Login /freelance/login; freelancer hanya daftar/riwayat miliknya. Reset/edit profil mencabut sesi lama. Arsip profil/Creator atau employmentStatus bukan freelance menolak login/request berikutnya. Halaman tunggal Hasil Editing /freelance: freelancer owner-scoped tanpa sidebar, admin/editor mode review dengan sidebar, viewer denied. URL halaman lama /freelance-review redirect; API review tetap staff-only /api/freelance-review. Tombol freelancer + Laporan Baru membuka dialog kiriman. Batas 'tidak akses halaman lain' tidak mengubah media/photos/docs yang memang public.
 
-Add to Library (Auto Register) di kolom Library membuka form Register Content yang sama dengan + New Content, memakai satu public Drive file dan Creator dari kiriman, produk brand sama, PIC aktif, metode creation dan Tag terdaftar opsional. Membuka/membatalkan dialog tidak mengunduh atau mengunggah media; impor hanya saat submit admin untuk kiriman Approve. Download anonim tidak dijamin Google: private/login/confirmation/abuse/quota atau redirect ke host di luar allowlist ditolak, tanpa bypass/OAuth. Foto max10MB, video max500MB dengan total download timeout120s lalu upload timeout120s; batas reverse proxy/runtime deployment harus mendukung request hingga300s. File besar bisa timeout; tidak menjanjikan500MB pasti selesai. Media stream temp→R2, bukan seluruh video di memori.
+Add to Library (Auto Register) di kolom Library membuka form Register Content yang sama dengan + New Content, memakai satu public Drive file dan Creator dari kiriman, produk brand sama, PIC aktif, metode creation dan Tag terdaftar opsional. Membuka dialog hanya membaca status. Admin memulai transfer untuk kiriman Approve lewat **Mulai Upload** di preview pane (POST `/api/freelance-review/[id]/import-media`, hanya expectedRevision; tidak perlu metadata registrasi dulu). GET endpoint yang sama membaca status tanpa cache/mutasi. Setelah ready, preview memakai `/photos` atau `/videos` dari object storage; **Simpan Register** mengirim attemptId beserta metadata ke register-content, membuat Content tanpa download/upload ulang. Menutup dialog mempertahankan media ready untuk dilanjutkan; tidak membuat draft Library. Status/versi sumber wajib cocok saat finalisasi. Download anonim tidak dijamin Google: private/login/confirmation/abuse/quota atau redirect ke host di luar allowlist ditolak, tanpa bypass/OAuth. Foto max10MB, video max500MB dengan total download timeout120s lalu upload timeout120s; batas reverse proxy/runtime deployment harus mendukung request hingga300s. File besar bisa timeout; tidak menjanjikan500MB pasti selesai. Media stream temp→R2, bukan seluruh video di memori.
 
-Attempt importing/unknown tidak otomatis dibuka ulang setelah restart. Jika request putus, periksa freelance_import_attempts + submission.linked_content_id dan object ownership read-only sebelum retry; jangan delete object yang mungkin attached atau mengubah status manual di produksi. Recovery operasional untuk attempt uncertain belum memiliki UI khusus; jangan rollout impor tanpa prosedur ini. Satu submission satu Content, tidak auto-post.
+Attempt importing/unknown tidak otomatis dibuka ulang setelah restart. Jika request putus, periksa freelance_import_attempts + submission.linked_content_id dan object ownership read-only sebelum retry; jangan delete object yang mungkin attached atau mengubah status manual di produksi. UI menyediakan Periksa Status, bukan pemulihan otomatis: active writer tidak dipromosikan ready dari HEAD dan PUT error tetap unknown meski HEAD missing (writer remote mungkin masih selesai). Failed sebelum PUT boleh retry. Ledger staged memakai snapshot bertipe staged-media-v1; attempt legacy importing/unknown tetap diblokir. Tidak ada TTL/janitor otomatis: ready/stale/unknown dipertahankan dan dapat memakai storage tanpa batas waktu hingga diregistrasikan atau ada prosedur resolusi operator yang disetujui. Pemeriksaan dilakukan read-only: cocokkan attempt/submission/revisi, linkedContentId, referensi contents filename/video_filename serta HEAD storage; access denied/unverified bukan bukti objek hilang. Jangan menghapus objek atau mengubah ledger produksi manual; eskalasi untuk resolusi terotorisasi dengan backup dan bukti writer berhenti. Satu submission satu Content, tidak auto-post. Media proxy tetap public sesuai perilaku existing; staging bukan private storage.
 
 Login limiter per-process max8attempt/15min perusername dan bounded map; bukan pengganti upstream IP/rate limit untuk deployment multi-process. Tidak ada password/hash/token di response atau log.
 
@@ -163,8 +187,8 @@ Ganti API key hanya untuk owner/org sama. Arsip mematikan publikasi baru tetapi 
 | `AGENT_API_KEY` | string acak (misal `openssl rand -hex 24`) | Dipakai Hermes agent di header `Authorization: Bearer`. |
 | `SESSION_SECRET` | string acak panjang (misal `openssl rand -hex 32`) | Wajib untuk login dashboard. Secret nonempty ini menang atas fallback `DASHBOARD_PASSWORD`. Tanpa keduanya, runtime produksi fail-closed: proxy/API 503 dan page gate menolak; development lokal tetap terbuka. |
 | `S3_ENDPOINT` | `https://<account>.r2.cloudflarestorage.com` (R2) / endpoint MinIO | Wajib — object storage foto. |
-| `S3_ACCESS_KEY` / `S3_SECRET_KEY` | kredensial object storage | Wajib — upload/hapus objek. |
-| `S3_BUCKET` | `affiliate-product` | Nama bucket. |
+| `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | kredensial object storage | Wajib — upload/hapus objek. |
+| `S3_BUCKET` | `affiliate-livougroup` | Bucket produksi; laptop memakai `affiliate-development`. |
 | `S3_PUBLIC_URL` | URL publik bucket | Dipakai payload agent untuk URL foto. ⚠️ **jangan pakai domain bawaan `pub-*.r2.dev`** — sertifikatnya dikelola Cloudflare dan bisa kedaluwarsa tanpa bisa diperpanjang sendiri. Pakai **Custom Domain** R2 (lihat bagian "Domain publik bucket" di bawah). |
 | `S3_REGION` | `auto` (R2) / region MinIO | Opsional; default `auto`. |
 | `CREDENTIALS_SECRET` | string acak panjang (misal `openssl rand -hex 32`) | Wajib sejak Registry Akun (ADR-0009, 2026-08). Kunci enkripsi password akun (AES-256-GCM). **Simpan terpisah dari backup DB** — tanpa env ini password tersimpan tak bisa dibaca/diisi, dan endpoint set/reveal menolak 503. Dipakai juga untuk menyimpan kunci Automate Tools di dalam database. |
@@ -217,8 +241,17 @@ menghapus aset asli milik staff, dan itu **tidak bisa di-undo**.
 
 **Yang dilakukan:**
 
-1. Buat bucket baru khusus development (mis. `affiliate-dev`) **terpisah** dari bucket produksi.
-2. Buat kredensial API sendiri untuk bucket itu (jangan pakai punya produksi).
+Konfigurasi yang disepakati pada 2026-10-22:
+
+| Environment | Database | Bucket | Konfigurasi |
+|---|---|---|---|
+| Laptop/development | PGlite lokal (`DATABASE_URL` kosong) | `affiliate-development` | `.env` lokal, gitignored |
+| Produksi | Postgres OpenShip | `affiliate-livougroup` | Object storage connector native OpenShip; `S3_PUBLIC_URL` di Project environment |
+
+Bucket lama `affiliate-product` telah dihapus oleh user. Referensi DB lama tidak otomatis hilang; audit dan cleanup data memerlukan persetujuan cakupan tersendiri. Jangan mencoba restore atau menghapus baris produksi otomatis.
+
+1. Gunakan bucket khusus development `affiliate-development`, **terpisah** dari bucket produksi `affiliate-livougroup`.
+2. Buat kredensial API sendiri yang dibatasi **hanya** bucket development (jangan pakai punya produksi). Nama bucket berbeda saja bukan pembatas izin. Rotasi credential yang pernah dibagikan melalui chat dan simpan credential pengganti langsung di `.env`/password manager, bukan repo/chat.
 3. Isi `S3_*` di `.env` lokal dengan bucket dev tersebut. Nilai `S3_*` milik produksi
    tetap hanya di dashboard openship — jangan pernah disalin ke `.env` lokal.
 
@@ -265,7 +298,7 @@ Gejala sertifikat bermasalah: `SSL certificate problem: certificate has expired`
 
 **Solusi: aktifkan Custom Domain di bucket R2.**
 
-1. Buka dashboard Cloudflare → **R2** → bucket `affiliate-product` → **Settings** → **Custom Domains** → **Connect Domain**.
+1. Buka dashboard Cloudflare → **R2** → bucket `affiliate-livougroup` → **Settings** → **Custom Domains** → **Connect Domain**.
 2. Pilih subdomain dari domain yang sudah dikelola Cloudflare, mis. `foto.livougroup.com`.
 3. Cloudflare menerbitkan dan **memperpanjang sertifikatnya otomatis**.
 4. Isi `S3_PUBLIC_URL` di openship dengan `https://foto.livougroup.com`, lalu redeploy.
@@ -276,7 +309,7 @@ Tidak perlu pindah ke MinIO atau storage lain — R2 tetap dipakai, dan kode apl
 
 Upload video Content (jenis *reel*) memakai presigned multipart PUT langsung dari browser ke bucket —
 melewati batas body server. Agar browser diizinkan melakukan PUT tersebut, bucket harus punya **CORS policy**
-(konfigurasi sekali; untuk R2: dashboard → R2 → bucket `affiliate-product` → Settings → CORS policy):
+(konfigurasi sekali; untuk R2: dashboard → R2 → bucket `affiliate-livougroup` → Settings → CORS policy):
 
 ```json
 [

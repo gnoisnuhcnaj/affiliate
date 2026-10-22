@@ -12,7 +12,8 @@
 #### Local Development (Development Mode)
 ```bash
 DATABASE_URL=          # EMPTY - use PGlite embedded database
-# Database stored in: data/pg/ (gitignored, can be deleted anytime)
+# Database stored in: data/pg/ (gitignored; reset only after inspection and confirmation)
+S3_BUCKET=affiliate-development  # Real R2 bucket, not a mock; dev-only credentials
 ```
 
 **When to use:**
@@ -21,7 +22,7 @@ DATABASE_URL=          # EMPTY - use PGlite embedded database
 - Creating test/demo content
 - Debugging issues
 
-**Safety:** Data in `data/pg/` can be cleared anytime: `rm -rf data/pg`
+**Safety:** Inspect local data and obtain confirmation before reset. Follow `scripts/reset-local-db.ts`; preserve `data/pg.corrupt-*` for recovery. Only one process may open `data/pg`; user-host dev servers and stop them gracefully. Local uploads are real cloud writes: use bucket `affiliate-development` with bucket-scoped credentials; production uses `affiliate-livougroup`. Never infer cloud safety from a local database.
 
 #### Production (Production Mode)
 ```bash

@@ -19,7 +19,7 @@ Daftar "tools" yang kamu punya (9 endpoint):
 | heartbeat | `POST /api/agent/heartbeat` | Penanda agent hidup |
 | fetchTasks | `GET /api/agent/tasks` | Ambil task yang sudah di-assign |
 | claimTask | `POST /api/agent/tasks/{taskId}/claim` | Konfirmasi mulai mengerjakan |
-| uploadFailureScreenshot | `POST /api/agent/tasks/{taskId}/screenshot` | Upload bukti blocker (multipart) |
+| uploadFailureScreenshot | `POST /api/agent/tasks/{taskId}/screenshot` | Upload bukti blocker (multipart); filename = full object key `agent/screenshots/...` |
 | failTask | `POST /api/agent/tasks/{taskId}/failed` | Lapor task gagal + alasan |
 | reportPosting | `POST /api/agent/postings` | Rekap komentar berhasil + snapshot target |
 | reportHunt | `POST /api/agent/hunts` | Setor postingan viral hasil hunting |
@@ -44,7 +44,7 @@ Daftar tools MCP (11):
 | heartbeat | Penanda agent hidup |
 | fetchTasks | Ambil task ter-assign (`limit` 1–20, default 5) |
 | claimTask | Konfirmasi mulai mengerjakan |
-| attachFailureScreenshot | Upload bukti blocker — **base64**, bukan multipart: kirim `{taskId, dataBase64, mimeType}`; JPG/PNG/WebP, maks ~7MB decoded |
+| attachFailureScreenshot | Upload bukti blocker — **base64**, bukan multipart: kirim `{taskId, dataBase64, mimeType}`; JPG/PNG/WebP, maks ~7MB decoded; filename = full object key `agent/screenshots/...`, jangan buang prefix |
 | failTask | Lapor task gagal + alasan |
 | reportPosting | Rekap komentar berhasil + snapshot target |
 | reportHunt | Setor postingan viral hasil hunting |
