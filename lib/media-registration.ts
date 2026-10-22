@@ -1,8 +1,8 @@
 import 'server-only'
-import { and, eq, inArray, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
-import { mediaRegistrationOperations } from '@/db/schema'
+import { mediaRegistrationOperations, stagedMediaUploads } from '@/db/schema'
 import { formatContentCode } from './photos'
 import { finalContentObjectKey, safeMediaObjectKey } from './media-object-key'
 
@@ -61,6 +61,49 @@ export async function claimMediaPromotion(db: DbConnection, operationId: string,
   return rows.length === 1
 }
 
+export async function reconcileMediaRegistration(db: DbConnection, operationId: string, ownerId: string, identity = mediaObjectIdentity) {
+  const [operation] = await db.select().from(mediaRegistrationOperations).where(and(eq(mediaRegistrationOperations.id, operationId), eq(mediaRegistrationOperations.ownerId, ownerId)))
+  if (!operation) throw new Error('Operasi media tidak ditemukan')
+  if (operation.status === 'completed') return true
+  if (!['staging', 'promoting', 'retryable'].includes(operation.status)) return false
+  const snapshot = registrationSnapshot(operation.snapshot)
+  if (operation.status === 'staging') {
+    for (const item of snapshot.media) {
+      const [upload] = await db.select().from(stagedMediaUploads).where(and(eq(stagedMediaUploads.key, item.sourceKey), eq(stagedMediaUploads.ownerId, ownerId)))
+      const object = await identity(item.sourceKey)
+      const metadata = upload?.metadata as { size?: unknown; mime?: unknown } | undefined
+      if (!upload || !object || metadata?.size !== object.size || metadata?.mime !== object.contentType || (upload.operationId && upload.operationId !== operationId) || !['uploading', 'ready'].includes(upload.status)) return false
+    }
+    return db.transaction(async (tx) => {
+      const claimed = await tx.update(mediaRegistrationOperations).set({ status: 'reserved', error: null, updatedAt: new Date().toISOString() }).where(and(eq(mediaRegistrationOperations.id, operationId), eq(mediaRegistrationOperations.ownerId, ownerId), eq(mediaRegistrationOperations.status, 'staging'), eq(mediaRegistrationOperations.snapshot, operation.snapshot))).returning()
+      if (claimed.length !== 1) return false
+      for (const item of snapshot.media) {
+        const claimedUpload = await tx.update(stagedMediaUploads).set({ status: 'ready', operationId }).where(and(eq(stagedMediaUploads.key, item.sourceKey), eq(stagedMediaUploads.ownerId, ownerId), inArray(stagedMediaUploads.status, ['uploading', 'ready']), isNull(stagedMediaUploads.operationId))).returning()
+        if (claimedUpload.length !== 1) throw new Error('Staging berubah selama rekonsiliasi')
+      }
+      return true
+    })
+  }
+  // Operator confirms the application writer stopped. Previously-issued remote copies
+  // still cannot be restarted on HEAD absence; untouched slots may safely continue.
+  let allCopied = true
+  for (const item of snapshot.media) {
+    const source = await identity(item.sourceKey)
+    if (!source) return false
+    if (item.sourceIdentity && (source.etag !== item.sourceIdentity.etag || source.size !== item.sourceIdentity.size || source.contentType !== item.sourceIdentity.contentType)) return false
+    const target = await identity(item.targetKey)
+    if (!target) {
+      if (item.copyAttempted) return false
+      allCopied = false
+      continue
+    }
+    if (!item.sourceIdentity || !item.copyAttempted || target.size !== source.size || target.contentType !== source.contentType || !((target.sourceEtag === source.etag && target.sourceKey === item.sourceKey) || (!target.sourceEtag && target.etag === source.etag))) return false
+    item.copied = true
+  }
+  const changed = await db.update(mediaRegistrationOperations).set({ status: allCopied ? 'ready_to_commit' : 'retryable', snapshot, error: null, updatedAt: new Date().toISOString() }).where(and(eq(mediaRegistrationOperations.id, operationId), eq(mediaRegistrationOperations.ownerId, ownerId), eq(mediaRegistrationOperations.status, operation.status), eq(mediaRegistrationOperations.snapshot, operation.snapshot))).returning()
+  return changed.length === 1
+}
+
 export async function promoteMediaRegistration(db: DbConnection, operationId: string, ownerId: string, deps: { identity?: typeof mediaObjectIdentity; copy?: typeof copyMediaObject } = {}) {
   if (!(await claimMediaPromotion(db, operationId, ownerId))) throw new Error('Operasi media masih berjalan atau perlu rekonsiliasi operator')
   const identity = deps.identity ?? mediaObjectIdentity
@@ -78,7 +121,7 @@ export async function promoteMediaRegistration(db: DbConnection, operationId: st
       }
       const target = await identity(item.targetKey)
       if (target) {
-        if (target.size !== source.size || target.contentType !== source.contentType || target.etag !== source.etag) throw new Error('Target media tidak cocok; perlu pemeriksaan')
+        if (target.size !== source.size || target.contentType !== source.contentType || !((target.sourceEtag === source.etag && target.sourceKey === item.sourceKey) || (!target.sourceEtag && target.etag === source.etag))) throw new Error('Target media tidak cocok; perlu pemeriksaan')
       } else {
         if (item.copyAttempted) throw new Error('Copy sebelumnya belum pasti; target belum tersedia, perlu rekonsiliasi operator')
         item.copyAttempted = true

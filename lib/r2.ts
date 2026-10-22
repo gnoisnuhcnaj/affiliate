@@ -128,14 +128,14 @@ export async function getPhoto(key: string): Promise<{ bytes: Uint8Array; conten
   return { bytes: await res.Body.transformToByteArray(), contentType: res.ContentType ?? 'application/octet-stream' }
 }
 
-export interface MediaObjectIdentity { etag: string; size: number; contentType: string }
+export interface MediaObjectIdentity { etag: string; size: number; contentType: string; sourceEtag?: string; sourceKey?: string }
 
 export async function mediaObjectIdentity(key: string): Promise<MediaObjectIdentity | null> {
   if (!safeMediaObjectKey(key)) throw new Error('Key media tidak valid')
   try {
     const object = await getClient().send(new HeadObjectCommand({ Bucket: storageEnv().bucket, Key: key }), { abortSignal: AbortSignal.timeout(8000) })
     if (!object.ETag || !object.ContentLength || !object.ContentType) throw new Error('Identitas media belum dapat diverifikasi')
-    return { etag: object.ETag, size: object.ContentLength, contentType: object.ContentType }
+    return { etag: object.ETag, size: object.ContentLength, contentType: object.ContentType, ...(object.Metadata?.['source-etag'] ? { sourceEtag: object.Metadata['source-etag'], sourceKey: object.Metadata['source-key'] } : {}) }
   } catch (error) {
     if ((error as { name?: string }).name === 'NotFound' || (error as { name?: string }).name === 'NoSuchKey') return null
     throw error
@@ -150,7 +150,7 @@ export async function copyMediaObject(sourceKey: string, targetKey: string, expe
   const before = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: sourceKey }))
   if (!before.ETag || !before.ContentLength) throw new Error('Media sumber belum dapat diverifikasi')
   if (expected && (before.ETag !== expected.etag || before.ContentLength !== expected.size || before.ContentType !== expected.contentType)) throw new Error('Media sumber berubah sejak operasi dimulai')
-  await client.send(new CopyObjectCommand({ Bucket: bucket, Key: targetKey, CopySource: `${encodeURIComponent(bucket)}/${encodedMediaKey(sourceKey)}`, CopySourceIfMatch: before.ETag }), { abortSignal: AbortSignal.timeout(120_000) })
+  await client.send(new CopyObjectCommand({ Bucket: bucket, Key: targetKey, CopySource: `${encodeURIComponent(bucket)}/${encodedMediaKey(sourceKey)}`, CopySourceIfMatch: before.ETag, MetadataDirective: 'REPLACE', ContentType: before.ContentType, Metadata: { ...before.Metadata, 'source-etag': before.ETag, 'source-key': sourceKey } }), { abortSignal: AbortSignal.timeout(120_000) })
   const after = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: targetKey }))
   if (after.ContentLength !== before.ContentLength || after.ContentType !== before.ContentType) throw new Error('Hasil promosi media belum dapat diverifikasi')
 }
