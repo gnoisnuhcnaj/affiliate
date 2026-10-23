@@ -10,6 +10,7 @@ import { sessionSecret } from './session-config'
 import { normalizeUsername, verifyPasswordHash } from './staff-auth'
 import { hasPrincipalEnrollment, resolveProviderSession } from './auth/runtime'
 import { isOpaqueSessionToken } from './auth/session-store'
+import { sameOriginMutation } from './auth/request-security'
 
 export async function freelancerIdentity(db: DbConnection, token: string | undefined) {
   if (isOpaqueSessionToken(token)) {
@@ -38,7 +39,6 @@ export async function requireFreelancer() {
   return { ok: true as const, identity, db }
 }
 export function checkFreelancerOrigin(request: Request): NextResponse | null {
-  const origin = request.headers.get('origin')
-  if (!origin || origin !== new URL(request.url).origin) return NextResponse.json({ error: 'Origin ditolak' }, { status: 403 })
+  if (!sameOriginMutation(request)) return NextResponse.json({ error: 'Origin ditolak' }, { status: 403 })
   return null
 }

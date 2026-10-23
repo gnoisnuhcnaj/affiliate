@@ -68,8 +68,8 @@ export function SupabaseCredentialFields({
           onChange={(event) => onPasswordChange(event.target.value)}
           aria-invalid={attempted && invalidPassword}
         />
-        <FieldDescription>Password harus 12–256 karakter.</FieldDescription>
-        {attempted && invalidPassword && <FieldError>Password harus 12–256 karakter.</FieldError>}
+        <FieldDescription>Password harus 6–256 karakter.</FieldDescription>
+        {attempted && invalidPassword && <FieldError>Password harus 6–256 karakter.</FieldError>}
       </Field>
     </>
   )

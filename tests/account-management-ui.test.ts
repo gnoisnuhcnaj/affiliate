@@ -11,11 +11,11 @@ import {
 const source = (file: string) => readFileSync(new URL(`../components/${file}`, import.meta.url), 'utf8')
 
 describe('account management UI contracts', () => {
-  it('validates real-looking email and 12–256 character passwords', () => {
+  it('validates real-looking email and 6–256 character passwords', () => {
     expect(isValidAccountEmail('owner@example.com')).toBe(true)
     expect(isValidAccountEmail('owner@localhost')).toBe(false)
-    expect(isValidAccountPassword('x'.repeat(11))).toBe(false)
-    expect(isValidAccountPassword('x'.repeat(12))).toBe(true)
+    expect(isValidAccountPassword('x'.repeat(5))).toBe(false)
+    expect(isValidAccountPassword('x'.repeat(6))).toBe(true)
     expect(isValidAccountPassword('x'.repeat(256))).toBe(true)
     expect(isValidAccountPassword('x'.repeat(257))).toBe(false)
   })
@@ -36,7 +36,7 @@ describe('account management UI contracts', () => {
     const team = source('team-member-dialog.tsx')
     const freelancer = source('freelancer-management-panel.tsx')
     const teamPanel = source('team-panel.tsx')
-    const reset = source('account-password-reset-dialog.tsx')
+    const reset = source('admin-password-field.tsx')
     expect(teamPanel).not.toContain('AuthMigrationDialog')
     expect(teamPanel).not.toContain('Login Auth')
     expect(team).not.toContain('emailOwnershipConfirmed')
@@ -45,23 +45,23 @@ describe('account management UI contracts', () => {
     expect(freelancer).toContain('expectedRevision: editing.revision')
     expect(freelancer).not.toContain('emailOwnershipConfirmed')
     expect(reset).toContain("method: 'POST'")
-    expect(reset).toContain('body: JSON.stringify({})')
-    expect(reset).not.toContain('type="password"')
-    expect(reset).toContain("auth?.state !== 'provisioned'")
+    expect(reset).toContain('body: JSON.stringify({ password })')
+    expect(reset).toContain('type="password"')
+    expect(team).toContain('member.auth?.canReset === true')
   })
 
   it('uses the ReUI overflow action composition without mounting dialogs inside the dropdown content', () => {
     const actions = source('account-row-actions.tsx')
-    const reset = source('account-password-reset-dialog.tsx')
+    const reset = source('admin-password-field.tsx')
     expect(actions).toContain('<DropdownMenuTrigger asChild>')
     expect(actions).toContain('size="icon" variant="ghost"')
     expect(actions).toContain('aria-label={`Aksi untuk ${name}`}')
     expect(actions).toContain('<MoreHorizontal aria-hidden="true" />')
-    expect(source('team-panel.tsx')).toContain('menuActions={(resetItem) => <AccountRowActions')
-    expect(source('freelancer-management-panel.tsx')).toContain('menuActions={(resetItem) => <AccountRowActions')
-    expect(reset).toContain('<DropdownMenuItem disabled=')
-    expect(reset).toContain('onSelect={() => setOpen(true)}')
-    expect(reset).toContain('<Dialog open={open} onOpenChange=')
+    expect(source('team-panel.tsx')).toContain('<AccountRowActions name={m.name}>')
+    expect(source('freelancer-management-panel.tsx')).toContain('<AccountRowActions name={row.original.name}>')
+    expect(reset).toContain('inFlight.current')
+    expect(reset).toContain("setPassword('')")
+    expect(reset).not.toContain('<Dialog')
   })
 
   it('keeps invitation uncertainty blocked and passwords ephemeral outside management forms', () => {

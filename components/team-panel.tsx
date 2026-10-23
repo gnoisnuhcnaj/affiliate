@@ -15,7 +15,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { useCurrentUser } from '@/hooks/use-current-user'
 import { TeamMemberDialog, type TeamMemberData } from './team-member-dialog'
-import { AccountAuthStatus, AccountPasswordResetDialog } from './account-password-reset-dialog'
+import { AccountAuthStatus } from './account-password-reset-dialog'
 import type { AccountManagement } from './account-management-types'
 import { AccountRowActions } from './account-row-actions'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
@@ -99,15 +99,6 @@ export function TeamPanel({ title = 'Team' }: { title?: string }) {
     }
   }, [load])
 
-  const readAccount = useCallback(async (id: string) => {
-    const response = await fetch('/api/team', { cache: 'no-store' })
-    if (!response.ok) throw new Error('Failed to read team status')
-    const data = await response.json() as { members: TeamMemberData[] }
-    setMembers(data.members)
-    const fresh = data.members.find((member) => member.id === id)
-    setEditing((current) => current?.id === id ? fresh ?? current : current)
-    return fresh
-  }, [])
 
   const columns = useMemo<ColumnDef<DataGridFeatures, TeamMemberData>[]>(() => [
     { id: 'status', accessorFn: (m) => m.status === 'active' ? 'Aktif' : 'Nonaktif', size: 130,
@@ -147,23 +138,14 @@ export function TeamPanel({ title = 'Team' }: { title?: string }) {
       cell: ({ row }) => {
         const m = row.original
         return <div className="flex items-center justify-end gap-2">
-          {accountManagement?.provider === 'supabase' && accountManagement.selfServiceEnabled === true && m.type === 'human' ? <>
-            <AccountAuthStatus auth={m.auth} />
-            <AccountPasswordResetDialog endpoint={`/api/team/${m.id}/password`} name={m.name} auth={m.auth}
-              canManage={accountManagement.canManage} selfServiceEnabled={accountManagement.selfServiceEnabled === true}
-              onChanged={async () => { await load() }} onReadStatus={async () => (await readAccount(m.id))?.auth}
-              menuActions={(resetItem) => <AccountRowActions name={m.name}>
-                <DropdownMenuItem onSelect={() => { setEditing(m); setDialogOpen(true) }}>Edit</DropdownMenuItem>
-                {resetItem}
-                {m.status === 'inactive' && <DropdownMenuItem onSelect={() => void toggleStatus(m)}>Aktifkan</DropdownMenuItem>}
-              </AccountRowActions>} />
-          </> : <AccountRowActions name={m.name}>
+          <AccountAuthStatus auth={m.auth} />
+          <AccountRowActions name={m.name}>
             <DropdownMenuItem onSelect={() => { setEditing(m); setDialogOpen(true) }}>Edit</DropdownMenuItem>
             {m.status === 'inactive' && <DropdownMenuItem onSelect={() => void toggleStatus(m)}>Aktifkan</DropdownMenuItem>}
-          </AccountRowActions>}
+          </AccountRowActions>
         </div>
       } } satisfies ColumnDef<DataGridFeatures, TeamMemberData>] : []),
-  ], [accountManagement, isAdmin, load, readAccount, toggleAffiliateAccess, toggleStatus])
+  ], [isAdmin, toggleAffiliateAccess, toggleStatus])
   const data = useMemo(() => error ? [] : members ?? [], [error, members])
   const table = useTable({ features: dataGridFeatures, data, columns, defaultColumn: { meta: { skeleton: <Skeleton className="h-4 w-20" /> } }, manualPagination: true, autoResetPageIndex: false, getRowId: (m: TeamMemberData) => m.id })
 

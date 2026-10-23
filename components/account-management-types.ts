@@ -31,6 +31,4 @@ export function isValidAccountEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
 }
 
-export function isValidAccountPassword(password: string): boolean {
-  return password.length >= 12 && password.length <= 256
-}
+export { isValidAccountPassword } from '@/lib/auth/password-policy'

@@ -63,7 +63,7 @@ if (!password) {
   process.exit(1)
 }
 if (!isValidPassword(password)) {
-  console.error('Password minimal 8 karakter')
+  console.error('Password harus 6–256 karakter')
   process.exit(1)
 }
 if (role !== undefined && !(STAFF_ROLES as readonly string[]).includes(role)) {

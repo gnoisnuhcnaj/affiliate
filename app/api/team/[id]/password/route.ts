@@ -1,8 +1,9 @@
 import { z } from 'zod'
 import { getDbOrThrow } from '@/db'
 import { requireRole } from '@/lib/api-auth-middleware'
-import { requestAdminRecovery } from '@/lib/auth/recovery'
-import { requireSelfServiceConfig } from '@/lib/auth/self-service'
+import { resetEnrolledPassword } from '@/lib/auth/reset'
+import { MIN_PASSWORD_LENGTH, MAX_PASSWORD_LENGTH } from '@/lib/auth/password-policy'
+import { requireInvitationConfig } from '@/lib/auth/self-service'
 import { selfServiceJson } from '@/lib/auth/self-service-http'
 import { createAuthProvider } from '@/lib/auth/supabase-client'
 import { readAuthJson, sameOriginMutation } from '@/lib/auth/request-security'
@@ -12,12 +13,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const gate = await requireRole('admin')
   if (!gate.ok) return gate.response
   const body = await readAuthJson(request)
-  if (!z.object({}).strict().safeParse(body).success) return selfServiceJson({ error: 'Admin tidak menetapkan password pengguna; gunakan pemulihan email' }, 400)
+  const parsed = z.object({ password: z.string().min(MIN_PASSWORD_LENGTH).max(MAX_PASSWORD_LENGTH) }).strict().safeParse(body)
+  if (!parsed.success) return selfServiceJson({ error: 'Password harus 6–256 karakter' }, 400)
   try {
-    const config = requireSelfServiceConfig()
+    const config = requireInvitationConfig()
     const { id } = await params
-    return selfServiceJson(await requestAdminRecovery(await getDbOrThrow(), config, 'staff', id, createAuthProvider(config), gate.member.id))
+    const provider = createAuthProvider(config)
+    const result = await resetEnrolledPassword(await getDbOrThrow(), { issuer: config.issuer, organizationId: config.organizationId, applicationId: config.applicationId, actorStaffId: gate.member.id, realm: 'staff', principalId: id, password: parsed.data.password }, (subject, password) => provider.resetPassword(subject, password))
+    return selfServiceJson(result, result.state === 'provisioned' ? 200 : 409)
   } catch {
-    return selfServiceJson({ error: 'Pemulihan email belum tersedia atau akses ditolak' }, 409)
+    return selfServiceJson({ error: 'Password belum dapat disimpan atau akses ditolak' }, 409)
   }
 }

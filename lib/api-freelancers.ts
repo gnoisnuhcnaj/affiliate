@@ -1,4 +1,5 @@
 import 'server-only'
+import { isValidAccountPassword } from '@/lib/auth/password-policy'
 import { asc, eq, sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
@@ -30,7 +31,7 @@ export async function createFreelancer(db: DbConnection, input: Omit<CreateFreel
   const username = normalizeUsername(usernameInput)
   if (!isValidUsername(username)) throw new Error('ID login 3–20 karakter tidak valid')
   if (options.provider === 'supabase') {
-    if (!input.password || input.password.length < 12 || input.password.length > 256 || !input.email || input.emailOwnershipConfirmed !== true || !options.provision) throw new Error('Email, konfirmasi kepemilikan, dan password minimal 12 karakter diperlukan')
+    if (!input.password || !isValidAccountPassword(input.password) || !input.email || input.emailOwnershipConfirmed !== true || !options.provision) throw new Error('Email, konfirmasi kepemilikan, dan password minimal 6 karakter diperlukan')
     const creatorId = input.creatorId ?? nanoid(), id = input.id ?? nanoid()
     const result = await provisionNewPrincipal(db, { ...options.provision.scope, realm: 'creator', principalId: id, username,
       email: input.email, emailOwnershipConfirmed: true, password: input.password }, options.provision.remote, async tx => {
@@ -42,7 +43,7 @@ export async function createFreelancer(db: DbConnection, input: Omit<CreateFreel
     })
     return { id, state: result.state, identityId: result.identityId, operationId: result.operationId }
   }
-  if (!input.password || !isValidPassword(input.password) || input.password.length > 256) throw new Error('Password minimal 8 karakter')
+  if (!input.password || !isValidPassword(input.password) || input.password.length > 256) throw new Error('Password minimal 6 karakter')
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(74293)`)
     const clean = validateCreator({ name, dateJoin: businessDateToday(), employmentStatus: 'freelance' })

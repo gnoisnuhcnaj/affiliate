@@ -70,7 +70,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     })
     if (credentialError) return NextResponse.json({ error: credentialError }, { status: 400, headers: noStore })
     if (body.password !== undefined && !isValidPassword(body.password)) {
-      return NextResponse.json({ error: 'Password minimal 8 karakter' }, { status: 400, headers: noStore })
+      return NextResponse.json({ error: 'Password harus 6–256 karakter' }, { status: 400, headers: noStore })
     }
     if (username !== undefined && !isValidUsername(username)) {
       return NextResponse.json({ error: 'Username 3-20 karakter: huruf kecil, angka, titik, garis bawah, atau strip' }, { status: 400, headers: noStore })

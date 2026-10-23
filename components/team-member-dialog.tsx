@@ -1,4 +1,5 @@
 'use client'
+import { isValidAccountPassword } from '@/lib/auth/password-policy'
 
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
@@ -16,7 +17,6 @@ import { Button } from '@/components/ui/button'
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -26,6 +26,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Checkbox } from '@/components/ui/checkbox'
 import { PAGE_GROUPS } from '@/lib/pages'
+import { AdminPasswordField } from './admin-password-field'
 import type { AccountManagement, ManagedAccountAuth } from '@/components/account-management-types'
 
 const TYPE_LABELS = { human: 'Human', agent: 'Agent' } as const
@@ -69,6 +70,7 @@ export function TeamMemberDialog({
   accountManagement: AccountManagement | null
 }) {
   const [saving, setSaving] = useState(false)
+  const [passwordSaving, setPasswordSaving] = useState(false)
   const [attempted, setAttempted] = useState(false)
   const [name, setName] = useState('')
   const [firstName, setFirstName] = useState('')
@@ -108,7 +110,7 @@ export function TeamMemberDialog({
   const invalidStructuredName = Boolean(member && !isAgent && (!firstName.trim() || !lastName.trim()))
   const invalidCombinedName = Boolean(member && !isAgent && `${firstName.trim()} ${lastName.trim()}`.trim().length > 100)
   const invalidAgentName = Boolean(member && isAgent && !name.trim())
-  const invalidPassword = legacyMemberEdit && password !== '' && password.length < 8
+  const invalidPassword = legacyMemberEdit && password !== '' && !isValidAccountPassword(password)
   const noPages = !isAgent && !allPages && pages.length === 0
 
   const submit = async () => {
@@ -171,15 +173,10 @@ export function TeamMemberDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={(next) => { if (!saving && !archiving) { onOpenChange(next); if (!next) setPassword('') } }}>
-      <DialogContent>
+    <Dialog open={open} onOpenChange={(next) => { if (!saving && !passwordSaving && !archiving) { onOpenChange(next); if (!next) setPassword('') } }}>
+      <DialogContent aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>{member ? 'Edit Anggota Team' : 'Tambah Profil Operasional'}</DialogTitle>
-          <DialogDescription>
-            {member
-              ? 'Perbarui profil operasional. Akses login baru dibuat melalui undangan Staff.'
-              : 'Buat profil human tanpa login atau identitas agent. Akses login human dibuat melalui undangan Staff.'}
-          </DialogDescription>
         </DialogHeader>
         <FieldGroup>
           {!member && <>
@@ -211,7 +208,7 @@ export function TeamMemberDialog({
             {member?.username && <Field data-invalid={attempted && invalidPassword}>
               <FieldLabel htmlFor="team-password">Password baru (opsional)</FieldLabel>
               <Input id="team-password" type="password" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} aria-invalid={attempted && invalidPassword} />
-              {attempted && invalidPassword && <FieldError>Password minimal 8 karakter.</FieldError>}
+              {attempted && invalidPassword && <FieldError>Password minimal 6 karakter.</FieldError>}
             </Field>}
           </>}
           {member && <Field>
@@ -243,10 +240,11 @@ export function TeamMemberDialog({
             </Field>
           </>}
           {!member && <Field><FieldLabel htmlFor="team-notes">Catatan (opsional)</FieldLabel><Input id="team-notes" value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Mis. handle yang dipegang" /></Field>}
+          {open && member && accountManagement?.provider === 'supabase' && accountManagement.canManage && member.auth?.canReset === true && <AdminPasswordField key={member.id} endpoint={`/api/team/${member.id}/password`} onChanged={async () => { await onChanged?.() }} onSavingChange={setPasswordSaving} disabled={saving || archiving} />}
         </FieldGroup>
         <DialogFooter className="sm:justify-between">
-          {member ? <Button variant="destructive" onClick={() => setConfirmArchive(true)} disabled={saving || archiving} className="sm:mr-auto">Arsip</Button> : <span className="hidden sm:block" />}
-          <Button onClick={() => void submit()} disabled={saving || archiving}>{saving ? 'Menyimpan…' : 'Simpan'}</Button>
+          {member ? <Button variant="destructive" onClick={() => setConfirmArchive(true)} disabled={saving || passwordSaving || archiving} className="sm:mr-auto">Arsip</Button> : <span className="hidden sm:block" />}
+          <Button onClick={() => void submit()} disabled={saving || passwordSaving || archiving}>{saving ? 'Menyimpan…' : 'Simpan'}</Button>
         </DialogFooter>
         <AlertDialog open={confirmArchive} onOpenChange={(next) => !next && setConfirmArchive(false)}>
           <AlertDialogContent>

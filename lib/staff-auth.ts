@@ -1,4 +1,5 @@
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
+import { isValidAccountPassword } from './auth/password-policy'
 
 /**
  * Staff credential hashing (ADR-0010): scrypt with random salt, stored inline
@@ -19,9 +20,9 @@ export function isValidUsername(username: string): boolean {
   return /^[a-z0-9._-]{3,20}$/.test(username)
 }
 
-/** Minimum 8 characters — nothing fancier for a 3-5 person team. */
+/** Shared creation/reset policy; hash verification does not enforce new-password length. */
 export function isValidPassword(password: string): boolean {
-  return password.length >= 8
+  return isValidAccountPassword(password)
 }
 
 /** Trim + lowercase; the canonical form stored in `team_members.username`. */

@@ -1,3 +1,4 @@
+import { isValidAccountPassword } from '@/lib/auth/password-policy'
 import { and, desc, eq, ne } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
@@ -153,8 +154,8 @@ export function validateStaffCredentials(body: {
       return 'Username 3-20 karakter: huruf kecil, angka, titik, garis bawah, atau strip'
     }
   }
-  if (body.password !== undefined && body.password.length < 8) {
-    return 'Password minimal 8 karakter'
+  if (body.password !== undefined && !isValidAccountPassword(body.password)) {
+    return 'Password minimal 6 karakter'
   }
   if (body.role !== undefined && !(STAFF_ROLES as readonly string[]).includes(body.role)) {
     return 'Peran harus admin, editor, atau viewer'

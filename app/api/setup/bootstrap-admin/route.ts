@@ -53,7 +53,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'name, username, dan password wajib diisi' }, { status: 400 })
     }
     if (!isValidPassword(password)) {
-      return NextResponse.json({ error: 'Password minimal 8 karakter' }, { status: 400 })
+      return NextResponse.json({ error: 'Password harus 6–256 karakter' }, { status: 400 })
     }
 
     const normalized = normalizeUsername(username)

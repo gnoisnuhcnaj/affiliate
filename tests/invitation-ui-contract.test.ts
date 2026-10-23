@@ -20,7 +20,7 @@ describe('invitation UI contract', () => {
     expect(form).toContain('invalidCombinedName || invalidEmail || invalidPassword')
     expect(form).toContain('combinedName.length > 100')
     expect(form).toContain('trimmedEmail.length > 320')
-    expect(form).toContain('password.length < 12 || password.length > 256')
+    expect(form).toContain('!isValidAccountPassword(password)')
     expect(form).toContain('finally {\n      setPassword(\'\')')
     expect(form).toContain('username: data.username ?? current.username')
     expect(form).not.toMatch(/localStorage|sessionStorage/)
@@ -42,12 +42,12 @@ describe('invitation UI contract', () => {
     expect(source).toContain('InvitationManagementPanel realm="creator"')
   })
 
-  it('replaces administrator plaintext reset with an empty recovery request and preserves row action composition', () => {
-    const reset = read('components/account-password-reset-dialog.tsx')
+  it('keeps owner password assignment inside edit dialogs and preserves row action composition', () => {
+    const reset = read('components/admin-password-field.tsx')
     const staff = read('components/team-panel.tsx')
     const creator = read('components/freelancer-management-panel.tsx')
-    expect(reset).toContain('body: JSON.stringify({})')
-    expect(reset).toContain('Kirim pemulihan password')
+    expect(reset).toContain('body: JSON.stringify({ password })')
+    expect(reset).toContain('Simpan password')
     expect(staff).toContain('AccountRowActions')
     expect(creator).toContain('AccountRowActions')
   })

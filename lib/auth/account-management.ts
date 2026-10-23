@@ -75,7 +75,7 @@ export async function listPrincipalAuthViews(db: DbConnection, realm: AuthRealm,
       }
     }
     result.set(principalId, { state, ...(scoped ? { identityId: row.identity.id, email: row.identity.email, emailVerified: state === 'provisioned' && row.operation?.emailOwnershipConfirmed === true, ...(row.operation ? { operationId: row.operation.id } : {}) } : {}),
-      ...(scoped ? { canReset: mayReset && principalEligible && !selfOwner && row.operation?.emailOwnershipConfirmed === true && (state === 'provisioned' || resetProof) } : {}) })
+      ...(scoped ? { canReset: mayReset && principalEligible && !selfOwner && (state === 'provisioned' || resetProof) } : {}) })
   }
   return result
 }

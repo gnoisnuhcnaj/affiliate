@@ -1,4 +1,5 @@
 import 'server-only'
+import { MIN_PASSWORD_LENGTH, MAX_PASSWORD_LENGTH } from '@/lib/auth/password-policy'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { and, eq, gt, isNull, lt, or, sql } from 'drizzle-orm'
 import { z } from 'zod'
@@ -13,7 +14,7 @@ import { createInvitationRecord, hashCapability, isCapability, readInvitationCla
 import { isInvitationsEnabled } from './self-service'
 
 const emailSchema = z.email().max(254)
-const passwordSchema = z.string().min(12).max(256)
+const passwordSchema = z.string().min(MIN_PASSWORD_LENGTH).max(MAX_PASSWORD_LENGTH)
 const validSubject = z.uuid()
 const unusableLegacyPassword = () => `invite-pending-${randomBytes(32).toString('hex')}`
 

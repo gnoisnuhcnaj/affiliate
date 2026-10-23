@@ -16,7 +16,8 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/c
 import { Input } from '@/components/ui/input'
 import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel } from '@/components/ui/alert-dialog'
 import { refreshCreatorRegistry } from '@/hooks/use-creator-registry'
-import { AccountAuthStatus, AccountPasswordResetDialog } from './account-password-reset-dialog'
+import { AdminPasswordField } from './admin-password-field'
+import { AccountAuthStatus } from './account-password-reset-dialog'
 import { AccountRowActions } from './account-row-actions'
 import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
 import { InvitationManagementPanel } from './invitation-management-panel'
@@ -55,6 +56,7 @@ export function FreelancerManagementPanel() {
   const [lastName, setLastName] = useState('')
   const [attempted, setAttempted] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [passwordSaving, setPasswordSaving] = useState(false)
 
   const load = useCallback(async () => {
     try {
@@ -131,28 +133,13 @@ export function FreelancerManagementPanel() {
     { id: 'username', accessorKey: 'username', size: 180, meta: { headerTitle: "Username" }, header: ({ column }) => <DataGridColumnHeader title="Username" column={column} visibility /> },
     { id: 'auth', accessorFn: (profile) => profile.auth?.state ?? '', size: 180, meta: { headerTitle: "Login" }, header: ({ column }) => <DataGridColumnHeader title="Login" column={column} visibility />, cell: ({ row }) => accountManagement?.provider === 'supabase' ? <AccountAuthStatus auth={row.original.auth} /> : null },
     { id: 'actions', header: 'Aksi', size: 60, enableSorting: false, enableHiding: false, cell: ({ row }) => <>
-      {accountManagement?.provider === 'supabase' && accountManagement.selfServiceEnabled === true && <AccountPasswordResetDialog
-        endpoint={`/api/freelancers/${row.original.id}/password`}
-        name={row.original.name}
-        auth={row.original.auth}
-        canManage={accountManagement.canManage}
-        selfServiceEnabled={accountManagement.selfServiceEnabled === true}
-        onChanged={async () => { await load() }}
-        onReadStatus={async () => (await load())?.freelancers.find((profile) => profile.id === row.original.id)?.auth}
-        menuActions={(resetItem) => <AccountRowActions name={row.original.name}>
-          <DropdownMenuItem onSelect={() => edit(row.original)}>Edit</DropdownMenuItem>
-          {resetItem}
-          <DropdownMenuSeparator />
-          <DropdownMenuItem variant={row.original.archivedAt ? 'default' : 'destructive'} onSelect={() => setArchive(row.original)}>{row.original.archivedAt ? 'Aktifkan' : 'Arsipkan'}</DropdownMenuItem>
-        </AccountRowActions>}
-      />}
-      {(accountManagement?.provider !== 'supabase' || accountManagement.selfServiceEnabled !== true) && <AccountRowActions name={row.original.name}>
+<AccountRowActions name={row.original.name}>
         <DropdownMenuItem onSelect={() => edit(row.original)}>Edit</DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem variant={row.original.archivedAt ? 'default' : 'destructive'} onSelect={() => setArchive(row.original)}>{row.original.archivedAt ? 'Aktifkan' : 'Arsipkan'}</DropdownMenuItem>
-      </AccountRowActions>}
+      </AccountRowActions>
     </> },
-  ], [accountManagement, edit, load])
+  ], [accountManagement, edit])
   const data = useMemo(() => error ? [] : rows, [error, rows])
   const table = useTable({ features: dataGridFeatures, data, columns, defaultColumn: { meta: { skeleton: <Skeleton className="h-4 w-20" /> } }, manualPagination: true, autoResetPageIndex: false, getRowId: (row: Profile) => row.id })
   const invitationsEnabled = accountManagement?.provider === 'supabase' && accountManagement.invitationsEnabled === true
@@ -164,7 +151,7 @@ export function FreelancerManagementPanel() {
       tableLayout={{ width: 'fixed', columnsResizable: true, columnsMovable: true, columnsVisibility: true }}>
       <Card className="min-w-0 w-full border border-border p-0"><DataGridContainer><DataGridScrollArea orientation="horizontal"><DataGridTable /></DataGridScrollArea></DataGridContainer></Card>
     </DataGrid>
-    <Dialog open={open} onOpenChange={(next) => { if (!saving) { setOpen(next); if (!next) setAttempted(false) } }}>
+    <Dialog open={open} onOpenChange={(next) => { if (!saving && !passwordSaving) { setOpen(next); if (!next) setAttempted(false) } }}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Edit Creator</DialogTitle>
@@ -177,10 +164,11 @@ export function FreelancerManagementPanel() {
           </>
           {editing?.email && <Field><FieldLabel>Email {editing.emailVerified ? '(terverifikasi)' : '(belum terverifikasi)'}</FieldLabel><Input value={editing.email} readOnly aria-readonly="true" /></Field>}
           <Field><FieldLabel>Username</FieldLabel><Input value={editing?.username ?? ''} readOnly aria-readonly="true" /><FieldDescription>Username login tidak dapat diubah dari profil.</FieldDescription></Field>
+          {open && editing && accountManagement?.provider === 'supabase' && accountManagement.canManage && editing.auth?.canReset === true && <AdminPasswordField key={editing.id} endpoint={`/api/freelancers/${editing.id}/password`} onChanged={async () => { await load() }} onSavingChange={setPasswordSaving} disabled={saving} />}
         </FieldGroup>
         <DialogFooter>
-          <Button variant="outline" disabled={saving} onClick={() => setOpen(false)}>Batal</Button>
-          <Button disabled={saving} onClick={() => void save()}>{saving ? 'Menyimpan…' : 'Simpan'}</Button>
+          <Button variant="outline" disabled={saving || passwordSaving} onClick={() => setOpen(false)}>Batal</Button>
+          <Button disabled={saving || passwordSaving} onClick={() => void save()}>{saving ? 'Menyimpan…' : 'Simpan'}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

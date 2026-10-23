@@ -65,14 +65,14 @@ describe('account Auth metadata', () => {
     expect(views.get('target')).toEqual({ state: 'uncertain', identityId: 'target-identity', operationId: 'target-operation', canReset: false, email: 'target@example.test', emailVerified: false })
   })
 
-  it('does not offer recovery for an active Creator without email ownership proof', async () => {
+  it('offers owner password assignment for an active Creator without email ownership proof', async () => {
     await db.insert(creators).values({ id: 'creator', name: 'Creator', nameKey: 'creator', employmentStatus: 'freelance', dateJoin: '2026-10-01' })
     await db.insert(freelancerProfiles).values({ id: 'creator-profile', creatorId: 'creator', username: 'creator', passwordHash: '!supabase-auth-managed!' })
     await db.insert(iamIdentities).values({ id: 'creator-identity', issuer, subject: '00000000-0000-4000-8000-000000000003', realm: 'creator', username: 'creator', email: 'creator@example.test', state: 'provisioned' })
     await db.insert(iamPrincipalMappings).values({ id: 'creator-mapping', organizationId: 'company', applicationId: 'affiliate', identityId: 'creator-identity', realm: 'creator', creatorProfileId: 'creator-profile' })
     const managed = { provider: 'supabase' as const, canManage: true, currentStaffId: 'owner' }
     const views = await listPrincipalAuthViews(db, 'creator', ['creator-profile'], 'owner', managed)
-    expect(views.get('creator-profile')).toEqual({ state: 'provisioned', identityId: 'creator-identity', canReset: false, email: 'creator@example.test', emailVerified: false })
+    expect(views.get('creator-profile')).toEqual({ state: 'provisioned', identityId: 'creator-identity', canReset: true, email: 'creator@example.test', emailVerified: false })
   })
 
   it('keeps enrollment visible but disables reset when admin configuration is unavailable', async () => {

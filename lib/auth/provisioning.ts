@@ -1,4 +1,5 @@
 import 'server-only'
+import { isValidAccountPassword } from '@/lib/auth/password-policy'
 import { randomUUID } from 'node:crypto'
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
@@ -18,7 +19,7 @@ const invalid = () => new Error('Provisioning tidak diizinkan atau identitas sud
 
 function validateCredentials(input: ProvisionPrincipalInput) {
   const email = input.email.trim().toLowerCase()
-  if (!z.email().safeParse(email).success || input.emailOwnershipConfirmed !== true || input.password.length < 12 || input.password.length > 256) throw invalid()
+  if (!z.email().safeParse(email).success || input.emailOwnershipConfirmed !== true || !isValidAccountPassword(input.password)) throw invalid()
   return email
 }
 

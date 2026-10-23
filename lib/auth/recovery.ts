@@ -1,4 +1,5 @@
 import 'server-only'
+import { MIN_PASSWORD_LENGTH, MAX_PASSWORD_LENGTH } from '@/lib/auth/password-policy'
 import { randomUUID } from 'node:crypto'
 import { and, desc, eq, gt, isNull, lt, sql } from 'drizzle-orm'
 import { z } from 'zod'
@@ -12,7 +13,7 @@ import type { AuthRealm } from './provider'
 import type { SupabaseRuntimeConfig } from './runtime-config'
 import { isSelfServiceEnabled } from './self-service'
 
-const passwordSchema = z.string().min(12).max(256)
+const passwordSchema = z.string().min(MIN_PASSWORD_LENGTH).max(MAX_PASSWORD_LENGTH)
 const codePattern = /^[0-9]{6,8}$/
 type VerifiedRecoveryTokens = { subject: string; accessToken: string; refreshToken: string; accessExpiresAt: string }
 export type RecoveryProvider = {

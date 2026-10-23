@@ -21,6 +21,18 @@ beforeEach(async () => {
 })
 
 describe('enrolled password reset', () => {
+  it('accepts six characters without email ownership proof and rejects invalid/archived targets before provider work', async () => {
+    const remote = vi.fn().mockResolvedValue(undefined)
+    await expect(resetEnrolledPassword(db, { ...scope, actorStaffId: 'admin', realm: 'staff', principalId: 'target', password: 'abcde' }, remote)).rejects.toThrow(/Password/)
+    expect(remote).not.toHaveBeenCalled()
+    expect(await resetEnrolledPassword(db, { ...scope, actorStaffId: 'admin', realm: 'staff', principalId: 'target', password: 'abcdef' }, remote)).toEqual({ state: 'provisioned' })
+    expect(remote).toHaveBeenCalledWith(subject, 'abcdef')
+    remote.mockClear()
+    await db.update(teamMembers).set({ status: 'inactive' }).where(eq(teamMembers.id, 'target'))
+    await expect(resetEnrolledPassword(db, { ...scope, actorStaffId: 'admin', realm: 'staff', principalId: 'target', password: 'abcdef' }, remote)).rejects.toThrow(/tidak aktif/)
+    expect(remote).not.toHaveBeenCalled()
+  })
+
   it('increments identity revision before remote reset and preserves block on uncertainty', async () => {
     const remote = vi.fn().mockImplementation(async () => {
       const identity = (await db.select().from(iamIdentities).where(eq(iamIdentities.id, 'target-identity')))[0]

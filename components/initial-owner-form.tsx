@@ -1,4 +1,5 @@
 'use client'
+import { isValidAccountPassword } from '@/lib/auth/password-policy'
 
 import { useId, useState } from 'react'
 import { useRouter } from 'next/navigation'
@@ -27,7 +28,7 @@ export function InitialOwnerForm() {
   const missingName = !name.trim() || name.trim().length > 100
   const invalidUsername = !/^[a-z0-9._-]{3,20}$/.test(username.trim().toLowerCase())
   const invalidEmail = !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
-  const invalidPassword = password.length < 12 || password.length > 256
+  const invalidPassword = !isValidAccountPassword(password)
   const missingToken = !token.trim()
 
   const submit = async (event: React.FormEvent) => {
@@ -73,7 +74,7 @@ export function InitialOwnerForm() {
       </Field>
       <Field data-invalid={attempted && invalidPassword}><FieldLabel htmlFor={`${id}-password`}>Password baru</FieldLabel>
         <Input id={`${id}-password`} type="password" value={password} autoComplete="new-password" maxLength={256} onChange={event => setPassword(event.target.value)} aria-invalid={attempted && invalidPassword} />
-        {attempted && invalidPassword && <FieldError>Password harus 12–256 karakter.</FieldError>}
+        {attempted && invalidPassword && <FieldError>Password harus 6–256 karakter.</FieldError>}
       </Field>
       <Field data-invalid={attempted && missingToken}><FieldLabel htmlFor={`${id}-token`}>Token setup operator</FieldLabel>
         <Input id={`${id}-token`} type="password" value={token} autoComplete="off" onChange={event => setToken(event.target.value)} aria-invalid={attempted && missingToken} />

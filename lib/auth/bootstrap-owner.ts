@@ -1,4 +1,5 @@
 import 'server-only'
+import { isValidAccountPassword } from '@/lib/auth/password-policy'
 import { randomUUID } from 'node:crypto'
 import { eq, sql } from 'drizzle-orm'
 import { z } from 'zod'
@@ -27,7 +28,7 @@ export async function initialOwnerAvailable(db: DbConnection): Promise<boolean> 
 
 function validatedCredentials(input: OwnerCredentials): OwnerCredentials {
   const email = input.email.trim().toLowerCase()
-  if (!z.email().safeParse(email).success || input.emailOwnershipConfirmed !== true || input.password.length < 12 || input.password.length > 256) throw new Error('Data owner tidak valid')
+  if (!z.email().safeParse(email).success || input.emailOwnershipConfirmed !== true || !isValidAccountPassword(input.password)) throw new Error('Data owner tidak valid')
   return { email, password: input.password, emailOwnershipConfirmed: true }
 }
 

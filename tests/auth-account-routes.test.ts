@@ -37,6 +37,19 @@ beforeEach(async () => {
 afterEach(() => vi.unstubAllEnvs())
 
 describe('normal management uses invitations rather than admin-filled credentials', () => {
+  it('sets an existing Creator password without SMTP or verified-email proof', async () => {
+    vi.stubEnv('AUTH_SELF_SERVICE_ENABLED', 'false')
+    await db.insert(creators).values({ id: 'creator-reset', name: 'Creator', nameKey: 'creator-reset', employmentStatus: 'freelance', dateJoin: '2026-10-01' })
+    await db.insert(freelancerProfiles).values({ id: 'profile-reset', creatorId: 'creator-reset', username: 'creator-reset', passwordHash: '!supabase-auth-managed!' })
+    const subject = '00000000-0000-4000-8000-000000000003'
+    await db.insert(iamIdentities).values({ id: 'creator-reset-identity', issuer: scope.issuer, subject, realm: 'creator', username: 'creator-reset', email: 'creator-reset@example.test', state: 'provisioned' })
+    await db.insert(iamPrincipalMappings).values({ id: 'creator-reset-mapping', ...scope, identityId: 'creator-reset-identity', realm: 'creator', creatorProfileId: 'profile-reset' })
+    const response = await resetCreatorPassword(req('/api/freelancers/profile-reset/password', { password: 'abcdef' }), { params: Promise.resolve({ id: 'profile-reset' }) })
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ state: 'provisioned' })
+    expect(mocks.remote).toHaveBeenCalledWith(subject, 'abcdef')
+  })
+
   it('retires direct Supabase Staff and Creator creation before provider work', async () => {
     const input = { name: 'Person', type: 'human', username: 'person', email: 'person@example.test', emailOwnershipConfirmed: true, password: 'synthetic-password' }
     expect((await createStaff(req('/api/team', input))).status).toBe(410)
@@ -60,21 +73,18 @@ describe('normal management uses invitations rather than admin-filled credential
     expect(mocks.remote).not.toHaveBeenCalled()
   })
 
-  it('rejects administrator password payloads and supports owner email recovery without changing passwords', async () => {
-    expect((await resetStaffPassword(req('/api/team/owner/password', { password: 'synthetic-new-password' }), { params: Promise.resolve({ id: 'owner' }) })).status).toBe(400)
-    const response = await resetStaffPassword(req('/api/team/owner/password', {}), { params: Promise.resolve({ id: 'owner' }) })
-    expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ ok: true })
-    expect(mocks.remote).toHaveBeenCalledWith('owner@example.test')
-    expect((await db.select().from(iamIdentities).where(eq(iamIdentities.id, 'owner-identity')))[0]).toMatchObject({ state: 'provisioned', revision: 1 })
+  it('rejects empty payload and owner self-reset without provider work', async () => {
+    expect((await resetStaffPassword(req('/api/team/owner/password', { password: 'abcdef' }), { params: Promise.resolve({ id: 'owner' }) })).status).toBe(409)
+    expect((await resetStaffPassword(req('/api/team/owner/password', {}), { params: Promise.resolve({ id: 'owner' }) })).status).toBe(400)
+    expect(mocks.remote).not.toHaveBeenCalled()
   })
 
-  it('requires owner authority and enabled self-service before sending recovery', async () => {
+  it('requires owner authority for password assignment', async () => {
     await db.update(iamMemberships).set({ role: 'member' })
-    expect((await resetStaffPassword(req('/api/team/owner/password', {}), { params: Promise.resolve({ id: 'owner' }) })).status).toBe(409)
+    expect((await resetStaffPassword(req('/api/team/owner/password', { password: 'abcdef' }), { params: Promise.resolve({ id: 'owner' }) })).status).toBe(409)
     expect(mocks.remote).not.toHaveBeenCalled()
     vi.stubEnv('AUTH_SELF_SERVICE_ENABLED', 'false')
-    expect((await resetCreatorPassword(req('/api/freelancers/profile/password', {}), { params: Promise.resolve({ id: 'profile' }) })).status).toBe(409)
+    expect((await resetCreatorPassword(req('/api/freelancers/profile/password', { password: 'abcdef' }), { params: Promise.resolve({ id: 'profile' }) })).status).toBe(409)
   })
 
   it('preserves profile-only edits and rejects credentials/date mutation for Creator', async () => {

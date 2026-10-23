@@ -59,7 +59,7 @@ export async function POST(request: Request) {
     const password = body?.password
     const credentialError = validateStaffCredentials({ username, password, role: body?.role, type })
     if (credentialError) return NextResponse.json({ error: credentialError }, { status: 400, headers: noStore })
-    if (password !== undefined && !isValidPassword(password)) return NextResponse.json({ error: 'Password minimal 8 karakter' }, { status: 400, headers: noStore })
+    if (password !== undefined && !isValidPassword(password)) return NextResponse.json({ error: 'Password harus 6–256 karakter' }, { status: 400, headers: noStore })
     if (username !== undefined && !isValidUsername(username)) return NextResponse.json({ error: 'Username 3-20 karakter: huruf kecil, angka, titik, garis bawah, atau strip' }, { status: 400, headers: noStore })
 
     const config = readAuthRuntimeConfig(process.env)

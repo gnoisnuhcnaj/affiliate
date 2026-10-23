@@ -1,4 +1,5 @@
 'use client'
+import { isValidAccountPassword } from '@/lib/auth/password-policy'
 
 import Link from 'next/link'
 import { useState, type FormEvent } from 'react'
@@ -26,7 +27,7 @@ export function RecoveryForm({ realm }: { realm: 'staff' | 'creator' }) {
     if (saving) return
     if (step === 'identifier' && !identifier.trim()) return
     if (step === 'verify' && !code.trim()) return
-    if (step === 'password' && (password.length < 12 || password.length > 256)) return
+    if (step === 'password' && (!isValidAccountPassword(password))) return
     if (step === 'password' && completionPending) return
 
     setSaving(true)
@@ -101,11 +102,11 @@ export function RecoveryForm({ realm }: { realm: 'staff' | 'creator' }) {
             <Input id="recovery-code" required autoComplete="one-time-code" inputMode="numeric" value={code} onChange={(event) => setCode(event.target.value)} aria-invalid={attempted && !code.trim()} />
             {attempted && !code.trim() && <FieldError>Kode wajib diisi.</FieldError>}
           </Field>}
-          {step === 'password' && <Field data-invalid={attempted && (password.length < 12 || password.length > 256)}>
+          {step === 'password' && <Field data-invalid={attempted && (!isValidAccountPassword(password))}>
             <FieldLabel htmlFor="recovery-password">Password baru</FieldLabel>
-            <Input id="recovery-password" required type="password" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} aria-invalid={attempted && (password.length < 12 || password.length > 256)} />
-            <p className="text-xs text-muted-foreground">Password 12–256 karakter.</p>
-            {attempted && (password.length < 12 || password.length > 256) && <FieldError>Password harus 12–256 karakter.</FieldError>}
+            <Input id="recovery-password" required type="password" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} aria-invalid={attempted && (!isValidAccountPassword(password))} />
+            <p className="text-xs text-muted-foreground">Password 6–256 karakter.</p>
+            {attempted && (!isValidAccountPassword(password)) && <FieldError>Password harus 6–256 karakter.</FieldError>}
           </Field>}
           {message && <p role="status" className="text-sm text-muted-foreground">{message}</p>}
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

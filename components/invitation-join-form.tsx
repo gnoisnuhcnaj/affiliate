@@ -1,4 +1,5 @@
 'use client'
+import { isValidAccountPassword } from '@/lib/auth/password-policy'
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import Link from 'next/link'
@@ -30,7 +31,7 @@ export function InvitationJoinForm() {
   const combinedName = `${trimmedFirstName} ${trimmedLastName}`.trim()
   const invalidCombinedName = combinedName.length > 100
   const invalidEmail = !/^\S+@\S+\.\S+$/.test(trimmedEmail) || trimmedEmail.length > 320
-  const invalidPassword = password.length < 12 || password.length > 256
+  const invalidPassword = !isValidAccountPassword(password)
   const invalidFirstName = !trimmedFirstName
   const invalidLastName = !trimmedLastName
 
@@ -152,7 +153,7 @@ export function InvitationJoinForm() {
           <Field data-invalid={attempted && (invalidFirstName || invalidCombinedName)}><FieldLabel htmlFor="invitation-first-name">Nama depan</FieldLabel><Input id="invitation-first-name" required maxLength={100} autoComplete="given-name" value={firstName} onChange={(event) => setFirstName(event.target.value)} aria-invalid={attempted && (invalidFirstName || invalidCombinedName)} />{attempted && invalidFirstName && <FieldError>Nama depan wajib diisi.</FieldError>}</Field>
           <Field data-invalid={attempted && (invalidLastName || invalidCombinedName)}><FieldLabel htmlFor="invitation-last-name">Nama belakang</FieldLabel><Input id="invitation-last-name" required maxLength={100} autoComplete="family-name" value={lastName} onChange={(event) => setLastName(event.target.value)} aria-invalid={attempted && (invalidLastName || invalidCombinedName)} />{attempted && invalidLastName && <FieldError>Nama belakang wajib diisi.</FieldError>}{attempted && !invalidFirstName && !invalidLastName && invalidCombinedName && <FieldError>Gabungan nama maksimal 100 karakter.</FieldError>}</Field>
           <Field data-invalid={attempted && invalidEmail}><FieldLabel htmlFor="invitation-email">Email</FieldLabel><Input id="invitation-email" required type="email" maxLength={320} autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} aria-invalid={attempted && invalidEmail} />{attempted && invalidEmail && <FieldError>Masukkan email yang valid (maksimal 320 karakter).</FieldError>}</Field>
-          <Field data-invalid={attempted && invalidPassword}><FieldLabel htmlFor="invitation-password">Password</FieldLabel><Input id="invitation-password" required type="password" minLength={12} maxLength={256} autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} aria-invalid={attempted && invalidPassword} /><p className="text-xs text-muted-foreground">Password 12–256 karakter.</p>{attempted && invalidPassword && <FieldError>Password harus 12–256 karakter.</FieldError>}</Field>
+          <Field data-invalid={attempted && invalidPassword}><FieldLabel htmlFor="invitation-password">Password</FieldLabel><Input id="invitation-password" required type="password" minLength={6} maxLength={256} autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} aria-invalid={attempted && invalidPassword} /><p className="text-xs text-muted-foreground">Password 6–256 karakter.</p>{attempted && invalidPassword && <FieldError>Password harus 6–256 karakter.</FieldError>}</Field>
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <Button type="submit" disabled={saving}>{saving ? 'Memproses…' : 'Lanjutkan pendaftaran'}</Button>
         </FieldGroup>
@@ -163,7 +164,7 @@ export function InvitationJoinForm() {
       </div> : <div className="flex flex-col gap-3">
         <p role="status" className="text-sm">Pendaftaran {realmName} selesai. Akun sudah aktif.</p>
         <Field><FieldLabel>Username</FieldLabel><Input value={status.username ?? 'Username tersedia setelah status diperbarui'} readOnly aria-readonly="true" /></Field>
-        <p className="text-sm text-muted-foreground">Login menggunakan username atau email dan password yang baru dibuat. Email belum diverifikasi; jika lupa password, hubungi pengelola.</p>
+        <p className="text-sm text-muted-foreground">Login menggunakan username atau email dan password yang baru dibuat. Email belum diverifikasi; jika lupa password, hubungi owner/admin pengelola untuk bantuan melalui Team.</p>
         <Button asChild><Link href={status.realm === 'creator' ? '/creator-space/login' : '/login'}>Ke halaman login</Link></Button>
       </div>}
     </CardContent>

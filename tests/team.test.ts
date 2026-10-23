@@ -114,8 +114,8 @@ describe('validateStaffCredentials', () => {
     expect(validateStaffCredentials({ username: 'ri na' })).toMatch(/Username/)
     expect(validateStaffCredentials({ username: 'rin.a_-1' })).toBeNull()
     // password
-    expect(validateStaffCredentials({ password: '1234567' })).toMatch(/Password/)
-    expect(validateStaffCredentials({ password: '12345678' })).toBeNull()
+    expect(validateStaffCredentials({ password: '12345' })).toMatch(/Password/)
+    expect(validateStaffCredentials({ password: '123456' })).toBeNull()
     // role
     expect(validateStaffCredentials({ role: 'manager' })).toMatch(/Peran/)
     expect(validateStaffCredentials({ role: 'admin' })).toBeNull()

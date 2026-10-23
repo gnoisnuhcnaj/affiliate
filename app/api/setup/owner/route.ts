@@ -1,3 +1,4 @@
+import { MIN_PASSWORD_LENGTH, MAX_PASSWORD_LENGTH } from '@/lib/auth/password-policy'
 import { timingSafeEqual } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
@@ -10,7 +11,7 @@ import { credentialsSecretConfigured } from '@/lib/crypto'
 import { sessionSecret } from '@/lib/session-config'
 
 const schema = z.object({ name: z.string().trim().min(1).max(100), username: z.string().trim().min(3).max(20),
-  email: z.email(), password: z.string().min(12).max(256), emailOwnershipConfirmed: z.literal(true) }).strict()
+  email: z.email(), password: z.string().min(MIN_PASSWORD_LENGTH).max(MAX_PASSWORD_LENGTH), emailOwnershipConfirmed: z.literal(true) }).strict()
 const reply = (data: Record<string, unknown>, status: number) => NextResponse.json(data, { status, headers: { 'Cache-Control': 'no-store' } })
 
 /** Operator-token initial setup only; deliberately no cookie/session requirement. */
