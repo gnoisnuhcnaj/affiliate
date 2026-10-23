@@ -2,6 +2,10 @@
 
 Status2026-10-21: local direct-activation implementation tested; no live acceptance or production activation performed. ADR-0054 supersedes signup-email verification in ADR-0053. **Current invitations activate immediately without OTP/SMTP**, retain local email ownershipfalse, and grant only after exact provisioning/claim proof. AUTH_SELF_SERVICE_ENABLED gates recovery only. App recovery rejects unverified invited addresses, but this does not disable Supabase recovery upstream; review provider/gateway policy before enabling mail. The confirmation sequence below is historical/optional verified-email acceptance, not the active invitation flow. This checklist does not authorize infrastructure changes, sending email, creating real accounts or enabling self-service.
 
+## Current access assistance (ADR-0057, 2026-10-23)
+
+SMTP remains deferred. Company owner+app admin can set a new password from Edit Staff/Creator using a separate Save password action, including for invited email-unverified accounts. Verify exact UUID/scope, target active, owner self-reset denied, minimum6/max256, immediate session invalidation, audit without secret, and uncertain response blocked. This does not verify email or enable public recovery. The email-only admin recovery rule later in this historical checklist is superseded for Team assistance; public email recovery policy remains unchanged. Tests use synthetic provider only; no real reset is authorized here.
+
 ## Target and readiness
 
 Use an explicitly approved isolated GoTrue v2.189-compatible stack with its own database, signing keys, app instance and approved test email addresses. Do not point a laptop fixture or test harness at production Supabase. Existing owner production login is not evidence for invitation/recovery.

@@ -2,6 +2,18 @@
 
 Panduan deploy dashboard Affiliate LivouGroup ke VPS via [openship](https://github.com/oblien/openship). Produksi berjalan di `https://affiliate.livougroup.com`.
 
+## Origin login Creator di reverse proxy (2026-10-23)
+
+Gate `checkFreelancerOrigin` kini memakai helper canonical origin bersama `sameOriginMutation`, bukan membandingkan Origin browser dengan URL internal container. Set `AUTH_APP_ORIGIN=https://affiliate.livougroup.com` untuk produksi; nilai environment benar saja tidak memperbaiki gate lama sampai kode patch di-deploy. Origin asing/kosong/null dan spoof X-Forwarded tetap ditolak. Regression mereproduksi403 Origin ditolak pada public HTTPS→internal HTTP sebelum patch dan lulus setelahnya. Akun undangan tidak perlu dibuat/reset ulang; belum ada login akun nyata yang diuji pada patch lokal.
+
+## Bantuan password tanpa SMTP (2026-10-23; patch lokal)
+
+Sesuai ADR-0057, company owner yang juga admin aplikasi dapat menetapkan password baru target aktif melalui dialog Edit Staff/Creator → Simpan password. Field opsional dan terpisah dari Simpan profil; password lama tidak pernah ditampilkan. Endpoint POST `/api/team/{id}/password` dan `/api/freelancers/{id}/password` kini menerima `{password}`6–256, bukan request pemulihan email kosong. Same-origin, fresh admin+owner dan exact enrollment UUID wajib. Self-reset owner/agent/tanpa login/arsip/pending provisioning ditolak. Email-unverified boleh menerima bantuan reset tetapi tidak berubah menjadi verified. Sesi aplikasi lama dicabut sebelum mutasi provider; uncertain409 bukan sukses dan akses ditahan sampai reset provenUUID berhasil. Tidak butuh SMTP/AUTH_SELF_SERVICE_ENABLED dan tidak mengaktifkannya. Tidak ada password produksi yang diubah saat development/testing.
+
+## Minimum password akun (2026-10-23; patch lokal)
+
+Form/server pembuatan dan reset login Staff/Creator/owner memakai6–256karakter melalui policy bersama. User memilih minimum6 setelah dijelaskan batas bawah upstream Supabase Auth; lima karakter tidak ditawarkan sebagai valid. Periksa konfigurasi Auth container `GOTRUE_PASSWORD_MIN_LENGTH=6` dan password-required-characters existing; provider yang lebih ketat tetap dapat menolak. Jangan mematikan Auth/Kong atau mereset akun untuk menyesuaikan policy. Mengubah konfigurasi provider/restart/deploy memerlukan arahan terpisah; belum dilakukan/verifikasi live. Password existing dan validasi login tidak diubah. Catatan12–256 pada pengelolaan akun historis di bawah digantikan ADR-0054 addendum2026-10-23.
+
 ## Koneksi storage native OpenShip (2026-10-22; cutover belum dilakukan)
 
 Adapter hanya membaca `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION`, `S3_FORCE_PATH_STYLE` dan `S3_PUBLIC_URL`. Tidak ada fallback nama lama atau AWS. Path-style harus literal true/false; absent/empty default false. Private HEAD/read tetap tidak memerlukan public URL; upload/agent tetap memerlukannya.

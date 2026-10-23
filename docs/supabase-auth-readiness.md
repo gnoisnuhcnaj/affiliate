@@ -2,6 +2,10 @@
 
 Status diperbarui 2026-10-20: **owner fresh-start Supabase sudah login, logout dan login ulang di produksi berdasarkan konfirmasi user**. Bukan sertifikasi seluruh lifecycle/readiness: refresh expiry, reset/recovery, SMTP, backup/restore dan SSO tetap belum dibuktikan. User membatalkan staging dan mengizinkan initial rollout pada instance yang belum dipakai; fixture integration tetap dilarang memakai produksi. Bagian bertanggal lama di bawah merupakan baseline historis dan tidak mengesampingkan status terbaru ini.
 
+## Bantuan password Team — 2026-10-23 (lokal, belum deploy)
+
+ADR-0057 mengganti email-only admin recovery untuk bantuan akun existing: company owner+app admin dapat menetapkan password6–256 melalui dialog Edit Staff/Creator, tanpa SMTP atau email ownership proof. Endpoint strict password mengubah exact enrolled UUID, memutus sesi aplikasi lama dan audit tanpa secret; self-reset owner, target inactive/pending/agent/no-login ditolak. Email tetap unverified, onboarding tetap invitation-only dan public recovery tetap dibatasi ownership/flag. Full suite checkpoint1398tes181file lulus, targeted tambahan reset Creator noSMTP exactUUID lulus; provider mock/browser fixture bukan bukti reset produksi. SMTP/provider minimum6/live session revocation dan lifecycle penuh masih perlu acceptance terotorisasi. Tidak ada config Auth/Kong atau password nyata yang diubah.
+
 ## Kebijakan dan bukti terbaru — 2026-10-20
 
 User secara eksplisit memilih login **username/password tanpa autentikator** untuk semua role, termasuk admin (ADR-0050). Patch runtime mengeluarkan app session langsung setelah password dan identity binding valid; tidak membuat challenge MFA dan tidak mensyaratkan AAL2 untuk role admin. Role/grant/owner isolation, CSRF, rate limit, refresh/logout/revocation dan no-legacy-fallback tetap berlaku. Tidak menghapus faktor Auth, mereset akun, atau mengubah secret.

@@ -4,6 +4,14 @@ Tanggal: 2026-10-21
 Status: diterima; implementasi dan verifikasi lokal selesai; kode di-commit2005684 pada cleanup/auth-native-accounts, belum di-push/deploy
 Menggantikan: persyaratan verifikasi email sebelum aktivasi pada ADR-0053, bukan model invitation-only atau pemisahan realm
 
+## Pembaruan kebijakan password — 2026-10-23
+
+User meminta minimum5; setelah batas bawah Supabase Auth upstream6 dijelaskan, user memilih minimum **6 karakter**, maksimum256. Policy dipakai bersama oleh form dan server untuk pembuatan/reset Staff, Creator dan owner; login credential existing tidak diberi batas baru. Risiko password lebih mudah ditebak pada login tanpa MFA telah disampaikan. Operator harus memeriksa `GOTRUE_PASSWORD_MIN_LENGTH=6` pada Auth self-hosted sebelum mengklaim password6 berhasil di produksi; patch aplikasi tidak mengubah provider otomatis. Persyaratan12 pada ADR/checkpoint lama adalah historis. Tidak ada perubahan/reset password existing.
+
+## Pengganti bantuan akses
+
+ADR-0057 (2026-10-23) mengizinkan company owner+app admin menetapkan password akun existing dari dialog Edit Team tanpa SMTP. Ini mengganti larangan admin-set-password/email-only assistance, bukan policy onboarding undangan atau status email-unverified.
+
 ## Keputusan
 
 User memilih aktivasi langsung tanpa pengiriman email/OTP. Admin tetap membuat link privat24jam sekali claim, penerima mengisi First Name dan Last Name wajib, email valid format serta password sendiri. Username otomatis/stabil; Staff mendapat Viewer dan grant aplikasi, Creator hanya portalnya. Tidak ada public signup, auto-adopt email atau sesi aplikasi otomatis setelah pendaftaran; penerima diarahkan login biasa memakai Username atau Email + password.
