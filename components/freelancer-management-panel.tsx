@@ -11,13 +11,12 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Badge } from '@/components/reui/badge'
 import { Card } from '@/components/ui/card'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel } from '@/components/ui/alert-dialog'
 import { refreshCreatorRegistry } from '@/hooks/use-creator-registry'
-import { AdminPasswordField } from './admin-password-field'
-import { AccountAuthStatus } from './account-password-reset-dialog'
+import { AdminPasswordResetDialog } from './admin-password-reset-dialog'
 import { AccountRowActions } from './account-row-actions'
 import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
 import { InvitationManagementPanel } from './invitation-management-panel'
@@ -56,7 +55,7 @@ export function FreelancerManagementPanel() {
   const [lastName, setLastName] = useState('')
   const [attempted, setAttempted] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [passwordSaving, setPasswordSaving] = useState(false)
+  const [resetTarget, setResetTarget] = useState<Profile | null>(null)
 
   const load = useCallback(async () => {
     try {
@@ -66,6 +65,7 @@ export function FreelancerManagementPanel() {
           setRows([])
           setAccountManagement(null)
           setEditing(null)
+          setResetTarget(null)
           setOpen(false)
           setArchive(null)
         }
@@ -73,6 +73,7 @@ export function FreelancerManagementPanel() {
       }
       const data = await response.json() as { freelancers: Profile[]; accountManagement?: AccountManagement }
       setRows(data.freelancers)
+      setResetTarget((current) => current && data.accountManagement?.canManage ? data.freelancers.find((profile) => profile.id === current.id && profile.auth?.canReset === true) ?? null : null)
       setAccountManagement(data.accountManagement ?? { provider: 'unavailable', canManage: false, currentStaffId: '' })
       setError(false)
       return data
@@ -131,10 +132,11 @@ export function FreelancerManagementPanel() {
     { id: 'code', accessorKey: 'freelancerCode', size: 170, meta: { headerTitle: "Kode Creator" }, header: ({ column }) => <DataGridColumnHeader title="Kode Creator" column={column} visibility />, cell: ({ row }) => <span className="font-mono whitespace-nowrap">{row.original.freelancerCode}</span> },
     { id: 'name', accessorKey: 'name', size: 220, meta: { headerTitle: "Nama" }, header: ({ column }) => <DataGridColumnHeader title="Nama" column={column} visibility /> },
     { id: 'username', accessorKey: 'username', size: 180, meta: { headerTitle: "Username" }, header: ({ column }) => <DataGridColumnHeader title="Username" column={column} visibility /> },
-    { id: 'auth', accessorFn: (profile) => profile.auth?.state ?? '', size: 180, meta: { headerTitle: "Login" }, header: ({ column }) => <DataGridColumnHeader title="Login" column={column} visibility />, cell: ({ row }) => accountManagement?.provider === 'supabase' ? <AccountAuthStatus auth={row.original.auth} /> : null },
+    { id: 'email', accessorFn: (profile) => profile.email ?? '', size: 240, meta: { headerTitle: "Email" }, header: ({ column }) => <DataGridColumnHeader title="Email" column={column} visibility />, cell: ({ row }) => <span className="block truncate" title={row.original.email ?? undefined}>{row.original.email || '—'}</span> },
     { id: 'actions', header: 'Aksi', size: 60, enableSorting: false, enableHiding: false, cell: ({ row }) => <>
 <AccountRowActions name={row.original.name}>
         <DropdownMenuItem onSelect={() => edit(row.original)}>Edit</DropdownMenuItem>
+        {accountManagement?.provider === 'supabase' && accountManagement.canManage && row.original.auth?.canReset === true && <DropdownMenuItem onSelect={() => setResetTarget(row.original)}>Reset password</DropdownMenuItem>}
         <DropdownMenuSeparator />
         <DropdownMenuItem variant={row.original.archivedAt ? 'default' : 'destructive'} onSelect={() => setArchive(row.original)}>{row.original.archivedAt ? 'Aktifkan' : 'Arsipkan'}</DropdownMenuItem>
       </AccountRowActions>
@@ -151,11 +153,11 @@ export function FreelancerManagementPanel() {
       tableLayout={{ width: 'fixed', columnsResizable: true, columnsMovable: true, columnsVisibility: true }}>
       <Card className="min-w-0 w-full border border-border p-0"><DataGridContainer><DataGridScrollArea orientation="horizontal"><DataGridTable /></DataGridScrollArea></DataGridContainer></Card>
     </DataGrid>
-    <Dialog open={open} onOpenChange={(next) => { if (!saving && !passwordSaving) { setOpen(next); if (!next) setAttempted(false) } }}>
-      <DialogContent>
+    <AdminPasswordResetDialog target={resetTarget ? { id: resetTarget.id, name: resetTarget.name, endpoint: `/api/freelancers/${resetTarget.id}/password` } : null} onClose={() => setResetTarget(null)} onChanged={async () => { await load() }} />
+    <Dialog open={open} onOpenChange={(next) => { if (!saving) { setOpen(next); if (!next) setAttempted(false) } }}>
+      <DialogContent aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>Edit Creator</DialogTitle>
-          <DialogDescription>Username dan tanggal bergabung dikelola sistem dan tidak dapat diubah dari profil ini.</DialogDescription>
         </DialogHeader>
         <FieldGroup>
           <>
@@ -164,11 +166,10 @@ export function FreelancerManagementPanel() {
           </>
           {editing?.email && <Field><FieldLabel>Email {editing.emailVerified ? '(terverifikasi)' : '(belum terverifikasi)'}</FieldLabel><Input value={editing.email} readOnly aria-readonly="true" /></Field>}
           <Field><FieldLabel>Username</FieldLabel><Input value={editing?.username ?? ''} readOnly aria-readonly="true" /><FieldDescription>Username login tidak dapat diubah dari profil.</FieldDescription></Field>
-          {open && editing && accountManagement?.provider === 'supabase' && accountManagement.canManage && editing.auth?.canReset === true && <AdminPasswordField key={editing.id} endpoint={`/api/freelancers/${editing.id}/password`} onChanged={async () => { await load() }} onSavingChange={setPasswordSaving} disabled={saving} />}
         </FieldGroup>
         <DialogFooter>
-          <Button variant="outline" disabled={saving || passwordSaving} onClick={() => setOpen(false)}>Batal</Button>
-          <Button disabled={saving || passwordSaving} onClick={() => void save()}>{saving ? 'Menyimpan…' : 'Simpan'}</Button>
+          <Button variant="outline" disabled={saving} onClick={() => setOpen(false)}>Batal</Button>
+          <Button disabled={saving} onClick={() => void save()}>{saving ? 'Menyimpan…' : 'Simpan'}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

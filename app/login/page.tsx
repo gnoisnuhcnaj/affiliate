@@ -16,7 +16,8 @@ export const metadata = { title: 'Masuk — Affiliate LivouGroup' }
 // wrong warning survives even after the env is configured.
 export const dynamic = 'force-dynamic'
 
-export default async function LoginPage() {
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ realm?: string }> }) {
+  const { realm } = await searchParams
   warnAuthDisabled()
   const authEnabled = dashboardAuthEnabled()
   const setupAvailable = await initialOwnerSetupStatus() === 'available'
@@ -24,7 +25,7 @@ export default async function LoginPage() {
   return (
     <main className="flex min-h-svh flex-col items-center justify-center gap-6 p-6">
       <Suspense>
-        <LoginForm authEnabled={authEnabled} />
+        <LoginForm authEnabled={authEnabled} initialRealm={realm === 'creator' ? 'creator' : null} />
       </Suspense>
       {setupAvailable && <Button asChild variant="outline"><Link href="/setup">Daftarkan admin pertama</Link></Button>}
     </main>

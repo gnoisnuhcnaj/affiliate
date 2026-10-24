@@ -9,8 +9,9 @@ describe('invitation UI contract', () => {
     const creator = read('components/freelancer-login-form.tsx')
     expect(staff).toContain('Username atau Email')
     expect(staff).toContain('JSON.stringify({ username, password })')
-    expect(creator).toContain('Username atau Email')
-    expect(creator).toContain('JSON.stringify({ username, password })')
+    expect(creator).toContain('initialRealm="creator"')
+    expect(creator).toContain('<LoginForm')
+    expect(staff).toContain("'/api/freelance/auth/login'")
   })
 
   it('requires distinct first and last names for invitation claims, without storing the secret in browser storage', () => {
@@ -36,7 +37,8 @@ describe('invitation UI contract', () => {
   it('does not show join date or login credential collection in Creator management', () => {
     const source = read('components/freelancer-management-panel.tsx')
     expect(source).not.toContain('Tanggal Bergabung')
-    expect(source).toContain('tanggal bergabung dikelola sistem')
+    expect(source).not.toContain('tanggal bergabung dikelola sistem')
+    expect(source).toContain('<AdminPasswordResetDialog')
     expect(source).not.toContain('type="date"')
     expect(source).not.toContain('Password baru')
     expect(source).toContain('InvitationManagementPanel realm="creator"')

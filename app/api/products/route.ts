@@ -94,6 +94,9 @@ export async function POST(request: Request) {
     const affiliateShopeeAccountId = String(form.get('affiliateShopeeAccountId') ?? '').trim()
     const affiliateTiktokLink = String(form.get('affiliateTiktokLink') ?? '').trim()
     const affiliateTiktokAccountId = String(form.get('affiliateTiktokAccountId') ?? '').trim()
+    if (requireAffiliateLinkAccess(auth).ok && (!affiliateShopeeLink || !affiliateShopeeAccountId)) {
+      return NextResponse.json({ error: 'Link affiliate Shopee dan akun pemilik link wajib diisi' }, { status: 400 })
+    }
     if (Boolean(affiliateShopeeLink) !== Boolean(affiliateShopeeAccountId)) {
       return NextResponse.json({ error: 'Affiliate - Link Shopee harus diisi bersama Affiliate - Akun Shopee' }, { status: 400 })
     }

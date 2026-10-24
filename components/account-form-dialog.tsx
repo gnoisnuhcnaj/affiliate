@@ -7,7 +7,6 @@ import { Button } from '@/components/ui/button'
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -233,12 +232,9 @@ export function AccountFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent aria-describedby={undefined} className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{account ? 'Edit Akun' : 'Tambah Akun'}</DialogTitle>
-          <DialogDescription>
-            Registry login milik tim. Password tersimpan terenkripsi; tiap perubahan tercatat di Riwayat Akun.
-          </DialogDescription>
         </DialogHeader>
         <FieldGroup>
           <Field data-invalid={platformField.invalid(!platformFilled, attempted)}>

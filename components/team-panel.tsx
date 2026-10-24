@@ -15,8 +15,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { useCurrentUser } from '@/hooks/use-current-user'
 import { TeamMemberDialog, type TeamMemberData } from './team-member-dialog'
-import { AccountAuthStatus } from './account-password-reset-dialog'
 import type { AccountManagement } from './account-management-types'
+import { AdminPasswordResetDialog } from './admin-password-reset-dialog'
 import { AccountRowActions } from './account-row-actions'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { InvitationManagementPanel } from './invitation-management-panel'
@@ -32,6 +32,7 @@ export function TeamPanel({ title = 'Team' }: { title?: string }) {
   const [error, setError] = useState(false)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<TeamMemberData | null>(null)
+  const [resetTarget, setResetTarget] = useState<TeamMemberData | null>(null)
 
   const load = useCallback(async () => {
     try {
@@ -41,12 +42,14 @@ export function TeamPanel({ title = 'Team' }: { title?: string }) {
           setMembers([])
           setAccountManagement(null)
           setEditing(null)
+          setResetTarget(null)
           setDialogOpen(false)
         }
         throw new Error('Failed to fetch team')
       }
       const data = await res.json() as { members: TeamMemberData[]; accountManagement?: AccountManagement }
       setMembers(data.members)
+      setResetTarget((current) => current && data.accountManagement?.canManage ? data.members.find((member) => member.id === current.id && member.auth?.canReset === true) ?? null : null)
       setEditing((current) => current ? data.members.find((member) => member.id === current.id) ?? current : null)
       setAccountManagement(data.accountManagement ?? { provider: 'unavailable', canManage: false, currentStaffId: '' })
       setError(false)
@@ -110,6 +113,9 @@ export function TeamPanel({ title = 'Team' }: { title?: string }) {
     { id: 'username', accessorFn: (m) => m.username ?? '', size: 170,
       meta: { headerTitle: "Username" }, header: ({ column }) => <DataGridColumnHeader title="Username" column={column} visibility />,
       cell: ({ row }) => <span className="font-mono text-xs">{row.original.username ?? '—'}</span> },
+    { id: 'email', accessorFn: (m) => m.email ?? '', size: 240,
+      meta: { headerTitle: "Email" }, header: ({ column }) => <DataGridColumnHeader title="Email" column={column} visibility />,
+      cell: ({ row }) => <span className="block truncate" title={row.original.email ?? undefined}>{row.original.email || '—'}</span> },
     { id: 'type', accessorFn: (m) => m.type === 'agent' ? 'Agent' : 'Human', size: 120,
       meta: { headerTitle: "Tipe" }, header: ({ column }) => <DataGridColumnHeader title="Tipe" column={column} visibility />,
       cell: ({ row }) => <Badge variant="outline">{row.getValue('type')}</Badge> },
@@ -138,14 +144,14 @@ export function TeamPanel({ title = 'Team' }: { title?: string }) {
       cell: ({ row }) => {
         const m = row.original
         return <div className="flex items-center justify-end gap-2">
-          <AccountAuthStatus auth={m.auth} />
           <AccountRowActions name={m.name}>
             <DropdownMenuItem onSelect={() => { setEditing(m); setDialogOpen(true) }}>Edit</DropdownMenuItem>
+            {accountManagement?.provider === 'supabase' && accountManagement.canManage && m.auth?.canReset === true && <DropdownMenuItem onSelect={() => setResetTarget(m)}>Reset password</DropdownMenuItem>}
             {m.status === 'inactive' && <DropdownMenuItem onSelect={() => void toggleStatus(m)}>Aktifkan</DropdownMenuItem>}
           </AccountRowActions>
         </div>
       } } satisfies ColumnDef<DataGridFeatures, TeamMemberData>] : []),
-  ], [isAdmin, toggleAffiliateAccess, toggleStatus])
+  ], [accountManagement, isAdmin, toggleAffiliateAccess, toggleStatus])
   const data = useMemo(() => error ? [] : members ?? [], [error, members])
   const table = useTable({ features: dataGridFeatures, data, columns, defaultColumn: { meta: { skeleton: <Skeleton className="h-4 w-20" /> } }, manualPagination: true, autoResetPageIndex: false, getRowId: (m: TeamMemberData) => m.id })
 
@@ -161,6 +167,7 @@ export function TeamPanel({ title = 'Team' }: { title?: string }) {
           <DataGridContainer><DataGridScrollArea orientation="horizontal"><DataGridTable /></DataGridScrollArea></DataGridContainer>
         </Card>
       </DataGrid>
+      <AdminPasswordResetDialog target={resetTarget ? { id: resetTarget.id, name: resetTarget.name, endpoint: `/api/team/${resetTarget.id}/password` } : null} onClose={() => setResetTarget(null)} onChanged={async () => { await load() }} />
       {isAdmin && accountManagement && <TeamMemberDialog member={editing} open={dialogOpen} onOpenChange={setDialogOpen} onChanged={async () => { await load(); await refreshCreatorRegistry() }} accountManagement={accountManagement} />}
     </div>
   )

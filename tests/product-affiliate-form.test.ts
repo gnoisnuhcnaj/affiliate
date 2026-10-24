@@ -15,6 +15,13 @@ describe('kolom affiliate tabel produk', () => {
 })
 
 describe('affiliate pada form produk baru', () => {
+  it('mewajibkan pasangan link dan akun Shopee bagi staff berhak pada form dan API', () => {
+    expect(source).toContain('Boolean(affiliateShopeeLink.trim()) && Boolean(affiliateShopeeAccountId)')
+    expect(source).toContain("{affiliateLinkLabel('shopee')} (wajib)")
+    const api = readFileSync(new URL('../app/api/products/route.ts', import.meta.url), 'utf8')
+    expect(api).toContain('requireAffiliateLinkAccess(auth).ok && (!affiliateShopeeLink || !affiliateShopeeAccountId)')
+  })
+
   it('menghapus field dan payload affiliate TikTok tanpa menghapus link produk langsung', () => {
     expect(source).not.toContain('affiliateTiktok')
     expect(source).not.toContain('affiliate-tiktok')

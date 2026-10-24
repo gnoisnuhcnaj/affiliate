@@ -109,7 +109,7 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
   const requiredFilled =
     photoFilled && brandFilled && nameFilled && shopeeFilled && picFilled && shopeeLinkValid && tiktokLinkValid
   // Optional affiliate entries are pairwise: a link always needs its owner account.
-  const shopeeAffiliateValid = Boolean(affiliateShopeeLink.trim()) === Boolean(affiliateShopeeAccountId)
+  const shopeeAffiliateValid = Boolean(affiliateShopeeLink.trim()) && Boolean(affiliateShopeeAccountId)
 
   // Blur reveals the problem, submit still forces it (2026-09-24) — the button
   // is never disabled for an empty form, only the timing of the message moves.
@@ -455,9 +455,9 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
 
           {showAffiliateFields && (
           <>
-          {/* Optional affiliate links with their owner account — pairwise: link needs its account */}
+          {/* Shopee affiliate registration requires both the link and its owner account. */}
           <Field data-invalid={badShopeePair || badShopeeAffiliateLink || undefined}>
-            <FieldLabel htmlFor="affiliate-shopee">{affiliateLinkLabel('shopee')} (opsional)</FieldLabel>
+            <FieldLabel htmlFor="affiliate-shopee">{affiliateLinkLabel('shopee')} (wajib)</FieldLabel>
             <Input
               id="affiliate-shopee"
               value={affiliateShopeeLink}
@@ -512,7 +512,7 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
                 Belum ada Akun Affiliate Shopee — daftarkan dulu di halaman Akun.
               </p>
             )}
-            {badShopeePair && <FieldError>Link dan akun affiliate harus diisi berpasangan.</FieldError>}
+            {badShopeePair && <FieldError>Link affiliate Shopee dan akun pemilik link wajib diisi.</FieldError>}
             {badShopeeAffiliateLink && <FieldError>{shopeeAffiliateLinkError}</FieldError>}
           </Field>
           </>

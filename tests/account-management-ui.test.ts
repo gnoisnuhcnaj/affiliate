@@ -47,7 +47,12 @@ describe('account management UI contracts', () => {
     expect(reset).toContain("method: 'POST'")
     expect(reset).toContain('body: JSON.stringify({ password })')
     expect(reset).toContain('type="password"')
-    expect(team).toContain('member.auth?.canReset === true')
+    expect(teamPanel).toContain('m.auth?.canReset === true')
+    expect(team).not.toContain('<AdminPasswordField')
+    expect(freelancer).not.toContain('<AdminPasswordField')
+    expect(freelancer).not.toContain('Username dan tanggal bergabung dikelola sistem')
+    expect(teamPanel).toContain('>Reset password</DropdownMenuItem>')
+    expect(freelancer).toContain('>Reset password</DropdownMenuItem>')
   })
 
   it('uses the ReUI overflow action composition without mounting dialogs inside the dropdown content', () => {
