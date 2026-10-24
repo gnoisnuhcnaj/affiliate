@@ -2,6 +2,34 @@
 
 Panduan deploy dashboard Affiliate LivouGroup ke VPS via [openship](https://github.com/oblien/openship). Produksi berjalan di `https://affiliate.livougroup.com`.
 
+## Card status diskusi (2026-10-25; lokal)
+
+Migration0065 additive menambah submission_event nullable, check event Creator dan unique per revision; backup lalu restart graceful untuk auto-migrate sebelum UI baru. Tidak backfill chat/event histori sehingga tidak memicu unread/toast lama. Pengiriman konten/revisi baru menghasilkan pesan Need Review atomik di versi terkait; keputusan review memakai reviewEventId existing. Card tanpa emoji: biru Need Review, hijau Approve, amber Need Revise, avatar/nama/date-time WIB tetap. Komentar biasa tidak dikenali dari prefix teks. Browser fixture memverifikasi tiga warna+identitas+tanggal; acceptance realapp/mobile dan proxy produksi belum diklaim. Tidak ada deploy dari sesi ini.
+
+## Progress preview dan upload (2026-10-25; lokal)
+
+Migration0064 menambah nullable JSON progress pada import attempts; backup dan restart graceful diperlukan sebelum UI baru, tanpa reset data. Add to Library menampilkan tahap download/validasi/upload/konfirmasi berdasarkan writer aktual. Persen hanya download Drive bila Content-Length valid; server→Cloudflare PutObject indeterminate sampai konfirmasi. Upload lokal memakai byte XHR browser→server (termasuk multipart overhead), video presigned memakai byte part. Transfer100% bukan keberhasilan registrasi; tunggu respons server. Iframe Drive tidak menyediakan progress rendering cross-origin: loading tanpa persen dan pesan lambat setelah15detik, bukan klaim file rusak. Unknown/stale tetap memerlukan pemeriksaan, tidak otomatis retry/delete. Tidak ada mutasi produksi/storage saat implementasi.
+
+## Pengikut Diskusi dan live toast (2026-10-24; lokal)
+
+ADR0060/migration0063 menambah staff followers + backfill reviewer/commenter aktif dan trigger INSERT-only channel `creator_space_messages`. Backup dahulu, drain writer, auto-migrate sesudah dependency0062; tidak mengubah baseline unread. Creator owner mengikuti otomatis; staff ikut setelah komentar/review berhasil. UI memakai kolom Pengikut Diskusi dan c-sonner-9, Status tetap pinned. Toast app-open-only, exclude self, bukan inbox/push; reconnect/polling tidak replay. Staff menerima pada dashboard berhak, Creator hanya portal. Review dan stream memakai canonical AUTH_APP_ORIGIN untuk proxy; Payment tidak berubah.
+
+Acceptance produksi tetap perlu koneksi LISTEN session-capable, channel baru, SSE no-buffer dan revoke checks lintas proses. Fixture sintetis sudah menguji daftar pengikut, dedupe dan buka exact versi; bukan bukti deployment. Tidak ada operasi produksi pada sesi ini.
+
+## Indikator diskusi belum dibaca (2026-10-24; implementasi lokal)
+
+ADR-0059 / migration0062: backup database, lalu hentikan/drain semua writer sebelum auto-migration. Baseline `discussion_unread_baseline` disimpan satu kali sebagai maksimum ordinal existing; jangan reset nilainya. Writer lama tidak boleh berjalan bersamaan dengan aktivasi baseline. Restart graceful diperlukan, HMR tidak menjalankan migration. Receipt per pengguna/versi hanya maju, pesan sendiri/historis dikecualikan. Indikator ada di kolom Diskusi dan samping Status; klik membuka versi unread paling awal. Preview/offscreen bukan read. POST read Staff/Creator memakai autentikasi fresh dan canonical sameOriginMutation; API agent/MCP tidak berubah.
+
+Verifikasi saat ini: regression disposable PGlite, TypeScript, dan browser fixture sintetis untuk preview tanpa receipt → klik versi unread → receipt setelah terlihat. Screenshot fixture gagal karena jendela minimized; matriks penuh mobile/race/realtime multi-device serta PostgreSQL produksi belum diklaim. Tidak ada deploy atau mutasi produksi.
+
+## Aksi diskusi di atas composer (2026-10-24; patch lokal)
+
+Staff melihat tombol teks Approve/Need Revise di baris rata kiri tepat di atas textarea, hanya pada Need Review dan preview versi terbaru. Creator melihat Kirim link revisi saat Need Revise. Tombol memanggil dialog review/revisi existing dahulu: Batal tidak mengirim request, Send/Kirim baru menyimpan; alasan Need Revise dan URL Drive tetap divalidasi. Composer hanya memuat kirim pesan/reply, tidak dropdown review atau ikon upload revisi. Gate server/revision/idempotency tidak diubah. Endpoint review/payment Origin issue yang tercatat sebelumnya bukan bagian perubahan layout ini.
+
+## Login persisten90hari (2026-10-24; patch lokal)
+
+ADR0058: cookie+server lifetime login baru Staff/Creator90hari absolut, bukan sliding tanpa batas. Existing cookie/session tidak diubah; perlu sekali login baru setelah deploy untuk memakai lifetime baru. Menutup browser tidak logout bila cookie dipertahankan; hapus history tanpa cookies/site data belum tentu logout. Logout, reset password, archive/grant/revision revoked serta provider expiry/rejection tetap efektif. JWT access tidak dibuat90hari; refresh token tetap encryptedserver-side/rotasi existing. Caller refresh concurrent menunggu bounded5detik readback winner agar tidak loginulang palsu pada contention normal. Lease abandoned/ambiguous provider error tetap fail-closed; outage panjang belum dipetakan menyeluruh ke503. Verifikasi config/provider nyata inactivity/timebox/refresh rotation sebelum menjanjikan90hari produksi; jangan mengubah Auth/Kong/envsecrets atau session DB massal sebagai bagian patch. Tidak ada backfill sesi existing.
+
 ## Penyederhanaan Team dan perbaikan diskusi (2026-10-24; belum deploy)
 
 Tabel Staff/Creator menampilkan Email, tanpa kolom/badge status login internal. Reset password ada di menu Aksi tepat di bawah Edit dan memakai dialog terpisah; capability owner+admin tidak berubah. UI undangan hanya +New→link→Salin, tanpa daftar histori/Cabut; ledger expiry/revocation server tetap dipertahankan. Salin memakai ClipboardAPI dengan fallback selected readonly input bila izin ditolak, tanpa membuat link baru. Register Produk mewajibkan pasangan affiliate Shopee bagi staff yang diberi akses; staff tanpa akses tetap tidak mendapat input dan tidak diwajibkan server. Deskripsi redundan Edit Creator dan Tambah/Edit Akun dihapus.

@@ -240,11 +240,23 @@ Kode freelancer permanen dialokasikan server (`FR-001`, `FR-002`, dst.). Setiap 
 **Diskusi Creator Space**:
 Percakapan tersimpan per kiriman, dapat dibuka sebagai panel tambahan oleh pemilik kiriman dan reviewer berwenang. Setiap versi mempunyai room diskusi sendiri; tab preview menentukan room aktif dan pagination pesan dibatasi pada versi itu. Pesan lama tetap pada versi sumber, bukan dipindahkan ke room baru. Reply menyimpan relasi ke pesan chat dalam kiriman dan versi yang sama; kutipan nama/teks sumber tetap tersedia walau pesan sumber berada di halaman sebelumnya. Keputusan review tetap untuk versi terbaru, bukan otomatis versi yang sedang dipreview.
 
+**Pesan status diskusi**:
+Catatan otomatis atas pengiriman konten/revisi (Need Review) dan keputusan review (Approve/Need Revise), terikat ke versi yang bersangkutan. Tampil sebagai card kecil tanpa emoji dengan warna berbeda, tetap membawa avatar, nama pengirim, tanggal dan jam. Komentar biasa tetap chat meskipun teksnya menyebut nama status. Riwayat lama tidak diubah menjadi pesan baru.
+
+**Pengikut Diskusi**:
+Creator pemilik kiriman serta staff yang pernah berkomentar atau berhasil memberi keputusan review (Approve/Need Revise). Mengikuti berlaku untuk seluruh versi kiriman, bukan assignment PIC atau bukti sedang online. Pengikut yang masih berhak mengakses kiriman menerima notifikasi langsung atas pesan orang lain saat aplikasi terbuka; pengirim tidak menerima notifikasi sendiri. Sebelum ada staff yang ikut, pesan Creator tidak disebarkan ke seluruh admin. Daftar pengikut ditampilkan di kolom Pengikut Diskusi.
+
+**Notifikasi diskusi langsung**:
+Pemberitahuan sementara saat pesan baru diterima aplikasi yang sedang terbuka. Buka diskusi menuju kiriman dan versi asal; munculnya pemberitahuan tidak berarti pesan sudah dibaca. Bukan inbox, email, atau push notification; pesan yang terlewat saat offline tidak diputar ulang sebagai notifikasi.
+
+**Pesan diskusi belum dibaca**:
+Pesan baru dari orang lain sejak indikator diaktifkan, dihitung terpisah untuk setiap pengguna dan versi kiriman. Pesan sendiri serta riwayat sebelum aktivasi tidak menambah hitungan. Melihat preview saja bukan membaca diskusi; pengguna membaca saat room dibuka dan pesan terbaru terlihat. Hitungan kiriman menjumlahkan versi yang belum dibaca; membuka indikator menuju versi dengan pesan belum dibaca paling awal. Membaca satu versi tidak menghapus hitungan versi lain atau milik pengguna lain.
+
 **Sinkronisasi Creator Space**:
 Pembaruan kiriman, diskusi, review, Payment dan tautan Library tampil pada layar pihak yang berhak tanpa refresh manual. Creator hanya menerima pembaruan miliknya. Setelah koneksi terputus, layar menyelaraskan ulang data dan menandai fallback sebagai Sinkron berkala. Pembaruan tidak membuang draft atau riwayat diskusi yang sedang dibaca. Mekanisme teknis dan batas verifikasi ada pada ADR-0046 serta panduan deployment.
 
 **Review Creator Space**:
-Keputusan admin/editor atas versi terbaru suatu kiriman. Kolom Status dan tombol Review di composer membuka dialog yang sama; Send menyimpan keputusan sekaligus pesan chat dalam satu transaksi. Need Revise (nilai internal rejected) memerlukan alasan; Approve boleh tanpa catatan. Retry request yang sama tidak membuat chat/keputusan ganda. Review lama tanpa pesan terkait tetap ditampilkan sebagai event histori. Tanggal, alasan, reviewer dan link versi lama tetap ada di riwayat; mengirim revisi mengembalikan status Need Review tanpa menghapus keputusan sebelumnya.
+Keputusan admin/editor atas versi terbaru suatu kiriman. Kolom Status dan tombol Approve/Need Revise di baris atas composer membuka dialog konfirmasi yang sama; Send menyimpan keputusan sekaligus pesan chat dalam satu transaksi. Need Revise (nilai internal rejected) memerlukan alasan; Approve boleh tanpa catatan. Retry request yang sama tidak membuat chat/keputusan ganda. Review lama tanpa pesan terkait tetap ditampilkan sebagai event histori. Tanggal, alasan, reviewer dan link versi lama tetap ada di riwayat; mengirim revisi mengembalikan status Need Review tanpa menghapus keputusan sebelumnya.
 
 **Payment Creator Space**:
 Pencatatan pembayaran manual per kiriman, bukan transfer uang. Kolom kosong sebelum Approve; setelah Approve tampil Ready To Pay sampai admin/editor menandai PAID. Waktu dan staff pencatat disimpan server, tampil pada Riwayat. Freelancer hanya melihat miliknya. PAID tidak dapat dibatalkan lewat UI, tidak memicu impor ke library atau publikasi.
