@@ -3,13 +3,24 @@ import { Client } from 'pg'
 import { listenLocalDatabase } from '@/db'
 
 export interface CreatorSpaceChange { submissionId: string; ownerId: string }
-type Event = CreatorSpaceChange | null
+export interface CreatorSpaceMessage extends CreatorSpaceChange { messageId: string; kind: 'message' }
+type Event = CreatorSpaceChange | CreatorSpaceMessage | null
 const CHANNEL = 'creator_space_changes'
+const MESSAGE_CHANNEL = 'creator_space_messages'
+export function parseCreatorSpaceMessage(payload: string): CreatorSpaceMessage | null {
+  const change = parseCreatorSpaceChange(payload)
+  if (!change) return null
+  try {
+    const value: unknown = JSON.parse(payload)
+    if (!value || typeof value !== 'object' || !('messageId' in value) || typeof value.messageId !== 'string' || !/^[A-Za-z0-9_-]{1,200}$/.test(value.messageId)) return null
+    return { ...change, messageId: value.messageId, kind: 'message' }
+  } catch { return null }
+}
 export function parseCreatorSpaceChange(payload: string): CreatorSpaceChange | null {
   try {
     const value: unknown = JSON.parse(payload)
     if (!value || typeof value !== 'object' || !('submissionId' in value) || !('ownerId' in value)) return null
-    if (typeof value.submissionId !== 'string' || typeof value.ownerId !== 'string' || value.submissionId.length > 200 || value.ownerId.length > 200) return null
+    if (typeof value.submissionId !== 'string' || typeof value.ownerId !== 'string' || !value.submissionId.length || !value.ownerId.length || value.submissionId.length > 200 || value.ownerId.length > 200) return null
     return { submissionId: value.submissionId, ownerId: value.ownerId }
   } catch { return null }
 }
@@ -24,6 +35,7 @@ function createHub() {
   let ready = false
   const emit = (event: Event) => { for (const callback of subscribers) callback(event) }
   const receive = (payload: string) => { const event = parseCreatorSpaceChange(payload); if (event) emit(event) }
+  const receiveMessage = (payload: string) => { const event = parseCreatorSpaceMessage(payload); if (event) emit(event) }
   const schedule = () => {
     ready = false
     if (!subscribers.size || retry) return
@@ -46,12 +58,16 @@ function createHub() {
         }
         connection.on('error', failed)
         connection.on('end', failed)
-        connection.on('notification', (event) => { if (event.channel === CHANNEL && event.payload) receive(event.payload) })
-        try { await connection.connect(); await connection.query(`LISTEN ${CHANNEL}`) }
+        connection.on('notification', (event) => { if (!event.payload) return; if (event.channel === CHANNEL) receive(event.payload); else if (event.channel === MESSAGE_CHANNEL) receiveMessage(event.payload) })
+        try { await connection.connect(); await connection.query(`LISTEN ${CHANNEL}`); await connection.query(`LISTEN ${MESSAGE_CHANNEL}`) }
         catch (error) { if (client === connection) client = null; await connection.end().catch(() => {}); throw error }
       } else {
         if (process.env.NODE_ENV === 'production') throw new Error('Production listener requires PostgreSQL')
-        unlisten = await listenLocalDatabase(CHANNEL, receive)
+        const stopChanges = await listenLocalDatabase(CHANNEL, receive)
+        try {
+          const stopMessages = await listenLocalDatabase(MESSAGE_CHANNEL, receiveMessage)
+          unlisten = async () => { await stopChanges(); await stopMessages() }
+        } catch (error) { await stopChanges(); throw error }
       }
       ready = true; attempts = 0
       emit(null) // Listener reconnect: snapshots, not NOTIFY, recover missed changes.

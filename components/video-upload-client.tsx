@@ -44,9 +44,11 @@ export async function uploadVideoMultipart(
   file: File,
   endpoints: VideoUploadEndpoints,
   onProgress?: (percent: number) => void,
+  onStage?: (stage: 'preparing' | 'uploading' | 'confirming', bytes?: { loadedBytes: number; totalBytes: number }) => void,
 ): Promise<string> {
   if (file.size > MAX_VIDEO_BYTES) throw new Error('Ukuran video maksimal 500MB')
 
+  onStage?.('preparing')
   const initRes = await fetch(endpoints.initiate, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -64,10 +66,12 @@ export async function uploadVideoMultipart(
       const part = parts[i]
       const etag = await putPart(urls[i], file.slice(part.start, part.end), (loaded) => {
         onProgress?.(Math.min(99, Math.round(((doneBytes + loaded) / file.size) * 100)))
+        onStage?.('uploading', { loadedBytes: Math.min(file.size, doneBytes + loaded), totalBytes: file.size })
       })
       doneBytes += part.end - part.start
       completed.push({ partNumber: part.partNumber, etag })
     }
+    onStage?.('confirming')
     const completeRes = await fetch(endpoints.complete, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

@@ -1,8 +1,18 @@
+export interface ImportProgress { stage: 'downloading' | 'validating' | 'uploading' | 'confirming'; loadedBytes?: number; totalBytes?: number }
+export const IMPORT_PROGRESS_LABELS = { downloading: 'Mengunduh dari Google Drive…', validating: 'Memeriksa media…', uploading: 'Mengunggah ke Cloudflare…', confirming: 'Mengonfirmasi hasil upload…' } as const
 export type FreelanceMediaStatus =
   | { status: 'idle' }
-  | { status: 'importing' | 'failed' | 'unknown' | 'stale'; attemptId: string; error?: string }
+  | { status: 'importing' | 'failed' | 'unknown' | 'stale'; attemptId: string; error?: string; progress?: ImportProgress | null }
   | { status: 'ready'; attemptId: string; kind: 'photo' | 'video'; previewUrl: string }
   | { status: 'completed'; contentId: string }
+
+/** Reconcile responses only within one source revision; terminal success cannot regress. */
+export function reconcileImportStatus(current: FreelanceMediaStatus, incoming: FreelanceMediaStatus): FreelanceMediaStatus {
+  if (current.status === 'completed') return current
+  if (incoming.status === 'completed' || incoming.status === 'stale') return incoming
+  if (current.status === 'ready' && incoming.status !== 'ready') return current
+  return incoming
+}
 
 export interface StagedMediaSnapshot {
   format: 'staged-media-v1'

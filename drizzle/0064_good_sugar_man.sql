@@ -1,0 +1,1 @@
+ALTER TABLE "freelance_import_attempts" ADD COLUMN "progress" jsonb;

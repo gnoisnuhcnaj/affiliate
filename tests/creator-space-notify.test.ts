@@ -3,7 +3,9 @@ import { sql } from 'drizzle-orm'
 import { createTestDb } from './helpers/test-db'
 import { creators, freelancerProfiles, products } from '@/db/schema'
 import { createSubmission } from '@/lib/freelance-submissions'
-import { parseCreatorSpaceChange } from '@/lib/creator-space-events'
+import { postDiscussionMessage } from '@/lib/freelance-discussion'
+import { submissionHistory } from '@/lib/freelance-submissions'
+import { parseCreatorSpaceMessage, parseCreatorSpaceChange } from '@/lib/creator-space-events'
 
 describe('Creator Space transaction notifications', () => {
   it('notifies after commit and never after rollback using the same PGlite runtime', async () => {
@@ -22,6 +24,15 @@ describe('Creator Space transaction notifications', () => {
       await db.execute(sql`select 1`)
       expect(received).toHaveLength(count)
       expect(received.join('')).not.toContain('FILE_ID_001')
+      const live: string[] = []
+      const stopMessages = await db.$client.listen('creator_space_messages', payload => live.push(payload))
+      try {
+        const revision = (await submissionHistory(db, row.id)).revisions[0]
+        const message = await postDiscussionMessage(db, row.id, { revisionId: revision.id, body: 'Private content', requestId: 'notify-request' }, { kind: 'freelancer', id: 'owner', name: 'Creator' })
+        await viWait(() => live.length > 0)
+        expect(live.map(parseCreatorSpaceMessage)).toContainEqual({ kind: 'message', messageId: message.id, submissionId: row.id, ownerId: 'owner' })
+        expect(live.join('')).not.toContain('Private content')
+      } finally { await stopMessages() }
     } finally { await stop() }
   })
   it('rejects malformed notification payloads', () => {

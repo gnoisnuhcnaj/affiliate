@@ -38,8 +38,7 @@ async function createDb(): Promise<Db> {
   // PGlite is in-process: two processes on one data dir corrupt it. The
   // globalThis singleton (below) only covers two instances in ONE process, so
   // claim a cross-process lock before opening — refuse rather than corrupt.
-  const dataDir = path.join(process.cwd(), 'data')
-  const pgDir = path.join(dataDir, 'pg')
+  const pgDir = path.join(process.cwd(), 'data', 'pg')
   const lock = acquireDbLock(pgDir, 'dev server / skrip')
   if (!lock.acquired) {
     throw new Error(lockConflictMessage(lock, pgDir))

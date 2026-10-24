@@ -1,8 +1,10 @@
 import 'server-only'
-import { and, desc, eq, inArray, lt, or, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, lt, sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
+import { ensureStaffFollower } from './discussion-followers'
 import type { DbConnection } from '@/db'
-import { creators, freelanceDiscussionMessages, freelanceSubmissionRevisions, freelanceSubmissions, freelancerProfiles, teamMembers } from '@/db/schema'
+import type { DiscussionStatusEvent } from './freelance-types'
+import { creators, freelanceReviewEvents, freelanceDiscussionMessages, freelanceSubmissionRevisions, freelanceSubmissions, freelancerProfiles, teamMembers } from '@/db/schema'
 
 export type DiscussionAuthor = { kind: 'staff' | 'freelancer'; id: string; name: string }
 export async function postDiscussionMessage(db: DbConnection, submissionId: string, input: { revisionId: string; body: string; requestId: string; replyToMessageId?: string | null }, author: DiscussionAuthor) {
@@ -32,6 +34,7 @@ export async function postDiscussionMessage(db: DbConnection, submissionId: stri
     const authorKey = `${author.kind}:${author.id}`
     const [previous] = await tx.select().from(freelanceDiscussionMessages).where(and(eq(freelanceDiscussionMessages.submissionId, submissionId), eq(freelanceDiscussionMessages.authorKey, authorKey), eq(freelanceDiscussionMessages.requestId, input.requestId))).limit(1)
     if (previous) { if (previous.body !== body || previous.sourceRevisionId !== revision.id || previous.replyToMessageId !== replyToMessageId) throw new Error('Request pesan sudah dipakai'); return { id: previous.id } }
+    if (author.kind === 'staff') await ensureStaffFollower(tx, submissionId, author.id)
     const id = nanoid()
     await tx.insert(freelanceDiscussionMessages).values({ id, submissionId, sourceRevisionId: revision.id, authorKind: author.kind, staffId: author.kind === 'staff' ? author.id : null, freelancerId: author.kind === 'freelancer' ? author.id : null, authorKey, authorName: name, requestId: input.requestId, body, replyToMessageId })
     return { id }
@@ -44,16 +47,17 @@ export async function listDiscussionMessages(db: DbConnection, submissionId: str
     const [revision] = await db.select({ id: freelanceSubmissionRevisions.id }).from(freelanceSubmissionRevisions).where(and(eq(freelanceSubmissionRevisions.id, input.revisionId), eq(freelanceSubmissionRevisions.submissionId, submissionId))).limit(1)
     if (!revision) throw new Error('Versi kiriman tidak ditemukan')
   }
-  let before: { at: string; id: string } | undefined
-  if (input.cursor) { const parsed = JSON.parse(Buffer.from(input.cursor, 'base64url').toString()) as { at?: unknown; id?: unknown }; if (typeof parsed.at !== 'string' || typeof parsed.id !== 'string') throw new Error('Cursor tidak valid'); before = { at: parsed.at, id: parsed.id } }
-  const rows = await db.select({ id: freelanceDiscussionMessages.id, authorKey: freelanceDiscussionMessages.authorKey, reviewEventId: freelanceDiscussionMessages.reviewEventId, replyToMessageId: freelanceDiscussionMessages.replyToMessageId, body: freelanceDiscussionMessages.body, authorName: freelanceDiscussionMessages.authorName, authorKind: freelanceDiscussionMessages.authorKind, createdAt: freelanceDiscussionMessages.createdAt, sourceRevisionId: freelanceDiscussionMessages.sourceRevisionId, sequence: freelanceSubmissionRevisions.sequence }).from(freelanceDiscussionMessages).innerJoin(freelanceSubmissionRevisions, eq(freelanceSubmissionRevisions.id, freelanceDiscussionMessages.sourceRevisionId)).where(and(eq(freelanceDiscussionMessages.submissionId, submissionId), ...(input.revisionId !== undefined ? [eq(freelanceDiscussionMessages.sourceRevisionId, input.revisionId)] : []), ...(before ? [or(lt(freelanceDiscussionMessages.createdAt, before.at), and(eq(freelanceDiscussionMessages.createdAt, before.at), lt(freelanceDiscussionMessages.id, before.id)))] : []))).orderBy(desc(freelanceDiscussionMessages.createdAt), desc(freelanceDiscussionMessages.id)).limit(51)
+  let before: number | undefined
+  if (input.cursor) { const parsed: unknown = JSON.parse(Buffer.from(input.cursor, 'base64url').toString()); if (!parsed || typeof parsed !== 'object' || !('ordinal' in parsed) || typeof parsed.ordinal !== 'number' || !Number.isSafeInteger(parsed.ordinal) || parsed.ordinal < 1) throw new Error('Cursor tidak valid'); before = parsed.ordinal }
+  const rows = await db.select({ submissionEvent: freelanceDiscussionMessages.submissionEvent, decision: freelanceReviewEvents.decision, reason: freelanceReviewEvents.reason, ordinal: freelanceDiscussionMessages.ordinal, id: freelanceDiscussionMessages.id, authorKey: freelanceDiscussionMessages.authorKey, reviewEventId: freelanceDiscussionMessages.reviewEventId, replyToMessageId: freelanceDiscussionMessages.replyToMessageId, body: freelanceDiscussionMessages.body, authorName: freelanceDiscussionMessages.authorName, authorKind: freelanceDiscussionMessages.authorKind, createdAt: freelanceDiscussionMessages.createdAt, sourceRevisionId: freelanceDiscussionMessages.sourceRevisionId, sequence: freelanceSubmissionRevisions.sequence }).from(freelanceDiscussionMessages).innerJoin(freelanceSubmissionRevisions, eq(freelanceSubmissionRevisions.id, freelanceDiscussionMessages.sourceRevisionId)).leftJoin(freelanceReviewEvents, and(eq(freelanceReviewEvents.id, freelanceDiscussionMessages.reviewEventId), eq(freelanceReviewEvents.submissionId, freelanceDiscussionMessages.submissionId), eq(freelanceReviewEvents.revisionId, freelanceDiscussionMessages.sourceRevisionId))).where(and(eq(freelanceDiscussionMessages.submissionId, submissionId), ...(input.revisionId !== undefined ? [eq(freelanceDiscussionMessages.sourceRevisionId, input.revisionId)] : []), ...(before ? [lt(freelanceDiscussionMessages.ordinal, before)] : []))).orderBy(desc(freelanceDiscussionMessages.ordinal)).limit(51)
   const page = rows.slice(0, 50), oldest = page.at(-1)
   const parentIds = [...new Set(page.flatMap((row) => row.replyToMessageId ? [row.replyToMessageId] : []))]
   const parents = parentIds.length ? await db.select({ id: freelanceDiscussionMessages.id, authorName: freelanceDiscussionMessages.authorName, body: freelanceDiscussionMessages.body, revisionId: freelanceDiscussionMessages.sourceRevisionId }).from(freelanceDiscussionMessages).where(and(eq(freelanceDiscussionMessages.submissionId, submissionId), inArray(freelanceDiscussionMessages.id, parentIds))) : []
   const byId = new Map(parents.map((parent) => [parent.id, parent]))
-  const messages = page.reverse().map(({ replyToMessageId, authorKey, ...row }) => {
+  const messages = page.reverse().map(({ replyToMessageId, authorKey, submissionEvent, decision, reason, ...row }) => {
+    const statusEvent: DiscussionStatusEvent | null = submissionEvent === 'submitted' || submissionEvent === 'revised' ? { status: 'need_review', kind: submissionEvent } : decision === 'approved' || decision === 'rejected' ? { status: decision, reason } : null
     const parent = replyToMessageId ? byId.get(replyToMessageId) : undefined
-    return { ...row, isOwn: !!input.viewer && authorKey === `${input.viewer.kind}:${input.viewer.id}`, replyTo: parent?.revisionId === row.sourceRevisionId ? { id: parent.id, body: parent.body, authorName: parent.authorName } : null }
+    return { ...row, statusEvent, isOwn: !!input.viewer && authorKey === `${input.viewer.kind}:${input.viewer.id}`, replyTo: parent?.revisionId === row.sourceRevisionId ? { id: parent.id, body: parent.body, authorName: parent.authorName } : null }
   })
-  return { messages, nextCursor: rows.length > 50 && oldest ? Buffer.from(JSON.stringify({ at: oldest.createdAt, id: oldest.id })).toString('base64url') : null }
+  return { messages, nextCursor: rows.length > 50 && oldest ? Buffer.from(JSON.stringify({ ordinal: oldest.ordinal })).toString('base64url') : null }
 }

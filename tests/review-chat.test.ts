@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { eq, sql } from 'drizzle-orm'
 import { createTestDb } from './helpers/test-db'
-import { creators, freelancerProfiles, products, teamMembers, freelanceDiscussionMessages, freelanceReviewEvents, freelanceSubmissions } from '@/db/schema'
+import { creators, freelancerProfiles, products, teamMembers, freelanceDiscussionFollowers, freelanceDiscussionMessages, freelanceReviewEvents, freelanceSubmissions } from '@/db/schema'
 import { createSubmission, reviewSubmission, submissionHistory } from '@/lib/freelance-submissions'
 import { listDiscussionMessages } from '@/lib/freelance-discussion'
 
@@ -21,19 +21,20 @@ describe('atomic review and chat', () => {
     expect(history.reviews).toHaveLength(1)
     expect(history.reviews[0].messageId).toBeTruthy()
     const page = await listDiscussionMessages(db, row.id, { ownerId: 'f' })
-    expect(page.messages).toHaveLength(1)
-    expect(page.messages[0]).toMatchObject({ body: 'Need Revise\nPerbaiki warna', authorName: 'Reviewer', reviewEventId: history.reviews[0].id })
+    expect(page.messages).toHaveLength(2)
+    expect(page.messages[1]).toMatchObject({ body: 'Need Revise\nPerbaiki warna', authorName: 'Reviewer', reviewEventId: history.reviews[0].id })
     await expect(reviewSubmission(db, row.id, { ...input, reason: 'Changed' })).rejects.toThrow()
     await expect(reviewSubmission(db, row.id, { ...input, expectedRevision: 2 })).rejects.toThrow()
     const approved = await create()
     await reviewSubmission(db, approved.id, { ...input, decision: 'approved', reason: '', requestId: 'review-request-002' })
-    expect((await listDiscussionMessages(db, approved.id)).messages[0].body).toBe('Approve')
+    expect((await listDiscussionMessages(db, approved.id)).messages[1].body).toBe('Approve')
     const rollback = await create()
     await db.execute(sql`CREATE FUNCTION reject_review_chat_test() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.review_event_id IS NOT NULL THEN RAISE EXCEPTION 'synthetic failure'; END IF; RETURN NEW; END $$`)
     await db.execute(sql`CREATE TRIGGER reject_review_chat_test BEFORE INSERT ON freelance_discussion_messages FOR EACH ROW EXECUTE FUNCTION reject_review_chat_test()`)
     await expect(reviewSubmission(db, rollback.id, { ...input, requestId: 'review-request-003' })).rejects.toThrow()
+    expect((await db.select().from(freelanceDiscussionFollowers).where(eq(freelanceDiscussionFollowers.submissionId, rollback.id)))).toHaveLength(0)
     expect((await db.select().from(freelanceReviewEvents).where(eq(freelanceReviewEvents.submissionId, rollback.id)))).toHaveLength(0)
-    expect((await db.select().from(freelanceDiscussionMessages).where(eq(freelanceDiscussionMessages.submissionId, rollback.id)))).toHaveLength(0)
+    expect((await db.select().from(freelanceDiscussionMessages).where(eq(freelanceDiscussionMessages.submissionId, rollback.id)))).toHaveLength(1)
     expect((await db.select().from(freelanceSubmissions).where(eq(freelanceSubmissions.id, rollback.id)))[0].status).toBe('need_review')
   })
 })

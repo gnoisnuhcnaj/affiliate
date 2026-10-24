@@ -32,7 +32,7 @@ export function mediaTypeFromHeader(bytes: Uint8Array): { mime: string; extensio
   return null
 }
 /** Anonymous public downloads only. Confirmation/login/abuse pages are rejected, never bypassed. */
-export async function downloadDriveMedia(source: string) {
+export async function downloadDriveMedia(source: string, onProgress?: (bytes: { loadedBytes: number; totalBytes?: number }) => Promise<void>) {
   const canonical = canonicalDriveFileUrl(source)
   const id = /\/d\/([^/]+)/.exec(canonical)![1]
   const controller = new AbortController()
@@ -64,6 +64,8 @@ export async function downloadDriveMedia(source: string) {
       if (response.statusCode !== 200) { response.destroy(); throw new Error('File Drive tidak tersedia; periksa akses publik/quota') }
       const contentType = String(response.headers['content-type'] ?? '').split(';')[0]
       if (contentType.includes('html') || contentType.includes('json')) { response.destroy(); throw new Error('Drive meminta login/konfirmasi atau membatasi download') }
+      const declared = Number(response.headers['content-length'])
+      const totalBytes = !response.headers['content-encoding'] && Number.isSafeInteger(declared) && declared > 0 ? declared : undefined
       let size = 0, header = Buffer.alloc(0)
       let media: ReturnType<typeof mediaTypeFromHeader> = null
       const guard = new Transform({ transform(chunk: Buffer, _encoding, callback) {
@@ -71,9 +73,11 @@ export async function downloadDriveMedia(source: string) {
         header = Buffer.concat([header, chunk.subarray(0, Math.max(0, 64 - header.length))])
         media ??= mediaTypeFromHeader(header)
         if ((!media && header.length >= 64) || size > (media?.kind === 'photo' ? MAX_PHOTO_BYTES : MAX_VIDEO_BYTES)) { callback(new Error('Media tidak didukung atau melebihi batas ukuran')); return }
-        callback(null, chunk)
+        if (onProgress) void onProgress({ loadedBytes: size, totalBytes: totalBytes && size <= totalBytes ? totalBytes : undefined }).catch(() => {}).then(() => callback(null, chunk))
+        else callback(null, chunk)
       } })
       await pipeline(response, guard, createWriteStream(filename), { signal: controller.signal })
+      if (onProgress) await onProgress({ loadedBytes: size, totalBytes: totalBytes === size ? totalBytes : undefined }).catch(() => {})
       const detected = mediaTypeFromHeader(header)
       if (!detected || size === 0) throw new Error('Isi file bukan media yang didukung')
       return { filename, size, ...detected, cleanup: () => rm(directory, { recursive: true, force: true }) }

@@ -8,7 +8,9 @@ import { decryptSecret, encryptSecret } from '@/lib/crypto'
 import type { AuthRealm } from './provider'
 import { resolveStaffApplicationAccess } from './identity-store'
 
-export const OPAQUE_SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000
+import { PERSISTENT_SESSION_TTL_MS } from './session-policy'
+
+export const OPAQUE_SESSION_TTL_MS = PERSISTENT_SESSION_TTL_MS
 const COOKIE_PATTERN = /^sb1_[A-Za-z0-9_-]{43}$/
 const envelopeSchema = z.object({
   version: z.literal(1), tokenHash: z.string(), mappingId: z.string(), identityId: z.string(), issuer: z.string(),

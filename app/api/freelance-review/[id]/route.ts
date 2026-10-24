@@ -1,3 +1,4 @@
+import { sameOriginMutation, readAuthJson } from '@/lib/auth/request-security'
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
 import { requireRole } from '@/lib/api-auth-middleware'
@@ -11,8 +12,9 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const gate = await requireRole('editor'); if (!gate.ok) return gate.response
   if (!sessionSecret()) return NextResponse.json({ error: 'Login staff terdaftar diperlukan untuk mengirim review ke chat' }, { status: 403 })
-  if (request.headers.get('origin') !== new URL(request.url).origin) return NextResponse.json({ error: 'Origin ditolak' }, { status: 403 })
-  const body: { requestId?: unknown; decision?: unknown; reason?: unknown; expectedRevision?: unknown } | null = await request.json().catch(() => null)
+  if (!sameOriginMutation(request)) return NextResponse.json({ error: 'Origin ditolak' }, { status: 403 })
+  const parsed = await readAuthJson(request)
+  const body = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as { requestId?: unknown; decision?: unknown; reason?: unknown; expectedRevision?: unknown } : null
   if (!body || Object.keys(body).some((key) => !['requestId', 'decision', 'reason', 'expectedRevision'].includes(key)) || typeof body.requestId !== 'string' || !/^[A-Za-z0-9_-]{8,100}$/.test(body.requestId) || !['approved', 'rejected'].includes(String(body.decision)) || typeof body.reason !== 'string' || typeof body.expectedRevision !== 'number' || !Number.isInteger(body.expectedRevision) || body.expectedRevision < 1) return NextResponse.json({ error: 'Keputusan/versi tidak valid' }, { status: 400 })
   try { await reviewSubmission(await getDbOrThrow(), (await params).id, { expectedRevision: body.expectedRevision, decision: body.decision as 'approved' | 'rejected', reason: body.reason, requestId: body.requestId, reviewerId: gate.member.id, reviewerName: gate.member.name }); return NextResponse.json({ ok: true }) }
   catch (error) { return NextResponse.json({ error: error instanceof Error && !error.message.startsWith('Failed query:') ? error.message : 'Review dan chat belum tersimpan; periksa konfigurasi server sebelum mencoba ulang' }, { status: 409 }) }

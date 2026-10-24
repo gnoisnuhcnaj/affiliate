@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { creatorSpaceStream } from '@/lib/creator-space-stream'
-const mocks = vi.hoisted(() => ({ identity: vi.fn(), role: vi.fn(), subscribe: vi.fn(), cookie: vi.fn() }))
+const mocks = vi.hoisted(() => ({ identity: vi.fn(), role: vi.fn(), subscribe: vi.fn(), cookie: vi.fn(), notifications: vi.fn() }))
+vi.mock('@/lib/discussion-followers', () => ({ discussionNotifications: mocks.notifications }))
 vi.mock('next/headers', () => ({ cookies: async () => ({ get: mocks.cookie }) }))
 vi.mock('@/db', () => ({ getDbOrThrow: async () => ({}) }))
 vi.mock('@/lib/freelancer-auth', () => ({ freelancerIdentity: mocks.identity }))
@@ -37,6 +38,23 @@ describe('authorized Creator Space SSE', () => {
     expect((await creatorSpaceStream(new Request('http://localhost/api/events'), 'staff')).status).toBe(401)
     expect((await creatorSpaceStream(new Request('http://localhost/api/events', { headers: { origin: 'https://other.test' } }), 'creator')).status).toBe(403)
     expect(mocks.subscribe).not.toHaveBeenCalled()
+  })
+  it('delivers distinct live message IDs without turning resync into a toast', async () => {
+    let notify: (event: { submissionId: string; ownerId: string; kind?: 'message'; messageId?: string } | null) => void = () => {}
+    mocks.subscribe.mockImplementation(async callback => { notify = callback; return vi.fn() })
+    mocks.notifications.mockResolvedValue([{ messageId: 'm1' }, { messageId: 'm2' }])
+    const response = await creatorSpaceStream(new Request('http://localhost/api/events'), 'creator')
+    const reader = response.body!.getReader()
+    await vi.advanceTimersByTimeAsync(150)
+    await reader.read()
+    expect(mocks.notifications).not.toHaveBeenCalled()
+    notify({ kind: 'message', messageId: 'm1', submissionId: 's', ownerId: 'owner-a' })
+    notify({ kind: 'message', messageId: 'm2', submissionId: 's', ownerId: 'owner-a' })
+    await vi.advanceTimersByTimeAsync(150)
+    expect(mocks.notifications).toHaveBeenCalledWith(expect.anything(), ['m1', 'm2'], { kind: 'freelancer', id: 'owner-a' })
+    expect(new TextDecoder().decode((await reader.read()).value)).toContain('discussion-message')
+    expect(new TextDecoder().decode((await reader.read()).value)).toContain('m2')
+    await reader.cancel()
   })
   it('releases subscriptions on client cancellation', async () => {
     const stop = vi.fn()

@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
+import { PERSISTENT_SESSION_TTL_MS } from './auth/session-policy'
 import { AUTH_CONFIGURATION_ERROR, sessionSecret } from './session-config'
 
 /**
@@ -13,7 +14,7 @@ import { AUTH_CONFIGURATION_ERROR, sessionSecret } from './session-config'
  */
 
 export const SESSION_COOKIE = 'dash_session'
-export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000 // 30 days
+export const SESSION_TTL_MS = PERSISTENT_SESSION_TTL_MS
 
 /** True when the dashboard is in lockdown mode (env configured). */
 export function dashboardAuthEnabled(): boolean {

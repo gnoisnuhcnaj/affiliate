@@ -14,7 +14,10 @@ describe('approved submission to library handoff', () => {
     const row = await createSubmission(db, 'a', { title: 'Edited', brand: 'Brand', completedOn: '2026-10-01', driveUrl: 'https://drive.google.com/file/d/FILE_ID_001/view' })
     await db.insert(tagRegistry).values({ id: 'tag', name: 'Campaign', nameKey: 'campaign', color: 'blue' })
     const input = { tagIds: ['tag'], expectedRevision: 2, productIds: ['p'], picMemberId: 'pic', creationMethod: 're_edit_asset' }
-    const upload = vi.fn(async () => {}), download = vi.fn(async () => ({ filename: '/fake/media.jpg', size: 100, mime: 'image/jpeg', extension: 'jpg', kind: 'photo' as const, cleanup: async () => {} }))
+    const upload = vi.fn(async () => {
+      const status = await getFreelanceMediaStatus(db, row.id, 2)
+      if (status.status === 'importing') expect(status.progress?.stage).toBe('uploading')
+    }), download = vi.fn(async () => ({ filename: '/fake/media.jpg', size: 100, mime: 'image/jpeg', extension: 'jpg', kind: 'photo' as const, cleanup: async () => {} }))
     await expect(stageFreelanceMedia(db, row.id, 2, { download, upload, storageReady: () => true })).rejects.toThrow(/Approve/)
     await reviewSubmission(db, row.id, { expectedRevision: 1, decision: 'approved', reason: '', reviewerId: null, reviewerName: 'Admin' })
     expect(await getFreelanceMediaStatus(db, row.id, 2)).toEqual({ status: 'idle' })

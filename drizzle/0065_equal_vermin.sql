@@ -1,0 +1,3 @@
+ALTER TABLE "freelance_discussion_messages" ADD COLUMN "submission_event" text;--> statement-breakpoint
+CREATE UNIQUE INDEX "freelance_submission_event_unique" ON "freelance_discussion_messages" USING btree ("source_revision_id") WHERE "freelance_discussion_messages"."submission_event" IS NOT NULL;--> statement-breakpoint
+ALTER TABLE "freelance_discussion_messages" ADD CONSTRAINT "freelance_submission_event_check" CHECK ("freelance_discussion_messages"."submission_event" IS NULL OR ("freelance_discussion_messages"."submission_event" IN ('submitted', 'revised') AND "freelance_discussion_messages"."author_kind" = 'freelancer' AND "freelance_discussion_messages"."review_event_id" IS NULL));

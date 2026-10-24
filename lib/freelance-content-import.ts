@@ -12,7 +12,7 @@ import { mediaRegistrationOperations } from '@/db/schema'
 import { copyMediaObject } from './r2'
 import { validateCreatorAssignment } from './api-creators'
 import { assignContentTags, parseTagIds, validateContentTags } from './api-tags'
-import { stagedMediaSnapshot, type FreelanceMediaStatus, type StagedMediaSnapshot } from './freelance-import-types'
+import { stagedMediaSnapshot, type FreelanceMediaStatus, type StagedMediaSnapshot, type ImportProgress } from './freelance-import-types'
 
 type Attempt = typeof freelanceImportAttempts.$inferSelect
 type ImportDeps = { download?: typeof downloadDriveMedia; upload?: typeof uploadImportedMedia; probe?: typeof probeStorageObject; storageReady?: () => boolean }
@@ -23,7 +23,7 @@ function attemptView(attempt: Attempt, revision: number, sourceRevisionId: strin
   if (!snapshot) return { status: 'unknown', attemptId: attempt.id, error: 'Impor lama perlu diperiksa sebelum diulang.' }
   if (snapshot.revision !== revision || snapshot.sourceRevisionId !== sourceRevisionId) return { status: 'stale', attemptId: attempt.id, error: 'Versi kiriman berubah. Periksa media sebelum melanjutkan.' }
   if (attempt.status === 'ready' && attempt.objectKey && snapshot.media) return { status: 'ready', attemptId: attempt.id, kind: snapshot.media.kind, previewUrl: `/${snapshot.media.kind === 'photo' ? 'photos' : 'videos'}/${encodedMediaKey(attempt.objectKey)}` }
-  if (attempt.status === 'importing' || attempt.status === 'failed' || attempt.status === 'unknown' || attempt.status === 'stale') return { status: attempt.status, attemptId: attempt.id, error: attempt.error ?? undefined }
+  if (attempt.status === 'importing' || attempt.status === 'failed' || attempt.status === 'unknown' || attempt.status === 'stale') return { status: attempt.status, attemptId: attempt.id, error: attempt.error ?? undefined, ...(attempt.progress ? { progress: attempt.progress } : {}) }
   return { status: 'unknown', attemptId: attempt.id, error: 'Status impor perlu diperiksa.' }
 }
 
@@ -69,14 +69,26 @@ export async function stageFreelanceMedia(db: DbConnection, id: string, expected
   let key: string | undefined
   let uploadStarted = false
   let uploaded = false
+  let lastProgressAt = 0
+  const report = async (progress: ImportProgress) => {
+    try { await db.update(freelanceImportAttempts).set({ progress }).where(and(eq(freelanceImportAttempts.id, claim.attemptId), eq(freelanceImportAttempts.status, 'importing'))) } catch { /* Telemetry must not change the upload outcome. */ }
+  }
   try {
-    media = await (deps.download ?? downloadDriveMedia)(claim.driveUrl)
+    await report({ stage: 'downloading' })
+    media = await (deps.download ?? downloadDriveMedia)(claim.driveUrl, async bytes => {
+      if (Date.now() - lastProgressAt < 1000) return
+      lastProgressAt = Date.now()
+      await report({ stage: 'downloading', ...bytes })
+    })
+    await report({ stage: 'validating' })
     key = stagedObjectKey(claim.attemptId, nanoid(), media.extension)
     const snapshot: StagedMediaSnapshot = { ...claim.snapshot, media: { kind: media.kind, mime: media.mime, extension: media.extension, size: media.size } }
     await db.update(freelanceImportAttempts).set({ objectKey: key, snapshot, updatedAt: new Date().toISOString() }).where(eq(freelanceImportAttempts.id, claim.attemptId))
+    await report({ stage: 'uploading' })
     uploadStarted = true
     await (deps.upload ?? uploadImportedMedia)(key, media.filename, media.mime, media.size)
     uploaded = true
+    await report({ stage: 'confirming' })
     await db.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`freelance:${id}`}))`)
       const { row, revision } = await approvedSource(tx as DbConnection, id, expectedRevision)

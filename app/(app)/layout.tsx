@@ -1,4 +1,5 @@
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
+import { StaffDiscussionNotifications } from '@/components/discussion-notifications'
 import { AppSidebar } from '@/components/app-sidebar'
 import { MotionProvider } from '@/components/motion-provider'
 import { requirePageAccess } from '@/lib/page-access'
@@ -19,6 +20,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   await requirePageAccess('overview')
   return (
     <MotionProvider>
+      <StaffDiscussionNotifications />
       <SidebarProvider
         // Permanently the icon rail, and it CANNOT be opened.
         //

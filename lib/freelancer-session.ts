@@ -1,8 +1,9 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
+import { PERSISTENT_SESSION_TTL_MS } from './auth/session-policy'
 import { AUTH_CONFIGURATION_ERROR, sessionSecret } from './session-config'
 
 export const FREELANCER_COOKIE = 'freelance_session'
-export const FREELANCER_TTL_MS = 7 * 24 * 60 * 60 * 1000
+export const FREELANCER_TTL_MS = PERSISTENT_SESSION_TTL_MS
 const DOMAIN = 'freelancer:v1'
 function sign(payload: string): string {
   const secret = sessionSecret()

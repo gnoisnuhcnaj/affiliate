@@ -6,22 +6,24 @@ import { requireRoleWithToken } from './api-auth-middleware'
 import { SESSION_COOKIE } from './dashboard-auth'
 import { freelancerIdentity } from './freelancer-auth'
 import { FREELANCER_COOKIE } from './freelancer-session'
+import { sameOriginMutation } from './auth/request-security'
+import { discussionNotifications } from './discussion-followers'
 import { canAccessPage } from './pages'
 import { creatorSpaceListenerReady, subscribeCreatorSpace, type CreatorSpaceChange } from './creator-space-events'
 
 export async function creatorSpaceStream(request: Request, mode: 'staff' | 'creator') {
   const origin = request.headers.get('origin')
-  if ((origin && origin !== new URL(request.url).origin) || request.headers.get('sec-fetch-site') === 'cross-site') return NextResponse.json({ error: 'Origin ditolak' }, { status: 403 })
+  if ((origin && !sameOriginMutation(request)) || request.headers.get('sec-fetch-site') === 'cross-site') return NextResponse.json({ error: 'Origin ditolak' }, { status: 403 })
   const jar = await cookies()
   const token = jar.get(mode === 'staff' ? SESSION_COOKIE : FREELANCER_COOKIE)?.value
   const db = await getDbOrThrow()
-  const authorize = async (): Promise<{ ownerId: string | null } | null> => {
+  const authorize = async (): Promise<{ ownerId: string | null; staffId?: string } | null> => {
     if (mode === 'creator') {
       const identity = await freelancerIdentity(db, token)
       return identity ? { ownerId: identity.id } : null
     }
     const gate = await requireRoleWithToken('editor', token, db)
-    return gate.ok && canAccessPage(gate.member.allowedPages, gate.role, '/creator-space') ? { ownerId: null } : null
+    return gate.ok && canAccessPage(gate.member.allowedPages, gate.role, '/creator-space') ? { ownerId: null, staffId: gate.member.id } : null
   }
   const principal = await authorize()
   if (!principal) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
@@ -31,6 +33,7 @@ export async function creatorSpaceStream(request: Request, mode: 'staff' | 'crea
   let pendingTimer: ReturnType<typeof setTimeout> | undefined
   let closed = false
   let checking = false
+  const messageIds = new Set<string>()
   let pending: CreatorSpaceChange | null | undefined
   let controller: ReadableStreamDefaultController<Uint8Array> | undefined
   const cleanup = () => {
@@ -50,17 +53,25 @@ export async function creatorSpaceStream(request: Request, mode: 'staff' | 'crea
     if (closed || checking) return
     checking = true
     const change = pending; pending = undefined
+    const batch = [...messageIds]; messageIds.clear()
     try {
       const current = await authorize()
       if (closed) return
       if (!current) { send('access-revoked', {}); close(); return }
+      if (batch.length && (current.ownerId || current.staffId)) {
+        const viewer = current.ownerId ? { kind: 'freelancer' as const, id: current.ownerId } : { kind: 'staff' as const, id: current.staffId! }
+        const notifications = await discussionNotifications(db, batch, viewer)
+        const fresh = await authorize()
+        if (!fresh || fresh.ownerId !== current.ownerId || fresh.staffId !== current.staffId) { send('access-revoked', {}); close(); return }
+        for (const notification of notifications) send('discussion-message', notification)
+      }
       if (change === null) send('resync', {})
       else if (change && (current.ownerId === null || current.ownerId === change.ownerId)) send('change', { submissionId: change.submissionId })
       else if (change === undefined) send(creatorSpaceListenerReady() ? 'heartbeat' : 'unavailable', {})
     } catch { close() }
     finally {
       checking = false
-      if (!closed && pending !== undefined) queue()
+      if (!closed && (pending !== undefined || messageIds.size)) queue()
     }
   }
   const queue = () => {
@@ -75,6 +86,12 @@ export async function creatorSpaceStream(request: Request, mode: 'staff' | 'crea
       try {
         const unsubscribe = await subscribeCreatorSpace((event) => {
           if (closed || (event && principal.ownerId !== null && event.ownerId !== principal.ownerId)) return
+          if (event && 'kind' in event && event.kind === 'message' && 'messageId' in event && typeof event.messageId === 'string') {
+            if (messageIds.size >= 100) { messageIds.clear(); pending = null }
+            else messageIds.add(event.messageId)
+            queue(); return
+          }
+          if (event === null) messageIds.clear()
           // Multiple different changes in a burst collapse to a scoped snapshot resync.
           pending = pending === undefined ? event : null
           queue()

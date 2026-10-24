@@ -25,6 +25,22 @@ beforeEach(async () => {
 })
 
 describe('serialized opaque session refresh', () => {
+  it('lets a waiting request observe the refresh winner without reusing its token', async () => {
+    const session = await createOpaqueSession(db, { mappingId: 'mapping', identityRevision: 1, ...oldTokens })
+    let release: (() => void) | undefined
+    let entered: (() => void) | undefined
+    const started = new Promise<void>((resolve) => { entered = resolve })
+    const blocked = new Promise<void>((resolve) => { release = resolve })
+    const refresh = vi.fn(async () => { entered?.(); await blocked; return { ...newTokens, subject } })
+    const winner = refreshOpaqueSession(db, session.token, scope, refresh)
+    await started
+    const follower = refreshOpaqueSession(db, session.token, scope, refresh, async () => { release?.(); await winner })
+    expect(await follower).not.toBeNull()
+    expect(await winner).not.toBeNull()
+    expect(refresh).toHaveBeenCalledOnce()
+    expect((await readOpaqueSession(db, session.token, scope))?.row.expiresAt).toBe(session.expiresAt)
+  })
+
   it('rotates encrypted tokens under a versioned lease', async () => {
     const session = await createOpaqueSession(db, { mappingId: 'mapping', identityRevision: 1, ...oldTokens })
     const refresh = vi.fn().mockResolvedValue({ ...newTokens, subject })
@@ -45,10 +61,11 @@ describe('serialized opaque session refresh', () => {
   it('allows only one provider exchange for actual concurrent refresh calls', async () => {
     const session = await createOpaqueSession(db, { mappingId: 'mapping', identityRevision: 1, ...oldTokens })
     const refresh = vi.fn().mockResolvedValue({ ...newTokens, subject })
-    await Promise.all([
+    const results = await Promise.all([
       refreshOpaqueSession(db, session.token, scope, refresh),
       refreshOpaqueSession(db, session.token, scope, refresh),
     ])
+    expect(results.every(Boolean)).toBe(true)
     expect(refresh).toHaveBeenCalledOnce()
     expect((await readOpaqueSession(db, session.token, scope))?.envelope.refreshToken).toBe('new-refresh')
   })
@@ -64,7 +81,7 @@ describe('serialized opaque session refresh', () => {
     const session = await createOpaqueSession(db, { mappingId: 'mapping', identityRevision: 1, ...oldTokens })
     await db.update(iamSessions).set({ refreshLease: 'other-worker', refreshLeaseExpiresAt: new Date(Date.now() + 30_000).toISOString() })
     const refresh = vi.fn()
-    expect(await refreshOpaqueSession(db, session.token, scope, refresh)).toBeNull()
+    expect(await refreshOpaqueSession(db, session.token, scope, refresh, async () => {})).toBeNull()
     expect(refresh).not.toHaveBeenCalled()
     expect((await readOpaqueSession(db, session.token, scope))?.row.revokedAt).toBeNull()
   })

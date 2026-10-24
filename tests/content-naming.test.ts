@@ -28,6 +28,6 @@ describe('Content internal naming', () => {
       }
     }
     expect(readFileSync(path.join(root, 'components/product-gallery.tsx'), 'utf8')).toContain('export function ProductGallery(')
-    expect(readFileSync(path.join(root, 'components/content-upload-sheet.tsx'), 'utf8')).toContain("fetch('/api/contents'")
+    expect(readFileSync(path.join(root, 'components/content-upload-sheet.tsx'), 'utf8')).toContain("postFormWithProgress('/api/contents'")
   })
 })

@@ -2,6 +2,8 @@ import { sql } from 'drizzle-orm'
 import {
   type AnyPgColumn,
   boolean,
+  bigserial,
+  bigint,
   check,
   index,
   integer,
@@ -247,11 +249,13 @@ export const freelanceReviewEvents = pgTable('freelance_review_events', {
 
 export const freelanceDiscussionMessages = pgTable('freelance_discussion_messages', {
   id: text('id').primaryKey(),
+  ordinal: bigserial('ordinal', { mode: 'number' }).notNull(),
   submissionId: text('submission_id').notNull().references(() => freelanceSubmissions.id, { onDelete: 'restrict' }),
   sourceRevisionId: text('source_revision_id').notNull().references(() => freelanceSubmissionRevisions.id, { onDelete: 'restrict' }),
   authorKind: text('author_kind').notNull(),
   staffId: text('staff_id').references(() => teamMembers.id, { onDelete: 'restrict' }),
   freelancerId: text('freelancer_id').references(() => freelancerProfiles.id, { onDelete: 'restrict' }),
+  submissionEvent: text('submission_event'),
   reviewEventId: text('review_event_id').unique().references(() => freelanceReviewEvents.id, { onDelete: 'restrict' }),
   replyToMessageId: text('reply_to_message_id').references((): AnyPgColumn => freelanceDiscussionMessages.id, { onDelete: 'restrict' }),
   authorKey: text('author_key').notNull(),
@@ -262,8 +266,25 @@ export const freelanceDiscussionMessages = pgTable('freelance_discussion_message
 }, (table) => [
   uniqueIndex('freelance_message_request_unique').on(table.submissionId, table.authorKey, table.requestId),
   index('freelance_message_timeline_idx').on(table.submissionId, table.createdAt, table.id),
+  index('freelance_message_unread_idx').on(table.sourceRevisionId, table.ordinal),
+  uniqueIndex('freelance_submission_event_unique').on(table.sourceRevisionId).where(sql`${table.submissionEvent} IS NOT NULL`),
+  check('freelance_submission_event_check', sql`${table.submissionEvent} IS NULL OR (${table.submissionEvent} IN ('submitted', 'revised') AND ${table.authorKind} = 'freelancer' AND ${table.reviewEventId} IS NULL)`),
   check('freelance_message_author_check', sql`(${table.authorKind} = 'staff' AND ${table.staffId} IS NOT NULL AND ${table.freelancerId} IS NULL) OR (${table.authorKind} = 'freelancer' AND ${table.freelancerId} IS NOT NULL AND ${table.staffId} IS NULL)`),
 ])
+
+export const freelanceDiscussionReads = pgTable('freelance_discussion_reads', {
+  revisionId: text('revision_id').notNull().references(() => freelanceSubmissionRevisions.id, { onDelete: 'restrict' }),
+  viewerKey: text('viewer_key').notNull(),
+  lastReadOrdinal: bigint('last_read_ordinal', { mode: 'number' }).notNull(),
+  updatedAt: text('updated_at').notNull().$defaultFn(nowIso),
+}, (table) => [primaryKey({ columns: [table.revisionId, table.viewerKey] })])
+
+export const freelanceDiscussionFollowers = pgTable('freelance_discussion_followers', {
+  submissionId: text('submission_id').notNull().references(() => freelanceSubmissions.id, { onDelete: 'restrict' }),
+  staffId: text('staff_id').notNull().references(() => teamMembers.id, { onDelete: 'restrict' }),
+  afterOrdinal: bigint('after_ordinal', { mode: 'number' }).notNull(),
+  createdAt: text('created_at').notNull().$defaultFn(nowIso),
+}, (table) => [primaryKey({ columns: [table.submissionId, table.staffId] })])
 
 export const mediaRegistrationOperations = pgTable('media_registration_operations', {
   id: text('id').primaryKey(),
@@ -289,6 +310,7 @@ export const stagedMediaUploads = pgTable('staged_media_uploads', {
 })
 
 export const freelanceImportAttempts = pgTable('freelance_import_attempts', {
+  progress: jsonb('progress').$type<import('@/lib/freelance-import-types').ImportProgress>(),
   id: text('id').primaryKey(),
   submissionId: text('submission_id').notNull().references(() => freelanceSubmissions.id, { onDelete: 'restrict' }),
   status: text('status').notNull(),

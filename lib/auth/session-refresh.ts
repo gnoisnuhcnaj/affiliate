@@ -12,19 +12,29 @@ export type RefreshProvider = (refreshToken: string) => Promise<SessionTokens & 
  * An abandoned lease is ambiguous: force login instead of retrying a used token.
  * Concurrent callers fail closed temporarily; they must not revoke the owner.
  */
-export async function refreshOpaqueSession(db: DbConnection, token: string | undefined, scope: SessionScope, refresh: RefreshProvider) {
+export async function refreshOpaqueSession(db: DbConnection, token: string | undefined, scope: SessionScope, refresh: RefreshProvider, wait: () => Promise<void> = () => new Promise(resolve => setTimeout(resolve, 100))) {
   const session = await readOpaqueSession(db, token, scope)
   if (!session) return null
   if (Date.parse(session.row.accessExpiresAt) > Date.now() + 30_000) return session
-  if (session.row.refreshLease) {
-    if (!session.row.refreshLeaseExpiresAt || Date.parse(session.row.refreshLeaseExpiresAt) <= Date.now()) await revokeOpaqueSession(db, token)
+  const waitForOwner = async () => {
+    for (let attempt = 0; attempt < 50; attempt++) {
+      const current = await readOpaqueSession(db, token, scope)
+      if (!current) return null
+      if (!current.row.refreshLease && Date.parse(current.row.accessExpiresAt) > Date.now() + 30_000) return current
+      if (current.row.refreshLease && (!current.row.refreshLeaseExpiresAt || Date.parse(current.row.refreshLeaseExpiresAt) <= Date.now())) {
+        await revokeOpaqueSession(db, token)
+        return null
+      }
+      await wait()
+    }
     return null
   }
+  if (session.row.refreshLease) return waitForOwner()
   const lease = randomUUID()
   const [claimed] = await db.update(iamSessions).set({ refreshLease: lease, refreshLeaseExpiresAt: new Date(Date.now() + 30_000).toISOString() })
     .where(and(eq(iamSessions.tokenHash, session.row.tokenHash), eq(iamSessions.version, session.row.version), isNull(iamSessions.revokedAt), isNull(iamSessions.refreshLease)))
     .returning()
-  if (!claimed) return null
+  if (!claimed) return waitForOwner()
   try {
     const tokens = await refresh(session.envelope.refreshToken)
     if (tokens.subject !== session.subject || !tokens.accessToken || !tokens.refreshToken ||

@@ -6,7 +6,7 @@ export async function GET(request: Request) {
   if (!gate.ok) return gate.response
   const offset = Number(new URL(request.url).searchParams.get('offset') ?? '0')
   if (!Number.isSafeInteger(offset) || offset < 0) return NextResponse.json({ error: 'Pagination tidak valid' }, { status: 400 })
-  return NextResponse.json({ submissions: await listSubmissions(gate.db, { ownerId: gate.identity.id, limit: 100, offset }) }, { headers: { 'Cache-Control': 'no-store' } })
+  return NextResponse.json({ submissions: await listSubmissions(gate.db, { ownerId: gate.identity.id, limit: 100, offset, viewer: { kind: 'freelancer', id: gate.identity.id } }) }, { headers: { 'Cache-Control': 'no-store' } })
 }
 export async function POST(request: Request) {
   const denied = checkFreelancerOrigin(request); if (denied) return denied

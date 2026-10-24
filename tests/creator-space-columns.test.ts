@@ -10,7 +10,7 @@ describe('shared Creator Space columns', () => {
     const owner = creatorSpaceColumns({ ...common, owner: true })
     const staff = creatorSpaceColumns({ ...common, onReview: vi.fn(), onPayment: vi.fn(), onRegister: vi.fn() })
     expect(owner.map((column) => column.id)).toEqual(staff.map((column) => column.id))
-    expect(owner.map((column) => column.id)).toEqual(['status', 'code', 'creator', 'brand', 'started', 'completed', 'history', 'payment', 'library'])
+    expect(owner.map((column) => column.id)).toEqual(['discussion', 'status', 'code', 'followers', 'creator', 'brand', 'started', 'completed', 'history', 'payment', 'library'])
     for (const id of ['status', 'payment', 'library']) {
       const column = owner.find((item) => item.id === id)!
       const cell = column.cell
@@ -19,6 +19,16 @@ describe('shared Creator Space columns', () => {
       expect(html).not.toContain('/content?')
       expect(html).not.toContain('dropdown-menu-trigger')
       expect(html).not.toContain('Add to Library')
+    }
+  })
+  it('renders unread counts as separate actions without changing review status', () => {
+    const columns = creatorSpaceColumns({ onSelect: vi.fn(), onHistory: vi.fn(), onOpenDiscussion: vi.fn(), owner: true })
+    for (const id of ['discussion', 'status']) {
+      const cell = columns.find((column) => column.id === id)!.cell
+      if (typeof cell !== 'function') throw new Error('Expected cell renderer')
+      const html = renderToStaticMarkup(cell({ row: { original: { ...row, unreadDiscussionCount: 3 } } } as Parameters<typeof cell>[0]))
+      expect(html).toContain(id === 'discussion' ? '3 baru' : '3 pesan baru')
+      if (id === 'status') expect(html).toContain('Approve')
     }
   })
 })
