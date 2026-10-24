@@ -2,13 +2,23 @@
 
 Panduan deploy dashboard Affiliate LivouGroup ke VPS via [openship](https://github.com/oblien/openship). Produksi berjalan di `https://affiliate.livougroup.com`.
 
+## Penyederhanaan Team dan perbaikan diskusi (2026-10-24; belum deploy)
+
+Tabel Staff/Creator menampilkan Email, tanpa kolom/badge status login internal. Reset password ada di menu Aksi tepat di bawah Edit dan memakai dialog terpisah; capability owner+admin tidak berubah. UI undangan hanya +New→link→Salin, tanpa daftar histori/Cabut; ledger expiry/revocation server tetap dipertahankan. Salin memakai ClipboardAPI dengan fallback selected readonly input bila izin ditolak, tanpa membuat link baru. Register Produk mewajibkan pasangan affiliate Shopee bagi staff yang diberi akses; staff tanpa akses tetap tidak mendapat input dan tidak diwajibkan server. Deskripsi redundan Edit Creator dan Tambah/Edit Akun dihapus.
+
+`discussionPost` kini menggunakan canonical `AUTH_APP_ORIGIN` melalui sameOriginMutation seperti login, sehingga Origin publik tidak dibandingkan dengan internal container hop. Regression reproduksi403 dan staff/Creator posting helper lulus, Origin asing/kosong/null tetap ditolak. Endpoint Review/Payment memiliki pemeriksaan Origin tersendiri yang belum diubah dalam patch ini; jangan mengklaim semua mutasi Creator Space telah diverifikasi di proxy produksi.
+
+## Pilihan login Staff / Creator (2026-10-23; patch lokal)
+
+`/login` menampilkan tombol Login sebagai Staff dan Login sebagai Creator sebelum field credential. Pilihan hanya UI: Staff tetap POST /api/auth/login dan cookie dashboard, Creator tetap POST /api/freelance/auth/login dan cookie portal. Switch pilihan membersihkan ID/password/error; tidak membuat atau mengganti hak akses. `/creator-space/login` memakai presentasi sama dengan Creator terpilih; `/freelance/login` tetap redirect legacy. Query next hanya untuk Staff, Creator selalu menuju /creator-space. Bantuan lupa password diarahkan ke pengelola melalui Team sesuai ADR0057, bukan menjanjikan SMTP yang belum aktif. Konfigurasi/auth backend tidak berubah.
+
 ## Origin login Creator di reverse proxy (2026-10-23)
 
 Gate `checkFreelancerOrigin` kini memakai helper canonical origin bersama `sameOriginMutation`, bukan membandingkan Origin browser dengan URL internal container. Set `AUTH_APP_ORIGIN=https://affiliate.livougroup.com` untuk produksi; nilai environment benar saja tidak memperbaiki gate lama sampai kode patch di-deploy. Origin asing/kosong/null dan spoof X-Forwarded tetap ditolak. Regression mereproduksi403 Origin ditolak pada public HTTPS→internal HTTP sebelum patch dan lulus setelahnya. Akun undangan tidak perlu dibuat/reset ulang; belum ada login akun nyata yang diuji pada patch lokal.
 
 ## Bantuan password tanpa SMTP (2026-10-23; patch lokal)
 
-Sesuai ADR-0057, company owner yang juga admin aplikasi dapat menetapkan password baru target aktif melalui dialog Edit Staff/Creator → Simpan password. Field opsional dan terpisah dari Simpan profil; password lama tidak pernah ditampilkan. Endpoint POST `/api/team/{id}/password` dan `/api/freelancers/{id}/password` kini menerima `{password}`6–256, bukan request pemulihan email kosong. Same-origin, fresh admin+owner dan exact enrollment UUID wajib. Self-reset owner/agent/tanpa login/arsip/pending provisioning ditolak. Email-unverified boleh menerima bantuan reset tetapi tidak berubah menjadi verified. Sesi aplikasi lama dicabut sebelum mutasi provider; uncertain409 bukan sukses dan akses ditahan sampai reset provenUUID berhasil. Tidak butuh SMTP/AUTH_SELF_SERVICE_ENABLED dan tidak mengaktifkannya. Tidak ada password produksi yang diubah saat development/testing.
+Sesuai ADR-0057, company owner yang juga admin aplikasi dapat menetapkan password baru target aktif melalui menu Aksi (tiga titik) → Reset password → Simpan password. Field opsional dan terpisah dari Simpan profil; password lama tidak pernah ditampilkan. Endpoint POST `/api/team/{id}/password` dan `/api/freelancers/{id}/password` kini menerima `{password}`6–256, bukan request pemulihan email kosong. Same-origin, fresh admin+owner dan exact enrollment UUID wajib. Self-reset owner/agent/tanpa login/arsip/pending provisioning ditolak. Email-unverified boleh menerima bantuan reset tetapi tidak berubah menjadi verified. Sesi aplikasi lama dicabut sebelum mutasi provider; uncertain409 bukan sukses dan akses ditahan sampai reset provenUUID berhasil. Tidak butuh SMTP/AUTH_SELF_SERVICE_ENABLED dan tidak mengaktifkannya. Tidak ada password produksi yang diubah saat development/testing.
 
 ## Minimum password akun (2026-10-23; patch lokal)
 
