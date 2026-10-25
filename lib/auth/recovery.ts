@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { and, desc, eq, gt, isNull, lt, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import type { DbConnection } from '@/db'
-import { creators, freelancerProfiles, iamApplications, iamGrants, iamIdentities, iamMemberships, iamOrganizations, iamPrincipalMappings, iamProvisionOperations, iamRecoveryAttempts, teamMembers } from '@/db/schema'
+import { creators, creatorPortalProfiles, iamApplications, iamGrants, iamIdentities, iamMemberships, iamOrganizations, iamPrincipalMappings, iamProvisionOperations, iamRecoveryAttempts, teamMembers } from '@/db/schema'
 import { encryptSecret, decryptSecret } from '@/lib/crypto'
 import { normalizeUsername } from '@/lib/staff-auth'
 import { requireCompanyOwner } from './admin-access'
@@ -67,8 +67,8 @@ async function enrolledIdentity(db: DbConnection, config: SupabaseRuntimeConfig,
       .where(and(eq(iamMemberships.identityId, row.identity.id), eq(iamMemberships.organizationId, config.organizationId))).limit(1)
     if (!access || !access.membership.active || !access.grant.active || !access.organization.active || !access.application.active || access.staff.status !== 'active') return null
   } else {
-    const [profile] = await db.select({ profile: freelancerProfiles, creator: creators }).from(freelancerProfiles)
-      .innerJoin(creators, eq(creators.id, freelancerProfiles.creatorId)).where(eq(freelancerProfiles.id, row.mapping.creatorProfileId ?? '')).limit(1)
+    const [profile] = await db.select({ profile: creatorPortalProfiles, creator: creators }).from(creatorPortalProfiles)
+      .innerJoin(creators, eq(creators.id, creatorPortalProfiles.creatorId)).where(eq(creatorPortalProfiles.id, row.mapping.creatorProfileId ?? '')).limit(1)
     if (!profile || profile.profile.archivedAt || profile.creator.archivedAt || profile.creator.employmentStatus !== 'freelance') return null
   }
   return row
@@ -94,8 +94,8 @@ export async function startRecovery(db: DbConnection, config: SupabaseRuntimeCon
     const principalId = realm === 'staff' ? mapping?.staffId : mapping?.creatorProfileId
     const principalStillActive = realm === 'staff'
       ? Boolean(principalId && (await db.select({ id: teamMembers.id }).from(teamMembers).where(and(eq(teamMembers.id, principalId), eq(teamMembers.type, 'human'), eq(teamMembers.status, 'active'))).limit(1))[0])
-      : Boolean(principalId && (await db.select({ id: freelancerProfiles.id }).from(freelancerProfiles).innerJoin(creators, eq(creators.id, freelancerProfiles.creatorId)).where(and(
-        eq(freelancerProfiles.id, principalId), isNull(freelancerProfiles.archivedAt), isNull(creators.archivedAt), eq(creators.employmentStatus, 'freelance'))).limit(1))[0])
+      : Boolean(principalId && (await db.select({ id: creatorPortalProfiles.id }).from(creatorPortalProfiles).innerJoin(creators, eq(creators.id, creatorPortalProfiles.creatorId)).where(and(
+        eq(creatorPortalProfiles.id, principalId), isNull(creatorPortalProfiles.archivedAt), isNull(creators.archivedAt), eq(creators.employmentStatus, 'freelance'))).limit(1))[0])
     if (existing && mapping && principalStillActive && await reserveAuthOperation(db, realm, `recovery-send:${match.identity.id}`, now, 3)) {
       await db.insert(iamRecoveryAttempts).values({ tokenHash: hashCapability(token), attemptId, issuer: config.issuer, realm,
         identityId: match.identity.id, subject: match.identity.subject, email: match.identity.email, identityRevision: match.identity.revision,
@@ -207,8 +207,8 @@ export async function completeRecovery(db: DbConnection, config: SupabaseRuntime
           .where(and(eq(iamPrincipalMappings.id, mapping.id), eq(teamMembers.id, proof.principalId))).limit(1)
         if (!access || access.staff.status !== 'active' || access.staff.type !== 'human' || !access.membership.active || !access.grant.active) throw new Error('Akun tidak lagi aktif')
       } else {
-        const [profile] = await tx.select({ profile: freelancerProfiles, creator: creators }).from(freelancerProfiles)
-          .innerJoin(creators, eq(creators.id, freelancerProfiles.creatorId)).where(and(eq(freelancerProfiles.id, proof.principalId), eq(freelancerProfiles.id, mapping.creatorProfileId!))).limit(1)
+        const [profile] = await tx.select({ profile: creatorPortalProfiles, creator: creators }).from(creatorPortalProfiles)
+          .innerJoin(creators, eq(creators.id, creatorPortalProfiles.creatorId)).where(and(eq(creatorPortalProfiles.id, proof.principalId), eq(creatorPortalProfiles.id, mapping.creatorProfileId!))).limit(1)
         if (!profile || profile.profile.archivedAt || profile.creator.archivedAt || profile.creator.employmentStatus !== 'freelance') throw new Error('Akun tidak lagi aktif')
       }
       const [claimed] = await tx.update(iamRecoveryAttempts).set({ state: 'uncertain', recoverableState: 'provisioned' })
@@ -232,8 +232,8 @@ export async function completeRecovery(db: DbConnection, config: SupabaseRuntime
         const [member] = await tx.select({ id: teamMembers.id }).from(teamMembers).where(and(eq(teamMembers.id, proof.principalId), eq(teamMembers.status, 'active'), eq(teamMembers.type, 'human'))).limit(1)
         if (!member) throw new Error('Akun tidak lagi aktif')
       } else {
-        const [profile] = await tx.select({ id: freelancerProfiles.id }).from(freelancerProfiles).innerJoin(creators, eq(creators.id, freelancerProfiles.creatorId))
-          .where(and(eq(freelancerProfiles.id, proof.principalId), isNull(freelancerProfiles.archivedAt), isNull(creators.archivedAt), eq(creators.employmentStatus, 'freelance'))).limit(1)
+        const [profile] = await tx.select({ id: creatorPortalProfiles.id }).from(creatorPortalProfiles).innerJoin(creators, eq(creators.id, creatorPortalProfiles.creatorId))
+          .where(and(eq(creatorPortalProfiles.id, proof.principalId), isNull(creatorPortalProfiles.archivedAt), isNull(creators.archivedAt), eq(creators.employmentStatus, 'freelance'))).limit(1)
         if (!profile) throw new Error('Akun tidak lagi aktif')
       }
       const [restored] = await tx.update(iamIdentities).set({ state: 'provisioned' })

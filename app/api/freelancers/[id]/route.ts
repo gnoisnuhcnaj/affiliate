@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
 import { requireRole } from '@/lib/api-auth-middleware'
-import { updateFreelancer } from '@/lib/api-freelancers'
+import { updateCreatorProfile } from '@/lib/api-creator-profiles'
 import { readAuthRuntimeConfig } from '@/lib/auth/runtime-config'
 import { readAuthJson, sameOriginMutation } from '@/lib/auth/request-security'
 import { z } from 'zod'
@@ -18,7 +18,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   try {
     const config = readAuthRuntimeConfig(process.env)
     if (config.provider === 'supabase' && (body.password !== undefined || body.username !== undefined)) return NextResponse.json({ error: 'Gunakan aksi kelola login; edit profil tidak menerima kredensial lokal' }, { status: 400, headers: noStore })
-    await updateFreelancer(await getDbOrThrow(), (await params).id, { expectedRevision: body.expectedRevision,
+    await updateCreatorProfile(await getDbOrThrow(), (await params).id, { expectedRevision: body.expectedRevision,
       name: body.name, firstName: body.firstName, lastName: body.lastName, username: body.username,
       password: body.password, archived: body.archived })
     return NextResponse.json({ ok: true }, { headers: noStore })

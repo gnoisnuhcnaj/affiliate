@@ -1,12 +1,12 @@
 import 'server-only'
 import { eq } from 'drizzle-orm'
 import type { DbConnection } from '@/db'
-import { freelancerProfiles, teamMembers } from '@/db/schema'
+import { creatorPortalProfiles, teamMembers } from '@/db/schema'
 import { authenticateStaff } from '@/lib/api-team'
 import { createSessionToken, SESSION_TTL_MS } from '@/lib/dashboard-auth'
-import { createFreelancerToken, FREELANCER_TTL_MS } from '@/lib/freelancer-session'
+import { createCreatorPortalToken, CREATOR_PORTAL_TTL_MS } from '@/lib/creator-portal-session'
 import { normalizeUsername } from '@/lib/staff-auth'
-import { authenticateFreelancer } from '@/lib/freelancer-auth'
+import { authenticateCreatorPortal } from '@/lib/creator-portal-auth'
 import { hasPrincipalEnrollment, loginEnrolledPrincipal, findLoginEnrollment, normalizeLoginIdentifier } from './runtime'
 import { AuthProviderError } from './supabase-client'
 import type { AuthRealm } from './provider'
@@ -51,11 +51,11 @@ export async function loginCreator(db: DbConnection, rawUsername: string, passwo
   }
   const username = normalizeUsername(identifier)
   try {
-    const [local] = await db.select({ id: freelancerProfiles.id }).from(freelancerProfiles).where(eq(freelancerProfiles.username, username)).limit(1)
+    const [local] = await db.select({ id: creatorPortalProfiles.id }).from(creatorPortalProfiles).where(eq(creatorPortalProfiles.username, username)).limit(1)
     const migrated = await enrolled(db, 'creator', username, password, local?.id)
     if (migrated) return migrated
-    const member = await authenticateFreelancer(db, username, password)
+    const member = await authenticateCreatorPortal(db, username, password)
     if (!member) return { status: 'invalid_credentials' }
-    return { status: 'authenticated', token: createFreelancerToken(member.id, member.sessionVersion), expiresAt: new Date(Date.now() + FREELANCER_TTL_MS).toISOString() }
+    return { status: 'authenticated', token: createCreatorPortalToken(member.id, member.sessionVersion), expiresAt: new Date(Date.now() + CREATOR_PORTAL_TTL_MS).toISOString() }
   } catch { return { status: 'unavailable' } }
 }

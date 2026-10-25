@@ -6,12 +6,12 @@ const read = (path: string) => readFileSync(path, 'utf8')
 describe('invitation UI contract', () => {
   it('uses a single login field labelled Username atau Email and keeps the legacy wire key', () => {
     const staff = read('components/login-form.tsx')
-    const creator = read('components/freelancer-login-form.tsx')
+    const creator = read('components/creator-login-form.tsx')
     expect(staff).toContain('Username atau Email')
     expect(staff).toContain('JSON.stringify({ username, password })')
     expect(creator).toContain('initialRealm="creator"')
     expect(creator).toContain('<LoginForm')
-    expect(staff).toContain("'/api/freelance/auth/login'")
+    expect(staff).toContain("'/api/creator-space/auth/login'")
   })
 
   it('requires distinct first and last names for invitation claims, without storing the secret in browser storage', () => {
@@ -35,7 +35,7 @@ describe('invitation UI contract', () => {
   })
 
   it('does not show join date or login credential collection in Creator management', () => {
-    const source = read('components/freelancer-management-panel.tsx')
+    const source = read('components/creator-portal-management-panel.tsx')
     expect(source).not.toContain('Tanggal Bergabung')
     expect(source).not.toContain('tanggal bergabung dikelola sistem')
     expect(source).toContain('<AdminPasswordResetDialog')
@@ -47,7 +47,7 @@ describe('invitation UI contract', () => {
   it('keeps owner password assignment inside edit dialogs and preserves row action composition', () => {
     const reset = read('components/admin-password-field.tsx')
     const staff = read('components/team-panel.tsx')
-    const creator = read('components/freelancer-management-panel.tsx')
+    const creator = read('components/creator-portal-management-panel.tsx')
     expect(reset).toContain('body: JSON.stringify({ password })')
     expect(reset).toContain('Simpan password')
     expect(staff).toContain('AccountRowActions')
@@ -62,11 +62,11 @@ describe('invitation UI contract', () => {
     expect(join).toContain('Akun sudah aktif')
     expect(join).toContain('Email belum diverifikasi')
     expect(read('components/team-panel.tsx')).toContain('accountManagement.invitationsEnabled === true')
-    expect(read('components/freelancer-management-panel.tsx')).toContain('accountManagement.invitationsEnabled === true')
+    expect(read('components/creator-portal-management-panel.tsx')).toContain('accountManagement.invitationsEnabled === true')
   })
 
   it('uses only structured human names and one compact New invitation action', () => {
-    for (const file of ['components/team-member-dialog.tsx', 'components/freelancer-management-panel.tsx']) {
+    for (const file of ['components/team-member-dialog.tsx', 'components/creator-portal-management-panel.tsx']) {
       const source = read(file)
       expect(source).not.toContain('Nama tersimpan')
       expect(source).not.toContain('structuredNames')

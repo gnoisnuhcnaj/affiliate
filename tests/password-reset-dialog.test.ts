@@ -11,7 +11,7 @@ describe('separate password reset dialogs', () => {
     expect(dialog).toContain('await onChanged(); onClose()')
   })
   it('keeps reset actions after Edit and enforces server-projected capabilities', () => {
-    for (const file of ['team-panel.tsx', 'freelancer-management-panel.tsx']) {
+    for (const file of ['team-panel.tsx', 'creator-portal-management-panel.tsx']) {
       const panel = read(file)
       expect(panel).toContain('accountManagement.canManage')
       expect(panel).toContain('auth?.canReset === true')

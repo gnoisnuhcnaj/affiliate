@@ -1,9 +1,9 @@
 import { Suspense } from 'react'
-import { FreelancerLoginForm } from '@/components/freelancer-login-form'
+import { CreatorLoginForm } from '@/components/creator-login-form'
 import { dashboardAuthEnabled } from '@/lib/dashboard-auth'
 
 export const dynamic = 'force-dynamic'
 
-export default function FreelanceLoginPage() {
-  return <main className="flex min-h-dvh items-center justify-center p-4"><Suspense><FreelancerLoginForm authEnabled={dashboardAuthEnabled()} /></Suspense></main>
+export default function LegacyCreatorLoginPage() {
+  return <main className="flex min-h-dvh items-center justify-center p-4"><Suspense><CreatorLoginForm authEnabled={dashboardAuthEnabled()} /></Suspense></main>
 }

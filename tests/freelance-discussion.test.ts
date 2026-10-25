@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { createTestDb } from './helpers/test-db'
-import { creators, freelancerProfiles, products, freelanceSubmissionRevisions } from '@/db/schema'
-import { createSubmission, reviewSubmission, submissionHistory } from '@/lib/freelance-submissions'
-import { postDiscussionMessage, listDiscussionMessages } from '@/lib/freelance-discussion'
-import { drivePreviewUrl, formatDiscussionTime, discussionClock, discussionDate } from '@/lib/freelance-types'
+import { creators, creatorPortalProfiles, products, creatorSpaceSubmissionRevisions } from '@/db/schema'
+import { createSubmission, reviewSubmission, submissionHistory } from '@/lib/creator-space-submissions'
+import { postDiscussionMessage, listDiscussionMessages } from '@/lib/creator-space-discussion'
+import { drivePreviewUrl, formatDiscussionTime, discussionClock, discussionDate } from '@/lib/creator-space-types'
 describe('versioned freelance discussion', () => {
   it('scopes ownership, permits approved discussion and deduplicates a retried send', async () => {
     const db = await createTestDb()
     await db.insert(creators).values({ id: 'c', name: 'Creator', nameKey: 'creator', employmentStatus: 'freelance', dateJoin: '2026-10-01' })
-    await db.insert(freelancerProfiles).values({ id: 'a', creatorId: 'c', username: 'freelance', passwordHash: 'synthetic' })
+    await db.insert(creatorPortalProfiles).values({ id: 'a', creatorId: 'c', username: 'freelance', passwordHash: 'synthetic' })
     await db.insert(products).values({ id: 'p', name: 'Product', brand: 'Brand', photoFilename: 'p.jpg', shopeeLink: 'https://example.com', picName: 'PIC' })
     const row = await createSubmission(db, 'a', { title: 'Edited', brand: 'Brand', completedOn: '2026-10-01', driveUrl: 'https://drive.google.com/file/d/FILE_ID_001/view' })
     const revision = (await submissionHistory(db, row.id, 'a')).revisions[0]
@@ -29,7 +29,7 @@ describe('versioned freelance discussion', () => {
     expect(page.messages[1]).toMatchObject({ body: 'Selesai ya', sequence: 1, authorName: 'Creator' })
     await expect(postDiscussionMessage(db, row.id, { ...input, requestId: 'request-0003', revisionId: 'wrong' }, author)).rejects.toThrow()
     await expect(postDiscussionMessage(db, row.id, { ...input, body: '   ' }, author)).rejects.toThrow()
-    await db.insert(freelanceSubmissionRevisions).values({ id: 'version-two', submissionId: row.id, sequence: 2, driveUrl: revision.driveUrl, title: row.title, brand: row.brand, completedOn: row.completedOn })
+    await db.insert(creatorSpaceSubmissionRevisions).values({ id: 'version-two', submissionId: row.id, sequence: 2, driveUrl: revision.driveUrl, title: row.title, brand: row.brand, completedOn: row.completedOn })
     for (let i = 0; i < 51; i++) await postDiscussionMessage(db, row.id, { revisionId: 'version-two', body: `Second room ${i}`, requestId: `second-room-${i}` }, author)
     const firstRoom = await listDiscussionMessages(db, row.id, { ownerId: 'a', revisionId: revision.id })
     expect(firstRoom.messages).toHaveLength(2)

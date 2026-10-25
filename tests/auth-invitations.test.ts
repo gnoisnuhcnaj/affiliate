@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { createTestDb } from './helpers/test-db'
-import { creators, freelancerProfiles, iamApplications, iamGrants, iamIdentities, iamInvitations, iamMemberships, iamOrganizations, iamPrincipalMappings, iamProvisionOperations, teamMembers } from '@/db/schema'
+import { creators, creatorPortalProfiles, iamApplications, iamGrants, iamIdentities, iamInvitations, iamMemberships, iamOrganizations, iamPrincipalMappings, iamProvisionOperations, teamMembers } from '@/db/schema'
 import { claimInvitation, createInvitation, invitationStatus } from '@/lib/auth/invitations'
 import { exchangeInvitationToken, revokeInvitationRecord } from '@/lib/auth/invitation-store'
 import { completeRecovery, startRecovery, verifyRecoveryCode } from '@/lib/auth/recovery'
@@ -62,7 +62,7 @@ describe('direct invitation activation without SMTP or email ownership proof', (
     const { invitation, exchange } = await invite('creator')
     const result = await claimInvitation(db, config, { ...person, invitationId: invitation.id, claimToken: exchange.token }, provider())
     const [mapping] = await db.select().from(iamPrincipalMappings).where(eq(iamPrincipalMappings.identityId, result.identityId))
-    const [profile] = await db.select().from(freelancerProfiles).where(eq(freelancerProfiles.id, mapping.creatorProfileId!))
+    const [profile] = await db.select().from(creatorPortalProfiles).where(eq(creatorPortalProfiles.id, mapping.creatorProfileId!))
     const [creator] = await db.select().from(creators).where(eq(creators.id, profile.creatorId))
     expect(result).toMatchObject({ state: 'completed', next: '/creator-space/login' })
     expect(profile.archivedAt).toBeNull()

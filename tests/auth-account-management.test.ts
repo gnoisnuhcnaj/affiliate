@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { createTestDb } from './helpers/test-db'
-import { creators, freelancerProfiles, iamApplications, iamAudit, iamGrants, iamIdentities, iamMemberships, iamOrganizations, iamPrincipalMappings, iamProvisionOperations, teamMembers } from '@/db/schema'
+import { creators, creatorPortalProfiles, iamApplications, iamAudit, iamGrants, iamIdentities, iamMemberships, iamOrganizations, iamPrincipalMappings, iamProvisionOperations, teamMembers } from '@/db/schema'
 import { getAccountManagement, listPrincipalAuthViews } from '@/lib/auth/account-management'
 
 let db: Awaited<ReturnType<typeof createTestDb>>
@@ -67,7 +67,7 @@ describe('account Auth metadata', () => {
 
   it('offers owner password assignment for an active Creator without email ownership proof', async () => {
     await db.insert(creators).values({ id: 'creator', name: 'Creator', nameKey: 'creator', employmentStatus: 'freelance', dateJoin: '2026-10-01' })
-    await db.insert(freelancerProfiles).values({ id: 'creator-profile', creatorId: 'creator', username: 'creator', passwordHash: '!supabase-auth-managed!' })
+    await db.insert(creatorPortalProfiles).values({ id: 'creator-profile', creatorId: 'creator', username: 'creator', passwordHash: '!supabase-auth-managed!' })
     await db.insert(iamIdentities).values({ id: 'creator-identity', issuer, subject: '00000000-0000-4000-8000-000000000003', realm: 'creator', username: 'creator', email: 'creator@example.test', state: 'provisioned' })
     await db.insert(iamPrincipalMappings).values({ id: 'creator-mapping', organizationId: 'company', applicationId: 'affiliate', identityId: 'creator-identity', realm: 'creator', creatorProfileId: 'creator-profile' })
     const managed = { provider: 'supabase' as const, canManage: true, currentStaffId: 'owner' }

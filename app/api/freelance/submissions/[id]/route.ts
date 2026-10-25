@@ -1,14 +1,14 @@
 import { NextResponse } from 'next/server'
-import { requireFreelancer, checkFreelancerOrigin } from '@/lib/freelancer-auth'
-import { reviseSubmission, submissionHistory } from '@/lib/freelance-submissions'
+import { requireCreatorPortal, checkCreatorPortalOrigin } from '@/lib/creator-portal-auth'
+import { reviseSubmission, submissionHistory } from '@/lib/creator-space-submissions'
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const gate = await requireFreelancer(); if (!gate.ok) return gate.response
+  const gate = await requireCreatorPortal(); if (!gate.ok) return gate.response
   try { return NextResponse.json(await submissionHistory(gate.db, (await params).id, gate.identity.id), { headers: { 'Cache-Control': 'no-store' } }) }
   catch { return NextResponse.json({ error: 'Kiriman tidak ditemukan' }, { status: 404 }) }
 }
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const denied = checkFreelancerOrigin(request); if (denied) return denied
-  const gate = await requireFreelancer(); if (!gate.ok) return gate.response
+  const denied = checkCreatorPortalOrigin(request); if (denied) return denied
+  const gate = await requireCreatorPortal(); if (!gate.ok) return gate.response
   const body: { driveUrl?: unknown; expectedRevision?: unknown } | null = await request.json().catch(() => null)
   if (typeof body?.driveUrl !== 'string' || typeof body.expectedRevision !== 'number' || !Number.isInteger(body.expectedRevision) || body.expectedRevision < 1) return NextResponse.json({ error: 'Link/versi revisi tidak valid' }, { status: 400 })
   try { await reviseSubmission(gate.db, (await params).id, gate.identity.id, { driveUrl: body.driveUrl, expectedRevision: body.expectedRevision }); return NextResponse.json({ ok: true }) }

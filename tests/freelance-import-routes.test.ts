@@ -5,7 +5,7 @@ import { POST as register } from '@/app/api/freelance-review/[id]/register-conte
 const mocks = vi.hoisted(() => ({ gate: vi.fn(), status: vi.fn(), stage: vi.fn(), register: vi.fn() }))
 vi.mock('@/lib/api-auth-middleware', () => ({ requireRole: mocks.gate }))
 vi.mock('@/db', () => ({ getDbOrThrow: async () => ({}) }))
-vi.mock('@/lib/freelance-content-import', () => ({ getFreelanceMediaStatus: mocks.status, stageFreelanceMedia: mocks.stage, registerFreelanceContent: mocks.register }))
+vi.mock('@/lib/creator-space-content-import', () => ({ getCreatorSpaceMediaStatus: mocks.status, stageCreatorSpaceMedia: mocks.stage, registerCreatorSpaceContent: mocks.register }))
 const context = { params: Promise.resolve({ id: 'source' }) }
 const request = (body: unknown) => new Request('http://localhost/api/freelance-review/source/import-media', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 

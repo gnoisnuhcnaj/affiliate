@@ -2,18 +2,18 @@ import 'server-only'
 import { and, eq, sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
-import { contents, creators, teamMembers, freelancerProfiles } from '@/db/schema'
+import { contents, creators, teamMembers, creatorPortalProfiles } from '@/db/schema'
 import { validateCreator, type CreatorView } from './creators'
 import { revokePrincipalSessions } from './auth/enrollment-guard'
 import { composePersonName } from './auth/person-name'
 import { businessDateToday } from './day-window'
 function view(row: typeof creators.$inferSelect): CreatorView { return { id: row.id, name: row.name, firstName: row.firstName ?? null, lastName: row.lastName ?? null, employmentStatus: row.employmentStatus as CreatorView['employmentStatus'], dateJoin: row.dateJoin, revision: row.revision, archivedAt: row.archivedAt, source: 'legacy', selectable: false } }
 export async function listCreators(db: DbConnection): Promise<CreatorView[]> {
-  const [rows, staff, freelance] = await Promise.all([db.select().from(creators), db.select().from(teamMembers), db.select().from(freelancerProfiles)])
+  const [rows, staff, freelance] = await Promise.all([db.select().from(creators), db.select().from(teamMembers), db.select().from(creatorPortalProfiles)])
   const staffByCreator = new Map(staff.filter((member) => member.creatorId).map((member) => [member.creatorId, member]))
-  const freelanceByCreator = new Map(freelance.map((profile) => [profile.creatorId, profile]))
+  const creatorProfilesByCreator = new Map(freelance.map((profile) => [profile.creatorId, profile]))
   return rows.map((row): CreatorView => {
-    const member = staffByCreator.get(row.id), profile = freelanceByCreator.get(row.id)
+    const member = staffByCreator.get(row.id), profile = creatorProfilesByCreator.get(row.id)
     if (member) return { ...view(row), name: member.name, firstName: member.firstName ?? null, lastName: member.lastName ?? null, source: 'staff', selectable: member.type === 'human' && member.status === 'active' && !row.archivedAt }
     if (profile) return { ...view(row), source: 'freelance', selectable: !profile.archivedAt && !row.archivedAt && row.employmentStatus === 'freelance' }
     return view(row)
@@ -33,7 +33,7 @@ export async function createCreator(db: DbConnection, input: { name?: string; fi
 export async function updateCreator(db: DbConnection, id: string, input: { name?: string; firstName?: string; lastName?: string; employmentStatus?: string; dateJoin?: string; archived?: boolean; expectedRevision: number }): Promise<CreatorView> {
   if (input.dateJoin !== undefined) throw new Error('Date Join ditetapkan server dan tidak dapat diedit')
   if (input.archived === true || input.employmentStatus !== undefined) {
-    const profiles = await db.select({ id: freelancerProfiles.id }).from(freelancerProfiles).where(eq(freelancerProfiles.creatorId, id))
+    const profiles = await db.select({ id: creatorPortalProfiles.id }).from(creatorPortalProfiles).where(eq(creatorPortalProfiles.creatorId, id))
     for (const profile of profiles) await revokePrincipalSessions(db, 'creator', profile.id)
   }
   return db.transaction(async (tx) => {

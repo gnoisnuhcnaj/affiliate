@@ -39,6 +39,7 @@ function isPublic(pathname: string): boolean {
 export async function proxy(request: NextRequest) {
   // Portal handlers have a distinct cookie/token namespace and fresh owner gate.
   const path = request.nextUrl.pathname
+  if (['auth', 'brands', 'events', 'submissions'].some(segment => path === `/api/creator-space/${segment}` || path.startsWith(`/api/creator-space/${segment}/`))) return NextResponse.next()
   if (path === '/creator-space' || path.startsWith('/creator-space/') || path === '/freelance' || path.startsWith('/freelance/') || path === '/api/freelance' || path.startsWith('/api/freelance/')) return NextResponse.next()
   if (path === '/join' || path === '/recover') {
     const response = NextResponse.next()

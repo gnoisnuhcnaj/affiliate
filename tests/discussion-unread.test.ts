@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { createTestDb } from './helpers/test-db'
-import { appSettings, creators, freelancerProfiles, products, teamMembers, freelanceSubmissionRevisions } from '@/db/schema'
-import { createSubmission, submissionHistory, reviewSubmission } from '@/lib/freelance-submissions'
-import { postDiscussionMessage } from '@/lib/freelance-discussion'
+import { appSettings, creators, creatorPortalProfiles, products, teamMembers, creatorSpaceSubmissionRevisions } from '@/db/schema'
+import { createSubmission, submissionHistory, reviewSubmission } from '@/lib/creator-space-submissions'
+import { postDiscussionMessage } from '@/lib/creator-space-discussion'
 import { discussionReadPost } from '@/lib/discussion-read-route'
 import { markDiscussionRead, unreadDiscussionCounts } from '@/lib/discussion-unread'
 
@@ -11,7 +11,7 @@ describe('discussion read receipts', () => {
   it('excludes historical and own messages, isolates viewers, and never regresses a receipt', async () => {
     const db = await createTestDb()
     await db.insert(creators).values({ id: 'creator', name: 'Creator', nameKey: 'creator', employmentStatus: 'freelance', dateJoin: '2026-10-01' })
-    await db.insert(freelancerProfiles).values({ id: 'profile', creatorId: 'creator', username: 'creator', passwordHash: 'synthetic' })
+    await db.insert(creatorPortalProfiles).values({ id: 'profile', creatorId: 'creator', username: 'creator', passwordHash: 'synthetic' })
     await db.insert(products).values({ id: 'product', name: 'Product', brand: 'Brand', photoFilename: 'photo.jpg', shopeeLink: 'https://example.com', picName: 'PIC' })
     await db.insert(teamMembers).values([{ id: 'staff-a', name: 'A', type: 'human', role: 'editor', status: 'active' }, { id: 'staff-b', name: 'B', type: 'human', role: 'editor', status: 'active' }])
     const row = await createSubmission(db, 'profile', { brand: 'Brand', driveUrl: 'https://drive.google.com/file/d/FILE_ID_001/view' })
@@ -36,14 +36,17 @@ describe('discussion read receipts', () => {
     expect((await discussionReadPost(request({ revisionId: revision.id, throughMessageId: second.id }), db, row.id, viewer)).status).toBe(200)
     await expect(markDiscussionRead(db, row.id, 'wrong-room', second.id, viewer)).rejects.toThrow()
     await expect(markDiscussionRead(db, row.id, revision.id, second.id, { kind: 'freelancer', id: 'other' })).rejects.toThrow()
-    await db.insert(freelanceSubmissionRevisions).values({ id: 'second-revision', submissionId: row.id, sequence: 2, driveUrl: revision.driveUrl, title: row.title, brand: row.brand })
+    await db.insert(creatorSpaceSubmissionRevisions).values({ id: 'second-revision', submissionId: row.id, sequence: 2, driveUrl: revision.driveUrl, title: row.title, brand: row.brand })
     const third = await postDiscussionMessage(db, row.id, { revisionId: 'second-revision', body: 'Another version', requestId: 'second-version-request' }, author)
     const fourth = await postDiscussionMessage(db, row.id, { revisionId: revision.id, body: 'Arrived after receipt', requestId: 'later-message-request' }, author)
-    expect((await unreadDiscussionCounts(db, [row.id], viewer)).get(row.id)).toEqual({ unreadDiscussionCount: 2, firstUnreadRevisionId: 'second-revision' })
+    expect((await unreadDiscussionCounts(db, [row.id], viewer)).get(row.id)).toEqual({ unreadDiscussionCount: 2, firstUnreadRevisionId: 'second-revision', unreadDiscussionAuthors: [{ kind: 'freelancer', id: 'profile', name: 'Creator', count: 2, firstUnreadRevisionId: 'second-revision' }] })
     await markDiscussionRead(db, row.id, 'second-revision', third.id, viewer)
-    expect((await unreadDiscussionCounts(db, [row.id], viewer)).get(row.id)).toEqual({ unreadDiscussionCount: 1, firstUnreadRevisionId: revision.id })
+    expect((await unreadDiscussionCounts(db, [row.id], viewer)).get(row.id)).toEqual({ unreadDiscussionCount: 1, firstUnreadRevisionId: revision.id, unreadDiscussionAuthors: [{ kind: 'freelancer', id: 'profile', name: 'Creator', count: 1, firstUnreadRevisionId: revision.id }] })
     await reviewSubmission(db, row.id, { expectedRevision: 1, decision: 'approved', reason: '', reviewerId: 'staff-b', reviewerName: 'B', requestId: 'review-new-message' })
     expect((await unreadDiscussionCounts(db, [row.id], author)).get(row.id)?.unreadDiscussionCount).toBe(1)
+    const staffUnread = (await unreadDiscussionCounts(db, [row.id], viewer)).get(row.id)!
+    expect(staffUnread.unreadDiscussionAuthors.map(person => [person.kind, person.id, person.count])).toEqual([['freelancer', 'profile', 1], ['staff', 'staff-b', 1]])
+    expect(staffUnread.unreadDiscussionAuthors.reduce((sum, person) => sum + person.count, 0)).toBe(staffUnread.unreadDiscussionCount)
     await db.update(teamMembers).set({ role: 'viewer' }).where(eq(teamMembers.id, 'staff-a'))
     await expect(markDiscussionRead(db, row.id, revision.id, fourth.id, viewer)).rejects.toThrow()
     await db.delete(appSettings).where(eq(appSettings.key, 'discussion_unread_baseline'))

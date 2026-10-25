@@ -4,7 +4,7 @@ const mocks = vi.hoisted(() => ({ identity: vi.fn(), role: vi.fn(), subscribe: v
 vi.mock('@/lib/discussion-followers', () => ({ discussionNotifications: mocks.notifications }))
 vi.mock('next/headers', () => ({ cookies: async () => ({ get: mocks.cookie }) }))
 vi.mock('@/db', () => ({ getDbOrThrow: async () => ({}) }))
-vi.mock('@/lib/freelancer-auth', () => ({ freelancerIdentity: mocks.identity }))
+vi.mock('@/lib/creator-portal-auth', () => ({ creatorPortalIdentity: mocks.identity }))
 vi.mock('@/lib/api-auth-middleware', () => ({ requireRoleWithToken: mocks.role }))
 vi.mock('@/lib/creator-space-events', () => ({ subscribeCreatorSpace: mocks.subscribe, creatorSpaceListenerReady: () => true }))
 beforeEach(() => { vi.useFakeTimers(); vi.clearAllMocks(); mocks.cookie.mockReturnValue({ value: 'synthetic-token' }); mocks.identity.mockResolvedValue({ id: 'owner-a' }) })

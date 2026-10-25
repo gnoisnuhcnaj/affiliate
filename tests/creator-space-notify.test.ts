@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { sql } from 'drizzle-orm'
 import { createTestDb } from './helpers/test-db'
-import { creators, freelancerProfiles, products } from '@/db/schema'
-import { createSubmission } from '@/lib/freelance-submissions'
-import { postDiscussionMessage } from '@/lib/freelance-discussion'
-import { submissionHistory } from '@/lib/freelance-submissions'
+import { creators, creatorPortalProfiles, products } from '@/db/schema'
+import { createSubmission } from '@/lib/creator-space-submissions'
+import { postDiscussionMessage } from '@/lib/creator-space-discussion'
+import { submissionHistory } from '@/lib/creator-space-submissions'
 import { parseCreatorSpaceMessage, parseCreatorSpaceChange } from '@/lib/creator-space-events'
 
 describe('Creator Space transaction notifications', () => {
@@ -14,7 +14,7 @@ describe('Creator Space transaction notifications', () => {
     const stop = await db.$client.listen('creator_space_changes', (payload) => received.push(payload))
     try {
       await db.insert(creators).values({ id: 'creator', name: 'Creator', nameKey: 'creator', employmentStatus: 'freelance', dateJoin: '2026-10-01' })
-      await db.insert(freelancerProfiles).values({ id: 'owner', creatorId: 'creator', username: 'owner', passwordHash: 'synthetic' })
+      await db.insert(creatorPortalProfiles).values({ id: 'owner', creatorId: 'creator', username: 'owner', passwordHash: 'synthetic' })
       await db.insert(products).values({ id: 'p', name: 'Product', brand: 'Brand', photoFilename: 'p.jpg', shopeeLink: 'https://example.com', picName: 'PIC' })
       const row = await createSubmission(db, 'owner', { brand: 'Brand', driveUrl: 'drive.google.com/file/d/FILE_ID_001/view' })
       await viWait(() => received.length > 0)

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 const read = (file: string) => readFileSync(new URL(`../components/${file}`, import.meta.url), 'utf8')
 
 describe('Team ReUI data grids', () => {
-  for (const file of ['team-panel.tsx', 'freelancer-management-panel.tsx']) {
+  for (const file of ['team-panel.tsx', 'creator-portal-management-panel.tsx']) {
     it(`${file} reuses native column headers and the installed grid composition`, () => {
       const source = read(file)
       expect(source).toContain('features: dataGridFeatures')

@@ -4,7 +4,7 @@ const review = vi.hoisted(() => vi.fn())
 vi.mock('@/db', () => ({ getDbOrThrow: async () => ({}) }))
 vi.mock('@/lib/api-auth-middleware', () => ({ requireRole: async () => ({ ok: true, member: { id: 'staff', name: 'Staff' } }) }))
 vi.mock('@/lib/session-config', () => ({ sessionSecret: () => 'synthetic-secret' }))
-vi.mock('@/lib/freelance-submissions', () => ({ reviewSubmission: review, submissionHistory: vi.fn() }))
+vi.mock('@/lib/creator-space-submissions', () => ({ reviewSubmission: review, submissionHistory: vi.fn() }))
 afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks() })
 describe('review canonical origin', () => {
   it('accepts configured public origin and rejects foreign and oversized requests', async () => {

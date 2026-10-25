@@ -21,7 +21,7 @@ describe('login realm selection contract', () => {
   })
   it('preserves separate APIs and Creator redirect instead of using Staff next', () => {
     expect(form).toContain('/api/auth/login?next=')
-    expect(form).toContain("'/api/freelance/auth/login'")
+    expect(form).toContain("'/api/creator-space/auth/login'")
     expect(form).toContain("router.replace('/creator-space')")
     expect(form).toContain('clearCurrentUserCache()')
     expect(form).toContain('Lupa password? Hubungi pengelola.')

@@ -4,8 +4,8 @@ import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
 import { requireRoleWithToken } from './api-auth-middleware'
 import { SESSION_COOKIE } from './dashboard-auth'
-import { freelancerIdentity } from './freelancer-auth'
-import { FREELANCER_COOKIE } from './freelancer-session'
+import { creatorPortalIdentity } from './creator-portal-auth'
+import { CREATOR_PORTAL_COOKIE } from './creator-portal-session'
 import { sameOriginMutation } from './auth/request-security'
 import { discussionNotifications } from './discussion-followers'
 import { canAccessPage } from './pages'
@@ -15,11 +15,11 @@ export async function creatorSpaceStream(request: Request, mode: 'staff' | 'crea
   const origin = request.headers.get('origin')
   if ((origin && !sameOriginMutation(request)) || request.headers.get('sec-fetch-site') === 'cross-site') return NextResponse.json({ error: 'Origin ditolak' }, { status: 403 })
   const jar = await cookies()
-  const token = jar.get(mode === 'staff' ? SESSION_COOKIE : FREELANCER_COOKIE)?.value
+  const token = jar.get(mode === 'staff' ? SESSION_COOKIE : CREATOR_PORTAL_COOKIE)?.value
   const db = await getDbOrThrow()
   const authorize = async (): Promise<{ ownerId: string | null; staffId?: string } | null> => {
     if (mode === 'creator') {
-      const identity = await freelancerIdentity(db, token)
+      const identity = await creatorPortalIdentity(db, token)
       return identity ? { ownerId: identity.id } : null
     }
     const gate = await requireRoleWithToken('editor', token, db)

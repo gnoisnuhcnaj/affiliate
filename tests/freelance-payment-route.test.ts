@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({ role: vi.fn(), secret: vi.fn(), db: vi.fn(), p
 vi.mock('@/lib/api-auth-middleware', () => ({ requireRole: mocks.role }))
 vi.mock('@/lib/session-config', () => ({ sessionSecret: mocks.secret }))
 vi.mock('@/db', () => ({ getDbOrThrow: mocks.db }))
-vi.mock('@/lib/freelance-payment', () => ({ markFreelancePaid: mocks.pay }))
+vi.mock('@/lib/creator-space-payment', () => ({ markCreatorSpacePaid: mocks.pay }))
 const params = { params: Promise.resolve({ id: 'submission' }) }
 const request = (body: unknown, origin = 'http://localhost') => new Request('http://localhost/api/freelance-review/submission/payment', { method: 'POST', headers: { origin, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 beforeEach(() => {

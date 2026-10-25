@@ -6,7 +6,7 @@ import { z } from 'zod'
 import { composePersonName, isReservedPersonUsername, personUsernameCandidate } from './person-name'
 import type { DbConnection } from '@/db'
 import { businessDateToday } from '@/lib/day-window'
-import { creators, freelancerProfiles, iamApplications, iamAudit, iamGrants, iamIdentities, iamInvitationClaimSessions, iamInvitations, iamMemberships, iamOrganizations, iamPrincipalMappings, iamProvisionOperations, teamMembers } from '@/db/schema'
+import { creators, creatorPortalProfiles, iamApplications, iamAudit, iamGrants, iamIdentities, iamInvitationClaimSessions, iamInvitations, iamMemberships, iamOrganizations, iamPrincipalMappings, iamProvisionOperations, teamMembers } from '@/db/schema'
 import { requireCompanyOwner } from './admin-access'
 import type { AuthRealm } from './provider'
 import type { SupabaseRuntimeConfig } from './runtime-config'
@@ -35,7 +35,7 @@ async function uniqueUsername(db: DbConnection, realm: AuthRealm, person: Return
       if (!team.length && !identity.length) return username
     } else {
       const [profile, identity] = await Promise.all([
-        db.select({ id: freelancerProfiles.id }).from(freelancerProfiles).where(eq(freelancerProfiles.username, username)).limit(1),
+        db.select({ id: creatorPortalProfiles.id }).from(creatorPortalProfiles).where(eq(creatorPortalProfiles.username, username)).limit(1),
         db.select({ id: iamIdentities.id }).from(iamIdentities).where(and(eq(iamIdentities.realm, realm), eq(iamIdentities.username, username))).limit(1),
       ])
       if (!profile.length && !identity.length) return username
@@ -118,7 +118,7 @@ export async function claimInvitation(
       await tx.insert(creators).values({ id: principalId, name: person.name, firstName, lastName,
         nameKey: person.name.toLowerCase(), employmentStatus: 'freelance', dateJoin: reservedSnapshot.dateJoin, archivedAt: claimTimestamp,
         createdAt: claimTimestamp, updatedAt: claimTimestamp })
-      await tx.insert(freelancerProfiles).values({ id: creatorProfileId, creatorId: principalId, username: createdUsername,
+      await tx.insert(creatorPortalProfiles).values({ id: creatorProfileId, creatorId: principalId, username: createdUsername,
         passwordHash: unusableLegacyPassword(), archivedAt: claimTimestamp, createdAt: claimTimestamp, updatedAt: claimTimestamp })
     }
     await tx.insert(iamPrincipalMappings).values({ id: mappingId, organizationId: config.organizationId, applicationId: config.applicationId,
@@ -204,7 +204,7 @@ async function finalizeInvitation(db: DbConnection, config: SupabaseRuntimeConfi
         staff.name !== snapshot.name || staff.status !== 'inactive' || staff.role !== 'viewer' || staff.passwordHash !== null ||
         staff.allowedPages !== null || staff.canManageAffiliateLinks) throw new Error('Reservasi staff berubah')
     } else {
-      const [profile] = await tx.select().from(freelancerProfiles).where(eq(freelancerProfiles.id, mapping.creatorProfileId ?? '')).limit(1)
+      const [profile] = await tx.select().from(creatorPortalProfiles).where(eq(creatorPortalProfiles.id, mapping.creatorProfileId ?? '')).limit(1)
       const [creator] = await tx.select().from(creators).where(eq(creators.id, profile?.creatorId ?? '')).limit(1)
       if (!profile || !creator || !snapshot.profileId || !snapshot.creatorId || profile.id !== snapshot.profileId || creator.id !== snapshot.creatorId ||
         profile.username !== snapshot.username || profile.archivedAt !== snapshot.profileArchivedAt || creator.archivedAt !== snapshot.creatorArchivedAt || creator.name !== snapshot.name ||
@@ -226,8 +226,8 @@ async function finalizeInvitation(db: DbConnection, config: SupabaseRuntimeConfi
       await tx.insert(iamMemberships).values({ organizationId: config.organizationId, identityId: identity.id, role: 'member' })
       await tx.insert(iamGrants).values({ organizationId: config.organizationId, applicationId: config.applicationId, identityId: identity.id })
     } else {
-      const [profile] = await tx.update(freelancerProfiles).set({ archivedAt: null, revision: sql`${freelancerProfiles.revision} + 1`, updatedAt: new Date().toISOString() })
-        .where(and(eq(freelancerProfiles.id, snapshot.profileId!), eq(freelancerProfiles.revision, invitation.profileRevision!), eq(freelancerProfiles.archivedAt, snapshot.profileArchivedAt!))).returning()
+      const [profile] = await tx.update(creatorPortalProfiles).set({ archivedAt: null, revision: sql`${creatorPortalProfiles.revision} + 1`, updatedAt: new Date().toISOString() })
+        .where(and(eq(creatorPortalProfiles.id, snapshot.profileId!), eq(creatorPortalProfiles.revision, invitation.profileRevision!), eq(creatorPortalProfiles.archivedAt, snapshot.profileArchivedAt!))).returning()
       const [creator] = await tx.update(creators).set({ archivedAt: null, revision: sql`${creators.revision} + 1`, updatedAt: new Date().toISOString() })
         .where(and(eq(creators.id, snapshot.creatorId!), eq(creators.revision, invitation.principalRevision!), eq(creators.archivedAt, snapshot.creatorArchivedAt!))).returning()
       if (!profile || !creator) throw new Error('Reservasi creator berubah')

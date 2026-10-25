@@ -48,7 +48,7 @@ export function LoginForm({ authEnabled, initialRealm = null }: { authEnabled: b
     setError(null)
     try {
       const next = searchParams.get('next') ?? '/'
-      const endpoint = realm === 'staff' ? `/api/auth/login?next=${encodeURIComponent(next)}` : '/api/freelance/auth/login'
+      const endpoint = realm === 'staff' ? `/api/auth/login?next=${encodeURIComponent(next)}` : '/api/creator-space/auth/login'
       const response = await fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username, password }) })
       const data = await response.json().catch(() => null) as { error?: string; next?: string } | null
       if (!response.ok) { setError(data?.error ?? 'Login gagal'); return }

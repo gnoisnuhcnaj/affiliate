@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
 import { requireRole } from '@/lib/api-auth-middleware'
-import { getFreelanceMediaStatus, stageFreelanceMedia } from '@/lib/freelance-content-import'
+import { getCreatorSpaceMediaStatus, stageCreatorSpaceMedia } from '@/lib/creator-space-content-import'
 
 export const maxDuration = 300
 export const dynamic = 'force-dynamic'
@@ -12,7 +12,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   if (!gate.ok) return gate.response
   const revision = Number(new URL(request.url).searchParams.get('expectedRevision'))
   if (!validRevision(revision)) return NextResponse.json({ error: 'Versi kiriman tidak valid' }, { status: 400 })
-  try { return NextResponse.json(await getFreelanceMediaStatus(await getDbOrThrow(), (await params).id, revision), { headers: { 'Cache-Control': 'no-store' } }) }
+  try { return NextResponse.json(await getCreatorSpaceMediaStatus(await getDbOrThrow(), (await params).id, revision), { headers: { 'Cache-Control': 'no-store' } }) }
   catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : 'Status upload belum dapat diperiksa' }, { status: 409, headers: { 'Cache-Control': 'no-store' } }) }
 }
 
@@ -22,7 +22,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const body: { expectedRevision?: unknown } | null = await request.json().catch(() => null)
   if (!body || !validRevision(body.expectedRevision)) return NextResponse.json({ error: 'Versi kiriman tidak valid' }, { status: 400 })
   try {
-    const result = await stageFreelanceMedia(await getDbOrThrow(), (await params).id, body.expectedRevision)
+    const result = await stageCreatorSpaceMedia(await getDbOrThrow(), (await params).id, body.expectedRevision)
     return NextResponse.json(result, { status: result.status === 'importing' ? 202 : 200, headers: { 'Cache-Control': 'no-store' } })
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Upload belum dapat dimulai'

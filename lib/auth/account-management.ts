@@ -1,7 +1,7 @@
 import 'server-only'
 import { and, eq, inArray, isNull } from 'drizzle-orm'
 import type { DbConnection } from '@/db'
-import { creators, freelancerProfiles, iamAudit, iamGrants, iamIdentities, iamMemberships, iamPrincipalMappings, iamProvisionOperations, teamMembers } from '@/db/schema'
+import { creators, creatorPortalProfiles, iamAudit, iamGrants, iamIdentities, iamMemberships, iamPrincipalMappings, iamProvisionOperations, teamMembers } from '@/db/schema'
 import { requireCompanyOwner } from './admin-access'
 import { readAuthRuntimeConfig } from './runtime-config'
 import type { AuthRealm } from './provider'
@@ -68,9 +68,9 @@ export async function listPrincipalAuthViews(db: DbConnection, realm: AuthRealm,
           .where(and(eq(teamMembers.id, row.mapping.staffId), eq(teamMembers.type, 'human'), eq(teamMembers.status, 'active'))).limit(1)
         principalEligible = Boolean(member)
       } else if (hasRequiredGrant && realm === 'creator' && row.mapping.creatorProfileId) {
-        const [profile] = await db.select({ id: freelancerProfiles.id }).from(freelancerProfiles)
-          .innerJoin(creators, eq(creators.id, freelancerProfiles.creatorId))
-          .where(and(eq(freelancerProfiles.id, row.mapping.creatorProfileId), isNull(freelancerProfiles.archivedAt), isNull(creators.archivedAt), eq(creators.employmentStatus, 'freelance'))).limit(1)
+        const [profile] = await db.select({ id: creatorPortalProfiles.id }).from(creatorPortalProfiles)
+          .innerJoin(creators, eq(creators.id, creatorPortalProfiles.creatorId))
+          .where(and(eq(creatorPortalProfiles.id, row.mapping.creatorProfileId), isNull(creatorPortalProfiles.archivedAt), isNull(creators.archivedAt), eq(creators.employmentStatus, 'freelance'))).limit(1)
         principalEligible = Boolean(profile)
       }
     }

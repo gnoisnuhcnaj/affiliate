@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { getDbOrThrow } from '@/db'
 import { requireRole } from '@/lib/api-auth-middleware'
-import { createFreelancer, listFreelancers } from '@/lib/api-freelancers'
+import { createCreatorProfile, listCreatorProfiles } from '@/lib/api-creator-profiles'
 import { getAccountManagement, listPrincipalAuthViews } from '@/lib/auth/account-management'
 import { readAuthRuntimeConfig } from '@/lib/auth/runtime-config'
 import { readAuthJson, sameOriginMutation } from '@/lib/auth/request-security'
@@ -14,12 +14,12 @@ export async function GET() {
   if (!gate.ok) return gate.response
   try {
     const db = await getDbOrThrow()
-    const freelancers = await listFreelancers(db)
+    const freelancers = await listCreatorProfiles(db)
     const accountManagement = await getAccountManagement(db, gate.member.id)
     const auth = await listPrincipalAuthViews(db, 'creator', freelancers.map(freelancer => freelancer.id), gate.member.id, accountManagement)
     return NextResponse.json({ freelancers: freelancers.map(freelancer => ({ ...freelancer, auth: auth.get(freelancer.id) ?? { state: 'none' }, email: auth.get(freelancer.id)?.email, emailVerified: auth.get(freelancer.id)?.emailVerified })), accountManagement }, { headers: noStore })
   } catch {
-    return NextResponse.json({ error: 'Data freelancer tidak dapat dimuat' }, { status: 503, headers: noStore })
+    return NextResponse.json({ error: 'Data akun Creator tidak dapat dimuat' }, { status: 503, headers: noStore })
   }
 }
 
@@ -33,7 +33,7 @@ export async function POST(request: Request) {
     if (config.provider === 'supabase') return NextResponse.json({ error: 'Pembuatan login langsung dihentikan. Gunakan undangan Creator.' }, { status: 410, headers: noStore })
     const parsed = createSchema.safeParse(await readAuthJson(request))
     if (!parsed.success) return NextResponse.json({ error: 'Nama, Username dan password diperlukan' }, { status: 400, headers: noStore })
-    const result = await createFreelancer(await getDbOrThrow(), parsed.data)
+    const result = await createCreatorProfile(await getDbOrThrow(), parsed.data)
     return NextResponse.json(result, { status: 201, headers: noStore })
   } catch {
     return NextResponse.json({ error: 'Data tidak valid atau Username sudah dipakai' }, { status: 409, headers: noStore })

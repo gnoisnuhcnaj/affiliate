@@ -3,7 +3,7 @@ import { isValidAccountPassword } from '@/lib/auth/password-policy'
 import { randomUUID } from 'node:crypto'
 import { and, eq, isNull, sql } from 'drizzle-orm'
 import type { DbConnection } from '@/db'
-import { creators, freelancerProfiles, iamAudit, iamGrants, iamIdentities, iamSessions, teamMembers } from '@/db/schema'
+import { creators, creatorPortalProfiles, iamAudit, iamGrants, iamIdentities, iamSessions, teamMembers } from '@/db/schema'
 import { requireCompanyOwner } from './admin-access'
 import { findPrincipalEnrollment } from './identity-store'
 import type { AuthRealm } from './provider'
@@ -27,7 +27,7 @@ export async function resetEnrolledPassword(
     const [grant] = await db.select().from(iamGrants).where(and(eq(iamGrants.identityId, enrollment.identity.id), eq(iamGrants.organizationId, input.organizationId), eq(iamGrants.applicationId, input.applicationId), eq(iamGrants.active, true)))
     if (!member || !grant) throw new Error('Staff tidak aktif atau tidak memiliki akses aplikasi')
   } else {
-    const [profile] = await db.select().from(freelancerProfiles).innerJoin(creators, eq(creators.id, freelancerProfiles.creatorId)).where(and(eq(freelancerProfiles.id, input.principalId), isNull(freelancerProfiles.archivedAt), isNull(creators.archivedAt), eq(creators.employmentStatus, 'freelance')))
+    const [profile] = await db.select().from(creatorPortalProfiles).innerJoin(creators, eq(creators.id, creatorPortalProfiles.creatorId)).where(and(eq(creatorPortalProfiles.id, input.principalId), isNull(creatorPortalProfiles.archivedAt), isNull(creators.archivedAt), eq(creators.employmentStatus, 'freelance')))
     if (!profile) throw new Error('Creator tidak aktif')
   }
   const identity = enrollment.identity

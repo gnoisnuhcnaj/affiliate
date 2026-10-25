@@ -1,9 +1,9 @@
 import 'server-only'
 import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm'
 import type { DbConnection } from '@/db'
-import { creators, freelanceDiscussionFollowers as followers, freelanceDiscussionMessages as messages, freelanceSubmissions as submissions, freelanceSubmissionRevisions as revisions, teamMembers } from '@/db/schema'
+import { creators, creatorSpaceDiscussionFollowers as followers, creatorSpaceDiscussionMessages as messages, creatorSpaceSubmissions as submissions, creatorSpaceSubmissionRevisions as revisions, teamMembers } from '@/db/schema'
 import { canAccessPage } from './pages'
-import type { DiscussionFollower, DiscussionNotification } from './freelance-types'
+import type { DiscussionFollower, DiscussionNotification } from './creator-space-types'
 import type { DiscussionViewer } from './discussion-unread'
 
 type Transaction = Parameters<Parameters<DbConnection['transaction']>[0]>[0]

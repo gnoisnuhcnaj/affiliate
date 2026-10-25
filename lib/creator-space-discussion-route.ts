@@ -2,7 +2,7 @@ import 'server-only'
 import { NextResponse } from 'next/server'
 import type { DbConnection } from '@/db'
 import { sameOriginMutation } from './auth/request-security'
-import { listDiscussionMessages, postDiscussionMessage, type DiscussionAuthor } from './freelance-discussion'
+import { listDiscussionMessages, postDiscussionMessage, type DiscussionAuthor } from './creator-space-discussion'
 export async function discussionGet(request: Request, db: DbConnection, id: string, ownerId?: string, viewer?: { kind: DiscussionAuthor['kind']; id: string }) {
   const params = new URL(request.url).searchParams
   const cursor = params.get('cursor') ?? undefined

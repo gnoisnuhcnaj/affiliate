@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import { canonicalDriveFileUrl } from './freelance-types'
+import { canonicalDriveFileUrl } from './creator-space-types'
 import { MAX_PHOTO_BYTES } from './photos'
 import { MAX_VIDEO_BYTES } from './video-upload'
 

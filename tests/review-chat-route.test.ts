@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({ role: vi.fn(), secret: vi.fn(), db: vi.fn(), r
 vi.mock('@/lib/api-auth-middleware', () => ({ requireRole: mocks.role }))
 vi.mock('@/lib/session-config', () => ({ sessionSecret: mocks.secret }))
 vi.mock('@/db', () => ({ getDbOrThrow: mocks.db }))
-vi.mock('@/lib/freelance-submissions', () => ({ reviewSubmission: mocks.review, submissionHistory: vi.fn() }))
+vi.mock('@/lib/creator-space-submissions', () => ({ reviewSubmission: mocks.review, submissionHistory: vi.fn() }))
 const params = { params: Promise.resolve({ id: 'submission' }) }
 const input = { decision: 'approved', reason: '', expectedRevision: 1, requestId: 'review-request-001' }
 const request = (body: unknown, origin = 'http://localhost') => new Request('http://localhost/api/freelance-review/submission', { method: 'PATCH', headers: { origin, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })

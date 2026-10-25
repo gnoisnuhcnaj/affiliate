@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { createTestDb } from './helpers/test-db'
-import { creators, freelancerProfiles, products, teamMembers } from '@/db/schema'
-import { createSubmission, reviseSubmission, reviewSubmission, submissionHistory } from '@/lib/freelance-submissions'
-import { listDiscussionMessages, postDiscussionMessage } from '@/lib/freelance-discussion'
+import { creators, creatorPortalProfiles, products, teamMembers } from '@/db/schema'
+import { createSubmission, reviseSubmission, reviewSubmission, submissionHistory } from '@/lib/creator-space-submissions'
+import { listDiscussionMessages, postDiscussionMessage } from '@/lib/creator-space-discussion'
 
 describe('structured discussion status events', () => {
   it('emits submitted/review/revised events in their own room without guessing chat text', async () => {
     const db = await createTestDb()
     await db.insert(creators).values({ id: 'c', name: 'Creator', nameKey: 'creator', employmentStatus: 'freelance', dateJoin: '2026-10-01' })
-    await db.insert(freelancerProfiles).values({ id: 'f', creatorId: 'c', username: 'creator', passwordHash: 'synthetic' })
+    await db.insert(creatorPortalProfiles).values({ id: 'f', creatorId: 'c', username: 'creator', passwordHash: 'synthetic' })
     await db.insert(products).values({ id: 'p', name: 'Product', brand: 'Brand', photoFilename: 'p.jpg', shopeeLink: 'https://example.com', picName: 'PIC' })
     await db.insert(teamMembers).values({ id: 'staff', name: 'Reviewer', type: 'human', role: 'editor', status: 'active' })
     const row = await createSubmission(db, 'f', { brand: 'Brand', driveUrl: 'drive.google.com/file/d/FILE_ID_001/view' })

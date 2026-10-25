@@ -1,7 +1,7 @@
 'use client'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/reui/alert'
-import { discussionDate, discussionClock, type DiscussionStatusEvent } from '@/lib/freelance-types'
+import { discussionDate, discussionClock, type DiscussionStatusEvent } from '@/lib/creator-space-types'
 
 export function DiscussionStatusCard({ event, sequence, occurredAt }: { event: DiscussionStatusEvent; sequence: number; occurredAt: string }) {
   const title = event.status === 'need_review' ? 'Need Review' : event.status === 'approved' ? 'Approve' : 'Need Revise'

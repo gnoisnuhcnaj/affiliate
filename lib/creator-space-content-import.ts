@@ -2,7 +2,7 @@ import 'server-only'
 import { and, desc, eq, inArray, sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
-import { contentProducts, contents, creators, freelanceImportAttempts, freelanceSubmissionRevisions, freelanceSubmissions, products, teamMembers } from '@/db/schema'
+import { contentProducts, contents, creators, creatorSpaceImportAttempts, creatorSpaceSubmissionRevisions, creatorSpaceSubmissions, products, teamMembers } from '@/db/schema'
 import { downloadDriveMedia } from './drive-media-import'
 import { probeStorageObject, r2Configured, uploadImportedMedia } from './r2'
 import { parseCreationMethod, productLinkRow, safePhotoFilename } from './photos'
@@ -12,13 +12,13 @@ import { mediaRegistrationOperations } from '@/db/schema'
 import { copyMediaObject } from './r2'
 import { validateCreatorAssignment } from './api-creators'
 import { assignContentTags, parseTagIds, validateContentTags } from './api-tags'
-import { stagedMediaSnapshot, type FreelanceMediaStatus, type StagedMediaSnapshot, type ImportProgress } from './freelance-import-types'
+import { stagedMediaSnapshot, type CreatorSpaceMediaStatus, type StagedMediaSnapshot, type ImportProgress } from './creator-space-import-types'
 
-type Attempt = typeof freelanceImportAttempts.$inferSelect
+type Attempt = typeof creatorSpaceImportAttempts.$inferSelect
 type ImportDeps = { download?: typeof downloadDriveMedia; upload?: typeof uploadImportedMedia; probe?: typeof probeStorageObject; storageReady?: () => boolean }
 interface ImportInput { attemptId: string; expectedRevision: number; productIds: string[]; picMemberId: string; creationMethod: string; tagIds?: string[] }
 
-function attemptView(attempt: Attempt, revision: number, sourceRevisionId: string): FreelanceMediaStatus {
+function attemptView(attempt: Attempt, revision: number, sourceRevisionId: string): CreatorSpaceMediaStatus {
   const snapshot = stagedMediaSnapshot(attempt.snapshot)
   if (!snapshot) return { status: 'unknown', attemptId: attempt.id, error: 'Impor lama perlu diperiksa sebelum diulang.' }
   if (snapshot.revision !== revision || snapshot.sourceRevisionId !== sourceRevisionId) return { status: 'stale', attemptId: attempt.id, error: 'Versi kiriman berubah. Periksa media sebelum melanjutkan.' }
@@ -28,7 +28,7 @@ function attemptView(attempt: Attempt, revision: number, sourceRevisionId: strin
 }
 
 async function approvedSource(db: DbConnection, id: string, expectedRevision: number) {
-  const [row] = await db.select().from(freelanceSubmissions).where(eq(freelanceSubmissions.id, id))
+  const [row] = await db.select().from(creatorSpaceSubmissions).where(eq(creatorSpaceSubmissions.id, id))
   if (!row) throw new Error('Kiriman tidak ditemukan')
   if (row.linkedContentId) return { row, revision: null }
   if (row.status !== 'approved') throw new Error('Hanya kiriman Approve dapat diregistrasikan')
@@ -36,31 +36,31 @@ async function approvedSource(db: DbConnection, id: string, expectedRevision: nu
   await validateCreatorAssignment(db, row.creatorId)
   const [creator] = await db.select().from(creators).where(eq(creators.id, row.creatorId))
   if (!creator || creator.archivedAt || creator.employmentStatus !== 'freelance') throw new Error('Creator tidak aktif')
-  const [revision] = await db.select().from(freelanceSubmissionRevisions).where(and(eq(freelanceSubmissionRevisions.submissionId, id), eq(freelanceSubmissionRevisions.sequence, row.latestSequence)))
+  const [revision] = await db.select().from(creatorSpaceSubmissionRevisions).where(and(eq(creatorSpaceSubmissionRevisions.submissionId, id), eq(creatorSpaceSubmissionRevisions.sequence, row.latestSequence)))
   if (!revision) throw new Error('Versi approved tidak ditemukan')
   return { row, revision }
 }
 
-export async function getFreelanceMediaStatus(db: DbConnection, id: string, expectedRevision: number): Promise<FreelanceMediaStatus> {
+export async function getCreatorSpaceMediaStatus(db: DbConnection, id: string, expectedRevision: number): Promise<CreatorSpaceMediaStatus> {
   const { row, revision } = await approvedSource(db, id, expectedRevision)
   if (row.linkedContentId) return { status: 'completed', contentId: row.linkedContentId }
   if (!revision) throw new Error('Versi approved tidak ditemukan')
-  const [attempt] = await db.select().from(freelanceImportAttempts).where(eq(freelanceImportAttempts.submissionId, id)).orderBy(desc(freelanceImportAttempts.createdAt), desc(freelanceImportAttempts.id)).limit(1)
+  const [attempt] = await db.select().from(creatorSpaceImportAttempts).where(eq(creatorSpaceImportAttempts.submissionId, id)).orderBy(desc(creatorSpaceImportAttempts.createdAt), desc(creatorSpaceImportAttempts.id)).limit(1)
   return attempt ? attemptView(attempt, row.revision, revision.id) : { status: 'idle' }
 }
 
-export async function stageFreelanceMedia(db: DbConnection, id: string, expectedRevision: number, deps: ImportDeps = {}): Promise<FreelanceMediaStatus> {
+export async function stageCreatorSpaceMedia(db: DbConnection, id: string, expectedRevision: number, deps: ImportDeps = {}): Promise<CreatorSpaceMediaStatus> {
   if (!(deps.storageReady ?? r2Configured)()) throw new Error('Object storage belum dikonfigurasi')
   const claim = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`freelance:${id}`}))`)
     const { row, revision } = await approvedSource(tx as DbConnection, id, expectedRevision)
-    if (row.linkedContentId) return { view: { status: 'completed', contentId: row.linkedContentId } as FreelanceMediaStatus }
+    if (row.linkedContentId) return { view: { status: 'completed', contentId: row.linkedContentId } as CreatorSpaceMediaStatus }
     if (!revision) throw new Error('Versi approved tidak ditemukan')
-    const [active] = await tx.select().from(freelanceImportAttempts).where(and(eq(freelanceImportAttempts.submissionId, id), inArray(freelanceImportAttempts.status, ['importing', 'unknown', 'ready', 'stale']))).orderBy(desc(freelanceImportAttempts.createdAt)).limit(1)
+    const [active] = await tx.select().from(creatorSpaceImportAttempts).where(and(eq(creatorSpaceImportAttempts.submissionId, id), inArray(creatorSpaceImportAttempts.status, ['importing', 'unknown', 'ready', 'stale']))).orderBy(desc(creatorSpaceImportAttempts.createdAt)).limit(1)
     if (active) return { view: attemptView(active, row.revision, revision.id) }
     const attemptId = nanoid()
     const snapshot: StagedMediaSnapshot = { format: 'staged-media-v1', revision: row.revision, sourceRevisionId: revision.id, creatorId: row.creatorId }
-    await tx.insert(freelanceImportAttempts).values({ id: attemptId, submissionId: id, status: 'importing', snapshot })
+    await tx.insert(creatorSpaceImportAttempts).values({ id: attemptId, submissionId: id, status: 'importing', snapshot })
     return { attemptId, snapshot, driveUrl: revision.driveUrl }
   })
   if ('view' in claim && claim.view) return claim.view
@@ -71,7 +71,7 @@ export async function stageFreelanceMedia(db: DbConnection, id: string, expected
   let uploaded = false
   let lastProgressAt = 0
   const report = async (progress: ImportProgress) => {
-    try { await db.update(freelanceImportAttempts).set({ progress }).where(and(eq(freelanceImportAttempts.id, claim.attemptId), eq(freelanceImportAttempts.status, 'importing'))) } catch { /* Telemetry must not change the upload outcome. */ }
+    try { await db.update(creatorSpaceImportAttempts).set({ progress }).where(and(eq(creatorSpaceImportAttempts.id, claim.attemptId), eq(creatorSpaceImportAttempts.status, 'importing'))) } catch { /* Telemetry must not change the upload outcome. */ }
   }
   try {
     await report({ stage: 'downloading' })
@@ -83,7 +83,7 @@ export async function stageFreelanceMedia(db: DbConnection, id: string, expected
     await report({ stage: 'validating' })
     key = stagedObjectKey(claim.attemptId, nanoid(), media.extension)
     const snapshot: StagedMediaSnapshot = { ...claim.snapshot, media: { kind: media.kind, mime: media.mime, extension: media.extension, size: media.size } }
-    await db.update(freelanceImportAttempts).set({ objectKey: key, snapshot, updatedAt: new Date().toISOString() }).where(eq(freelanceImportAttempts.id, claim.attemptId))
+    await db.update(creatorSpaceImportAttempts).set({ objectKey: key, snapshot, updatedAt: new Date().toISOString() }).where(eq(creatorSpaceImportAttempts.id, claim.attemptId))
     await report({ stage: 'uploading' })
     uploadStarted = true
     await (deps.upload ?? uploadImportedMedia)(key, media.filename, media.mime, media.size)
@@ -93,7 +93,7 @@ export async function stageFreelanceMedia(db: DbConnection, id: string, expected
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`freelance:${id}`}))`)
       const { row, revision } = await approvedSource(tx as DbConnection, id, expectedRevision)
       if (row.linkedContentId || revision?.id !== snapshot.sourceRevisionId || row.creatorId !== snapshot.creatorId) throw new Error('Versi impor berubah')
-      await tx.update(freelanceImportAttempts).set({ status: 'ready', updatedAt: new Date().toISOString() }).where(and(eq(freelanceImportAttempts.id, claim.attemptId), eq(freelanceImportAttempts.status, 'importing')))
+      await tx.update(creatorSpaceImportAttempts).set({ status: 'ready', updatedAt: new Date().toISOString() }).where(and(eq(creatorSpaceImportAttempts.id, claim.attemptId), eq(creatorSpaceImportAttempts.status, 'importing')))
     })
     return { status: 'ready', attemptId: claim.attemptId, kind: media.kind, previewUrl: `/${media.kind === 'photo' ? 'photos' : 'videos'}/${encodedMediaKey(key)}` }
   } catch {
@@ -105,20 +105,20 @@ export async function stageFreelanceMedia(db: DbConnection, id: string, expected
       try { await (deps.probe ?? probeStorageObject)(key) } catch { /* Outcome remains unknown. */ }
     }
     try {
-      const [attempt] = await db.select().from(freelanceImportAttempts).where(eq(freelanceImportAttempts.id, claim.attemptId))
-      if (attempt?.status === 'ready' || attempt?.status === 'completed') return await getFreelanceMediaStatus(db, id, expectedRevision)
-      await db.update(freelanceImportAttempts).set({ status, error: status === 'failed' ? 'File tidak dapat diimpor; periksa akses Drive publik, format, ukuran dan koneksi.' : 'Hasil upload belum pasti; periksa status sebelum mengulangi.', updatedAt: new Date().toISOString() }).where(and(eq(freelanceImportAttempts.id, claim.attemptId), eq(freelanceImportAttempts.status, 'importing')))
+      const [attempt] = await db.select().from(creatorSpaceImportAttempts).where(eq(creatorSpaceImportAttempts.id, claim.attemptId))
+      if (attempt?.status === 'ready' || attempt?.status === 'completed') return await getCreatorSpaceMediaStatus(db, id, expectedRevision)
+      await db.update(creatorSpaceImportAttempts).set({ status, error: status === 'failed' ? 'File tidak dapat diimpor; periksa akses Drive publik, format, ukuran dan koneksi.' : 'Hasil upload belum pasti; periksa status sebelum mengulangi.', updatedAt: new Date().toISOString() }).where(and(eq(creatorSpaceImportAttempts.id, claim.attemptId), eq(creatorSpaceImportAttempts.status, 'importing')))
     } catch { /* Persisted importing remains blocked if the DB cannot confirm the outcome. */ }
     return { status: status === 'failed' ? 'failed' : 'unknown', attemptId: claim.attemptId, error: status === 'failed' ? 'File tidak dapat diimpor; periksa akses Drive publik dan format media.' : 'Hasil upload belum pasti — jangan ulangi sebelum diperiksa.' }
   } finally { try { await media?.cleanup() } catch { /* Temporary cleanup must not invalidate a successful upload. */ } }
 }
 
-export async function registerFreelanceContent(db: DbConnection, submissionId: string, input: ImportInput, deps: { copy?: typeof copyMediaObject; identity?: typeof import('./r2').mediaObjectIdentity } = {}) {
+export async function registerCreatorSpaceContent(db: DbConnection, submissionId: string, input: ImportInput, deps: { copy?: typeof copyMediaObject; identity?: typeof import('./r2').mediaObjectIdentity } = {}) {
   const tagIds = parseTagIds(input.tagIds ?? [])
   const method = parseCreationMethod(input.creationMethod)
   if (!method || !input.productIds.length || input.productIds.length > 30 || new Set(input.productIds).size !== input.productIds.length) throw new Error('Pilih metode creation dan produk yang valid')
   const source = await approvedSource(db, submissionId, input.expectedRevision)
-  const [staged] = await db.select().from(freelanceImportAttempts).where(and(eq(freelanceImportAttempts.id, input.attemptId), eq(freelanceImportAttempts.submissionId, submissionId)))
+  const [staged] = await db.select().from(creatorSpaceImportAttempts).where(and(eq(creatorSpaceImportAttempts.id, input.attemptId), eq(creatorSpaceImportAttempts.submissionId, submissionId)))
   if (!staged) throw new Error('Upload tidak ditemukan untuk kiriman ini')
   if (source.row.linkedContentId && staged.contentId === source.row.linkedContentId && staged.status === 'completed') return { contentId: staged.contentId, alreadyRegistered: true }
   const stagedSnapshot = stagedMediaSnapshot(staged.snapshot)
@@ -135,7 +135,7 @@ export async function registerFreelanceContent(db: DbConnection, submissionId: s
       await tx.execute(sql`select pg_advisory_xact_lock(74293)`)
       await tx.execute(sql`select pg_advisory_xact_lock(74294)`)
       const { row, revision } = await approvedSource(tx as DbConnection, submissionId, input.expectedRevision)
-      const [attempt] = await tx.select().from(freelanceImportAttempts).where(and(eq(freelanceImportAttempts.id, input.attemptId), eq(freelanceImportAttempts.submissionId, submissionId)))
+      const [attempt] = await tx.select().from(creatorSpaceImportAttempts).where(and(eq(creatorSpaceImportAttempts.id, input.attemptId), eq(creatorSpaceImportAttempts.submissionId, submissionId)))
       if (!attempt) throw new Error('Upload tidak ditemukan untuk kiriman ini')
       if (row.linkedContentId) {
         if (attempt.contentId !== row.linkedContentId || attempt.status !== 'completed') throw new Error('Kiriman sudah terdaftar melalui upload lain')
@@ -154,16 +154,16 @@ export async function registerFreelanceContent(db: DbConnection, submissionId: s
       await assignContentTags(tx as DbConnection, id, tagIds)
       const byId = new Map(selected.map((product) => [product.id, product]))
       await tx.insert(contentProducts).values(input.productIds.map((productId, index) => ({ id: nanoid(), contentId: id, ...productLinkRow(byId.get(productId)!, index + 1) })))
-      await tx.update(freelanceSubmissions).set({ linkedContentId: id, updatedAt: new Date().toISOString() }).where(eq(freelanceSubmissions.id, submissionId))
-      await tx.update(freelanceImportAttempts).set({ status: 'completed', contentId: id, updatedAt: new Date().toISOString() }).where(eq(freelanceImportAttempts.id, input.attemptId))
+      await tx.update(creatorSpaceSubmissions).set({ linkedContentId: id, updatedAt: new Date().toISOString() }).where(eq(creatorSpaceSubmissions.id, submissionId))
+      await tx.update(creatorSpaceImportAttempts).set({ status: 'completed', contentId: id, updatedAt: new Date().toISOString() }).where(eq(creatorSpaceImportAttempts.id, input.attemptId))
       await tx.update(mediaRegistrationOperations).set({ status: 'completed', updatedAt: new Date().toISOString() }).where(eq(mediaRegistrationOperations.id, reservation.operation.id))
       return { contentId: id, alreadyRegistered: false }
     })
   } catch (error) {
     // A lost commit response is reconciled read-only; never remove media on this path.
     try {
-      const [row] = await db.select().from(freelanceSubmissions).where(eq(freelanceSubmissions.id, submissionId))
-      const [attempt] = await db.select().from(freelanceImportAttempts).where(and(eq(freelanceImportAttempts.id, input.attemptId), eq(freelanceImportAttempts.submissionId, submissionId)))
+      const [row] = await db.select().from(creatorSpaceSubmissions).where(eq(creatorSpaceSubmissions.id, submissionId))
+      const [attempt] = await db.select().from(creatorSpaceImportAttempts).where(and(eq(creatorSpaceImportAttempts.id, input.attemptId), eq(creatorSpaceImportAttempts.submissionId, submissionId)))
       if (row?.linkedContentId && attempt?.status === 'completed' && attempt.contentId === row.linkedContentId) return { contentId: row.linkedContentId, alreadyRegistered: true }
     } catch { /* Preserve the attempt and object when readback is unavailable. */ }
     throw error

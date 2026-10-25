@@ -3,7 +3,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import type { DbConnection } from '@/db'
-import { creators, freelancerProfiles, iamApplications, iamIdentities, iamOrganizations, iamPrincipalMappings, iamSessions } from '@/db/schema'
+import { creators, creatorPortalProfiles, iamApplications, iamIdentities, iamOrganizations, iamPrincipalMappings, iamSessions } from '@/db/schema'
 import { decryptSecret, encryptSecret } from '@/lib/crypto'
 import type { AuthRealm } from './provider'
 import { resolveStaffApplicationAccess } from './identity-store'
@@ -51,9 +51,9 @@ export async function createOpaqueSession(db: DbConnection, input: SessionTokens
       organizationId: context.mapping.organizationId, applicationId: context.mapping.applicationId })
     if (access.status !== 'authorized') throw new Error('Akses aplikasi ditolak')
   } else {
-    const [row] = await db.select({ profile: freelancerProfiles, creator: creators }).from(freelancerProfiles)
-      .innerJoin(creators, eq(creators.id, freelancerProfiles.creatorId))
-      .where(eq(freelancerProfiles.id, context.mapping.creatorProfileId ?? '')).limit(1)
+    const [row] = await db.select({ profile: creatorPortalProfiles, creator: creators }).from(creatorPortalProfiles)
+      .innerJoin(creators, eq(creators.id, creatorPortalProfiles.creatorId))
+      .where(eq(creatorPortalProfiles.id, context.mapping.creatorProfileId ?? '')).limit(1)
     if (!row || row.profile.archivedAt || row.creator.archivedAt || row.creator.employmentStatus !== 'freelance') throw new Error('Akses portal ditolak')
   }
   const token = `sb1_${randomBytes(32).toString('base64url')}`
@@ -93,9 +93,9 @@ export async function readOpaqueSession(db: DbConnection, token: string | undefi
     principalId = access.context.principalId
   } else {
     if (!context.mapping.creatorProfileId) return null
-    const profile = (await db.select({ profile: freelancerProfiles, creator: creators }).from(freelancerProfiles)
-      .innerJoin(creators, eq(creators.id, freelancerProfiles.creatorId))
-      .where(and(eq(freelancerProfiles.id, context.mapping.creatorProfileId))).limit(1))[0]
+    const profile = (await db.select({ profile: creatorPortalProfiles, creator: creators }).from(creatorPortalProfiles)
+      .innerJoin(creators, eq(creators.id, creatorPortalProfiles.creatorId))
+      .where(and(eq(creatorPortalProfiles.id, context.mapping.creatorProfileId))).limit(1))[0]
     if (!profile || profile.profile.archivedAt || profile.creator.archivedAt || profile.creator.employmentStatus !== 'freelance') return null
     principalId = profile.profile.id
   }

@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 import type { DbConnection } from '@/db'
-import { creators, freelancerProfiles, iamAudit, iamGrants, iamIdentities, iamMemberships, iamPrincipalMappings, iamProvisionOperations, teamMembers } from '@/db/schema'
+import { creators, creatorPortalProfiles, iamAudit, iamGrants, iamIdentities, iamMemberships, iamPrincipalMappings, iamProvisionOperations, teamMembers } from '@/db/schema'
 import type { AuthRealm } from './provider'
 import { findPrincipalEnrollment } from './identity-store'
 import { requireCompanyOwner } from './admin-access'
@@ -30,8 +30,8 @@ async function assertPrincipalEligible(db: DbConnection, input: ProvisionPrincip
     if (!member || member.type !== 'human' || member.status !== 'active' || member.username !== username) throw invalid()
     return
   }
-  const [row] = await db.select({ profile: freelancerProfiles, creator: creators }).from(freelancerProfiles)
-    .innerJoin(creators, eq(creators.id, freelancerProfiles.creatorId)).where(eq(freelancerProfiles.id, input.principalId)).limit(1)
+  const [row] = await db.select({ profile: creatorPortalProfiles, creator: creators }).from(creatorPortalProfiles)
+    .innerJoin(creators, eq(creators.id, creatorPortalProfiles.creatorId)).where(eq(creatorPortalProfiles.id, input.principalId)).limit(1)
   if (!row || row.profile.archivedAt || row.creator.archivedAt || row.creator.employmentStatus !== 'freelance' || row.profile.username !== username) throw invalid()
 }
 

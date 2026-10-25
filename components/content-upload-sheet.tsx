@@ -1,9 +1,9 @@
 'use client'
 
-import { drivePreviewUrl } from '@/lib/freelance-types'
+import { drivePreviewUrl } from '@/lib/creator-space-types'
 
 import { useEffect, useRef, useState } from 'react'
-import { reconcileImportStatus, IMPORT_PROGRESS_LABELS, type FreelanceMediaStatus } from '@/lib/freelance-import-types'
+import { reconcileImportStatus, IMPORT_PROGRESS_LABELS, type CreatorSpaceMediaStatus } from '@/lib/creator-space-import-types'
 import { OperationProgress, type TransferProgress } from './operation-progress'
 import { DrivePreview } from './drive-preview'
 import { StagedMediaPreview } from './staged-media-preview'
@@ -93,11 +93,11 @@ export function NewContentSheet({
   picMembers,
   nextNumber = 1,
   tagSuggestions = [],
-  freelanceSource,
+  creatorSpaceSource,
   onClose,
   onCreated,
 }: {
-  freelanceSource?: { id: string; revision: number; driveUrl: string; creatorId: string; freelancerName: string; brand: string }
+  creatorSpaceSource?: { id: string; revision: number; driveUrl: string; creatorId: string; creatorName: string; brand: string }
   onClose?: () => void
   onCreated?: () => void | Promise<void>
   products: UploadableProduct[]
@@ -112,7 +112,7 @@ export function NewContentSheet({
   tagSuggestions?: string[]
 }) {
   const router = useRouter()
-  const [open, setOpen] = useState(!!freelanceSource)
+  const [open, setOpen] = useState(!!creatorSpaceSource)
   const [saving, setSaving] = useState(false)
   const [attempted, setAttempted] = useState(false)
 
@@ -159,9 +159,9 @@ export function NewContentSheet({
    * untagged, and the field carries no required marker.
    */
   const [tags, setTags] = useState<string[]>([])
-  const [creatorId, setCreatorId] = useState(freelanceSource?.creatorId ?? '')
-  const [importMedia, setImportMedia] = useState<FreelanceMediaStatus>({ status: 'idle' })
-  const [checkingImport, setCheckingImport] = useState(Boolean(freelanceSource))
+  const [creatorId, setCreatorId] = useState(creatorSpaceSource?.creatorId ?? '')
+  const [importMedia, setImportMedia] = useState<CreatorSpaceMediaStatus>({ status: 'idle' })
+  const [checkingImport, setCheckingImport] = useState(Boolean(creatorSpaceSource))
   const [uploadingImport, setUploadingImport] = useState(false)
   const [importError, setImportError] = useState<string | null>(null)
   const importRequest = useRef(false)
@@ -171,8 +171,8 @@ export function NewContentSheet({
   const [importRefresh, setImportRefresh] = useState(0)
   const [transfer, setTransfer] = useState<{ label: string; bytes?: TransferProgress; percent?: number } | null>(null)
   const activeImport = useRef(false)
-  const sourceId = freelanceSource?.id
-  const sourceRevision = freelanceSource?.revision
+  const sourceId = creatorSpaceSource?.id
+  const sourceRevision = creatorSpaceSource?.revision
   const importSourceRef = useRef('')
   useEffect(() => { importSourceRef.current = open ? `${sourceId}:${sourceRevision}` : '' }, [sourceId, sourceRevision, open])
 
@@ -184,8 +184,8 @@ export function NewContentSheet({
     let polls = 0
     const check = async () => {
       try {
-        const response = await fetch(`/api/freelance-review/${sourceId}/import-media?expectedRevision=${sourceRevision}`, { cache: 'no-store' })
-        const data = await response.json() as FreelanceMediaStatus & { error?: string }
+        const response = await fetch(`/api/creator-space/review/${sourceId}/import-media?expectedRevision=${sourceRevision}`, { cache: 'no-store' })
+        const data = await response.json() as CreatorSpaceMediaStatus & { error?: string }
         if (!response.ok) throw new Error(data.error ?? 'Status upload belum dapat diperiksa')
         if (cancelled || generation !== importGeneration.current) return
         setImportMedia(before => reconcileImportStatus(before, data))
@@ -201,15 +201,15 @@ export function NewContentSheet({
   }, [sourceId, sourceRevision, open, importRefresh])
 
   const startImport = async () => {
-    if (!freelanceSource || importRequest.current || checkingImport || importError || (importMedia.status !== 'idle' && importMedia.status !== 'failed')) return
+    if (!creatorSpaceSource || importRequest.current || checkingImport || importError || (importMedia.status !== 'idle' && importMedia.status !== 'failed')) return
     importRequest.current = true
     setUploadingImport(true)
     activeImport.current = true
-    const source = `${freelanceSource.id}:${freelanceSource.revision}`
+    const source = `${creatorSpaceSource.id}:${creatorSpaceSource.revision}`
     setImportRefresh(value => value + 1)
     try {
-      const response = await fetch(`/api/freelance-review/${freelanceSource.id}/import-media`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ expectedRevision: freelanceSource.revision }) })
-      const data = await response.json() as FreelanceMediaStatus & { error?: string }
+      const response = await fetch(`/api/creator-space/review/${creatorSpaceSource.id}/import-media`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ expectedRevision: creatorSpaceSource.revision }) })
+      const data = await response.json() as CreatorSpaceMediaStatus & { error?: string }
       if (!response.ok) throw new Error(data.error ?? 'Upload belum dapat dimulai')
       if (importSourceRef.current === source) setImportMedia(before => reconcileImportStatus(before, data))
     } catch (error) {
@@ -227,7 +227,7 @@ export function NewContentSheet({
     pic: picMemberId !== null,
     creator: creatorId !== '',
     // No media at all → the jenis is undecidable, so the form is incomplete.
-    media: freelanceSource ? importMedia.status === 'ready' : queue.length > 0,
+    media: creatorSpaceSource ? importMedia.status === 'ready' : queue.length > 0,
   }
 
   const missingRequired = Object.values(filled).some((ok) => !ok)
@@ -315,11 +315,11 @@ export function NewContentSheet({
       return
     }
     if (saving) return
-    if (freelanceSource) {
+    if (creatorSpaceSource) {
       if (importMedia.status !== 'ready') return
       setSaving(true)
       try {
-        const response = await fetch(`/api/freelance-review/${freelanceSource.id}/register-content`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ attemptId: importMedia.attemptId, expectedRevision: freelanceSource.revision, productIds: selectedProducts.map((product) => product.id), picMemberId, creationMethod, tagIds: tags }) })
+        const response = await fetch(`/api/creator-space/review/${creatorSpaceSource.id}/register-content`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ attemptId: importMedia.attemptId, expectedRevision: creatorSpaceSource.revision, productIds: selectedProducts.map((product) => product.id), picMemberId, creationMethod, tagIds: tags }) })
         const data: { error?: string } = await response.json()
         if (!response.ok) throw new Error(data.error ?? 'Impor belum terkonfirmasi; periksa sebelum mengulangi')
         toast.success('Content tersimpan di library')
@@ -415,7 +415,7 @@ export function NewContentSheet({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      {!freelanceSource && <DialogTrigger asChild>
+      {!creatorSpaceSource && <DialogTrigger asChild>
         {/* relative wrapper + backdrop GlowEffect — same recipe as the
             "+ New Product" trigger in new-product-dialog.tsx.
 
@@ -462,9 +462,9 @@ export function NewContentSheet({
               lg width (`height × 9/16`, capped at 853px → 480px), so healthy
               layout is unchanged. */}
           <div className="relative flex w-full max-w-[340px] shrink-0 flex-col items-center gap-3 self-center lg:h-[min(calc(100dvh-120px),853px)] lg:w-auto lg:max-w-[min(calc((100dvh-120px)*9/16),480px)] lg:self-auto">
-            {freelanceSource ? <>
+            {creatorSpaceSource ? <>
               <div data-slot="import-media-preview" className="relative aspect-[9/16] h-auto w-full max-w-[340px] shrink-0 self-center overflow-hidden rounded-[38px] bg-black dark:bg-white lg:h-[min(calc(100dvh-120px),853px)] lg:w-auto lg:max-w-none lg:self-auto">
-                {importMedia.status === 'ready' ? <StagedMediaPreview src={importMedia.previewUrl} kind={importMedia.kind} /> : <DrivePreview title="Preview kiriman untuk library" src={drivePreviewUrl(freelanceSource.driveUrl)} sourceUrl={freelanceSource.driveUrl} />}
+                {importMedia.status === 'ready' ? <StagedMediaPreview src={importMedia.previewUrl} kind={importMedia.kind} /> : <DrivePreview title="Preview kiriman untuk library" src={drivePreviewUrl(creatorSpaceSource.driveUrl)} sourceUrl={creatorSpaceSource.driveUrl} />}
               <div className="absolute inset-x-0 bottom-0 flex flex-col gap-2 bg-background/90 p-4 backdrop-blur-md" aria-live="polite">
                 {importError && <p className="text-sm text-destructive">{importError}</p>}
                 {checkingImport || uploadingImport || importMedia.status === 'importing' ? importError ? null : <OperationProgress label={importMedia.status === 'importing' && importMedia.progress ? IMPORT_PROGRESS_LABELS[importMedia.progress.stage] : checkingImport ? 'Memeriksa status upload…' : 'Menyiapkan impor media…'} bytes={importMedia.status === 'importing' && importMedia.progress?.stage === 'downloading' && importMedia.progress.loadedBytes !== undefined ? { loadedBytes: importMedia.progress.loadedBytes, totalBytes: importMedia.progress.totalBytes } : undefined} /> : importMedia.status === 'ready' ? <p className="text-sm text-muted-foreground">Upload selesai — lengkapi Register Content.</p> : importMedia.status === 'completed' ? <p className="text-sm text-muted-foreground">Content sudah tersimpan di Library.</p> : importMedia.status === 'unknown' || importMedia.status === 'stale' ? <p className="text-sm text-muted-foreground">{importMedia.error ?? 'Upload perlu diperiksa sebelum dilanjutkan.'}</p> : <Button onClick={() => void startImport()} disabled={uploadingImport || checkingImport || Boolean(importError)}>{importMedia.status === 'failed' ? 'Coba Upload Lagi' : 'Mulai Upload'}</Button>}
@@ -517,7 +517,7 @@ export function NewContentSheet({
                     before the operator has chosen a file. The primitive stays,
                     empty, so its aria wiring is intact (2026-09-24). */}
                 <DialogDescription className="sr-only">
-                  {freelanceSource ? 'Mulai upload media dari preview, lalu lengkapi dan simpan Register Content.' : 'Isi data content, lalu unggah foto atau video.'}
+                  {creatorSpaceSource ? 'Mulai upload media dari preview, lalu lengkapi dan simpan Register Content.' : 'Isi data content, lalu unggah foto atau video.'}
                 </DialogDescription>
               </div>
               <Button
@@ -541,7 +541,7 @@ export function NewContentSheet({
                   <FieldLabel htmlFor="new-content-code">ID Content</FieldLabel>
                   <Input
                     id="new-content-code"
-                    value={freelanceSource ? 'Ditentukan setelah media divalidasi' : formatContentCode(nextNumber, jenis ?? 'single_photo')}
+                    value={creatorSpaceSource ? 'Ditentukan setelah media divalidasi' : formatContentCode(nextNumber, jenis ?? 'single_photo')}
                     readOnly
                     className="bg-muted font-mono"
                   />
@@ -577,7 +577,7 @@ export function NewContentSheet({
                   )}
                 </Field>
 
-                <Field data-invalid={attempted && !filled.creator}><FieldLabel htmlFor="content-creator">Creator</FieldLabel>{freelanceSource ? <Input id="content-creator" value={freelanceSource.freelancerName} readOnly /> : <CreatorPicker id="content-creator" value={creatorId} onChange={setCreatorId} disabled={saving} invalid={attempted && !filled.creator} />}{attempted && !filled.creator && <FieldError>Creator wajib dipilih.</FieldError>}</Field>
+                <Field data-invalid={attempted && !filled.creator}><FieldLabel htmlFor="content-creator">Creator</FieldLabel>{creatorSpaceSource ? <Input id="content-creator" value={creatorSpaceSource.creatorName} readOnly /> : <CreatorPicker id="content-creator" value={creatorId} onChange={setCreatorId} disabled={saving} invalid={attempted && !filled.creator} />}{attempted && !filled.creator && <FieldError>Creator wajib dipilih.</FieldError>}</Field>
                 <Field data-invalid={(attempted && !filled.pic) || undefined}>
                   <FieldLabel>PIC</FieldLabel>
                   <Select value={picMemberId ?? undefined} onValueChange={setPicMemberId}>
@@ -616,7 +616,7 @@ export function NewContentSheet({
                 <Field data-invalid={(attempted && !filled.products) || undefined}>
                   <FieldLabel>Produk</FieldLabel>
                   <ContentProductsTable
-                    products={freelanceSource ? products.filter((product) => product.brand.trim().toLowerCase() === freelanceSource.brand.trim().toLowerCase()) : products}
+                    products={creatorSpaceSource ? products.filter((product) => product.brand.trim().toLowerCase() === creatorSpaceSource.brand.trim().toLowerCase()) : products}
                     selected={selectedProducts}
                     onChange={setSelectedProducts}
                     showEmptyHint={false}
@@ -636,14 +636,14 @@ export function NewContentSheet({
                 </Field>
 
                 {attempted && !filled.media && (
-                  <FieldError>{freelanceSource ? 'Klik Mulai Upload dan tunggu upload selesai sebelum Simpan Register.' : 'Unggah minimal satu foto atau video.'}</FieldError>
+                  <FieldError>{creatorSpaceSource ? 'Klik Mulai Upload dan tunggu upload selesai sebelum Simpan Register.' : 'Unggah minimal satu foto atau video.'}</FieldError>
                 )}
               </FieldGroup>
             </div>
             <DialogFooter className="flex-col sm:flex-col border-t p-6 pt-4">
-              {saving && <OperationProgress label={freelanceSource ? 'Mendaftarkan konten ke Library…' : transfer?.label ?? 'Menyiapkan upload…'} bytes={transfer?.bytes} />}
-              <Button onClick={handleSubmit} disabled={saving || uploadingImport || (freelanceSource !== undefined && importMedia.status === 'importing')}>
-                {saving ? (freelanceSource ? 'Menambahkan…' : 'Mengunggah...') : freelanceSource ? 'Simpan Register' : 'Upload'}
+              {saving && <OperationProgress label={creatorSpaceSource ? 'Mendaftarkan konten ke Library…' : transfer?.label ?? 'Menyiapkan upload…'} bytes={transfer?.bytes} />}
+              <Button onClick={handleSubmit} disabled={saving || uploadingImport || (creatorSpaceSource !== undefined && importMedia.status === 'importing')}>
+                {saving ? (creatorSpaceSource ? 'Menambahkan…' : 'Mengunggah...') : creatorSpaceSource ? 'Simpan Register' : 'Upload'}
               </Button>
             </DialogFooter>
           </div>

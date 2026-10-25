@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canonicalDriveFileUrl } from '@/lib/freelance-types'
+import { canonicalDriveFileUrl } from '@/lib/creator-space-types'
 import { validateDriveDownloadUrl, mediaTypeFromHeader, isPublicDownloadAddress } from '@/lib/drive-media-import'
 describe('bounded public Drive import', () => {
   it('rejects arbitrary hosts, credentials, private addresses and folder links', () => {

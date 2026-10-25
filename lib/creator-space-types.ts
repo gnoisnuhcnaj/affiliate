@@ -1,5 +1,5 @@
-export function formatFreelancerCode(number: number): string { return `FR-${String(number).padStart(3, '0')}` }
-export function formatSubmissionCode(freelancerNumber: number, submissionNumber: number): string { return `${formatFreelancerCode(freelancerNumber)}-${String(submissionNumber).padStart(4, '0')}` }
+export function formatCreatorCode(number: number): string { return `FR-${String(number).padStart(3, '0')}` }
+export function formatSubmissionCode(freelancerNumber: number, submissionNumber: number): string { return `${formatCreatorCode(freelancerNumber)}-${String(submissionNumber).padStart(4, '0')}` }
 
 export function discussionClock(iso: string): string {
   return new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso))
@@ -15,20 +15,23 @@ export function formatDiscussionTime(iso: string): string {
   return `${day}, ${time}`
 }
 
-export interface DiscussionFollower { kind: 'staff' | 'freelancer'; id: string; name: string }
+export interface DiscussionFollower { kind: 'staff' | 'creator' | 'freelancer'; id: string; name: string }
+export interface DiscussionUnreadAuthor extends DiscussionFollower { count: number; firstUnreadRevisionId: string }
 export interface DiscussionNotification { messageId: string; submissionId: string; revisionId: string; sequence: number; submissionCode: string; authorName: string; body: string; createdAt: string }
 export interface DiscussionReply { id: string; body: string; authorName: string }
 export type DiscussionStatusEvent = { status: 'need_review'; kind: 'submitted' | 'revised' } | { status: 'approved' | 'rejected'; reason: string | null }
 export interface DiscussionMessage { statusEvent?: DiscussionStatusEvent | null; ordinal?: number; reviewEventId: string | null; isOwn: boolean; replyTo: DiscussionReply | null; id: string; body: string; authorName: string; authorKind: string; createdAt: string; sourceRevisionId: string; sequence: number }
 export function drivePreviewUrl(value: string): string { return canonicalDriveFileUrl(value).replace(/\/view$/, '/preview') }
 
-export const FREELANCE_STATUS_LABELS = { need_review: 'Need Review', approved: 'Approve', rejected: 'Reject' } as const
-export type FreelanceStatus = keyof typeof FREELANCE_STATUS_LABELS
-export function freelancePaymentLabel(row: { status: string; paidAt: string | null }): 'Ready To Pay' | 'PAID' | null {
+export const CREATOR_SPACE_STATUS_LABELS = { need_review: 'Need Review', approved: 'Approve', rejected: 'Reject' } as const
+export type CreatorSpaceStatus = keyof typeof CREATOR_SPACE_STATUS_LABELS
+export function creatorSpacePaymentLabel(row: { status: string; paidAt: string | null }): 'Ready To Pay' | 'PAID' | null {
   if (row.status !== 'approved') return null
   return row.paidAt ? 'PAID' : 'Ready To Pay'
 }
-export interface FreelanceSubmissionView { followers?: DiscussionFollower[]; unreadDiscussionCount?: number; firstUnreadRevisionId?: string | null; paidAt: string | null; paidByName: string | null; id: string; submissionCode: string; freelancerProfileId: string; freelancerName: string; creatorId: string; title: string; brand: string; completedOn: string | null; status: FreelanceStatus; revision: number; latestSequence: number; driveUrl: string; linkedContentId: string | null; createdAt: string; updatedAt: string }
+export type CreatorSpaceSubmissionView = Omit<LegacyCreatorSpaceSubmissionView, 'freelancerProfileId' | 'freelancerName'> & { creatorProfileId: string; creatorName: string }
+/** Response shape retained exclusively for pre-Creator-Space API consumers. */
+export interface LegacyCreatorSpaceSubmissionView { followers?: DiscussionFollower[]; unreadDiscussionAuthors?: DiscussionUnreadAuthor[]; unreadDiscussionCount?: number; firstUnreadRevisionId?: string | null; paidAt: string | null; paidByName: string | null; id: string; submissionCode: string; freelancerProfileId: string; freelancerName: string; creatorId: string; title: string; brand: string; completedOn: string | null; status: CreatorSpaceStatus; revision: number; latestSequence: number; driveUrl: string; linkedContentId: string | null; createdAt: string; updatedAt: string }
 export function canonicalDriveFileUrl(value: unknown): string {
   if (typeof value !== 'string' || value.length > 2048) throw new Error('Link file Drive tidak valid')
   let url: URL

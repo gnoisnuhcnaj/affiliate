@@ -2,12 +2,12 @@ import { NextResponse } from 'next/server'
 import { randomBytes } from 'node:crypto'
 import { eq, sql } from 'drizzle-orm'
 import { getDbOrThrow } from '@/db'
-import { creators, freelancerProfiles, freelanceSubmissions, freelanceSubmissionRevisions, freelanceReviewEvents, products, teamMembers, freelanceDiscussionMessages } from '@/db/schema'
+import { creators, creatorPortalProfiles, creatorSpaceSubmissions, creatorSpaceSubmissionRevisions, creatorSpaceReviewEvents, products, teamMembers, creatorSpaceDiscussionMessages } from '@/db/schema'
 import { requireRole } from '@/lib/api-auth-middleware'
 import { hashPassword } from '@/lib/staff-auth'
 import { businessDateToday } from '@/lib/day-window'
-import { canonicalDriveFileUrl, formatSubmissionCode } from '@/lib/freelance-types'
-import { reviseSubmission } from '@/lib/freelance-submissions'
+import { canonicalDriveFileUrl, formatSubmissionCode } from '@/lib/creator-space-types'
+import { reviseSubmission } from '@/lib/creator-space-submissions'
 
 /** Local-only, idempotent fixtures; never opens a second PGlite process. */
 export async function POST(request: Request) {
@@ -29,31 +29,31 @@ export async function POST(request: Request) {
     const creatorId = 'dummy-freelance-creator', profileId = 'dummy-freelance-profile'
     await tx.insert(creators).values({ id: creatorId, name: '🧪 Dummy Freelancer', nameKey: '🧪 dummy freelancer', employmentStatus: 'freelance', dateJoin: businessDateToday() }).onConflictDoNothing()
     // Random, undisclosed password: these fixtures do not introduce a known login.
-    await tx.insert(freelancerProfiles).values({ id: profileId, creatorId, username: 'dummy.freelance', passwordHash: hashPassword(randomBytes(32).toString('hex')) }).onConflictDoNothing()
+    await tx.insert(creatorPortalProfiles).values({ id: profileId, creatorId, username: 'dummy.freelance', passwordHash: hashPassword(randomBytes(32).toString('hex')) }).onConflictDoNothing()
     const labels = ['Video produk — menunggu review', 'Foto campaign — approved', 'Video unboxing — perlu revisi', 'Foto detail — revisi dikirim', 'Video promo — approved']
     const statuses = ['need_review', 'approved', 'rejected', 'need_review', 'approved']
     let added = 0
     for (let i = 0; i < 5; i++) {
       const id = `dummy-freelance-submission-${i + 1}`
-      const [existing] = await tx.select({ id: freelanceSubmissions.id }).from(freelanceSubmissions).where(eq(freelanceSubmissions.id, id))
+      const [existing] = await tx.select({ id: creatorSpaceSubmissions.id }).from(creatorSpaceSubmissions).where(eq(creatorSpaceSubmissions.id, id))
       if (existing) continue
       const revised = i === 3
       const at = new Date(Date.now() - (5 - i) * 86_400_000).toISOString()
       const title = `🧪 ${labels[i]}`
-      const [profile] = await tx.update(freelancerProfiles).set({ submissionCounter: sql`${freelancerProfiles.submissionCounter} + 1` }).where(eq(freelancerProfiles.id, profileId)).returning()
-      await tx.insert(freelanceSubmissions).values({ id, submissionNumber: profile.submissionCounter, submissionCode: formatSubmissionCode(profile.freelancerNumber, profile.submissionCounter), freelancerProfileId: profileId, creatorId, title, brand: product.brand, completedOn: at.slice(0, 10), status: statuses[i], revision: revised ? 3 : statuses[i] === 'need_review' ? 1 : 2, latestSequence: revised ? 2 : 1, createdAt: at, updatedAt: new Date(Date.parse(at) + 3600_000).toISOString() })
+      const [profile] = await tx.update(creatorPortalProfiles).set({ submissionCounter: sql`${creatorPortalProfiles.submissionCounter} + 1` }).where(eq(creatorPortalProfiles.id, profileId)).returning()
+      await tx.insert(creatorSpaceSubmissions).values({ id, submissionNumber: profile.submissionCounter, submissionCode: formatSubmissionCode(profile.freelancerNumber, profile.submissionCounter), freelancerProfileId: profileId, creatorId, title, brand: product.brand, completedOn: at.slice(0, 10), status: statuses[i], revision: revised ? 3 : statuses[i] === 'need_review' ? 1 : 2, latestSequence: revised ? 2 : 1, createdAt: at, updatedAt: new Date(Date.parse(at) + 3600_000).toISOString() })
       const revisionId = `${id}-v1`
-      await tx.insert(freelanceSubmissionRevisions).values({ id: revisionId, submissionId: id, sequence: 1, driveUrl: `https://drive.google.com/file/d/DUMMY_NOT_REAL_FILE_00${i + 1}/view`, title, brand: product.brand, completedOn: at.slice(0, 10), submittedAt: at })
-      if (statuses[i] !== 'need_review' || revised) await tx.insert(freelanceReviewEvents).values({ id: `${id}-review`, submissionId: id, revisionId, decision: revised ? 'rejected' : statuses[i], reason: revised || statuses[i] === 'rejected' ? '🧪 Perbaiki warna dan transisi, lalu kirim link revisi.' : null, reviewerId: null, reviewerName: '🧪 Dummy Reviewer', occurredAt: new Date(Date.parse(at) + 1800_000).toISOString() })
-      if (revised) await tx.insert(freelanceSubmissionRevisions).values({ id: `${id}-v2`, submissionId: id, sequence: 2, driveUrl: `https://drive.google.com/file/d/DUMMY_NOT_REAL_FILE_00${i + 1}_V2/view`, title, brand: product.brand, completedOn: at.slice(0, 10), submittedAt: new Date(Date.parse(at) + 3600_000).toISOString() })
+      await tx.insert(creatorSpaceSubmissionRevisions).values({ id: revisionId, submissionId: id, sequence: 1, driveUrl: `https://drive.google.com/file/d/DUMMY_NOT_REAL_FILE_00${i + 1}/view`, title, brand: product.brand, completedOn: at.slice(0, 10), submittedAt: at })
+      if (statuses[i] !== 'need_review' || revised) await tx.insert(creatorSpaceReviewEvents).values({ id: `${id}-review`, submissionId: id, revisionId, decision: revised ? 'rejected' : statuses[i], reason: revised || statuses[i] === 'rejected' ? '🧪 Perbaiki warna dan transisi, lalu kirim link revisi.' : null, reviewerId: null, reviewerName: '🧪 Dummy Reviewer', occurredAt: new Date(Date.parse(at) + 1800_000).toISOString() })
+      if (revised) await tx.insert(creatorSpaceSubmissionRevisions).values({ id: `${id}-v2`, submissionId: id, sequence: 2, driveUrl: `https://drive.google.com/file/d/DUMMY_NOT_REAL_FILE_00${i + 1}_V2/view`, title, brand: product.brand, completedOn: at.slice(0, 10), submittedAt: new Date(Date.parse(at) + 3600_000).toISOString() })
       added++
     }
     return { added, totalFixtures: 5, placeholderDriveLinks: true }
   })
   if (previewDriveUrl) {
     const id = 'dummy-freelance-submission-1'
-    const [row] = await db.select().from(freelanceSubmissions).where(eq(freelanceSubmissions.id, id))
-    const [current] = await db.select().from(freelanceSubmissionRevisions).where(sql`${freelanceSubmissionRevisions.submissionId} = ${id} AND ${freelanceSubmissionRevisions.sequence} = ${row.latestSequence}`)
+    const [row] = await db.select().from(creatorSpaceSubmissions).where(eq(creatorSpaceSubmissions.id, id))
+    const [current] = await db.select().from(creatorSpaceSubmissionRevisions).where(sql`${creatorSpaceSubmissionRevisions.submissionId} = ${id} AND ${creatorSpaceSubmissionRevisions.sequence} = ${row.latestSequence}`)
     if (current?.driveUrl !== previewDriveUrl) await reviseSubmission(db, id, 'dummy-freelance-profile', { expectedRevision: row.revision, driveUrl: previewDriveUrl })
   }
   let chatAdded = 0
@@ -66,7 +66,7 @@ export async function POST(request: Request) {
       const staffId = 'dummy-freelance-reviewer'
       await tx.insert(teamMembers).values({ id: staffId, name: '🧪 Dummy Reviewer', type: 'human', status: 'inactive', role: 'viewer', notes: 'Local-only chat fixtures; no login' }).onConflictDoNothing()
       const submissionId = 'dummy-freelance-submission-1'
-      const revisions = await tx.select().from(freelanceSubmissionRevisions).where(eq(freelanceSubmissionRevisions.submissionId, submissionId))
+      const revisions = await tx.select().from(creatorSpaceSubmissionRevisions).where(eq(creatorSpaceSubmissionRevisions.submissionId, submissionId))
       const scenarios: { staff: boolean; body: string; reply?: number }[] = [
         { staff: false, body: '🧪 Halo, draft pertama sudah saya kirim. Boleh cek warna produknya?' },
         { staff: true, body: '🧪 Warna masih terlalu hangat. Tolong sesuaikan dengan foto referensi.', reply: 0 },
@@ -93,7 +93,7 @@ export async function POST(request: Request) {
         const start = Date.parse(`${businessDateToday()}T09:00:00+07:00`) - 2 * 86400_000
         for (const [index, item] of scenarios.entries()) {
           const id = `dummy-chat-${revision.id}-${index}`
-          const rows = await tx.insert(freelanceDiscussionMessages).values({ id, submissionId, sourceRevisionId: revision.id, authorKind: item.staff ? 'staff' : 'freelancer', staffId: item.staff ? staffId : null, freelancerId: item.staff ? null : 'dummy-freelance-profile', authorKey: item.staff ? `staff:${staffId}` : 'freelancer:dummy-freelance-profile', authorName: item.staff ? '🧪 Dummy Reviewer' : '🧪 Dummy Freelancer', requestId: id, body: item.body, replyToMessageId: item.reply === undefined ? null : `dummy-chat-${revision.id}-${item.reply}`, createdAt: new Date(start + Math.floor(index / 6) * 86400_000 + (index % 6) * 7 * 60_000).toISOString() }).onConflictDoNothing().returning()
+          const rows = await tx.insert(creatorSpaceDiscussionMessages).values({ id, submissionId, sourceRevisionId: revision.id, authorKind: item.staff ? 'staff' : 'freelancer', staffId: item.staff ? staffId : null, freelancerId: item.staff ? null : 'dummy-freelance-profile', authorKey: item.staff ? `staff:${staffId}` : 'freelancer:dummy-freelance-profile', authorName: item.staff ? '🧪 Dummy Reviewer' : '🧪 Dummy Freelancer', requestId: id, body: item.body, replyToMessageId: item.reply === undefined ? null : `dummy-chat-${revision.id}-${item.reply}`, createdAt: new Date(start + Math.floor(index / 6) * 86400_000 + (index % 6) * 7 * 60_000).toISOString() }).onConflictDoNothing().returning()
           added += rows.length
         }
       }

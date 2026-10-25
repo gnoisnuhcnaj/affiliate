@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { POST } from '@/app/api/freelance/submissions/route'
 const mocks = vi.hoisted(() => ({ create: vi.fn() }))
-vi.mock('@/lib/freelancer-auth', () => ({ checkFreelancerOrigin: () => null, requireFreelancer: async () => ({ ok: true, db: {}, identity: { id: 'owner' } }) }))
-vi.mock('@/lib/freelance-submissions', () => ({ createSubmission: mocks.create, listSubmissions: vi.fn() }))
+vi.mock('@/lib/creator-portal-auth', () => ({ checkCreatorPortalOrigin: () => null, requireCreatorPortal: async () => ({ ok: true, db: {}, identity: { id: 'owner' } }) }))
+vi.mock('@/lib/creator-space-submissions', () => ({ createSubmission: mocks.create, listSubmissions: vi.fn() }))
 describe('submission failure response', () => {
   it('does not expose database SQL or parameters', async () => {
     mocks.create.mockRejectedValue(new Error('Failed query: insert secret params: private-data'))

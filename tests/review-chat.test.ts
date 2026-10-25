@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import { eq, sql } from 'drizzle-orm'
 import { createTestDb } from './helpers/test-db'
-import { creators, freelancerProfiles, products, teamMembers, freelanceDiscussionFollowers, freelanceDiscussionMessages, freelanceReviewEvents, freelanceSubmissions } from '@/db/schema'
-import { createSubmission, reviewSubmission, submissionHistory } from '@/lib/freelance-submissions'
-import { listDiscussionMessages } from '@/lib/freelance-discussion'
+import { creators, creatorPortalProfiles, products, teamMembers, creatorSpaceDiscussionFollowers, creatorSpaceDiscussionMessages, creatorSpaceReviewEvents, creatorSpaceSubmissions } from '@/db/schema'
+import { createSubmission, reviewSubmission, submissionHistory } from '@/lib/creator-space-submissions'
+import { listDiscussionMessages } from '@/lib/creator-space-discussion'
 
 describe('atomic review and chat', () => {
   it('deduplicates sends and rolls back review when chat persistence fails', async () => {
     const db = await createTestDb()
     await db.insert(creators).values({ id: 'c', name: 'Creator', nameKey: 'creator', employmentStatus: 'freelance', dateJoin: '2026-10-01' })
-    await db.insert(freelancerProfiles).values({ id: 'f', creatorId: 'c', username: 'creator', passwordHash: 'synthetic' })
+    await db.insert(creatorPortalProfiles).values({ id: 'f', creatorId: 'c', username: 'creator', passwordHash: 'synthetic' })
     await db.insert(products).values({ id: 'p', name: 'Product', brand: 'Brand', photoFilename: 'p.jpg', shopeeLink: 'https://example.com', picName: 'PIC' })
     await db.insert(teamMembers).values({ id: 'staff', name: 'Reviewer', type: 'human', role: 'editor', status: 'active' })
     const create = () => createSubmission(db, 'f', { brand: 'Brand', driveUrl: 'drive.google.com/file/d/FILE_ID_001/view' })
@@ -32,9 +32,9 @@ describe('atomic review and chat', () => {
     await db.execute(sql`CREATE FUNCTION reject_review_chat_test() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.review_event_id IS NOT NULL THEN RAISE EXCEPTION 'synthetic failure'; END IF; RETURN NEW; END $$`)
     await db.execute(sql`CREATE TRIGGER reject_review_chat_test BEFORE INSERT ON freelance_discussion_messages FOR EACH ROW EXECUTE FUNCTION reject_review_chat_test()`)
     await expect(reviewSubmission(db, rollback.id, { ...input, requestId: 'review-request-003' })).rejects.toThrow()
-    expect((await db.select().from(freelanceDiscussionFollowers).where(eq(freelanceDiscussionFollowers.submissionId, rollback.id)))).toHaveLength(0)
-    expect((await db.select().from(freelanceReviewEvents).where(eq(freelanceReviewEvents.submissionId, rollback.id)))).toHaveLength(0)
-    expect((await db.select().from(freelanceDiscussionMessages).where(eq(freelanceDiscussionMessages.submissionId, rollback.id)))).toHaveLength(1)
-    expect((await db.select().from(freelanceSubmissions).where(eq(freelanceSubmissions.id, rollback.id)))[0].status).toBe('need_review')
+    expect((await db.select().from(creatorSpaceDiscussionFollowers).where(eq(creatorSpaceDiscussionFollowers.submissionId, rollback.id)))).toHaveLength(0)
+    expect((await db.select().from(creatorSpaceReviewEvents).where(eq(creatorSpaceReviewEvents.submissionId, rollback.id)))).toHaveLength(0)
+    expect((await db.select().from(creatorSpaceDiscussionMessages).where(eq(creatorSpaceDiscussionMessages.submissionId, rollback.id)))).toHaveLength(1)
+    expect((await db.select().from(creatorSpaceSubmissions).where(eq(creatorSpaceSubmissions.id, rollback.id)))[0].status).toBe('need_review')
   })
 })

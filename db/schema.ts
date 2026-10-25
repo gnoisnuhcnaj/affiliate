@@ -190,7 +190,7 @@ export const contents = pgTable('contents', {
  * (ADR-0001 semantics, moved off the contents columns); productId goes NULL via
  * SET NULL when the product itself is deleted while the snapshot survives.
  */
-export const freelancerProfiles = pgTable('freelancer_profiles', {
+export const creatorPortalProfiles = pgTable('freelancer_profiles', {
   id: text('id').primaryKey(),
   creatorId: text('creator_id').notNull().unique().references(() => creators.id, { onDelete: 'restrict' }),
   freelancerNumber: integer('freelancer_number').notNull().unique().default(sql`nextval('freelancer_number_seq')`),
@@ -204,11 +204,11 @@ export const freelancerProfiles = pgTable('freelancer_profiles', {
   updatedAt: text('updated_at').notNull().$defaultFn(nowIso),
 })
 
-export const freelanceSubmissions = pgTable('freelance_submissions', {
+export const creatorSpaceSubmissions = pgTable('freelance_submissions', {
   id: text('id').primaryKey(),
   submissionNumber: integer('submission_number').notNull(),
   submissionCode: text('submission_code').notNull().unique(),
-  freelancerProfileId: text('freelancer_profile_id').notNull().references(() => freelancerProfiles.id, { onDelete: 'restrict' }),
+  freelancerProfileId: text('freelancer_profile_id').notNull().references(() => creatorPortalProfiles.id, { onDelete: 'restrict' }),
   creatorId: text('creator_id').notNull().references(() => creators.id, { onDelete: 'restrict' }),
   title: text('title').notNull(),
   brand: text('brand').notNull(),
@@ -224,9 +224,9 @@ export const freelanceSubmissions = pgTable('freelance_submissions', {
   updatedAt: text('updated_at').notNull().$defaultFn(nowIso),
 }, (table) => [uniqueIndex('freelance_owner_submission_number_unique').on(table.freelancerProfileId, table.submissionNumber)])
 
-export const freelanceSubmissionRevisions = pgTable('freelance_submission_revisions', {
+export const creatorSpaceSubmissionRevisions = pgTable('freelance_submission_revisions', {
   id: text('id').primaryKey(),
-  submissionId: text('submission_id').notNull().references(() => freelanceSubmissions.id, { onDelete: 'restrict' }),
+  submissionId: text('submission_id').notNull().references(() => creatorSpaceSubmissions.id, { onDelete: 'restrict' }),
   sequence: integer('sequence').notNull(),
   driveUrl: text('drive_url').notNull(),
   title: text('title').notNull(),
@@ -235,10 +235,10 @@ export const freelanceSubmissionRevisions = pgTable('freelance_submission_revisi
   submittedAt: text('submitted_at').notNull().$defaultFn(nowIso),
 }, (table) => [uniqueIndex('freelance_revision_sequence_unique').on(table.submissionId, table.sequence)])
 
-export const freelanceReviewEvents = pgTable('freelance_review_events', {
+export const creatorSpaceReviewEvents = pgTable('freelance_review_events', {
   id: text('id').primaryKey(),
-  submissionId: text('submission_id').notNull().references(() => freelanceSubmissions.id, { onDelete: 'restrict' }),
-  revisionId: text('revision_id').notNull().references(() => freelanceSubmissionRevisions.id, { onDelete: 'restrict' }),
+  submissionId: text('submission_id').notNull().references(() => creatorSpaceSubmissions.id, { onDelete: 'restrict' }),
+  revisionId: text('revision_id').notNull().references(() => creatorSpaceSubmissionRevisions.id, { onDelete: 'restrict' }),
   decision: text('decision').notNull(),
   reason: text('reason'),
   reviewerId: text('reviewer_id').references(() => teamMembers.id, { onDelete: 'restrict' }),
@@ -247,17 +247,17 @@ export const freelanceReviewEvents = pgTable('freelance_review_events', {
   expectedRevision: integer('expected_revision'),
 })
 
-export const freelanceDiscussionMessages = pgTable('freelance_discussion_messages', {
+export const creatorSpaceDiscussionMessages = pgTable('freelance_discussion_messages', {
   id: text('id').primaryKey(),
   ordinal: bigserial('ordinal', { mode: 'number' }).notNull(),
-  submissionId: text('submission_id').notNull().references(() => freelanceSubmissions.id, { onDelete: 'restrict' }),
-  sourceRevisionId: text('source_revision_id').notNull().references(() => freelanceSubmissionRevisions.id, { onDelete: 'restrict' }),
+  submissionId: text('submission_id').notNull().references(() => creatorSpaceSubmissions.id, { onDelete: 'restrict' }),
+  sourceRevisionId: text('source_revision_id').notNull().references(() => creatorSpaceSubmissionRevisions.id, { onDelete: 'restrict' }),
   authorKind: text('author_kind').notNull(),
   staffId: text('staff_id').references(() => teamMembers.id, { onDelete: 'restrict' }),
-  freelancerId: text('freelancer_id').references(() => freelancerProfiles.id, { onDelete: 'restrict' }),
+  freelancerId: text('freelancer_id').references(() => creatorPortalProfiles.id, { onDelete: 'restrict' }),
   submissionEvent: text('submission_event'),
-  reviewEventId: text('review_event_id').unique().references(() => freelanceReviewEvents.id, { onDelete: 'restrict' }),
-  replyToMessageId: text('reply_to_message_id').references((): AnyPgColumn => freelanceDiscussionMessages.id, { onDelete: 'restrict' }),
+  reviewEventId: text('review_event_id').unique().references(() => creatorSpaceReviewEvents.id, { onDelete: 'restrict' }),
+  replyToMessageId: text('reply_to_message_id').references((): AnyPgColumn => creatorSpaceDiscussionMessages.id, { onDelete: 'restrict' }),
   authorKey: text('author_key').notNull(),
   authorName: text('author_name').notNull(),
   requestId: text('request_id').notNull(),
@@ -272,15 +272,15 @@ export const freelanceDiscussionMessages = pgTable('freelance_discussion_message
   check('freelance_message_author_check', sql`(${table.authorKind} = 'staff' AND ${table.staffId} IS NOT NULL AND ${table.freelancerId} IS NULL) OR (${table.authorKind} = 'freelancer' AND ${table.freelancerId} IS NOT NULL AND ${table.staffId} IS NULL)`),
 ])
 
-export const freelanceDiscussionReads = pgTable('freelance_discussion_reads', {
-  revisionId: text('revision_id').notNull().references(() => freelanceSubmissionRevisions.id, { onDelete: 'restrict' }),
+export const creatorSpaceDiscussionReads = pgTable('freelance_discussion_reads', {
+  revisionId: text('revision_id').notNull().references(() => creatorSpaceSubmissionRevisions.id, { onDelete: 'restrict' }),
   viewerKey: text('viewer_key').notNull(),
   lastReadOrdinal: bigint('last_read_ordinal', { mode: 'number' }).notNull(),
   updatedAt: text('updated_at').notNull().$defaultFn(nowIso),
 }, (table) => [primaryKey({ columns: [table.revisionId, table.viewerKey] })])
 
-export const freelanceDiscussionFollowers = pgTable('freelance_discussion_followers', {
-  submissionId: text('submission_id').notNull().references(() => freelanceSubmissions.id, { onDelete: 'restrict' }),
+export const creatorSpaceDiscussionFollowers = pgTable('freelance_discussion_followers', {
+  submissionId: text('submission_id').notNull().references(() => creatorSpaceSubmissions.id, { onDelete: 'restrict' }),
   staffId: text('staff_id').notNull().references(() => teamMembers.id, { onDelete: 'restrict' }),
   afterOrdinal: bigint('after_ordinal', { mode: 'number' }).notNull(),
   createdAt: text('created_at').notNull().$defaultFn(nowIso),
@@ -309,10 +309,10 @@ export const stagedMediaUploads = pgTable('staged_media_uploads', {
   updatedAt: text('updated_at').notNull().$defaultFn(nowIso),
 })
 
-export const freelanceImportAttempts = pgTable('freelance_import_attempts', {
-  progress: jsonb('progress').$type<import('@/lib/freelance-import-types').ImportProgress>(),
+export const creatorSpaceImportAttempts = pgTable('freelance_import_attempts', {
+  progress: jsonb('progress').$type<import('@/lib/creator-space-import-types').ImportProgress>(),
   id: text('id').primaryKey(),
-  submissionId: text('submission_id').notNull().references(() => freelanceSubmissions.id, { onDelete: 'restrict' }),
+  submissionId: text('submission_id').notNull().references(() => creatorSpaceSubmissions.id, { onDelete: 'restrict' }),
   status: text('status').notNull(),
   snapshot: jsonb('snapshot').notNull(),
   objectKey: text('object_key'),
@@ -1124,7 +1124,7 @@ export const iamPrincipalMappings = iam.table('principal_mappings', {
   identityId: text('identity_id').notNull(),
   realm: text('realm').notNull(),
   staffId: text('staff_id').references(() => teamMembers.id, { onDelete: 'restrict' }),
-  creatorProfileId: text('creator_profile_id').references(() => freelancerProfiles.id, { onDelete: 'restrict' }),
+  creatorProfileId: text('creator_profile_id').references(() => creatorPortalProfiles.id, { onDelete: 'restrict' }),
   active: boolean('active').notNull().default(true),
 }, (table) => [
   uniqueIndex('iam_principal_context_unique').on(table.organizationId, table.applicationId, table.identityId),

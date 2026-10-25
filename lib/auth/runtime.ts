@@ -1,7 +1,7 @@
 import 'server-only'
 import { and, eq } from 'drizzle-orm'
 import type { DbConnection } from '@/db'
-import { creators, freelancerProfiles, iamIdentities, iamPrincipalMappings } from '@/db/schema'
+import { creators, creatorPortalProfiles, iamIdentities, iamPrincipalMappings } from '@/db/schema'
 import { getActiveStaffMember } from '@/lib/api-team'
 import { normalizeUsername } from '@/lib/staff-auth'
 import { parseSessionToken } from '@/lib/dashboard-auth'
@@ -82,9 +82,9 @@ export async function loginEnrolledPrincipal(db: DbConnection, realm: AuthRealm,
     const access = await resolveStaffApplicationAccess(db, { ...config, subject: enrollment.identity.subject })
     if (access.status !== 'authorized') throw new AuthProviderError('invalid_credentials')
   } else {
-    const [row] = await db.select({ profile: freelancerProfiles, creator: creators }).from(freelancerProfiles)
-      .innerJoin(creators, eq(creators.id, freelancerProfiles.creatorId))
-      .where(eq(freelancerProfiles.id, enrollment.mapping.creatorProfileId ?? '')).limit(1)
+    const [row] = await db.select({ profile: creatorPortalProfiles, creator: creators }).from(creatorPortalProfiles)
+      .innerJoin(creators, eq(creators.id, creatorPortalProfiles.creatorId))
+      .where(eq(creatorPortalProfiles.id, enrollment.mapping.creatorProfileId ?? '')).limit(1)
     if (!row || row.profile.archivedAt || row.creator.archivedAt || row.creator.employmentStatus !== 'freelance') throw new AuthProviderError('invalid_credentials')
   }
   const provider = createAuthProvider(config)

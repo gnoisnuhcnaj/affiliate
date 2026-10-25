@@ -24,7 +24,7 @@ import { type AccountManagement, type ManagedAccountAuth } from './account-manag
 
 interface Profile {
   id: string
-  freelancerCode: string
+  creatorCode: string
   creatorId: string
   dateJoin: string | null
   name: string
@@ -43,7 +43,7 @@ function composedName(firstName: string, lastName: string): string {
   return `${firstName.trim()} ${lastName.trim()}`.trim()
 }
 
-export function FreelancerManagementPanel() {
+export function CreatorPortalManagementPanel() {
   const [rows, setRows] = useState<Profile[]>([])
   const [accountManagement, setAccountManagement] = useState<AccountManagement | null>(null)
   const [error, setError] = useState(false)
@@ -59,7 +59,7 @@ export function FreelancerManagementPanel() {
 
   const load = useCallback(async () => {
     try {
-      const response = await fetch('/api/freelancers', { cache: 'no-store' })
+      const response = await fetch('/api/creator-space/profiles', { cache: 'no-store' })
       if (!response.ok) {
         if (response.status === 401 || response.status === 403) {
           setRows([])
@@ -71,9 +71,9 @@ export function FreelancerManagementPanel() {
         }
         throw new Error('failed')
       }
-      const data = await response.json() as { freelancers: Profile[]; accountManagement?: AccountManagement }
-      setRows(data.freelancers)
-      setResetTarget((current) => current && data.accountManagement?.canManage ? data.freelancers.find((profile) => profile.id === current.id && profile.auth?.canReset === true) ?? null : null)
+      const data = await response.json() as { creatorProfiles: Profile[]; accountManagement?: AccountManagement }
+      setRows(data.creatorProfiles)
+      setResetTarget((current) => current && data.accountManagement?.canManage ? data.creatorProfiles.find((profile) => profile.id === current.id && profile.auth?.canReset === true) ?? null : null)
       setAccountManagement(data.accountManagement ?? { provider: 'unavailable', canManage: false, currentStaffId: '' })
       setError(false)
       return data
@@ -103,7 +103,7 @@ export function FreelancerManagementPanel() {
     setSaving(true)
     try {
       const name = composedName(firstName, lastName)
-      const response = await fetch(`/api/freelancers/${editing.id}`, {
+      const response = await fetch(`/api/creator-space/profiles/${editing.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -129,7 +129,7 @@ export function FreelancerManagementPanel() {
 
   const columns = useMemo<ColumnDef<DataGridFeatures, Profile>[]>(() => [
     { id: 'status', accessorFn: (profile) => profile.archivedAt ? 'Arsip' : profile.employmentStatus !== 'freelance' ? 'Status kerja bukan Freelance' : 'Aktif', size: 150, meta: { headerTitle: "Status" }, header: ({ column }) => <DataGridColumnHeader title="Status" column={column} visibility />, cell: ({ row }) => <Badge variant={row.original.archivedAt ? 'invert' : 'success-light'}>{row.original.archivedAt ? 'Arsip' : row.original.employmentStatus !== 'freelance' ? 'Status kerja bukan Freelance' : 'Aktif'}</Badge> },
-    { id: 'code', accessorKey: 'freelancerCode', size: 170, meta: { headerTitle: "Kode Creator" }, header: ({ column }) => <DataGridColumnHeader title="Kode Creator" column={column} visibility />, cell: ({ row }) => <span className="font-mono whitespace-nowrap">{row.original.freelancerCode}</span> },
+    { id: 'code', accessorKey: 'creatorCode', size: 170, meta: { headerTitle: "Kode Creator" }, header: ({ column }) => <DataGridColumnHeader title="Kode Creator" column={column} visibility />, cell: ({ row }) => <span className="font-mono whitespace-nowrap">{row.original.creatorCode}</span> },
     { id: 'name', accessorKey: 'name', size: 220, meta: { headerTitle: "Nama" }, header: ({ column }) => <DataGridColumnHeader title="Nama" column={column} visibility /> },
     { id: 'username', accessorKey: 'username', size: 180, meta: { headerTitle: "Username" }, header: ({ column }) => <DataGridColumnHeader title="Username" column={column} visibility /> },
     { id: 'email', accessorFn: (profile) => profile.email ?? '', size: 240, meta: { headerTitle: "Email" }, header: ({ column }) => <DataGridColumnHeader title="Email" column={column} visibility />, cell: ({ row }) => <span className="block truncate" title={row.original.email ?? undefined}>{row.original.email || '—'}</span> },
@@ -153,7 +153,7 @@ export function FreelancerManagementPanel() {
       tableLayout={{ width: 'fixed', columnsResizable: true, columnsMovable: true, columnsVisibility: true }}>
       <Card className="min-w-0 w-full border border-border p-0"><DataGridContainer><DataGridScrollArea orientation="horizontal"><DataGridTable /></DataGridScrollArea></DataGridContainer></Card>
     </DataGrid>
-    <AdminPasswordResetDialog target={resetTarget ? { id: resetTarget.id, name: resetTarget.name, endpoint: `/api/freelancers/${resetTarget.id}/password` } : null} onClose={() => setResetTarget(null)} onChanged={async () => { await load() }} />
+    <AdminPasswordResetDialog target={resetTarget ? { id: resetTarget.id, name: resetTarget.name, endpoint: `/api/creator-space/profiles/${resetTarget.id}/password` } : null} onClose={() => setResetTarget(null)} onChanged={async () => { await load() }} />
     <Dialog open={open} onOpenChange={(next) => { if (!saving) { setOpen(next); if (!next) setAttempted(false) } }}>
       <DialogContent aria-describedby={undefined}>
         <DialogHeader>
@@ -173,6 +173,6 @@ export function FreelancerManagementPanel() {
         </DialogFooter>
       </DialogContent>
     </Dialog>
-    <AlertDialog open={archive !== null} onOpenChange={(next) => { if (!next && !saving) setArchive(null) }}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>{archive?.archivedAt ? 'Aktifkan' : 'Arsipkan'} Creator?</AlertDialogTitle><AlertDialogDescription>Arsip memutus akses portal dan sesi lama tanpa menghapus kiriman/riwayat.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel disabled={saving}>Batal</AlertDialogCancel><Button disabled={saving} onClick={async () => { if (!archive) return; setSaving(true); try { const response = await fetch(`/api/freelancers/${archive.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ archived: !archive.archivedAt, expectedRevision: archive.revision }) }); if (!response.ok) throw new Error('failed'); setArchive(null); await load(); void refreshCreatorRegistry() } catch { toast.error('Gagal mengubah profil') } finally { setSaving(false) } }}>Konfirmasi</Button></AlertDialogFooter></AlertDialogContent></AlertDialog>
+    <AlertDialog open={archive !== null} onOpenChange={(next) => { if (!next && !saving) setArchive(null) }}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>{archive?.archivedAt ? 'Aktifkan' : 'Arsipkan'} Creator?</AlertDialogTitle><AlertDialogDescription>Arsip memutus akses portal dan sesi lama tanpa menghapus kiriman/riwayat.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel disabled={saving}>Batal</AlertDialogCancel><Button disabled={saving} onClick={async () => { if (!archive) return; setSaving(true); try { const response = await fetch(`/api/creator-space/profiles/${archive.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ archived: !archive.archivedAt, expectedRevision: archive.revision }) }); if (!response.ok) throw new Error('failed'); setArchive(null); await load(); void refreshCreatorRegistry() } catch { toast.error('Gagal mengubah profil') } finally { setSaving(false) } }}>Konfirmasi</Button></AlertDialogFooter></AlertDialogContent></AlertDialog>
   </div>
 }

@@ -2,7 +2,7 @@ import 'server-only'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { and, desc, eq, gt, isNull, lt, or, sql } from 'drizzle-orm'
 import type { DbConnection } from '@/db'
-import { iamAudit, iamGrants, iamIdentities, iamInvitationClaimSessions, iamInvitations, iamLoginLimits, iamMemberships, iamPrincipalMappings, iamProvisionOperations, teamMembers, creators, freelancerProfiles } from '@/db/schema'
+import { iamAudit, iamGrants, iamIdentities, iamInvitationClaimSessions, iamInvitations, iamLoginLimits, iamMemberships, iamPrincipalMappings, iamProvisionOperations, teamMembers, creators, creatorPortalProfiles } from '@/db/schema'
 import type { AuthRealm } from './provider'
 import type { SupabaseRuntimeConfig } from './runtime-config'
 
@@ -83,7 +83,7 @@ export async function revokeInvitationRecord(db: DbConnection, config: Pick<Supa
       if (row.realm === 'staff') await tx.update(teamMembers).set({ status: 'inactive' }).where(eq(teamMembers.id, row.principalSnapshot ? JSON.parse(row.principalSnapshot).principalId as string : ''))
       else if (row.principalSnapshot) {
         const snapshot = JSON.parse(row.principalSnapshot) as { creatorId: string; profileId: string }
-        await tx.update(freelancerProfiles).set({ archivedAt: new Date(now).toISOString(), revision: sql`${freelancerProfiles.revision} + 1` }).where(eq(freelancerProfiles.id, snapshot.profileId))
+        await tx.update(creatorPortalProfiles).set({ archivedAt: new Date(now).toISOString(), revision: sql`${creatorPortalProfiles.revision} + 1` }).where(eq(creatorPortalProfiles.id, snapshot.profileId))
         await tx.update(creators).set({ archivedAt: new Date(now).toISOString(), revision: sql`${creators.revision} + 1` }).where(eq(creators.id, snapshot.creatorId))
       }
       await tx.insert(iamAudit).values({ id: randomUUID(), identityId: row.identityId, actorStaffId: null, action: 'invitation_revoked' })

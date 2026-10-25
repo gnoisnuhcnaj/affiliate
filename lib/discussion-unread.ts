@@ -1,10 +1,11 @@
 import 'server-only'
 import { and, asc, eq, gt, inArray, ne, sql } from 'drizzle-orm'
 import type { DbConnection } from '@/db'
-import { appSettings, creators, freelanceDiscussionMessages as messages, freelanceDiscussionReads as reads, freelanceSubmissionRevisions as revisions, freelanceSubmissions as submissions, freelancerProfiles, teamMembers } from '@/db/schema'
+import type { DiscussionUnreadAuthor } from './creator-space-types'
+import { appSettings, creators, creatorSpaceDiscussionMessages as messages, creatorSpaceDiscussionReads as reads, creatorSpaceSubmissionRevisions as revisions, creatorSpaceSubmissions as submissions, creatorPortalProfiles, teamMembers } from '@/db/schema'
 
 export interface DiscussionViewer { kind: 'staff' | 'freelancer'; id: string }
-export interface UnreadDiscussion { unreadDiscussionCount: number; firstUnreadRevisionId: string | null }
+export interface UnreadDiscussion { unreadDiscussionCount: number; firstUnreadRevisionId: string | null; unreadDiscussionAuthors: DiscussionUnreadAuthor[] }
 
 async function baseline(db: DbConnection) {
   const [setting] = await db.select().from(appSettings).where(eq(appSettings.key, 'discussion_unread_baseline'))
@@ -18,14 +19,21 @@ export async function unreadDiscussionCounts(db: DbConnection, submissionIds: st
   const result = new Map<string, UnreadDiscussion>()
   if (!submissionIds.length) return result
   const start = await baseline(db), key = `${viewer.kind}:${viewer.id}`
-  const rows = await db.select({ submissionId: messages.submissionId, revisionId: messages.sourceRevisionId, count: sql<number>`count(*)::integer`, firstOrdinal: sql<number>`min(${messages.ordinal})` }).from(messages)
+  const rows = await db.select({ submissionId: messages.submissionId, revisionId: messages.sourceRevisionId, authorKind: messages.authorKind, staffId: messages.staffId, freelancerId: messages.freelancerId, authorName: messages.authorName, count: sql<number>`count(*)::integer`, firstOrdinal: sql<number>`min(${messages.ordinal})` }).from(messages)
     .innerJoin(submissions, eq(submissions.id, messages.submissionId))
     .leftJoin(reads, and(eq(reads.revisionId, messages.sourceRevisionId), eq(reads.viewerKey, key)))
     .where(and(inArray(messages.submissionId, submissionIds), ne(messages.authorKey, key), gt(messages.ordinal, start), sql`${messages.ordinal} > coalesce(${reads.lastReadOrdinal}, 0)`, ...(viewer.kind === 'freelancer' ? [eq(submissions.freelancerProfileId, viewer.id)] : [])))
-    .groupBy(messages.submissionId, messages.sourceRevisionId)
+    .groupBy(messages.submissionId, messages.sourceRevisionId, messages.authorKind, messages.staffId, messages.freelancerId, messages.authorName)
     .orderBy(asc(sql`min(${messages.ordinal})`))
   for (const row of rows) {
-    const current = result.get(row.submissionId) ?? { unreadDiscussionCount: 0, firstUnreadRevisionId: row.revisionId }
+    const current = result.get(row.submissionId) ?? { unreadDiscussionCount: 0, firstUnreadRevisionId: row.revisionId, unreadDiscussionAuthors: [] }
+    const kind = row.authorKind === 'staff' ? 'staff' : 'freelancer'
+    const id = kind === 'staff' ? row.staffId : row.freelancerId
+    if (id) {
+      const author = current.unreadDiscussionAuthors.find(person => person.kind === kind && person.id === id)
+      if (author) author.count += row.count
+      else current.unreadDiscussionAuthors.push({ kind, id, name: row.authorName, count: row.count, firstUnreadRevisionId: row.revisionId })
+    }
     current.unreadDiscussionCount += row.count
     result.set(row.submissionId, current)
   }
@@ -42,7 +50,7 @@ export async function markDiscussionRead(db: DbConnection, submissionId: string,
       const [staff] = await tx.select().from(teamMembers).where(and(eq(teamMembers.id, viewer.id), eq(teamMembers.type, 'human'), eq(teamMembers.status, 'active'), inArray(teamMembers.role, ['admin', 'editor'])))
       if (!staff) throw new Error('Akses ditolak')
     } else {
-      const [profile] = await tx.select().from(freelancerProfiles).innerJoin(creators, eq(creators.id, freelancerProfiles.creatorId)).where(eq(freelancerProfiles.id, viewer.id))
+      const [profile] = await tx.select().from(creatorPortalProfiles).innerJoin(creators, eq(creators.id, creatorPortalProfiles.creatorId)).where(eq(creatorPortalProfiles.id, viewer.id))
       if (!profile || profile.freelancer_profiles.archivedAt || profile.creators.archivedAt || profile.creators.employmentStatus !== 'freelance') throw new Error('Akses ditolak')
     }
     const [message] = await tx.select({ ordinal: messages.ordinal }).from(messages).innerJoin(revisions, eq(revisions.id, messages.sourceRevisionId)).where(and(eq(messages.id, throughMessageId), eq(messages.submissionId, submissionId), eq(messages.sourceRevisionId, revisionId), eq(revisions.submissionId, submissionId)))

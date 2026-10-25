@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import type { DbConnection } from '@/db'
-import { creators, freelancerProfiles, iamAudit, iamGrants, iamIdentities, iamInvitations, iamMemberships, iamPrincipalMappings, iamProvisionOperations, teamMembers } from '@/db/schema'
+import { creators, creatorPortalProfiles, iamAudit, iamGrants, iamIdentities, iamInvitations, iamMemberships, iamPrincipalMappings, iamProvisionOperations, teamMembers } from '@/db/schema'
 import { requireCompanyOwner } from './admin-access'
 
 type ReconciliationInput = { operationId: string; subject: string; organizationId: string; applicationId: string; issuer: string; actorStaffId: string; bootstrap?: boolean }
@@ -54,8 +54,8 @@ export async function reconcileProvisioning(db: DbConnection, input: Reconciliat
         throw new Error('Principal sudah berubah')
       }
     } else {
-      const [target] = await tx.select({ profile: freelancerProfiles, creator: creators }).from(freelancerProfiles)
-        .innerJoin(creators, eq(creators.id, freelancerProfiles.creatorId)).where(eq(freelancerProfiles.id, mapping.creatorProfileId ?? '')).limit(1)
+      const [target] = await tx.select({ profile: creatorPortalProfiles, creator: creators }).from(creatorPortalProfiles)
+        .innerJoin(creators, eq(creators.id, creatorPortalProfiles.creatorId)).where(eq(creatorPortalProfiles.id, mapping.creatorProfileId ?? '')).limit(1)
       if (!target || target.profile.archivedAt || target.creator.archivedAt || target.creator.employmentStatus !== 'freelance' || target.profile.username !== row.identity.username) {
         throw new Error('Principal sudah berubah')
       }

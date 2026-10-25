@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { DbConnection } from '@/db'
-import { discussionPost } from '@/lib/freelance-discussion-route'
+import { discussionPost } from '@/lib/creator-space-discussion-route'
 const post = vi.hoisted(() => vi.fn().mockResolvedValue({ id: 'message' }))
-vi.mock('@/lib/freelance-discussion', () => ({ postDiscussionMessage: post, listDiscussionMessages: vi.fn() }))
+vi.mock('@/lib/creator-space-discussion', () => ({ postDiscussionMessage: post, listDiscussionMessages: vi.fn() }))
 afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks() })
 const db = {} as DbConnection
 const request = (origin?: string) => new Request('http://0.0.0.0:3000/api/messages', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(origin ? { origin } : {}) }, body: JSON.stringify({ body: 'Synthetic message', revisionId: 'revision', requestId: 'request' }) })

@@ -34,7 +34,7 @@ describe('account management UI contracts', () => {
 
   it('keeps profile saves separate from reset password and removes migration UI', () => {
     const team = source('team-member-dialog.tsx')
-    const freelancer = source('freelancer-management-panel.tsx')
+    const freelancer = source('creator-portal-management-panel.tsx')
     const teamPanel = source('team-panel.tsx')
     const reset = source('admin-password-field.tsx')
     expect(teamPanel).not.toContain('AuthMigrationDialog')
@@ -63,7 +63,7 @@ describe('account management UI contracts', () => {
     expect(actions).toContain('aria-label={`Aksi untuk ${name}`}')
     expect(actions).toContain('<MoreHorizontal aria-hidden="true" />')
     expect(source('team-panel.tsx')).toContain('<AccountRowActions name={m.name}>')
-    expect(source('freelancer-management-panel.tsx')).toContain('<AccountRowActions name={row.original.name}>')
+    expect(source('creator-portal-management-panel.tsx')).toContain('<AccountRowActions name={row.original.name}>')
     expect(reset).toContain('inFlight.current')
     expect(reset).toContain("setPassword('')")
     expect(reset).not.toContain('<Dialog')
@@ -72,7 +72,7 @@ describe('account management UI contracts', () => {
   it('keeps invitation uncertainty blocked and passwords ephemeral outside management forms', () => {
     const join = source('invitation-join-form.tsx')
     const team = source('team-member-dialog.tsx')
-    const creator = source('freelancer-management-panel.tsx')
+    const creator = source('creator-portal-management-panel.tsx')
     expect(join).toContain("setStatus({ state: 'uncertain'")
     expect(join).toContain('Jangan ulangi pendaftaran')
     expect(join).toContain("finally {\n      setPassword('')")

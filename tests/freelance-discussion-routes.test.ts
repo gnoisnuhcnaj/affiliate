@@ -4,10 +4,10 @@ import { GET as staffGet, POST as staffPost } from '@/app/api/freelance-review/[
 import { GET as ownerGet, POST as ownerPost } from '@/app/api/freelance/submissions/[id]/messages/route'
 const mocks = vi.hoisted(() => ({ role: vi.fn(), owner: vi.fn(), db: vi.fn(), get: vi.fn(), post: vi.fn(), secret: vi.fn(() => 'configured') }))
 vi.mock('@/lib/api-auth-middleware', () => ({ requireRole: mocks.role }))
-vi.mock('@/lib/freelancer-auth', () => ({ requireFreelancer: mocks.owner }))
+vi.mock('@/lib/creator-portal-auth', () => ({ requireCreatorPortal: mocks.owner }))
 vi.mock('@/lib/session-config', () => ({ sessionSecret: mocks.secret }))
 vi.mock('@/db', () => ({ getDbOrThrow: mocks.db }))
-vi.mock('@/lib/freelance-discussion-route', () => ({ discussionGet: mocks.get, discussionPost: mocks.post }))
+vi.mock('@/lib/creator-space-discussion-route', () => ({ discussionGet: mocks.get, discussionPost: mocks.post }))
 const request = new Request('http://localhost/api/messages')
 const params = { params: Promise.resolve({ id: 'submission' }) }
 beforeEach(() => { vi.clearAllMocks(); mocks.role.mockResolvedValue({ ok: false, response: NextResponse.json({ error: 'denied' }, { status: 403 }) }); mocks.owner.mockResolvedValue({ ok: false, response: NextResponse.json({ error: 'denied' }, { status: 401 }) }) })

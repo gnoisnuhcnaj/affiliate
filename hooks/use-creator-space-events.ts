@@ -1,10 +1,10 @@
 'use client'
 
 import { useEffect, useSyncExternalStore } from 'react'
-import type { DiscussionNotification } from '@/lib/freelance-types'
+import type { DiscussionNotification } from '@/lib/creator-space-types'
 
 export type CreatorSpaceConnection = 'connecting' | 'live' | 'fallback' | 'offline' | 'denied'
-type Mode = 'staff' | 'freelancer'
+type Mode = 'staff' | 'creator'
 type Snapshot = { connection: CreatorSpaceConnection; update: number }
 const EMPTY: Snapshot = { connection: 'connecting', update: 0 }
 const stores = new Map<Mode, ReturnType<typeof createCreatorSpaceStore>>()
@@ -35,7 +35,7 @@ export function createCreatorSpaceStore(mode: Mode) {
     const connect = () => {
       if (denied || !navigator.onLine) { degrade(); return }
       disconnect()
-      source = new EventSource(mode === 'staff' ? '/api/freelance-review/events' : '/api/freelance/events')
+      source = new EventSource(mode === 'staff' ? '/api/creator-space/review/events' : '/api/creator-space/events')
       source.addEventListener('resync', () => { connected(); resync() })
       source.addEventListener('change', () => { connected(); resync() })
       source.addEventListener('heartbeat', connected)

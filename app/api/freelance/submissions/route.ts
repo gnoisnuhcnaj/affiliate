@@ -1,16 +1,16 @@
 import { NextResponse } from 'next/server'
-import { requireFreelancer, checkFreelancerOrigin } from '@/lib/freelancer-auth'
-import { createSubmission, listSubmissions } from '@/lib/freelance-submissions'
+import { requireCreatorPortal, checkCreatorPortalOrigin } from '@/lib/creator-portal-auth'
+import { createSubmission, listSubmissions } from '@/lib/creator-space-submissions'
 export async function GET(request: Request) {
-  const gate = await requireFreelancer()
+  const gate = await requireCreatorPortal()
   if (!gate.ok) return gate.response
   const offset = Number(new URL(request.url).searchParams.get('offset') ?? '0')
   if (!Number.isSafeInteger(offset) || offset < 0) return NextResponse.json({ error: 'Pagination tidak valid' }, { status: 400 })
   return NextResponse.json({ submissions: await listSubmissions(gate.db, { ownerId: gate.identity.id, limit: 100, offset, viewer: { kind: 'freelancer', id: gate.identity.id } }) }, { headers: { 'Cache-Control': 'no-store' } })
 }
 export async function POST(request: Request) {
-  const denied = checkFreelancerOrigin(request); if (denied) return denied
-  const gate = await requireFreelancer(); if (!gate.ok) return gate.response
+  const denied = checkCreatorPortalOrigin(request); if (denied) return denied
+  const gate = await requireCreatorPortal(); if (!gate.ok) return gate.response
   const body: { title?: unknown; brand?: unknown; completedOn?: unknown; driveUrl?: unknown } | null = await request.json().catch(() => null)
   if ((body?.title !== undefined && typeof body.title !== 'string') || typeof body?.brand !== 'string' || (body.completedOn !== undefined && typeof body.completedOn !== 'string') || typeof body.driveUrl !== 'string') return NextResponse.json({ error: 'Isi seluruh field kiriman' }, { status: 400 })
   try { const row = await createSubmission(gate.db, gate.identity.id, { title: typeof body.title === 'string' ? body.title : undefined, brand: body.brand, completedOn: typeof body.completedOn === 'string' ? body.completedOn : undefined, driveUrl: body.driveUrl }); return NextResponse.json({ id: row.id }, { status: 201 }) }

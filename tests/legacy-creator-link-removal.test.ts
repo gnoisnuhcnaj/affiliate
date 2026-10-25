@@ -9,14 +9,14 @@ describe('retired legacy Creator linking', () => {
       expect(existsSync(new URL(`../${file}`, import.meta.url))).toBe(false)
     }
     expect(source('components/team-tabs.tsx')).not.toContain('TeamCreatorLinkDialog')
-    expect(source('components/freelancer-management-panel.tsx')).not.toContain('team-creator-linked')
+    expect(source('components/creator-portal-management-panel.tsx')).not.toContain('team-creator-linked')
   })
 
   it('preserves both Team tabs and normal account management panels', () => {
     const tabs = source('components/team-tabs.tsx')
     expect(tabs).toContain('<TeamPanel title="" />')
-    expect(tabs).toContain('<FreelancerManagementPanel />')
+    expect(tabs).toContain('<CreatorPortalManagementPanel />')
     expect(tabs).toContain('<TabsTrigger value="staff">Staff</TabsTrigger>')
-    expect(tabs).toContain('<TabsTrigger value="freelance">Creator</TabsTrigger>')
+    expect(tabs).toContain('<TabsTrigger value="creator">Creator</TabsTrigger>')
   })
 })

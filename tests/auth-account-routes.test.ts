@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { createTestDb } from './helpers/test-db'
-import { creators, freelancerProfiles, iamApplications, iamGrants, iamIdentities, iamMemberships, iamOrganizations, iamPrincipalMappings, iamProvisionOperations, teamMembers } from '@/db/schema'
+import { creators, creatorPortalProfiles, iamApplications, iamGrants, iamIdentities, iamMemberships, iamOrganizations, iamPrincipalMappings, iamProvisionOperations, teamMembers } from '@/db/schema'
 import { POST as createStaff } from '@/app/api/team/route'
 import { PATCH as patchStaff } from '@/app/api/team/[id]/route'
 import { POST as enableStaffLogin } from '@/app/api/team/[id]/login/route'
@@ -40,7 +40,7 @@ describe('normal management uses invitations rather than admin-filled credential
   it('sets an existing Creator password without SMTP or verified-email proof', async () => {
     vi.stubEnv('AUTH_SELF_SERVICE_ENABLED', 'false')
     await db.insert(creators).values({ id: 'creator-reset', name: 'Creator', nameKey: 'creator-reset', employmentStatus: 'freelance', dateJoin: '2026-10-01' })
-    await db.insert(freelancerProfiles).values({ id: 'profile-reset', creatorId: 'creator-reset', username: 'creator-reset', passwordHash: '!supabase-auth-managed!' })
+    await db.insert(creatorPortalProfiles).values({ id: 'profile-reset', creatorId: 'creator-reset', username: 'creator-reset', passwordHash: '!supabase-auth-managed!' })
     const subject = '00000000-0000-4000-8000-000000000003'
     await db.insert(iamIdentities).values({ id: 'creator-reset-identity', issuer: scope.issuer, subject, realm: 'creator', username: 'creator-reset', email: 'creator-reset@example.test', state: 'provisioned' })
     await db.insert(iamPrincipalMappings).values({ id: 'creator-reset-mapping', ...scope, identityId: 'creator-reset-identity', realm: 'creator', creatorProfileId: 'profile-reset' })
@@ -89,7 +89,7 @@ describe('normal management uses invitations rather than admin-filled credential
 
   it('preserves profile-only edits and rejects credentials/date mutation for Creator', async () => {
     await db.insert(creators).values({ id: 'creator', name: 'Creator', nameKey: 'creator', employmentStatus: 'freelance', dateJoin: '2026-10-01' })
-    await db.insert(freelancerProfiles).values({ id: 'profile', creatorId: 'creator', username: 'profile', passwordHash: '!supabase-auth-managed!' })
+    await db.insert(creatorPortalProfiles).values({ id: 'profile', creatorId: 'creator', username: 'profile', passwordHash: '!supabase-auth-managed!' })
     const params = { params: Promise.resolve({ id: 'profile' }) }
     expect((await patchCreator(req('/api/freelancers/profile', { expectedRevision: 1, password: 'synthetic-password' }), params)).status).toBe(400)
     expect((await patchCreator(req('/api/freelancers/profile', { expectedRevision: 1, dateJoin: '2000-01-01' }), params)).status).toBe(400)

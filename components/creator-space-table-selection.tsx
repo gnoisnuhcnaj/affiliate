@@ -6,7 +6,7 @@ import { BorderTrail } from '@/components/core/border-trail'
 
 type Bounds = { left: number; top: number; width: number; height: number; clipTop: number; clipBottom: number }
 
-export function FreelanceTableSelection({ selectedId, children }: { selectedId: string | null; children: ReactNode }) {
+export function CreatorSpaceTableSelection({ selectedId, children }: { selectedId: string | null; children: ReactNode }) {
   const rootRef = useRef<HTMLDivElement>(null)
   const [bounds, setBounds] = useState<Bounds | null>(null)
   const reduceMotion = useReducedMotion()

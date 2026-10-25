@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { DiscussionStatusCard } from '@/components/discussion-status-card'
-import type { DiscussionStatusEvent } from '@/lib/freelance-types'
+import type { DiscussionStatusEvent } from '@/lib/creator-space-types'
 
 describe('compact status cards', () => {
   it('renders distinct semantic states, version, reason and full WIB date without emoji', () => {
