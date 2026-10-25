@@ -4,7 +4,7 @@ Panduan deploy dashboard Affiliate LivouGroup ke VPS via [openship](https://gith
 
 ## Penamaan Creator Space (2026-10-25; lokal)
 
-ADR0061: file/simbol fitur memakai creator-space-* dan creator-portal-*. Client memakai /api/creator-space/submissions, review, profiles, auth, brands dan events. /api/creators tetap registry orang. Endpoint lama masih bekerja dengan DTO lama; adapter JSON canonical mengubah nama property model tanpa mengubah UUID/ownership. Cookie/token/receipt/SQL physical names/FR codes/status kerja freelance tetap, tidak logout massal atau migration baru. Proxy exemption hanya portal canonical yang ditentukan, review/profiles tetap staff gate. Jangan rename string storage legacy atau rewrite migration historis. Belum deploy/acceptance produksi.
+ADR0061: file/simbol fitur memakai creator-space-* dan creator-portal-*. Client memakai /api/creator-space/submissions, review, profiles, auth, brands dan events. /api/creators tetap registry orang. Handler dan model backend utama kini canonical Creator; endpoint lama adalah thin adapter yang memanggil handler canonical lalu mengembalikan DTO legacy, tanpa mengubah UUID/ownership. Helper storage mempertahankan key pesan/read existing. Property schema TS creatorProfileId/creatorNumber hanya alias kolom fisik, bukan migrasi data. Cookie/token/receipt/SQL physical names/FR codes/status kerja freelance tetap, tidak logout massal atau migration baru. Proxy exemption hanya portal canonical yang ditentukan, review/profiles tetap staff gate. Jangan rename string storage legacy atau rewrite migration historis. Belum deploy/acceptance produksi.
 
 ## Kolom Team (2026-10-25; patch lokal)
 
