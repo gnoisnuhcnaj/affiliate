@@ -10,11 +10,11 @@ import { hashPassword, isValidPassword, isValidUsername, normalizeUsername } fro
 import { validateCreator } from './creators'
 import { formatCreatorCode } from './creator-space-types'
 import { principalMappings, revokePrincipalSessions } from './auth/enrollment-guard'
-import { composePersonName, isReservedPersonUsername, personUsernameCandidate } from './auth/person-name'
+import { composePersonName, personUsernameCandidate } from './auth/person-name'
 import { businessDateToday } from './day-window'
 export async function listCreatorProfiles(db: DbConnection) {
-  const rows = await db.select({ id: creatorPortalProfiles.id, freelancerNumber: creatorPortalProfiles.freelancerNumber, creatorId: creatorPortalProfiles.creatorId, dateJoin: creators.dateJoin, username: creatorPortalProfiles.username, name: creators.name, firstName: creators.firstName, lastName: creators.lastName, archivedAt: creatorPortalProfiles.archivedAt, creatorArchivedAt: creators.archivedAt, employmentStatus: creators.employmentStatus, revision: creatorPortalProfiles.revision, createdAt: creatorPortalProfiles.createdAt }).from(creatorPortalProfiles).innerJoin(creators, eq(creators.id, creatorPortalProfiles.creatorId)).orderBy(asc(creators.nameKey))
-  return rows.map(({ freelancerNumber, ...row }) => ({ ...row, freelancerCode: formatCreatorCode(freelancerNumber) }))
+  const rows = await db.select({ id: creatorPortalProfiles.id, creatorNumber: creatorPortalProfiles.creatorNumber, creatorId: creatorPortalProfiles.creatorId, dateJoin: creators.dateJoin, username: creatorPortalProfiles.username, name: creators.name, firstName: creators.firstName, lastName: creators.lastName, archivedAt: creatorPortalProfiles.archivedAt, creatorArchivedAt: creators.archivedAt, employmentStatus: creators.employmentStatus, revision: creatorPortalProfiles.revision, createdAt: creatorPortalProfiles.createdAt }).from(creatorPortalProfiles).innerJoin(creators, eq(creators.id, creatorPortalProfiles.creatorId)).orderBy(asc(creators.nameKey))
+  return rows.map(({ creatorNumber, ...row }) => ({ ...row, creatorCode: formatCreatorCode(creatorNumber) }))
 }
 export type CreateCreatorProfileInput = {
   id?: string; creatorId?: string; name: string; dateJoin: string; username: string; password?: string; email?: string; emailOwnershipConfirmed?: boolean

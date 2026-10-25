@@ -59,7 +59,7 @@ export async function creatorSpaceStream(request: Request, mode: 'staff' | 'crea
       if (closed) return
       if (!current) { send('access-revoked', {}); close(); return }
       if (batch.length && (current.ownerId || current.staffId)) {
-        const viewer = current.ownerId ? { kind: 'freelancer' as const, id: current.ownerId } : { kind: 'staff' as const, id: current.staffId! }
+        const viewer = current.ownerId ? { kind: 'creator' as const, id: current.ownerId } : { kind: 'staff' as const, id: current.staffId! }
         const notifications = await discussionNotifications(db, batch, viewer)
         const fresh = await authorize()
         if (!fresh || fresh.ownerId !== current.ownerId || fresh.staffId !== current.staffId) { send('access-revoked', {}); close(); return }

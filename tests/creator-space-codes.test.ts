@@ -19,7 +19,7 @@ describe('stable owner-prefixed freelance codes', () => {
     const a = await listSubmissions(db, { ownerId: 'a' }), b = await listSubmissions(db, { ownerId: 'b' })
     expect(new Set(a.map((row) => row.submissionCode))).toEqual(new Set(['FR-001-0001', 'FR-001-0002']))
     expect(b[0].submissionCode).toBe('FR-002-0001')
-    expect((await listCreatorProfiles(db)).map((row) => row.freelancerCode)).toEqual(['FR-001', 'FR-002'])
+    expect((await listCreatorProfiles(db)).map((row) => row.creatorCode)).toEqual(['FR-001', 'FR-002'])
     const submission = a[0]
     await reviseSubmission(db, submission.id, 'a', { expectedRevision: submission.revision, driveUrl: 'https://drive.google.com/file/d/REVISED_FILE_001/view' })
     const history = await submissionHistory(db, submission.id, 'a')
@@ -27,7 +27,7 @@ describe('stable owner-prefixed freelance codes', () => {
     expect(history.revisions).toHaveLength(2)
     await reviewSubmission(db, submission.id, { expectedRevision: history.submission.revision, decision: 'approved', reason: '', reviewerId: null, reviewerName: 'Reviewer' })
     await updateCreatorProfile(db, 'a', { expectedRevision: 1, username: 'renamed-a', archived: true })
-    expect((await listCreatorProfiles(db)).find((row) => row.id === 'a')?.freelancerCode).toBe('FR-001')
+    expect((await listCreatorProfiles(db)).find((row) => row.id === 'a')?.creatorCode).toBe('FR-001')
     expect((await submissionHistory(db, submission.id, 'a')).submission.submissionCode).toBe(submission.submissionCode)
     await expect(submissionHistory(db, submission.id, 'b')).rejects.toThrow('Kiriman tidak ditemukan')
     expect(formatCreatorCode(1000)).toBe('FR-1000')

@@ -8,6 +8,16 @@ describe('Creator Space canonical DTO compatibility', () => {
     expect(canonicalCreatorSpaceDto(legacy)).toEqual(canonical)
     expect(legacyCreatorSpaceDto(canonical)).toEqual(legacy)
   })
+  it('round trips discussion identity without rewriting message text or employment', () => {
+    const legacy = { followers: [{ kind: 'freelancer', id: 'profile' }], messages: [{ authorKind: 'freelancer', body: 'freelancer' }], employmentStatus: 'freelance' }
+    const canonical = { followers: [{ kind: 'creator', id: 'profile' }], messages: [{ authorKind: 'creator', body: 'freelancer' }], employmentStatus: 'freelance' }
+    expect(canonicalCreatorSpaceDto(legacy)).toEqual(canonical)
+    expect(legacyCreatorSpaceDto(canonical)).toEqual(legacy)
+  })
+  it('rejects ambiguous mixed DTO keys rather than silently overwriting values', () => {
+    expect(() => canonicalCreatorSpaceDto({ freelancerProfileId: 'old', creatorProfileId: 'new' })).toThrow('ambigu')
+    expect(() => legacyCreatorSpaceDto({ freelancerName: 'old', creatorName: 'new' })).toThrow('ambigu')
+  })
   it('preserves auth cookies, cache controls, errors and stream identity', async () => {
     const response = new Response(JSON.stringify({ freelancers: [] }), { status: 200, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'set-cookie': 'freelance_session=synthetic; HttpOnly' } })
     const mapped = await canonicalCreatorSpaceResponse(response)

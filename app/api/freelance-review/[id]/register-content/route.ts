@@ -1,13 +1,7 @@
-import { NextResponse } from 'next/server'
-import { getDbOrThrow } from '@/db'
-import { requireRole } from '@/lib/api-auth-middleware'
-import { registerCreatorSpaceContent } from '@/lib/creator-space-content-import'
-import { parseTagIds } from '@/lib/api-tags'
+import * as handlers from '@/app/api/creator-space/review/[id]/register-content/route'
+import { legacyCreatorSpaceResponse } from '@/lib/creator-space-contract'
 export const maxDuration = 300
-export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const gate = await requireRole('admin'); if (!gate.ok) return gate.response
-  const body: { attemptId?: unknown; expectedRevision?: unknown; productIds?: unknown; picMemberId?: unknown; creationMethod?: unknown; tagIds?: unknown } | null = await request.json().catch(() => null)
-  if (!body || typeof body.attemptId !== 'string' || !body.attemptId.trim() || typeof body.expectedRevision !== 'number' || !Number.isInteger(body.expectedRevision) || !Array.isArray(body.productIds) || body.productIds.some((id) => typeof id !== 'string') || typeof body.picMemberId !== 'string' || typeof body.creationMethod !== 'string') return NextResponse.json({ error: 'Pilih produk, PIC dan metode creation' }, { status: 400 })
-  try { return NextResponse.json(await registerCreatorSpaceContent(await getDbOrThrow(), (await params).id, { attemptId: body.attemptId, expectedRevision: body.expectedRevision, productIds: body.productIds as string[], picMemberId: body.picMemberId, creationMethod: body.creationMethod, tagIds: parseTagIds(body.tagIds ?? []) })) }
-  catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : 'Impor gagal' }, { status: 409 }) }
+
+export async function POST(...args: Parameters<typeof handlers.POST>) {
+  return legacyCreatorSpaceResponse(await handlers.POST(...args))
 }

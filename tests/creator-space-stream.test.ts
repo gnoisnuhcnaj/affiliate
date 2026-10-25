@@ -51,7 +51,7 @@ describe('authorized Creator Space SSE', () => {
     notify({ kind: 'message', messageId: 'm1', submissionId: 's', ownerId: 'owner-a' })
     notify({ kind: 'message', messageId: 'm2', submissionId: 's', ownerId: 'owner-a' })
     await vi.advanceTimersByTimeAsync(150)
-    expect(mocks.notifications).toHaveBeenCalledWith(expect.anything(), ['m1', 'm2'], { kind: 'freelancer', id: 'owner-a' })
+    expect(mocks.notifications).toHaveBeenCalledWith(expect.anything(), ['m1', 'm2'], { kind: 'creator', id: 'owner-a' })
     expect(new TextDecoder().decode((await reader.read()).value)).toContain('discussion-message')
     expect(new TextDecoder().decode((await reader.read()).value)).toContain('m2')
     await reader.cancel()

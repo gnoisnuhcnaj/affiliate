@@ -28,7 +28,7 @@ describe('Creator Space transaction notifications', () => {
       const stopMessages = await db.$client.listen('creator_space_messages', payload => live.push(payload))
       try {
         const revision = (await submissionHistory(db, row.id)).revisions[0]
-        const message = await postDiscussionMessage(db, row.id, { revisionId: revision.id, body: 'Private content', requestId: 'notify-request' }, { kind: 'freelancer', id: 'owner', name: 'Creator' })
+        const message = await postDiscussionMessage(db, row.id, { revisionId: revision.id, body: 'Private content', requestId: 'notify-request' }, { kind: 'creator', id: 'owner', name: 'Creator' })
         await viWait(() => live.length > 0)
         expect(live.map(parseCreatorSpaceMessage)).toContainEqual({ kind: 'message', messageId: message.id, submissionId: row.id, ownerId: 'owner' })
         expect(live.join('')).not.toContain('Private content')

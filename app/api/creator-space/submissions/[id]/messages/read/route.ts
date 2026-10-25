@@ -1,6 +1,7 @@
-import * as legacy from '@/app/api/freelance/submissions/[id]/messages/read/route'
-import { canonicalCreatorSpaceResponse } from '@/lib/creator-space-contract'
+import { requireCreatorPortal } from '@/lib/creator-portal-auth'
+import { discussionReadPost } from '@/lib/discussion-read-route'
 
-export async function POST(...args: Parameters<typeof legacy.POST>) {
-  return canonicalCreatorSpaceResponse(await legacy.POST(...args))
+export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const gate = await requireCreatorPortal(); if (!gate.ok) return gate.response
+  return discussionReadPost(request, gate.db, (await params).id, { kind: 'creator', id: gate.identity.id })
 }

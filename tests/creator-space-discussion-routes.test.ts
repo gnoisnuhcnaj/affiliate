@@ -31,6 +31,6 @@ describe('discussion independent principal gates', () => {
   it('passes only server owner identity to message helpers', async () => {
     mocks.owner.mockResolvedValue({ ok: true, db: {}, identity: { id: 'owner-a', name: 'Creator' } }); mocks.post.mockResolvedValue(NextResponse.json({ ok: true }))
     await ownerPost(request, params)
-    expect(mocks.post).toHaveBeenCalledWith(request, {}, 'submission', { kind: 'freelancer', id: 'owner-a', name: 'Creator' })
+    expect(mocks.post).toHaveBeenCalledWith(request, {}, 'submission', { kind: 'creator', id: 'owner-a', name: 'Creator' })
   })
 })

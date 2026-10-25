@@ -9,7 +9,7 @@ export async function discussionGet(request: Request, db: DbConnection, id: stri
   const revisionId = params.get('revisionId') ?? undefined
   if (revisionId !== undefined && !/^[A-Za-z0-9_-]{1,200}$/.test(revisionId)) return NextResponse.json({ error: 'Versi tidak valid' }, { status: 400 })
   if (cursor && cursor.length > 1000) return NextResponse.json({ error: 'Cursor tidak valid' }, { status: 400 })
-  try { return NextResponse.json(await listDiscussionMessages(db, id, { ownerId, cursor, revisionId, viewer: ownerId ? { kind: 'freelancer', id: ownerId } : viewer }), { headers: { 'Cache-Control': 'no-store' } }) }
+  try { return NextResponse.json(await listDiscussionMessages(db, id, { ownerId, cursor, revisionId, viewer: ownerId ? { kind: 'creator', id: ownerId } : viewer }), { headers: { 'Cache-Control': 'no-store' } }) }
   catch { return NextResponse.json({ error: 'Diskusi tidak ditemukan atau cursor tidak valid' }, { status: 404 }) }
 }
 export async function discussionPost(request: Request, db: DbConnection, id: string, author: DiscussionAuthor) {

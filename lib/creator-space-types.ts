@@ -1,5 +1,5 @@
 export function formatCreatorCode(number: number): string { return `FR-${String(number).padStart(3, '0')}` }
-export function formatSubmissionCode(freelancerNumber: number, submissionNumber: number): string { return `${formatCreatorCode(freelancerNumber)}-${String(submissionNumber).padStart(4, '0')}` }
+export function formatSubmissionCode(creatorNumber: number, submissionNumber: number): string { return `${formatCreatorCode(creatorNumber)}-${String(submissionNumber).padStart(4, '0')}` }
 
 export function discussionClock(iso: string): string {
   return new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso))
@@ -15,7 +15,7 @@ export function formatDiscussionTime(iso: string): string {
   return `${day}, ${time}`
 }
 
-export interface DiscussionFollower { kind: 'staff' | 'creator' | 'freelancer'; id: string; name: string }
+export interface DiscussionFollower { kind: 'staff' | 'creator'; id: string; name: string }
 export interface DiscussionUnreadAuthor extends DiscussionFollower { count: number; firstUnreadRevisionId: string }
 export interface DiscussionNotification { messageId: string; submissionId: string; revisionId: string; sequence: number; submissionCode: string; authorName: string; body: string; createdAt: string }
 export interface DiscussionReply { id: string; body: string; authorName: string }
@@ -29,9 +29,7 @@ export function creatorSpacePaymentLabel(row: { status: string; paidAt: string |
   if (row.status !== 'approved') return null
   return row.paidAt ? 'PAID' : 'Ready To Pay'
 }
-export type CreatorSpaceSubmissionView = Omit<LegacyCreatorSpaceSubmissionView, 'freelancerProfileId' | 'freelancerName'> & { creatorProfileId: string; creatorName: string }
-/** Response shape retained exclusively for pre-Creator-Space API consumers. */
-export interface LegacyCreatorSpaceSubmissionView { followers?: DiscussionFollower[]; unreadDiscussionAuthors?: DiscussionUnreadAuthor[]; unreadDiscussionCount?: number; firstUnreadRevisionId?: string | null; paidAt: string | null; paidByName: string | null; id: string; submissionCode: string; freelancerProfileId: string; freelancerName: string; creatorId: string; title: string; brand: string; completedOn: string | null; status: CreatorSpaceStatus; revision: number; latestSequence: number; driveUrl: string; linkedContentId: string | null; createdAt: string; updatedAt: string }
+export interface CreatorSpaceSubmissionView { followers?: DiscussionFollower[]; unreadDiscussionAuthors?: DiscussionUnreadAuthor[]; unreadDiscussionCount?: number; firstUnreadRevisionId?: string | null; paidAt: string | null; paidByName: string | null; id: string; submissionCode: string; creatorProfileId: string; creatorName: string; creatorId: string; title: string; brand: string; completedOn: string | null; status: CreatorSpaceStatus; revision: number; latestSequence: number; driveUrl: string; linkedContentId: string | null; createdAt: string; updatedAt: string }
 export function canonicalDriveFileUrl(value: unknown): string {
   if (typeof value !== 'string' || value.length > 2048) throw new Error('Link file Drive tidak valid')
   let url: URL

@@ -15,7 +15,7 @@ describe('discussion followers and recipients', () => {
     await db.insert(teamMembers).values(['a','b','z'].map(id => ({ id, name: id, type: 'human', role: 'editor', status: 'active' })))
     const row = await createSubmission(db, 'f', { brand: 'Brand', driveUrl: 'drive.google.com/file/d/FILE_ID_001/view' })
     const revision = (await submissionHistory(db, row.id)).revisions[0]
-    const owner = { kind: 'freelancer' as const, id: 'f', name: 'Creator' }
+    const owner = { kind: 'creator' as const, id: 'f', name: 'Creator' }
     const early = await postDiscussionMessage(db, row.id, { revisionId: revision.id, body: 'Before followers', requestId: 'before-followers' }, owner)
     const review = { expectedRevision: 1, decision: 'approved' as const, reason: '', reviewerId: 'a', reviewerName: 'a', requestId: 'review-followers' }
     await reviewSubmission(db, row.id, review); await reviewSubmission(db, row.id, review)
@@ -29,7 +29,7 @@ describe('discussion followers and recipients', () => {
     expect(await discussionNotifications(db, [incoming.id], { kind: 'staff', id: 'z' })).toHaveLength(0)
     expect(await discussionNotifications(db, [incoming.id], owner)).toHaveLength(0)
     expect(await discussionNotifications(db, [comment.id], owner)).toHaveLength(1)
-    expect(await discussionNotifications(db, [comment.id], { kind: 'freelancer', id: 'other' })).toHaveLength(0)
+    expect(await discussionNotifications(db, [comment.id], { kind: 'creator', id: 'other' })).toHaveLength(0)
     expect((await listSubmissions(db, { ownerId: 'f' }))[0].followers).toHaveLength(3)
     await db.update(teamMembers).set({ allowedPages: ['/content'] }).where(eq(teamMembers.id, 'a'))
     expect(await discussionNotifications(db, [incoming.id], { kind: 'staff', id: 'a' })).toHaveLength(0)

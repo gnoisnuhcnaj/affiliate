@@ -12,7 +12,7 @@ describe('versioned freelance discussion', () => {
     await db.insert(products).values({ id: 'p', name: 'Product', brand: 'Brand', photoFilename: 'p.jpg', shopeeLink: 'https://example.com', picName: 'PIC' })
     const row = await createSubmission(db, 'a', { title: 'Edited', brand: 'Brand', completedOn: '2026-10-01', driveUrl: 'https://drive.google.com/file/d/FILE_ID_001/view' })
     const revision = (await submissionHistory(db, row.id, 'a')).revisions[0]
-    const author = { kind: 'freelancer' as const, id: 'a', name: 'Creator' }
+    const author = { kind: 'creator' as const, id: 'a', name: 'Creator' }
     await reviewSubmission(db, row.id, { expectedRevision: 1, decision: 'approved', reason: '', reviewerId: null, reviewerName: 'Admin' })
     await expect(listDiscussionMessages(db, row.id, { ownerId: 'b' })).rejects.toThrow()
     await expect(postDiscussionMessage(db, row.id, { revisionId: revision.id, body: 'Wrong', requestId: 'request-0002' }, { ...author, id: 'b' })).rejects.toThrow()
@@ -21,7 +21,7 @@ describe('versioned freelance discussion', () => {
     await postDiscussionMessage(db, row.id, input, author)
     const page = await listDiscussionMessages(db, row.id, { ownerId: 'a' })
     expect(page.messages).toHaveLength(2)
-    const mine = await listDiscussionMessages(db, row.id, { ownerId: 'a', viewer: { kind: 'freelancer', id: 'a' } })
+    const mine = await listDiscussionMessages(db, row.id, { ownerId: 'a', viewer: { kind: 'creator', id: 'a' } })
     expect(mine.messages[0].isOwn).toBe(true)
     const otherIdentity = await listDiscussionMessages(db, row.id, { viewer: { kind: 'staff', id: 'a' } })
     expect(otherIdentity.messages[0].isOwn).toBe(false)

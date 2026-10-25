@@ -14,7 +14,7 @@ describe('structured discussion status events', () => {
     const row = await createSubmission(db, 'f', { brand: 'Brand', driveUrl: 'drive.google.com/file/d/FILE_ID_001/view' })
     const revision = (await submissionHistory(db, row.id)).revisions[0]
     expect((await listDiscussionMessages(db, row.id)).messages[0]).toMatchObject({ authorName: 'Creator', statusEvent: { status: 'need_review', kind: 'submitted' } })
-    await postDiscussionMessage(db, row.id, { revisionId: revision.id, body: 'Approve', requestId: 'ordinary-comment' }, { kind: 'freelancer', id: 'f', name: 'Creator' })
+    await postDiscussionMessage(db, row.id, { revisionId: revision.id, body: 'Approve', requestId: 'ordinary-comment' }, { kind: 'creator', id: 'f', name: 'Creator' })
     const review = { expectedRevision: 1, decision: 'rejected' as const, reason: 'Perbaiki pembuka', reviewerId: 'staff', reviewerName: 'Reviewer', requestId: 'review-status' }
     await reviewSubmission(db, row.id, review); await reviewSubmission(db, row.id, review)
     const messages = (await listDiscussionMessages(db, row.id, { revisionId: revision.id })).messages

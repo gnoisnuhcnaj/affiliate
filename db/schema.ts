@@ -193,7 +193,7 @@ export const contents = pgTable('contents', {
 export const creatorPortalProfiles = pgTable('freelancer_profiles', {
   id: text('id').primaryKey(),
   creatorId: text('creator_id').notNull().unique().references(() => creators.id, { onDelete: 'restrict' }),
-  freelancerNumber: integer('freelancer_number').notNull().unique().default(sql`nextval('freelancer_number_seq')`),
+  creatorNumber: integer('freelancer_number').notNull().unique().default(sql`nextval('freelancer_number_seq')`),
   submissionCounter: integer('submission_counter').notNull().default(0),
   username: text('username').notNull().unique(),
   passwordHash: text('password_hash').notNull(),
@@ -208,7 +208,7 @@ export const creatorSpaceSubmissions = pgTable('freelance_submissions', {
   id: text('id').primaryKey(),
   submissionNumber: integer('submission_number').notNull(),
   submissionCode: text('submission_code').notNull().unique(),
-  freelancerProfileId: text('freelancer_profile_id').notNull().references(() => creatorPortalProfiles.id, { onDelete: 'restrict' }),
+  creatorProfileId: text('freelancer_profile_id').notNull().references(() => creatorPortalProfiles.id, { onDelete: 'restrict' }),
   creatorId: text('creator_id').notNull().references(() => creators.id, { onDelete: 'restrict' }),
   title: text('title').notNull(),
   brand: text('brand').notNull(),
@@ -222,7 +222,7 @@ export const creatorSpaceSubmissions = pgTable('freelance_submissions', {
   linkedContentId: text('linked_content_id').unique().references(() => contents.id, { onDelete: 'restrict' }),
   createdAt: text('created_at').notNull().$defaultFn(nowIso),
   updatedAt: text('updated_at').notNull().$defaultFn(nowIso),
-}, (table) => [uniqueIndex('freelance_owner_submission_number_unique').on(table.freelancerProfileId, table.submissionNumber)])
+}, (table) => [uniqueIndex('freelance_owner_submission_number_unique').on(table.creatorProfileId, table.submissionNumber)])
 
 export const creatorSpaceSubmissionRevisions = pgTable('freelance_submission_revisions', {
   id: text('id').primaryKey(),
@@ -254,7 +254,7 @@ export const creatorSpaceDiscussionMessages = pgTable('freelance_discussion_mess
   sourceRevisionId: text('source_revision_id').notNull().references(() => creatorSpaceSubmissionRevisions.id, { onDelete: 'restrict' }),
   authorKind: text('author_kind').notNull(),
   staffId: text('staff_id').references(() => teamMembers.id, { onDelete: 'restrict' }),
-  freelancerId: text('freelancer_id').references(() => creatorPortalProfiles.id, { onDelete: 'restrict' }),
+  creatorProfileId: text('freelancer_id').references(() => creatorPortalProfiles.id, { onDelete: 'restrict' }),
   submissionEvent: text('submission_event'),
   reviewEventId: text('review_event_id').unique().references(() => creatorSpaceReviewEvents.id, { onDelete: 'restrict' }),
   replyToMessageId: text('reply_to_message_id').references((): AnyPgColumn => creatorSpaceDiscussionMessages.id, { onDelete: 'restrict' }),
@@ -269,7 +269,7 @@ export const creatorSpaceDiscussionMessages = pgTable('freelance_discussion_mess
   index('freelance_message_unread_idx').on(table.sourceRevisionId, table.ordinal),
   uniqueIndex('freelance_submission_event_unique').on(table.sourceRevisionId).where(sql`${table.submissionEvent} IS NOT NULL`),
   check('freelance_submission_event_check', sql`${table.submissionEvent} IS NULL OR (${table.submissionEvent} IN ('submitted', 'revised') AND ${table.authorKind} = 'freelancer' AND ${table.reviewEventId} IS NULL)`),
-  check('freelance_message_author_check', sql`(${table.authorKind} = 'staff' AND ${table.staffId} IS NOT NULL AND ${table.freelancerId} IS NULL) OR (${table.authorKind} = 'freelancer' AND ${table.freelancerId} IS NOT NULL AND ${table.staffId} IS NULL)`),
+  check('freelance_message_author_check', sql`(${table.authorKind} = 'staff' AND ${table.staffId} IS NOT NULL AND ${table.creatorProfileId} IS NULL) OR (${table.authorKind} = 'freelancer' AND ${table.creatorProfileId} IS NOT NULL AND ${table.staffId} IS NULL)`),
 ])
 
 export const creatorSpaceDiscussionReads = pgTable('freelance_discussion_reads', {

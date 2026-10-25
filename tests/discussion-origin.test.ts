@@ -9,7 +9,7 @@ const request = (origin?: string) => new Request('http://0.0.0.0:3000/api/messag
 describe('Creator Space discussion canonical origin', () => {
   it('accepts public browser Origin for both author realms behind the internal proxy', async () => {
     vi.stubEnv('AUTH_APP_ORIGIN', 'https://affiliate.example.test')
-    for (const kind of ['staff', 'freelancer'] as const) {
+    for (const kind of ['staff', 'creator'] as const) {
       const response = await discussionPost(request('https://affiliate.example.test'), db, 'submission', { kind, id: 'author', name: 'Author' })
       expect(response.status, await response.clone().text()).toBe(201)
     }

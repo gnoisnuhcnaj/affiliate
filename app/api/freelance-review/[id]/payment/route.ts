@@ -1,16 +1,7 @@
-import { NextResponse } from 'next/server'
-import { getDbOrThrow } from '@/db'
-import { requireRole } from '@/lib/api-auth-middleware'
-import { sessionSecret } from '@/lib/session-config'
-import { markCreatorSpacePaid } from '@/lib/creator-space-payment'
+import * as handlers from '@/app/api/creator-space/review/[id]/payment/route'
+import { legacyCreatorSpaceResponse } from '@/lib/creator-space-contract'
 
-export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const gate = await requireRole('editor')
-  if (!gate.ok) return gate.response
-  if (!sessionSecret()) return NextResponse.json({ error: 'Dev Mode tidak bisa mencatat pembayaran. Login sebagai staff admin/editor terdaftar.' }, { status: 403 })
-  if (request.headers.get('origin') !== new URL(request.url).origin) return NextResponse.json({ error: 'Origin ditolak' }, { status: 403 })
-  const body: { expectedRevision?: unknown } | null = await request.json().catch(() => null)
-  if (!body || Object.keys(body).some((key) => key !== 'expectedRevision') || typeof body.expectedRevision !== 'number' || !Number.isInteger(body.expectedRevision) || body.expectedRevision < 1) return NextResponse.json({ error: 'Versi kiriman tidak valid' }, { status: 400 })
-  try { return NextResponse.json(await markCreatorSpacePaid(await getDbOrThrow(), (await params).id, body.expectedRevision, gate.member.id)) }
-  catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : 'Pembayaran gagal dicatat' }, { status: 409 }) }
+
+export async function POST(...args: Parameters<typeof handlers.POST>) {
+  return legacyCreatorSpaceResponse(await handlers.POST(...args))
 }

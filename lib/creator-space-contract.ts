@@ -1,20 +1,31 @@
-/** Translate only legacy DTO keys; SQL names and signed/session values stay unchanged. */
+/** Legacy HTTP DTO translation only; never rewrite SQL, credentials, or arbitrary strings. */
 const canonicalKeys: Record<string, string> = {
-  freelancerProfileId: 'creatorProfileId', freelancerName: 'creatorName', freelancerNumber: 'creatorNumber', freelancerCode: 'creatorCode', freelancers: 'creatorProfiles',
+  freelancerProfileId: 'creatorProfileId', freelancerName: 'creatorName', freelancerNumber: 'creatorNumber', freelancerCode: 'creatorCode', freelancers: 'creatorProfiles', freelancerId: 'creatorProfileId',
 }
-function translate(value: unknown, keys: Record<string, string>): unknown {
-  if (Array.isArray(value)) return value.map(item => translate(item, keys))
+const legacyKeys: Record<string, string> = {
+  creatorProfileId: 'freelancerProfileId', creatorName: 'freelancerName', creatorNumber: 'freelancerNumber', creatorCode: 'freelancerCode', creatorProfiles: 'freelancers',
+}
+function translate(value: unknown, canonical: boolean): unknown {
+  if (Array.isArray(value)) return value.map(item => translate(item, canonical))
   if (!value || typeof value !== 'object') return value
-  return Object.fromEntries(Object.entries(value).map(([key, item]) => [keys[key] ?? key, key === 'kind' && item === 'freelancer' && keys === canonicalKeys ? 'creator' : translate(item, keys)]))
+  const keys = canonical ? canonicalKeys : legacyKeys
+  const result: Record<string, unknown> = {}
+  for (const [key, item] of Object.entries(value)) {
+    // Message rows historically used freelancerId, while submissions used freelancerProfileId.
+    const mapped = !canonical && key === 'creatorProfileId' && 'sourceRevisionId' in value ? 'freelancerId' : keys[key] ?? key
+    if (Object.hasOwn(result, mapped)) throw new Error('Kontrak Creator Space ambigu')
+    result[mapped] = (key === 'kind' || key === 'authorKind') && item === (canonical ? 'freelancer' : 'creator') ? (canonical ? 'creator' : 'freelancer') : translate(item, canonical)
+  }
+  return result
 }
-export function canonicalCreatorSpaceDto(value: unknown): unknown { return translate(value, canonicalKeys) }
-export function legacyCreatorSpaceDto(value: unknown): unknown { return translate(value, Object.fromEntries(Object.entries(canonicalKeys).map(([old, next]) => [next, old]))) }
-
-/** Preserve status, cookies and security headers; SSE and empty bodies pass through untouched. */
-export async function canonicalCreatorSpaceResponse(response: Response): Promise<Response> {
-  if (!response.headers.get('content-type')?.includes('application/json')) return response
-  const body: unknown = await response.json()
+export function canonicalCreatorSpaceDto(value: unknown): unknown { return translate(value, true) }
+export function legacyCreatorSpaceDto(value: unknown): unknown { return translate(value, false) }
+async function mapResponse(response: Response, canonical: boolean): Promise<Response> {
+  if (!response.headers.get('content-type')?.includes('application/json') || response.status === 204 || response.status === 304) return response
+  const body: unknown = await response.clone().json()
   const headers = new Headers(response.headers)
   headers.delete('content-length')
-  return new Response(JSON.stringify(canonicalCreatorSpaceDto(body)), { status: response.status, statusText: response.statusText, headers })
+  return new Response(JSON.stringify(translate(body, canonical)), { status: response.status, statusText: response.statusText, headers })
 }
+export function canonicalCreatorSpaceResponse(response: Response): Promise<Response> { return mapResponse(response, true) }
+export function legacyCreatorSpaceResponse(response: Response): Promise<Response> { return mapResponse(response, false) }

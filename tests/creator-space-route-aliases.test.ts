@@ -9,12 +9,12 @@ describe('canonical and legacy Creator portal routes', () => {
   it('shares owner scope and retains legacy response while mapping canonical fields', async () => {
     const db = {}
     mocks.gate.mockResolvedValue({ ok: true, db, identity: { id: 'owner' } })
-    mocks.list.mockResolvedValue([{ id: 'submission', freelancerProfileId: 'owner', freelancerName: 'Creator', followers: [{ kind: 'freelancer', id: 'owner', name: 'Creator' }] }])
+    mocks.list.mockResolvedValue([{ id: 'submission', creatorProfileId: 'owner', creatorName: 'Creator', followers: [{ kind: 'creator', id: 'owner', name: 'Creator' }] }])
     const old = await legacyList(new Request('https://example.test/api/freelance/submissions'))
     const next = await canonicalList(new Request('https://example.test/api/creator-space/submissions'))
     expect((await old.json()).submissions[0]).toHaveProperty('freelancerProfileId', 'owner')
     expect((await next.json()).submissions[0]).toMatchObject({ creatorProfileId: 'owner', creatorName: 'Creator', followers: [{ kind: 'creator' }] })
-    expect(mocks.list).toHaveBeenCalledWith(db, expect.objectContaining({ ownerId: 'owner', viewer: { kind: 'freelancer', id: 'owner' } }))
+    expect(mocks.list).toHaveBeenCalledWith(db, expect.objectContaining({ ownerId: 'owner', viewer: { kind: 'creator', id: 'owner' } }))
     expect(next.headers.get('cache-control')).toBe('no-store')
   })
   it('does not bypass a denied legacy auth gate', async () => {

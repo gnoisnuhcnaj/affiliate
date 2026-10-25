@@ -1,4 +1,5 @@
 import 'server-only'
+import { canonicalDiscussionKind, discussionPrincipalKey, storedDiscussionKind } from './creator-space-storage'
 import { and, desc, eq, inArray, lt, sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { ensureStaffFollower } from './discussion-followers'
@@ -6,17 +7,17 @@ import type { DbConnection } from '@/db'
 import type { DiscussionStatusEvent } from './creator-space-types'
 import { creators, creatorSpaceReviewEvents, creatorSpaceDiscussionMessages, creatorSpaceSubmissionRevisions, creatorSpaceSubmissions, creatorPortalProfiles, teamMembers } from '@/db/schema'
 
-export type DiscussionAuthor = { kind: 'staff' | 'freelancer'; id: string; name: string }
+export type DiscussionAuthor = { kind: 'staff' | 'creator'; id: string; name: string }
 export async function postDiscussionMessage(db: DbConnection, submissionId: string, input: { revisionId: string; body: string; requestId: string; replyToMessageId?: string | null }, author: DiscussionAuthor) {
   const body = input.body.trim()
   const replyToMessageId = input.replyToMessageId ?? null
   if (!body || body.length > 2000 || !/^[A-Za-z0-9_-]{8,100}$/.test(input.requestId)) throw new Error('Pesan wajib diisi maksimal 2000 karakter')
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`freelance:${submissionId}`}))`)
-    const [submission] = await tx.select().from(creatorSpaceSubmissions).where(and(eq(creatorSpaceSubmissions.id, submissionId), ...(author.kind === 'freelancer' ? [eq(creatorSpaceSubmissions.freelancerProfileId, author.id)] : []))).limit(1)
+    const [submission] = await tx.select().from(creatorSpaceSubmissions).where(and(eq(creatorSpaceSubmissions.id, submissionId), ...(author.kind === 'creator' ? [eq(creatorSpaceSubmissions.creatorProfileId, author.id)] : []))).limit(1)
     if (!submission) throw new Error('Kiriman tidak ditemukan')
     let name = author.name
-    if (author.kind === 'freelancer') {
+    if (author.kind === 'creator') {
       const [row] = await tx.select({ profile: creatorPortalProfiles, creator: creators }).from(creatorPortalProfiles).innerJoin(creators, eq(creators.id, creatorPortalProfiles.creatorId)).where(eq(creatorPortalProfiles.id, author.id)).limit(1)
       if (!row || row.profile.archivedAt || row.creator.archivedAt || row.creator.employmentStatus !== 'freelance') throw new Error('Freelancer tidak aktif')
       name = row.creator.name
@@ -31,17 +32,17 @@ export async function postDiscussionMessage(db: DbConnection, submissionId: stri
       const [parent] = await tx.select({ id: creatorSpaceDiscussionMessages.id }).from(creatorSpaceDiscussionMessages).where(and(eq(creatorSpaceDiscussionMessages.id, replyToMessageId), eq(creatorSpaceDiscussionMessages.submissionId, submissionId), eq(creatorSpaceDiscussionMessages.sourceRevisionId, revision.id))).limit(1)
       if (!parent) throw new Error('Pesan balasan tidak ditemukan di versi ini')
     }
-    const authorKey = `${author.kind}:${author.id}`
+    const authorKey = discussionPrincipalKey(author.kind, author.id)
     const [previous] = await tx.select().from(creatorSpaceDiscussionMessages).where(and(eq(creatorSpaceDiscussionMessages.submissionId, submissionId), eq(creatorSpaceDiscussionMessages.authorKey, authorKey), eq(creatorSpaceDiscussionMessages.requestId, input.requestId))).limit(1)
     if (previous) { if (previous.body !== body || previous.sourceRevisionId !== revision.id || previous.replyToMessageId !== replyToMessageId) throw new Error('Request pesan sudah dipakai'); return { id: previous.id } }
     if (author.kind === 'staff') await ensureStaffFollower(tx, submissionId, author.id)
     const id = nanoid()
-    await tx.insert(creatorSpaceDiscussionMessages).values({ id, submissionId, sourceRevisionId: revision.id, authorKind: author.kind, staffId: author.kind === 'staff' ? author.id : null, freelancerId: author.kind === 'freelancer' ? author.id : null, authorKey, authorName: name, requestId: input.requestId, body, replyToMessageId })
+    await tx.insert(creatorSpaceDiscussionMessages).values({ id, submissionId, sourceRevisionId: revision.id, authorKind: storedDiscussionKind(author.kind), staffId: author.kind === 'staff' ? author.id : null, creatorProfileId: author.kind === 'creator' ? author.id : null, authorKey, authorName: name, requestId: input.requestId, body, replyToMessageId })
     return { id }
   })
 }
 export async function listDiscussionMessages(db: DbConnection, submissionId: string, input: { ownerId?: string; cursor?: string; revisionId?: string; viewer?: { kind: DiscussionAuthor['kind']; id: string } } = {}) {
-  const [submission] = await db.select({ id: creatorSpaceSubmissions.id }).from(creatorSpaceSubmissions).where(and(eq(creatorSpaceSubmissions.id, submissionId), ...(input.ownerId ? [eq(creatorSpaceSubmissions.freelancerProfileId, input.ownerId)] : []))).limit(1)
+  const [submission] = await db.select({ id: creatorSpaceSubmissions.id }).from(creatorSpaceSubmissions).where(and(eq(creatorSpaceSubmissions.id, submissionId), ...(input.ownerId ? [eq(creatorSpaceSubmissions.creatorProfileId, input.ownerId)] : []))).limit(1)
   if (!submission) throw new Error('Kiriman tidak ditemukan')
   if (input.revisionId !== undefined) {
     const [revision] = await db.select({ id: creatorSpaceSubmissionRevisions.id }).from(creatorSpaceSubmissionRevisions).where(and(eq(creatorSpaceSubmissionRevisions.id, input.revisionId), eq(creatorSpaceSubmissionRevisions.submissionId, submissionId))).limit(1)
@@ -57,7 +58,7 @@ export async function listDiscussionMessages(db: DbConnection, submissionId: str
   const messages = page.reverse().map(({ replyToMessageId, authorKey, submissionEvent, decision, reason, ...row }) => {
     const statusEvent: DiscussionStatusEvent | null = submissionEvent === 'submitted' || submissionEvent === 'revised' ? { status: 'need_review', kind: submissionEvent } : decision === 'approved' || decision === 'rejected' ? { status: decision, reason } : null
     const parent = replyToMessageId ? byId.get(replyToMessageId) : undefined
-    return { ...row, statusEvent, isOwn: !!input.viewer && authorKey === `${input.viewer.kind}:${input.viewer.id}`, replyTo: parent?.revisionId === row.sourceRevisionId ? { id: parent.id, body: parent.body, authorName: parent.authorName } : null }
+    return { ...row, authorKind: canonicalDiscussionKind(row.authorKind), statusEvent, isOwn: !!input.viewer && authorKey === discussionPrincipalKey(input.viewer.kind, input.viewer.id), replyTo: parent?.revisionId === row.sourceRevisionId ? { id: parent.id, body: parent.body, authorName: parent.authorName } : null }
   })
   return { messages, nextCursor: rows.length > 50 && oldest ? Buffer.from(JSON.stringify({ ordinal: oldest.ordinal })).toString('base64url') : null }
 }

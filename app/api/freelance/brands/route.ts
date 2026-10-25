@@ -1,7 +1,7 @@
-import { NextResponse } from 'next/server'
-import { requireCreatorPortal } from '@/lib/creator-portal-auth'
-import { creatorSpaceBrands } from '@/lib/creator-space-submissions'
-export async function GET() {
-  const gate = await requireCreatorPortal(); if (!gate.ok) return gate.response
-  return NextResponse.json({ brands: await creatorSpaceBrands(gate.db) }, { headers: { 'Cache-Control': 'no-store' } })
+import * as handlers from '@/app/api/creator-space/brands/route'
+import { legacyCreatorSpaceResponse } from '@/lib/creator-space-contract'
+
+
+export async function GET(...args: Parameters<typeof handlers.GET>) {
+  return legacyCreatorSpaceResponse(await handlers.GET(...args))
 }
