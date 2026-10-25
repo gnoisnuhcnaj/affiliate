@@ -46,12 +46,14 @@ export function LoginForm({ authEnabled, initialRealm = null }: { authEnabled: b
     inFlight.current = true
     setSaving(true)
     setError(null)
+    let authenticated = false
     try {
       const next = searchParams.get('next') ?? '/'
       const endpoint = realm === 'staff' ? `/api/auth/login?next=${encodeURIComponent(next)}` : '/api/creator-space/auth/login'
       const response = await fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username, password }) })
       const data = await response.json().catch(() => null) as { error?: string; next?: string } | null
       if (!response.ok) { setError(data?.error ?? 'Login gagal'); return }
+      authenticated = true
       if (realm === 'creator') {
         router.replace('/creator-space')
         router.refresh()
@@ -61,7 +63,12 @@ export function LoginForm({ authEnabled, initialRealm = null }: { authEnabled: b
       clearCurrentUserCache()
       router.replace(target)
     } catch { setError('Login gagal — coba lagi') }
-    finally { setPassword(''); setSaving(false); inFlight.current = false }
+    finally {
+      setPassword('')
+      setAttempted(false)
+      passwordField.reset()
+      if (!authenticated) { setSaving(false); inFlight.current = false }
+    }
   }
 
   return (
