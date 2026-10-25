@@ -2,6 +2,14 @@
 
 Panduan deploy dashboard Affiliate LivouGroup ke VPS via [openship](https://github.com/oblien/openship). Produksi berjalan di `https://affiliate.livougroup.com`.
 
+## Penamaan Creator Space (2026-10-25; lokal)
+
+ADR0061: file/simbol fitur memakai creator-space-* dan creator-portal-*. Client memakai /api/creator-space/submissions, review, profiles, auth, brands dan events. /api/creators tetap registry orang. Endpoint lama masih bekerja dengan DTO lama; adapter JSON canonical mengubah nama property model tanpa mengubah UUID/ownership. Cookie/token/receipt/SQL physical names/FR codes/status kerja freelance tetap, tidak logout massal atau migration baru. Proxy exemption hanya portal canonical yang ditentukan, review/profiles tetap staff gate. Jangan rename string storage legacy atau rewrite migration historis. Belum deploy/acceptance produksi.
+
+## Kolom Team (2026-10-25; patch lokal)
+
+Kolom Diskusi terpisah dan badge unread di samping Status digabung ke Team (ID kolom followers dipertahankan). Avatar Creator di kiri, staff di kanan; angka per avatar adalah unread dari pengirim bagi pengguna aktif. Klik angka menuju versi unread pertama pengirim tersebut; receipt tetap perroom, bukan peravatar. Pengirim historis non-follower yang masih unread tetap terlihat sebagai pengirim pesan, bukan pemberian akses/follow baru. Status tetap pinned, tidak ada migrasi database tambahan. Fixture browser mengonfirmasi header, posisi kiri/kanan, angka3/4 dan bukaVersi1; fullsuite200files1434tests/build lulus. Belum commit/push/deploy patch ini.
+
 ## Card status diskusi (2026-10-25; lokal)
 
 Migration0065 additive menambah submission_event nullable, check event Creator dan unique per revision; backup lalu restart graceful untuk auto-migrate sebelum UI baru. Tidak backfill chat/event histori sehingga tidak memicu unread/toast lama. Pengiriman konten/revisi baru menghasilkan pesan Need Review atomik di versi terkait; keputusan review memakai reviewEventId existing. Card tanpa emoji: biru Need Review, hijau Approve, amber Need Revise, avatar/nama/date-time WIB tetap. Komentar biasa tidak dikenali dari prefix teks. Browser fixture memverifikasi tiga warna+identitas+tanggal; acceptance realapp/mobile dan proxy produksi belum diklaim. Tidak ada deploy dari sesi ini.
