@@ -14,7 +14,6 @@ import {
 } from '@/components/reui/kanban'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import {
   creatorSpacePaymentLabel,
   CREATOR_SPACE_STATUS_LABELS,
@@ -37,8 +36,6 @@ const statusTitles: Record<CreatorSpaceStatus, string> = {
   approved: CREATOR_SPACE_STATUS_LABELS.approved,
 }
 
-type StatusFilter = CreatorSpaceStatus | 'all'
-
 interface CreatorSpaceKanbanProps {
   rows: CreatorSpaceSubmissionView[]
   selectedId: string | null
@@ -59,7 +56,6 @@ export function CreatorSpaceKanban({
   error = false,
   onRetry,
 }: CreatorSpaceKanbanProps) {
-  const [mobileStatus, setMobileStatus] = useState<StatusFilter>('all')
   const reduceMotion = useReducedMotion()
   const columns = useMemo(() => {
     const grouped: Record<CreatorSpaceStatus, CreatorSpaceSubmissionView[]> = {
@@ -73,27 +69,6 @@ export function CreatorSpaceKanban({
 
   return (
     <div className={`${theme.space} flex min-h-0 min-w-0 flex-1 flex-col gap-3`}>
-      <ToggleGroup
-        type="single"
-        value={mobileStatus}
-        onValueChange={(value) => {
-          if (value === 'all' || STATUS_ORDER.includes(value as CreatorSpaceStatus)) {
-            setMobileStatus(value as StatusFilter)
-          }
-        }}
-        variant="outline"
-        size="sm"
-        spacing={1}
-        aria-label="Filter status Kanban"
-        className="w-full flex-wrap md:hidden"
-      >
-        <ToggleGroupItem value="all">Semua</ToggleGroupItem>
-        {STATUS_ORDER.map((status) => (
-          <ToggleGroupItem key={status} value={status}>
-            {statusTitles[status]}
-          </ToggleGroupItem>
-        ))}
-      </ToggleGroup>
       {error && (
         <div role="alert" className="flex items-center justify-between gap-3 text-xs text-destructive">
           <span>Gagal memuat sebagian atau seluruh kiriman.</span>
@@ -114,7 +89,6 @@ export function CreatorSpaceKanban({
         <KanbanBoard className="grid w-full min-h-0 max-w-full flex-1 grid-cols-1 gap-3 overflow-x-hidden overflow-y-auto md:auto-rows-fr md:grid-cols-[repeat(3,minmax(16rem,1fr))] md:overflow-x-auto md:overflow-y-hidden">
           {STATUS_ORDER.map((status) => {
             const statusRows = columns[status]
-            const hiddenOnMobile = mobileStatus !== 'all' && mobileStatus !== status
             return (
               <KanbanColumn
                 key={status}
@@ -122,16 +96,16 @@ export function CreatorSpaceKanban({
                 disabled
                 role="region"
                 aria-label={`${statusTitles[status]} · ${statusRows.length}`}
-                className={`${hiddenOnMobile ? 'hidden md:flex' : ''} min-h-0 min-w-0 opacity-100 md:h-full`}
+                className="min-h-0 min-w-0 opacity-100 md:h-full"
               >
-                <Card className="min-h-0 min-w-0 flex-1 gap-0 border border-border p-0 md:h-full">
-                  <CardHeader className="flex shrink-0 flex-row items-center justify-between gap-2 border-b px-3 py-2 [.border-b]:pb-2">
+                <Card className="min-h-0 min-w-0 flex-1 gap-0 border border-border p-0 md:h-full max-md:border-0 max-md:bg-transparent max-md:py-0 max-md:ring-0">
+                  <CardHeader className="flex shrink-0 flex-row items-center justify-between gap-2 border-b px-3 py-2 [.border-b]:pb-2 max-md:border-b-0 max-md:px-0 max-md:py-1">
                     <span className="truncate text-base font-semibold leading-6">{statusTitles[status]}</span>
                     <Badge variant="outline" className="ml-auto shrink-0 tabular-nums" aria-label={`${statusRows.length} kiriman`}>
                       {statusRows.length}
                     </Badge>
                   </CardHeader>
-                  <CardContent className="flex min-h-0 flex-col gap-3 p-3 md:flex-1 md:overflow-y-auto md:overscroll-contain">
+                  <CardContent className="flex min-h-0 flex-col gap-3 p-3 md:flex-1 md:overflow-y-auto md:overscroll-contain max-md:px-0 max-md:py-1">
                     <KanbanColumnContent value={status} className="flex flex-col gap-3">
                       {statusRows.map((row) => (
                         <KanbanItem
@@ -208,7 +182,7 @@ function SubmissionCard({
     >
       <CardContent className="flex flex-col gap-1.5 p-2.5">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="shrink-0 text-xs text-muted-foreground">Version {row.latestSequence}</span>
+          <span className="shrink-0 text-xs text-foreground dark:text-white">Version {row.latestSequence}</span>
           <div className="ml-auto min-w-0" aria-label={`Status ${row.submissionCode}: ${statusTitles[row.status]}`}>
             <Badge variant={badge.variant}>{badge.label}</Badge>
           </div>

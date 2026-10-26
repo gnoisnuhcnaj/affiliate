@@ -6,7 +6,7 @@ import { CreatorSpaceWorkspace, type DiscussionOpenRequest } from '@/components/
 
 vi.mock('@/components/creator-space-theme.module.css', () => ({ default: { space: 'test-theme' } }))
 const motionState = vi.hoisted(() => ({ reduced: false }))
-vi.mock('motion/react', () => ({ useReducedMotion: () => motionState.reduced }))
+vi.mock('motion/react', async importOriginal => ({ ...await importOriginal<typeof import('motion/react')>(), useReducedMotion: () => motionState.reduced }))
 vi.mock('@/components/core/border-trail', () => ({ BorderTrail: () => null }))
 vi.mock('@/components/drive-preview', () => ({ DrivePreview: () => <div data-testid="drive-preview" /> }))
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), info: vi.fn(), success: vi.fn() } }))

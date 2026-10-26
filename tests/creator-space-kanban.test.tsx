@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { ReactNode } from 'react'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import type { CreatorSpaceSubmissionView } from '@/lib/creator-space-types'
 import { CreatorSpaceKanban } from '@/components/creator-space-kanban'
@@ -8,14 +7,6 @@ import { CreatorSpaceKanban } from '@/components/creator-space-kanban'
 vi.mock('motion/react', () => ({ useReducedMotion: () => true }))
 vi.mock('@/components/core/border-trail', () => ({ BorderTrail: () => <span data-testid="border-trail" /> }))
 vi.mock('@/components/creator-space-theme.module.css', () => ({ default: { space: 'creator-space-test-theme' } }))
-vi.mock('@/components/ui/dropdown-menu', () => ({
-  DropdownMenu: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  DropdownMenuTrigger: ({ children }: { children: ReactNode }) => <>{children}</>,
-  DropdownMenuContent: ({ children }: { children: ReactNode }) => <div role="menu">{children}</div>,
-  DropdownMenuGroup: ({ children }: { children: ReactNode }) => <div role="group">{children}</div>,
-  DropdownMenuItem: ({ children, onSelect }: { children: React.ReactNode; onSelect?: () => void }) => <button role="menuitem" onClick={onSelect}>{children}</button>,
-}))
-
 afterEach(() => { cleanup(); vi.useRealTimers() })
 
 const makeRow = (id: string, status: CreatorSpaceSubmissionView['status']): CreatorSpaceSubmissionView => ({
@@ -102,15 +93,26 @@ describe('Creator Space compact Kanban', () => {
     expect(review.queryByText('Title need')).toBeNull()
   })
 
-  it('applies the mobile status filter without introducing a horizontal board width', () => {
+  it('uses only the shared filters and preserves mobile single-column no-overflow layout', () => {
     render(<CreatorSpaceKanban rows={rows} selectedId={null} onSelect={vi.fn()} onHistory={vi.fn()} />)
-    const filter = screen.getByRole('radiogroup', { name: 'Filter status Kanban' })
-    fireEvent.click(within(filter).getByRole('radio', { name: 'Need Revise' }))
-    const reviseColumn = screen.getByRole('region', { name: 'Need Revise · 1' })
-    expect(reviseColumn.className).not.toContain('hidden')
-    expect(screen.getByRole('region', { name: 'Need Review · 1' }).className).toContain('hidden')
+    expect(screen.queryByRole('radiogroup', { name: 'Filter status Kanban' })).toBeNull()
+    expect(screen.getAllByRole('region')).toHaveLength(3)
     const board = document.querySelector('[data-slot="kanban-board"]')
     expect(board?.className).toContain('grid-cols-1')
     expect(board?.className).toContain('overflow-x-hidden')
+    for (const column of screen.getAllByRole('region')) {
+      expect(column.className).toContain('md:h-full')
+    }
+  })
+
+  it('removes the Kanban column frame on mobile without changing submission card framing', () => {
+    render(<CreatorSpaceKanban rows={rows} selectedId="need" onSelect={vi.fn()} onHistory={vi.fn()} />)
+    const columnFrame = screen.getByRole('region', { name: 'Need Review · 1' }).querySelector('[data-slot="card"]')
+    const submissionCard = screen.getByRole('button', { name: 'Pilih kiriman FR-001-need' }).closest('[data-creator-space-kanban-selected]')
+    expect(columnFrame?.className).toContain('max-md:border-0')
+    expect(columnFrame?.className).toContain('md:h-full')
+    expect(submissionCard?.className).toContain('border border-border')
+    expect(submissionCard?.getAttribute('data-creator-space-kanban-selected')).toBe('')
+    expect(submissionCard?.querySelector('[aria-hidden="true"]')).toBeTruthy()
   })
 })

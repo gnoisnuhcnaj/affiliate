@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import type { CreatorSpaceSubmissionView } from '@/lib/creator-space-types'
-import { matchesCreatorSpaceViewFilter } from '@/lib/creator-space-view-filters'
+import type { CreatorSpaceViewFilter } from '@/lib/creator-space-view-filters'
+import {
+  matchesCreatorSpaceViewFilter,
+  matchesCreatorSpaceViewFilters,
+  toggleCreatorSpaceViewFilter,
+} from '@/lib/creator-space-view-filters'
 
 const makeRow = (
   status: CreatorSpaceSubmissionView['status'],
@@ -50,5 +55,19 @@ describe('Creator Space shared view filters', () => {
     expect(rows.filter((row) => matchesCreatorSpaceViewFilter(row, 'add_to_library'))).toHaveLength(2)
     expect(rows.filter((row) => matchesCreatorSpaceViewFilter(row, 'rejected'))).toEqual([rows[1]])
     expect(rows.filter((row) => matchesCreatorSpaceViewFilter(row, 'all'))).toHaveLength(rows.length)
+  })
+
+  it('matches selected filters with OR semantics and clears them with All', () => {
+    const selected: CreatorSpaceViewFilter[] = ['need_review', 'rejected']
+    expect(rows.filter((row) => matchesCreatorSpaceViewFilters(row, selected))).toEqual(rows.slice(0, 2))
+    expect(rows.filter((row) => matchesCreatorSpaceViewFilters(row, []))).toHaveLength(rows.length)
+    expect(rows.filter((row) => matchesCreatorSpaceViewFilters(row, ['all', 'rejected']))).toHaveLength(rows.length)
+    expect(toggleCreatorSpaceViewFilter(selected, 'all')).toEqual([])
+    expect(toggleCreatorSpaceViewFilter(selected, 'rejected')).toEqual(['need_review'])
+    expect(toggleCreatorSpaceViewFilter([], 'need_review')).toEqual(['need_review'])
+  })
+
+  it('combines payment/library filters as OR selections', () => {
+    expect(rows.filter((row) => matchesCreatorSpaceViewFilters(row, ['paid', 'add_to_library']))).toEqual(rows.slice(2))
   })
 })

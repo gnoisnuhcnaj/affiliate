@@ -10,5 +10,6 @@ describe('Creator Space responsive workspace', () => {
     expect(html).toContain('md:col-span-full xl:col-span-1')
     expect(html).toContain('Table fixture')
     expect(html).toContain('Pilih kiriman pada tabel')
+    expect(html).toContain('min-h-0 min-w-0 ring-0 inset-ring-2 inset-ring-foreground/10 max-md:inset-ring-0')
   })
 })

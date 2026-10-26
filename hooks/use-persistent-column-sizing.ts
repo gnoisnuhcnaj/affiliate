@@ -1,6 +1,10 @@
 'use client'
 
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState, useSyncExternalStore } from 'react'
+
+const subscribeHydration = () => () => {}
+const clientSnapshot = () => true
+const serverSnapshot = () => false
 import type { ColumnSizingState, OnChangeFn } from '@tanstack/react-table'
 
 /**
@@ -39,26 +43,16 @@ export function usePersistentColumnSizing(
     [tableId, userId],
   )
 
-  /**
-   * The stored widths, plus the key they came from.
-   *
-   * The read happens in a LAZY INITIALIZER rather than in an effect, so the
-   * widths are already in the table's first paint — no flash of default widths
-   * that snap to the right ones a frame later, and no setState-in-effect (which
-   * the repo's lint rightly flags, as it costs a second render on every mount).
-   *
-   * `loadedFrom` is what makes that safe across a person change: the key is
-   * compared during RENDER, and React discards a render that calls
-   * `setState` while building state of the same component — the documented
-   * "adjusting state when props change" pattern. So a logout/login swap
-   * re-reads from the new key instead of keeping the previous person's widths.
-   */
+  // SSR and the first hydration render must both use default widths. React
+  // switches to the client snapshot after hydration, then restores preferences.
+  const hydrated = useSyncExternalStore(subscribeHydration, clientSnapshot, serverSnapshot)
+  const preferenceKey = hydrated ? storageKey : null
   const [store, setStore] = useState<{ key: string | null; sizing: ColumnSizingState }>(() => ({
-    key: storageKey,
-    sizing: readStoredSizing(storageKey),
+    key: preferenceKey,
+    sizing: readStoredSizing(preferenceKey),
   }))
-  if (store.key !== storageKey) {
-    setStore({ key: storageKey, sizing: readStoredSizing(storageKey) })
+  if (store.key !== preferenceKey) {
+    setStore({ key: preferenceKey, sizing: readStoredSizing(preferenceKey) })
   }
 
   const onColumnSizingChange = useCallback<OnChangeFn<ColumnSizingState>>(
