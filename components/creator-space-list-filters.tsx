@@ -1,7 +1,8 @@
 'use client'
 
 import type { ReactNode } from 'react'
-import { Input } from '@/components/ui/input'
+import { SearchIcon } from 'lucide-react'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import { Button } from '@/components/motion/button/base'
 import { Tabs as OverflowTabs, TabsList as OverflowTabsList } from '@/components/motion/tabs'
 import { CreatorSpaceViewToggle, type CreatorSpaceView } from './creator-space-view-toggle'
@@ -58,13 +59,16 @@ export function CreatorSpaceListFilters({
         })}
       </OverflowTabsList>
       </OverflowTabs>
-        <Input
-          className="h-8 w-[clamp(5rem,20%,13rem)] min-w-0 shrink-0 text-base md:text-xs"
-          placeholder="Cari konten…"
+        <InputGroup className="h-8 w-[clamp(5rem,20%,13rem)] shrink-0">
+        <InputGroupAddon><SearchIcon aria-hidden="true" /></InputGroupAddon>
+        <InputGroupInput
+          className="min-w-0 text-base md:text-xs"
+          placeholder="Cari"
           aria-label={mode === 'staff' ? 'Cari kode, konten, creator, brand' : 'Cari kiriman'}
           value={search}
           onChange={(event) => onSearchChange(event.target.value)}
         />
+        </InputGroup>
         {view && onViewChange && <CreatorSpaceViewToggle value={view} onValueChange={onViewChange} />}
       </div>
     </div>

@@ -30,22 +30,27 @@ vi.mock('@/components/creator-space-workspace', () => ({ CreatorSpaceWorkspace: 
 vi.mock('@tanstack/react-table', () => ({ useTable: () => ({}) }))
 vi.mock('@/components/ui/dialog', async () => {
   const React = await import('react')
-  const DialogOpenContext = React.createContext(false)
+  const DialogContext = React.createContext<{ open: boolean; onOpenChange: (open: boolean) => void }>({ open: false, onOpenChange: () => undefined })
   return {
-    Dialog: ({ open, children }: { open: boolean; children: ReactNode }) => (
-      <DialogOpenContext.Provider value={open}>{children}</DialogOpenContext.Provider>
+    Dialog: ({ open, onOpenChange, children }: { open: boolean; onOpenChange: (open: boolean) => void; children: ReactNode }) => (
+      <DialogContext.Provider value={{ open, onOpenChange }}>{children}</DialogContext.Provider>
     ),
-    DialogContent: ({ children, className }: { children: ReactNode; className?: string }) => {
-      const open = React.useContext(DialogOpenContext)
-      return open ? <div role="dialog" aria-label="Kiriman" className={className}>{children}</div> : null
+    DialogContent: ({ children, className, showCloseButton }: { children: ReactNode; className?: string; showCloseButton?: boolean }) => {
+      const { open, onOpenChange } = React.useContext(DialogContext)
+      return open ? (
+        <div role="dialog" aria-label="Kiriman" className={className}>
+          {children}
+          {showCloseButton && <button type="button" aria-label="Test close dialog" onClick={() => onOpenChange(false)} />}
+        </div>
+      ) : null
     },
     DialogHeader: ({ children, className }: { children: ReactNode; className?: string }) => <div className={className}>{children}</div>,
     DialogTitle: ({ children }: { children: ReactNode }) => <h2>{children}</h2>,
   }
 })
 vi.mock('@/components/ui/select', () => ({
-  Select: ({ value, onValueChange, disabled }: { value: string; onValueChange: (value: string) => void; disabled?: boolean }) => (
-    <select aria-label="Brand" value={value} disabled={disabled} onChange={(event) => onValueChange(event.target.value)}>
+  Select: ({ value, onValueChange }: { value: string; onValueChange: (value: string) => void }) => (
+    <select aria-label="Brand" value={value} onChange={(event) => onValueChange(event.target.value)}>
       <option value="">Pilih brand</option>
       <option value="Brand A">Brand A</option>
     </select>
@@ -90,6 +95,7 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
 
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   vi.clearAllMocks()
   calls.length = 0
@@ -114,24 +120,25 @@ function postCalls() {
 }
 
 describe('Creator Space Portal submit integration', () => {
-  it('shows the two-line checking trace for the real request and prevents duplicate submits while it is pending', async () => {
+  it('replaces the form immediately with one checking line and prevents another pending request', async () => {
     setupPortal()
     fillValidForm()
     holdSubmit = true
 
-    fireEvent.click(screen.getByRole('button', { name: 'Kirim' }))
+    const submitButton = screen.getByRole('button', { name: 'Kirim' })
+    fireEvent.click(submitButton)
+    fireEvent.click(submitButton)
 
     const status = await screen.findByRole('status', { name: 'Status pengiriman' })
-    expect(status.querySelectorAll('[data-slot="trace-line"]')).toHaveLength(2)
-    expect(status.textContent).toContain('Memeriksa link dan akses media…')
-    expect(status.textContent).toContain('Menunggu konfirmasi server…')
+    expect(status.textContent).toBe('Memeriksa dan mengirim kiriman…')
+    expect(status.querySelector('[data-slot="spinner"]')).not.toBeNull()
+    expect(screen.queryByRole('textbox', { name: /Link File Google Drive/ })).toBeNull()
+    expect(screen.queryByRole('combobox', { name: 'Brand' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Batal' })).toBeNull()
     expect(postCalls()).toHaveLength(1)
     expect(JSON.parse(postCalls()[0].body ?? '{}')).toEqual({ brand: 'Brand A', driveUrl: 'https://drive.google.com/file/d/file-one/view' })
 
-    const submit = screen.getByRole('button', { name: 'Memeriksa…' }) as HTMLButtonElement
-    expect(submit.disabled).toBe(true)
-    fireEvent.click(submit)
-    expect(postCalls()).toHaveLength(1)
+    expect(screen.queryByRole('button', { name: 'Test close dialog' })).toBeNull()
 
     await act(async () => {
       resolveSubmit?.({ ok: true, body: { id: 'submission-created' } })
@@ -139,40 +146,77 @@ describe('Creator Space Portal submit integration', () => {
     })
   })
 
-  it('shows a transparent success dialog and autocloses after server confirmation', async () => {
+  it('shows a transparent single-line success and autocloses after server confirmation', async () => {
     submitResponses = [{ ok: true, body: { id: 'submission-created' } }]
     setupPortal()
     fillValidForm()
     fireEvent.click(screen.getByRole('button', { name: 'Kirim' }))
 
-    const successText = await screen.findByText('Kiriman berhasil disimpan')
-    const success = successText.closest('[data-slot="trace"]')
-    expect(success?.textContent).toContain('Kiriman berhasil disimpan')
-    expect(success?.textContent).toContain('Kiriman menunggu review.')
+    const successText = await screen.findByText('Kiriman berhasil dikirim')
+    expect(successText.textContent).toBe('Kiriman berhasil dikirim')
+    expect(successText.parentElement?.querySelector('svg.text-success')).not.toBeNull()
+    expect(screen.queryByRole('textbox', { name: /Link File Google Drive/ })).toBeNull()
     expect(screen.getByRole('dialog').className).toContain('bg-transparent')
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 2500 })
     expect(postCalls()).toHaveLength(1)
   })
 
-  it('keeps the failed URL editable and retries using the updated link', async () => {
-    submitResponses = [
-      { ok: false, body: { error: 'Akses file Google Drive ditolak.' } },
-      { ok: true, body: { id: 'submission-created' } },
-    ]
+  it('shows actual failure feedback, then clears only URL and restores Retry with the brand retained', async () => {
+    submitResponses = [{ ok: false, body: { error: 'Akses file Google Drive ditolak.' } }]
     setupPortal()
     fillValidForm()
-    fireEvent.click(screen.getByRole('button', { name: 'Kirim' }))
+    vi.useFakeTimers()
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Kirim' }))
+      for (let index = 0; index < 8; index++) await Promise.resolve()
+    })
 
-    const alert = await screen.findByRole('alert')
-    expect(alert.textContent).toContain('Akses file Google Drive ditolak.')
+    const alert = screen.getByRole('alert', { name: 'Status pengiriman' })
+    expect(alert.textContent).toBe('Akses file Google Drive ditolak.')
+    expect(alert.querySelector('svg.text-destructive')).not.toBeNull()
+    expect(screen.queryByRole('textbox', { name: /Link File Google Drive/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Batal' })).toBeNull()
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(1800) })
     const driveInput = screen.getByRole('textbox', { name: /Link File Google Drive/ }) as HTMLInputElement
-    expect(driveInput.disabled).toBe(false)
-    fireEvent.change(driveInput, { target: { value: 'https://drive.google.com/file/d/file-two/view' } })
-    expect(driveInput.value).toBe('https://drive.google.com/file/d/file-two/view')
+    const brandSelect = screen.getByRole('combobox', { name: 'Brand' }) as HTMLSelectElement
+    expect(driveInput.value).toBe('')
+    expect(brandSelect.value).toBe('Brand A')
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy()
+    expect(screen.queryByText('Link wajib diisi.')).toBeNull()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
-    await screen.findByText('Kiriman berhasil disimpan')
+    fireEvent.change(driveInput, { target: { value: 'https://drive.google.com/file/d/file-two/view' } })
+    submitResponses = [{ ok: true, body: { id: 'submission-created' } }]
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+      for (let index = 0; index < 8; index++) await Promise.resolve()
+    })
+    expect(screen.getByText('Kiriman berhasil dikirim')).toBeTruthy()
     expect(postCalls()).toHaveLength(2)
     expect(JSON.parse(postCalls()[1].body ?? '{}')).toEqual({ brand: 'Brand A', driveUrl: 'https://drive.google.com/file/d/file-two/view' })
+  })
+
+  it('cleans up a failure timer on close and resets feedback and form on reopen', async () => {
+    submitResponses = [{ ok: false, body: { error: 'Akses file Google Drive ditolak.' } }]
+    setupPortal()
+    fillValidForm()
+    vi.useFakeTimers()
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Kirim' }))
+      for (let index = 0; index < 8; index++) await Promise.resolve()
+    })
+    expect(screen.getByRole('alert', { name: 'Status pengiriman' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Test close dialog' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await act(async () => { await vi.advanceTimersByTimeAsync(1850) })
+    fireEvent.click(screen.getByRole('button', { name: '+ New Content' }))
+
+    expect(screen.getByRole('combobox', { name: 'Brand' })).toHaveProperty('value', '')
+    expect(screen.getByRole('textbox', { name: /Link File Google Drive/ })).toHaveProperty('value', '')
+    expect(screen.getByRole('button', { name: 'Kirim' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 })

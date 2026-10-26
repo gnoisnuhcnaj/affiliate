@@ -34,12 +34,12 @@ const makeRow = (id: string, status: CreatorSpaceSubmissionView['status']): Crea
 const rows = [makeRow('need', 'need_review'), makeRow('revise', 'rejected'), makeRow('approve', 'approved')]
 
 describe('Creator Space compact Kanban', () => {
-  it('renders all three actual status columns, labels legacy rejected as Need Revise, and shows empty states', () => {
+  it('renders all three actual status columns, labels legacy rejected as Revise, and shows empty states', () => {
     render(<CreatorSpaceKanban rows={rows} selectedId={null} onSelect={vi.fn()} onHistory={vi.fn()} />)
-    expect(screen.getByRole('region', { name: 'Need Review · 1' })).toBeTruthy()
-    expect(screen.getByRole('region', { name: 'Need Revise · 1' })).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'Review · 1' })).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'Revise · 1' })).toBeTruthy()
     expect(screen.getByRole('region', { name: 'Approve · 1' })).toBeTruthy()
-    expect(within(screen.getByRole('region', { name: 'Need Revise · 1' })).getAllByText('Need Revise')).toHaveLength(2)
+    expect(within(screen.getByRole('region', { name: 'Revise · 1' })).getAllByText('Revise')).toHaveLength(2)
 
     cleanup()
     render(<CreatorSpaceKanban rows={[]} selectedId={null} onSelect={vi.fn()} onHistory={vi.fn()} />)
@@ -49,7 +49,7 @@ describe('Creator Space compact Kanban', () => {
   it('makes sortable items and columns disabled and retains one-way keyboard/pointer card selection only', () => {
     const onSelect = vi.fn()
     render(<CreatorSpaceKanban rows={rows} selectedId="need" onSelect={onSelect} onHistory={vi.fn()} />)
-    const needReview = screen.getByRole('region', { name: 'Need Review · 1' })
+    const needReview = screen.getByRole('region', { name: 'Review · 1' })
     const item = needReview.querySelector('[data-slot="kanban-item"]')
     expect(needReview.getAttribute('data-disabled')).toBe('true')
     expect(item?.getAttribute('data-disabled')).toBe('true')
@@ -78,7 +78,7 @@ describe('Creator Space compact Kanban', () => {
   it('rotates one approved status badge every five seconds and keeps other statuses fixed', () => {
     vi.useFakeTimers()
     render(<CreatorSpaceKanban rows={rows} selectedId={null} onSelect={vi.fn()} onHistory={vi.fn()} />)
-    const review = within(screen.getByRole('region', { name: 'Need Review · 1' }))
+    const review = within(screen.getByRole('region', { name: 'Review · 1' }))
     expect(review.queryByText('Ready To Pay')).toBeNull()
     expect(review.queryByText('Add to Library')).toBeNull()
     const approved = within(screen.getByRole('region', { name: 'Approve · 1' }))
@@ -107,7 +107,7 @@ describe('Creator Space compact Kanban', () => {
 
   it('removes the Kanban column frame on mobile without changing submission card framing', () => {
     render(<CreatorSpaceKanban rows={rows} selectedId="need" onSelect={vi.fn()} onHistory={vi.fn()} />)
-    const columnFrame = screen.getByRole('region', { name: 'Need Review · 1' }).querySelector('[data-slot="card"]')
+    const columnFrame = screen.getByRole('region', { name: 'Review · 1' }).querySelector('[data-slot="card"]')
     const submissionCard = screen.getByRole('button', { name: 'Pilih kiriman FR-001-need' }).closest('[data-creator-space-kanban-selected]')
     expect(columnFrame?.className).toContain('max-md:border-0')
     expect(columnFrame?.className).toContain('md:h-full')

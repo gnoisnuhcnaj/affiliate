@@ -16,6 +16,14 @@
   }
 }
 
+.space [data-slot="data-grid-table"] thead th {
+  background-color: var(--muted);
+}
+
+.space [data-slot="data-grid-table"] tbody td[data-pinned] {
+  background-color: var(--card);
+}
+
 .space [data-slot="avatar-fallback"] {
   background-image: linear-gradient(135deg, #d4efff 0%, #dbeafe 50%, #e8ddfb 100%);
   color: #234779;

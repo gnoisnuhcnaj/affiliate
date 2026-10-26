@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { ArrowUpIcon, ReplyIcon, XIcon, LoaderCircleIcon, ExternalLinkIcon } from 'lucide-react'
+import { ArrowUpIcon, ReplyIcon, XIcon, LoaderCircleIcon, ExternalLinkIcon, PlayIcon, Maximize2Icon, GripIcon } from 'lucide-react'
 import { motion, useReducedMotion } from 'motion/react'
 import { Drawer as VaulDrawer } from 'vaul'
 import { Drawer, DrawerContent, DrawerTitle } from '@/components/ui/drawer'
@@ -54,8 +54,8 @@ export function CreatorSpaceWorkspace({ table, kanban, view = 'table', selection
   const activeView = view === 'kanban' && kanban ? kanban : table
   // Keyed detail state prevents responses and composer drafts leaking across selections.
   return <div style={{ '--preview-width': 'clamp(340px, calc((100dvh - 240px) * 9 / 16 + 48px), 460px)' } as CSSProperties} className={`grid min-h-[32rem] min-w-0 gap-4 overflow-x-hidden xl:h-[calc(100dvh-120px)] xl:min-h-0 ${discussionOpen ? 'md:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_var(--preview-width)_var(--preview-width)]' : 'xl:grid-cols-[minmax(0,1fr)_var(--preview-width)]'}`}>
-    <Card className="min-h-0 min-w-0 ring-0 inset-ring-2 inset-ring-foreground/10 md:col-span-full xl:col-span-1 max-md:border-0 max-md:bg-transparent max-md:py-0 max-md:inset-ring-0"><CardContent className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 max-md:gap-2 max-md:px-0">{filters}<div className="flex h-[32rem] min-h-0 min-w-0 flex-1 flex-col overflow-hidden xl:h-auto">{activeView}</div></CardContent></Card>
-    {selected && isMobile ? <Drawer open={drawerOpen} onOpenChange={setDrawerOpen} handleOnly shouldScaleBackground={false}><DrawerContent className={cn(theme.space, 'h-[92dvh] data-[vaul-drawer-direction=bottom]:max-h-[92dvh] [&>div:first-child]:hidden')}><VaulDrawer.Handle aria-label="Tarik ke bawah untuk menutup preview" className="mx-auto my-3 shrink-0" /><DrawerTitle className="sr-only">{selected.submissionCode}</DrawerTitle><div ref={mobileBounds} className="relative flex min-h-0 flex-1 flex-col overflow-hidden pb-[max(0.75rem,env(safe-area-inset-bottom))]"><SelectedWorkspace key={selected.id} mobile dragBounds={mobileBounds} active={drawerOpen} selected={selected} mode={mode} onReview={onReview} onRevise={onRevise} discussionRequest={discussionRequest} onDiscussionRead={onDiscussionRead} realtimeVersion={realtimeVersion} discussionOpen={discussionOpen} onDiscussionChange={open => setDiscussionFor(open ? selected.id : null)} /></div></DrawerContent></Drawer> : selected ? <SelectedWorkspace discussionRequest={discussionRequest} onDiscussionRead={onDiscussionRead} realtimeVersion={realtimeVersion} key={selected.id} selected={selected} mode={mode} onReview={onReview} onRevise={onRevise} discussionOpen={discussionOpen} onDiscussionChange={(open) => setDiscussionFor(open ? selected.id : null)} /> : <Card className="min-h-0 min-w-0 ring-0 inset-ring-2 inset-ring-foreground/10 max-md:inset-ring-0"><CardContent className="flex h-full min-h-64 items-center justify-center text-muted-foreground">Pilih kiriman pada {view === 'kanban' ? 'papan Kanban' : 'tabel'} untuk membuka preview.</CardContent></Card>}
+    <Card className="min-h-0 min-w-0 ring-0 inset-ring-2 inset-ring-foreground/10 md:col-span-full xl:col-span-1 max-md:border-0 max-md:bg-transparent max-md:py-0 max-md:inset-ring-0"><CardContent className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 max-md:gap-3 max-md:px-0">{filters}<div className="flex h-[32rem] min-h-0 min-w-0 flex-1 flex-col overflow-hidden xl:h-auto">{activeView}</div></CardContent></Card>
+    {selected && isMobile ? <Drawer open={drawerOpen} onOpenChange={setDrawerOpen} handleOnly={discussionOpen} shouldScaleBackground={false}><DrawerContent className={cn(theme.space, 'h-[92dvh] data-[vaul-drawer-direction=bottom]:max-h-[92dvh] [&>div:first-child]:hidden')}><VaulDrawer.Handle aria-label="Tarik ke bawah untuk menutup preview" className="mx-auto my-3 shrink-0" /><DrawerTitle className="sr-only">{selected.submissionCode}</DrawerTitle><div ref={mobileBounds} className="relative flex min-h-0 flex-1 flex-col overflow-visible pb-[max(0.75rem,env(safe-area-inset-bottom))]"><SelectedWorkspace key={selected.id} mobile dragBounds={mobileBounds} active={drawerOpen} selected={selected} mode={mode} onReview={onReview} onRevise={onRevise} discussionRequest={discussionRequest} onDiscussionRead={onDiscussionRead} realtimeVersion={realtimeVersion} discussionOpen={discussionOpen} onDiscussionChange={open => setDiscussionFor(open ? selected.id : null)} /></div></DrawerContent></Drawer> : selected ? <SelectedWorkspace discussionRequest={discussionRequest} onDiscussionRead={onDiscussionRead} realtimeVersion={realtimeVersion} key={selected.id} selected={selected} mode={mode} onReview={onReview} onRevise={onRevise} discussionOpen={discussionOpen} onDiscussionChange={(open) => setDiscussionFor(open ? selected.id : null)} /> : <Card className="min-h-0 min-w-0 ring-0 inset-ring-2 inset-ring-foreground/10 max-md:inset-ring-0"><CardContent className="flex h-full min-h-64 items-center justify-center text-muted-foreground">Pilih kiriman pada {view === 'kanban' ? 'papan Kanban' : 'tabel'} untuk membuka preview.</CardContent></Card>}
   </div>
 }
 function SelectedWorkspace({ selected, mode, discussionOpen, onDiscussionChange, onReview, onRevise, realtimeVersion, discussionRequest, onDiscussionRead, mobile = false, active = true, dragBounds }: { dragBounds?: React.RefObject<HTMLDivElement | null>; mobile?: boolean; active?: boolean; discussionRequest?: DiscussionOpenRequest | null; onDiscussionRead?: () => void; realtimeVersion: number; onRevise?: (row: CreatorSpaceSubmissionView) => void; onReview?: ReviewAction; selected: CreatorSpaceSubmissionView; mode: 'staff' | 'creator'; discussionOpen: boolean; onDiscussionChange: (open: boolean) => void }) {
@@ -87,10 +87,30 @@ function SelectedWorkspace({ selected, mode, discussionOpen, onDiscussionChange,
   let preview: string | null = null
   try { if (revision) preview = drivePreviewUrl(revision.driveUrl) } catch { /* Invalid stored links never become arbitrary iframe sources. */ }
   const previewDragged = useRef(false)
+  const [playerActive, setPlayerActive] = useState(false)
+  const [floatingBounds, setFloatingBounds] = useState({ top: 0, left: 0, right: 200, bottom: 400 })
+  const [floatingTop, setFloatingTop] = useState(12)
+  useLayoutEffect(() => {
+    if (!mobile || !discussionOpen) return
+    const measure = () => {
+      const host = dragBounds?.current?.getBoundingClientRect()
+      setFloatingTop(12 - (host?.top ?? 0))
+      setFloatingBounds({ top: 0, left: 0, right: Math.max(0, window.innerWidth - 144), bottom: Math.max(0, window.innerHeight - 236) })
+    }
+    measure()
+    window.addEventListener('resize', measure)
+    return () => window.removeEventListener('resize', measure)
+  }, [mobile, discussionOpen, dragBounds])
   return <>
-    <motion.div animate={mobile && !discussionOpen ? { x: 0, y: 0 } : undefined} drag={mobile && discussionOpen} dragConstraints={dragBounds} dragMomentum={false} dragElastic={0} onDragStart={() => { previewDragged.current = true }} onDragEnd={() => { requestAnimationFrame(() => { previewDragged.current = false }) }} className={mobile ? discussionOpen ? 'absolute top-3 left-3 z-20 h-36 w-24 touch-none' : 'flex min-h-0 flex-1 flex-col' : 'contents'}>
+    <motion.div data-vaul-no-drag={mobile && discussionOpen ? '' : undefined} style={mobile && discussionOpen ? { top: floatingTop, left: 12 } : undefined} animate={mobile && !discussionOpen ? { x: 0, y: 0 } : undefined} drag={mobile && discussionOpen && !playerActive} dragConstraints={floatingBounds} dragMomentum={false} dragElastic={0} onDragStart={() => { previewDragged.current = true }} onDragEnd={() => { requestAnimationFrame(() => { previewDragged.current = false }) }} className={mobile ? discussionOpen ? 'absolute z-50 h-56 w-32 touch-none' : 'flex min-h-0 flex-1 flex-col' : 'contents'}>
     <Card className={cn('min-h-0 min-w-0 w-full max-w-[460px] justify-self-center overflow-y-auto ring-0 inset-ring-2 inset-ring-foreground/10 xl:max-w-none', mobile && 'max-w-none rounded-none border-0 bg-transparent py-0 inset-ring-0', mobile && !discussionOpen && 'flex-1', mobile && discussionOpen && 'relative h-full shrink-0 overflow-hidden rounded-xl p-0 shadow-md')}>
-      {mobile && discussionOpen && <Button type="button" variant="ghost" aria-label="Perbesar preview dan tutup diskusi" className="absolute inset-0 z-30 h-full w-full p-0" onClick={() => { if (!previewDragged.current) onDiscussionChange(false) }}><span className="sr-only">Perbesar preview</span></Button>}
+      {mobile && discussionOpen && <>
+        {!playerActive && <Button type="button" variant="ghost" aria-label="Perbesar preview dan tutup diskusi" className="absolute inset-0 z-30 h-full w-full p-0" onClick={() => { if (!previewDragged.current) onDiscussionChange(false) }}><span className="sr-only">Perbesar preview</span></Button>}
+        <div className="absolute inset-x-0 top-0 z-40 flex items-center justify-between bg-black/60 p-1 text-white">
+          <Button type="button" variant="ghost" size="icon-xs" aria-label={playerActive ? 'Geser preview' : 'Aktifkan kontrol video'} title={playerActive ? 'Geser preview' : 'Aktifkan kontrol video Google Drive'} onPointerDown={event => event.stopPropagation()} onClick={() => setPlayerActive(value => !value)}>{playerActive ? <GripIcon /> : <PlayIcon />}</Button>
+          <Button type="button" variant="ghost" size="icon-xs" aria-label="Perbesar preview" onPointerDown={event => event.stopPropagation()} onClick={() => { setPlayerActive(false); onDiscussionChange(false) }}><Maximize2Icon /></Button>
+        </div>
+      </>}
       <CardHeader className={cn('gap-3', mobile && discussionOpen && 'hidden')}>
         <div className="flex min-w-0 items-center justify-between gap-2">
           <span className="min-w-0 break-words font-mono text-xl font-semibold">{selected.submissionCode}</span>
@@ -311,7 +331,7 @@ function DiscussionRoom({ selected, base, revision, detail, onReview, onRevise, 
     {((onReview && selected.status === 'need_review' && revision.sequence === selected.latestSequence) || (onRevise && selected.status === 'rejected')) && <div data-slot="discussion-actions" className="flex flex-wrap items-center justify-start gap-2">
       {onReview && selected.status === 'need_review' && revision.sequence === selected.latestSequence && <>
         <Button type="button" size="sm" className="bg-success/15 text-green-800 hover:bg-success/25 dark:text-green-200" disabled={sending} onClick={() => onReview(selected, 'approved')}>Approve</Button>
-        <Button type="button" size="sm" variant="destructive" disabled={sending} onClick={() => onReview(selected, 'rejected')}>Need Revise</Button>
+        <Button type="button" size="sm" variant="destructive" disabled={sending} onClick={() => onReview(selected, 'rejected')}>Revise</Button>
       </>}
       {onRevise && selected.status === 'rejected' && <Button type="button" size="sm" className="bg-warning/15 text-amber-900 hover:bg-warning/25 dark:text-amber-200" disabled={sending} onClick={() => onRevise(selected)}>Kirim link revisi</Button>}
     </div>}

@@ -8,8 +8,8 @@ export type CreatorSpaceViewFilter = 'all' | CreatorSpaceStatus | 'ready_to_pay'
 
 export const CREATOR_SPACE_VIEW_FILTER_LABELS: Record<CreatorSpaceViewFilter, string> = {
   all: 'Semua status',
-  need_review: 'Need Review',
-  rejected: 'Need Revise',
+  need_review: 'Review',
+  rejected: 'Revise',
   approved: 'Approve',
   ready_to_pay: 'Ready To Pay',
   paid: 'PAID',

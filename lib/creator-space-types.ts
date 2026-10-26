@@ -24,7 +24,7 @@ export type DiscussionStatusEvent = { status: 'need_review'; kind: 'submitted' |
 export interface DiscussionMessage { statusEvent?: DiscussionStatusEvent | null; ordinal?: number; reviewEventId: string | null; isOwn: boolean; replyTo: DiscussionReply | null; id: string; body: string; authorName: string; authorKind: string; createdAt: string; sourceRevisionId: string; sequence: number }
 export function drivePreviewUrl(value: string): string { return canonicalDriveFileUrl(value).replace(/\/view$/, '/preview') }
 
-export const CREATOR_SPACE_STATUS_LABELS = { need_review: 'Need Review', approved: 'Approve', rejected: 'Need Revise' } as const
+export const CREATOR_SPACE_STATUS_LABELS = { need_review: 'Review', approved: 'Approve', rejected: 'Revise' } as const
 export type CreatorSpaceStatus = keyof typeof CREATOR_SPACE_STATUS_LABELS
 export function creatorSpacePaymentLabel(row: { status: string; paidAt: string | null }): 'Ready To Pay' | 'PAID' | null {
   if (row.status !== 'approved') return null

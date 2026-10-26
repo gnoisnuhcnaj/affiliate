@@ -24,8 +24,8 @@ export function CreatorSpaceViewToggle({
       spacing={0}
       aria-label="Tampilan kiriman"
     >
-      <ToggleGroupItem value="table" aria-label="Tampilan Tabel" title="Tabel"><Table2Icon aria-hidden="true" /></ToggleGroupItem>
-      <ToggleGroupItem value="kanban" aria-label="Tampilan Kanban" title="Kanban"><Columns3Icon aria-hidden="true" /></ToggleGroupItem>
+      <ToggleGroupItem className="size-8 p-0" value="table" aria-label="Tampilan Tabel" title="Tabel"><Table2Icon aria-hidden="true" /></ToggleGroupItem>
+      <ToggleGroupItem className="size-8 p-0" value="kanban" aria-label="Tampilan Kanban" title="Kanban"><Columns3Icon aria-hidden="true" /></ToggleGroupItem>
     </ToggleGroup>
   )
 }

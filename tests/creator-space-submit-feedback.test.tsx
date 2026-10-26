@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it } from 'vitest'
+import { cleanup, render, screen } from '@testing-library/react'
 import {
   CREATOR_SPACE_SUBMIT_SUCCESS_DIALOG_CLASS,
   CreatorSpaceConnectionBadge,
@@ -10,46 +10,39 @@ import type { CreatorSpaceConnection } from '@/hooks/use-creator-space-events'
 
 afterEach(() => cleanup())
 
-const traceLines = () => document.querySelectorAll('[data-slot="trace"] > [data-slot="trace-line"]')
+const statusContainer = () => screen.getByRole('status', { name: 'Status pengiriman' })
 
 describe('Creator Space submit feedback', () => {
-  it('keeps checking status to two non-expandable, honest server-request lines', () => {
+  it('shows one centered status line while checking', () => {
     render(<CreatorSpaceSubmitFeedback status="checking" />)
 
-    expect(traceLines()).toHaveLength(2)
-    expect(screen.getByText('Memeriksa link dan akses media…')).toBeTruthy()
-    expect(screen.getByText('Menunggu konfirmasi server…')).toBeTruthy()
-    expect(document.querySelector('[data-slot="trace-collapsible"]')).toBeNull()
+    const status = statusContainer()
+    expect(status.textContent).toBe('Memeriksa dan mengirim kiriman…')
+    expect(status.querySelector('[data-slot="spinner"]')).not.toBeNull()
+    expect(status.querySelectorAll('p')).toHaveLength(1)
   })
 
-  it('shows successful server confirmation and an optional summary', () => {
-    render(<CreatorSpaceSubmitFeedback status="success" successSummary="Kiriman Creator A siap ditinjau." />)
+  it('shows a single success line and retains transparent dialog styling', () => {
+    render(<CreatorSpaceSubmitFeedback status="success" />)
 
-    expect(traceLines()).toHaveLength(2)
-    expect(screen.getByText('Kiriman berhasil disimpan')).toBeTruthy()
-    expect(screen.getByText('Kiriman Creator A siap ditinjau.')).toBeTruthy()
+    expect(statusContainer().textContent).toBe('Kiriman berhasil dikirim')
+    expect(statusContainer().querySelector('svg.text-success')).not.toBeNull()
     expect(CREATOR_SPACE_SUBMIT_SUCCESS_DIALOG_CLASS).toContain('bg-transparent')
   })
 
-  it('shows the actual error and delegates retry to the parent', () => {
-    const onRetry = vi.fn()
-    render(<CreatorSpaceSubmitFeedback status="error" errorMessage="Akses file Google Drive ditolak." onRetry={onRetry} />)
+  it('shows the actual error with a red X and uses assertive live feedback', () => {
+    render(<CreatorSpaceSubmitFeedback status="error" errorMessage="Akses file Google Drive ditolak." />)
 
-    expect(traceLines()).toHaveLength(2)
-    expect(screen.getByText('Akses file Google Drive ditolak.')).toBeTruthy()
-    expect(screen.getByRole('alert').getAttribute('aria-live')).toBe('assertive')
-    expect(document.querySelectorAll('[data-status="error"]')).toHaveLength(2)
-    fireEvent.click(screen.getByRole('button', { name: 'Coba lagi' }))
-    expect(onRetry).toHaveBeenCalledTimes(1)
+    const alert = screen.getByRole('alert', { name: 'Status pengiriman' })
+    expect(alert.textContent).toBe('Akses file Google Drive ditolak.')
+    expect(alert.getAttribute('aria-live')).toBe('assertive')
+    expect(alert.querySelector('svg.text-destructive')).not.toBeNull()
+    expect(alert.querySelectorAll('p')).toHaveLength(1)
   })
 
-  it('renders nothing for idle feedback and permits errors without retry', () => {
-    const { container, rerender } = render(<CreatorSpaceSubmitFeedback status="idle" />)
+  it('renders nothing for idle feedback', () => {
+    const { container } = render(<CreatorSpaceSubmitFeedback status="idle" />)
     expect(container.innerHTML).toBe('')
-
-    rerender(<CreatorSpaceSubmitFeedback status="error" />)
-    expect(screen.getByText('Kiriman tidak dapat disimpan.')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Coba lagi' })).toBeNull()
   })
 })
 

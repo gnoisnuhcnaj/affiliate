@@ -40,13 +40,14 @@ describe('Creator Space filter controls', () => {
           onViewChange={() => {}}
         />,
       )
-      expect(html.container.querySelector('input')?.className).toContain('shrink-0')
+      expect(html.container.querySelector('input')?.getAttribute('placeholder')).toBe('Cari')
+      expect(html.container.querySelector('[data-slot="input-group"]')?.className).toContain('shrink-0')
       expect(html.container.querySelector('[aria-label="Tampilan kiriman"]')?.parentElement?.className).toContain('items-center')
       expect(screen.getByRole('group', { name: 'Filter kiriman' })).toBeTruthy()
-      expect(screen.getByRole('button', { name: 'Need Review' }).getAttribute('aria-pressed')).toBe('true')
-      expect(screen.getByRole('button', { name: 'Need Revise' }).getAttribute('aria-pressed')).toBe('true')
+      expect(screen.getByRole('button', { name: 'Review' }).getAttribute('aria-pressed')).toBe('true')
+      expect(screen.getByRole('button', { name: 'Revise' }).getAttribute('aria-pressed')).toBe('true')
       expect(screen.queryByRole('button', { name: 'Semua status' })).toBeNull()
-      expect(html.container.querySelector('input')?.className).toContain('w-[clamp(5rem,20%,13rem)]')
+      expect(html.container.querySelector('[data-slot="input-group"]')?.className).toContain('w-[clamp(5rem,20%,13rem)]')
       expect(screen.getByRole('radio', { name: 'Tampilan Tabel' })).toBeTruthy()
       expect(screen.getByRole('radio', { name: 'Tampilan Kanban' })).toBeTruthy()
       expect(screen.queryByRole('combobox')).toBeNull()
@@ -66,7 +67,7 @@ describe('Creator Space filter controls', () => {
       />,
     )
     const filters = screen.getByRole('group', { name: 'Filter kiriman' })
-    fireEvent.click(within(filters).getByRole('button', { name: 'Need Review' }))
+    fireEvent.click(within(filters).getByRole('button', { name: 'Review' }))
     expect(onFiltersChange).toHaveBeenLastCalledWith(['rejected'])
   })
 })

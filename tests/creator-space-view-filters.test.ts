@@ -45,7 +45,7 @@ describe('Creator Space shared view filters', () => {
     expect(CREATOR_SPACE_STAFF_FILTERS).toEqual([
       'all', 'need_review', 'rejected', 'approved', 'ready_to_pay', 'paid', 'add_to_library',
     ])
-    expect(CREATOR_SPACE_VIEW_FILTER_LABELS.rejected).toBe('Need Revise')
+    expect(CREATOR_SPACE_VIEW_FILTER_LABELS.rejected).toBe('Revise')
     expect(CREATOR_SPACE_VIEW_FILTER_LABELS.add_to_library).toBe('Add to Library')
   })
 

@@ -32,7 +32,7 @@ const statusVariant = {
 } as const
 const statusTitles: Record<CreatorSpaceStatus, string> = {
   need_review: CREATOR_SPACE_STATUS_LABELS.need_review,
-  rejected: 'Need Revise',
+  rejected: CREATOR_SPACE_STATUS_LABELS.rejected,
   approved: CREATOR_SPACE_STATUS_LABELS.approved,
 }
 
