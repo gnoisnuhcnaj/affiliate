@@ -20,6 +20,18 @@ found them broken — read "Reverted plans" below before re-attempting any of th
 | [008](008-workspace-photo-swap.md) | Animate the Workspace photo swap | MEDIUM | Missed opportunity | TODO |
 | ~~009~~ | Stagger the Auto Schedule platform board | MEDIUM | Missed opportunity | **REVERTED** — see below |
 
+## Creator Space scoped follow-up (2026-10-25)
+
+Written against `703db67` plus the current uncommitted Creator Space work. User approved these three scopes and explicitly protected **all border trail behavior**. The implementation is complete in the active checkout; browser QC remains pending.
+
+| # | Title | Severity | Status |
+| --- | --- | --- | --- |
+| [010](010-creator-space-reduced-motion.md) | Respect reduced motion on Creator Space overlays | MEDIUM | IMPLEMENTED; automated tests passed; browser QC pending |
+| [011](011-creator-space-keyboard-scroll.md) | Make keyboard message navigation instant | MEDIUM | IMPLEMENTED; automated tests passed; browser QC pending |
+| [012](012-creator-space-tab-transitions.md) | Scope version-tab transitions without touching the border trail | LOW | IMPLEMENTED; automated tests passed; browser QC pending |
+
+Execution order: **010 → 011 → 012**. No functional dependencies; review each independently. Do not execute older plans as part of this scope. No shared primitive redesign. BorderTrail source, callers, keys, duration, repeat, thickness, colors and reduced-motion fallback must remain unchanged.
+
 ## Reverted plans
 
 Three plans were implemented, found broken in the browser, and reverted. **Do not
