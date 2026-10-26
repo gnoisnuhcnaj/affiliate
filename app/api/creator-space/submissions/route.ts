@@ -1,6 +1,14 @@
 import { NextResponse } from 'next/server'
 import { requireCreatorPortal, checkCreatorPortalOrigin } from '@/lib/creator-portal-auth'
 import { createSubmission, listSubmissions } from '@/lib/creator-space-submissions'
+import { DriveMediaValidationError, validateDriveSubmission } from '@/lib/drive-media-import'
+
+function driveValidationResponse(error: unknown) {
+  if (!(error instanceof DriveMediaValidationError)) return null
+  const status = error.reason === 'timeout' ? 504 : error.reason === 'aborted' ? 499 : 422
+  return NextResponse.json({ error: error.message }, { status })
+}
+
 export async function GET(request: Request) {
   const gate = await requireCreatorPortal()
   if (!gate.ok) return gate.response
@@ -13,6 +21,13 @@ export async function POST(request: Request) {
   const gate = await requireCreatorPortal(); if (!gate.ok) return gate.response
   const body: { title?: unknown; brand?: unknown; completedOn?: unknown; driveUrl?: unknown } | null = await request.json().catch(() => null)
   if ((body?.title !== undefined && typeof body.title !== 'string') || typeof body?.brand !== 'string' || (body.completedOn !== undefined && typeof body.completedOn !== 'string') || typeof body.driveUrl !== 'string') return NextResponse.json({ error: 'Isi seluruh field kiriman' }, { status: 400 })
+  try {
+    await validateDriveSubmission(body.driveUrl, request.signal)
+  } catch (error) {
+    const validation = driveValidationResponse(error)
+    if (validation) return validation
+    throw error
+  }
   try { const row = await createSubmission(gate.db, gate.identity.id, { title: typeof body.title === 'string' ? body.title : undefined, brand: body.brand, completedOn: typeof body.completedOn === 'string' ? body.completedOn : undefined, driveUrl: body.driveUrl }); return NextResponse.json({ id: row.id }, { status: 201 }) }
   catch (error) {
     // Database failures contain SQL and parameters; never return them to the client.

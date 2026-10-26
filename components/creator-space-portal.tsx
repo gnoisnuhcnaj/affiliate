@@ -2,12 +2,15 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DiscussionNotifications } from './discussion-notifications'
+import { cn } from '@/lib/utils'
+import theme from './creator-space-theme.module.css'
 import { useRouter } from 'next/navigation'
 import { useDiscussionTarget } from '@/hooks/use-discussion-target'
 import { useCreatorSpaceEvents } from '@/hooks/use-creator-space-events'
-import { Badge as ConnectionBadge } from '@/components/reui/badge'
+import { CreatorSpaceConnectionBadge, CreatorSpaceSubmitFeedback, CREATOR_SPACE_SUBMIT_SUCCESS_DIALOG_CLASS, type CreatorSpaceSubmitFeedbackStatus } from './creator-space-submit-feedback'
 import { toast } from 'sonner'
 import { useTable } from '@tanstack/react-table'
+import { usePersistentColumnSizing } from '@/hooks/use-persistent-column-sizing'
 import { DataGrid, DataGridContainer, dataGridFeatures } from '@/components/reui/data-grid/data-grid'
 import { DataGridTableVirtual } from '@/components/reui/data-grid/data-grid-table-virtual'
 import { DataGridScrollArea } from '@/components/reui/data-grid/data-grid-scroll-area'
@@ -17,42 +20,70 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Field, FieldGroup, FieldLabel, FieldError } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { canonicalDriveFileUrl, CREATOR_SPACE_STATUS_LABELS, type CreatorSpaceSubmissionView } from '@/lib/creator-space-types'
-import { formatDateTime } from '@/lib/format'
+import { canonicalDriveFileUrl, type CreatorSpaceSubmissionView } from '@/lib/creator-space-types'
+import { CreatorSpaceHistoryTimeline, type CreatorSpaceHistory as History } from './creator-space-history-timeline'
 import { CreatorSpaceTableSelection } from './creator-space-table-selection'
+import { CreatorSpaceKanban } from './creator-space-kanban'
+import { CreatorSpaceListFilters } from './creator-space-list-filters'
 import { creatorSpaceColumns } from './creator-space-columns'
 import { CreatorSpaceWorkspace, type DiscussionOpenRequest } from './creator-space-workspace'
-interface History { submission: { paidAt: string | null; paidByName: string | null }; revisions: { id: string; sequence: number; driveUrl: string; submittedAt: string }[]; reviews: { id: string; revisionId: string; decision: string; reason: string | null; reviewerName: string; occurredAt: string }[] }
-export function CreatorSpacePortal({ name }: { name: string }) {
+import { type CreatorSpaceView } from './creator-space-view-toggle'
+import { matchesCreatorSpaceViewFilter, type CreatorSpaceViewFilter } from '@/lib/creator-space-view-filters'
+export function CreatorSpacePortal({ name, preferenceUserId }: { name: string; preferenceUserId?: string }) {
   const router = useRouter()
   const realtime = useCreatorSpaceEvents('creator')
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [view, setView] = useState<CreatorSpaceView>('table')
+  const [selectionNonce, setSelectionNonce] = useState(0)
+  const selectSubmission = useCallback((id: string) => { setSelectedId(id); setSelectionNonce(value => value + 1) }, [])
   const [discussionRequest, setDiscussionRequest] = useState<DiscussionOpenRequest | null>(null)
   const openDiscussion = useCallback((row: CreatorSpaceSubmissionView) => { setSelectedId(row.id); setDiscussionRequest((before) => ({ submissionId: row.id, revisionId: row.firstUnreadRevisionId ?? null, nonce: (before?.nonce ?? 0) + 1 })) }, [])
-  const [search, setSearch] = useState(''), [filter, setFilter] = useState('all')
+  const [search, setSearch] = useState(''), [filter, setFilter] = useState<CreatorSpaceViewFilter>('all')
   useDiscussionTarget(useCallback(target => { setFilter('all'); setSearch(''); setSelectedId(target.submissionId); setDiscussionRequest(before => ({ ...target, nonce: (before?.nonce ?? 0) + 1 })) }, []))
   const [rows, setRows] = useState<CreatorSpaceSubmissionView[]>([]), [brands, setBrands] = useState<string[]>([]), [error, setError] = useState(false)
   const [open, setOpen] = useState(false), [editing, setEditing] = useState<CreatorSpaceSubmissionView | null>(null), [history, setHistory] = useState<History | null>(null)
   const [brand, setBrand] = useState(''), [url, setUrl] = useState('')
   const [attempted, setAttempted] = useState(false), [saving, setSaving] = useState(false)
   const [driveTouched, setDriveTouched] = useState(false)
+  const [submitStatus, setSubmitStatus] = useState<CreatorSpaceSubmitFeedbackStatus>('idle')
+  const [submitError, setSubmitError] = useState('')
+  const submitInFlight = useRef(false)
+  useEffect(() => {
+    if (submitStatus !== 'success') return
+    const timer = setTimeout(() => { setOpen(false); setSubmitStatus('idle') }, 1400)
+    return () => clearTimeout(timer)
+  }, [submitStatus])
   let driveError = ''
   try { canonicalDriveFileUrl(url) } catch (error) { driveError = url.trim() ? (error instanceof Error ? error.message : 'Link file Google Drive tidak valid') : 'Link wajib diisi.' }
   const driveInvalid = !!driveError && (attempted || driveTouched)
   const listRequest = useRef(0)
   const load = useCallback(async () => { const version = ++listRequest.current; try { const all: CreatorSpaceSubmissionView[] = []; for (let offset = 0; ; offset += 100) { const response = await fetch(`/api/creator-space/submissions?offset=${offset}`); if (response.status === 401) { router.replace('/creator-space/login'); return } if (!response.ok) throw new Error('failed'); const data: { submissions: CreatorSpaceSubmissionView[] } = await response.json(); all.push(...data.submissions); if (data.submissions.length < 100) break } if (version !== listRequest.current) return; setRows(all); const options = await fetch('/api/creator-space/brands'); if (!options.ok) throw new Error('failed'); const choices: { brands: string[] } = await options.json(); if (version !== listRequest.current) return; setBrands(choices.brands); setError(false) } catch { if (version === listRequest.current) setError(true) } }, [router])
   useEffect(() => { void load(); return () => { listRequest.current++ } }, [load, realtime.update])
-  const revise = useCallback((row: CreatorSpaceSubmissionView) => { if (row.status !== 'rejected') return; setEditing(row); setUrl(''); setDriveTouched(false); setAttempted(false); setOpen(true) }, [])
+  const revise = useCallback((row: CreatorSpaceSubmissionView) => { if (row.status !== 'rejected') return; setEditing(row); setUrl(''); setDriveTouched(false); setAttempted(false); setSubmitStatus('idle'); setSubmitError(''); setOpen(true) }, [])
   const showHistory = useCallback(async (id: string) => { try { const response = await fetch(`/api/creator-space/submissions/${id}`); if (!response.ok) throw new Error('failed'); setHistory(await response.json() as History) } catch { toast.error('Riwayat tidak dapat dibuka') } }, [])
-  const columns = useMemo(() => creatorSpaceColumns({ onOpenDiscussion: openDiscussion, onSelect: setSelectedId, onHistory: showHistory, onRevise: revise, owner: true }), [showHistory, revise, openDiscussion])
-  const filtered = useMemo(() => rows.filter((row) => (filter === 'all' || row.status === filter) && `${row.submissionCode} ${row.title} ${row.brand}`.toLowerCase().includes(search.toLowerCase())), [rows, search, filter])
-  const table = useTable({ features: dataGridFeatures, data: filtered, columns, state: { columnPinning: { start: ['status'], end: [] } }, manualPagination: true, getRowId: (row: CreatorSpaceSubmissionView) => row.id })
-  return <div className="flex flex-col gap-4"><DiscussionNotifications mode="creator" /><header className="flex flex-wrap items-center gap-3"><div className="flex flex-wrap items-center gap-3"><h1 className="text-2xl font-bold">Creator Space</h1><ConnectionBadge variant={realtime.connection === 'live' ? 'success-light' : 'outline'}>{realtime.connection === 'live' ? 'connect' : realtime.connection === 'offline' ? 'Offline' : realtime.connection === 'denied' ? 'Akses berakhir' : realtime.connection === 'fallback' ? 'Sinkron berkala' : 'Menyambungkan…'}</ConnectionBadge></div><Button className="ml-auto" onClick={() => { setEditing(null); setBrand(''); setUrl(''); setDriveTouched(false); setAttempted(false); setOpen(true) }}>+ New Content</Button></header>
-    {error && <FieldError>Gagal memuat kiriman.</FieldError>}<CreatorSpaceWorkspace discussionRequest={discussionRequest} onDiscussionRead={load} realtimeVersion={realtime.update} onRevise={revise} filters={<div className="flex flex-wrap items-center gap-3"><span className="max-w-full break-words text-xl font-bold" aria-label="Creator aktif">{name}</span><div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-3"><Input className="h-8 w-40 min-w-0 max-w-full text-xs" placeholder="Cari konten…" aria-label="Cari kiriman" value={search} onChange={(event) => setSearch(event.target.value)} /><Select value={filter} onValueChange={setFilter}><SelectTrigger size="sm" className="w-32 text-xs"><SelectValue /></SelectTrigger><SelectContent><SelectGroup><SelectItem value="all">Semua status</SelectItem>{Object.entries(CREATOR_SPACE_STATUS_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectGroup></SelectContent></Select></div></div>} mode="creator" selected={filtered.find((row) => row.id === selectedId) ?? null} table={<DataGrid tableLayout={{ width: 'fixed', columnsResizable: true, columnsMovable: true, columnsVisibility: true, columnsPinnable: true, headerSticky: true }} table={table} recordCount={filtered.length} onRowClick={(row) => setSelectedId(row.id)}><Card className="h-full min-h-0 w-full flex-1 border border-border p-0"><CreatorSpaceTableSelection selectedId={filtered.some((row) => row.id === selectedId) ? selectedId : null}><DataGridContainer className="min-h-0 flex-1 [&>div]:h-full"><DataGridScrollArea className="h-full w-full" viewportClassName="overscroll-contain"><DataGridTableVirtual /></DataGridScrollArea></DataGridContainer></CreatorSpaceTableSelection></Card></DataGrid>} />    <Dialog open={open} onOpenChange={(next) => { if (!saving) setOpen(next) }}><DialogContent><DialogHeader><DialogTitle>{editing ? 'Kirim Revisi' : 'New Content'}</DialogTitle></DialogHeader><FieldGroup>
-      {!editing && <><Field data-invalid={attempted && !brand}><FieldLabel>Brand</FieldLabel><Select value={brand} onValueChange={setBrand}><SelectTrigger aria-invalid={attempted && !brand}><SelectValue placeholder="Pilih brand" /></SelectTrigger><SelectContent><SelectGroup>{brands.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectGroup></SelectContent></Select>{attempted && !brand && <FieldError>Brand wajib dipilih.</FieldError>}</Field></>}
-      <Field data-invalid={driveInvalid}><FieldLabel htmlFor="submission-drive">Link File Google Drive - Versi {editing ? editing.latestSequence + 1 : 1}</FieldLabel><Input id="submission-drive" value={url} onChange={(event) => { setUrl(event.target.value); setDriveTouched(false) }} onBlur={() => setDriveTouched(true)} onFocus={() => { setDriveTouched(false); setAttempted(false) }} aria-invalid={driveInvalid} aria-describedby={driveInvalid ? 'submission-drive-error' : undefined} />{driveInvalid && <FieldError id="submission-drive-error">{driveError}</FieldError>}<p className="text-sm text-muted-foreground">Satu file media publik, Anyone with the link. Link baru disimpan sebagai versi; file lama tetap ada di riwayat.</p></Field>
-      <div className="flex justify-end gap-2"><Button variant="outline" disabled={saving} onClick={() => setOpen(false)}>Batal</Button><Button disabled={saving} onClick={async () => { setAttempted(true); if (driveError || (!editing && !brand)) return; setSaving(true); try { const response = await fetch(editing ? `/api/creator-space/submissions/${editing.id}` : '/api/creator-space/submissions', { method: editing ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(editing ? { driveUrl: url, expectedRevision: editing.revision } : { brand, driveUrl: url }) }); const data: { error?: string } = await response.json(); if (!response.ok) throw new Error(data.error ?? 'Gagal menyimpan'); setOpen(false); await load(); toast.success('Kiriman menunggu review') } catch (error) { toast.error(error instanceof Error ? error.message : 'Gagal menyimpan') } finally { setSaving(false) } }}>Kirim</Button></div>
-    </FieldGroup></DialogContent></Dialog>
-    <Dialog open={history !== null} onOpenChange={(next) => { if (!next) setHistory(null) }}><DialogContent className="max-h-[85dvh] overflow-y-auto"><DialogHeader><DialogTitle>Riwayat Kiriman</DialogTitle></DialogHeader>{history?.submission.paidAt && <p>Payment PAID · {formatDateTime(history.submission.paidAt)} · {history.submission.paidByName}</p>}{history?.revisions.map((revision) => <section key={revision.id} className="flex flex-col gap-2"><h3 className="font-semibold">Versi {revision.sequence} · {formatDateTime(revision.submittedAt)}</h3><a href={revision.driveUrl} target="_blank" rel="noopener noreferrer" className="break-all underline">{revision.driveUrl}</a>{history.reviews.filter((review) => review.revisionId === revision.id).map((review) => <div key={review.id}><p>{review.decision === 'approved' ? 'Approve' : 'Reject'} · {formatDateTime(review.occurredAt)} · {review.reviewerName}</p>{review.reason && <p className="whitespace-pre-wrap">{review.reason}</p>}</div>)}</section>)}</DialogContent></Dialog>
+  const columns = useMemo(() => creatorSpaceColumns({ onOpenDiscussion: openDiscussion, onSelect: selectSubmission, onHistory: showHistory, onRevise: revise, owner: true }), [showHistory, revise, openDiscussion, selectSubmission])
+  const filtered = useMemo(() => rows.filter((row) => matchesCreatorSpaceViewFilter(row, filter) && `${row.submissionCode} ${row.title} ${row.brand}`.toLowerCase().includes(search.toLowerCase())), [rows, search, filter])
+  const { columnSizing, onColumnSizingChange } = usePersistentColumnSizing('creator-space', preferenceUserId)
+  const table = useTable({ features: dataGridFeatures, data: filtered, columns, onColumnSizingChange, state: { columnSizing, columnPinning: { start: ['status'], end: [] } }, manualPagination: true, getRowId: (row: CreatorSpaceSubmissionView) => row.id })
+  return <div className={cn(theme.space, 'flex flex-col gap-4')}><DiscussionNotifications mode="creator" /><header className="flex flex-wrap items-center gap-3"><div className="flex flex-wrap items-center gap-3"><h1 className="text-2xl font-bold">Creator Space</h1><CreatorSpaceConnectionBadge connection={realtime.connection} /></div><Button className="ml-auto" onClick={() => { setEditing(null); setBrand(''); setUrl(''); setDriveTouched(false); setAttempted(false); setSubmitStatus('idle'); setSubmitError(''); setOpen(true) }}>+ New Content</Button></header>
+    {error && <FieldError>Gagal memuat kiriman.</FieldError>}<CreatorSpaceWorkspace selectionNonce={selectionNonce} discussionRequest={discussionRequest} onDiscussionRead={load} realtimeVersion={realtime.update} onRevise={revise} view={view} onViewChange={setView} filters={<div className="flex flex-wrap items-center gap-3"><span className="max-w-full break-words text-xl font-bold" aria-label="Creator aktif">{name}</span><CreatorSpaceListFilters search={search} onSearchChange={setSearch} filter={filter} onFilterChange={setFilter} mode="creator" view={view} onViewChange={setView} /></div>} mode="creator" selected={filtered.find((row) => row.id === selectedId) ?? null} table={<DataGrid tableLayout={{ width: 'fixed', columnsResizable: true, columnsMovable: true, columnsVisibility: true, columnsPinnable: true, headerSticky: true }} table={table} recordCount={filtered.length} onRowClick={(row) => selectSubmission(row.id)}><Card className="h-full min-h-0 w-full flex-1 border border-border p-0"><CreatorSpaceTableSelection selectedId={filtered.some((row) => row.id === selectedId) ? selectedId : null}><DataGridContainer className="min-h-0 flex-1 [&>div]:h-full"><DataGridScrollArea className="h-full w-full" viewportClassName="overscroll-contain"><DataGridTableVirtual /></DataGridScrollArea></DataGridContainer></CreatorSpaceTableSelection></Card></DataGrid>} kanban={<CreatorSpaceKanban rows={filtered} selectedId={filtered.some((row) => row.id === selectedId) ? selectedId : null} onSelect={selectSubmission} onHistory={showHistory} onOpenDiscussion={openDiscussion} error={error} onRetry={load} />} />    <Dialog open={open} onOpenChange={(next) => { if (!saving) { setOpen(next); if (!next) setSubmitStatus('idle') } }}><DialogContent className={cn('motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none', submitStatus === 'success' && CREATOR_SPACE_SUBMIT_SUCCESS_DIALOG_CLASS)}><DialogHeader className={submitStatus === 'success' ? 'sr-only' : undefined}><DialogTitle>{editing ? 'Kirim Revisi' : 'New Content'}</DialogTitle></DialogHeader>{submitStatus === 'success' ? <CreatorSpaceSubmitFeedback status="success" successSummary="Kiriman menunggu review." /> : <FieldGroup>
+      {!editing && <><Field data-invalid={attempted && !brand}><FieldLabel>Brand</FieldLabel><Select value={brand} onValueChange={setBrand} disabled={saving}><SelectTrigger aria-invalid={attempted && !brand}><SelectValue placeholder="Pilih brand" /></SelectTrigger><SelectContent><SelectGroup>{brands.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectGroup></SelectContent></Select>{attempted && !brand && <FieldError>Brand wajib dipilih.</FieldError>}</Field></>}
+      <Field data-invalid={driveInvalid}><FieldLabel htmlFor="submission-drive">Link File Google Drive - Versi {editing ? editing.latestSequence + 1 : 1}</FieldLabel><Input id="submission-drive" disabled={saving} value={url} onChange={(event) => { setUrl(event.target.value); setDriveTouched(false) }} onBlur={() => setDriveTouched(true)} onFocus={() => { setDriveTouched(false); setAttempted(false) }} aria-invalid={driveInvalid} aria-describedby={driveInvalid ? 'submission-drive-error' : undefined} />{driveInvalid && <FieldError id="submission-drive-error">{driveError}</FieldError>}<p className="text-sm text-muted-foreground">Satu file media publik, Anyone with the link. Link baru disimpan sebagai versi; file lama tetap ada di riwayat.</p></Field>
+      <CreatorSpaceSubmitFeedback status={submitStatus} errorMessage={submitError} />
+      <div className="flex justify-end gap-2"><Button variant="outline" disabled={saving} onClick={() => setOpen(false)}>Batal</Button><Button disabled={saving} onClick={async () => {
+        if (submitInFlight.current) return
+        setAttempted(true)
+        if (driveError || (!editing && !brand)) return
+        submitInFlight.current = true; setSaving(true); setSubmitStatus('checking'); setSubmitError('')
+        try {
+          const response = await fetch(editing ? `/api/creator-space/submissions/${editing.id}` : '/api/creator-space/submissions', { method: editing ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(editing ? { driveUrl: url, expectedRevision: editing.revision } : { brand, driveUrl: url }) })
+          const data: { error?: string } = await response.json()
+          if (!response.ok) throw new Error(data.error ?? 'Gagal menyimpan')
+          setSubmitStatus('success'); void load()
+        } catch (error) { setSubmitError(error instanceof Error ? error.message : 'Gagal menyimpan'); setSubmitStatus('error') }
+        finally { submitInFlight.current = false; setSaving(false) }
+      }}>{saving ? 'Memeriksa…' : submitStatus === 'error' ? 'Retry' : 'Kirim'}</Button></div>
+    </FieldGroup>}</DialogContent></Dialog>
+    <Dialog open={history !== null} onOpenChange={(next) => { if (!next) setHistory(null) }}><DialogContent className={cn(theme.space, 'max-h-[85dvh] overflow-y-auto p-6 motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none sm:max-w-3xl sm:p-8')}><DialogHeader><DialogTitle>Riwayat Kiriman</DialogTitle></DialogHeader>{history && <CreatorSpaceHistoryTimeline history={history} />}</DialogContent></Dialog>
   </div>
 }

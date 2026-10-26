@@ -3,9 +3,16 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { ArrowUpIcon, ReplyIcon, XIcon, LoaderCircleIcon, ExternalLinkIcon } from 'lucide-react'
 import { useReducedMotion } from 'motion/react'
+import { Drawer as VaulDrawer } from 'vaul'
+import { Drawer, DrawerContent, DrawerHeader, DrawerTitle, DrawerClose } from '@/components/ui/drawer'
+import { useIsMobile } from '@/hooks/use-mobile'
+import { type CreatorSpaceView } from './creator-space-view-toggle'
+import { cn } from '@/lib/utils'
+import theme from './creator-space-theme.module.css'
 import { BorderTrail } from '@/components/core/border-trail'
 import { toast } from 'sonner'
 import { DiscussionStatusCard } from './discussion-status-card'
+import { CreatorSpaceSwipeReply } from './creator-space-swipe-reply'
 import { DrivePreview } from './drive-preview'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -34,18 +41,23 @@ interface Detail {
 }
 type ReviewAction = (row: CreatorSpaceSubmissionView, decision: 'approved' | 'rejected') => void
 export interface DiscussionOpenRequest { submissionId: string; revisionId: string | null; nonce: number }
-interface WorkspaceProps { discussionRequest?: DiscussionOpenRequest | null; onDiscussionRead?: () => void; realtimeVersion?: number; onRevise?: (row: CreatorSpaceSubmissionView) => void; onReview?: ReviewAction; table: ReactNode; selected: CreatorSpaceSubmissionView | null; mode: 'staff' | 'creator'; filters?: ReactNode }
-export function CreatorSpaceWorkspace({ table, selected, mode, filters, onReview, onRevise, discussionRequest, onDiscussionRead, realtimeVersion = 0 }: WorkspaceProps) {
+interface WorkspaceProps { selectionNonce?: number; discussionRequest?: DiscussionOpenRequest | null; onDiscussionRead?: () => void; realtimeVersion?: number; onRevise?: (row: CreatorSpaceSubmissionView) => void; onReview?: ReviewAction; table: ReactNode; kanban?: ReactNode; view?: CreatorSpaceView; onViewChange?: (view: CreatorSpaceView) => void; selected: CreatorSpaceSubmissionView | null; mode: 'staff' | 'creator'; filters?: ReactNode }
+export function CreatorSpaceWorkspace({ table, kanban, view = 'table', selectionNonce = 0, selected, mode, filters, onReview, onRevise, discussionRequest, onDiscussionRead, realtimeVersion = 0 }: WorkspaceProps) {
+  const isMobile = useIsMobile()
+  const [drawerOpen, setDrawerOpen] = useState(false)
   const [discussionFor, setDiscussionFor] = useState<string | null>(null)
+  const selectedId = selected?.id
+  useEffect(() => { if (selectedId) setDrawerOpen(true) }, [selectedId, selectionNonce, discussionRequest?.nonce])
   useEffect(() => { if (discussionRequest) setDiscussionFor(discussionRequest.submissionId) }, [discussionRequest])
   const discussionOpen = !!selected && discussionFor === selected.id
+  const activeView = view === 'kanban' && kanban ? kanban : table
   // Keyed detail state prevents responses and composer drafts leaking across selections.
-  return <div style={{ '--preview-width': 'clamp(340px, calc((100dvh - 240px) * 9 / 16 + 48px), 460px)' } as CSSProperties} className={`grid min-h-[32rem] gap-4 xl:h-[calc(100dvh-120px)] xl:min-h-0 ${discussionOpen ? 'xl:grid-cols-[minmax(0,1fr)_var(--preview-width)_var(--preview-width)]' : 'xl:grid-cols-[minmax(0,1fr)_var(--preview-width)]'}`}>
-    <Card className="min-h-0 min-w-0 border-2 border-border"><CardContent className="flex min-h-0 flex-1 flex-col gap-4">{filters}<div className="flex h-[32rem] min-h-0 flex-1 flex-col overflow-hidden xl:h-auto">{table}</div></CardContent></Card>
-    {selected ? <SelectedWorkspace discussionRequest={discussionRequest} onDiscussionRead={onDiscussionRead} realtimeVersion={realtimeVersion} key={selected.id} selected={selected} mode={mode} onReview={onReview} onRevise={onRevise} discussionOpen={discussionOpen} onDiscussionChange={(open) => setDiscussionFor(open ? selected.id : null)} /> : <Card><CardContent className="flex h-full min-h-64 items-center justify-center text-muted-foreground">Pilih kiriman pada tabel untuk membuka preview.</CardContent></Card>}
+  return <div style={{ '--preview-width': 'clamp(340px, calc((100dvh - 240px) * 9 / 16 + 48px), 460px)' } as CSSProperties} className={`grid min-h-[32rem] gap-4 xl:h-[calc(100dvh-120px)] xl:min-h-0 ${discussionOpen ? 'md:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_var(--preview-width)_var(--preview-width)]' : 'xl:grid-cols-[minmax(0,1fr)_var(--preview-width)]'}`}>
+    <Card className="min-h-0 min-w-0 border-2 border-border md:col-span-full xl:col-span-1"><CardContent className="flex min-h-0 flex-1 flex-col gap-4">{filters}<div className="flex h-[32rem] min-h-0 flex-1 flex-col overflow-hidden xl:h-auto">{activeView}</div></CardContent></Card>
+    {selected && isMobile ? <Drawer open={drawerOpen} onOpenChange={setDrawerOpen} handleOnly shouldScaleBackground={false}><DrawerContent className={cn(theme.space, 'h-[92dvh] data-[vaul-drawer-direction=bottom]:max-h-[92dvh] [&>div:first-child]:hidden')}><VaulDrawer.Handle aria-label="Tarik ke bawah untuk menutup preview" className="mx-auto my-3 shrink-0" /><DrawerHeader className="flex-row items-center justify-between py-0"><DrawerTitle>{selected.submissionCode}</DrawerTitle><DrawerClose asChild><Button variant="ghost" size="icon-sm" aria-label="Tutup preview"><XIcon /></Button></DrawerClose></DrawerHeader><div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"><SelectedWorkspace key={selected.id} mobile active={drawerOpen} selected={selected} mode={mode} onReview={onReview} onRevise={onRevise} discussionRequest={discussionRequest} onDiscussionRead={onDiscussionRead} realtimeVersion={realtimeVersion} discussionOpen={discussionOpen} onDiscussionChange={open => setDiscussionFor(open ? selected.id : null)} /></div></DrawerContent></Drawer> : selected ? <SelectedWorkspace discussionRequest={discussionRequest} onDiscussionRead={onDiscussionRead} realtimeVersion={realtimeVersion} key={selected.id} selected={selected} mode={mode} onReview={onReview} onRevise={onRevise} discussionOpen={discussionOpen} onDiscussionChange={(open) => setDiscussionFor(open ? selected.id : null)} /> : <Card><CardContent className="flex h-full min-h-64 items-center justify-center text-muted-foreground">Pilih kiriman pada {view === 'kanban' ? 'papan Kanban' : 'tabel'} untuk membuka preview.</CardContent></Card>}
   </div>
 }
-function SelectedWorkspace({ selected, mode, discussionOpen, onDiscussionChange, onReview, onRevise, realtimeVersion, discussionRequest, onDiscussionRead }: { discussionRequest?: DiscussionOpenRequest | null; onDiscussionRead?: () => void; realtimeVersion: number; onRevise?: (row: CreatorSpaceSubmissionView) => void; onReview?: ReviewAction; selected: CreatorSpaceSubmissionView; mode: 'staff' | 'creator'; discussionOpen: boolean; onDiscussionChange: (open: boolean) => void }) {
+function SelectedWorkspace({ selected, mode, discussionOpen, onDiscussionChange, onReview, onRevise, realtimeVersion, discussionRequest, onDiscussionRead, mobile = false, active = true }: { mobile?: boolean; active?: boolean; discussionRequest?: DiscussionOpenRequest | null; onDiscussionRead?: () => void; realtimeVersion: number; onRevise?: (row: CreatorSpaceSubmissionView) => void; onReview?: ReviewAction; selected: CreatorSpaceSubmissionView; mode: 'staff' | 'creator'; discussionOpen: boolean; onDiscussionChange: (open: boolean) => void }) {
   const reduceMotion = useReducedMotion()
   const base = mode === 'staff' ? '/api/creator-space/review' : '/api/creator-space/submissions'
   const [detail, setDetail] = useState<Detail | null>(null), [error, setError] = useState('')
@@ -74,19 +86,20 @@ function SelectedWorkspace({ selected, mode, discussionOpen, onDiscussionChange,
   let preview: string | null = null
   try { if (revision) preview = drivePreviewUrl(revision.driveUrl) } catch { /* Invalid stored links never become arbitrary iframe sources. */ }
   return <>
-    <Card className="min-h-0 min-w-0 w-full max-w-[460px] justify-self-center overflow-y-auto xl:max-w-none">
-      <CardHeader className="gap-3">
+    <Card className={cn('min-h-0 min-w-0 w-full max-w-[460px] justify-self-center overflow-y-auto xl:max-w-none', mobile && !discussionOpen && 'flex-1 max-w-none', mobile && discussionOpen && 'relative h-32 w-24 shrink-0 self-start overflow-hidden p-0')}>
+      {mobile && discussionOpen && <Button type="button" variant="ghost" aria-label="Perbesar preview dan tutup diskusi" className="absolute inset-0 z-30 h-full w-full p-0" onClick={() => onDiscussionChange(false)}><span className="sr-only">Perbesar preview</span></Button>}
+      <CardHeader className={cn('gap-3', mobile && discussionOpen && 'hidden')}>
         <div className="flex min-w-0 items-center justify-between gap-2">
           <span className="min-w-0 break-words font-mono text-xl font-semibold">{selected.submissionCode}</span>
-          <Button size="sm" className="shrink-0 bg-violet-100 text-violet-800 hover:bg-violet-200 aria-expanded:bg-violet-200 dark:bg-violet-500/15 dark:text-violet-200 dark:hover:bg-violet-500/25 dark:aria-expanded:bg-violet-500/25" aria-expanded={discussionOpen} onClick={() => onDiscussionChange(!discussionOpen)}>Diskusi</Button>
+          <Button size="sm" className="shrink-0 bg-blue-100 text-blue-800 hover:bg-blue-200 aria-expanded:bg-blue-200 dark:bg-blue-500/15 dark:text-blue-200 dark:hover:bg-blue-500/25 dark:aria-expanded:bg-blue-500/25" aria-expanded={discussionOpen} onClick={() => onDiscussionChange(!discussionOpen)}>Diskusi</Button>
         </div>
         <Tabs value={revisionId} onValueChange={setRevisionId} className="min-w-0 overflow-x-auto pb-1">
           <TabsList variant="line" aria-label="Versi preview">
-            {detail?.revisions.map((item) => <TabsTrigger key={item.id} value={item.id} className="relative overflow-hidden"><span className="relative z-20">Versi {item.sequence}</span>{item.id === revisionId && (reduceMotion ? <span aria-hidden="true" className="pointer-events-none absolute inset-0 rounded-[inherit] border-2 border-blue-500" /> : <BorderTrail size={36} className="from-blue-200 via-blue-500 to-blue-200 dark:from-blue-400 dark:via-blue-500 dark:to-blue-700" />)}</TabsTrigger>)}
+            {detail?.revisions.map((item) => <TabsTrigger key={item.id} value={item.id} className="relative overflow-hidden transition-colors"><span className="relative z-20">Versi {item.sequence}</span>{item.id === revisionId && (reduceMotion ? <span aria-hidden="true" className="pointer-events-none absolute inset-0 rounded-[inherit] border-2 border-blue-500" /> : <BorderTrail size={36} className="from-blue-200 via-blue-500 to-blue-200 dark:from-blue-400 dark:via-blue-500 dark:to-blue-700" />)}</TabsTrigger>)}
           </TabsList>
         </Tabs>
       </CardHeader>
-      <CardContent className="flex min-h-0 flex-1 flex-col gap-3">
+      <CardContent className={cn('flex min-h-0 flex-1 flex-col gap-3', mobile && discussionOpen && 'p-0')}>
         {error === 'Detail kiriman tidak dapat dibaca. Coba Refresh.' ? <Button variant="outline" size="sm" aria-label="Coba muat ulang detail kiriman" onClick={() => void refresh()}>Coba lagi</Button> : error && <FieldError>{error}</FieldError>}
         {preview ? <div className="relative aspect-[9/16] w-full xl:min-h-0 xl:flex-1 xl:[container-type:size]"><div className="relative mx-auto aspect-[9/16] w-full xl:w-[min(100cqw,calc(100cqh*9/16))]">
           <DrivePreview key={`${selected.id}:${revisionId}`} title={`Preview ${selected.title} versi ${revision?.sequence}`} src={preview} sourceUrl={revision?.driveUrl ?? ''} />
@@ -94,11 +107,12 @@ function SelectedWorkspace({ selected, mode, discussionOpen, onDiscussionChange,
         </div></div> : <p className="text-muted-foreground">{detail ? 'Preview tidak tersedia; periksa link file.' : 'Memuat versi kiriman…'}</p>}
       </CardContent>
     </Card>
-    {discussionOpen && revision && detail && <DiscussionRoom onDiscussionRead={onDiscussionRead} realtimeVersion={realtimeVersion} key={revision.id} selected={selected} base={base} revision={revision} detail={detail} onRevise={mode === 'creator' ? onRevise : undefined} onReview={mode === 'staff' ? onReview : undefined} /> }
+    {(discussionOpen || mobile) && revision && detail && <div className={cn(mobile ? 'flex min-h-0 min-w-0 flex-1 flex-col' : 'contents', mobile && !discussionOpen && 'hidden')}><DiscussionRoom active={active && discussionOpen} onDiscussionRead={onDiscussionRead} realtimeVersion={realtimeVersion} key={revision.id} selected={selected} base={base} revision={revision} detail={detail} onRevise={mode === 'creator' ? onRevise : undefined} onReview={mode === 'staff' ? onReview : undefined} /></div> }
   </>
 }
 
-function DiscussionRoom({ selected, base, revision, detail, onReview, onRevise, realtimeVersion, onDiscussionRead }: { onDiscussionRead?: () => void; realtimeVersion: number; onRevise?: (row: CreatorSpaceSubmissionView) => void; onReview?: ReviewAction; selected: CreatorSpaceSubmissionView; base: string; revision: Detail['revisions'][number]; detail: Detail }) {
+function DiscussionRoom({ selected, base, revision, detail, onReview, onRevise, realtimeVersion, onDiscussionRead, active = true }: { active?: boolean; onDiscussionRead?: () => void; realtimeVersion: number; onRevise?: (row: CreatorSpaceSubmissionView) => void; onReview?: ReviewAction; selected: CreatorSpaceSubmissionView; base: string; revision: Detail['revisions'][number]; detail: Detail }) {
+  const isMobile = useIsMobile()
   const [messages, setMessages] = useState<DiscussionMessage[]>([]), [cursor, setCursor] = useState<string | null>(null)
   const [text, setText] = useState(''), [attempted, setAttempted] = useState(false), [sending, setSending] = useState(false)
   const [replyTarget, setReplyTarget] = useState<DiscussionReply | null>(null)
@@ -115,7 +129,7 @@ function DiscussionRoom({ selected, base, revision, detail, onReview, onRevise, 
     return () => window.removeEventListener('creator-space-before-discussion-open', guard)
   }, [text, replyTarget, sending, selected.id, revision.id])
   const reduceMotion = useReducedMotion()
-  const jumpTarget = useRef<string | null>(null)
+  const jumpTarget = useRef<{ id: string; behavior: ScrollBehavior } | null>(null)
   const [jumping, setJumping] = useState(false)
   const timelineRef = useRef<HTMLDivElement>(null)
   const stickToBottom = useRef(false)
@@ -186,19 +200,20 @@ function DiscussionRoom({ selected, base, revision, detail, onReview, onRevise, 
       setMessages((before) => older ? [...page.messages, ...before.filter((item) => !page.messages.some((message) => message.id === item.id))] : [...before.filter((item) => !page.messages.some((message) => message.id === item.id)), ...page.messages].sort((a, b) => (a.ordinal ?? 0) - (b.ordinal ?? 0) || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))); setCursor((before) => older || firstLoad ? page.nextCursor : before); messagesLoaded.current = true
     } catch { if (mounted.current && !signal?.aborted && !messagesLoaded.current) toast.error('Diskusi tidak dapat dibaca. Coba buka ulang Diskusi.', { id: `discussion-load:${selected.id}:${revision.id}` }) }
   }, [base, selected.id, revision.id])
-  const revealMessage = useCallback((id: string) => {
+  const revealMessage = useCallback((id: string, behavior: ScrollBehavior) => {
     const viewport = timelineRef.current
     const node = [...(viewport?.querySelectorAll<HTMLElement>('[data-message-id]') ?? [])].find((item) => item.dataset.messageId === id)
     if (!viewport || !node) return false
-    viewport.scrollTo({ top: viewport.scrollTop + node.getBoundingClientRect().top - viewport.getBoundingClientRect().top - viewport.clientHeight / 3, behavior: reduceMotion ? 'instant' : 'smooth' })
+    viewport.scrollTo({ top: viewport.scrollTop + node.getBoundingClientRect().top - viewport.getBoundingClientRect().top - viewport.clientHeight / 3, behavior })
     node.focus({ preventScroll: true })
     return true
-  }, [reduceMotion])
+  }, [])
   useLayoutEffect(() => {
-    if (jumpTarget.current && revealMessage(jumpTarget.current)) jumpTarget.current = null
+    const target = jumpTarget.current
+    if (target && revealMessage(target.id, target.behavior)) jumpTarget.current = null
   }, [messages, revealMessage])
-  const jumpToMessage = async (id: string) => {
-    if (jumping || revealMessage(id)) return
+  const jumpToMessage = async (id: string, behavior: ScrollBehavior) => {
+    if (jumping || revealMessage(id, behavior)) return
     setJumping(true)
     const version = ++messageRequestVersion.current
     let older = cursor
@@ -210,7 +225,7 @@ function DiscussionRoom({ selected, base, revision, detail, onReview, onRevise, 
         if (!response.ok) throw new Error('Pesan asal tidak dapat dimuat')
         const page: { messages: DiscussionMessage[]; nextCursor: string | null } = await response.json()
         if (!mounted.current || version !== messageRequestVersion.current) return
-        jumpTarget.current = id
+        jumpTarget.current = { id, behavior }
         if (timelineRef.current) prependAnchor.current = { height: timelineRef.current.scrollHeight, top: timelineRef.current.scrollTop }
         setMessages((before) => [...page.messages, ...before.filter((item) => !page.messages.some((message) => message.id === item.id))])
         setCursor(page.nextCursor)
@@ -236,7 +251,7 @@ function DiscussionRoom({ selected, base, revision, detail, onReview, onRevise, 
     let acknowledged = false, inFlight = false
     let timer: ReturnType<typeof setTimeout> | undefined
     const visible = () => {
-      if (document.visibilityState !== 'visible' || !document.hasFocus()) return false
+      if (!active || document.visibilityState !== 'visible' || !document.hasFocus()) return false
       const node = [...viewport.querySelectorAll<HTMLElement>('[data-message-id]')].find((item) => item.dataset.messageId === newest.id)
       const bounds = viewport.getBoundingClientRect(), messageBounds = node?.getBoundingClientRect()
       return !!messageBounds && bounds.height > 0 && bounds.width > 0 && bounds.right > 0 && bounds.left < window.innerWidth && bounds.bottom > 0 && bounds.top < window.innerHeight &&
@@ -264,7 +279,7 @@ function DiscussionRoom({ selected, base, revision, detail, onReview, onRevise, 
     document.addEventListener('visibilitychange', check)
     check()
     return () => { clearTimeout(timer); controller.abort(); observer.disconnect(); viewport.removeEventListener('scroll', check); window.removeEventListener('focus', check); window.removeEventListener('scroll', check, true); document.removeEventListener('visibilitychange', check) }
-  }, [messages, jumping, base, selected.id, revision.id])
+  }, [messages, jumping, base, selected.id, revision.id, active])
   const sendInFlight = useRef(false)
   const sendMessage = async () => {
     if (sendInFlight.current) return
@@ -288,7 +303,7 @@ function DiscussionRoom({ selected, base, revision, detail, onReview, onRevise, 
     if (!item.statusEvent && !last?.[0].statusEvent && last?.[0].senderKey === item.senderKey && last[0].sequence === item.sequence && businessDayKey(last[0].at) === businessDayKey(item.at)) last.push(item)
     else messageGroups.push([item])
   }
-  return <Card className="min-h-0 min-w-0"><CardHeader><div className="flex items-center justify-between gap-2"><CardTitle className="text-xl font-semibold">DISKUSI</CardTitle><span className="text-xl font-semibold">Versi {revision.sequence}</span></div></CardHeader><CardContent className="flex min-h-0 flex-1 flex-col gap-3"><div className="relative min-h-48 flex-1"><div aria-hidden="true" style={{ opacity: dateVisible ? 1 : 0 }} className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center transition-opacity duration-200 motion-reduce:transition-none"><Badge variant="secondary">{scrollDate}</Badge></div><ScrollArea ref={(node) => { timelineRef.current = node?.querySelector<HTMLDivElement>('[data-slot="scroll-area-viewport"]') ?? null }} onScrollCapture={showScrollDate} className="h-full min-h-0 rounded-2xl" aria-label="Timeline diskusi"><div className="flex min-w-0 flex-col gap-4 py-2 pr-4">{cursor && <Button size="sm" variant="outline" onClick={() => void loadMessages(cursor)}>Muat pesan lama</Button>}{messageGroups.map((group) => <MessageGroup key={group[0].id}>{group.map((item, index) => <Message key={item.id} align={item.message?.isOwn ? 'end' : 'start'} data-message-id={item.message?.id} data-chat-date={discussionDate(item.at)} tabIndex={0}><MessageAvatar>{index === group.length - 1 && <Avatar><AvatarFallback style={{ backgroundColor: authorColor(item.name), color: 'white' }}>{item.name.trim().split(/\s+/).slice(0, 2).map((part) => Array.from(part)[0]).join('')}</AvatarFallback></Avatar>}</MessageAvatar><MessageContent className="gap-1">{(item.statusEvent || (index === 0 && item.senderKey.startsWith('message:'))) && <MessageHeader className="group-has-data-[variant=ghost]/message:px-3">{item.name}</MessageHeader>}{item.statusEvent ? <><DiscussionStatusCard event={item.statusEvent} sequence={item.sequence} occurredAt={item.at} />{item.message && <Button size="sm" variant="ghost" className="self-start" disabled={sending} onClick={() => { setReplyTarget({ id: item.message.id, body: item.body, authorName: item.name }); textareaRef.current?.focus() }}>Reply</Button>}</> : <Bubble align={item.message?.isOwn ? 'end' : 'start'} variant="muted"><BubbleContent className="whitespace-pre-wrap">{item.replyTo && <Button variant="ghost" disabled={jumping} aria-label={`Lihat pesan asal dari ${item.replyTo.authorName}`} style={{ borderLeft: `3px solid ${authorColor(item.replyTo.authorName)}` }} className="mb-2 h-auto w-full justify-start whitespace-normal rounded-md border-0 bg-foreground/5 p-2 text-left shadow-none hover:bg-foreground/10 dark:bg-background/30 dark:hover:bg-background/40 focus-visible:border-transparent focus-visible:ring-1" onClick={() => { if (item.replyTo) void jumpToMessage(item.replyTo.id) }}><span className="min-w-0"><span className="block text-xs font-semibold">{item.replyTo.authorName}</span><span className="line-clamp-1 text-xs text-muted-foreground">{item.replyTo.body}</span></span></Button>}<div className="flex items-end gap-2"><span className="min-w-0 flex-1">{item.body}</span><time dateTime={item.at} aria-label={formatDiscussionTime(item.at)} className="shrink-0 translate-y-0.5 text-xs leading-none text-muted-foreground">{discussionClock(item.at)}</time></div></BubbleContent>{item.message && <Button size="sm" variant="outline" className={`discussion-reply absolute top-0 z-10 h-4 w-fit gap-0.5 px-1 text-[10px] leading-none [&_svg]:size-2.5 ${item.message.isOwn ? '-left-1 -translate-x-full' : '-right-1 translate-x-full'}`} disabled={sending} onClick={() => { setReplyTarget({ id: item.message.id, body: item.body, authorName: item.name }); textareaRef.current?.focus() }}><ReplyIcon aria-hidden="true" className="size-2.5" />Reply</Button>}</Bubble>}</MessageContent></Message>)}</MessageGroup>)}</div></ScrollArea>{hasNewMessages && <Button size="sm" variant="secondary" className="absolute right-3 bottom-3" onClick={() => { timelineRef.current?.scrollTo({ top: timelineRef.current.scrollHeight, behavior: reduceMotion ? 'instant' : 'smooth' }); setHasNewMessages(false) }}>Pesan baru ↓</Button>}</div>
+  return <Card className="min-h-0 min-w-0 flex-1"><CardHeader><div className="flex items-center justify-between gap-2"><CardTitle className="text-xl font-semibold">DISKUSI</CardTitle><span className="text-xl font-semibold">Versi {revision.sequence}</span></div></CardHeader><CardContent className="flex min-h-0 flex-1 flex-col gap-3"><div className="relative min-h-48 flex-1"><div aria-hidden="true" style={{ opacity: dateVisible ? 1 : 0 }} className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center transition-opacity duration-200 motion-reduce:transition-none"><Badge variant="secondary">{scrollDate}</Badge></div><ScrollArea ref={(node) => { timelineRef.current = node?.querySelector<HTMLDivElement>('[data-slot="scroll-area-viewport"]') ?? null }} onScrollCapture={showScrollDate} className="h-full min-h-0 rounded-2xl" aria-label="Timeline diskusi"><div className="flex min-w-0 flex-col gap-4 py-2 pr-4">{cursor && <Button size="sm" variant="outline" onClick={() => void loadMessages(cursor)}>Muat pesan lama</Button>}{messageGroups.map((group) => <MessageGroup key={group[0].id}>{group.map((item, index) => <CreatorSpaceSwipeReply key={item.id} disabled={!isMobile || !item.message || sending} onReply={() => { if (!item.message) return; setReplyTarget({ id: item.message.id, body: item.body, authorName: item.name }); textareaRef.current?.focus() }}><Message align={item.message?.isOwn ? 'end' : 'start'} data-message-id={item.message?.id} data-chat-date={discussionDate(item.at)} tabIndex={0}><MessageAvatar>{index === group.length - 1 && <Avatar><AvatarFallback style={{ backgroundColor: authorColor(item.name), color: 'white' }}>{item.name.trim().split(/\s+/).slice(0, 2).map((part) => Array.from(part)[0]).join('')}</AvatarFallback></Avatar>}</MessageAvatar><MessageContent className="gap-1">{(item.statusEvent || (index === 0 && item.senderKey.startsWith('message:'))) && <MessageHeader className="group-has-data-[variant=ghost]/message:px-3">{item.name}</MessageHeader>}{item.statusEvent ? <><DiscussionStatusCard event={item.statusEvent} sequence={item.sequence} occurredAt={item.at} />{item.message && <Button size="sm" variant="ghost" className="sr-only self-start focus:not-sr-only md:not-sr-only" disabled={sending} onClick={() => { setReplyTarget({ id: item.message.id, body: item.body, authorName: item.name }); textareaRef.current?.focus() }}>Reply</Button>}</> : <Bubble align={item.message?.isOwn ? 'end' : 'start'} variant="muted"><BubbleContent className="whitespace-pre-wrap">{item.replyTo && <Button variant="ghost" disabled={jumping} aria-label={`Lihat pesan asal dari ${item.replyTo.authorName}`} style={{ borderLeft: `3px solid ${authorColor(item.replyTo.authorName)}` }} className="mb-2 h-auto w-full justify-start whitespace-normal rounded-md border-0 bg-foreground/5 p-2 text-left shadow-none hover:bg-foreground/10 dark:bg-background/30 dark:hover:bg-background/40 focus-visible:border-transparent focus-visible:ring-1" onClick={event => { if (item.replyTo) void jumpToMessage(item.replyTo.id, reduceMotion || event.detail === 0 ? 'instant' : 'smooth') }}><span className="min-w-0"><span className="block text-xs font-semibold">{item.replyTo.authorName}</span><span className="line-clamp-1 text-xs text-muted-foreground">{item.replyTo.body}</span></span></Button>}<div className="flex items-end gap-2"><span className="min-w-0 flex-1">{item.body}</span><time dateTime={item.at} aria-label={formatDiscussionTime(item.at)} className="shrink-0 translate-y-0.5 text-xs leading-none text-muted-foreground">{discussionClock(item.at)}</time></div></BubbleContent>{item.message && <Button size="sm" variant="outline" className={`discussion-reply absolute top-0 z-10 h-4 w-fit gap-0.5 px-1 text-[10px] leading-none [&_svg]:size-2.5 ${item.message.isOwn ? '-left-1 -translate-x-full' : '-right-1 translate-x-full'}`} disabled={sending} onClick={() => { setReplyTarget({ id: item.message.id, body: item.body, authorName: item.name }); textareaRef.current?.focus() }}><ReplyIcon aria-hidden="true" className="size-2.5" />Reply</Button>}</Bubble>}</MessageContent></Message></CreatorSpaceSwipeReply>)}</MessageGroup>)}</div></ScrollArea>{hasNewMessages && <Button size="sm" variant="secondary" className="absolute right-3 bottom-3" onClick={event => { timelineRef.current?.scrollTo({ top: timelineRef.current.scrollHeight, behavior: reduceMotion || event.detail === 0 ? 'instant' : 'smooth' }); setHasNewMessages(false) }}>Pesan baru ↓</Button>}</div>
     {((onReview && selected.status === 'need_review' && revision.sequence === selected.latestSequence) || (onRevise && selected.status === 'rejected')) && <div data-slot="discussion-actions" className="flex flex-wrap items-center justify-start gap-2">
       {onReview && selected.status === 'need_review' && revision.sequence === selected.latestSequence && <>
         <Button type="button" size="sm" className="bg-success/15 text-green-800 hover:bg-success/25 dark:text-green-200" disabled={sending} onClick={() => onReview(selected, 'approved')}>Approve</Button>

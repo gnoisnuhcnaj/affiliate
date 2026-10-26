@@ -16,7 +16,9 @@ export function CreatorSpaceTableSelection({ selectedId, children }: { selectedI
     let frame = 0
     const measure = () => {
       frame = 0
-      const row = [...root.querySelectorAll<HTMLTableRowElement>('tr[data-row-id]')].find((node) => node.dataset.rowId === selectedId)
+      const rows = [...root.querySelectorAll<HTMLTableRowElement>('tr[data-row-id]')]
+      const row = rows.find((node) => node.dataset.rowId === selectedId)
+      for (const node of rows) node.toggleAttribute('data-creator-space-selected', node === row)
       let next: Bounds | null = null
       if (row) {
         const viewport = row.closest('[data-slot="scroll-area-viewport"]')
@@ -38,9 +40,9 @@ export function CreatorSpaceTableSelection({ selectedId, children }: { selectedI
     schedule()
     return () => { cancelAnimationFrame(frame); resize.disconnect(); mutations.disconnect(); root.removeEventListener('scroll', schedule, true) }
   }, [selectedId])
-  return <div ref={rootRef} className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+  return <div ref={rootRef} className="relative isolate flex min-h-0 flex-1 flex-col overflow-hidden">
     {children}
-    {bounds && <div aria-hidden="true" className="pointer-events-none absolute z-10 rounded-sm bg-primary/10" style={{ left: bounds.left, top: bounds.top, width: bounds.width, height: bounds.height, clipPath: `inset(${bounds.clipTop}px 0 ${bounds.clipBottom}px 0)` }}>
+    {bounds && <div aria-hidden="true" className="pointer-events-none absolute z-40 rounded-sm" style={{ left: bounds.left, top: bounds.top, width: bounds.width, height: bounds.height, clipPath: `inset(${bounds.clipTop}px 0 ${bounds.clipBottom}px 0)` }}>
       {reduceMotion ? <div className="absolute inset-0 rounded-[inherit] border-2 border-blue-500" /> : <BorderTrail key={selectedId} size={120} transition={{ type: 'tween', repeat: Infinity, duration: 8, ease: 'linear' }} className="from-blue-200 via-blue-500 to-blue-200 dark:from-blue-400 dark:via-blue-500 dark:to-blue-700" />}
     </div>}
   </div>

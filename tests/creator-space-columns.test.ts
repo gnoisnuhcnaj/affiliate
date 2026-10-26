@@ -10,7 +10,7 @@ describe('shared Creator Space columns', () => {
     const owner = creatorSpaceColumns({ ...common, owner: true })
     const staff = creatorSpaceColumns({ ...common, onReview: vi.fn(), onPayment: vi.fn(), onRegister: vi.fn() })
     expect(owner.map((column) => column.id)).toEqual(staff.map((column) => column.id))
-    expect(owner.map((column) => column.id)).toEqual(['status', 'followers', 'code', 'creator', 'brand', 'started', 'completed', 'history', 'payment', 'library'])
+    expect(owner.map((column) => column.id)).toEqual(['status', 'code', 'creator', 'brand', 'started', 'completed', 'history', 'payment', 'library'])
     for (const id of ['status', 'payment', 'library']) {
       const column = owner.find((item) => item.id === id)!
       const cell = column.cell
@@ -23,12 +23,14 @@ describe('shared Creator Space columns', () => {
   })
   it('renders unread counts as separate actions without changing review status', () => {
     const columns = creatorSpaceColumns({ onSelect: vi.fn(), onHistory: vi.fn(), onOpenDiscussion: vi.fn(), owner: true })
-    for (const id of ['followers', 'status']) {
+    expect(columns.some(column => column.id === 'followers')).toBe(false)
+    for (const id of ['status']) {
       const cell = columns.find((column) => column.id === id)!.cell
       if (typeof cell !== 'function') throw new Error('Expected cell renderer')
       const html = renderToStaticMarkup(cell({ row: { original: { ...row, unreadDiscussionCount: 3, followers: [{kind:'creator',id:'owner',name:'Creator'}], unreadDiscussionAuthors: [{kind:'creator',id:'owner',name:'Creator',count:3,firstUnreadRevisionId:'revision'}] } } } as Parameters<typeof cell>[0]))
-      if (id === 'followers') expect(html).toContain('3 pesan baru dari Creator')
-      if (id === 'status') { expect(html).toContain('Approve'); expect(html).not.toContain('pesan baru') }
+      expect(html).toContain('Approve')
+      expect(html).toContain('Buka diskusi FR-001-0001, 3 pesan belum dibaca')
+      expect(html).toContain('bg-destructive text-white')
     }
   })
 })

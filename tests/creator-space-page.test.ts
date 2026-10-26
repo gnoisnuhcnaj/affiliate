@@ -14,22 +14,31 @@ beforeEach(() => { vi.clearAllMocks(); mocks.cookie.mockReturnValue(undefined) }
 describe('unified Creator Space page', () => {
   it('never evaluates staff fallback for a valid freelancer', async () => {
     mocks.freelancer.mockResolvedValue({ ok: true, identity: { name: 'Creator' } })
-    await Page()
+    await Page({ searchParams: Promise.resolve({}) })
     expect(mocks.staff).not.toHaveBeenCalled()
     expect(mocks.db).not.toHaveBeenCalled()
   })
   it('serves staff review only after the editor gate and canonical page grant', async () => {
     mocks.freelancer.mockResolvedValue({ ok: false })
-    mocks.staff.mockResolvedValue({ ok: true, role: 'editor' })
-    await Page()
+    mocks.staff.mockResolvedValue({ ok: true, role: 'editor', member: { id: 'staff-demo' } })
+    await Page({ searchParams: Promise.resolve({}) })
     expect(mocks.staff).toHaveBeenCalledWith('editor')
     expect(mocks.access).toHaveBeenCalledWith('/creator-space')
     expect(mocks.db).toHaveBeenCalledTimes(1)
   })
+  it('requires authentication even when development preview is requested', async () => {
+    vi.stubEnv('NODE_ENV', 'development')
+    mocks.freelancer.mockResolvedValue({ ok: false })
+    mocks.staff.mockResolvedValue({ ok: false })
+    try {
+      await expect(Page({ searchParams: Promise.resolve({ preview: '1' }) })).rejects.toThrow('redirect:/creator-space/login')
+      expect(mocks.db).not.toHaveBeenCalled()
+    } finally { vi.unstubAllEnvs() }
+  })
   it('does not turn an expired freelancer cookie into development admin fallback', async () => {
     mocks.cookie.mockImplementation((name: string) => name === 'freelance_session' ? { value: 'expired' } : undefined)
     mocks.freelancer.mockResolvedValue({ ok: false })
-    await expect(Page()).rejects.toThrow('redirect:/creator-space/login')
+    await expect(Page({ searchParams: Promise.resolve({}) })).rejects.toThrow('redirect:/creator-space/login')
     expect(mocks.staff).not.toHaveBeenCalled()
   })
 })

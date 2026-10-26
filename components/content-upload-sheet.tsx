@@ -444,7 +444,7 @@ export function NewContentSheet({
           the jenis is derived from the queue, not chosen. */}
       <DialogContent
         showCloseButton={false}
-        className="w-fit max-w-none gap-0 border-0 bg-transparent p-0 ring-0 shadow-none sm:max-w-none [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent"
+        className={`w-fit max-w-none gap-0 border-0 bg-transparent p-0 ring-0 shadow-none ${creatorSpaceSource ? 'motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none' : ''} sm:max-w-none [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent`}
       >
         {/* lg+ left padding reserves the floating strip's footprint INSIDE the
             dialog (w-36 thumb column + mr-5 gap), so [strip | card | form]

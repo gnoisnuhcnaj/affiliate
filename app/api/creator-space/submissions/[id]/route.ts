@@ -1,6 +1,13 @@
 import { NextResponse } from 'next/server'
 import { requireCreatorPortal, checkCreatorPortalOrigin } from '@/lib/creator-portal-auth'
 import { reviseSubmission, submissionHistory } from '@/lib/creator-space-submissions'
+import { DriveMediaValidationError, validateDriveSubmission } from '@/lib/drive-media-import'
+
+function driveValidationResponse(error: unknown) {
+  if (!(error instanceof DriveMediaValidationError)) return null
+  const status = error.reason === 'timeout' ? 504 : error.reason === 'aborted' ? 499 : 422
+  return NextResponse.json({ error: error.message }, { status })
+}
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const gate = await requireCreatorPortal(); if (!gate.ok) return gate.response
   try { return NextResponse.json(await submissionHistory(gate.db, (await params).id, gate.identity.id), { headers: { 'Cache-Control': 'no-store' } }) }
@@ -11,6 +18,13 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   const gate = await requireCreatorPortal(); if (!gate.ok) return gate.response
   const body: { driveUrl?: unknown; expectedRevision?: unknown } | null = await request.json().catch(() => null)
   if (typeof body?.driveUrl !== 'string' || typeof body.expectedRevision !== 'number' || !Number.isInteger(body.expectedRevision) || body.expectedRevision < 1) return NextResponse.json({ error: 'Link/versi revisi tidak valid' }, { status: 400 })
+  try {
+    await validateDriveSubmission(body.driveUrl, request.signal)
+  } catch (error) {
+    const validation = driveValidationResponse(error)
+    if (validation) return validation
+    throw error
+  }
   try { await reviseSubmission(gate.db, (await params).id, gate.identity.id, { driveUrl: body.driveUrl, expectedRevision: body.expectedRevision }); return NextResponse.json({ ok: true }) }
   catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : 'Revisi gagal' }, { status: 409 }) }
 }

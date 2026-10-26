@@ -1,0 +1,95 @@
+@media (max-width: 767px) {
+  .space :global(.discussion-reply) {
+    opacity: 0;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .space :global(.discussion-reply:focus) {
+    opacity: 1;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+  }
+}
+
+.space [data-slot="avatar-fallback"] {
+  background-image: linear-gradient(135deg, #d4efff 0%, #dbeafe 50%, #e8ddfb 100%);
+  color: #234779;
+}
+
+:global(.dark) .space [data-slot="avatar-fallback"] {
+  background-image: linear-gradient(135deg, #234b6b 0%, #293e68 50%, #493760 100%);
+  color: #e8effb;
+}
+
+.space [data-slot="badge"] {
+  --primary: #2563eb;
+  --primary-foreground: #ffffff;
+  --secondary: #e5f3ff;
+  --secondary-foreground: #234779;
+  --info: #8b5cf6;
+  --info-foreground: #5b3294;
+}
+
+.space [data-slot="badge"][class~="bg-success/10"] {
+  --badge-tone: var(--success);
+}
+
+.space [data-slot="badge"][class~="bg-warning/10"] {
+  --badge-tone: var(--warning);
+}
+
+.space [data-slot="badge"][class~="bg-info/10"] {
+  --badge-tone: var(--info);
+}
+
+.space [data-slot="badge"][class~="bg-destructive/10"] {
+  --badge-tone: var(--destructive);
+}
+
+.space [data-slot="badge"][class~="bg-success/10"],
+.space [data-slot="badge"][class~="bg-warning/10"],
+.space [data-slot="badge"][class~="bg-info/10"],
+.space [data-slot="badge"][class~="bg-destructive/10"] {
+  background-color: color-mix(in oklab, var(--badge-tone) 10%, var(--card));
+}
+
+.space tr[data-creator-space-selected] > td {
+  background-color: #e5f3ff !important;
+  background-image: linear-gradient(180deg, #f0f8ff 0%, #d3eaff 100%);
+}
+
+.space [data-creator-space-kanban-selected] {
+  background-color: #e5f3ff;
+  background-image: linear-gradient(180deg, #f0f8ff 0%, #d3eaff 100%);
+}
+
+:global(.dark) .space [data-slot="badge"] {
+  --primary: #93c5fd;
+  --primary-foreground: #102448;
+  --secondary: #233653;
+  --secondary-foreground: #d4e6ff;
+  --info: #c4b5fd;
+  --info-foreground: #e8ddfb;
+}
+
+:global(.dark) .space [data-slot="badge"][class~="bg-success/10"],
+:global(.dark) .space [data-slot="badge"][class~="bg-warning/10"],
+:global(.dark) .space [data-slot="badge"][class~="bg-info/10"],
+:global(.dark) .space [data-slot="badge"][class~="bg-destructive/10"] {
+  background-color: color-mix(in oklab, var(--badge-tone) 15%, var(--card));
+}
+
+:global(.dark) .space tr[data-creator-space-selected] > td {
+  background-color: #203650 !important;
+  background-image: linear-gradient(180deg, #192c43 0%, #254b70 100%);
+}
+
+:global(.dark) .space [data-creator-space-kanban-selected] {
+  background-color: #203650;
+  background-image: linear-gradient(180deg, #192c43 0%, #254b70 100%);
+}

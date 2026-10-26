@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm'
 import { describe, expect, it, vi } from 'vitest'
 import { createTestDb } from './helpers/test-db'
 import { creators, creatorPortalProfiles, creatorSpaceSubmissions, creatorSpaceImportAttempts, products, teamMembers, contents, tagRegistry, contentTags } from '@/db/schema'
-import { createSubmission, reviewSubmission } from '@/lib/creator-space-submissions'
+import { createSubmission, reviewSubmission, submissionHistory } from '@/lib/creator-space-submissions'
 import { registerCreatorSpaceContent, stageCreatorSpaceMedia, getCreatorSpaceMediaStatus } from '@/lib/creator-space-content-import'
 describe('approved submission to library handoff', () => {
   it('imports once and preserves Creator using fake media/storage', async () => {
@@ -47,6 +47,9 @@ describe('approved submission to library handoff', () => {
     const second = await registerCreatorSpaceContent(db, row.id, { ...input, attemptId: staged.attemptId })
     expect(await db.select().from(contentTags)).toMatchObject([{ contentId: first.contentId, tagId: 'tag', position: 0 }])
     expect(first.contentId).toBe(second.contentId)
+    const importedHistory = await submissionHistory(db, row.id, 'a')
+    expect(importedHistory.library).toHaveLength(1)
+    expect(importedHistory.library[0]).toMatchObject({ contentId: first.contentId, occurredAt: (await db.select().from(creatorSpaceImportAttempts).where(eq(creatorSpaceImportAttempts.id, staged.attemptId)))[0].updatedAt })
     expect(upload).toHaveBeenCalledTimes(1); expect(download).toHaveBeenCalledTimes(1)
     expect(await db.select().from(contents)).toHaveLength(1)
     expect((await db.select().from(contents))[0]).toMatchObject({ creatorId: 'creator', jenis: 'single_photo', picMemberId: 'pic' })

@@ -4,7 +4,7 @@ import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm'
 import type { DbConnection } from '@/db'
 import { creators, creatorSpaceDiscussionFollowers as followers, creatorSpaceDiscussionMessages as messages, creatorSpaceSubmissions as submissions, creatorSpaceSubmissionRevisions as revisions, teamMembers } from '@/db/schema'
 import { canAccessPage } from './pages'
-import type { DiscussionFollower, DiscussionNotification } from './creator-space-types'
+import { displayCreatorSpaceCode, type DiscussionFollower, type DiscussionNotification } from './creator-space-types'
 import type { DiscussionViewer } from './discussion-unread'
 
 type Transaction = Parameters<Parameters<DbConnection['transaction']>[0]>[0]
@@ -34,5 +34,5 @@ export async function discussionNotifications(db: DbConnection, messageIds: stri
     if (!staff || staff.type !== 'human' || staff.status !== 'active' || (staff.role !== 'admin' && staff.role !== 'editor') || !canAccessPage(staff.allowedPages, staff.role, '/creator-space')) return []
   }
   const subscriptions = viewer.kind === 'staff' && rows.length ? await db.select().from(followers).where(and(eq(followers.staffId, viewer.id), inArray(followers.submissionId, rows.map(row => row.submission.id)))) : []
-  return rows.filter(row => viewer.kind === 'creator' || subscriptions.some(f => f.submissionId === row.submission.id && row.message.ordinal > f.afterOrdinal)).map(row => ({ messageId: row.message.id, submissionId: row.submission.id, revisionId: row.message.sourceRevisionId, sequence: row.sequence, submissionCode: row.submission.submissionCode, authorName: row.message.authorName, body: row.message.body.slice(0, 240), createdAt: row.message.createdAt }))
+  return rows.filter(row => viewer.kind === 'creator' || subscriptions.some(f => f.submissionId === row.submission.id && row.message.ordinal > f.afterOrdinal)).map(row => ({ messageId: row.message.id, submissionId: row.submission.id, revisionId: row.message.sourceRevisionId, sequence: row.sequence, submissionCode: displayCreatorSpaceCode(row.submission.submissionCode), authorName: row.message.authorName, body: row.message.body.slice(0, 240), createdAt: row.message.createdAt }))
 }

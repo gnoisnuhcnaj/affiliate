@@ -3,11 +3,11 @@ import { discussionPrincipalKey, storedDiscussionKind } from './creator-space-st
 import { and, asc, desc, eq, sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
-import { creators, creatorPortalProfiles, creatorSpaceReviewEvents, creatorSpaceSubmissionRevisions, creatorSpaceSubmissions, creatorSpaceDiscussionMessages, teamMembers, products } from '@/db/schema'
+import { creators, creatorPortalProfiles, creatorSpaceReviewEvents, creatorSpaceSubmissionRevisions, creatorSpaceSubmissions, creatorSpaceDiscussionMessages, creatorSpaceDiscussionFollowers, creatorSpaceImportAttempts, teamMembers, products } from '@/db/schema'
 import { discussionFollowers, ensureStaffFollower } from './discussion-followers'
 import { businessDateToday } from './day-window'
 import { unreadDiscussionCounts, type DiscussionViewer, type UnreadDiscussion } from './discussion-unread'
-import { canonicalDriveFileUrl, formatSubmissionCode, type CreatorSpaceStatus, type CreatorSpaceSubmissionView } from './creator-space-types'
+import { canonicalDriveFileUrl, displayCreatorSpaceCode, formatSubmissionCode, type CreatorSpaceStatus, type CreatorSpaceSubmissionView } from './creator-space-types'
 
 function completedDate(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`)) || new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) !== value || value > businessDateToday()) throw new Error('Tanggal selesai harus tanggal valid, bukan masa depan')
@@ -95,12 +95,14 @@ export async function listSubmissions(db: DbConnection, input: { ownerId?: strin
   const rows = await db.select({ submission: creatorSpaceSubmissions, name: creators.name, driveUrl: creatorSpaceSubmissionRevisions.driveUrl }).from(creatorSpaceSubmissions).innerJoin(creators, eq(creators.id, creatorSpaceSubmissions.creatorId)).innerJoin(creatorSpaceSubmissionRevisions, and(eq(creatorSpaceSubmissionRevisions.submissionId, creatorSpaceSubmissions.id), eq(creatorSpaceSubmissionRevisions.sequence, creatorSpaceSubmissions.latestSequence))).where(input.ownerId ? eq(creatorSpaceSubmissions.creatorProfileId, input.ownerId) : undefined).orderBy(desc(creatorSpaceSubmissions.updatedAt)).limit(Math.max(1, Math.min(input.limit ?? 100, 100))).offset(Math.max(0, input.offset ?? 0))
   const unread = input.viewer ? await unreadDiscussionCounts(db, rows.map((row) => row.submission.id), input.viewer) : new Map<string, UnreadDiscussion>()
   const followers = await discussionFollowers(db, rows.map(row => row.submission.id))
-  return rows.map((row) => ({ ...row.submission, followers: followers.get(row.submission.id) ?? [], status: row.submission.status as CreatorSpaceStatus, creatorName: row.name, driveUrl: row.driveUrl, ...(input.viewer ? unread.get(row.submission.id) ?? { unreadDiscussionCount: 0, firstUnreadRevisionId: null, unreadDiscussionAuthors: [] } : {}) }))
+  return rows.map((row) => ({ ...row.submission, submissionCode: displayCreatorSpaceCode(row.submission.submissionCode), followers: followers.get(row.submission.id) ?? [], status: row.submission.status as CreatorSpaceStatus, creatorName: row.name, driveUrl: row.driveUrl, ...(input.viewer ? unread.get(row.submission.id) ?? { unreadDiscussionCount: 0, firstUnreadRevisionId: null, unreadDiscussionAuthors: [] } : {}) }))
 }
 export async function submissionHistory(db: DbConnection, id: string, ownerId?: string) {
   const [submission] = await db.select().from(creatorSpaceSubmissions).where(and(eq(creatorSpaceSubmissions.id, id), ...(ownerId ? [eq(creatorSpaceSubmissions.creatorProfileId, ownerId)] : []))).limit(1)
   if (!submission) throw new Error('Kiriman tidak ditemukan')
   const revisions = await db.select().from(creatorSpaceSubmissionRevisions).where(eq(creatorSpaceSubmissionRevisions.submissionId, id)).orderBy(asc(creatorSpaceSubmissionRevisions.sequence))
   const reviews = await db.select({ messageId: creatorSpaceDiscussionMessages.id, id: creatorSpaceReviewEvents.id, revisionId: creatorSpaceReviewEvents.revisionId, decision: creatorSpaceReviewEvents.decision, reason: creatorSpaceReviewEvents.reason, reviewerName: creatorSpaceReviewEvents.reviewerName, occurredAt: creatorSpaceReviewEvents.occurredAt }).from(creatorSpaceReviewEvents).leftJoin(creatorSpaceDiscussionMessages, eq(creatorSpaceDiscussionMessages.reviewEventId, creatorSpaceReviewEvents.id)).where(eq(creatorSpaceReviewEvents.submissionId, id)).orderBy(asc(creatorSpaceReviewEvents.occurredAt))
-  return { submission, revisions, reviews }
+  const subscriptions = await db.select({ staffId: creatorSpaceDiscussionFollowers.staffId, name: teamMembers.name, occurredAt: creatorSpaceDiscussionFollowers.createdAt }).from(creatorSpaceDiscussionFollowers).innerJoin(teamMembers, eq(teamMembers.id, creatorSpaceDiscussionFollowers.staffId)).where(eq(creatorSpaceDiscussionFollowers.submissionId, id)).orderBy(asc(creatorSpaceDiscussionFollowers.createdAt))
+  const library = submission.linkedContentId ? await db.select({ contentId: creatorSpaceImportAttempts.contentId, occurredAt: creatorSpaceImportAttempts.updatedAt }).from(creatorSpaceImportAttempts).where(and(eq(creatorSpaceImportAttempts.submissionId, id), eq(creatorSpaceImportAttempts.contentId, submission.linkedContentId), eq(creatorSpaceImportAttempts.status, 'completed'))).orderBy(asc(creatorSpaceImportAttempts.updatedAt)).limit(1) : []
+  return { submission: { ...submission, submissionCode: displayCreatorSpaceCode(submission.submissionCode) }, revisions, reviews, subscriptions, library }
 }
