@@ -2,6 +2,10 @@
 
 Status diperbarui 2026-10-20: **owner fresh-start Supabase sudah login, logout dan login ulang di produksi berdasarkan konfirmasi user**. Bukan sertifikasi seluruh lifecycle/readiness: refresh expiry, reset/recovery, SMTP, backup/restore dan SSO tetap belum dibuktikan. User membatalkan staging dan mengizinkan initial rollout pada instance yang belum dipakai; fixture integration tetap dilarang memakai produksi. Bagian bertanggal lama di bawah merupakan baseline historis dan tidak mengesampingkan status terbaru ini.
 
+## Matrix akses halaman — 2026-10-27 (implementasi lokal)
+
+ADR-0062 memisahkan Founder (IAM company owner terverifikasi) dari Admin dengan izin Hide/View/Edit/Manage per halaman. Hanya Founder dapat mengubah matrix melalui Akses; Manage Team tidak memberi kewenangan pemberian izin atau mengganti ownership. Undangan baru default View Overview/Content/Brand Product saja. Migrasi aplikasi additive dan compatibility map tidak mengubah identity/grant/owner IAM. Sebelum deploy wajib backup/preflight dan acceptance izin API/UI; jangan menganggap perubahan ini membuktikan refresh/recovery/SSO/backup produksi. Tidak ada provisioning, password reset atau perubahan produksi untuk fixture.
+
 ## Persistent session — 2026-10-24 (lokal, belum deploy)
 
 ADR0058 memakai absolute90hari untuk session/cookie baru Staff dan Creator, tanpa backfill sesi existing. Concurrent refresh diberi boundedwait readback owner; tetap satu provider exchange. Logout/revision/grant/expiry gates dipertahankan, tidak menerima expired JWT. Test provider palsu bukan bukti refresh rotasi/90hari produksi: Supabase inactivity/timebox, cookie retention browser dan refresh error/outage tetap dapat meminta login ulang. Tidak mengubah provider/env atau sesi user nyata; public/upstream auth acceptance tetap terpisah.
