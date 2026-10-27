@@ -277,7 +277,7 @@ function unggahanStatus(u: UnggahanData): { label: string; variant: 'default' | 
 }
 
 /** Client-side panel so the table refetches after add/edit/delete without a page reload. */
-export function UnggahanPanel() {
+export function UnggahanPanel({ initialCartIncomplete = false }: { initialCartIncomplete?: boolean }) {
   // Who is sitting here. Read for the column-width key (see the hook) — the
   // grid has no other use for it, and `useCurrentUser` caches at module level,
   // so the sidebar's own reads share this one request rather than adding one.
@@ -299,7 +299,8 @@ export function UnggahanPanel() {
   const [bulkRefreshing, setBulkRefreshing] = useState(false)
 
   // Filters
-  const [platformFilter, setPlatformFilter] = useState('all')
+  const [platformFilter, setPlatformFilter] = useState(initialCartIncomplete ? 'tiktok' : 'all')
+  const [cartIncompleteFilter, setCartIncompleteFilter] = useState(initialCartIncomplete)
   /** 'all' | one tag. Case-insensitive exact match, like /content's filter. */
   const [tagFilter, setTagFilter] = useState('all')
   const [range, setRange] = useState<DateRange | undefined>(undefined)
@@ -374,6 +375,7 @@ export function UnggahanPanel() {
     if (!rows) return []
     return rows.filter((r) => {
       if (platformFilter !== 'all' && r.platform !== platformFilter) return false
+      if (cartIncompleteFilter && (r.platform !== 'tiktok' || !(r.products ?? []).some((product) => !productIsCarted(product.id, cartOf(r))))) return false
       // Tag (2026-10-07): the tags ride the CONTENT, so this filters publications
       // by their asset's labels. Case-insensitive exact match, the same rule the
       // picker applies when storing them.
@@ -391,7 +393,7 @@ export function UnggahanPanel() {
       }
       return true
     })
-  }, [rows, platformFilter, tagFilter, range])
+  }, [rows, platformFilter, cartIncompleteFilter, tagFilter, range])
 
   // uploadedAt is yyyy-MM-dd so lexicographic compare sorts chronologically.
   const sorted = useMemo(() => {
@@ -430,7 +432,7 @@ export function UnggahanPanel() {
 
   useEffect(() => {
     setRowSelection({})
-  }, [platformFilter, tagFilter, range])
+  }, [platformFilter, cartIncompleteFilter, tagFilter, range])
 
   const selectedIds = useMemo(() => Object.keys(rowSelection), [rowSelection])
 
@@ -1077,7 +1079,7 @@ export function UnggahanPanel() {
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="shrink-0 text-2xl font-semibold tracking-tight">Uploaded</h2>
         <div className="flex flex-wrap items-center gap-2">
-          <Select value={platformFilter} onValueChange={setPlatformFilter}>
+          <Select value={platformFilter} onValueChange={(value) => { if (cartIncompleteFilter) setCartIncompleteFilter(false); setPlatformFilter(value) }}>
             <SelectTrigger className="w-[170px]">
               <SelectValue />
             </SelectTrigger>
@@ -1137,12 +1139,28 @@ export function UnggahanPanel() {
               <SelectItem value="asc">Terlama dulu</SelectItem>
             </SelectContent>
           </Select>
-          {(platformFilter !== 'all' || tagFilter !== 'all' || range?.from) && (
+          {cartIncompleteFilter && (
+            <div className="flex items-center gap-1">
+              <Badge variant="warning-light">Keranjang TikTok belum lengkap</Badge>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setCartIncompleteFilter(false)
+                  setPlatformFilter('all')
+                }}
+              >
+                Hapus filter keranjang
+              </Button>
+            </div>
+          )}
+          {(platformFilter !== 'all' || cartIncompleteFilter || tagFilter !== 'all' || range?.from) && (
             <Button
               variant="ghost"
               size="sm"
               onClick={() => {
                 setPlatformFilter('all')
+                setCartIncompleteFilter(false)
                 setTagFilter('all')
                 setRange(undefined)
               }}

@@ -6,6 +6,13 @@ import {
 
 export type CreatorSpaceViewFilter = 'all' | CreatorSpaceStatus | 'ready_to_pay' | 'paid' | 'add_to_library'
 
+export function parseCreatorSpaceOverviewFilter(
+  value: string | string[] | undefined,
+): CreatorSpaceViewFilter | undefined {
+  if (value === 'need_review' || value === 'ready_to_pay' || value === 'add_to_library') return value
+  return undefined
+}
+
 export const CREATOR_SPACE_VIEW_FILTER_LABELS: Record<CreatorSpaceViewFilter, string> = {
   all: 'Semua status',
   need_review: 'Review',

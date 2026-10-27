@@ -3,8 +3,9 @@ import { requirePageAccess } from '@/lib/page-access'
 
 export const dynamic = 'force-dynamic'
 
-export default async function UploadedPage() {
+export default async function UploadedPage({ searchParams }: { searchParams: Promise<{ cart?: string | string[] }> }) {
   await requirePageAccess('/uploaded')
+  const initialCartIncomplete = (await searchParams).cart === 'incomplete'
   return (
     // No gap and no cap here. The PANEL owns both: it carries the one `gap-4`
     // that separates the control row from the table (matching /content's
@@ -24,7 +25,7 @@ export default async function UploadedPage() {
           row, matching /content: one control strip per page. The subtitle went
           with it rather than staying behind — it was costing a full row of
           vertical space for a sentence the sidebar already implies. */}
-      <UnggahanPanel />
+      <UnggahanPanel key={initialCartIncomplete ? 'cart-incomplete' : 'all'} initialCartIncomplete={initialCartIncomplete} />
     </div>
   )
 }

@@ -10,11 +10,13 @@ import { getDbOrThrow } from '@/db'
 import { products, teamMembers } from '@/db/schema'
 import { CreatorSpacePortal } from '@/components/creator-space-portal'
 import { CreatorSpaceReviewPanel } from '@/components/creator-space-review-panel'
+import { parseCreatorSpaceOverviewFilter } from '@/lib/creator-space-view-filters'
 import AppLayout from '@/app/(app)/layout'
 
 export const dynamic = 'force-dynamic'
-export default async function CreatorSpacePage({ searchParams }: { searchParams: Promise<{ preview?: string | string[] }> }) {
-  const preview = process.env.NODE_ENV === 'development' && (await searchParams).preview === '1'
+export default async function CreatorSpacePage({ searchParams }: { searchParams: Promise<{ preview?: string | string[]; filter?: string | string[] }> }) {
+  const query = await searchParams
+  const preview = process.env.NODE_ENV === 'development' && query.preview === '1'
   // A valid portal session always stays owner-scoped, even in staff dev mode.
   const creator = await requireCreatorPortal()
   if (creator.ok) {
@@ -38,5 +40,6 @@ export default async function CreatorSpacePage({ searchParams }: { searchParams:
     db.select({ id: products.id, name: products.name, brand: products.brand, shopeeLink: products.shopeeLink, tiktokLink: products.tiktokLink }).from(products),
     db.select({ id: teamMembers.id, name: teamMembers.name }).from(teamMembers).where(and(eq(teamMembers.type, 'human'), eq(teamMembers.status, 'active'))),
   ]) : [[], []]
-  return <AppLayout><CreatorSpaceReviewPanel preferenceUserId={`staff:${staff.member.id}`} canRegister={staff.role === 'admin'} products={catalog} members={members} /></AppLayout>
+  const initialFilter = parseCreatorSpaceOverviewFilter(query.filter)
+  return <AppLayout><CreatorSpaceReviewPanel key={initialFilter ?? 'all'} initialFilter={initialFilter} preferenceUserId={`staff:${staff.member.id}`} canRegister={staff.role === 'admin'} products={catalog} members={members} /></AppLayout>
 }

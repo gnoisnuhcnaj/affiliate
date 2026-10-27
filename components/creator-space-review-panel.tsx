@@ -28,7 +28,7 @@ import { CreatorSpaceWorkspace, type DiscussionOpenRequest } from './creator-spa
 import { type CreatorSpaceView } from './creator-space-view-toggle'
 import { CreatorSpaceListFilters } from './creator-space-list-filters'
 import { matchesCreatorSpaceViewFilters, type CreatorSpaceViewFilter } from '@/lib/creator-space-view-filters'
-export function CreatorSpaceReviewPanel({ canRegister, products, members, preferenceUserId }: { preferenceUserId?: string; canRegister: boolean; products: UploadableProduct[]; members: { id: string; name: string }[] }) {
+export function CreatorSpaceReviewPanel({ canRegister, products, members, preferenceUserId, initialFilter }: { preferenceUserId?: string; canRegister: boolean; products: UploadableProduct[]; members: { id: string; name: string }[]; initialFilter?: CreatorSpaceViewFilter }) {
   const reviewAttempt = useRef<{ id: string; payload: string } | null>(null)
   const reviewing = useRef(false)
   const [payment, setPayment] = useState<CreatorSpaceSubmissionView | null>(null)
@@ -40,7 +40,7 @@ export function CreatorSpaceReviewPanel({ canRegister, products, members, prefer
   const [discussionRequest, setDiscussionRequest] = useState<DiscussionOpenRequest | null>(null)
   const openDiscussion = useCallback((row: CreatorSpaceSubmissionView) => { setSelectedId(row.id); setDiscussionRequest((before) => ({ submissionId: row.id, revisionId: row.firstUnreadRevisionId ?? null, nonce: (before?.nonce ?? 0) + 1 })) }, [])
   const [rows, setRows] = useState<CreatorSpaceSubmissionView[]>([]), [error, setError] = useState(false)
-  const [filters, setFilters] = useState<CreatorSpaceViewFilter[]>([]), [search, setSearch] = useState('')
+  const [filters, setFilters] = useState<CreatorSpaceViewFilter[]>(initialFilter ? [initialFilter] : []), [search, setSearch] = useState('')
   useDiscussionTarget(useCallback(target => { setFilters([]); setSearch(''); setSelectedId(target.submissionId); setDiscussionRequest(before => ({ ...target, nonce: (before?.nonce ?? 0) + 1 })) }, []))
   const [review, setReview] = useState<{ row: CreatorSpaceSubmissionView; decision: 'approved' | 'rejected' } | null>(null), [reason, setReason] = useState('')
   const [history, setHistory] = useState<History | null>(null), [importRow, setImportRow] = useState<CreatorSpaceSubmissionView | null>(null)
