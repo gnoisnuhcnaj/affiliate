@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
-import { requireRole } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
+import { hasPagePermission } from '@/lib/pages'
 import { createAccount, carriesCommissionPii, credentialsUnavailableResponse, listAccounts, validateAccount, type AccountInput } from '@/lib/api-accounts'
 import { rebuildQueue } from '@/lib/api-auto-schedule'
 import { credentialsSecretConfigured } from '@/lib/crypto'
@@ -10,7 +11,7 @@ export const dynamic = 'force-dynamic'
 /** GET /api/accounts — the full account registry; passwords never included. */
 export async function GET() {
   try {
-    const auth = await requireRole('editor')
+    const auth = await requirePagePermission('/accounts', 'view')
     if (!auth.ok) return auth.response
 
     const db = await getDbOrThrow()
@@ -20,7 +21,7 @@ export async function GET() {
     // fields come back null for them rather than being hidden client-side —
     // hiding in the UI would leave them in the payload, which is the thing that
     // actually leaks.
-    return NextResponse.json({ accounts: await listAccounts(db, auth.role === 'admin') })
+    return NextResponse.json({ accounts: await listAccounts(db, hasPagePermission(auth.member, '/accounts', 'manage')) })
   } catch (error) {
     console.error('GET accounts failed:', error)
     return NextResponse.json({ error: 'Failed to fetch accounts' }, { status: 500 })
@@ -29,7 +30,7 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    const auth = await requireRole('editor')
+    const auth = await requirePagePermission('/accounts', 'edit')
     if (!auth.ok) return auth.response
 
     const body = (await request.json().catch(() => null)) as AccountInput | null
@@ -39,7 +40,7 @@ export async function POST(request: Request) {
     // Admin-only fields, refused outright for anyone else (2026-10-01). Not a
     // silent strip: a client that SENT them and got a 201 would believe they
     // were stored. 403 says the write was understood and denied.
-    if (auth.role !== 'admin' && carriesCommissionPii(body)) {
+    if (!hasPagePermission(auth.member, '/accounts', 'manage') && carriesCommissionPii(body)) {
       return NextResponse.json(
         { error: 'Hanya admin yang dapat mengisi data verifikasi komisi dan KTP' },
         { status: 403 },

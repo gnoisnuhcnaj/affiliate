@@ -16,7 +16,7 @@ export type CreatorSpaceSubmitFeedbackProps = {
 }
 
 export const CREATOR_SPACE_SUBMIT_SUCCESS_DIALOG_CLASS =
-  'bg-transparent p-0 text-foreground ring-0 shadow-none'
+  'text-foreground'
 
 export function CreatorSpaceSubmitFeedback({
   status,

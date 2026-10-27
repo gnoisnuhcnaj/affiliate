@@ -4,8 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Button } from '@/components/ui/button'
 import { Field, FieldLabel } from '@/components/ui/field'
-import { ACCOUNTS_API } from '@/lib/api-paths'
-import { toAccountOptions, type PickerAccountOption } from '@/lib/account-options'
+import { type PickerAccountOption } from '@/lib/account-options'
 import { normalizeUsername } from '@/lib/auto-schedule'
 
 /**
@@ -67,11 +66,15 @@ export function ContentAccountPicker({
 
   useEffect(() => {
     let cancelled = false
-    fetch(ACCOUNTS_API)
-      .then((r) => (r.ok ? r.json() : null))
+    fetch('/api/options?scope=content')
+      .then((r) => (r.ok ? r.json() as Promise<{ accounts?: Array<{ id: string; username: string; platform: string }> }> : null))
       .then((data) => {
         if (cancelled) return
-        const accounts = toAccountOptions((data?.accounts ?? []) as [])
+        const accounts = (data?.accounts ?? []).map((account) => ({
+          id: account.id,
+          name: account.username,
+          platform: account.platform,
+        }))
         // One entry per HANDLE, not per row: `normalizeUsername` folds the
         // platform-specific `@` away, so four rows of one account collapse to a
         // single option instead of four identical ones.

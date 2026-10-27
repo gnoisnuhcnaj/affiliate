@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
-import { requireRole } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
 import { credentialsUnavailableResponse, revealHistoryValue } from '@/lib/api-accounts'
 import { credentialsSecretConfigured } from '@/lib/crypto'
 
@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic'
 /** POST /api/account-history/:id/reveal — decrypt one historical password pair. */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const auth = await requireRole('editor')
+    const auth = await requirePagePermission('/accounts', 'manage')
     if (!auth.ok) return auth.response
 
     const body = (await request.json().catch(() => null)) as { revealedBy?: string } | null

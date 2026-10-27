@@ -30,7 +30,7 @@ import { buildQueueForContent } from '@/lib/api-auto-schedule'
 import { validateTiktokPublication } from '@/lib/queue-build'
 import { businessDateToday } from '@/lib/day-window'
 import { photoPublicUrl, r2Configured, uploadPhoto } from '@/lib/r2'
-import { requireRole } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
 
 /**
  * PIC form-field convention (shared with the products API): `pic` holds a
@@ -51,6 +51,8 @@ export const dynamic = 'force-dynamic'
 
 export async function GET() {
   try {
+    const auth = await requirePagePermission('/content', 'view')
+    if (!auth.ok) return auth.response
     const db = await getDbOrThrow()
     const items = await listLibraryItems(db)
     return NextResponse.json({ contents: items })
@@ -292,7 +294,7 @@ async function createMediaItem(
 export async function POST(request: Request) {
   try {
     // Auth check for write operation
-    const auth = await requireRole('editor')
+    const auth = await requirePagePermission('/content', 'edit')
     if (!auth.ok) return auth.response
 
     if (!r2Configured()) {

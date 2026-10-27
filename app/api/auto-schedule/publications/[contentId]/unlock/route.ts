@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
-import { requireRole } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
 import { getPublicationView, unlockPublication } from '@/lib/publication-draft'
 
 /**
@@ -14,7 +14,7 @@ import { getPublicationView, unlockPublication } from '@/lib/publication-draft'
  * publish from a copy that no longer matches the draft it came from.
  */
 export async function POST(_request: Request, context: { params: Promise<{ contentId: string }> }) {
-  const auth = await requireRole('admin')
+  const auth = await requirePagePermission('/content', 'manage')
   if (!auth.ok) return auth.response
 
   const { contentId } = await context.params

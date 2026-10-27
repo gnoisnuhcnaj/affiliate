@@ -21,6 +21,14 @@ describe('shared Creator Space columns', () => {
       expect(html).not.toContain('Add to Library')
     }
   })
+  it('renders Add to Library as a tinted ReUI badge action', () => {
+    const cell = creatorSpaceColumns({ onSelect: vi.fn(), onHistory: vi.fn(), onRegister: vi.fn() }).find(column => column.id === 'library')!.cell
+    if (typeof cell !== 'function') throw new Error('Expected cell renderer')
+    const html = renderToStaticMarkup(cell({ row: { original: { ...row, linkedContentId: null } } } as Parameters<typeof cell>[0]))
+    expect(html).toContain('Add to Library')
+    expect(html).toContain('data-slot="badge"')
+    expect(html).toContain('bg-info/10')
+  })
   it('renders unread counts as separate actions without changing review status', () => {
     const columns = creatorSpaceColumns({ onSelect: vi.fn(), onHistory: vi.fn(), onOpenDiscussion: vi.fn(), owner: true })
     expect(columns.some(column => column.id === 'followers')).toBe(false)

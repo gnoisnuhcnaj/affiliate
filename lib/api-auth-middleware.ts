@@ -2,7 +2,9 @@ import { cookies } from 'next/headers'
 import { NextResponse } from 'next/server'
 import { dashboardAuthEnabled, warnAuthDisabled, SESSION_COOKIE } from './dashboard-auth'
 import { resolveStaffToken } from './auth/runtime'
-import { canEditAffiliateLinks } from './pages'
+import { requireCompanyOwner } from './auth/admin-access'
+import { readAuthRuntimeConfig } from './auth/runtime-config'
+import { canEditAffiliateLinks, hasPagePermission, type PagePermission } from './pages'
 import { getDbOrThrow } from '@/db'
 import type { StaffRole } from '@/db/schema'
 import type { TeamMemberView } from './api-team'
@@ -11,18 +13,6 @@ import { AUTH_CONFIGURATION_ERROR, dashboardAuthMisconfigured } from './session-
 function configurationUnavailable(): NextResponse {
   return NextResponse.json({ error: AUTH_CONFIGURATION_ERROR }, { status: 503 })
 }
-
-/**
- * Server-side gates for dashboard API routes. Complements the proxy:
- * - requireAuth(): fresh session/principal/application-grant check, including GETs.
- * - requireRole(): session + fresh DB role check for mutations (ADR-0010).
- * - resolveSessionMember(): session member with current role, for /identity.
- *
- * When no secret is configured (local dev), everything passes with a loud
- * warning; requireRole admits a synthetic admin so local flows keep working.
- * The core logic lives in token-based functions (testable without mocking
- * next/headers); the cookie-reading wrappers are thin.
- */
 
 export type RoleGate =
   | { ok: true; member: TeamMemberView; role: StaffRole }
@@ -38,9 +28,9 @@ export const DEV_MEMBER: TeamMemberView & { role: StaffRole } = {
   createdAt: '',
   username: null,
   role: 'admin',
+  accountLevel: 'founder',
+  pagePermissions: null,
   allowedPages: null,
-  // Dev fail-open is deliberately permissive: it stands in for "whoever is
-  // running this locally", and must not block a flow the operator is testing.
   canManageAffiliateLinks: true,
 }
 
@@ -53,38 +43,25 @@ function forbidden(): NextResponse {
 }
 
 function forbiddenAffiliateLinks(): NextResponse {
-  return NextResponse.json(
-    { error: 'Akses ditolak — Anda tidak diberi hak mengisi link affiliate' },
-    { status: 403 },
-  )
+  return NextResponse.json({ error: 'Akses ditolak — Anda tidak diberi hak mengisi link affiliate' }, { status: 403 })
 }
 
 const ROLE_RANK: Record<StaffRole, number> = { viewer: 0, editor: 1, admin: 2 }
 
-/**
- * Core of requireRole against an explicit token + db — shared by the cookie
- * wrapper and tests. Admin passes every gate (rank-based hierarchy); the
- * member's role/status is read fresh so demotions/archives apply instantly.
- */
 export async function requireRoleWithToken(
   minimum: StaffRole,
   token: string | undefined,
   db: NonNullable<Awaited<ReturnType<typeof getDbOrThrow>>>,
 ): Promise<RoleGate> {
   const member = await resolveStaffToken(db, token).catch(() => null)
-  if (!member) {
-    return { ok: false, response: unauthorized() } // inactive or unknown member
-  }
-  if (ROLE_RANK[member.role] < ROLE_RANK[minimum]) {
-    return { ok: false, response: forbidden() }
-  }
+  if (!member) return { ok: false, response: unauthorized() }
+  if (ROLE_RANK[member.role] < ROLE_RANK[minimum]) return { ok: false, response: forbidden() }
   return { ok: true, member, role: member.role }
 }
 
 /** Fresh session/principal check for GET handlers; enrolled sessions also require current app access. */
 export async function requireAuth(): Promise<NextResponse | null> {
   if (dashboardAuthMisconfigured()) return configurationUnavailable()
-  // Fail-open dev mode: no secret configured — every request admitted.
   if (!dashboardAuthEnabled()) {
     warnAuthDisabled()
     return null
@@ -93,49 +70,99 @@ export async function requireAuth(): Promise<NextResponse | null> {
   try {
     const db = await getDbOrThrow()
     return await resolveStaffToken(db, token) ? null : unauthorized()
-  } catch { return configurationUnavailable() }
+  } catch {
+    return configurationUnavailable()
+  }
 }
 
-/**
- * Gate for editing a product's affiliate links.
- *
- * Role alone is not enough: every editor can already edit products, but
- * affiliate links decide who earns the commission, so they are narrower than
- * general editing. A member needs the `canManageAffiliateLinks` flag. Admins
- * bypass it — they grant the flag, so locking them out would be a dead end.
- */
+/** Gate for editing affiliate links, which retains its narrower entitlement. */
 export function requireAffiliateLinkAccess(gate: RoleGate): RoleGate {
   if (!gate.ok) return gate
-  // Same predicate the UI hides the form fields with (canEditAffiliateLinks).
-  if (!canEditAffiliateLinks(gate.member)) {
-    return { ok: false, response: forbiddenAffiliateLinks() }
-  }
+  if (!canEditAffiliateLinks(gate.member)) return { ok: false, response: forbiddenAffiliateLinks() }
   return gate
 }
 
-/** Authenticate + authorize a mutation via the request's session cookie. */
+/** Authenticate + authorize a legacy role-based mutation. */
 export async function requireRole(minimum: StaffRole): Promise<RoleGate> {
   if (dashboardAuthMisconfigured()) return { ok: false, response: configurationUnavailable() }
-  // Fail-open dev mode: no secret configured — admit as synthetic admin.
   if (!dashboardAuthEnabled()) {
     warnAuthDisabled()
     return { ok: true, member: DEV_MEMBER, role: 'admin' }
   }
-
   const token = (await cookies()).get(SESSION_COOKIE)?.value
   const db = await getDbOrThrow()
-  if (!db) return { ok: false, response: unauthorized() }
   return requireRoleWithToken(minimum, token, db)
+}
+
+/** Fresh session + page/action permission gate; legacy role rank is not consulted. */
+export async function requirePagePermission(page: string, minimum: PagePermission): Promise<RoleGate> {
+  if (dashboardAuthMisconfigured()) return { ok: false, response: configurationUnavailable() }
+  if (!dashboardAuthEnabled()) {
+    warnAuthDisabled()
+    return { ok: true, member: DEV_MEMBER, role: 'admin' }
+  }
+  const token = (await cookies()).get(SESSION_COOKIE)?.value
+  const db = await getDbOrThrow()
+  const member = await resolveStaffToken(db, token).catch(() => null)
+  if (!member) return { ok: false, response: unauthorized() }
+  if (!hasPagePermission(member, page, minimum)) return { ok: false, response: forbidden() }
+  return { ok: true, member, role: member.role }
+}
+
+/** Test seam for the same fresh member resolution and page-level policy. */
+export async function requirePagePermissionWithToken(
+  page: string,
+  minimum: PagePermission,
+  token: string | undefined,
+  db: NonNullable<Awaited<ReturnType<typeof getDbOrThrow>>>,
+): Promise<RoleGate> {
+  const member = await resolveStaffToken(db, token).catch(() => null)
+  if (!member) return { ok: false, response: unauthorized() }
+  if (!hasPagePermission(member, page, minimum)) return { ok: false, response: forbidden() }
+  return { ok: true, member, role: member.role }
+}
+
+/** Founder gate backed by fresh verified IAM company ownership, never role alone. */
+export async function requireFounder(): Promise<RoleGate> {
+  if (dashboardAuthMisconfigured()) return { ok: false, response: configurationUnavailable() }
+  if (!dashboardAuthEnabled()) {
+    warnAuthDisabled()
+    return { ok: true, member: DEV_MEMBER, role: 'admin' }
+  }
+  const token = (await cookies()).get(SESSION_COOKIE)?.value
+  const db = await getDbOrThrow()
+  const member = await resolveStaffToken(db, token).catch(() => null)
+  if (!member) return { ok: false, response: unauthorized() }
+  try {
+    const config = readAuthRuntimeConfig(process.env)
+    if (config.provider !== 'supabase') return { ok: false, response: forbidden() }
+    await requireCompanyOwner(db, config, member.id)
+    return { ok: true, member: { ...member, accountLevel: 'founder' }, role: member.role }
+  } catch {
+    return { ok: false, response: forbidden() }
+  }
+}
+
+/** Test seam for a token-based fresh Founder check. */
+export async function requireFounderWithToken(
+  token: string | undefined,
+  db: NonNullable<Awaited<ReturnType<typeof getDbOrThrow>>>,
+): Promise<RoleGate> {
+  const member = await resolveStaffToken(db, token).catch(() => null)
+  if (!member) return { ok: false, response: unauthorized() }
+  try {
+    const config = readAuthRuntimeConfig(process.env)
+    if (config.provider !== 'supabase') return { ok: false, response: forbidden() }
+    await requireCompanyOwner(db, config, member.id)
+    return { ok: true, member: { ...member, accountLevel: 'founder' }, role: member.role }
+  } catch {
+    return { ok: false, response: forbidden() }
+  }
 }
 
 /**
  * The session member with its current role — powers GET /api/auth/identity.
- * Returns a 401 response when auth is enabled and the session member is
- * missing or archived: the sidebar treats that as "logged out" and redirects
- * to /login, closing most of the read-revocation window (ADR-0010).
- * In dev fail-open mode returns the synthetic DEV_MEMBER so the dashboard UI
- * (admin-only Tim controls, member pickers) behaves like the server does —
- * everything admitted as admin.
+ * Returns 401 when auth is enabled and the session member is missing/archived.
  */
 export async function resolveSessionMember(): Promise<{
   member: (TeamMemberView & { role: StaffRole }) | null
@@ -144,15 +171,11 @@ export async function resolveSessionMember(): Promise<{
   if (dashboardAuthMisconfigured()) return { member: null, response: configurationUnavailable() }
   if (!dashboardAuthEnabled()) {
     warnAuthDisabled()
-    return { member: DEV_MEMBER, response: null } // dev fail-open: synthetic admin
+    return { member: DEV_MEMBER, response: null }
   }
-
   const token = (await cookies()).get(SESSION_COOKIE)?.value
   const db = await getDbOrThrow()
-  if (!db) return { member: null, response: unauthorized() }
   const member = await resolveStaffToken(db, token).catch(() => null)
-  if (!member) {
-    return { member: null, response: unauthorized() } // archived/unknown → force re-login
-  }
+  if (!member) return { member: null, response: unauthorized() }
   return { member, response: null }
 }

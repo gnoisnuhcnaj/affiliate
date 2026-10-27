@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
-import { requireRole } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
 import { syncUnggahan } from '@/lib/unggahan-sync'
 
 export const dynamic = 'force-dynamic'
@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic'
 /** Staff trigger: queue one Unggahan for engagement measurement. */
 export async function POST(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const auth = await requireRole('editor')
+    const auth = await requirePagePermission('/uploaded', 'edit')
     if (!auth.ok) return auth.response
 
     const db = await getDbOrThrow()

@@ -1,33 +1,20 @@
-import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
-import { SESSION_COOKIE, dashboardAuthEnabled, warnAuthDisabled } from './dashboard-auth'
-import { resolveStaffToken } from './auth/runtime'
-import { getDbOrThrow } from '@/db'
-import { canAccessPage } from './pages'
-import { AUTH_CONFIGURATION_ERROR, dashboardAuthMisconfigured } from './session-config'
+import { resolveSessionMember } from './api-auth-middleware'
+import { firstAccessiblePage, hasPagePermission } from './pages'
+import type { TeamMemberView } from './api-team'
 
-/**
- * Page-level gate (ADR-0011) — the server-side counterpart of the sidebar
- * filter. Called at the top of each governed page.tsx; mirrors requireRole's
- * doctrine: authorization is a fresh DB read, never taken from the token.
- *
- * - No secret configured (local dev): fail-open with the loud warning.
- * - No/invalid session or archived member: redirect to /login.
- * - Member without access to this page: redirect to / (always reachable —
- *   Overview and /docs are ungoverned).
- *
- * redirect() throws NEXT_REDIRECT — callers must not wrap this in try/catch.
- */
+/** The shared shell authenticates without requiring Overview visibility. */
+export async function requireDashboardSession(): Promise<TeamMemberView> {
+  const { member, response } = await resolveSessionMember()
+  if (!member || response) redirect('/login')
+  return member
+}
+
+/** Page gates resolve fresh grants and never redirect to a hidden Overview. */
 export async function requirePageAccess(pageKey: string): Promise<void> {
-  if (dashboardAuthMisconfigured()) throw new Error(AUTH_CONFIGURATION_ERROR)
-  if (!dashboardAuthEnabled()) {
-    warnAuthDisabled()
-    return
-  }
-  const token = (await cookies()).get(SESSION_COOKIE)?.value
-  if (!token) redirect('/login')
-  const db = await getDbOrThrow()
-  const member = db ? await resolveStaffToken(db, token).catch(() => null) : null
-  if (!member) redirect('/login') // archived/unknown → force re-login
-  if (!canAccessPage(member.allowedPages, member.role, pageKey)) redirect('/')
+  const member = await requireDashboardSession()
+  const key = pageKey === 'overview' ? '/' : pageKey
+  if (hasPagePermission(member, key, 'view')) return
+  const destination = firstAccessiblePage(member)
+  redirect(destination ?? '/access-denied')
 }

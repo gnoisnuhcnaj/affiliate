@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { getDbOrThrow } from '@/db'
 import { productPhotos, products, teamMembers } from '@/db/schema'
-import { requireRole } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
 import { countUnggahanReferences } from '@/lib/api-products'
 import { platformLinkError } from '@/lib/products'
 import { memberNameMap, picDisplayName } from '@/lib/pic'
@@ -14,7 +14,7 @@ export const dynamic = 'force-dynamic'
 /** Edit registry fields: name, brand, PIC, and the direct catalog links. No photo replacement. */
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const auth = await requireRole('editor')
+    const auth = await requirePagePermission('/brand-product', 'edit')
     if (!auth.ok) return auth.response
 
     const { id } = await params
@@ -121,7 +121,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
  */
 export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const auth = await requireRole('editor')
+    const auth = await requirePagePermission('/brand-product', 'manage')
     if (!auth.ok) return auth.response
 
     const { id } = await params

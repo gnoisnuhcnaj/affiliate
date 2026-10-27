@@ -4,9 +4,21 @@ import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
 import { creators, STAFF_ROLES, TEAM_MEMBER_TYPES, teamMembers, type StaffRole, type TeamMemberType } from '@/db/schema'
 import { normalizeUsername, verifyPasswordHash } from './staff-auth'
-import { normalizeAllowedPages } from './pages'
+import { ALL_PAGE_KEYS, getPagePermission, normalizeAllowedPages, parsePagePermissions, type AccountLevel, type PagePermissions } from './pages'
+import { listCompanyOwnerStaffIds, requireCompanyOwner } from './auth/admin-access'
+import { readAuthRuntimeConfig } from './auth/runtime-config'
 import { principalMappings, revokePrincipalSessions } from './auth/enrollment-guard'
 import { composePersonName, isReservedPersonUsername, personUsernameCandidate } from './auth/person-name'
+
+function normalizePagePermissions(value: unknown): PagePermissions | null {
+  if (value == null) return null
+  const parsed = parsePagePermissions(value)
+  return parsed.ok ? parsed.permissions : {}
+}
+
+function fullPagePermissions(member: { role: StaffRole; allowedPages: string[] | null; pagePermissions: PagePermissions | null }) {
+  return Object.fromEntries(ALL_PAGE_KEYS.map((page) => [page, getPagePermission(member, page)])) as Record<string, import('./pages').PagePermission>
+}
 
 export interface TeamMemberView {
   id: string
@@ -19,8 +31,12 @@ export interface TeamMemberView {
   createdAt: string
   username: string | null
   role: StaffRole
-  /** Governed pages this member may open (lib/pages.ts). Null = all pages. */
+  /** Compatibility account label; API projections resolve this to Founder/Admin. */
+  accountLevel?: AccountLevel
+  /** Governed pages this member may open (legacy compatibility). Null = all pages. */
   allowedPages: string[] | null
+  /** Explicit page access matrix. Undefined preserves legacy role mapping. */
+  pagePermissions?: PagePermissions | null
   /** May edit a product's affiliate links — off by default, admin-granted. */
   canManageAffiliateLinks: boolean
 }
@@ -41,6 +57,7 @@ export const memberColumns = {
   username: teamMembers.username,
   role: teamMembers.role,
   allowedPages: teamMembers.allowedPages,
+  pagePermissions: teamMembers.pagePermissions,
   canManageAffiliateLinks: teamMembers.canManageAffiliateLinks,
 }
 
@@ -56,10 +73,14 @@ type MemberRow = {
   username: string | null
   role: string
   allowedPages: string[] | null
+  pagePermissions: unknown
   canManageAffiliateLinks: boolean
 }
 
 function toView(row: MemberRow): TeamMemberView {
+  const role = (STAFF_ROLES as readonly string[]).includes(row.role) ? (row.role as StaffRole) : 'viewer'
+  const allowedPages = Array.isArray(row.allowedPages) ? row.allowedPages : null
+  const pagePermissions = normalizePagePermissions(row.pagePermissions)
   return {
     id: row.id,
     name: row.name,
@@ -70,8 +91,10 @@ function toView(row: MemberRow): TeamMemberView {
     notes: row.notes ?? null,
     createdAt: row.createdAt,
     username: row.username ?? null,
-    role: (STAFF_ROLES as readonly string[]).includes(row.role) ? (row.role as StaffRole) : 'viewer',
-    allowedPages: Array.isArray(row.allowedPages) ? row.allowedPages : null,
+    role,
+    accountLevel: 'admin',
+    allowedPages,
+    pagePermissions: pagePermissions === null ? null : fullPagePermissions({ role, allowedPages, pagePermissions }),
     canManageAffiliateLinks: Boolean(row.canManageAffiliateLinks),
   }
 }
@@ -84,7 +107,17 @@ export function memberToView(row: MemberRow): TeamMemberView {
 /** All team members, newest first. */
 export async function listTeamMembers(db: DbConnection): Promise<TeamMemberView[]> {
   const rows = await db.select(memberColumns).from(teamMembers).orderBy(desc(teamMembers.createdAt))
-  return rows.map(toView)
+  const members = rows.map(toView)
+  try {
+    const config = readAuthRuntimeConfig(process.env)
+    if (config.provider === 'supabase') {
+      const founders = await listCompanyOwnerStaffIds(db, config)
+      return members.map((member) => founders.has(member.id) ? { ...member, accountLevel: 'founder' } : member)
+    }
+  } catch {
+    // Unavailable IAM ownership must not be inferred from the local role.
+  }
+  return members
 }
 
 /** Active humans only — the candidate pool for Content PIC. Agents never qualify. */
@@ -114,7 +147,19 @@ export async function getActiveStaffMember(
       .where(and(eq(teamMembers.id, memberId), eq(teamMembers.status, 'active')))
       .limit(1)
   )[0]
-  return row ? toView(row) : null
+  if (!row) return null
+
+  const member = toView(row)
+  try {
+    const config = readAuthRuntimeConfig(process.env)
+    if (config.provider === 'supabase') {
+      await requireCompanyOwner(db, config, memberId)
+      return { ...member, accountLevel: 'founder' }
+    }
+  } catch {
+    // Auth configuration or ownership uncertainty must fail closed as Admin.
+  }
+  return member
 }
 
 /** Indonesian error message, or null when the input is valid. */
@@ -197,6 +242,7 @@ export async function createTeamMember(
     passwordHash?: string
     role?: StaffRole
     allowedPages?: string[] | null
+    pagePermissions?: PagePermissions | null
   },
 ): Promise<string> {
   const id = body.id ?? nanoid()
@@ -205,6 +251,7 @@ export async function createTeamMember(
   const name = structuredName?.name ?? body.name?.trim()
   if (!name || name.length > 100) throw new Error('Nama wajib diisi, maksimal 100 karakter')
   const username = body.username ?? (structuredName ? await generateTeamUsername(db, structuredName, body.usernameEntropy ?? id) : null)
+  const defaultPagePermissions = body.type === 'human' ? body.pagePermissions ?? null : null
   await db.insert(teamMembers).values({
     id,
     name,
@@ -216,6 +263,7 @@ export async function createTeamMember(
     passwordHash: body.passwordHash ?? null,
     role: body.role ?? 'viewer',
     allowedPages: normalizeAllowedPages(body.allowedPages),
+    pagePermissions: defaultPagePermissions,
   })
   return id
 }

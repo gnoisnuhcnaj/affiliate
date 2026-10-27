@@ -62,9 +62,9 @@ export interface WorkspacePayload {
   automateToolConfigured: boolean
 }
 
-export async function buildWorkspacePayload(db: DbConnection): Promise<WorkspacePayload> {
-  await ensureLegacyBufferConnection(db)
-  const bufferConnections = new Map((await listBufferConnections(db)).map((connection) => [connection.id, connection]))
+export async function buildWorkspacePayload(db: DbConnection, { readOnly = false }: { readOnly?: boolean } = {}): Promise<WorkspacePayload> {
+  if (!readOnly) await ensureLegacyBufferConnection(db)
+  const bufferConnections = new Map((await listBufferConnections(db, { readOnly })).map((connection) => [connection.id, connection]))
   const [library, queueRows, registry] = await Promise.all([
     listAllLibraryContents(db),
     listQueueRowsWithConnection(db),
@@ -97,7 +97,7 @@ export async function buildWorkspacePayload(db: DbConnection): Promise<Workspace
   // Stages are ensured on read, exactly as the queue page does: rows built
   // before the stage split gain them here instead of looking like brand-new
   // work. Creation is idempotent and writes nothing when they already exist.
-  const stages = await ensureStagesForRows(db, queueRows)
+  const stages = readOnly ? await listStages(db, queueRows.map(row => row.id)) : await ensureStagesForRows(db, queueRows)
   const stagesByQueue = new Map<string, typeof stages>()
   for (const stage of stages) {
     const list = stagesByQueue.get(stage.queueId) ?? []

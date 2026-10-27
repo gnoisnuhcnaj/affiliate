@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { nanoid } from 'nanoid'
-import { requireRole } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
 import { r2Configured, createVideoUpload, presignVideoParts } from '@/lib/r2'
 import { getDbOrThrow } from '@/db'
 import { stagedMediaUploads } from '@/db/schema'
@@ -17,7 +17,7 @@ export const dynamic = 'force-dynamic'
  */
 export async function POST(request: Request) {
   try {
-    const auth = await requireRole('editor')
+    const auth = await requirePagePermission('/content', 'edit')
     if (!auth.ok) return auth.response
 
     if (!r2Configured()) {

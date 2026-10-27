@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
-import { requireRole } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
 import { restoreAccount } from '@/lib/api-accounts'
 
 export const dynamic = 'force-dynamic'
@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic'
 /** POST /api/accounts/:id/restore — un-archive; refused when the login clashes. */
 export async function POST(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const auth = await requireRole('editor')
+    const auth = await requirePagePermission('/accounts', 'manage')
     if (!auth.ok) return auth.response
 
     const { id } = await params

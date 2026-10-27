@@ -2,12 +2,12 @@ import { NextResponse } from 'next/server'
 import { eq } from 'drizzle-orm'
 import { getDbOrThrow } from '@/db'
 import { mediaRegistrationOperations } from '@/db/schema'
-import { requireRole } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
 import { reconcileMediaRegistration } from '@/lib/media-registration'
 
 /** Operator-only, no copy/delete: reconcile verified targets after the writer is stopped. */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const gate = await requireRole('admin')
+  const gate = await requirePagePermission('/content', 'manage')
   if (!gate.ok) return gate.response
   const body: { writerStopped?: unknown } | null = await request.json().catch(() => null)
   if (body?.writerStopped !== true) return NextResponse.json({ error: 'Pastikan writer operasi sudah berhenti sebelum rekonsiliasi' }, { status: 400 })

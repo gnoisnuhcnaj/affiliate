@@ -4,6 +4,8 @@ import { and, desc, eq, inArray, lt, sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { ensureStaffFollower } from './discussion-followers'
 import type { DbConnection } from '@/db'
+import { memberToView } from './api-team'
+import { hasPagePermission } from './pages'
 import type { DiscussionStatusEvent } from './creator-space-types'
 import { creators, creatorSpaceReviewEvents, creatorSpaceDiscussionMessages, creatorSpaceSubmissionRevisions, creatorSpaceSubmissions, creatorPortalProfiles, teamMembers } from '@/db/schema'
 
@@ -23,14 +25,14 @@ export async function postDiscussionMessage(db: DbConnection, submissionId: stri
       name = row.creator.name
     } else {
       const [staff] = await tx.select().from(teamMembers).where(eq(teamMembers.id, author.id)).limit(1)
-      if (!staff || staff.status !== 'active' || !['admin', 'editor'].includes(staff.role)) throw new Error('Reviewer tidak aktif')
+      if (!staff || staff.type !== 'human' || staff.status !== 'active' || !hasPagePermission(memberToView(staff), '/creator-space', 'edit')) throw new Error('Reviewer tidak aktif')
       name = staff.name
     }
     const [revision] = await tx.select().from(creatorSpaceSubmissionRevisions).where(and(eq(creatorSpaceSubmissionRevisions.id, input.revisionId), eq(creatorSpaceSubmissionRevisions.submissionId, submissionId))).limit(1)
     if (!revision) throw new Error('Versi kiriman sudah berubah atau tidak cocok')
     if (replyToMessageId) {
-      const [parent] = await tx.select({ id: creatorSpaceDiscussionMessages.id }).from(creatorSpaceDiscussionMessages).where(and(eq(creatorSpaceDiscussionMessages.id, replyToMessageId), eq(creatorSpaceDiscussionMessages.submissionId, submissionId), eq(creatorSpaceDiscussionMessages.sourceRevisionId, revision.id))).limit(1)
-      if (!parent) throw new Error('Pesan balasan tidak ditemukan di versi ini')
+      const [parent] = await tx.select({ id: creatorSpaceDiscussionMessages.id, submissionEvent: creatorSpaceDiscussionMessages.submissionEvent, reviewEventId: creatorSpaceDiscussionMessages.reviewEventId }).from(creatorSpaceDiscussionMessages).where(and(eq(creatorSpaceDiscussionMessages.id, replyToMessageId), eq(creatorSpaceDiscussionMessages.submissionId, submissionId), eq(creatorSpaceDiscussionMessages.sourceRevisionId, revision.id))).limit(1)
+      if (!parent || parent.submissionEvent || parent.reviewEventId) throw new Error('Pesan balasan tidak ditemukan di versi ini')
     }
     const authorKey = discussionPrincipalKey(author.kind, author.id)
     const [previous] = await tx.select().from(creatorSpaceDiscussionMessages).where(and(eq(creatorSpaceDiscussionMessages.submissionId, submissionId), eq(creatorSpaceDiscussionMessages.authorKey, authorKey), eq(creatorSpaceDiscussionMessages.requestId, input.requestId))).limit(1)

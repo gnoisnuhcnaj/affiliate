@@ -24,12 +24,10 @@ import {
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Checkbox } from '@/components/ui/checkbox'
-import { PAGE_GROUPS } from '@/lib/pages'
+import type { PagePermissions } from '@/lib/pages'
 import type { AccountManagement, ManagedAccountAuth } from '@/components/account-management-types'
 
 const TYPE_LABELS = { human: 'Human', agent: 'Agent' } as const
-const ROLE_LABELS = { admin: 'Admin', editor: 'Editor', viewer: 'Viewer' } as const
 
 export interface TeamMemberData {
   id: string
@@ -45,6 +43,8 @@ export interface TeamMemberData {
   role?: 'admin' | 'editor' | 'viewer'
   /** Governed pages (lib/pages.ts). Null/undefined = all pages. */
   allowedPages?: string[] | null
+  pagePermissions?: PagePermissions | null
+  accountLevel?: 'founder' | 'admin'
   /** May edit product affiliate links. Defaults to false server-side. */
   canManageAffiliateLinks?: boolean
   auth?: ManagedAccountAuth
@@ -61,12 +61,14 @@ export function TeamMemberDialog({
   onOpenChange,
   onChanged,
   accountManagement,
+  canManage = false,
 }: {
   member: TeamMemberData | null
   open: boolean
   onOpenChange: (open: boolean) => void
   onChanged?: () => void | Promise<void>
   accountManagement: AccountManagement | null
+  canManage?: boolean
 }) {
   const [saving, setSaving] = useState(false)
   const [attempted, setAttempted] = useState(false)
@@ -75,10 +77,7 @@ export function TeamMemberDialog({
   const [lastName, setLastName] = useState('')
   const [type, setType] = useState<string | null>(null)
   const [notes, setNotes] = useState('')
-  const [role, setRole] = useState<string | null>(null)
   const [password, setPassword] = useState('')
-  const [allPages, setAllPages] = useState(true)
-  const [pages, setPages] = useState<string[]>([])
   const [confirmArchive, setConfirmArchive] = useState(false)
   const [archiving, setArchiving] = useState(false)
 
@@ -92,29 +91,25 @@ export function TeamMemberDialog({
     setLastName(member?.lastName ?? '')
     setType(member?.type ?? null)
     setNotes(member?.notes ?? '')
-    setRole(member?.role ?? 'viewer')
     setPassword('')
-    setAllPages(!member?.allowedPages)
-    setPages(member?.allowedPages ?? [])
     setAttempted(false)
     setConfirmArchive(false)
     setArchiving(false)
   }, [open, member])
 
   const isAgent = type === 'agent'
-  const legacyMemberEdit = !isAgent && accountManagement?.provider === 'legacy' && Boolean(member) && (!member?.auth || member.auth.state === 'none')
+  const legacyMemberEdit = !!accountManagement?.canManage && !isAgent && accountManagement?.provider === 'legacy' && Boolean(member) && (!member?.auth || member.auth.state === 'none')
   const invalidType = type === null
   const invalidName = !member && !name.trim()
   const invalidStructuredName = Boolean(member && !isAgent && (!firstName.trim() || !lastName.trim()))
   const invalidCombinedName = Boolean(member && !isAgent && `${firstName.trim()} ${lastName.trim()}`.trim().length > 100)
   const invalidAgentName = Boolean(member && isAgent && !name.trim())
   const invalidPassword = legacyMemberEdit && password !== '' && !isValidAccountPassword(password)
-  const noPages = !isAgent && !allPages && pages.length === 0
 
   const submit = async () => {
     if (saving || archiving) return
     setAttempted(true)
-    if (invalidType || invalidName || invalidStructuredName || invalidCombinedName || invalidAgentName || invalidPassword || noPages) return
+    if (invalidType || invalidName || invalidStructuredName || invalidCombinedName || invalidAgentName || invalidPassword) return
     setSaving(true)
     try {
       const profile = member
@@ -126,8 +121,8 @@ export function TeamMemberDialog({
       const payload = {
         ...profile,
         ...legacy,
-        ...(!isAgent ? { role: role ?? 'viewer', allowedPages: allPages ? null : pages } : {}),
-        ...(!member ? { type, notes: notes.trim() } : { type, notes: notes.trim() }),
+        ...(!member || type !== member.type ? { type } : {}),
+        notes: notes.trim(),
       }
       const response = await fetch(member ? `/api/team/${member.id}` : '/api/team', {
         method: member ? 'PATCH' : 'POST',
@@ -185,7 +180,7 @@ export function TeamMemberDialog({
             </Field>
             <Field data-invalid={attempted && invalidType}>
               <FieldLabel>Tipe</FieldLabel>
-              <Select value={type ?? undefined} onValueChange={setType}>
+              <Select value={type ?? undefined} onValueChange={setType} disabled={!!member && !canManage}>
                 <SelectTrigger className="w-full" aria-invalid={attempted && invalidType}><SelectValue placeholder="Pilih tipe anggota" /></SelectTrigger>
                 <SelectContent>{(Object.keys(TYPE_LABELS) as Array<keyof typeof TYPE_LABELS>).map((item) => <SelectItem key={item} value={item}>{TYPE_LABELS[item]}</SelectItem>)}</SelectContent>
               </Select>
@@ -211,36 +206,15 @@ export function TeamMemberDialog({
           </>}
           {member && <Field>
             <FieldLabel>Tipe</FieldLabel>
-            <Select value={type ?? undefined} onValueChange={setType}>
+            <Select value={type ?? undefined} onValueChange={setType} disabled={!!member && !canManage}>
               <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
               <SelectContent>{(Object.keys(TYPE_LABELS) as Array<keyof typeof TYPE_LABELS>).map((item) => <SelectItem key={item} value={item}>{TYPE_LABELS[item]}</SelectItem>)}</SelectContent>
             </Select>
           </Field>}
-          {!isAgent && <>
-            <Field>
-              <FieldLabel>Peran</FieldLabel>
-              <Select value={role ?? undefined} onValueChange={setRole}>
-                <SelectTrigger className="w-full"><SelectValue placeholder="Pilih peran" /></SelectTrigger>
-                <SelectContent>{(Object.keys(ROLE_LABELS) as Array<keyof typeof ROLE_LABELS>).map((item) => <SelectItem key={item} value={item}>{ROLE_LABELS[item]}</SelectItem>)}</SelectContent>
-              </Select>
-            </Field>
-            <Field data-invalid={attempted && noPages}>
-              <FieldLabel>Akses Halaman</FieldLabel>
-              <label className="flex items-center gap-2 text-sm font-normal"><Checkbox checked={allPages} onCheckedChange={(value) => setAllPages(value === true)} />Akses semua halaman</label>
-              <p className="text-xs text-muted-foreground">Matikan untuk memilih halaman yang boleh dibuka anggota ini. Overview &amp; Documentation selalu terbuka.</p>
-              {!allPages && <div className="grid gap-3 rounded-md border p-3">
-                {PAGE_GROUPS.map((group) => <div key={group.label} className="grid gap-1.5">
-                  <span className="text-xs font-medium text-muted-foreground">{group.label}</span>
-                  {group.pages.map((page) => <label key={page.key} className="flex items-center gap-2 text-sm font-normal"><Checkbox checked={pages.includes(page.key)} onCheckedChange={(value) => setPages((previous) => value === true ? [...previous, page.key] : previous.filter((key) => key !== page.key))} />{page.label}</label>)}
-                </div>)}
-              </div>}
-              {attempted && noPages && <FieldError>Pilih minimal satu halaman.</FieldError>}
-            </Field>
-          </>}
           {!member && <Field><FieldLabel htmlFor="team-notes">Catatan (opsional)</FieldLabel><Input id="team-notes" value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Mis. handle yang dipegang" /></Field>}
         </FieldGroup>
         <DialogFooter className="sm:justify-between">
-          {member ? <Button variant="destructive" onClick={() => setConfirmArchive(true)} disabled={saving || archiving} className="sm:mr-auto">Arsip</Button> : <span className="hidden sm:block" />}
+          {member && canManage ? <Button variant="destructive" onClick={() => setConfirmArchive(true)} disabled={saving || archiving} className="sm:mr-auto">Arsip</Button> : <span className="hidden sm:block" />}
           <Button onClick={() => void submit()} disabled={saving || archiving}>{saving ? 'Menyimpan…' : 'Simpan'}</Button>
         </DialogFooter>
         <AlertDialog open={confirmArchive} onOpenChange={(next) => !next && setConfirmArchive(false)}>

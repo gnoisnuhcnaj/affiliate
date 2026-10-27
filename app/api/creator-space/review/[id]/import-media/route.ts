@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
-import { requireRole } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
 import { getCreatorSpaceMediaStatus, stageCreatorSpaceMedia } from '@/lib/creator-space-content-import'
 
 export const maxDuration = 300
@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic'
 const validRevision = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const gate = await requireRole('admin')
+  const gate = await requirePagePermission('/creator-space', 'view')
   if (!gate.ok) return gate.response
   const revision = Number(new URL(request.url).searchParams.get('expectedRevision'))
   if (!validRevision(revision)) return NextResponse.json({ error: 'Versi kiriman tidak valid' }, { status: 400 })
@@ -17,8 +17,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 }
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const gate = await requireRole('admin')
+  const gate = await requirePagePermission('/creator-space', 'edit')
   if (!gate.ok) return gate.response
+  const contentGate = await requirePagePermission('/content', 'edit')
+  if (!contentGate.ok) return contentGate.response
   const body: { expectedRevision?: unknown } | null = await request.json().catch(() => null)
   if (!body || !validRevision(body.expectedRevision)) return NextResponse.json({ error: 'Versi kiriman tidak valid' }, { status: 400 })
   try {

@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import type { CreatorSpaceSubmissionView, DiscussionMessage } from '@/lib/creator-space-types'
 import { CreatorSpaceWorkspace, type DiscussionOpenRequest } from '@/components/creator-space-workspace'
 
+vi.mock('@/hooks/use-current-user', () => ({ useCurrentUser: () => ({ user: { id: 'staff', role: 'admin', accountLevel: 'admin', pagePermissions: { '/creator-space': 'view' } }, loading: false }) }))
 vi.mock('@/components/creator-space-theme.module.css', () => ({ default: { space: 'test-theme' } }))
 const motionState = vi.hoisted(() => ({ reduced: false }))
 vi.mock('motion/react', async importOriginal => ({ ...await importOriginal<typeof import('motion/react')>(), useReducedMotion: () => motionState.reduced }))

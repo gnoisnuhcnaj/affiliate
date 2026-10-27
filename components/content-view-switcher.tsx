@@ -57,6 +57,7 @@ interface ContentViewSwitcherProps {
     sourceUploads: Record<string, SourceUpload>
   }
   canEdit: boolean
+  canManage?: boolean
 }
 
 // Same tab pattern as ProductViewSwitcher on the Brand Product page:
@@ -64,7 +65,7 @@ interface ContentViewSwitcherProps {
 // The filter bar shares the tab row (pinned right) so BOTH views consume
 // the same slice — filtering and registry-name resolution (ADR-0001)
 // happen once here, not inside each view.
-export function ContentViewSwitcher({ contents, products, initialItemId, headerActions, title, workspace, canEdit }: ContentViewSwitcherProps) {
+export function ContentViewSwitcher({ contents, products, initialItemId, headerActions, title, workspace, canEdit, canManage = false }: ContentViewSwitcherProps) {
   const [activeTab, setActiveTab] = useState<'album' | 'table'>('album')
   const [search, setSearch] = useState('')
   const [brandFilter, setBrandFilter] = useState('all')
@@ -310,6 +311,7 @@ export function ContentViewSwitcher({ contents, products, initialItemId, headerA
           autoOpenItemId={initialItemId}
           workspace={workspace}
           canEdit={canEdit}
+          canManage={canManage}
         />
       </TabsContent>
 

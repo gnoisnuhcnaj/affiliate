@@ -29,6 +29,24 @@ describe('Workspace payload batching', () => {
     selects.mockRestore()
   })
 
+  it('does not repair stages or materialize legacy connections for a View reader', async () => {
+    const db = await createTestDb()
+    await db.insert(accounts).values({ id: 'a', platform: 'threads', username: 'handle' })
+    await seedRows(db, 1)
+    const insert = vi.spyOn(db, 'insert')
+    const update = vi.spyOn(db, 'update')
+    const transaction = vi.spyOn(db, 'transaction')
+    const payload = await buildWorkspacePayload(db, { readOnly: true })
+    expect(payload.contents).toHaveLength(1)
+    expect(payload.rows[0].stages).toEqual([])
+    expect(insert).not.toHaveBeenCalled()
+    expect(update).not.toHaveBeenCalled()
+    expect(transaction).not.toHaveBeenCalled()
+    insert.mockRestore()
+    update.mockRestore()
+    transaction.mockRestore()
+  })
+
   it('handles concurrent stage repair without replacing completed work', async () => {
     const db = await createTestDb()
     await db.insert(accounts).values({ id: 'a', platform: 'threads', username: 'handle' })

@@ -26,7 +26,6 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
 import { samePlatform, toAccountOptions, type PickerAccountOption } from '@/lib/account-options'
-import { ACCOUNTS_API } from '@/lib/api-paths'
 import { AFFILIATE_PLATFORMS } from '@/db/schema'
 
 const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp']
@@ -80,11 +79,11 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
   useEffect(() => {
     if (!open) return
     let cancelled = false
-    fetch(ACCOUNTS_API)
-      .then((res) => res.json())
+    fetch('/api/options?scope=products')
+      .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (cancelled) return
-        setAffiliateOptions(toAccountOptions(data.accounts ?? [], AFFILIATE_PLATFORMS))
+        setAffiliateOptions(toAccountOptions((data?.accounts ?? []).map((account: { id: string; username: string; platform: string }) => ({ ...account, archivedAt: null })), AFFILIATE_PLATFORMS))
       })
       .catch(() => {})
     return () => {

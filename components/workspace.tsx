@@ -87,6 +87,7 @@ export function Workspace({
   initialRowViews,
   initialSourceUploads,
   canEdit,
+  canManage = false,
   onClose,
   onContentChange,
   morphLayoutId,
@@ -99,6 +100,7 @@ export function Workspace({
   /** TikTok source per contentId, also from the page. */
   initialSourceUploads?: Record<string, SourceUpload>
   canEdit: boolean
+  canManage?: boolean
   onClose: () => void
   /** Keeps `?item=` in step with the selection. */
   onContentChange?: (contentId: string) => void
@@ -665,6 +667,8 @@ export function Workspace({
             product ? (
               <ContentEditPanel
                 product={product}
+                canEdit={canEdit}
+                canManage={canManage}
                 // Every tag in use across the library, so the Edit tab's picker
                 // suggests them (2026-10-07). Computed from `rows` — the whole
                 // library is already in memory here, and a fetch would race the

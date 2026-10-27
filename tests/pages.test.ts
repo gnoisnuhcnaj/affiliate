@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ALL_PAGE_KEYS, canAccessPage, normalizeAllowedPages } from '@/lib/pages'
+import { ALL_PAGE_KEYS, canAccessPage, firstAccessiblePage, getPagePermission, hasPagePermission, normalizeAllowedPages, resolvePagePermissions } from '@/lib/pages'
 
 /**
  * ADR-0011 governs which pages a staff member may OPEN. `canAccessPage` is the
@@ -30,12 +30,27 @@ describe('canAccessPage', () => {
     expect(canAccessPage(allowed, 'viewer', '/team')).toBe(false)
   })
 
-  it('always allows ungoverned keys, so redirect("/") never dead-ends', () => {
-    // `/` is the fallback target of requirePageAccess — if it were governed,
-    // a member without it would bounce forever.
+  it('keeps legacy Overview and Documentation visible, while unknown routes remain outside the registry', () => {
     expect(canAccessPage(['/content'], 'viewer', '/')).toBe(true)
     expect(canAccessPage(['/content'], 'viewer', '/docs')).toBe(true)
     expect(canAccessPage(['/content'], 'viewer', '/halaman-asing')).toBe(true)
+  })
+
+  it('applies explicit Hide/View/Edit/Manage levels including Overview and Documentation', () => {
+    const member = { role: 'viewer' as const, pagePermissions: { '/': 'hide' as const, '/docs': 'view' as const, '/content': 'edit' as const, '/team': 'manage' as const } }
+    expect(getPagePermission(member, '/')).toBe('hide')
+    expect(getPagePermission(member, '/docs')).toBe('view')
+    expect(hasPagePermission(member, '/content', 'edit')).toBe(true)
+    expect(hasPagePermission(member, '/content', 'manage')).toBe(false)
+    expect(hasPagePermission(member, '/team', 'manage')).toBe(true)
+    expect(firstAccessiblePage(member)).toBe('/docs')
+    expect(resolvePagePermissions(member)['/accounts']).toBe('hide')
+  })
+
+  it('lets only verified Founder identity bypass an explicit permission map', () => {
+    const admin = { role: 'admin' as const, pagePermissions: { '/': 'hide' as const } }
+    expect(canAccessPage(admin, '/')).toBe(false)
+    expect(canAccessPage({ ...admin, accountLevel: 'founder' }, '/')).toBe(true)
   })
 })
 
@@ -67,8 +82,8 @@ describe('page registry', () => {
     expect(new Set(ALL_PAGE_KEYS).size).toBe(ALL_PAGE_KEYS.length)
   })
 
-  it('does not govern / (the redirect fallback) or /docs', () => {
-    expect(ALL_PAGE_KEYS).not.toContain('/')
-    expect(ALL_PAGE_KEYS).not.toContain('/docs')
+  it('governs Overview and Documentation without duplicating navigation groups', () => {
+    expect(ALL_PAGE_KEYS).toContain('/')
+    expect(ALL_PAGE_KEYS).toContain('/docs')
   })
 })

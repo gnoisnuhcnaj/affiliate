@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
-import { requireAuth, requireRole } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
 import { getCaptionTemplate, setCaptionTemplate } from '@/lib/settings'
 
 export const dynamic = 'force-dynamic'
@@ -8,8 +8,8 @@ export const dynamic = 'force-dynamic'
 /** GET /api/settings/caption — the agent's comment caption template. */
 export async function GET() {
   try {
-    const denied = await requireAuth()
-    if (denied) return denied
+    const gate = await requirePagePermission('/auto-comment', 'view')
+    if (!gate.ok) return gate.response
 
     const db = await getDbOrThrow()
     if (!db) throw new Error('Database not available')
@@ -23,7 +23,7 @@ export async function GET() {
 /** PATCH /api/settings/caption — update the template (admin only). */
 export async function PATCH(request: Request) {
   try {
-    const auth = await requireRole('admin')
+    const auth = await requirePagePermission('/auto-comment', 'manage')
     if (!auth.ok) return auth.response
 
     const body = (await request.json().catch(() => null)) as { captionTemplate?: unknown } | null

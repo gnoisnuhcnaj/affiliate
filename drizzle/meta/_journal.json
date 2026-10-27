@@ -463,6 +463,13 @@
       "when": 1792864904792,
       "tag": "0065_equal_vermin",
       "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1793098607626,
+      "tag": "0066_ancient_gladiator",
+      "breakpoints": true
     }
   ]
 }

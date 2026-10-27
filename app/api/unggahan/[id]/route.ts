@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { and, eq, isNull } from 'drizzle-orm'
 import { getDbOrThrow } from '@/db'
 import { accounts, unggahans } from '@/db/schema'
-import { requireRole } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
 import { resolveActiveMember } from '@/lib/identity'
 import {
   allProductsExist,
@@ -19,7 +19,7 @@ export const dynamic = 'force-dynamic'
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const auth = await requireRole('editor')
+    const auth = await requirePagePermission('/uploaded', 'edit')
     if (!auth.ok) return auth.response
 
     const { id } = await params
@@ -144,7 +144,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
 export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const auth = await requireRole('editor')
+    const auth = await requirePagePermission('/uploaded', 'manage')
     if (!auth.ok) return auth.response
 
     const db = await getDbOrThrow()

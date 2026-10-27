@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
-import { requireAuth } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
 import { listEngines } from '@/lib/api-automate-tools'
 import { credentialsSecretConfigured } from '@/lib/crypto'
 
@@ -19,8 +19,8 @@ export const dynamic = 'force-dynamic'
  * the UI should state, not discover by failing a save.
  */
 export async function GET() {
-  const denied = await requireAuth()
-  if (denied) return denied
+  const denied = await requirePagePermission('/accounts', 'view')
+  if (!denied.ok) return denied.response
 
   try {
     const db = await getDbOrThrow()

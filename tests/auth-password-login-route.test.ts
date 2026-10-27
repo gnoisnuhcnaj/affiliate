@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 import { POST } from '@/app/api/auth/login/route'
 
-const mocks = vi.hoisted(() => ({ db: vi.fn(), login: vi.fn(), limit: vi.fn() }))
+const mocks = vi.hoisted(() => ({ db: vi.fn(), login: vi.fn(), limit: vi.fn(), resolve: vi.fn() }))
+vi.mock('@/lib/auth/runtime', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/auth/runtime')>('@/lib/auth/runtime')
+  return { ...actual, resolveStaffToken: mocks.resolve }
+})
 vi.mock('@/db', () => ({ getDbOrThrow: mocks.db }))
 vi.mock('@/lib/auth/login-service', () => ({ loginStaff: mocks.login }))
 vi.mock('@/lib/auth/rate-limit', () => ({ reserveLoginAttempt: mocks.limit }))
@@ -14,6 +18,7 @@ beforeEach(() => {
   vi.stubEnv('NODE_ENV', 'production')
   mocks.db.mockResolvedValue({})
   mocks.limit.mockResolvedValue(true)
+  mocks.resolve.mockResolvedValue({ id: 'staff', role: 'admin', allowedPages: null, pagePermissions: { '/content': 'view' }, accountLevel: 'admin' })
 })
 afterEach(() => vi.unstubAllEnvs())
 
@@ -39,6 +44,14 @@ describe('password-only staff login response', () => {
     expect(cookie).toContain('SameSite=lax')
     expect(cookie).not.toContain('Domain=')
     expect(mocks.login).toHaveBeenCalledWith({}, 'admin', 'synthetic-password')
+  })
+
+  it('uses the first visible page instead of a hidden requested page', async () => {
+    mocks.login.mockResolvedValue({ status: 'authenticated', token: 'synthetic-session-token', expiresAt: new Date(Date.now() + 3600_000).toISOString() })
+    mocks.resolve.mockResolvedValue({ id: 'staff', role: 'admin', allowedPages: null, accountLevel: 'admin', pagePermissions: { '/brand-product': 'view' } })
+    const response = await POST(request())
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ ok: true, next: '/brand-product' })
   })
 
   it('preserves rate-limit rejection without issuing a session or checking password', async () => {

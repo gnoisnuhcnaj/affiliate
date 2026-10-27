@@ -171,7 +171,7 @@ export function AutoScheduleManualDialog({
     let alive = true
     void (async () => {
       try {
-        const res = await fetch('/api/team')
+        const res = await fetch('/api/options?scope=content')
         if (!res.ok) return
         const data = await res.json()
         if (!alive) return

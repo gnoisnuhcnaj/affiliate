@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { getDbOrThrow } from '@/db'
-import { requireRole } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
 import { resetEnrolledPassword } from '@/lib/auth/reset'
 import { MIN_PASSWORD_LENGTH, MAX_PASSWORD_LENGTH } from '@/lib/auth/password-policy'
 import { requireInvitationConfig } from '@/lib/auth/self-service'
@@ -10,7 +10,7 @@ import { readAuthJson, sameOriginMutation } from '@/lib/auth/request-security'
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   if (!sameOriginMutation(request)) return selfServiceJson({ error: 'Origin ditolak' }, 403)
-  const gate = await requireRole('admin')
+  const gate = await requirePagePermission('/team', 'manage')
   if (!gate.ok) return gate.response
   const body = await readAuthJson(request)
   const parsed = z.object({ password: z.string().min(MIN_PASSWORD_LENGTH).max(MAX_PASSWORD_LENGTH) }).strict().safeParse(body)

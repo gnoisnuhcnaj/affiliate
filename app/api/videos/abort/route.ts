@@ -3,7 +3,7 @@ import { getDbOrThrow } from '@/db'
 import { requireOwnedStagedMedia } from '@/lib/staged-media'
 import { stagedMediaUploads } from '@/db/schema'
 import { and, eq, isNull } from 'drizzle-orm'
-import { requireRole } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
 import { abortVideoUpload } from '@/lib/r2'
 import { safeVideoKey } from '@/lib/video-upload'
 
@@ -15,7 +15,7 @@ export const dynamic = 'force-dynamic'
  */
 export async function POST(request: Request) {
   try {
-    const auth = await requireRole('editor')
+    const auth = await requirePagePermission('/content', 'edit')
     if (!auth.ok) return auth.response
 
     const body = (await request.json().catch(() => null)) as { key?: string; uploadId?: string } | null

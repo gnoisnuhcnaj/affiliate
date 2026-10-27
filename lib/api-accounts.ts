@@ -184,7 +184,7 @@ function toView(
 
 /** All accounts, newest first. Archived ones included — UI filters them. */
 export async function listAccounts(db: DbConnection, canSeePii = false): Promise<AccountView[]> {
-  const connections = await listBufferConnections(db)
+  const connections = await listBufferConnections(db, { readOnly: true })
   const names = new Map(connections.map((connection) => [connection.id, connection.organizationName]))
   const [all, memberNames] = await Promise.all([db.select().from(accounts).orderBy(desc(accounts.createdAt)), memberNameMap(db)])
   return all.map((row) => ({ ...toView(row, memberNames, canSeePii), bufferConnectionId: row.bufferConnectionId, bufferOrganizationName: row.bufferConnectionId ? names.get(row.bufferConnectionId) ?? null : null }))

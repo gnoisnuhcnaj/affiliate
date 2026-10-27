@@ -6,9 +6,9 @@ import { products } from '@/db/schema'
 import { listLibraryItems, nextContentCodeNumber } from '@/lib/api-library'
 import { TagRegistrySheet } from '@/components/tag-registry-sheet'
 import { listHumanMembers } from '@/lib/api-team'
-import { requirePageAccess } from '@/lib/page-access'
+import { requirePageAccess, requireDashboardSession } from '@/lib/page-access'
+import { hasPagePermission } from '@/lib/pages'
 import { buildWorkspacePayload } from '@/lib/workspace-server'
-import { requireAuth, requireRole } from '@/lib/api-auth-middleware'
 
 export const dynamic = 'force-dynamic'
 
@@ -16,8 +16,9 @@ export default async function ContentPage({ searchParams }: { searchParams: Prom
   await requirePageAccess('/content')
   // The Workspace's write controls are hidden unless the viewer may edit. Read
   // paths still gate on their own — this is display only.
-  const gate = await requireAuth().then(() => requireRole('editor'))
-  const canEdit = gate.ok
+  const member = await requireDashboardSession()
+  const canEdit = hasPagePermission(member, '/content', 'edit')
+  const canManage = hasPagePermission(member, '/content', 'manage')
   const { item } = await searchParams
   const db = await getDb()
   if (!db) return <div className="text-destructive">Database not available</div>
@@ -32,14 +33,14 @@ export default async function ContentPage({ searchParams }: { searchParams: Prom
   // the page did not hand rows over.
   const [items, allProducts, picMembers, workspace] = await Promise.all([
     listLibraryItems(typedDb),
-    typedDb.select().from(products),
+    canEdit ? typedDb.select({ id: products.id, brand: products.brand, name: products.name, shopeeLink: products.shopeeLink, tiktokLink: products.tiktokLink }).from(products) : [],
     // PIC is a real person — the pick pool is the active human team members,
     // not a circular list of previously-typed names.
-    listHumanMembers(typedDb),
+    canEdit ? listHumanMembers(typedDb).then(members => members.map(({ id, name }) => ({ id, name }))) : [],
     // The SAME assembly the endpoint uses. Sent to the client so the three
     // panes paint complete: without the queue rows, a Content with pending work
     // would show four "No Account" rows until a refetch landed.
-    buildWorkspacePayload(typedDb),
+    buildWorkspacePayload(typedDb, { readOnly: !canEdit }),
   ])
 
   // Next ID Content number for the "+ New Content" readonly preview — global
@@ -82,7 +83,8 @@ export default async function ContentPage({ searchParams }: { searchParams: Prom
           sourceUploads: workspace.sourceUploads,
         }}
         canEdit={canEdit}
-        headerActions={<><TagRegistrySheet />{canEdit && newContentButton}</>}
+        canManage={canManage}
+        headerActions={<>{canManage && <TagRegistrySheet />}{canEdit && newContentButton}</>}
       />
     </div>
   )

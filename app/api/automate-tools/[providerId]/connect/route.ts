@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
-import { requireRole } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
 import { startDeviceConnect } from '@/lib/api-automate-tools'
 
 export const dynamic = 'force-dynamic'
@@ -20,7 +20,7 @@ export const dynamic = 'force-dynamic'
  */
 export async function POST(_request: Request, { params }: { params: Promise<{ providerId: string }> }) {
   // Admin only: this authorises the whole deployment's tool access.
-  const auth = await requireRole('admin')
+  const auth = await requirePagePermission('/accounts', 'manage')
   if (!auth.ok) return auth.response
 
   const { providerId } = await params

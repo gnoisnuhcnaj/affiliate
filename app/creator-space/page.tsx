@@ -4,7 +4,8 @@ import { CREATOR_PORTAL_COOKIE } from '@/lib/creator-portal-session'
 import { sessionSecret } from '@/lib/session-config'
 import { and, eq } from 'drizzle-orm'
 import { requireCreatorPortal } from '@/lib/creator-portal-auth'
-import { requireRole } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
+import { hasPagePermission } from '@/lib/pages'
 import { requirePageAccess } from '@/lib/page-access'
 import { getDbOrThrow } from '@/db'
 import { products, teamMembers } from '@/db/schema'
@@ -28,7 +29,7 @@ export default async function CreatorSpacePage({ searchParams }: { searchParams:
   }
   const jar = await cookies()
   if (jar.get(CREATOR_PORTAL_COOKIE) && (!sessionSecret() || !jar.get('dash_session'))) redirect('/creator-space/login')
-  const staff = await requireRole('editor')
+  const staff = await requirePagePermission('/creator-space', 'view')
   if (!staff.ok) redirect('/creator-space/login')
   await requirePageAccess('/creator-space')
   if (preview) {
@@ -36,10 +37,11 @@ export default async function CreatorSpacePage({ searchParams }: { searchParams:
     return <AppLayout><CreatorSpaceDevelopmentPreview /></AppLayout>
   }
   const db = await getDbOrThrow()
-  const [catalog, members] = staff.role === 'admin' ? await Promise.all([
+  const canRegister = hasPagePermission(staff.member, '/content', 'edit') && hasPagePermission(staff.member, '/creator-space', 'edit')
+  const [catalog, members] = canRegister ? await Promise.all([
     db.select({ id: products.id, name: products.name, brand: products.brand, shopeeLink: products.shopeeLink, tiktokLink: products.tiktokLink }).from(products),
     db.select({ id: teamMembers.id, name: teamMembers.name }).from(teamMembers).where(and(eq(teamMembers.type, 'human'), eq(teamMembers.status, 'active'))),
   ]) : [[], []]
   const initialFilter = parseCreatorSpaceOverviewFilter(query.filter)
-  return <AppLayout><CreatorSpaceReviewPanel key={initialFilter ?? 'all'} initialFilter={initialFilter} preferenceUserId={`staff:${staff.member.id}`} canRegister={staff.role === 'admin'} products={catalog} members={members} /></AppLayout>
+  return <AppLayout><CreatorSpaceReviewPanel key={initialFilter ?? 'all'} initialFilter={initialFilter} preferenceUserId={`staff:${staff.member.id}`} canRegister={canRegister} products={catalog} members={members} /></AppLayout>
 }

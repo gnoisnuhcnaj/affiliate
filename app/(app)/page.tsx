@@ -17,6 +17,6 @@ export default async function OverviewPage({ searchParams }: {
   const { range: input } = await searchParams
   const range: OverviewRange = input === 'today' || input === '30d' ? input : '7d'
   const db = await getDbOrThrow()
-  const data = await getOverviewData(db, { role: member.role, allowedPages: member.allowedPages }, range)
+  const data = await getOverviewData(db, member, range)
   return <OverviewDashboard data={data} />
 }

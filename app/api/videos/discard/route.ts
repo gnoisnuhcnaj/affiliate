@@ -3,7 +3,7 @@ import { getDbOrThrow } from '@/db'
 import { requireOwnedStagedMedia } from '@/lib/staged-media'
 import { stagedMediaUploads } from '@/db/schema'
 import { and, eq, isNull } from 'drizzle-orm'
-import { requireRole } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
 import { deletePhoto, r2Configured } from '@/lib/r2'
 import { safeVideoKey } from '@/lib/video-upload'
 
@@ -22,7 +22,7 @@ export const dynamic = 'force-dynamic'
  * bucket forever, billed and unreachable from the UI.
  *
  * Hardening notes:
- * - `requireRole('editor')` — never an anonymous delete endpoint.
+ * - `requirePagePermission('/content', 'edit')` — never an anonymous delete endpoint.
  * - `safeVideoKey` — no path separators and only video extensions, so a crafted
  *   key cannot traverse out of the bucket's flat namespace.
  * - Best-effort DELETE semantics: an already-missing object is reported as
@@ -31,7 +31,7 @@ export const dynamic = 'force-dynamic'
  */
 export async function DELETE(request: Request) {
   try {
-    const auth = await requireRole('editor')
+    const auth = await requirePagePermission('/content', 'edit')
     if (!auth.ok) return auth.response
 
     if (!r2Configured()) {

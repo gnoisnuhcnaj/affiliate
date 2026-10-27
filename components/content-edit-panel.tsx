@@ -56,11 +56,15 @@ export interface ContentEditProduct extends ContentItem {
 
 export function ContentEditPanel({
   product,
+  canEdit,
+  canManage = false,
   onSaved,
   onDeleted,
   tagSuggestions = [],
 }: {
   product: ContentEditProduct
+  canEdit: boolean
+  canManage?: boolean
   /**
    * Called after a successful save.
    *
@@ -151,15 +155,22 @@ export function ContentEditPanel({
    * visit to this tab, and it is what keeps the picker honest.
    */
   useEffect(() => {
+    if (!canEdit) {
+      setCatalog([])
+      return
+    }
     // `alive` guards the late response: switching Content before this lands
     // would otherwise call setState on a component that is already gone.
     let alive = true
-    fetch('/api/products')
-      .then((res) => res.json())
+    fetch('/api/options?scope=content')
+      .then(async (res) => {
+        if (!res.ok) throw new Error('Gagal memuat produk')
+        return await res.json() as { options?: Array<{ id: string; brand?: string; name?: string; shopeeLink?: string; tiktokLink?: string | null }> }
+      })
       .then((data) => {
         if (!alive) return
         setCatalog(
-          ((data.products ?? []) as Array<{ id: string; brand?: string; name?: string; shopeeLink?: string; tiktokLink?: string | null }>).map((p) => ({
+          (data.options ?? []).map((p) => ({
             id: p.id,
             brand: p.brand ?? '',
             name: p.name ?? '',
@@ -172,13 +183,14 @@ export function ContentEditPanel({
     return () => {
       alive = false
     }
-  }, [])
+  }, [canEdit])
 
   // PIC is fixed at register/+ New Content time (picked from the staff list) —
   // display-only here, never part of the PATCH payload.
   const productsFilled = selectedProducts.length > 0
 
   const handleSave = async () => {
+    if (!canEdit) return
     setAttempted(true)
     if (primaryRef && !productsFilled) return
     setSaving(true)
@@ -215,6 +227,7 @@ export function ContentEditPanel({
   }
 
   const handleDelete = async () => {
+    if (!canManage) return
     setDeleting(true)
     try {
       const res = await fetch(`/api/contents/${product.id}`, { method: 'DELETE' })
@@ -246,6 +259,7 @@ export function ContentEditPanel({
             <Select
               value={creationMethod ?? undefined}
               onValueChange={(v) => setCreationMethod(v as CreationMethod)}
+              disabled={!canEdit || saving}
             >
               <SelectTrigger className="w-full">
                 <SelectValue placeholder="Belum diisi" />
@@ -260,7 +274,7 @@ export function ContentEditPanel({
             </Select>
           </Field>
 
-          <Field><FieldLabel htmlFor="edit-content-creator">Creator</FieldLabel><CreatorPicker id="edit-content-creator" value={creatorId} onChange={setCreatorId} disabled={saving} /></Field>
+          <Field><FieldLabel htmlFor="edit-content-creator">Creator</FieldLabel><CreatorPicker id="edit-content-creator" value={creatorId} onChange={setCreatorId} disabled={!canEdit || saving} /></Field>
           {/* Tag (2026-10-07): optional, sits after Metode Creation — the two
               are the row's metadata pair, and both are free of validation. */}
           <Field>
@@ -270,7 +284,7 @@ export function ContentEditPanel({
               value={tags}
               onChange={setTags}
               suggestions={tagSuggestions}
-              disabled={saving}
+              disabled={!canEdit || saving}
             />
           </Field>
 
@@ -281,7 +295,8 @@ export function ContentEditPanel({
                 <ContentProductsTable
                   products={catalog}
                   selected={selectedProducts}
-                  onChange={setSelectedProducts}
+                  onChange={canEdit ? setSelectedProducts : undefined}
+                  readOnly={!canEdit}
                 />
                 {attempted && !productsFilled && (
                   <FieldError>Minimal satu produk harus dipilih.</FieldError>
@@ -319,17 +334,17 @@ export function ContentEditPanel({
             one the operator reaches for most, so a mis-aimed click lands on
             Save rather than on Delete — and Delete still opens a confirm.
             `justify-between` keeps them at the pane's two edges. */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <Button variant="destructive" onClick={() => setConfirmOpen(true)} disabled={deleting}>
+        {(canManage || canEdit) && <div className="flex flex-wrap items-center justify-between gap-2">
+          {canManage && <Button variant="destructive" onClick={() => setConfirmOpen(true)} disabled={deleting}>
             Delete
-          </Button>
-          <Button onClick={handleSave} disabled={saving}>
+          </Button>}
+          {canEdit && <Button onClick={handleSave} disabled={saving}>
             {saving ? 'Saving...' : 'Save'}
-          </Button>
-        </div>
+          </Button>}
+        </div>}
       </div>
 
-      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+      <AlertDialog open={canManage && confirmOpen} onOpenChange={(next) => { if (canManage) setConfirmOpen(next) }}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Hapus Content ini?</AlertDialogTitle>

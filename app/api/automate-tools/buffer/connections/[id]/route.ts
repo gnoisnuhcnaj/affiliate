@@ -2,11 +2,11 @@ import { NextResponse } from 'next/server'
 import { and, eq, sql } from 'drizzle-orm'
 import { getDbOrThrow } from '@/db'
 import { accounts, bufferConnections } from '@/db/schema'
-import { requireRole } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
 
 /** Archive preserves credentials and historical publication bindings. */
 export async function PATCH(_request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const auth = await requireRole('admin')
+  const auth = await requirePagePermission('/accounts', 'manage')
   if (!auth.ok) return auth.response
   const { id } = await params
   const db = await getDbOrThrow()

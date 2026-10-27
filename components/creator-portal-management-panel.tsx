@@ -14,13 +14,15 @@ import { Card } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel } from '@/components/ui/alert-dialog'
+import { AlertDialog, AlertDialogAction, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel } from '@/components/ui/alert-dialog'
 import { refreshCreatorRegistry } from '@/hooks/use-creator-registry'
 import { AdminPasswordResetDialog } from './admin-password-reset-dialog'
 import { AccountRowActions } from './account-row-actions'
 import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
 import { InvitationManagementPanel } from './invitation-management-panel'
 import { type AccountManagement, type ManagedAccountAuth } from './account-management-types'
+import { useCurrentUser } from '@/hooks/use-current-user'
+import { hasPagePermission } from '@/lib/pages'
 
 interface Profile {
   id: string
@@ -44,6 +46,10 @@ function composedName(firstName: string, lastName: string): string {
 }
 
 export function CreatorPortalManagementPanel() {
+  const { user } = useCurrentUser()
+  const canViewTeam = user !== null && hasPagePermission(user, '/team', 'view')
+  const canEditTeam = user !== null && hasPagePermission(user, '/team', 'edit')
+  const canManageTeam = user !== null && hasPagePermission(user, '/team', 'manage')
   const [rows, setRows] = useState<Profile[]>([])
   const [accountManagement, setAccountManagement] = useState<AccountManagement | null>(null)
   const [error, setError] = useState(false)
@@ -58,6 +64,17 @@ export function CreatorPortalManagementPanel() {
   const [resetTarget, setResetTarget] = useState<Profile | null>(null)
 
   const load = useCallback(async () => {
+    if (!canViewTeam) {
+      setRows([])
+      setAccountManagement(null)
+      setEditing(null)
+      setResetTarget(null)
+      setOpen(false)
+      setArchive(null)
+      setError(false)
+      setLoading(false)
+      return undefined
+    }
     try {
       const response = await fetch('/api/creator-space/profiles', { cache: 'no-store' })
       if (!response.ok) {
@@ -73,7 +90,7 @@ export function CreatorPortalManagementPanel() {
       }
       const data = await response.json() as { creatorProfiles: Profile[]; accountManagement?: AccountManagement }
       setRows(data.creatorProfiles)
-      setResetTarget((current) => current && data.accountManagement?.canManage ? data.creatorProfiles.find((profile) => profile.id === current.id && profile.auth?.canReset === true) ?? null : null)
+      setResetTarget((current) => current && canManageTeam && data.accountManagement?.canManage ? data.creatorProfiles.find((profile) => profile.id === current.id && profile.auth?.canReset === true) ?? null : null)
       setAccountManagement(data.accountManagement ?? { provider: 'unavailable', canManage: false, currentStaffId: '' })
       setError(false)
       return data
@@ -83,20 +100,32 @@ export function CreatorPortalManagementPanel() {
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [canManageTeam, canViewTeam])
 
   useEffect(() => { queueMicrotask(() => { void load() }) }, [load])
 
+  useEffect(() => {
+    if (!canEditTeam) {
+      setEditing(null)
+      setOpen(false)
+    }
+    if (!canManageTeam) {
+      setArchive(null)
+      setResetTarget(null)
+    }
+  }, [canEditTeam, canManageTeam])
+
   const edit = useCallback((row: Profile) => {
+    if (!canEditTeam) return
     setEditing(row)
     setFirstName(row.firstName ?? row.name)
     setLastName(row.lastName ?? '')
     setAttempted(false)
     setOpen(true)
-  }, [])
+  }, [canEditTeam])
 
   const save = async () => {
-    if (!editing || saving) return
+    if (!canEditTeam || !editing || saving) return
     setAttempted(true)
     if (!firstName.trim() || !lastName.trim() || composedName(firstName, lastName).length > 100) return
 
@@ -133,46 +162,91 @@ export function CreatorPortalManagementPanel() {
     { id: 'name', accessorKey: 'name', size: 220, meta: { headerTitle: "Nama" }, header: ({ column }) => <DataGridColumnHeader title="Nama" column={column} visibility /> },
     { id: 'username', accessorKey: 'username', size: 180, meta: { headerTitle: "Username" }, header: ({ column }) => <DataGridColumnHeader title="Username" column={column} visibility /> },
     { id: 'email', accessorFn: (profile) => profile.email ?? '', size: 240, meta: { headerTitle: "Email" }, header: ({ column }) => <DataGridColumnHeader title="Email" column={column} visibility />, cell: ({ row }) => <span className="block truncate" title={row.original.email ?? undefined}>{row.original.email || '—'}</span> },
-    { id: 'actions', header: 'Aksi', size: 60, enableSorting: false, enableHiding: false, cell: ({ row }) => <>
-<AccountRowActions name={row.original.name}>
-        <DropdownMenuItem onSelect={() => edit(row.original)}>Edit</DropdownMenuItem>
-        {accountManagement?.provider === 'supabase' && accountManagement.canManage && row.original.auth?.canReset === true && <DropdownMenuItem onSelect={() => setResetTarget(row.original)}>Reset password</DropdownMenuItem>}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem variant={row.original.archivedAt ? 'default' : 'destructive'} onSelect={() => setArchive(row.original)}>{row.original.archivedAt ? 'Aktifkan' : 'Arsipkan'}</DropdownMenuItem>
+    { id: 'actions', header: 'Aksi', size: 60, enableSorting: false, enableHiding: false, cell: ({ row }) => {
+      const canResetPassword = canManageTeam && accountManagement?.provider === 'supabase' && accountManagement.canManage && row.original.auth?.canReset === true
+      if (!canEditTeam && !canManageTeam && !canResetPassword) return null
+      return <AccountRowActions name={row.original.name}>
+        {canEditTeam && <DropdownMenuItem onSelect={() => edit(row.original)}>Edit</DropdownMenuItem>}
+        {canResetPassword && <DropdownMenuItem onSelect={() => setResetTarget(row.original)}>Reset password</DropdownMenuItem>}
+        {canManageTeam && <>
+          {(canEditTeam || canResetPassword) && <DropdownMenuSeparator />}
+          <DropdownMenuItem variant={row.original.archivedAt ? 'default' : 'destructive'} onSelect={() => setArchive(row.original)}>{row.original.archivedAt ? 'Aktifkan' : 'Arsipkan'}</DropdownMenuItem>
+        </>}
       </AccountRowActions>
-    </> },
-  ], [accountManagement, edit])
+    } },
+  ], [accountManagement, canEditTeam, canManageTeam, edit])
   const data = useMemo(() => error ? [] : rows, [error, rows])
   const table = useTable({ features: dataGridFeatures, data, columns, defaultColumn: { meta: { skeleton: <Skeleton className="h-4 w-20" /> } }, manualPagination: true, autoResetPageIndex: false, getRowId: (row: Profile) => row.id })
   const invitationsEnabled = accountManagement?.provider === 'supabase' && accountManagement.invitationsEnabled === true
+  const canManageCreatorIdentity = canManageTeam && accountManagement?.canManage === true
 
   return <div className="flex min-w-0 flex-col gap-4">
-    {accountManagement && <InvitationManagementPanel realm="creator" enabled={invitationsEnabled} canManage={accountManagement.canManage} unavailableMessage={accountManagement.provider === 'legacy' ? 'Undangan belum tersedia pada mode lokal legacy.' : undefined} />}
+    {accountManagement && canManageCreatorIdentity && <InvitationManagementPanel realm="creator" enabled={invitationsEnabled} canManage={canManageCreatorIdentity} unavailableMessage={accountManagement.provider === 'legacy' ? 'Undangan belum tersedia pada mode lokal legacy.' : undefined} />}
     <DataGrid table={table} recordCount={data.length} isLoading={loading}
       emptyMessage={error ? <div className="flex items-center justify-center gap-3"><span>Gagal memuat Creator.</span><Button variant="outline" size="sm" onClick={() => void load()}>Coba lagi</Button></div> : 'Belum ada Creator.'}
       tableLayout={{ width: 'fixed', columnsResizable: true, columnsMovable: true, columnsVisibility: true }}>
       <Card className="min-w-0 w-full border border-border p-0"><DataGridContainer><DataGridScrollArea orientation="horizontal"><DataGridTable /></DataGridScrollArea></DataGridContainer></Card>
     </DataGrid>
-    <AdminPasswordResetDialog target={resetTarget ? { id: resetTarget.id, name: resetTarget.name, endpoint: `/api/creator-space/profiles/${resetTarget.id}/password` } : null} onClose={() => setResetTarget(null)} onChanged={async () => { await load() }} />
-    <Dialog open={open} onOpenChange={(next) => { if (!saving) { setOpen(next); if (!next) setAttempted(false) } }}>
+    <AdminPasswordResetDialog target={canManageCreatorIdentity && resetTarget ? { id: resetTarget.id, name: resetTarget.name, endpoint: `/api/creator-space/profiles/${resetTarget.id}/password` } : null} onClose={() => setResetTarget(null)} onChanged={async () => { await load() }} />
+    <Dialog open={canEditTeam && open} onOpenChange={(next) => { if (!saving && canEditTeam) { setOpen(next); if (!next) setAttempted(false) } }}>
       <DialogContent aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>Edit Creator</DialogTitle>
         </DialogHeader>
         <FieldGroup>
           <>
-            <Field data-invalid={attempted && (!firstName.trim() || composedName(firstName, lastName).length > 100)}><FieldLabel htmlFor="creator-first-name">Nama depan</FieldLabel><Input id="creator-first-name" maxLength={100} value={firstName} onChange={(event) => setFirstName(event.target.value)} aria-invalid={attempted && (!firstName.trim() || composedName(firstName, lastName).length > 100)} />{attempted && !firstName.trim() && <FieldError>Nama depan wajib diisi.</FieldError>}</Field>
-            <Field data-invalid={attempted && (!lastName.trim() || composedName(firstName, lastName).length > 100)}><FieldLabel htmlFor="creator-last-name">Nama belakang</FieldLabel><Input id="creator-last-name" maxLength={100} value={lastName} onChange={(event) => setLastName(event.target.value)} aria-invalid={attempted && (!lastName.trim() || composedName(firstName, lastName).length > 100)} />{attempted && !lastName.trim() && <FieldError>Nama belakang wajib diisi.</FieldError>}{attempted && firstName.trim() && lastName.trim() && composedName(firstName, lastName).length > 100 && <FieldError>Gabungan nama maksimal 100 karakter.</FieldError>}</Field>
+            <Field data-invalid={attempted && (!firstName.trim() || composedName(firstName, lastName).length > 100)}><FieldLabel htmlFor="creator-first-name">Nama depan</FieldLabel><Input id="creator-first-name" maxLength={100} value={firstName} readOnly={!canEditTeam} aria-readonly={!canEditTeam} onChange={(event) => setFirstName(event.target.value)} aria-invalid={attempted && (!firstName.trim() || composedName(firstName, lastName).length > 100)} />{attempted && !firstName.trim() && <FieldError>Nama depan wajib diisi.</FieldError>}</Field>
+            <Field data-invalid={attempted && (!lastName.trim() || composedName(firstName, lastName).length > 100)}><FieldLabel htmlFor="creator-last-name">Nama belakang</FieldLabel><Input id="creator-last-name" maxLength={100} value={lastName} readOnly={!canEditTeam} aria-readonly={!canEditTeam} onChange={(event) => setLastName(event.target.value)} aria-invalid={attempted && (!lastName.trim() || composedName(firstName, lastName).length > 100)} />{attempted && !lastName.trim() && <FieldError>Nama belakang wajib diisi.</FieldError>}{attempted && firstName.trim() && lastName.trim() && composedName(firstName, lastName).length > 100 && <FieldError>Gabungan nama maksimal 100 karakter.</FieldError>}</Field>
           </>
           {editing?.email && <Field><FieldLabel>Email {editing.emailVerified ? '(terverifikasi)' : '(belum terverifikasi)'}</FieldLabel><Input value={editing.email} readOnly aria-readonly="true" /></Field>}
           <Field><FieldLabel>Username</FieldLabel><Input value={editing?.username ?? ''} readOnly aria-readonly="true" /><FieldDescription>Username login tidak dapat diubah dari profil.</FieldDescription></Field>
         </FieldGroup>
         <DialogFooter>
-          <Button variant="outline" disabled={saving} onClick={() => setOpen(false)}>Batal</Button>
-          <Button disabled={saving} onClick={() => void save()}>{saving ? 'Menyimpan…' : 'Simpan'}</Button>
+          <Button variant="outline" disabled={saving} onClick={() => { setOpen(false); setAttempted(false) }}>Batal</Button>
+          {canEditTeam && <Button disabled={saving} onClick={() => void save()}>{saving ? 'Menyimpan…' : 'Simpan'}</Button>}
         </DialogFooter>
       </DialogContent>
     </Dialog>
-    <AlertDialog open={archive !== null} onOpenChange={(next) => { if (!next && !saving) setArchive(null) }}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>{archive?.archivedAt ? 'Aktifkan' : 'Arsipkan'} Creator?</AlertDialogTitle><AlertDialogDescription>Arsip memutus akses portal dan sesi lama tanpa menghapus kiriman/riwayat.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel disabled={saving}>Batal</AlertDialogCancel><Button disabled={saving} onClick={async () => { if (!archive) return; setSaving(true); try { const response = await fetch(`/api/creator-space/profiles/${archive.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ archived: !archive.archivedAt, expectedRevision: archive.revision }) }); if (!response.ok) throw new Error('failed'); setArchive(null); await load(); void refreshCreatorRegistry() } catch { toast.error('Gagal mengubah profil') } finally { setSaving(false) } }}>Konfirmasi</Button></AlertDialogFooter></AlertDialogContent></AlertDialog>
+    <AlertDialog
+      open={canManageTeam && archive !== null}
+      onOpenChange={(next) => {
+        if (!next && !saving && canManageTeam) setArchive(null)
+      }}
+    >
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{archive?.archivedAt ? 'Aktifkan' : 'Arsipkan'} Creator?</AlertDialogTitle>
+          <AlertDialogDescription>Arsip memutus akses portal dan sesi lama tanpa menghapus kiriman/riwayat.</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={saving}>Batal</AlertDialogCancel>
+          <AlertDialogAction
+            disabled={saving || !canManageTeam}
+            onClick={async (event) => {
+              event.preventDefault()
+              if (!canManageTeam || !archive) return
+              setSaving(true)
+              try {
+                const response = await fetch(`/api/creator-space/profiles/${archive.id}`, {
+                  method: 'PATCH',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ archived: !archive.archivedAt, expectedRevision: archive.revision }),
+                })
+                if (!response.ok) throw new Error('failed')
+                setArchive(null)
+                await load()
+                void refreshCreatorRegistry()
+              } catch {
+                toast.error('Gagal mengubah profil')
+              } finally {
+                setSaving(false)
+              }
+            }}
+          >
+            {saving ? 'Menyimpan…' : 'Konfirmasi'}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   </div>
 }

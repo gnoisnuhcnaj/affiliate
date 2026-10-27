@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
-import { requireRole } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
 import { listEngineAccounts } from '@/lib/api-automate-tools'
 
 export const dynamic = 'force-dynamic'
@@ -24,7 +24,7 @@ export const dynamic = 'force-dynamic'
  * re-linking everything by hand.
  */
 export async function GET(request: Request, { params }: { params: Promise<{ providerId: string }> }) {
-  const auth = await requireRole('editor')
+  const auth = await requirePagePermission('/accounts', 'view')
   if (!auth.ok) return auth.response
 
   const { providerId } = await params

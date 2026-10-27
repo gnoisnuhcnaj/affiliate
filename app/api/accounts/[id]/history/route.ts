@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { asc, eq } from 'drizzle-orm'
 import { getDbOrThrow } from '@/db'
 import { accountHistory } from '@/db/schema'
-import { requireAuth } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
 
 export const dynamic = 'force-dynamic'
 
@@ -13,8 +13,8 @@ export const dynamic = 'force-dynamic'
  */
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const denied = await requireAuth()
-    if (denied) return denied
+    const gate = await requirePagePermission('/accounts', 'view')
+    if (!gate.ok) return gate.response
 
     const { id } = await params
     const db = await getDbOrThrow()

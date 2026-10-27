@@ -59,7 +59,7 @@ interface EngineStatus {
   lastActivityVerb?: string | null
 }
 
-export function AutomateToolsPanel({ isAdmin }: { isAdmin: boolean }) {
+export function AutomateToolsPanel({ canManage }: { canManage: boolean }) {
   const [engines, setEngines] = useState<EngineStatus[] | null>(null)
   const [buffers, setBuffers] = useState<{ id: string; organizationName: string; organizationId: string; revision: number; archivedAt: string | null }[]>([])
   const [bufferDialog, setBufferDialog] = useState(false)
@@ -120,7 +120,7 @@ export function AutomateToolsPanel({ isAdmin }: { isAdmin: boolean }) {
 
   return (
     <div className="flex flex-col gap-4">
-      {isAdmin && <Button className="self-end" disabled={!credentialsConfigured} onClick={() => { setNewProviderId(''); setNewToolsAttempted(false); setNewToolsOpen(true) }}><PlusIcon data-icon="inline-start" />New Tools</Button>}
+      {canManage && <Button className="self-end" disabled={!credentialsConfigured} onClick={() => { setNewProviderId(''); setNewToolsAttempted(false); setNewToolsOpen(true) }}><PlusIcon data-icon="inline-start" />New Tools</Button>}
       <Dialog open={newToolsOpen} onOpenChange={setNewToolsOpen}><DialogContent><DialogHeader><DialogTitle>New Tools</DialogTitle><DialogDescription>Pilih tool yang ingin disambungkan.</DialogDescription></DialogHeader>
         <FieldGroup><Field data-invalid={newToolsAttempted && !newProviderId}><FieldLabel>Tools</FieldLabel><Select value={newProviderId} onValueChange={setNewProviderId}><SelectTrigger aria-invalid={newToolsAttempted && !newProviderId}><SelectValue placeholder="Pilih Tools" /></SelectTrigger><SelectContent><SelectGroup>{engines.filter((engine) => engine.connectable).map((engine) => <SelectItem key={engine.id} value={engine.id} disabled={engine.id !== 'buffer' && engine.source !== null}>{engine.label}{engine.id !== 'buffer' && engine.source !== null ? ' — sudah terhubung' : ''}</SelectItem>)}</SelectGroup></SelectContent></Select>{newToolsAttempted && !newProviderId && <FieldError>Pilih Tools terlebih dahulu.</FieldError>}</Field></FieldGroup>
         <div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setNewToolsOpen(false)}>Batal</Button><Button onClick={() => { setNewToolsAttempted(true); const selected = engines.find((engine) => engine.id === newProviderId); if (!selected) return; setNewToolsOpen(false); if (selected.id === 'buffer') { setEditingBuffer(undefined); setBufferDialog(true) } else if (selected.source === null) setDeviceProvider(selected) }}>Lanjut</Button></div>
@@ -156,14 +156,14 @@ export function AutomateToolsPanel({ isAdmin }: { isAdmin: boolean }) {
             <EngineCard
               key={engine.id}
               engine={engine}
-              canSave={isAdmin && credentialsConfigured}
+              canSave={canManage && credentialsConfigured}
               onChanged={load}
             />
           ))}
           {buffers.map((connection) => <EngineCard
             key={connection.id}
             engine={{ id: 'buffer', label: 'Buffer', logo: '/platform/buffer.svg', platforms: ['threads', 'facebook'], source: 'app', updatedAt: null, accountName: connection.organizationName, connectable: true }}
-            canSave={isAdmin && credentialsConfigured}
+            canSave={canManage && credentialsConfigured}
             onChanged={load}
             bufferConnection={{ archived: !!connection.archivedAt, onRotate: () => { setEditingBuffer(connection); setBufferDialog(true) }, onArchive: () => setArchiveTarget(connection) }}
           />)}

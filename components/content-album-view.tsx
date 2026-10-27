@@ -28,6 +28,7 @@ export function ContentAlbumView({
   autoOpenItemId,
   workspace,
   canEdit,
+  canManage = false,
 }: {
   photos: ContentItem[]
   /** Deep-linked item id passed straight through to the grid. */
@@ -39,6 +40,7 @@ export function ContentAlbumView({
     sourceUploads: Record<string, SourceUpload>
   }
   canEdit: boolean
+  canManage?: boolean
 }) {
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -98,6 +100,7 @@ export function ContentAlbumView({
                 initialRowViews={workspace.rows}
                 initialSourceUploads={workspace.sourceUploads}
                 canEdit={canEdit}
+                canManage={canManage}
                 onClose={close}
                 onContentChange={open}
                 morphLayoutId={morphLayoutId}

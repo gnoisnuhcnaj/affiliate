@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { and, eq, isNull } from 'drizzle-orm'
 import { getDbOrThrow } from '@/db'
 import { accounts, contents } from '@/db/schema'
-import { requireAuth, requireRole } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
 import { resolveActiveMember } from '@/lib/identity'
 import {
   allProductsExist,
@@ -18,8 +18,8 @@ export const dynamic = 'force-dynamic'
 
 export async function GET() {
   try {
-    const denied = await requireAuth()
-    if (denied) return denied
+    const gate = await requirePagePermission('/uploaded', 'view')
+    if (!gate.ok) return gate.response
 
     const db = await getDbOrThrow()
     const items = await listUnggahans(db)
@@ -32,7 +32,7 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    const auth = await requireRole('editor')
+    const auth = await requirePagePermission('/uploaded', 'edit')
     if (!auth.ok) return auth.response
 
     const body = (await request.json().catch(() => null)) as

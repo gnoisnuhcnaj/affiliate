@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { eq, sql } from 'drizzle-orm'
 import { accounts } from '@/db/schema'
 import { getDbOrThrow } from '@/db'
-import { requireRole } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
 import { linkAccountToIntegration, unlinkAccountIntegration } from '@/lib/api-auto-schedule'
 import { matchesAkun } from '@/lib/account-connection'
 import { normalizeUsername } from '@/lib/auto-schedule'
@@ -21,7 +21,7 @@ import { resolveBufferConnection } from '@/lib/buffer-connections'
  * open every account field to the same path.
  */
 export async function PUT(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const auth = await requireRole('editor')
+  const auth = await requirePagePermission('/accounts', 'edit')
   if (!auth.ok) return auth.response
 
   const { id } = await params
@@ -149,7 +149,7 @@ async function verifyLinkTarget(
 
 /** Detach the Akun from the engine. */
 export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const auth = await requireRole('editor')
+  const auth = await requirePagePermission('/accounts', 'edit')
   if (!auth.ok) return auth.response
 
   const { id } = await params

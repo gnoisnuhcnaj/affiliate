@@ -1,11 +1,11 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
-import { requireRole } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
 import { sessionSecret } from '@/lib/session-config'
 import { markCreatorSpacePaid } from '@/lib/creator-space-payment'
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const gate = await requireRole('editor')
+  const gate = await requirePagePermission('/creator-space', 'manage')
   if (!gate.ok) return gate.response
   if (!sessionSecret()) return NextResponse.json({ error: 'Dev Mode tidak bisa mencatat pembayaran. Login sebagai staff admin/editor terdaftar.' }, { status: 403 })
   if (request.headers.get('origin') !== new URL(request.url).origin) return NextResponse.json({ error: 'Origin ditolak' }, { status: 403 })

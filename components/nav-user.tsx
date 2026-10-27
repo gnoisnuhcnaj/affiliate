@@ -15,7 +15,6 @@ const THEMES = [
   { value: 'dark', label: 'Gelap', icon: Moon },
   { value: 'system', label: 'Sistem', icon: Monitor },
 ] as const
-const ROLE_LABEL: Record<string, string> = { admin: 'Admin', editor: 'Editor', viewer: 'Viewer' }
 const isTheme = (value: string) => THEMES.some(option => option.value === value)
 
 /** Account actions live behind the footer avatar, not a separate site header. */
@@ -30,7 +29,7 @@ export function NavUser() {
   // Theme selection is rendered only inside client-opened portals, never in SSR markup.
   const selectedTheme = theme && isTheme(theme) ? theme : ''
   const name = user?.name ?? 'Tidak masuk'
-  const role = user ? ROLE_LABEL[user.role] ?? user.role : 'Mode terbuka (dev)'
+  const role = user ? user.accountLevel === 'founder' ? 'Founder' : 'Admin' : 'Memuat identitas…'
   const initials = name.trim().split(/\s+/).slice(0, 2).map(part => part[0]?.toUpperCase() ?? '').join('') || '?'
   const changeTheme = (value: string) => { if (isTheme(value)) setTheme(value) }
 

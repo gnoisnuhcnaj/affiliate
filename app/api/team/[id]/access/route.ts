@@ -1,0 +1,105 @@
+import { and, eq, sql } from 'drizzle-orm'
+import { NextResponse } from 'next/server'
+import { getDbOrThrow, type DbConnection } from '@/db'
+import { teamMembers } from '@/db/schema'
+import { getActiveStaffMember, memberColumns, memberToView, type TeamMemberView } from '@/lib/api-team'
+import { listCompanyOwnerStaffIds } from '@/lib/auth/admin-access'
+import { readAuthRuntimeConfig } from '@/lib/auth/runtime-config'
+import { readAuthJson, sameOriginMutation } from '@/lib/auth/request-security'
+import { requireFounder } from '@/lib/api-auth-middleware'
+import {
+  pagePermissionsRevision,
+  resolvePagePermissions,
+  validateCompletePagePermissions,
+} from '@/lib/pages'
+
+export const dynamic = 'force-dynamic'
+const noStore = { 'Cache-Control': 'no-store' }
+
+function unavailable(error: string, status: number) {
+  return NextResponse.json({ error }, { status, headers: noStore })
+}
+
+function responseFor(member: TeamMemberView) {
+  const pagePermissions = resolvePagePermissions(member)
+  return {
+    member: { id: member.id, name: member.name, accountLevel: member.accountLevel ?? 'admin' },
+    pagePermissions,
+    revision: pagePermissionsRevision(pagePermissions),
+  }
+}
+
+async function activeHuman(id: string) {
+  const db = await getDbOrThrow()
+  const member = await getActiveStaffMember(db, id)
+  if (!member || member.type !== 'human') return { db, member: null }
+  return { db, member }
+}
+
+async function isCompanyOwner(db: DbConnection, id: string) {
+  const config = readAuthRuntimeConfig(process.env)
+  if (config.provider !== 'supabase') return false
+  return (await listCompanyOwnerStaffIds(db, config)).has(id)
+}
+
+export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    const founder = await requireFounder()
+    if (!founder.ok) return founder.response
+    const { id } = await params
+    const { db, member } = await activeHuman(id)
+    if (!member) return unavailable('Staff tidak ditemukan', 404)
+    if (await isCompanyOwner(db, id)) member.accountLevel = 'founder'
+    return NextResponse.json(responseFor(member), { headers: noStore })
+  } catch (error) {
+    console.error('GET team access failed:', error)
+    return unavailable('Gagal membaca akses Staff', 500)
+  }
+}
+
+export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    const founder = await requireFounder()
+    if (!founder.ok) return founder.response
+    if (!sameOriginMutation(request)) return unavailable('Origin ditolak', 403)
+
+    const rawBody: unknown = await readAuthJson(request)
+    if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) return unavailable('Body tidak valid', 400)
+    const body = rawBody as Record<string, unknown>
+    if (Object.keys(body).length !== 2 || !('pagePermissions' in body) || typeof body.expectedRevision !== 'string') {
+      return unavailable('Body tidak valid', 400)
+    }
+    const parsed = validateCompletePagePermissions(body.pagePermissions)
+    if (!parsed.ok) return unavailable(parsed.error, 400)
+
+    const { id } = await params
+    const db = await getDbOrThrow()
+    const config = readAuthRuntimeConfig(process.env)
+    const result = await db.transaction(async (tx) => {
+      const [row] = await tx.select(memberColumns).from(teamMembers)
+        .where(and(eq(teamMembers.id, id), eq(teamMembers.status, 'active'), eq(teamMembers.type, 'human')))
+        .for('update').limit(1)
+      if (!row) return { ok: false as const, error: 'Staff tidak ditemukan', status: 404 as const }
+
+      const member = memberToView(row)
+      const currentPermissions = resolvePagePermissions(member)
+      if (pagePermissionsRevision(currentPermissions) !== body.expectedRevision) {
+        return { ok: false as const, error: 'Akses berubah. Muat ulang sebelum menyimpan.', status: 409 as const }
+      }
+      if (config.provider === 'supabase' && (await listCompanyOwnerStaffIds(tx as DbConnection, config)).has(id)) {
+        return { ok: false as const, error: 'Akses Founder tidak dapat diubah', status: 409 as const }
+      }
+
+      await tx.update(teamMembers).set({ pagePermissions: parsed.permissions })
+        .where(and(eq(teamMembers.id, id), eq(teamMembers.status, 'active'), eq(teamMembers.type, 'human')))
+      const [updated] = await tx.select(memberColumns).from(teamMembers).where(eq(teamMembers.id, id)).limit(1)
+      if (!updated) return { ok: false as const, error: 'Akses berubah. Muat ulang sebelum menyimpan.', status: 409 as const }
+      return { ok: true as const, member: memberToView(updated) }
+    })
+    if (result.ok === false) return unavailable(result.error, result.status)
+    return NextResponse.json(responseFor(result.member), { headers: noStore })
+  } catch (error) {
+    console.error('PATCH team access failed:', error)
+    return unavailable('Gagal menyimpan akses Staff', 500)
+  }
+}

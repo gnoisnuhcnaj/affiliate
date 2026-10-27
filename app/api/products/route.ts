@@ -15,12 +15,14 @@ import { extensionFor, validatePhoto } from '@/lib/photos'
 import { effectiveProductLinks, platformLinkError } from '@/lib/products'
 import { memberNameMap, picDisplayName } from '@/lib/pic'
 import { photoPublicUrl, r2Configured, uploadPhoto } from '@/lib/r2'
-import { requireAffiliateLinkAccess, requireRole } from '@/lib/api-auth-middleware'
+import { requireAffiliateLinkAccess, requirePagePermission } from '@/lib/api-auth-middleware'
 
 export const dynamic = 'force-dynamic'
 
 export async function GET() {
   try {
+    const auth = await requirePagePermission('/brand-product', 'view')
+    if (!auth.ok) return auth.response
     const db = await getDbOrThrow()
     const [all, linkRows] = await Promise.all([
       db.select().from(products).orderBy(desc(products.createdAt)),
@@ -64,7 +66,7 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     // Auth check for write operation
-    const auth = await requireRole('editor')
+    const auth = await requirePagePermission('/brand-product', 'edit')
     if (!auth.ok) return auth.response
 
     if (!r2Configured()) {

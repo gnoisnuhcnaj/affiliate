@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
-import { requireRole } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
 import { objectStorageConfigured, probeStorageObject } from '@/lib/r2'
 import { auditMediaPage, readMediaInventory } from '@/lib/media-storage-audit'
 
@@ -9,7 +9,7 @@ let running = false
 
 /** Admin inspection only: SELECT references + bounded S3 HEAD; never repairs media. */
 export async function GET(request: Request) {
-  const auth = await requireRole('admin')
+  const auth = await requirePagePermission('/content', 'manage')
   if (!auth.ok) return auth.response
   const query = new URL(request.url).searchParams
   const rawLimit = query.get('limit') ?? '50'

@@ -19,6 +19,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { type PicMemberOption } from './content-upload-sheet'
 import { Autocomplete } from './autocomplete-combobox'
 import { useCurrentUser } from '@/hooks/use-current-user'
+import { hasPagePermission } from '@/lib/pages'
 import type { AccountView } from '@/lib/api-accounts'
 import { USERNAME_SOURCE_PLATFORM, usernamesForPlatform } from '@/lib/account-options'
 import { ACCOUNTS_API } from '@/lib/api-paths'
@@ -62,16 +63,12 @@ export function AccountFormDialog({
   // PIC = a team member ('' = none, the field is optional on accounts).
   const [picMemberId, setPicMemberId] = useState('')
   const [status, setStatus] = useState('active')
-  // Payout eligibility + KTP identity (2026-09-30). Admin-only; see the gate
-  // below. Kept as plain text state like the rest of this form.
+  // Payout eligibility + KTP identity (2026-09-30). Manage-only.
   const [commissionVerified, setCommissionVerified] = useState('unknown')
   const [ktpName, setKtpName] = useState('')
   const [ktpNumber, setKtpNumber] = useState('')
-  // Whether this person may fill those fields. Fail-open while the session
-  // resolves (`user === null`), the same call `affiliate-link-section.tsx`
-  // makes — a local dev session with no identity still sees the whole form.
   const { user: currentUser } = useCurrentUser()
-  const isAdmin = currentUser === null || currentUser.role === 'admin'
+  const canManage = currentUser !== null && hasPagePermission(currentUser, '/accounts', 'manage')
   // Active human members are the PIC pick pool — same contract as the
   // other PIC selects (listHumanMembers on the server).
   const [picMembers, setPicMembers] = useState<PicMemberOption[]>([])
@@ -95,14 +92,13 @@ export function AccountFormDialog({
   useEffect(() => {
     if (!open) return
     let cancelled = false
-    fetch('/api/team')
+    fetch('/api/options?scope=accounts')
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (cancelled || !data?.members) return
         setPicMembers(
-          (data.members as Array<{ id: string; name: string; type: string; status: string }>)
-            .filter((m) => m.type === 'human' && m.status === 'active')
-            .map((m) => ({ id: m.id, name: m.name })),
+          (data.members as Array<{ id: string; name: string }>)
+            .map((member) => ({ id: member.id, name: member.name })),
         )
       })
       .catch(() => {})
@@ -125,19 +121,16 @@ export function AccountFormDialog({
     // Blank rather than the stored value for a NON-admin: the server withholds
     // these fields from them entirely (they arrive null), so seeding the field
     // with anything would invite them to type a replacement and be refused.
-    setKtpName(isAdmin ? (account?.ktpName ?? '') : '')
-    setKtpNumber(isAdmin ? (account?.ktpNumber ?? '') : '')
+    setKtpName(canManage ? (account?.ktpName ?? '') : '')
+    setKtpNumber(canManage ? (account?.ktpNumber ?? '') : '')
     setAttempted(false)
     resetPlatformField()
     resetUsernameField()
     resetEmailField()
     resetPasswordField()
-  // `isAdmin` is deliberately NOT a dependency. It starts as `true` while the
-    // session resolves (the fail-open call) and settles to the real role right
-    // after, so listing it would wipe the operator's half-typed form one frame
-    // after they opened it. The KTP fields it guards are seeded from whatever
-    // the server actually sent — null for a non-admin — which is the value that
-    // matters, not the local role flag.
+  // `canManage` is deliberately NOT a dependency. The server only sends KTP
+    // fields to authorized users, so the values seeded here are the source of
+    // truth and a late identity fetch must not wipe a half-typed form.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, account, resetPlatformField, resetUsernameField, resetEmailField, resetPasswordField])
 
@@ -194,10 +187,9 @@ export function AccountFormDialog({
         // '' clears the PIC; the server snapshots the member name into `pic`.
         payload.picMemberId = picMemberId || null
         payload.status = status
-        // Sent only by an admin (2026-09-30). Omitted — not sent-blank — for
-        // anyone else: an editor editing a caption must not trip the server's
-        // 403 by carrying fields they were never allowed to write.
-        if (isAdmin) {
+        // Sent only with Manage (2026-09-30). Omitted for everyone else so
+        // these sensitive fields never accompany ordinary account edits.
+        if (canManage) {
           payload.commissionVerified = commissionVerified
           payload.ktpName = ktpName.trim() || null
           payload.ktpNumber = ktpNumber.trim() || null
@@ -430,7 +422,7 @@ export function AccountFormDialog({
                   terverifikasi": the first needs someone to look, the second
                   needs the platform's own KYC flow. Collapsing them would make
                   an unchecked account look like a rejected one. */}
-              {isAdmin && (
+              {canManage && (
                 <>
                   <Field>
                     <FieldLabel>Verifikasi komisi</FieldLabel>

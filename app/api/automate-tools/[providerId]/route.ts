@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
-import { requireRole } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
 import { credentialsUnavailableResponse } from '@/lib/api-accounts'
 import { removeEngineKey, setEngineAccountName, setEngineKey } from '@/lib/api-automate-tools'
 import { logActivity } from '@/lib/activity-log'
@@ -20,7 +20,7 @@ export const dynamic = 'force-dynamic'
  * Auto Schedule page can replace it.
  */
 export async function PUT(request: Request, { params }: { params: Promise<{ providerId: string }> }) {
-  const auth = await requireRole('admin')
+  const auth = await requirePagePermission('/accounts', 'manage')
   if (!auth.ok) return auth.response
 
   // Checked BEFORE the body and before the db: without this secret the value
@@ -62,7 +62,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ prov
  * key does.
  */
 export async function PATCH(request: Request, { params }: { params: Promise<{ providerId: string }> }) {
-  const auth = await requireRole('admin')
+  const auth = await requirePagePermission('/accounts', 'manage')
   if (!auth.ok) return auth.response
 
   const { providerId } = await params
@@ -94,7 +94,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ pr
  * falls through rather than failing.
  */
 export async function DELETE(_request: Request, { params }: { params: Promise<{ providerId: string }> }) {
-  const auth = await requireRole('admin')
+  const auth = await requirePagePermission('/accounts', 'manage')
   if (!auth.ok) return auth.response
 
   const { providerId } = await params

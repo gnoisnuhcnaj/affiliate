@@ -4,11 +4,11 @@ import { PAGE_GROUPS, ALL_PAGE_KEYS, canAccessPage } from '@/lib/pages'
 
 const source = readFileSync(new URL('../components/app-sidebar.tsx', import.meta.url), 'utf8')
 describe('four sidebar sections', () => {
-  it('groups the requested destinations without changing governed page keys', () => {
+  it('keeps navigation groups while governing Overview and Documentation too', () => {
     expect(PAGE_GROUPS.map(group => group.pages.map(page => page.key))).toEqual([
       ['/content', '/brand-product', '/uploaded'], ['/creator-space'], ['/auto-comment', '/hunting'], ['/accounts', '/team'],
     ])
-    expect([...ALL_PAGE_KEYS].sort()).toEqual(['/accounts', '/auto-comment', '/brand-product', '/content', '/creator-space', '/hunting', '/team', '/uploaded'].sort())
+    expect([...ALL_PAGE_KEYS].sort()).toEqual(['/', '/docs', '/accounts', '/auto-comment', '/brand-product', '/content', '/creator-space', '/hunting', '/team', '/uploaded'].sort())
     expect(source).toContain('index === 0 ? [OverviewItem] : []')
     expect(source).toContain('index === PAGE_GROUPS.length - 1 ? [DocsItem] : []')
   })
@@ -23,7 +23,8 @@ describe('four sidebar sections', () => {
     expect(disabled).toContain('tooltip={`${item.label} — ${item.disabledReason}`}')
     expect(disabled).not.toMatch(/<Link|href=|onClick=|disabled=\{true\}/)
     expect(source).toContain("['/auto-comment', '/hunting'].includes(page.key)")
-    expect(source).toContain('item.disabledReason || canAccessPage')
+    expect(source).toContain("!!user && hasPagePermission(user, item.href, 'view')")
+    expect(source).not.toContain('item.disabledReason || canAccessPage')
   })
 
   it('replaces Account icon but keeps normal destination links and existing page authority', () => {

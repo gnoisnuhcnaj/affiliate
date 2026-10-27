@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
-import { requireRole } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
 import { pollDeviceConnect } from '@/lib/api-automate-tools'
 
 export const dynamic = 'force-dynamic'
@@ -18,7 +18,7 @@ export const dynamic = 'force-dynamic'
  * apart from a transport problem (502), which IS worth retrying.
  */
 export async function POST(request: Request, { params }: { params: Promise<{ providerId: string }> }) {
-  const auth = await requireRole('admin')
+  const auth = await requirePagePermission('/accounts', 'manage')
   if (!auth.ok) return auth.response
 
   const { providerId } = await params

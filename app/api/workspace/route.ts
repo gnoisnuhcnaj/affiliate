@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
-import { requireAuth, requireRole } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
+import { hasPagePermission } from '@/lib/pages'
 import { buildWorkspacePayload } from '@/lib/workspace-server'
 
 export const dynamic = 'force-dynamic'
@@ -20,22 +21,20 @@ export const dynamic = 'force-dynamic'
  * needs the same payload on the server — see that module for why one source
  * matters here.
  *
- * Read-only, so it needs authentication but no particular role: a viewer
- * follows along without being able to publish. `canEdit` is sent for display
- * only — every write route gates on its own.
+ * View-level access is sufficient to follow along; write routes gate
+ * independently. Payload assembly stays read-only when the member cannot edit.
  */
 export async function GET() {
   try {
-    const denied = await requireAuth()
-    if (denied) return denied
+    const gate = await requirePagePermission('/content', 'view')
+    if (!gate.ok) return gate.response
 
     // Resolved on the server from the session's CURRENT role, so a demotion
     // takes effect on the next request instead of lingering in a client flag.
-    const gate = await requireRole('editor')
-    const canEdit = gate.ok
+    const canEdit = hasPagePermission(gate.member, '/content', 'edit')
 
     const db = await getDbOrThrow()
-    const payload = await buildWorkspacePayload(db)
+    const payload = await buildWorkspacePayload(db, { readOnly: !canEdit })
 
     return NextResponse.json({ ...payload, canEdit })
   } catch (error) {

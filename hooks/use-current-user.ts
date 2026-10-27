@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { useRouter } from 'next/navigation'
+import type { PagePermissions } from '@/lib/pages'
 
 export interface CurrentUser {
   id: string
@@ -12,6 +13,8 @@ export interface CurrentUser {
   role: 'admin' | 'editor' | 'viewer'
   /** Governed pages this member may open (lib/pages.ts). Null/undefined = all pages. */
   allowedPages?: string[] | null
+  pagePermissions?: PagePermissions | null
+  accountLevel?: 'founder' | 'admin'
   /**
    * May edit a product's affiliate links (admin-granted). Present on the
    * /api/auth/identity payload because memberColumns includes it; absent means

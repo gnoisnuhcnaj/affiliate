@@ -84,8 +84,14 @@ describe('canEditAffiliateLinks (predikat bersama UI & server)', () => {
     expect(canEditAffiliateLinks({ role: 'editor', canManageAffiliateLinks: false })).toBe(false)
   })
 
-  it('viewer ditolak walau flag-nya hidup', () => {
+  it('viewer ditolak walau flag-nya hidup pada pemetaan legacy', () => {
     expect(canEditAffiliateLinks({ role: 'viewer', canManageAffiliateLinks: true })).toBe(false)
+  })
+
+  it('explicit page Edit plus flag permits any account role; page View does not', () => {
+    expect(canEditAffiliateLinks({ role: 'viewer', pagePermissions: { '/brand-product': 'edit' }, canManageAffiliateLinks: true })).toBe(true)
+    expect(canEditAffiliateLinks({ role: 'viewer', pagePermissions: { '/brand-product': 'view' }, canManageAffiliateLinks: true })).toBe(false)
+    expect(canEditAffiliateLinks({ role: 'admin', pagePermissions: { '/brand-product': 'view' }, canManageAffiliateLinks: false })).toBe(false)
   })
 
   it('flag yang tidak ada dianggap tidak punya hak — jangan pernah jadi izin', () => {

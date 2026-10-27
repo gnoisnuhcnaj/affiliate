@@ -22,12 +22,13 @@ describe('Creator Space submit feedback', () => {
     expect(status.querySelectorAll('p')).toHaveLength(1)
   })
 
-  it('shows a single success line and retains transparent dialog styling', () => {
+  it('shows a single success line without removing the dialog surface', () => {
     render(<CreatorSpaceSubmitFeedback status="success" />)
 
     expect(statusContainer().textContent).toBe('Kiriman berhasil dikirim')
     expect(statusContainer().querySelector('svg.text-success')).not.toBeNull()
-    expect(CREATOR_SPACE_SUBMIT_SUCCESS_DIALOG_CLASS).toContain('bg-transparent')
+    expect(CREATOR_SPACE_SUBMIT_SUCCESS_DIALOG_CLASS).not.toContain('bg-transparent')
+    expect(CREATOR_SPACE_SUBMIT_SUCCESS_DIALOG_CLASS).not.toContain('ring-0')
   })
 
   it('shows the actual error with a red X and uses assertive live feedback', () => {

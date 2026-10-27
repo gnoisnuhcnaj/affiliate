@@ -3,7 +3,7 @@ const mocks = vi.hoisted(() => ({ freelancer: vi.fn(), staff: vi.fn(), access: v
 vi.mock('next/navigation', () => ({ redirect: (url: string) => { throw new Error(`redirect:${url}`) } }))
 vi.mock('next/headers', () => ({ cookies: async () => ({ get: mocks.cookie }) }))
 vi.mock('@/lib/creator-portal-auth', () => ({ requireCreatorPortal: mocks.freelancer }))
-vi.mock('@/lib/api-auth-middleware', () => ({ requireRole: mocks.staff }))
+vi.mock('@/lib/api-auth-middleware', () => ({ requirePagePermission: mocks.staff }))
 vi.mock('@/lib/page-access', () => ({ requirePageAccess: mocks.access }))
 vi.mock('@/db', () => ({ getDbOrThrow: mocks.db }))
 vi.mock('@/components/creator-space-portal', () => ({ CreatorSpacePortal: () => null }))
@@ -18,11 +18,11 @@ describe('unified Creator Space page', () => {
     expect(mocks.staff).not.toHaveBeenCalled()
     expect(mocks.db).not.toHaveBeenCalled()
   })
-  it('serves staff review only after the editor gate and canonical page grant', async () => {
+  it('serves staff review only after the page View gate and canonical grant', async () => {
     mocks.freelancer.mockResolvedValue({ ok: false })
-    mocks.staff.mockResolvedValue({ ok: true, role: 'editor', member: { id: 'staff-demo' } })
+    mocks.staff.mockResolvedValue({ ok: true, role: 'editor', member: { id: 'staff-demo', role: 'viewer', pagePermissions: { '/creator-space': 'view' } } })
     await Page({ searchParams: Promise.resolve({}) })
-    expect(mocks.staff).toHaveBeenCalledWith('editor')
+    expect(mocks.staff).toHaveBeenCalledWith('/creator-space', 'view')
     expect(mocks.access).toHaveBeenCalledWith('/creator-space')
     expect(mocks.db).toHaveBeenCalledTimes(1)
   })

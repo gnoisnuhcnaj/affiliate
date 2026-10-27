@@ -2,13 +2,12 @@ import 'server-only'
 import { cookies } from 'next/headers'
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
-import { requireRoleWithToken } from './api-auth-middleware'
+import { requirePagePermissionWithToken } from './api-auth-middleware'
 import { SESSION_COOKIE } from './dashboard-auth'
 import { creatorPortalIdentity } from './creator-portal-auth'
 import { CREATOR_PORTAL_COOKIE } from './creator-portal-session'
 import { sameOriginMutation } from './auth/request-security'
 import { discussionNotifications } from './discussion-followers'
-import { canAccessPage } from './pages'
 import { creatorSpaceListenerReady, subscribeCreatorSpace, type CreatorSpaceChange } from './creator-space-events'
 
 export async function creatorSpaceStream(request: Request, mode: 'staff' | 'creator') {
@@ -22,8 +21,8 @@ export async function creatorSpaceStream(request: Request, mode: 'staff' | 'crea
       const identity = await creatorPortalIdentity(db, token)
       return identity ? { ownerId: identity.id } : null
     }
-    const gate = await requireRoleWithToken('editor', token, db)
-    return gate.ok && canAccessPage(gate.member.allowedPages, gate.role, '/creator-space') ? { ownerId: null, staffId: gate.member.id } : null
+    const gate = await requirePagePermissionWithToken('/creator-space', 'view', token, db)
+    return gate.ok ? { ownerId: null, staffId: gate.member.id } : null
   }
   const principal = await authorize()
   if (!principal) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })

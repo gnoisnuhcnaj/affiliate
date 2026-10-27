@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
-import { requireAuth } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
 import { listSnapshots } from '@/lib/api-unggahan-metrics'
 
 export const dynamic = 'force-dynamic'
@@ -8,8 +8,8 @@ export const dynamic = 'force-dynamic'
 /** Snapshot history of one Unggahan, newest first — powers the detail sheet. */
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const denied = await requireAuth()
-    if (denied) return denied
+    const gate = await requirePagePermission('/uploaded', 'view')
+    if (!gate.ok) return gate.response
 
     const db = await getDbOrThrow()
     const { id } = await params

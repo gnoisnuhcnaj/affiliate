@@ -1,11 +1,11 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
-import { requireRole } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
 import { dispatchQueueMain, reconcileProviders } from '@/lib/provider-dispatch'
 
 /** Legacy batch approval shares the same claim/media/provider path as Auto Post. */
 export async function POST(request: Request) {
-  const auth = await requireRole('editor')
+  const auth = await requirePagePermission('/content', 'edit')
   if (!auth.ok) return auth.response
   const body = await request.json().catch(() => null) as { ids?: unknown } | null
   const ids = Array.isArray(body?.ids) ? body.ids.filter((id): id is string => typeof id === 'string' && id.length > 0) : []
@@ -25,7 +25,7 @@ export async function POST(request: Request) {
 
 /** Read back every provider using each stage's pinned target, not current account links. */
 export async function PATCH() {
-  const auth = await requireRole('editor')
+  const auth = await requirePagePermission('/content', 'edit')
   if (!auth.ok) return auth.response
   try {
     const outcomes = await reconcileProviders(await getDbOrThrow())

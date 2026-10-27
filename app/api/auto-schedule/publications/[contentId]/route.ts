@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
-import { requireAuth, requireRole } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
 import { getPublicationView, sanitizeCommentBlocks, savePublication } from '@/lib/publication-draft'
 
 /**
@@ -12,8 +12,8 @@ import { getPublicationView, sanitizeCommentBlocks, savePublication } from '@/li
  */
 
 export async function GET(_request: Request, context: { params: Promise<{ contentId: string }> }) {
-  const denied = await requireAuth()
-  if (denied) return denied
+  const denied = await requirePagePermission('/content', 'view')
+  if (!denied.ok) return denied.response
 
   const { contentId } = await context.params
   try {
@@ -28,7 +28,7 @@ export async function GET(_request: Request, context: { params: Promise<{ conten
 }
 
 export async function PATCH(request: Request, context: { params: Promise<{ contentId: string }> }) {
-  const auth = await requireRole('editor')
+  const auth = await requirePagePermission('/content', 'edit')
   if (!auth.ok) return auth.response
 
   const { contentId } = await context.params

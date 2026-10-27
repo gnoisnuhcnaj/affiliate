@@ -40,6 +40,7 @@ import { CAROUSEL_DRAWER_WIDTH } from './product-detail-drawer'
 import { formatDateTime } from '@/lib/format'
 import { platformLinkError } from '@/lib/products'
 import { useCurrentUser } from '@/hooks/use-current-user'
+import { hasPagePermission } from '@/lib/pages'
 
 // Detail drawer for a REGISTRY product (Brand Product page). Visual design
 // mirrors ProductDetailDrawer (photo drawer on the Content page) exactly.
@@ -131,10 +132,11 @@ export function ProductRegistryDrawer({ product, open, onClose, brandOptions = [
     resetPicField()
   }
 
-  // Viewer sees the drawer read-only; editor and above may edit the ordinary
-  // product fields. Affiliate links carry their own, narrower permission.
+  // View is read-only; Edit updates product metadata; Manage adds deletion.
+  // Affiliate links additionally require their narrower entitlement.
   const { user: currentUser } = useCurrentUser()
-  const canEdit = currentUser === null || currentUser.role !== 'viewer'
+  const canEdit = currentUser !== null && hasPagePermission(currentUser, '/brand-product', 'edit')
+  const canManage = currentUser !== null && hasPagePermission(currentUser, '/brand-product', 'manage')
 
   if (!product) return null
 
@@ -170,6 +172,7 @@ export function ProductRegistryDrawer({ product, open, onClose, brandOptions = [
   }
 
   const handleSave = async () => {
+    if (!canEdit) return
     setAttempted(true)
     if (!name.trim() || !brand?.trim() || !shopeeLink.trim() || !picMemberId) return
     if (blocked) return
@@ -212,6 +215,7 @@ export function ProductRegistryDrawer({ product, open, onClose, brandOptions = [
   }
 
   const handleDelete = async () => {
+    if (!canManage) return
     setConfirmDelete(false)
     setDeleting(true)
     try {
@@ -403,9 +407,9 @@ export function ProductRegistryDrawer({ product, open, onClose, brandOptions = [
               <Button variant="outline" onClick={resetDrafts} disabled={saving}>
                 Batal
               </Button>
-              <Button variant="destructive" onClick={() => setConfirmDelete(true)} disabled={saving || deleting}>
+              {canManage && <Button variant="destructive" onClick={() => setConfirmDelete(true)} disabled={saving || deleting}>
                 Hapus Produk
-              </Button>
+              </Button>}
               {/* Never disabled for validation — repo convention: let the click
                   land, then show what is missing. Disabled only while in-flight. */}
               <Button onClick={() => void handleSave()} disabled={saving}>
@@ -417,14 +421,14 @@ export function ProductRegistryDrawer({ product, open, onClose, brandOptions = [
               <Button variant="outline" onClick={onClose}>
                 Tutup
               </Button>
-              <Button variant="destructive" onClick={() => setConfirmDelete(true)} disabled={deleting}>
+              {canManage && <Button variant="destructive" onClick={() => setConfirmDelete(true)} disabled={deleting}>
                 Hapus Produk
-              </Button>
+              </Button>}
             </>
           )}
         </DrawerFooter>
 
-        <AlertDialog open={confirmDelete} onOpenChange={(open) => !open && setConfirmDelete(false)}>
+        <AlertDialog open={canManage && confirmDelete} onOpenChange={(open) => { if (!open && canManage) setConfirmDelete(false) }}>
           <AlertDialogContent>
             <AlertDialogHeader>
               <AlertDialogTitle>Hapus produk ini?</AlertDialogTitle>

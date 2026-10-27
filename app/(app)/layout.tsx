@@ -2,7 +2,7 @@ import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { StaffDiscussionNotifications } from '@/components/discussion-notifications'
 import { AppSidebar } from '@/components/app-sidebar'
 import { MotionProvider } from '@/components/motion-provider'
-import { requirePageAccess } from '@/lib/page-access'
+import { requireDashboardSession } from '@/lib/page-access'
 import { connection } from 'next/server'
 
 /**
@@ -17,7 +17,7 @@ import { connection } from 'next/server'
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   // Authentication needs runtime secrets; never evaluate it during prerendering.
   await connection()
-  await requirePageAccess('overview')
+  await requireDashboardSession()
   return (
     <MotionProvider>
       <StaffDiscussionNotifications />

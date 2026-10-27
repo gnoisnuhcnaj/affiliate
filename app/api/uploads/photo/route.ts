@@ -5,7 +5,7 @@ import { stagedMediaUploads } from '@/db/schema'
 import { stagedObjectKey } from '@/lib/media-object-key'
 import { extensionFor, validatePhoto } from '@/lib/photos'
 import { r2Configured, uploadPhoto } from '@/lib/r2'
-import { requireRole } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
 
 export const dynamic = 'force-dynamic'
 
@@ -17,7 +17,7 @@ export const dynamic = 'force-dynamic'
  */
 export async function POST(request: Request) {
   try {
-    const auth = await requireRole('editor')
+    const auth = await requirePagePermission('/content', 'edit')
     if (!auth.ok) return auth.response
 
     if (!r2Configured()) {

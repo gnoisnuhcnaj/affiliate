@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
-import { requireRole } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
 import { rebuildQueue } from '@/lib/api-auto-schedule'
 
 /**
@@ -23,7 +23,7 @@ import { rebuildQueue } from '@/lib/api-auto-schedule'
  * always attributable to someone doing something.
  */
 export async function POST() {
-  const auth = await requireRole('editor')
+  const auth = await requirePagePermission('/content', 'edit')
   if (!auth.ok) return auth.response
 
   try {

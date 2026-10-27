@@ -31,6 +31,7 @@ export function ProductPhotoPicker({
   accept = 'image/jpeg,image/png,image/webp',
   previewKind = 'photo',
   progress = null,
+  onVideoPreviewFrame,
 }: {
   /** Preview of the current (or most recent) selection; null shows the empty state. */
   previewUrl: string | null
@@ -49,6 +50,7 @@ export function ProductPhotoPicker({
   accept?: string
   /** Render the preview as a playable <video> instead of an <img>. */
   previewKind?: 'photo' | 'video'
+  onVideoPreviewFrame?: (src: string, time: number) => void
   /** 0..100 upload bar over the preview (reel staging); null hides it. */
   progress?: number | null
 }) {
@@ -86,6 +88,10 @@ export function ProductPhotoPicker({
               src={previewUrl}
               controls
               playsInline
+              preload="auto"
+              onLoadedData={event => onVideoPreviewFrame?.(previewUrl, event.currentTarget.currentTime)}
+              onSeeked={event => onVideoPreviewFrame?.(previewUrl, event.currentTarget.currentTime)}
+              onPause={event => onVideoPreviewFrame?.(previewUrl, event.currentTarget.currentTime)}
               className="h-full w-full object-contain"
             />
           ) : (

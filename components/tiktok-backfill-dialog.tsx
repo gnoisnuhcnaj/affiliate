@@ -35,7 +35,7 @@ import { toast } from 'sonner'
 import { platformLogo } from '@/lib/platform-logo'
 import { detectPlatformByMarker, requireSafeLink } from '@/lib/link-validation'
 import { normalizeUsername } from '@/lib/auto-schedule'
-import { ACCOUNTS_API, AUTO_SCHEDULE_BACKFILL_API } from '@/lib/api-paths'
+import { AUTO_SCHEDULE_BACKFILL_API } from '@/lib/api-paths'
 import { samePlatform, toAccountOptions } from '@/lib/account-options'
 import { toDatetimeLocalValue } from '@/lib/wib-time'
 import { Pattern as MonthYearPicker } from './examples/c-calendar-26'
@@ -144,7 +144,7 @@ export function TiktokBackfillDialog({
     if (!entry) return
     void (async () => {
       try {
-        const res = await fetch(ACCOUNTS_API)
+        const res = await fetch('/api/options?scope=content')
         if (!res.ok) return
         const data = (await res.json()) as { accounts?: Array<{ id: string; username: string; platform: string; archivedAt: string | null }> }
         const tiktok = toAccountOptions((data.accounts ?? []).filter((a) => samePlatform(a.platform, 'tiktok')))

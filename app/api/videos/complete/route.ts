@@ -3,7 +3,7 @@ import { getDbOrThrow } from '@/db'
 import { stagedMediaUploads } from '@/db/schema'
 import { and, eq, isNull } from 'drizzle-orm'
 import { requireOwnedStagedMedia } from '@/lib/staged-media'
-import { requireRole } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
 import { completeVideoUpload } from '@/lib/r2'
 import { safeVideoKey } from '@/lib/video-upload'
 
@@ -12,7 +12,7 @@ export const dynamic = 'force-dynamic'
 /** Seal a multipart upload after all parts are PUT. Returns the storage key. */
 export async function POST(request: Request) {
   try {
-    const auth = await requireRole('editor')
+    const auth = await requirePagePermission('/content', 'edit')
     if (!auth.ok) return auth.response
 
     const body = (await request.json().catch(() => null)) as

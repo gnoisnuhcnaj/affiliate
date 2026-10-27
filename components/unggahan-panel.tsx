@@ -66,9 +66,9 @@ import { TAG_BADGE_VARIANTS } from '@/lib/tag-registry'
 import { businessDateToday } from '@/lib/day-window'
 import { formatWibRecorded } from '@/lib/wib-time'
 import { toAccountOptions } from '@/lib/account-options'
-import { ACCOUNTS_API } from '@/lib/api-paths'
 import { productIsCarted } from '@/lib/cart-status'
 import { useCurrentUser } from '@/hooks/use-current-user'
+import { hasPagePermission } from '@/lib/pages'
 import { usePersistentColumnSizing } from '@/hooks/use-persistent-column-sizing'
 import { AttemptHistoryDialog } from './attempt-history-dialog'
 import { CommerceInputDialog } from './commerce-input-dialog'
@@ -282,6 +282,9 @@ export function UnggahanPanel({ initialCartIncomplete = false }: { initialCartIn
   // grid has no other use for it, and `useCurrentUser` caches at module level,
   // so the sidebar's own reads share this one request rather than adding one.
   const { user: currentUser } = useCurrentUser()
+  const canEditUploaded = currentUser !== null && hasPagePermission(currentUser, '/uploaded', 'edit')
+  const canManageUploaded = currentUser !== null && hasPagePermission(currentUser, '/uploaded', 'manage')
+  const canViewUploaded = currentUser !== null && hasPagePermission(currentUser, '/uploaded', 'view')
   const [rows, setRows] = useState<UnggahanData[] | null>(null)
   const [libraryItems, setLibraryItems] = useState<ContentOption[]>([])
   const [productOptions, setProductOptions] = useState<ProductOption[]>([])
@@ -297,6 +300,9 @@ export function UnggahanPanel({ initialCartIncomplete = false }: { initialCartIn
   const [historyTarget, setHistoryTarget] = useState<UnggahanData | null>(null)
   const [attemptTarget, setAttemptTarget] = useState<UnggahanData | null>(null)
   const [bulkRefreshing, setBulkRefreshing] = useState(false)
+  // Declared with the other state so the loader callback never closes over a
+  // setter declared later in the render.
+  const [rowSelection, setRowSelection] = useState<RowSelectionState>({})
 
   // Filters
   const [platformFilter, setPlatformFilter] = useState(initialCartIncomplete ? 'tiktok' : 'all')
@@ -307,44 +313,50 @@ export function UnggahanPanel({ initialCartIncomplete = false }: { initialCartIn
   const [sortOrder, setSortOrder] = useState<'desc' | 'asc'>('desc')
 
   const load = useCallback(async () => {
+    if (!canViewUploaded) {
+      setRows([])
+      setLibraryItems([])
+      setProductOptions([])
+      setAccounts([])
+      setActiveMembers([])
+      setRowSelection({})
+      setDialogOpen(false)
+      setEditing(null)
+      setPendingDelete(null)
+      setCommerceTarget(null)
+      setHistoryTarget(null)
+      setAttemptTarget(null)
+      setError(false)
+      return
+    }
     try {
-      const [uRes, iRes, aRes, pRes, tRes] = await Promise.all([
+      const [uRes, optionsRes] = await Promise.all([
         fetch('/api/unggahan'),
-        fetch('/api/contents'),
-        // Registry Akun (ADR-0009) — archived rows are not publishable.
-        fetch(ACCOUNTS_API),
-        fetch('/api/products'),
-        fetch('/api/team'),
+        fetch('/api/options?scope=uploaded'),
       ])
-      const uData = await uRes.json()
-      const iData = await iRes.json()
-      const aData = await aRes.json()
-      const pData = await pRes.json()
-      const tData = await tRes.json()
+      if (!uRes.ok) throw new Error('Gagal memuat unggahan')
+      const uData = await uRes.json() as { unggahan?: unknown[] }
+      if (!optionsRes.ok) throw new Error('Gagal memuat opsi unggahan')
+      const optionsData = await optionsRes.json() as {
+        contents?: Array<{ id: string; title?: string | null; contentCode?: string | null; productIds?: string[]; jenis?: string; primaryBrand?: string | null; primaryProductName?: string | null }>
+        products?: Array<{ id: string; brand: string; name: string; effectiveShopeeLink?: string | null; effectiveTiktokLink?: string | null }>
+        accounts?: Array<{ id: string; username: string; platform: string }>
+        picMembers?: Array<{ id: string; name: string }>
+      }
       setRows((uData.unggahan ?? []) as UnggahanData[])
       // Library picker options keyed by ID (labels can duplicate). The item's
       // featured product ids (ADR-0008) drive the Product field's cascade.
       setLibraryItems(
-        ((iData.contents ?? []) as Array<{ id: string; judul?: string | null; contentCode?: string | null; products?: Array<{ productId?: string | null; brand?: string | null; productName?: string | null }>; jenis?: string }>).map(
-          (p) => ({
-            id: p.id,
-            name: libraryItemLabel(p),
-            type: p.jenis ?? '',
-            contentCode: p.contentCode ?? null,
-            productIds: (p.products ?? []).map((x) => x.productId).filter((id): id is string => !!id),
-          }),
-        ),
+        (optionsData.contents ?? []).map((content) => ({
+          id: content.id,
+          name: libraryItemLabel({ judul: content.title, contentCode: content.contentCode, brand: content.primaryBrand, productName: content.primaryProductName }),
+          type: content.jenis ?? '',
+          contentCode: content.contentCode ?? null,
+          productIds: content.productIds ?? [],
+        })),
       )
       setProductOptions(
-        (
-          (pData.products ?? []) as Array<{
-            id: string
-            brand: string
-            name: string
-            effectiveShopeeLink?: string | null
-            effectiveTiktokLink?: string | null
-          }>
-        ).map((p) => ({
+        (optionsData.products ?? []).map((p) => ({
           id: p.id,
           name: p.name,
           brand: p.brand,
@@ -353,23 +365,31 @@ export function UnggahanPanel({ initialCartIncomplete = false }: { initialCartIn
         })),
       )
       // Registry rows speak `username`; the picker option stays `name`.
-      setAccounts(toAccountOptions(aData.accounts ?? []))
-      // Only active members can be picked as PIC; deactivated ones stay
+      setAccounts(toAccountOptions((optionsData.accounts ?? []).map((account) => ({ ...account, archivedAt: null }))))
+      // Uploaded options return active human PICs only; deactivated members stay
       // resolvable in existing rows via the list API's picName enrichment.
-      setActiveMembers(
-        ((tData.members ?? []) as Array<{ id: string; name: string; type: string; status: string }>)
-          .filter((m) => m.status === 'active')
-          .map((m) => ({ id: m.id, name: m.name, type: m.type })),
-      )
+      setActiveMembers((optionsData.picMembers ?? []).map((member) => ({ ...member, type: 'human' })))
       setError(false)
     } catch {
       setError(true)
     }
-  }, [])
+  }, [canViewUploaded])
 
   useEffect(() => {
     void load()
   }, [load])
+
+  useEffect(() => {
+    if (canEditUploaded) return
+    setRowSelection({})
+    setEditing(null)
+    setDialogOpen(false)
+    setCommerceTarget(null)
+  }, [canEditUploaded])
+
+  useEffect(() => {
+    if (!canManageUploaded) setPendingDelete(null)
+  }, [canManageUploaded])
 
   const filtered = useMemo(() => {
     if (!rows) return []
@@ -428,8 +448,6 @@ export function UnggahanPanel({ initialCartIncomplete = false }: { initialCartIn
   // v9's `RowSelectionState` is a `Record<rowId, true>` — membership IS the value,
   // so a row is selected exactly when its id is a key. That replaces the old
   // `Set<string>` plus three hand-written toggle helpers.
-  const [rowSelection, setRowSelection] = useState<RowSelectionState>({})
-
   useEffect(() => {
     setRowSelection({})
   }, [platformFilter, cartIncompleteFilter, tagFilter, range])
@@ -461,6 +479,7 @@ export function UnggahanPanel({ initialCartIncomplete = false }: { initialCartIn
 
   const [syncingIds, setSyncingIds] = useState<Set<string>>(new Set())
   const refreshOne = useCallback(async (id: string) => {
+    if (!canEditUploaded) return 'fail'
     setSyncingIds((previous) => new Set(previous).add(id))
     try {
       const res = await fetch(`/api/unggahan/${id}/refresh`, { method: 'POST' })
@@ -476,7 +495,7 @@ export function UnggahanPanel({ initialCartIncomplete = false }: { initialCartIn
       setSyncingIds((previous) => { const next = new Set(previous); next.delete(id); return next })
       void load()
     }
-  }, [load])
+  }, [canEditUploaded, load])
 
 
   /**
@@ -525,8 +544,8 @@ export function UnggahanPanel({ initialCartIncomplete = false }: { initialCartIn
     return [
       {
         id: 'select',
-        header: () => <DataGridTableRowSelectAll />,
-        cell: ({ row }) => <DataGridTableRowSelect row={row} />,
+        header: () => canEditUploaded ? <DataGridTableRowSelectAll /> : null,
+        cell: ({ row }) => canEditUploaded ? <DataGridTableRowSelect row={row} /> : null,
         size: 40,
         enableSorting: false,
         enableHiding: false,
@@ -909,9 +928,9 @@ export function UnggahanPanel({ initialCartIncomplete = false }: { initialCartIn
                   {u.latestMeasuredAt && <p>Data metrik: {formatWibRecorded(u.latestMeasuredAt)}</p>}
                 </TooltipContent>
               </Tooltip>
-              <Button variant="ghost" size="icon-sm" title="Sync metrik" disabled={queued || syncing} onClick={() => void refreshOne(u.id)}>
+              {canEditUploaded && <Button variant="ghost" size="icon-sm" title="Sync metrik" disabled={queued || syncing} onClick={() => void refreshOne(u.id)}>
                 <RefreshCw />
-              </Button>
+              </Button>}
             </div>
           )
         },
@@ -927,45 +946,46 @@ export function UnggahanPanel({ initialCartIncomplete = false }: { initialCartIn
           const attempts = u.failedAttempts?.length ?? 0
           return (
             <div className="flex justify-end gap-1">
-              <Button
+              {canViewUploaded && <Button
                 variant="ghost"
                 size="icon-sm"
                 title={attempts > 0 ? `${attempts} percobaan otomatis gagal` : 'Riwayat percobaan otomatis'}
-                onClick={() => setAttemptTarget(u)}
+                onClick={() => canViewUploaded && setAttemptTarget(u)}
               >
                 <TriangleAlert />
                 {attempts > 0 && (
                   <span className="text-xs text-amber-600 dark:text-amber-400">{attempts}</span>
                 )}
-              </Button>
-              <Button
+              </Button>}
+              {canViewUploaded && <Button
                 variant="ghost"
                 size="icon-sm"
                 title="Riwayat metrik"
-                onClick={() => setHistoryTarget(u)}
+                onClick={() => canViewUploaded && setHistoryTarget(u)}
               >
                 <History />
-              </Button>
-              <Button
+              </Button>}
+              {canEditUploaded && <Button
                 variant="ghost"
                 size="icon-sm"
                 title="Input angka penjualan"
                 onClick={() => setCommerceTarget(u)}
               >
                 <DollarSign />
-              </Button>
-              <Button
+              </Button>}
+              {canEditUploaded && <Button
                 variant="ghost"
                 size="icon-sm"
                 title="Edit"
                 onClick={() => {
+                  if (!canEditUploaded) return
                   setEditing(u)
                   setDialogOpen(true)
                 }}
               >
                 <Pencil />
-              </Button>
-              <Button
+              </Button>}
+              {canManageUploaded && <Button
                 variant="ghost"
                 size="icon-sm"
                 title="Hapus"
@@ -973,7 +993,7 @@ export function UnggahanPanel({ initialCartIncomplete = false }: { initialCartIn
                 onClick={() => setPendingDelete(u)}
               >
                 <Trash2 />
-              </Button>
+              </Button>}
             </div>
           )
         },
@@ -985,7 +1005,7 @@ export function UnggahanPanel({ initialCartIncomplete = false }: { initialCartIn
         minSize: 200,
       },
     ]
-  }, [extraMetricKeys, refreshOne, syncingIds])
+  }, [canEditUploaded, canManageUploaded, canViewUploaded, extraMetricKeys, refreshOne, syncingIds])
 
   // Column widths that outlive a reload, kept per signed-in person (2026-10-01).
   // Null until the session resolves — the hook then reads the key that matches
@@ -1007,7 +1027,7 @@ export function UnggahanPanel({ initialCartIncomplete = false }: { initialCartIn
     manualPagination: true,
     columns,
     getRowId: (u: UnggahanData) => u.id,
-    enableRowSelection: true,
+    enableRowSelection: canEditUploaded,
     state: { sorting, rowSelection, columnSizing },
     onSortingChange: setSorting,
     onRowSelectionChange: setRowSelection,
@@ -1015,7 +1035,7 @@ export function UnggahanPanel({ initialCartIncomplete = false }: { initialCartIn
   })
 
   const refreshSelected = async () => {
-    if (selectedIds.length === 0 || bulkRefreshing) return
+    if (!canEditUploaded || selectedIds.length === 0 || bulkRefreshing) return
     setBulkRefreshing(true)
     try {
       const outcomes: string[] = []
@@ -1037,6 +1057,7 @@ export function UnggahanPanel({ initialCartIncomplete = false }: { initialCartIn
   }
 
   const confirmDelete = async () => {
+    if (!canManageUploaded) return
     const target = pendingDelete
     setPendingDelete(null)
     if (!target) return
@@ -1061,6 +1082,8 @@ export function UnggahanPanel({ initialCartIncomplete = false }: { initialCartIn
       toast.error('Gagal menyalin link')
     }
   }
+
+  if (!canViewUploaded) return null
 
   return (
     <div className="flex flex-col gap-6">
@@ -1177,10 +1200,10 @@ export function UnggahanPanel({ initialCartIncomplete = false }: { initialCartIn
             Inside the block it would only reach the block's edge, which sits
             mid-row once the filters wrap. */}
         <div className="ml-auto flex shrink-0 items-center gap-2">
-          {selectedIds.length > 0 && (
+          {canEditUploaded && selectedIds.length > 0 && (
             <>
               <span className="text-sm text-muted-foreground">{selectedIds.length} dipilih</span>
-              <Button size="sm" onClick={() => void refreshSelected()} disabled={bulkRefreshing}>
+              <Button size="sm" onClick={() => void refreshSelected()} disabled={!canEditUploaded || bulkRefreshing}>
                 <RefreshCw />
                 Sync metrik terpilih
               </Button>
@@ -1189,12 +1212,7 @@ export function UnggahanPanel({ initialCartIncomplete = false }: { initialCartIn
               </Button>
             </>
           )}
-          {/* Disabled on purpose: creating an Unggahan from this page is being
-              moved to admin-only, but POST /api/unggahan is shared with the
-              Edit Unggahan dialog (where editors keep the right to create).
-              Gating it here in the UI first avoids blocking that decision; the
-              server-side split is tracked separately. */}
-          <Tooltip>
+          {canEditUploaded && <Tooltip>
             <TooltipTrigger asChild>
               <span className="inline-flex">
                 <Button disabled>
@@ -1204,7 +1222,7 @@ export function UnggahanPanel({ initialCartIncomplete = false }: { initialCartIn
               </span>
             </TooltipTrigger>
             <TooltipContent>Sementara dinonaktifkan — catat lewat Post Manual di panel Platform pada halaman Content</TooltipContent>
-          </Tooltip>
+          </Tooltip>}
         </div>
       </div>
 
@@ -1325,37 +1343,37 @@ export function UnggahanPanel({ initialCartIncomplete = false }: { initialCartIn
         </DataGrid>
       )}
 
-      <NewUnggahanDialog
+      {canEditUploaded && <NewUnggahanDialog
         unggahan={editing}
         products={productOptions}
         contents={libraryItems}
         accounts={accounts}
         members={activeMembers}
         open={dialogOpen}
-        onOpenChange={setDialogOpen}
+        onOpenChange={(open) => canEditUploaded && setDialogOpen(open)}
         onChanged={() => void load()}
-      />
+      />}
 
-      <CommerceInputDialog
+      {canEditUploaded && <CommerceInputDialog
         unggahan={commerceTarget}
         open={commerceTarget !== null}
-        onOpenChange={(open) => !open && setCommerceTarget(null)}
+        onOpenChange={(open) => !open && canEditUploaded && setCommerceTarget(null)}
         onSaved={() => void load()}
-      />
+      />}
 
-      <MetricsHistoryDialog
+      {canViewUploaded && <MetricsHistoryDialog
         unggahan={historyTarget}
         open={historyTarget !== null}
         onOpenChange={(open) => !open && setHistoryTarget(null)}
-      />
+      />}
 
-      <AttemptHistoryDialog
+      {canViewUploaded && <AttemptHistoryDialog
         unggahan={attemptTarget}
         open={attemptTarget !== null}
         onOpenChange={(open) => !open && setAttemptTarget(null)}
-      />
+      />}
 
-      <AlertDialog open={!!pendingDelete} onOpenChange={(open) => !open && setPendingDelete(null)}>
+      <AlertDialog open={canManageUploaded && !!pendingDelete} onOpenChange={(open) => !open && canManageUploaded && setPendingDelete(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Hapus Unggahan?</AlertDialogTitle>
@@ -1366,7 +1384,7 @@ export function UnggahanPanel({ initialCartIncomplete = false }: { initialCartIn
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Batal</AlertDialogCancel>
-            <AlertDialogAction onClick={() => void confirmDelete()}>Hapus</AlertDialogAction>
+            <AlertDialogAction disabled={!canManageUploaded} onClick={() => void confirmDelete()}>Hapus</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

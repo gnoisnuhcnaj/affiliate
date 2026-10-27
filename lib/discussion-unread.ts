@@ -2,6 +2,8 @@ import 'server-only'
 import { canonicalDiscussionKind, discussionPrincipalKey } from './creator-space-storage'
 import { and, asc, eq, gt, inArray, ne, sql } from 'drizzle-orm'
 import type { DbConnection } from '@/db'
+import { memberToView } from './api-team'
+import { hasPagePermission } from './pages'
 import type { DiscussionUnreadAuthor } from './creator-space-types'
 import { appSettings, creators, creatorSpaceDiscussionMessages as messages, creatorSpaceDiscussionReads as reads, creatorSpaceSubmissionRevisions as revisions, creatorSpaceSubmissions as submissions, creatorPortalProfiles, teamMembers } from '@/db/schema'
 
@@ -48,8 +50,8 @@ export async function markDiscussionRead(db: DbConnection, submissionId: string,
     const [submission] = await tx.select().from(submissions).where(and(eq(submissions.id, submissionId), ...(viewer.kind === 'creator' ? [eq(submissions.creatorProfileId, viewer.id)] : [])))
     if (!submission) throw new Error('Diskusi tidak tersedia')
     if (viewer.kind === 'staff') {
-      const [staff] = await tx.select().from(teamMembers).where(and(eq(teamMembers.id, viewer.id), eq(teamMembers.type, 'human'), eq(teamMembers.status, 'active'), inArray(teamMembers.role, ['admin', 'editor'])))
-      if (!staff) throw new Error('Akses ditolak')
+      const [staff] = await tx.select().from(teamMembers).where(and(eq(teamMembers.id, viewer.id), eq(teamMembers.type, 'human'), eq(teamMembers.status, 'active')))
+      if (!staff || !hasPagePermission(memberToView(staff), '/creator-space', 'view')) throw new Error('Akses ditolak')
     } else {
       const [profile] = await tx.select({ profile: creatorPortalProfiles, creator: creators }).from(creatorPortalProfiles).innerJoin(creators, eq(creators.id, creatorPortalProfiles.creatorId)).where(eq(creatorPortalProfiles.id, viewer.id))
       if (!profile || profile.profile.archivedAt || profile.creator.archivedAt || profile.creator.employmentStatus !== 'freelance') throw new Error('Akses ditolak')

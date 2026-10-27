@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
-import { requireRole } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
 import { updateCommerceMetrics } from '@/lib/api-unggahan-metrics'
 
 export const dynamic = 'force-dynamic'
@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic'
 /** Manual commerce input (sales / klikEtalase / revenue) — records a snapshot. */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const auth = await requireRole('editor')
+    const auth = await requirePagePermission('/uploaded', 'edit')
     if (!auth.ok) return auth.response
 
     // Accept numbers or numeric strings (form inputs send strings).

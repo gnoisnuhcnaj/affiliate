@@ -17,7 +17,7 @@ describe('manual freelance payment', () => {
     await db.insert(creators).values({ id: 'c', name: 'Creator', nameKey: 'creator', employmentStatus: 'freelance', dateJoin: '2026-10-01' })
     await db.insert(creatorPortalProfiles).values({ id: 'f', creatorId: 'c', username: 'freelancer', passwordHash: 'synthetic' })
     await db.insert(products).values({ id: 'p', name: 'Product', brand: 'Brand', photoFilename: 'p.jpg', shopeeLink: 'https://example.com', picName: 'PIC' })
-    await db.insert(teamMembers).values([{ id: 'editor', name: 'Editor', role: 'editor', type: 'human', status: 'active' }, { id: 'viewer', name: 'Viewer', role: 'viewer', type: 'human', status: 'active' }])
+    await db.insert(teamMembers).values([{ id: 'editor', name: 'Editor', role: 'viewer', type: 'human', status: 'active', pagePermissions: { '/creator-space': 'manage' } }, { id: 'viewer', name: 'Viewer', role: 'viewer', type: 'human', status: 'active' }])
     const row = await createSubmission(db, 'f', { title: 'Edit', brand: 'Brand', completedOn: '2026-10-01', driveUrl: 'https://drive.google.com/file/d/FILE_ID_001/view' })
     await expect(markCreatorSpacePaid(db, row.id, 1, 'editor')).rejects.toThrow(/Approve/)
     await reviewSubmission(db, row.id, { expectedRevision: 1, decision: 'approved', reason: '', reviewerId: null, reviewerName: 'Reviewer' })

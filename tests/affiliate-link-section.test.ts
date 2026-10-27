@@ -47,8 +47,10 @@ describe('baris link afiliasi', () => {
    */
   describe('aksi mutasi terikat pada hak', () => {
     it('memakai predikat yang sama dengan gate server', () => {
-      expect(SOURCE).toMatch(/import \{ canEditAffiliateLinks \} from '@\/lib\/pages'/)
-      expect(SOURCE).toMatch(/const canManage = currentUser === null \|\| canEditAffiliateLinks\(currentUser\)/)
+      expect(SOURCE).toContain("import { canEditAffiliateLinks, hasPagePermission } from '@/lib/pages'")
+      expect(SOURCE).toContain('const canManage = currentUser !== null &&')
+      expect(SOURCE).toContain("hasPagePermission(currentUser, '/brand-product', 'edit')")
+      expect(SOURCE).toContain('canEditAffiliateLinks(currentUser)')
     })
 
     it('Tambah dan Ganti berada di balik canManage', () => {

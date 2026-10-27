@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
-import { requireRole } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
+import { hasPagePermission } from '@/lib/pages'
 import { carriesCommissionPii, credentialsUnavailableResponse, updateAccount, validateAccount, type AccountInput } from '@/lib/api-accounts'
 import { credentialsSecretConfigured } from '@/lib/crypto'
 
@@ -13,7 +14,7 @@ export const dynamic = 'force-dynamic'
  */
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const auth = await requireRole('editor')
+    const auth = await requirePagePermission('/accounts', 'edit')
     if (!auth.ok) return auth.response
 
     const { id } = await params
@@ -30,7 +31,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     // same refusal as the create route, from the same helper — an editor
     // editing a caption must not be able to write a KTP number by sending an
     // extra field.
-    if (auth.role !== 'admin' && carriesCommissionPii(body)) {
+    if (!hasPagePermission(auth.member, '/accounts', 'manage') && carriesCommissionPii(body)) {
       return NextResponse.json(
         { error: 'Hanya admin yang dapat mengisi data verifikasi komisi dan KTP' },
         { status: 403 },

@@ -7,12 +7,15 @@ import { memberNameMap, picDisplayName } from '@/lib/pic'
 import { affiliateLinksByProduct } from '@/lib/api-products'
 import { listHumanMembers } from '@/lib/api-team'
 import ProductViewSwitcher from '@/components/product-view-switcher'
-import { requirePageAccess } from '@/lib/page-access'
+import { requirePageAccess, requireDashboardSession } from '@/lib/page-access'
+import { hasPagePermission } from '@/lib/pages'
 
 export const dynamic = 'force-dynamic'
 
 export default async function ProductsPage() {
   await requirePageAccess('/brand-product')
+  const member = await requireDashboardSession()
+  const canEdit = hasPagePermission(member, '/brand-product', 'edit')
   const db = await getDb()
 
   if (!db) return <div className="text-destructive">Database not available</div>
@@ -70,7 +73,7 @@ export default async function ProductsPage() {
     <div className="flex flex-col gap-6">
       <ProductViewSwitcher
         title="Brand Product"
-        headerActions={<NewProductDialog picMembers={picMembers} brandOptions={brandOptions} />}
+        headerActions={canEdit ? <NewProductDialog picMembers={picMembers} brandOptions={brandOptions} /> : undefined}
         productsAll={allProducts}
         productsGallery={productsForGallery}
         extraFilenames={extraFilenames}

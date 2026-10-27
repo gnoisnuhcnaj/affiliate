@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createTestDb } from './helpers/test-db'
 import { createTeamMember, getActiveStaffMember, updateTeamMember } from '@/lib/api-team'
-import { ALL_PAGE_KEYS, canAccessPage, normalizeAllowedPages } from '@/lib/pages'
+import { ALL_PAGE_KEYS, canAccessPage, firstAccessiblePage, getPagePermission, hasPagePermission, normalizeAllowedPages, resolvePagePermissions } from '@/lib/pages'
 
 describe('normalizeAllowedPages', () => {
   it('drops unknown keys and dedupes', () => {
@@ -57,8 +57,24 @@ describe('canAccessPage', () => {
   it('governed keys match ALL_PAGE_KEYS exactly', () => {
     for (const key of ALL_PAGE_KEYS) {
       expect(canAccessPage([], 'viewer', key)).toBe(key !== '/creator-space')
-      expect(canAccessPage(['/content'], 'viewer', key)).toBe(key === '/content')
+      const legacyExpected = key === '/' || key === '/docs' || key === '/content'
+      expect(canAccessPage(['/content'], 'viewer', key)).toBe(legacyExpected)
     }
+  })
+
+  it('resolves permission levels and first visible route from complete maps', () => {
+    const member = { role: 'viewer' as const, pagePermissions: { '/': 'hide' as const, '/docs': 'view' as const, '/content': 'edit' as const } }
+    expect(getPagePermission(member, '/content')).toBe('edit')
+    expect(hasPagePermission(member, '/content', 'edit')).toBe(true)
+    expect(hasPagePermission(member, '/content', 'manage')).toBe(false)
+    expect(firstAccessiblePage(member)).toBe('/docs')
+    expect(resolvePagePermissions(member)['/team']).toBe('hide')
+  })
+
+  it('keeps all legacy admin pages at Manage while restricting explicit Admin maps', () => {
+    const legacyAdmin = resolvePagePermissions({ role: 'admin', allowedPages: ['/content'] })
+    expect(Object.values(legacyAdmin).every(permission => permission === 'manage')).toBe(true)
+    expect(canAccessPage(null, 'admin', '/hunting', { '/hunting': 'hide' })).toBe(false)
   })
 })
 

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useTheme } from 'next-themes'
 import { Reorder } from 'motion/react'
 import { BorderTrail } from '@/components/core/border-trail'
+import { VideoStripThumbnail } from '@/components/video-strip-thumbnail'
 import { alignStripThumb } from '@/lib/strip-align'
 import { STRIP_SPRING, useStripSelectGuard } from '@/lib/strip-reorder'
 
@@ -30,9 +31,11 @@ export function ProductPhotoStrip<T extends { url: string; kind?: 'photo' | 'vid
   selectedIndex,
   onSelect,
   onReorder,
+  videoPreviewTimes = {},
 }: {
   /** Queued photos, in queue order (generic: callers keep their richer shape). */
   items: T[]
+  videoPreviewTimes?: Readonly<Record<string, number>>
   selectedIndex: number
   onSelect: (index: number) => void
   /** Receives the reordered queue; upstream owns the list state. */
@@ -197,14 +200,7 @@ export function ProductPhotoStrip<T extends { url: string; kind?: 'photo' | 'vid
                 variant strip. Videos carry the same guard so a stray drag on a
                 slide thumbnail can't start a native gesture either. */}
             {kind === 'video' ? (
-              <video
-                src={url}
-                muted
-                playsInline
-                preload="metadata"
-                aria-hidden
-                className="pointer-events-none h-full w-full bg-black object-cover"
-              />
+              <VideoStripThumbnail key={url} src={url} previewTime={videoPreviewTimes[url] ?? 0} />
             ) : (
               /* eslint-disable-next-line @next/next/no-img-element */
               <img src={url} alt="" draggable={false} loading="lazy" decoding="async" className="pointer-events-none h-full w-full object-cover" />

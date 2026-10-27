@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { getDbOrThrow } from '@/db'
-import { requireRole } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
 import { createCreatorProfile, listCreatorProfiles } from '@/lib/api-creator-profiles'
 import { getAccountManagement, listPrincipalAuthViews } from '@/lib/auth/account-management'
 import { readAuthRuntimeConfig } from '@/lib/auth/runtime-config'
@@ -10,7 +10,7 @@ import { readAuthJson, sameOriginMutation } from '@/lib/auth/request-security'
 const noStore = { 'Cache-Control': 'no-store' }
 const createSchema = z.object({ name: z.string(), username: z.string(), password: z.string() }).strict()
 export async function GET() {
-  const gate = await requireRole('admin')
+  const gate = await requirePagePermission('/team', 'view')
   if (!gate.ok) return gate.response
   try {
     const db = await getDbOrThrow()
@@ -26,7 +26,7 @@ export async function GET() {
 /** Direct credentials remain legacy-only; Supabase recipients claim invitations themselves. */
 export async function POST(request: Request) {
   if (!sameOriginMutation(request)) return NextResponse.json({ error: 'Origin ditolak' }, { status: 403, headers: noStore })
-  const gate = await requireRole('admin')
+  const gate = await requirePagePermission('/team', 'edit')
   if (!gate.ok) return gate.response
   try {
     const config = readAuthRuntimeConfig(process.env)

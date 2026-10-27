@@ -8,7 +8,7 @@ import { assignContentTags, parseTagIds, validateContentTags } from '@/lib/api-t
 import { assignCreator, validateCreatorAssignment } from '@/lib/api-creators'
 import { deleteLibraryItem, updateLibraryItem, validateLibraryMedia } from '@/lib/api-library'
 import { deletePhoto } from '@/lib/r2'
-import { requireRole } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
 import { promoteEditedContentMedia } from '@/lib/content-media-edit'
 
 export const dynamic = 'force-dynamic'
@@ -19,7 +19,7 @@ const LIBRARY_KEYS = ['judul', 'picMemberId', 'videoFilename', 'coverFilename', 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     // Auth check
-    const auth = await requireRole('editor')
+    const auth = await requirePagePermission('/content', 'edit')
     if (!auth.ok) return auth.response
 
     const { id } = await params
@@ -216,8 +216,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    // Auth check
-    const auth = await requireRole('editor')
+    // Removing content also removes its stored media and task references.
+    const auth = await requirePagePermission('/content', 'manage')
     if (!auth.ok) return auth.response
 
     const { id } = await params

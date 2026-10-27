@@ -3,6 +3,8 @@ import { discussionPrincipalKey, storedDiscussionKind } from './creator-space-st
 import { and, asc, desc, eq, sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
+import { memberToView } from './api-team'
+import { hasPagePermission } from './pages'
 import { creators, creatorPortalProfiles, creatorSpaceReviewEvents, creatorSpaceSubmissionRevisions, creatorSpaceSubmissions, creatorSpaceDiscussionMessages, creatorSpaceDiscussionFollowers, creatorSpaceImportAttempts, teamMembers, products } from '@/db/schema'
 import { discussionFollowers, ensureStaffFollower } from './discussion-followers'
 import { businessDateToday } from './day-window'
@@ -71,7 +73,7 @@ export async function reviewSubmission(db: DbConnection, id: string, input: { ex
     let reviewerName = input.reviewerName
     if (input.requestId) {
       const [actor] = input.reviewerId ? await tx.select().from(teamMembers).where(eq(teamMembers.id, input.reviewerId)).limit(1) : []
-      if (!actor || actor.type !== 'human' || actor.status !== 'active' || !['admin', 'editor'].includes(actor.role)) throw new Error('Login staff admin/editor aktif diperlukan')
+      if (!actor || actor.type !== 'human' || actor.status !== 'active' || !hasPagePermission(memberToView(actor), '/creator-space', 'edit')) throw new Error('Login staff admin/editor aktif diperlukan')
       reviewerName = actor.name
       const [previous] = await tx.select().from(creatorSpaceDiscussionMessages).where(and(eq(creatorSpaceDiscussionMessages.submissionId, id), eq(creatorSpaceDiscussionMessages.authorKey, `staff:${actor.id}`), eq(creatorSpaceDiscussionMessages.requestId, input.requestId))).limit(1)
       if (previous) {

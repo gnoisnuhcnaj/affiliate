@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
-import { requireRole } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
 import { ensureQueueRowForPlatform } from '@/lib/api-auto-schedule'
 import { AUTO_SCHEDULE_PLATFORMS } from '@/lib/auto-schedule'
 
@@ -20,7 +20,7 @@ import { AUTO_SCHEDULE_PLATFORMS } from '@/lib/auto-schedule'
  * same recording rather than a second one.
  */
 export async function POST(request: Request) {
-  const auth = await requireRole('editor')
+  const auth = await requirePagePermission('/content', 'edit')
   if (!auth.ok) return auth.response
 
   const body = (await request.json().catch(() => null)) as {

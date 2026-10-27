@@ -42,6 +42,7 @@ import { DataGridScrollArea } from '@/components/reui/data-grid/data-grid-scroll
 import { DataGridTableVirtual } from '@/components/reui/data-grid/data-grid-table-virtual'
 import type { AccountView } from '@/lib/api-accounts'
 import { useCurrentUser } from '@/hooks/use-current-user'
+import { hasPagePermission } from '@/lib/pages'
 import { ACCOUNTS_API, AUTOMATE_TOOLS_API } from '@/lib/api-paths'
 import { AccountFormDialog } from './account-form-dialog'
 import { AccountHistoryDialog } from './account-history-dialog'
@@ -56,11 +57,9 @@ const dateFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium' })
  * or sensitive action goes through a confirmation dialog.
  */
 export function AccountRegistryPanel() {
-  // Whether to show AND write the payout/KTP columns. Same fail-open as the
-  // affiliate-link gate (`currentUser === null` while the session resolves), so
-  // a local dev session with no identity still sees the whole form.
   const { user } = useCurrentUser()
-  const isAdmin = user === null || user.role === 'admin'
+  const canEdit = user !== null && hasPagePermission(user, '/accounts', 'edit')
+  const canManage = user !== null && hasPagePermission(user, '/accounts', 'manage')
   const [accounts, setAccounts] = useState<AccountView[] | null>(null)
   const [failed, setFailed] = useState(false)
   const [showArchived, setShowArchived] = useState(false)
@@ -93,6 +92,7 @@ export function AccountRegistryPanel() {
   const visible = useMemo(() => (accounts ?? []).filter((a) => showArchived || !a.archivedAt), [accounts, showArchived])
 
   const archiveConfirmed = async () => {
+    if (!canManage) return
     const target = pendingArchive
     setPendingArchive(null)
     if (!target) return
@@ -111,6 +111,7 @@ export function AccountRegistryPanel() {
   }
 
   const restore = async (account: AccountView) => {
+    if (!canManage) return
     try {
       const res = await fetch(`${ACCOUNTS_API}/${account.id}/restore`, { method: 'POST' })
       const data = await res.json()
@@ -131,7 +132,7 @@ export function AccountRegistryPanel() {
   const [engineNotice, setEngineNotice] = useState<string | null>(null)
 
   useEffect(() => {
-    if (isAdmin) {
+    if (canManage) {
       setEngineNotice(null)
       return
     }
@@ -153,9 +154,10 @@ export function AccountRegistryPanel() {
     return () => {
       cancelled = true
     }
-  }, [isAdmin])
+  }, [canManage])
 
   const checkConnections = async () => {
+    if (!canManage) return
     setChecking(true)
     try {
       const res = await fetch(`${ACCOUNTS_API}/sync-postnify`, { method: 'POST' })
@@ -190,6 +192,7 @@ export function AccountRegistryPanel() {
   }
 
   const unlinkConfirmed = async () => {
+    if (!canManage) return
     const target = pendingUnlink
     setPendingUnlink(null)
     if (!target) return
@@ -217,24 +220,23 @@ export function AccountRegistryPanel() {
   const tableActions = useMemo(
     () => ({
       reveal: (account: AccountView, mode: 'show' | 'copy') => {
+        if (!canManage) return
         setRevealMode(mode)
         setRevealing(account)
       },
-      link: (account: AccountView) => setLinkingFor(account),
+      link: (account: AccountView) => { if (canManage) setLinkingFor(account) },
       edit: (account: AccountView) => {
+        if (!canEdit) return
         setEditing(account)
         setDialogOpen(true)
       },
       history: (account: AccountView) => setHistoryFor(account),
-      limit: (account: AccountView) => setLimitFor(account),
-      unlink: (account: AccountView) => setPendingUnlink(account),
-      archive: (account: AccountView) => setPendingArchive(account),
-      restore: (account: AccountView) => void restore(account),
+      limit: (account: AccountView) => { if (canManage) setLimitFor(account) },
+      unlink: (account: AccountView) => { if (canManage) setPendingUnlink(account) },
+      archive: (account: AccountView) => { if (canManage) setPendingArchive(account) },
+      restore: (account: AccountView) => { if (canManage) void restore(account) },
     }),
-    // The setters are stable; `restore` is re-created per render but closes only
-    // over `load` (stable too), so an empty dep list is honest here.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
+    [canEdit, canManage],
   )
 
   return (
@@ -259,25 +261,25 @@ export function AccountRegistryPanel() {
           at the page's real right edge — the arrangement /content,
           /brand-product and /team use. */}
       <div className="flex items-center gap-4">
-        <Label className="flex cursor-pointer items-center gap-2 text-sm">
+        {canManage && <Label className="flex cursor-pointer items-center gap-2 text-sm">
           <Checkbox checked={showArchived} onCheckedChange={(v) => setShowArchived(v === true)} />
           Tampilkan arsip
-        </Label>
+        </Label>}
         <div className="ml-auto flex items-center gap-2">
           {/* Manual on purpose: nothing in this app runs on a schedule yet, so
               a check only a cron could trigger would never run (ADR-0021). */}
-          <Button variant="outline" onClick={() => void checkConnections()} disabled={checking}>
+          {canManage && <Button variant="outline" onClick={() => void checkConnections()} disabled={checking}>
             <RefreshCw />
             {checking ? 'Memeriksa…' : 'Periksa Koneksi'}
-          </Button>
-          <Button
+          </Button>}
+          {canEdit && <Button
             onClick={() => {
               setEditing(null)
               setDialogOpen(true)
             }}
           >
             + Account
-          </Button>
+          </Button>}
         </div>
       </div>
 
@@ -297,7 +299,7 @@ export function AccountRegistryPanel() {
           {showArchived ? 'Belum ada akun sama sekali.' : 'Belum ada akun aktif. Tambahkan lewat tombol + Account.'}
         </p>
       )}
-      {visible.length > 0 && <AccountTable accounts={visible} isAdmin={isAdmin} actions={tableActions} />}
+      {visible.length > 0 && <AccountTable accounts={visible} canEdit={canEdit} canManage={canManage} actions={tableActions} />}
       </TabsContent>
 
       {/* Tool management lives on its own tab (ADR-0036). The per-Akun "Tools"
@@ -309,20 +311,20 @@ export function AccountRegistryPanel() {
           the tab strip right above, and the page title sits above that. A third
           line repeating the same two words pushed the cards down for nothing. */}
       <TabsContent value="tools" className="flex flex-col gap-4">
-        <AutomateToolsPanel isAdmin={isAdmin} />
+        <AutomateToolsPanel canManage={canManage} />
       </TabsContent>
 
-      <AccountFormDialog
+      {canEdit && <AccountFormDialog
         account={editing}
         accounts={accounts ?? []}
         open={dialogOpen}
         onOpenChange={setDialogOpen}
         onChanged={() => void load()}
-      />
+      />}
       <AccountHistoryDialog account={historyFor} open={historyFor !== null} onOpenChange={(o) => !o && setHistoryFor(null)} />
-      <AccountLimitDialog account={limitFor} open={limitFor !== null} onOpenChange={(o) => !o && setLimitFor(null)} onChanged={() => void load()} />
+      {canManage && <AccountLimitDialog account={limitFor} open={limitFor !== null} onOpenChange={(o) => !o && setLimitFor(null)} onChanged={() => void load()} />}
 
-      <RevealPasswordDialog
+      {canManage && <RevealPasswordDialog
         open={revealing !== null}
         onOpenChange={(o) => !o && setRevealing(null)}
         mode={revealMode}
@@ -347,9 +349,9 @@ export function AccountRegistryPanel() {
             return { error: 'Gagal membuka password' }
           }
         }}
-      />
+      />}
 
-      <AlertDialog open={!!pendingArchive} onOpenChange={(open) => !open && setPendingArchive(null)}>
+      {canManage && <AlertDialog open={!!pendingArchive} onOpenChange={(open) => !open && setPendingArchive(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Arsipkan akun ini?</AlertDialogTitle>
@@ -363,18 +365,18 @@ export function AccountRegistryPanel() {
             <AlertDialogAction onClick={() => void archiveConfirmed()}>Arsipkan</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
-      </AlertDialog>
+      </AlertDialog>}
 
-      <AccountAutomateToolLinkDialog
+      {canManage && <AccountAutomateToolLinkDialog
         account={linkingFor}
         onClose={() => setLinkingFor(null)}
         onSaved={() => {
           setLinkingFor(null)
           void load()
         }}
-      />
+      />}
 
-      <AlertDialog open={!!pendingUnlink} onOpenChange={(open) => !open && setPendingUnlink(null)}>
+      {canManage && <AlertDialog open={!!pendingUnlink} onOpenChange={(open) => !open && setPendingUnlink(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Lepas akun dari mesin?</AlertDialogTitle>
@@ -388,7 +390,7 @@ export function AccountRegistryPanel() {
             <AlertDialogAction onClick={() => void unlinkConfirmed()}>Lepas</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
-      </AlertDialog>
+      </AlertDialog>}
     </Tabs>
   )
 }
@@ -426,11 +428,13 @@ interface AccountTableActions {
  */
 function AccountTable({
   accounts,
-  isAdmin,
+  canEdit,
+  canManage,
   actions,
 }: {
   accounts: AccountView[]
-  isAdmin: boolean
+  canEdit: boolean
+  canManage: boolean
   actions: AccountTableActions
 }) {
   const [sorting, setSorting] = useState<SortingState>([])
@@ -480,7 +484,7 @@ function AccountTable({
           return (
             <div className="flex items-center gap-1">
               <span className="font-mono text-xs tracking-widest">{a.hasPassword ? '••••••••' : '—'}</span>
-              {a.hasPassword && (
+              {canManage && a.hasPassword && (
                 <>
                   {/* Copy copies WITHOUT ever displaying the value — same
                       typed-name audit trail as the eye. */}
@@ -555,7 +559,7 @@ function AccountTable({
                 integrationId={a.automateToolAccountId}
                 checkedAt={a.automateToolCheckedAt}
                 connectionName={a.automateTool === 'buffer' ? `Buffer${a.bufferOrganizationName ? ` - ${a.bufferOrganizationName}` : ''}` : 'PostNify'}
-                onClick={a.archivedAt ? undefined : () => actions.link(a)}
+                onClick={!canManage || a.archivedAt ? undefined : () => actions.link(a)}
               />
             </div>
           )
@@ -634,7 +638,7 @@ function AccountTable({
     // part of the table an editor must not see, so keeping it in one block makes
     // the gate visible at a glance — and the grid never has to hide a column
     // that a viewer could still reveal from the visibility menu.
-    if (isAdmin) {
+    if (canManage) {
       base.push(
         {
           id: 'ktpName',
@@ -688,7 +692,7 @@ function AccountTable({
       {
         id: 'actions',
         header: ({ column }) => <DataGridColumnHeader title="Aksi" column={column} />,
-        cell: ({ row }) => <AccountRowActions account={row.original} actions={actions} />,
+        cell: ({ row }) => <AccountRowActions account={row.original} canEdit={canEdit} canManage={canManage} actions={actions} />,
         enableSorting: false,
         enableHiding: false,
         // Icon row: draggable, floored so the icons never overlap.
@@ -698,7 +702,7 @@ function AccountTable({
     )
 
     return base
-  }, [isAdmin, actions])
+  }, [canEdit, canManage, actions])
 
   const table = useTable({
     features: dataGridFeatures,
@@ -769,9 +773,13 @@ function AccountTable({
  */
 function AccountRowActions({
   account,
+  canEdit,
+  canManage,
   actions,
 }: {
   account: AccountView
+  canEdit: boolean
+  canManage: boolean
   actions: AccountTableActions
 }) {
   const a = account
@@ -790,14 +798,14 @@ function AccountRowActions({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
-        {!a.archivedAt && (
+        {canEdit && !a.archivedAt && (
           <DropdownMenuItem onClick={() => actions.edit(a)}>Edit</DropdownMenuItem>
         )}
         <DropdownMenuItem onClick={() => actions.history(a)}>Riwayat</DropdownMenuItem>
-        {!a.archivedAt && (
+        {canManage && !a.archivedAt && (
           <DropdownMenuItem onClick={() => actions.limit(a)}>Set batas harian…</DropdownMenuItem>
         )}
-        {!a.archivedAt &&
+        {canManage && !a.archivedAt &&
           (a.automateToolAccountId ? (
             <DropdownMenuItem variant="destructive" onClick={() => actions.unlink(a)}>
               Lepas dari Automate Tools
@@ -805,13 +813,13 @@ function AccountRowActions({
           ) : (
             <DropdownMenuItem onClick={() => actions.link(a)}>Sambungkan ke Automate Tools…</DropdownMenuItem>
           ))}
-        {!a.archivedAt ? (
+        {canManage && (!a.archivedAt ? (
           <DropdownMenuItem variant="destructive" onClick={() => actions.archive(a)}>
             Arsipkan
           </DropdownMenuItem>
         ) : (
           <DropdownMenuItem onClick={() => actions.restore(a)}>Pulihkan</DropdownMenuItem>
-        )}
+        ))}
       </DropdownMenuContent>
     </DropdownMenu>
   )

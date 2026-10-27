@@ -1,10 +1,10 @@
 import { NextResponse } from 'next/server'
-import { requireRole } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
 import { getDbOrThrow } from '@/db'
 import { inspectBufferConnection } from '@/lib/buffer-connection'
 
 export async function POST(request: Request, { params }: { params: Promise<{ providerId: string }> }) {
-  const gate = await requireRole('admin')
+  const gate = await requirePagePermission('/accounts', 'manage')
   if (!gate.ok) return gate.response
   const { providerId } = await params
   if (providerId !== 'buffer') return NextResponse.json({ error: 'Pemeriksaan API key tidak tersedia untuk tool ini' }, { status: 400 })

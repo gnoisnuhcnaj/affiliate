@@ -33,14 +33,26 @@ export function CreatorSpacePortal({ name, preferenceUserId }: { name: string; p
   const router = useRouter()
   const realtime = useCreatorSpaceEvents('creator')
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [rows, setRows] = useState<CreatorSpaceSubmissionView[]>([]), [brands, setBrands] = useState<string[]>([]), [error, setError] = useState(false)
   const [view, setView] = useState<CreatorSpaceView>('table')
   const [selectionNonce, setSelectionNonce] = useState(0)
-  const selectSubmission = useCallback((id: string) => { setSelectedId(id); setSelectionNonce(value => value + 1) }, [])
   const [discussionRequest, setDiscussionRequest] = useState<DiscussionOpenRequest | null>(null)
-  const openDiscussion = useCallback((row: CreatorSpaceSubmissionView) => { setSelectedId(row.id); setDiscussionRequest((before) => ({ submissionId: row.id, revisionId: row.firstUnreadRevisionId ?? null, nonce: (before?.nonce ?? 0) + 1 })) }, [])
+  const openDiscussion = useCallback((row: CreatorSpaceSubmissionView) => {
+    const target = { submissionId: row.id, revisionId: row.firstUnreadRevisionId ?? row.unreadDiscussionAuthors?.[0]?.firstUnreadRevisionId ?? null }
+    if (!window.dispatchEvent(new CustomEvent('creator-space-before-discussion-open', { detail: target, cancelable: true }))) return
+    setSelectedId(row.id)
+    setDiscussionRequest((before) => ({ ...target, nonce: (before?.nonce ?? 0) + 1 }))
+  }, [])
+  const selectSubmission = useCallback((id: string) => {
+    const row = rows.find((item) => item.id === id)
+    if (!row) return
+    const unreadCount = row.unreadDiscussionCount ?? (row.unreadDiscussionAuthors ?? []).reduce((sum, author) => sum + author.count, 0)
+    if (unreadCount > 0) { openDiscussion(row); return }
+    setSelectedId(id)
+    setSelectionNonce(value => value + 1)
+  }, [openDiscussion, rows])
   const [search, setSearch] = useState(''), [filters, setFilters] = useState<CreatorSpaceViewFilter[]>([])
   useDiscussionTarget(useCallback(target => { setFilters([]); setSearch(''); setSelectedId(target.submissionId); setDiscussionRequest(before => ({ ...target, nonce: (before?.nonce ?? 0) + 1 })) }, []))
-  const [rows, setRows] = useState<CreatorSpaceSubmissionView[]>([]), [brands, setBrands] = useState<string[]>([]), [error, setError] = useState(false)
   const [open, setOpen] = useState(false), [editing, setEditing] = useState<CreatorSpaceSubmissionView | null>(null), [history, setHistory] = useState<History | null>(null)
   const [brand, setBrand] = useState(''), [url, setUrl] = useState('')
   const [attempted, setAttempted] = useState(false), [saving, setSaving] = useState(false)
@@ -70,8 +82,9 @@ export function CreatorSpacePortal({ name, preferenceUserId }: { name: string; p
     setUrl('')
     setDriveTouched(false)
     setAttempted(false)
-    resetSubmitState()
-  }, [resetSubmitState, saving])
+    // Keep feedback and its surface stable until the dialog finishes exiting.
+    // Opening a new submission or revision resets them before the next entry.
+  }, [saving])
   const handleDialogOpenChange = useCallback((next: boolean) => {
     if (saving) return
     if (next) {
@@ -124,7 +137,6 @@ export function CreatorSpacePortal({ name, preferenceUserId }: { name: string; p
     const timer = setTimeout(() => {
       if (submitStatus === 'success') {
         setOpen(false)
-        setSubmitStatus('idle')
         return
       }
       setUrl('')
@@ -133,7 +145,7 @@ export function CreatorSpacePortal({ name, preferenceUserId }: { name: string; p
       setSubmitError('')
       setRetryAvailable(true)
       setSubmitStatus('idle')
-    }, submitStatus === 'success' ? 1400 : 1800)
+    }, submitStatus === 'success' ? 1400 : 3000)
     return () => clearTimeout(timer)
   }, [open, submitStatus])
   const columns = useMemo(() => creatorSpaceColumns({ onOpenDiscussion: openDiscussion, onSelect: selectSubmission, onHistory: showHistory, onRevise: revise, owner: true }), [showHistory, revise, openDiscussion, selectSubmission])

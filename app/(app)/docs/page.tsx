@@ -11,6 +11,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import spec from '@/docs/openapi.json'
+import { requirePageAccess } from '@/lib/page-access'
 
 export const dynamic = 'force-dynamic'
 
@@ -155,7 +156,8 @@ function SchemaTable({ schema }: { schema: Schema }) {
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
-export default function DocsPage() {
+export default async function DocsPage() {
+  await requirePageAccess('/docs')
   const paths = spec.paths as Record<string, Record<string, Operation>>
   const tags = spec.tags ?? []
   const componentName = (name: string) => `schema-${name}`

@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
-import { requireRole } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
 import { recordManualStage } from '@/lib/publication-manual'
 
 /**
@@ -16,7 +16,7 @@ import { recordManualStage } from '@/lib/publication-manual'
  * logic written here is logic unverified.
  */
 export async function POST(request: Request) {
-  const auth = await requireRole('editor')
+  const auth = await requirePagePermission('/content', 'edit')
   if (!auth.ok) return auth.response
 
   const body = (await request.json().catch(() => null)) as {

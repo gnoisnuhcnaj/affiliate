@@ -144,6 +144,7 @@ export function NewContentSheet({
   // media across reorders — tracked by object-URL identity).
   const [previewIndex, setPreviewIndex] = useState(0)
   const [videoProgress, setVideoProgress] = useState<number | null>(null)
+  const [videoPreviewTimes, setVideoPreviewTimes] = useState<Record<string, number>>({})
 
   // Featured products (every jenis, ADR-0008): ordered — primary first.
   const [selectedProducts, setSelectedProducts] = useState<UploadableProduct[]>([])
@@ -464,7 +465,7 @@ export function NewContentSheet({
           <div className="relative flex w-full max-w-[340px] shrink-0 flex-col items-center gap-3 self-center lg:h-[min(calc(100dvh-120px),853px)] lg:w-auto lg:max-w-[min(calc((100dvh-120px)*9/16),480px)] lg:self-auto">
             {creatorSpaceSource ? <>
               <div data-slot="import-media-preview" className="relative aspect-[9/16] h-auto w-full max-w-[340px] shrink-0 self-center overflow-hidden rounded-[38px] bg-black dark:bg-white lg:h-[min(calc(100dvh-120px),853px)] lg:w-auto lg:max-w-none lg:self-auto">
-                {importMedia.status === 'ready' ? <StagedMediaPreview src={importMedia.previewUrl} kind={importMedia.kind} /> : <DrivePreview title="Preview kiriman untuk library" src={drivePreviewUrl(creatorSpaceSource.driveUrl)} sourceUrl={creatorSpaceSource.driveUrl} />}
+                {importMedia.status === 'ready' ? <StagedMediaPreview src={importMedia.previewUrl} kind={importMedia.kind} onVideoPreviewFrame={(src, time) => setVideoPreviewTimes(before => before[src] === time ? before : { ...before, [src]: time })} /> : <DrivePreview title="Preview kiriman untuk library" src={drivePreviewUrl(creatorSpaceSource.driveUrl)} sourceUrl={creatorSpaceSource.driveUrl} />}
               <div className="absolute inset-x-0 bottom-0 flex flex-col gap-2 bg-background/90 p-4 backdrop-blur-md" aria-live="polite">
                 {importError && <p className="text-sm text-destructive">{importError}</p>}
                 {checkingImport || uploadingImport || importMedia.status === 'importing' ? importError ? null : <OperationProgress label={importMedia.status === 'importing' && importMedia.progress ? IMPORT_PROGRESS_LABELS[importMedia.progress.stage] : checkingImport ? 'Memeriksa status upload…' : 'Menyiapkan impor media…'} bytes={importMedia.status === 'importing' && importMedia.progress?.stage === 'downloading' && importMedia.progress.loadedBytes !== undefined ? { loadedBytes: importMedia.progress.loadedBytes, totalBytes: importMedia.progress.totalBytes } : undefined} /> : importMedia.status === 'ready' ? <p className="text-sm text-muted-foreground">Upload selesai — lengkapi Register Content.</p> : importMedia.status === 'completed' ? <p className="text-sm text-muted-foreground">Content sudah tersimpan di Library.</p> : importMedia.status === 'unknown' || importMedia.status === 'stale' ? <p className="text-sm text-muted-foreground">{importMedia.error ?? 'Upload perlu diperiksa sebelum dilanjutkan.'}</p> : <Button onClick={() => void startImport()} disabled={uploadingImport || checkingImport || Boolean(importError)}>{importMedia.status === 'failed' ? 'Coba Upload Lagi' : 'Mulai Upload'}</Button>}
@@ -475,6 +476,7 @@ export function NewContentSheet({
               </div>
               <ProductPhotoStrip
                 items={importMedia.status === 'ready' ? [{ url: importMedia.previewUrl, kind: importMedia.kind }] : []}
+                videoPreviewTimes={videoPreviewTimes}
                 selectedIndex={0}
                 onSelect={() => {}}
                 onReorder={() => {}}
@@ -483,6 +485,7 @@ export function NewContentSheet({
             <ProductPhotoPicker
               previewUrl={queue[previewIndex]?.url ?? null}
               previewKind={queue[previewIndex]?.kind ?? 'photo'}
+              onVideoPreviewFrame={(src, time) => setVideoPreviewTimes(before => before[src] === time ? before : { ...before, [src]: time })}
               accept={MEDIA_ACCEPT}
               onPickFiles={handlePickFiles}
               invalid={attempted && !filled.media}
@@ -494,6 +497,7 @@ export function NewContentSheet({
             />
             <ProductPhotoStrip
               items={queue}
+              videoPreviewTimes={videoPreviewTimes}
               selectedIndex={previewIndex}
               onSelect={setPreviewIndex}
               onReorder={reorderQueue}

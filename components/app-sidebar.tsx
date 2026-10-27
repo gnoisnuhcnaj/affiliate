@@ -6,7 +6,7 @@ import { usePathname } from 'next/navigation'
 import { BookOpenText, Clapperboard, ContactRound, Flame, GalleryVerticalEnd, Images, LayoutDashboard, Package, Share2, UploadCloud, UsersRound } from 'lucide-react'
 import { useCurrentUser } from '@/hooks/use-current-user'
 import { NavUser } from './nav-user'
-import { canAccessPage, PAGE_GROUPS } from '@/lib/pages'
+import { hasPagePermission, PAGE_GROUPS } from '@/lib/pages'
 import {
   Sidebar,
   SidebarContent,
@@ -90,12 +90,11 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const pathname = usePathname()
   const { user } = useCurrentUser()
 
-  // Disabled placeholders are visible but grant no navigation or page access.
-  // user === null (dev fail-open / still loading) sees everything.
+  // Hide inaccessible destinations even while identity is still loading.
   const visibleGroups = NAV_GROUPS.map((group) => ({
     ...group,
     items: group.items.filter((item) =>
-      item.disabledReason || canAccessPage(user?.allowedPages, user?.role ?? 'viewer', item.href),
+      !!user && hasPagePermission(user, item.href, 'view'),
     ),
   })).filter((group) => group.items.length > 0)
 

@@ -1,11 +1,11 @@
 import { NextResponse } from 'next/server'
-import { requireRole } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
 import { getDbOrThrow } from '@/db'
 import { bufferAccountTarget } from '@/lib/buffer-readback'
 import { readBufferMetrics } from '@/lib/automate-tools/buffer'
 
 export async function GET(request: Request, { params }: { params: Promise<{ postId: string }> }) {
-  const gate = await requireRole('editor')
+  const gate = await requirePagePermission('/accounts', 'view')
   if (!gate.ok) return gate.response
   const accountId = new URL(request.url).searchParams.get('accountId')
   const { postId } = await params

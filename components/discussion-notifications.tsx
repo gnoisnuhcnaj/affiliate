@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { useNotificationSound } from '@/hooks/use-notification-sound'
 import { useCreatorSpaceEvents } from '@/hooks/use-creator-space-events'
 import { useCurrentUser } from '@/hooks/use-current-user'
-import { canAccessPage } from '@/lib/pages'
+import { hasPagePermission } from '@/lib/pages'
 import type { DiscussionNotification } from '@/lib/creator-space-types'
 
 export const DISCUSSION_OPEN_EVENT = 'creator-space-open-discussion'
@@ -35,6 +35,6 @@ export function DiscussionNotifications({ mode }: { mode: 'staff' | 'creator' })
 }
 export function StaffDiscussionNotifications() {
   const { user } = useCurrentUser()
-  if (!user || user.type !== 'human' || !['admin', 'editor'].includes(user.role) || !canAccessPage(user.allowedPages, user.role, '/creator-space')) return null
+  if (!user || user.type !== 'human' || !hasPagePermission(user, '/creator-space', 'view')) return null
   return <DiscussionNotifications key={user.id} mode="staff" />
 }

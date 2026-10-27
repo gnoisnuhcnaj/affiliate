@@ -3,7 +3,7 @@ import { desc, eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { getDbOrThrow } from '@/db'
 import { productPhotos, products } from '@/db/schema'
-import { requireRole } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
 import { finalProductObjectKey } from '@/lib/media-object-key'
 import { extensionFor, validatePhoto } from '@/lib/photos'
 import { r2Configured, uploadPhoto } from '@/lib/r2'
@@ -25,7 +25,7 @@ export const dynamic = 'force-dynamic'
  */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const auth = await requireRole('editor')
+    const auth = await requirePagePermission('/brand-product', 'edit')
     if (!auth.ok) return auth.response
 
     if (!r2Configured()) {

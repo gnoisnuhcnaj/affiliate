@@ -1,10 +1,10 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
-import { requireRole } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
 import { confirmBufferRecovery, findBufferRecovery } from '@/lib/buffer-recovery'
 
 export async function GET(_request: Request, { params }: { params: Promise<{ queueId: string }> }) {
-  const gate = await requireRole('editor')
+  const gate = await requirePagePermission('/content', 'view')
   if (!gate.ok) return gate.response
   const { queueId } = await params
   try {
@@ -15,7 +15,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ que
 }
 
 export async function POST(request: Request, { params }: { params: Promise<{ queueId: string }> }) {
-  const gate = await requireRole('editor')
+  const gate = await requirePagePermission('/content', 'edit')
   if (!gate.ok) return gate.response
   const { queueId } = await params
   const body = await request.json().catch(() => null) as { attemptToken?: unknown; postId?: unknown } | null

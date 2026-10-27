@@ -1,6 +1,6 @@
 import type { StaffRole } from '@/db/schema'
 import { businessDateToday } from './day-window'
-import { canAccessPage } from './pages'
+import { hasPagePermission, type PagePermissions } from './pages'
 import type { OverviewCoverage } from './overview-coverage'
 
 export type OverviewRange = 'today' | '7d' | '30d'
@@ -80,6 +80,8 @@ export interface OverviewData {
 export interface OverviewMember {
   role: StaffRole
   allowedPages: string[] | null
+  pagePermissions?: PagePermissions | null
+  accountLevel?: 'founder' | 'admin'
 }
 
 const RANGE_LABELS: Record<OverviewRange, string> = {
@@ -117,15 +119,15 @@ export function overviewPeriodDates(period: OverviewPeriod): string[] {
 }
 
 export function deriveOverviewPermissions(member: OverviewMember): OverviewPermissions {
-  const content = canAccessPage(member.allowedPages, member.role, '/content')
-  const creatorSpace = canAccessPage(member.allowedPages, member.role, '/creator-space')
+  const content = hasPagePermission(member, '/content', 'view')
+  const creatorSpace = hasPagePermission(member, '/creator-space', 'view')
   return {
     content,
-    uploaded: canAccessPage(member.allowedPages, member.role, '/uploaded'),
+    uploaded: hasPagePermission(member, '/uploaded', 'view'),
     creatorSpace,
-    creatorLibrary: member.role === 'admin' && content && creatorSpace,
-    accounts: canAccessPage(member.allowedPages, member.role, '/accounts'),
-    autoComment: canAccessPage(member.allowedPages, member.role, '/auto-comment'),
+    creatorLibrary: hasPagePermission(member, '/content', 'edit') && hasPagePermission(member, '/creator-space', 'edit'),
+    accounts: hasPagePermission(member, '/accounts', 'view'),
+    autoComment: hasPagePermission(member, '/auto-comment', 'view'),
   }
 }
 

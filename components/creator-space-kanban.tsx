@@ -168,7 +168,7 @@ function SubmissionCard({
     ? { label: statusTitles[row.status], variant: statusVariant[row.status] }
     : statusIndex === 0
       ? { label: paymentLabel || 'Approve', variant: paymentLabel === 'Ready To Pay' ? 'info-light' as const : 'success-light' as const }
-      : { label: row.linkedContentId ? 'Di Library' : 'Add to Library', variant: 'primary-light' as const }
+      : { label: row.linkedContentId ? 'Di Library' : 'Add to Library', variant: row.linkedContentId ? 'success-light' as const : 'info-light' as const }
   const unreadCount = row.unreadDiscussionCount ?? (row.unreadDiscussionAuthors ?? []).reduce((total, author) => total + author.count, 0)
 
   return (

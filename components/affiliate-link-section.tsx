@@ -9,11 +9,10 @@ import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { toAccountOptions, type PickerAccountOption } from '@/lib/account-options'
-import { ACCOUNTS_API } from '@/lib/api-paths'
 import { AFFILIATE_PLATFORMS, type AffiliatePlatform } from '@/db/schema'
 import { affiliateLinkLabel, affiliatePlatformName } from '@/lib/affiliate-labels'
 import { platformLinkError } from '@/lib/products'
-import { canEditAffiliateLinks } from '@/lib/pages'
+import { canEditAffiliateLinks, hasPagePermission } from '@/lib/pages'
 import { useTouchedField } from '@/hooks/use-touched-field'
 import { useCurrentUser } from '@/hooks/use-current-user'
 
@@ -66,19 +65,19 @@ export function AffiliateLinkSection({ productId }: { productId: string }) {
    */
   const linkField = useTouchedField(setLinkDraft)
   const [saving, setSaving] = useState(false)
-  // Same predicate as the register form, the list's Aksi button, and the server
-  // gate — so this section never offers an edit or delete the API would refuse
-  // with 403. `user === null` (dev fail-open / identity not fetched yet) keeps
-  // the actions visible so local flows stay unblocked.
+  // Affiliate-link writes require both page Edit and the narrower affiliate
+  // entitlement; unknown identity never grants controls.
   const { user: currentUser } = useCurrentUser()
-  const canManage = currentUser === null || canEditAffiliateLinks(currentUser)
+  const canManage = currentUser !== null &&
+    hasPagePermission(currentUser, '/brand-product', 'edit') &&
+    canEditAffiliateLinks(currentUser)
 
   const reload = useCallback(async () => {
     try {
       const [linksRes, accountsRes] = await Promise.all([
         fetch(`/api/products/${productId}/affiliate-links`),
         // Link owners live in the registry now (ADR-0009): active shopee/tiktok Akun.
-        fetch(ACCOUNTS_API),
+        fetch('/api/options?scope=products'),
       ])
       const linksData = await linksRes.json()
       const accountsData = await accountsRes.json()

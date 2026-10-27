@@ -86,6 +86,7 @@ describe('Creator Space compact Kanban', () => {
     expect(approved.queryByText('Add to Library')).toBeNull()
     act(() => vi.advanceTimersByTime(5000))
     expect(approved.getByText('Add to Library')).toBeTruthy()
+    expect(approved.getByText('Add to Library').closest('[data-slot="badge"]')?.className).toContain('bg-info/10')
     expect(approved.queryByText('Ready To Pay')).toBeNull()
     act(() => vi.advanceTimersByTime(5000))
     expect(approved.getByText('Ready To Pay')).toBeTruthy()

@@ -12,6 +12,7 @@ import type { AuthRealm } from './provider'
 import type { SupabaseRuntimeConfig } from './runtime-config'
 import { createInvitationRecord, hashCapability, isCapability, readInvitationClaim, reserveAuthOperation } from './invitation-store'
 import { isInvitationsEnabled } from './self-service'
+import { DEFAULT_PAGE_PERMISSIONS, pagePermissionsRevision, resolvePagePermissions, type PagePermissions } from '@/lib/pages'
 
 const emailSchema = z.email().max(254)
 const passwordSchema = z.string().min(MIN_PASSWORD_LENGTH).max(MAX_PASSWORD_LENGTH)
@@ -94,7 +95,7 @@ export async function claimInvitation(
     let principalSnapshot: Record<string, unknown>
     if (invitation.realm === 'staff') {
       principalSnapshot = { realm: 'staff', principalId, username: createdUsername, name: person.name, type: 'human', status: 'inactive',
-        role: 'viewer', allowedPages: null, canManageAffiliateLinks: false, createdAt: claimTimestamp }
+        role: 'viewer', allowedPages: null, pagePermissions: DEFAULT_PAGE_PERMISSIONS, canManageAffiliateLinks: false, createdAt: claimTimestamp }
     } else {
       const joinDate = businessDateToday()
       principalSnapshot = { realm: 'creator', creatorId: principalId, profileId: creatorProfileId, username: createdUsername,
@@ -110,7 +111,7 @@ export async function claimInvitation(
     if (invitation.realm === 'staff') {
       const [staff] = await tx.insert(teamMembers).values({ id: principalId, name: person.name, firstName, lastName,
         type: 'human', status: 'inactive', username: createdUsername, passwordHash: null, role: 'viewer', allowedPages: null,
-        canManageAffiliateLinks: false, createdAt: claimTimestamp }).returning()
+        pagePermissions: DEFAULT_PAGE_PERMISSIONS, canManageAffiliateLinks: false, createdAt: claimTimestamp }).returning()
       if (!staff?.creatorId) throw new Error('Identitas atribusi Staff tidak tersedia')
       await tx.update(creators).set({ firstName, lastName, dateJoin: businessDateToday(new Date(claimTimestamp)) }).where(eq(creators.id, staff.creatorId))
     } else {
@@ -182,7 +183,7 @@ async function finalizeInvitation(db: DbConnection, config: SupabaseRuntimeConfi
   const email = invitation.email
   const profileRevision = invitation.profileRevision
   const principalRevision = invitation.principalRevision
-  const snapshot = JSON.parse(principalSnapshot) as { realm: AuthRealm; principalId?: string; creatorId?: string; profileId?: string; username: string; name: string; status?: string; role?: string; type?: string; allowedPages?: string[] | null; canManageAffiliateLinks?: boolean; dateJoin?: string; creatorArchivedAt?: string; profileArchivedAt?: string }
+  const snapshot = JSON.parse(principalSnapshot) as { realm: AuthRealm; principalId?: string; creatorId?: string; profileId?: string; username: string; name: string; status?: string; role?: string; type?: string; allowedPages?: string[] | null; pagePermissions?: PagePermissions; canManageAffiliateLinks?: boolean; dateJoin?: string; creatorArchivedAt?: string; profileArchivedAt?: string }
   if (!email) throw new Error('Reservasi tidak tersedia')
   await db.transaction(async (tx) => {
     await requireCompanyOwner(tx as DbConnection, config, invitation.inviterStaffId)
@@ -202,7 +203,11 @@ async function finalizeInvitation(db: DbConnection, config: SupabaseRuntimeConfi
       const [staff] = await tx.select().from(teamMembers).where(eq(teamMembers.id, mapping.staffId ?? '')).limit(1)
       if (!staff || !snapshot.principalId || staff.id !== snapshot.principalId || staff.type !== 'human' || staff.username !== snapshot.username ||
         staff.name !== snapshot.name || staff.status !== 'inactive' || staff.role !== 'viewer' || staff.passwordHash !== null ||
-        staff.allowedPages !== null || staff.canManageAffiliateLinks) throw new Error('Reservasi staff berubah')
+        staff.allowedPages !== null || staff.canManageAffiliateLinks ||
+        (snapshot.pagePermissions === undefined
+          ? staff.pagePermissions !== null
+          : pagePermissionsRevision(resolvePagePermissions({ role: staff.role as 'admin' | 'editor' | 'viewer', allowedPages: staff.allowedPages, pagePermissions: staff.pagePermissions as PagePermissions | null })) !==
+            pagePermissionsRevision(resolvePagePermissions({ role: 'viewer', allowedPages: null, pagePermissions: snapshot.pagePermissions })))) throw new Error('Reservasi staff berubah')
     } else {
       const [profile] = await tx.select().from(creatorPortalProfiles).where(eq(creatorPortalProfiles.id, mapping.creatorProfileId ?? '')).limit(1)
       const [creator] = await tx.select().from(creators).where(eq(creators.id, profile?.creatorId ?? '')).limit(1)
@@ -220,7 +225,7 @@ async function finalizeInvitation(db: DbConnection, config: SupabaseRuntimeConfi
       .where(and(eq(iamProvisionOperations.id, operationId), eq(iamProvisionOperations.identityId, identity.id), eq(iamProvisionOperations.state, 'pending'))).returning()
     if (!operation) throw new Error('Operasi sudah berubah')
     if (invitation.realm === 'staff') {
-      const [staff] = await tx.update(teamMembers).set({ status: 'active' }).where(and(eq(teamMembers.id, mapping.staffId!), eq(teamMembers.status, 'inactive'),
+      const [staff] = await tx.update(teamMembers).set({ status: 'active', pagePermissions: snapshot.pagePermissions ?? DEFAULT_PAGE_PERMISSIONS }).where(and(eq(teamMembers.id, mapping.staffId!), eq(teamMembers.status, 'inactive'),
         eq(teamMembers.role, 'viewer'), eq(teamMembers.username, snapshot.username))).returning()
       if (!staff) throw new Error('Reservasi staff berubah')
       await tx.insert(iamMemberships).values({ organizationId: config.organizationId, identityId: identity.id, role: 'member' })

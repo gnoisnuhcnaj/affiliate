@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { CreatorSpacePortal } from '@/components/creator-space-portal'
 
@@ -8,6 +9,7 @@ type ResponseData = { ok: boolean; body: unknown }
 type FetchCall = { url: string; method: string; body?: string }
 
 const router = vi.hoisted(() => ({ replace: vi.fn(), refresh: vi.fn(), push: vi.fn(), back: vi.fn() }))
+const closingDialogs = vi.hoisted(() => [] as { className?: string; text: string }[])
 
 vi.mock('next/navigation', () => ({ useRouter: () => router }))
 vi.mock('@/hooks/use-discussion-target', () => ({ useDiscussionTarget: vi.fn() }))
@@ -37,6 +39,9 @@ vi.mock('@/components/ui/dialog', async () => {
     ),
     DialogContent: ({ children, className, showCloseButton }: { children: ReactNode; className?: string; showCloseButton?: boolean }) => {
       const { open, onOpenChange } = React.useContext(DialogContext)
+      if (!open) {
+        closingDialogs.push({ className, text: renderToStaticMarkup(<>{children}</>) })
+      }
       return open ? (
         <div role="dialog" aria-label="Kiriman" className={className}>
           {children}
@@ -99,6 +104,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.clearAllMocks()
   calls.length = 0
+  closingDialogs.length = 0
   submitResponses = []
   holdSubmit = false
   resolveSubmit = undefined
@@ -146,7 +152,7 @@ describe('Creator Space Portal submit integration', () => {
     })
   })
 
-  it('shows a transparent single-line success and autocloses after server confirmation', async () => {
+  it('keeps success feedback and the dialog surface together through autoclose', async () => {
     submitResponses = [{ ok: true, body: { id: 'submission-created' } }]
     setupPortal()
     fillValidForm()
@@ -156,9 +162,27 @@ describe('Creator Space Portal submit integration', () => {
     expect(successText.textContent).toBe('Kiriman berhasil dikirim')
     expect(successText.parentElement?.querySelector('svg.text-success')).not.toBeNull()
     expect(screen.queryByRole('textbox', { name: /Link File Google Drive/ })).toBeNull()
-    expect(screen.getByRole('dialog').className).toContain('bg-transparent')
+    expect(screen.getByRole('dialog').className).not.toContain('bg-transparent')
+    closingDialogs.length = 0
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 2500 })
+    expect(closingDialogs.some(dialog => dialog.text.includes('Kiriman berhasil dikirim') && !dialog.className?.includes('bg-transparent'))).toBe(true)
     expect(postCalls()).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: '+ New Content' }))
+    expect(screen.getByRole('textbox', { name: /Link File Google Drive/ })).toHaveProperty('value', '')
+    expect(screen.getByRole('combobox', { name: 'Brand' })).toHaveProperty('value', '')
+    expect(screen.queryByRole('status', { name: 'Status pengiriman' })).toBeNull()
+  })
+
+  it('keeps success feedback stable when manually closing before autoclose', async () => {
+    submitResponses = [{ ok: true, body: { id: 'submission-created' } }]
+    setupPortal()
+    fillValidForm()
+    fireEvent.click(screen.getByRole('button', { name: 'Kirim' }))
+    await screen.findByText('Kiriman berhasil dikirim')
+    closingDialogs.length = 0
+    fireEvent.click(screen.getByRole('button', { name: 'Test close dialog' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(closingDialogs.some(dialog => dialog.text.includes('Kiriman berhasil dikirim'))).toBe(true)
   })
 
   it('shows actual failure feedback, then clears only URL and restores Retry with the brand retained', async () => {
@@ -177,7 +201,9 @@ describe('Creator Space Portal submit integration', () => {
     expect(screen.queryByRole('textbox', { name: /Link File Google Drive/ })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Batal' })).toBeNull()
 
-    await act(async () => { await vi.advanceTimersByTimeAsync(1800) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(2999) })
+    expect(screen.getByRole('alert', { name: 'Status pengiriman' })).toBeTruthy()
+    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
     const driveInput = screen.getByRole('textbox', { name: /Link File Google Drive/ }) as HTMLInputElement
     const brandSelect = screen.getByRole('combobox', { name: 'Brand' }) as HTMLSelectElement
     expect(driveInput.value).toBe('')

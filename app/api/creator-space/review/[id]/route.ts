@@ -1,16 +1,16 @@
 import { sameOriginMutation, readAuthJson } from '@/lib/auth/request-security'
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
-import { requireRole } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
 import { sessionSecret } from '@/lib/session-config'
 import { reviewSubmission, submissionHistory } from '@/lib/creator-space-submissions'
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const gate = await requireRole('editor'); if (!gate.ok) return gate.response
+  const gate = await requirePagePermission('/creator-space', 'view'); if (!gate.ok) return gate.response
   try { return NextResponse.json(await submissionHistory(await getDbOrThrow(), (await params).id), { headers: { 'Cache-Control': 'no-store' } }) }
   catch { return NextResponse.json({ error: 'Kiriman tidak ditemukan' }, { status: 404 }) }
 }
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const gate = await requireRole('editor'); if (!gate.ok) return gate.response
+  const gate = await requirePagePermission('/creator-space', 'edit'); if (!gate.ok) return gate.response
   if (!sessionSecret()) return NextResponse.json({ error: 'Login staff terdaftar diperlukan untuk mengirim review ke chat' }, { status: 403 })
   if (!sameOriginMutation(request)) return NextResponse.json({ error: 'Origin ditolak' }, { status: 403 })
   const parsed = await readAuthJson(request)

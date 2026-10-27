@@ -30,8 +30,8 @@ export async function ensureLegacyBufferConnection(db: DbConnection): Promise<vo
   })
 }
 
-export async function listBufferConnections(db: DbConnection) {
-  await ensureLegacyBufferConnection(db)
+export async function listBufferConnections(db: DbConnection, { readOnly = false }: { readOnly?: boolean } = {}) {
+  if (!readOnly) await ensureLegacyBufferConnection(db)
   return db.select({ id: bufferConnections.id, organizationId: bufferConnections.organizationId, organizationName: bufferConnections.organizationName, revision: bufferConnections.revision, archivedAt: bufferConnections.archivedAt }).from(bufferConnections)
 }
 

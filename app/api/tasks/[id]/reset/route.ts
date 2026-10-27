@@ -2,14 +2,14 @@ import { NextResponse } from 'next/server'
 import { eq } from 'drizzle-orm'
 import { getDbOrThrow } from '@/db'
 import { tasks } from '@/db/schema'
-import { requireRole } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
 
 export const dynamic = 'force-dynamic'
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     // Auth check
-    const auth = await requireRole('editor')
+    const auth = await requirePagePermission('/auto-comment', 'edit')
     if (!auth.ok) return auth.response
 
     const { id } = await params

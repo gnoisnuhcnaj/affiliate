@@ -3,7 +3,7 @@ import { and, eq, isNull } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { getDbOrThrow } from '@/db'
 import { AFFILIATE_PLATFORMS, accounts, productAffiliateLinks, products } from '@/db/schema'
-import { requireAffiliateLinkAccess, requireRole } from '@/lib/api-auth-middleware'
+import { requireAffiliateLinkAccess, requirePagePermission } from '@/lib/api-auth-middleware'
 import { platformLinkError } from '@/lib/products'
 
 export const dynamic = 'force-dynamic'
@@ -11,6 +11,8 @@ export const dynamic = 'force-dynamic'
 /** The affiliate links of one product, each with its owning registry Akun. */
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
+    const auth = await requirePagePermission('/brand-product', 'view')
+    if (!auth.ok) return auth.response
     const { id } = await params
     const db = await getDbOrThrow()
     const rows = await db
@@ -39,7 +41,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
  */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const auth = requireAffiliateLinkAccess(await requireRole('editor'))
+    const auth = requireAffiliateLinkAccess(await requirePagePermission('/brand-product', 'edit'))
     if (!auth.ok) return auth.response
 
     const { id } = await params
@@ -95,7 +97,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 /** Remove the product's affiliate link for one platform (?platform=shopee|tiktok). */
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const auth = requireAffiliateLinkAccess(await requireRole('editor'))
+    const auth = requireAffiliateLinkAccess(await requirePagePermission('/brand-product', 'manage'))
     if (!auth.ok) return auth.response
 
     const { id } = await params

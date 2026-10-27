@@ -52,10 +52,31 @@ describe('direct invitation activation without SMTP or email ownership proof', (
     })
     const result = await claimInvitation(db, config, { ...person, invitationId: invitation.id, claimToken: exchange.token }, remote)
     expect(result).toMatchObject({ state: 'completed', username: 'samperson', next: '/login' })
-    expect((await db.select().from(teamMembers).where(eq(teamMembers.username, result.username)))[0]).toMatchObject({ status: 'active', role: 'viewer', passwordHash: null, canManageAffiliateLinks: false })
+    expect((await db.select().from(teamMembers).where(eq(teamMembers.username, result.username)))[0]).toMatchObject({ status: 'active', role: 'viewer', passwordHash: null, canManageAffiliateLinks: false,
+      pagePermissions: { '/': 'view', '/content': 'view', '/brand-product': 'view' } })
     expect((await db.select().from(iamProvisionOperations).where(eq(iamProvisionOperations.id, result.operationId)))[0]).toMatchObject({ state: 'provisioned', emailOwnershipConfirmed: false })
     expect(await db.select().from(iamGrants).where(eq(iamGrants.identityId, result.identityId))).toHaveLength(1)
     expect(await invitationStatus(db, config, exchange.token)).toMatchObject({ state: 'completed', username: 'samperson' })
+  })
+
+  it('finishes an old in-flight Staff reservation with no permission snapshot using safe defaults', async () => {
+    const { invitation, exchange } = await invite()
+    const remote = provider()
+    const originalProvision = remote.provisionInvited.getMockImplementation()!
+    remote.provisionInvited.mockImplementation(async input => {
+      const result = await originalProvision(input)
+      const [record] = await db.select().from(iamInvitations).where(eq(iamInvitations.id, invitation.id))
+      const snapshot = JSON.parse(record.principalSnapshot!) as Record<string, unknown>
+      delete snapshot.pagePermissions
+      await db.update(iamInvitations).set({ principalSnapshot: JSON.stringify(snapshot) }).where(eq(iamInvitations.id, invitation.id))
+      await db.update(teamMembers).set({ pagePermissions: null }).where(eq(teamMembers.username, 'samperson'))
+      return result
+    })
+    const result = await claimInvitation(db, config, { ...person, invitationId: invitation.id, claimToken: exchange.token }, remote)
+    expect(result.state).toBe('completed')
+    expect((await db.select().from(teamMembers).where(eq(teamMembers.username, 'samperson')))[0]).toMatchObject({
+      status: 'active', pagePermissions: { '/': 'view', '/content': 'view', '/brand-product': 'view' },
+    })
   })
 
   it('activates Creator only in its portal realm and assigns join date server-side', async () => {

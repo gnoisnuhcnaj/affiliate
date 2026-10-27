@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
-import { requireRole } from '@/lib/api-auth-middleware'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
 import { listIntegrationMappings, recordConnectionStatuses } from '@/lib/api-auto-schedule'
 import { syncAccountConnections, type ConnectionSyncDeps } from '@/lib/account-connection'
 import { getAutomateToolClient } from '@/lib/automate-tools/registry'
@@ -23,7 +23,7 @@ import { createBufferClient } from '@/lib/automate-tools/buffer'
  * skipped, not a second implementation that could drift from the real one.
  */
 export async function POST(request: Request) {
-  const auth = await requireRole('editor')
+  const auth = await requirePagePermission('/accounts', 'edit')
   if (!auth.ok) return auth.response
 
   const dryRun = new URL(request.url).searchParams.get('dryRun') === '1'

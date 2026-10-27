@@ -44,8 +44,10 @@ export const teamMembers = pgTable('team_members', {
   /** scrypt hash (lib/staff-auth.ts format). NULL = password login disabled. */
   passwordHash: text('password_hash'),
   role: text('role').notNull().default('viewer'), // STAFF_ROLES
-  /** Dashboard pages this member may open (keys from lib/pages.ts). NULL = all pages. */
+  /** Dashboard pages this member may open (legacy compatibility; NULL = all pages). */
   allowedPages: jsonb('allowed_pages').$type<string[]>(),
+  /** Explicit page-level access map; NULL keeps legacy role/allowedPages resolution. */
+  pagePermissions: jsonb('page_permissions').$type<Record<string, 'hide' | 'view' | 'edit' | 'manage'>>(),
   /**
    * May fill in a product's affiliate links. Off by default so a new editor
    * cannot touch commission-bearing links until someone grants it — affiliate

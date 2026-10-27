@@ -4,7 +4,8 @@ import { loginStaff } from '@/lib/auth/login-service'
 import { readAuthJson, safeLoginRedirect, sameOriginMutation } from '@/lib/auth/request-security'
 import { reserveLoginAttempt } from '@/lib/auth/rate-limit'
 import { SESSION_COOKIE, warnAuthDisabled } from '@/lib/dashboard-auth'
-import { normalizeLoginIdentifier } from '@/lib/auth/runtime'
+import { normalizeLoginIdentifier, resolveStaffToken } from '@/lib/auth/runtime'
+import { firstAccessiblePage, hasPagePermission } from '@/lib/pages'
 import { AUTH_CONFIGURATION_ERROR, sessionSecret } from '@/lib/session-config'
 
 export const dynamic = 'force-dynamic'
@@ -38,7 +39,12 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Username atau password salah' }, { status: 401 })
   }
 
-  const redirectTo = safeLoginRedirect(new URL(request.url).searchParams.get('next'))
+  const member = await resolveStaffToken(db, result.token)
+  if (!member) return NextResponse.json({ error: 'Sesi tidak dapat diverifikasi' }, { status: 503 })
+  const requested = safeLoginRedirect(new URL(request.url).searchParams.get('next'))
+  const pathname = new URL(requested, request.url).pathname
+  const page = pathname === '/' ? '/' : pathname.startsWith('/creator-space') ? '/creator-space' : `/${pathname.split('/')[1]}`
+  const redirectTo = hasPagePermission(member, page, 'view') ? requested : firstAccessiblePage(member) ?? '/access-denied'
   const res = NextResponse.json({ ok: true, next: redirectTo }, { headers: { 'Cache-Control': 'no-store' } })
   res.cookies.set('dash_mfa', '', { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', path: '/api/auth', maxAge: 0 })
   res.cookies.set(SESSION_COOKIE, result.token, {
