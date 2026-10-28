@@ -3,9 +3,10 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 
-import { BookOpenText, Clapperboard, ContactRound, Flame, GalleryVerticalEnd, Images, LayoutDashboard, Package, Share2, UploadCloud, UsersRound } from 'lucide-react'
+import { BookOpenText, Clapperboard, ContactRound, Flame, GalleryVerticalEnd, Images, LayoutDashboard, Package, Share2, UploadCloud, UsersRound, X } from 'lucide-react'
 import { useCurrentUser } from '@/hooks/use-current-user'
 import { NavUser } from './nav-user'
+import { Button } from '@/components/ui/button'
 import { hasPagePermission, PAGE_GROUPS } from '@/lib/pages'
 import {
   Sidebar,
@@ -19,6 +20,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRail,
+  useSidebar,
 } from '@/components/ui/sidebar'
 
 export interface NavItem {
@@ -89,6 +91,7 @@ function SidebarBrand() {
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const pathname = usePathname()
   const { user } = useCurrentUser()
+  const { setOpenMobile } = useSidebar()
 
   // Hide inaccessible destinations even while identity is still loading.
   const visibleGroups = NAV_GROUPS.map((group) => ({
@@ -99,9 +102,12 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   })).filter((group) => group.items.length > 0)
 
   return (
-    <Sidebar collapsible="icon" {...props}>
+    <Sidebar collapsible="icon" mobileSide="right" mobileClassName="data-[side=right]:w-[min(18rem,80vw)] max-w-[80vw] overscroll-contain pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] motion-reduce:animate-none" {...props}>
       <SidebarHeader>
-        <SidebarBrand />
+        <div className="flex items-center gap-2">
+          <div className="min-w-0 flex-1"><SidebarBrand /></div>
+          <Button type="button" variant="ghost" size="icon" className="shrink-0 md:hidden" aria-label="Tutup navigasi" onClick={() => setOpenMobile(false)}><X aria-hidden="true" /></Button>
+        </div>
       </SidebarHeader>
       <SidebarContent className="gap-4">
         {visibleGroups.map((group) => (
@@ -125,7 +131,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                       tooltip={item.label}
                       isActive={isActivePath(pathname, item.href)}
                     >
-                      <Link href={item.href}>
+                      <Link href={item.href} onClick={() => setOpenMobile(false)}>
                         <item.icon />
                         <span>{item.label}</span>
                       </Link>

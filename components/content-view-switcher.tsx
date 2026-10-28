@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react'
 import { Search } from 'lucide-react'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { MobileNavigationAvatar } from '@/components/mobile-navigation'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -183,7 +184,10 @@ export function ContentViewSwitcher({ contents, products, initialItemId, headerA
           Wraps rather than scrolling, so nothing is clipped on a narrow window. */}
       <div className="flex flex-wrap items-center gap-3">
         {title && (
-          <h2 className="shrink-0 text-2xl font-semibold tracking-tight">{title}</h2>
+          <div className="flex w-full items-center justify-between gap-3 md:w-auto">
+            <h2 className="shrink-0 text-2xl font-semibold tracking-tight">{title}</h2>
+            <MobileNavigationAvatar />
+          </div>
         )}
         {/* Icons only: the labels cost width the Workspace needs, and the two
             glyphs are unambiguous once seen. Each keeps an accessible name. */}

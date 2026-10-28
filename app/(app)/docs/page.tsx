@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { MobileNavigationAvatar } from '@/components/mobile-navigation'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Separator } from '@/components/ui/separator'
@@ -177,9 +178,12 @@ export default async function DocsPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div>
-        <h2 className="text-2xl font-semibold tracking-tight">Documentation</h2>
-        <p className="text-sm text-muted-foreground">{spec.info.description}</p>
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <h2 className="text-2xl font-semibold tracking-tight">Documentation</h2>
+          <p className="text-sm text-muted-foreground">{spec.info.description}</p>
+        </div>
+        <MobileNavigationAvatar />
       </div>
 
       {/* Overview: servers + auth */}

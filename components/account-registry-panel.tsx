@@ -41,6 +41,7 @@ import { DataGridColumnHeader } from '@/components/reui/data-grid/data-grid-colu
 import { DataGridScrollArea } from '@/components/reui/data-grid/data-grid-scroll-area'
 import { DataGridTableVirtual } from '@/components/reui/data-grid/data-grid-table-virtual'
 import type { AccountView } from '@/lib/api-accounts'
+import { MobileNavigationAvatar } from '@/components/mobile-navigation'
 import { useCurrentUser } from '@/hooks/use-current-user'
 import { hasPagePermission } from '@/lib/pages'
 import { ACCOUNTS_API, AUTOMATE_TOOLS_API } from '@/lib/api-paths'
@@ -249,7 +250,10 @@ export function AccountRegistryPanel() {
           tab's content: "Periksa Koneksi" and "+ Account" act on the account
           list, and each tab brings its own actions. Hoisting them above the
           strip would claim they apply to every tab. */}
-      <h2 className="text-2xl font-semibold tracking-tight">Account</h2>
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-2xl font-semibold tracking-tight">Account</h2>
+        <MobileNavigationAvatar />
+      </div>
 
       <TabsList variant="line">
         <TabsTrigger value="akun">Account</TabsTrigger>

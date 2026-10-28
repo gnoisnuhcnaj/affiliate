@@ -11,7 +11,7 @@ import { deletePhoto } from '@/lib/r2'
 
 export const dynamic = 'force-dynamic'
 
-/** Edit registry fields: name, brand, PIC, and the direct catalog links. No photo replacement. */
+/** Edit registry fields and commit the product-owned photo order and removals. */
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const auth = await requirePagePermission('/brand-product', 'edit')
@@ -25,8 +25,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       shopeeLink?: string
       tiktokLink?: string | null
       photoOrder?: string[]
+      removedPhotos?: string[]
     } | null
     if (!body) return NextResponse.json({ error: 'Body tidak valid' }, { status: 400 })
+    if (body.removedPhotos !== undefined && body.photoOrder === undefined) {
+      return NextResponse.json({ error: 'Urutan foto wajib disertakan saat menghapus foto' }, { status: 400 })
+    }
 
     const db = await getDbOrThrow()
 
@@ -76,16 +80,18 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         .where(eq(productPhotos.productId, id))
       const ownSet = new Set([product.photoFilename, ...extraRows.map((r) => r.filename)])
       const order = body.photoOrder
+      const removed = body.removedPhotos ?? []
       const valid =
         Array.isArray(order) &&
-        order.length === ownSet.size &&
-        new Set(order).size === order.length &&
-        order.every((f) => ownSet.has(f))
+        Array.isArray(removed) &&
+        order.length > 0 &&
+        order.length + removed.length === ownSet.size &&
+        new Set([...order, ...removed]).size === ownSet.size &&
+        [...order, ...removed].every((f) => ownSet.has(f))
       if (!valid) return NextResponse.json({ error: 'Urutan foto tidak valid' }, { status: 400 })
       updates.photoFilename = order[0]
-      // Rewrite the extra rows wholesale: same filenames, new positions. The
-      // old cover (now an extra when swapped) gains a row; the promoted
-      // extra loses its. Storage objects are untouched — same keys.
+      // Rewrite retained extras with their new positions. The first retained
+      // photo becomes the cover; removed keys are cleaned up after commit.
       const newExtras = order.slice(1)
       await db.transaction(async (tx) => {
         if (Object.keys(updates).length > 0) {
@@ -98,6 +104,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
           )
         }
       })
+      // Only delete objects after their references have been committed away.
+      for (const filename of removed) {
+        await deletePhoto(filename).catch((error) => console.error('Failed to delete product photo object:', error))
+      }
       const row = (await db.select().from(products).where(eq(products.id, id)))[0]
       return NextResponse.json({ ok: true, product: row })
     }

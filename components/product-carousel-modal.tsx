@@ -9,6 +9,10 @@ import { toast } from 'sonner'
 import { BorderTrail } from '@/components/core/border-trail'
 import { Button } from '@/components/ui/button'
 import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
+import {
   Carousel,
   CarouselContent,
   CarouselItem,
@@ -23,7 +27,7 @@ import { cn } from '@/lib/utils'
 import { alignStripThumb } from '@/lib/strip-align'
 import { STRIP_SPRING, useStripSelectGuard } from '@/lib/strip-reorder'
 import {
-  ALLOWED_PHOTO_TYPES,
+  validatePhoto,
   CREATION_METHOD_LABELS,
   JENIS_LABELS,
   mediaKindFor,
@@ -237,6 +241,18 @@ export function CarouselBody({
    * panel saves.
    */
   const [pendingFiles, setPendingFiles] = useState<File[]>([])
+  const [mediaSaving, setMediaSaving] = useState(false)
+  const [removePhotoOpen, setRemovePhotoOpen] = useState(false)
+
+  const resetEditPhotos = () => {
+    for (const photo of editPhotos) {
+      if (photo.file) URL.revokeObjectURL(photo.url)
+    }
+    setPendingFiles([])
+    setEditPhotos(slots.map((filename) => ({ url: mediaProxyUrl(filename), filename })))
+    setPhotoOrderDirty(false)
+    setVariantIndex(0)
+  }
 
   // While editing, the preview follows the editor's queue so photos picked in
   // this session (still local blobs) are visible. Otherwise it follows the
@@ -254,8 +270,9 @@ export function CarouselBody({
     if (!picked || picked.length === 0) return
     const accepted: File[] = []
     for (const file of picked) {
-      if (!(ALLOWED_PHOTO_TYPES as readonly string[]).includes(file.type)) {
-        toast.error(`${file.name}: format foto harus JPG, PNG, atau WebP`)
+      const error = validatePhoto(file.type, file.size)
+      if (error || file.size === 0) {
+        toast.error(`${file.name}: ${error ?? 'Foto kosong'}`)
         continue
       }
       accepted.push(file)
@@ -277,21 +294,15 @@ export function CarouselBody({
     })
   }
 
-  /**
-   * Drop a photo that has NOT been uploaded yet. Removing a stored slide needs
-   * a server endpoint (deleting its storage object cannot be undone), so until
-   * that exists only session-local picks can be discarded.
-   */
-  const discardPendingPhoto = () => {
+  /** Remove from the draft only; stored objects are deleted on Simpan. */
+  const discardPhoto = () => {
     const index = Math.min(variantIndex, editPhotos.length - 1)
-    if (index < 0 || editPhotos.length <= 1) return
+    if (mediaSaving || index < 0 || editPhotos.length <= 1) return
     const victim = editPhotos[index]
-    if (!victim.file) return
-    setEditPhotos((prev) => {
-      URL.revokeObjectURL(victim.url)
-      return prev.filter((_, i) => i !== index)
-    })
+    if (victim.file) URL.revokeObjectURL(victim.url)
+    setEditPhotos((prev) => prev.filter((_, i) => i !== index))
     setPendingFiles((prev) => prev.filter((f) => f !== victim.file))
+    setPhotoOrderDirty(true)
     setVariantIndex((i) => Math.max(0, Math.min(i, editPhotos.length - 2)))
   }
   const photoSeedKey = `${products[currentSlide]?.id ?? ''}:${slots.join(',')}`
@@ -425,15 +436,25 @@ export function CarouselBody({
               brandOptions={brandOptions}
               picMembers={picMembers}
               photos={editPhotos}
-              onPhotosChange={setEditPhotos}
+              onPhotosChange={(next) => {
+                setEditPhotos(next)
+                setPhotoOrderDirty(true)
+              }}
               photoOrderDirty={photoOrderDirty}
+              originalPhotos={slots}
+              onResetPhotos={resetEditPhotos}
+              onSavingChange={setMediaSaving}
               pendingFiles={pendingFiles}
               onPendingFilesChange={setPendingFiles}
               onSaved={() => {
                 setPhotoOrderDirty(false)
                 setEditOpen(false)
               }}
-              onClose={() => setEditOpen(false)}
+              onClose={() => {
+                if (mediaSaving) return
+                resetEditPhotos()
+                setEditOpen(false)
+              }}
             />
           </div>
         ) : (
@@ -514,6 +535,7 @@ export function CarouselBody({
                 selectedIndex={Math.min(variantIndex, Math.max(0, editPhotos.length - 1))}
                 onSelect={(i) => setVariantIndex(i)}
                 onReorder={(next) => {
+                  if (mediaSaving) return
                   setEditPhotos(next)
                   setPhotoOrderDirty(true)
                 }}
@@ -788,6 +810,7 @@ export function CarouselBody({
                             ? 'border-black/10 bg-black/25 text-white hover:bg-black/35'
                             : 'border-white/60 bg-white/45 text-black hover:bg-white/55'
                         }`}
+                        disabled={mediaSaving}
                         onClick={() => photoInputRef.current?.click()}
                       >
                         + Tambah{editPhotos.length > 0 ? ` (${editPhotos.length})` : ''}
@@ -795,14 +818,8 @@ export function CarouselBody({
                     </>
                   )}
 
-                  {/* Trash sits in the SAME top-right cluster as X (was top-left).
-                      "+ Tambah" (bottom-right) belongs to the preview pane too —
-                      the same place + New Product puts them. Trash only discards
-                      photos picked in this session; stored slides need the
-                      server endpoint.
-                      right-[4.25rem] = X's 24px inset + its 36px box (size-9) +
-                      an 8px gap, so the pair reads as one control cluster. */}
-                  {registryEdit && editOpen && editPhotos.length > 1 && previewPhoto?.file && (
+                  {/* Keep at least one photo as the product cover. */}
+                  {registryEdit && editOpen && editPhotos.length > 1 && previewPhoto && (
                     <Button
                       variant="ghost"
                       size="icon-lg"
@@ -812,11 +829,28 @@ export function CarouselBody({
                           ? 'border-black/10 bg-black/25 text-red-300 hover:bg-black/35 hover:text-red-200'
                           : 'border-white/60 bg-white/45 text-red-600 hover:bg-white/55 hover:text-red-700'
                       }`}
-                      onClick={discardPendingPhoto}
+                      disabled={mediaSaving}
+                      onClick={() => setRemovePhotoOpen(true)}
                     >
                       <Trash2 />
                     </Button>
                   )}
+
+                  <AlertDialog open={removePhotoOpen} onOpenChange={setRemovePhotoOpen}>
+                    <AlertDialogContent>
+                      <AlertDialogHeader>
+                        <AlertDialogTitle>Hapus foto ini?</AlertDialogTitle>
+                        <AlertDialogDescription>
+                          Foto dihapus dari antrean edit. Setelah Simpan, foto tersimpan juga dihapus permanen dari storage.
+                          Pilih Batal pada panel edit untuk mengembalikan foto sebelum disimpan.
+                        </AlertDialogDescription>
+                      </AlertDialogHeader>
+                      <AlertDialogFooter>
+                        <AlertDialogCancel>Batal</AlertDialogCancel>
+                        <AlertDialogAction variant="destructive" onClick={discardPhoto}>Hapus foto</AlertDialogAction>
+                      </AlertDialogFooter>
+                    </AlertDialogContent>
+                  </AlertDialog>
 
                   {/* No close button on the card.
                       The card is looked AT, not dismissed from: the Workspace

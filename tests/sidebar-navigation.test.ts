@@ -4,6 +4,13 @@ import { PAGE_GROUPS, ALL_PAGE_KEYS, canAccessPage } from '@/lib/pages'
 
 const source = readFileSync(new URL('../components/app-sidebar.tsx', import.meta.url), 'utf8')
 describe('four sidebar sections', () => {
+  it('opens mobile navigation on the right without moving the desktop rail', () => {
+    expect(source).toContain('mobileSide="right"')
+    expect(source).not.toContain('<Sidebar side="right"')
+    expect(source).toContain('aria-label="Tutup navigasi"')
+    expect(source).toContain('onClick={() => setOpenMobile(false)}')
+  })
+
   it('keeps navigation groups while governing Overview and Documentation too', () => {
     expect(PAGE_GROUPS.map(group => group.pages.map(page => page.key))).toEqual([
       ['/content', '/brand-product', '/uploaded'], ['/creator-space'], ['/auto-comment', '/hunting'], ['/accounts', '/team'],
@@ -30,7 +37,7 @@ describe('four sidebar sections', () => {
   it('replaces Account icon but keeps normal destination links and existing page authority', () => {
     expect(source).toContain("'/accounts': ContactRound")
     expect(source).toContain("'/team': UsersRound")
-    expect(source).toContain('<Link href={item.href}>')
+    expect(source).toContain('<Link href={item.href} onClick={() => setOpenMobile(false)}>')
     expect(canAccessPage(['/content'], 'viewer', '/creator-space')).toBe(false)
     expect(canAccessPage(null, 'admin', '/hunting')).toBe(true)
   })

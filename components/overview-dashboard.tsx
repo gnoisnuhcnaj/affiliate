@@ -7,6 +7,7 @@ import { OverviewStatCard } from '@/components/examples/c-card-15'
 import { OverviewDailyChart } from '@/components/examples/c-chart-1'
 import { OverviewPlatformChart } from '@/components/examples/c-chart-12'
 import { OverviewPublicationCoverage } from '@/components/overview-publication-coverage'
+import { MobileNavigationAvatar } from '@/components/mobile-navigation'
 import { Badge } from '@/components/reui/badge'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
@@ -33,9 +34,12 @@ export function OverviewDashboard({ data }: { data: OverviewData }) {
   return (
     <div className="flex min-w-0 flex-col gap-6" aria-busy={pending}>
       <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex flex-col gap-1">
-          <h1 className="text-2xl font-semibold tracking-tight">Overview</h1>
-          <p className="text-sm text-muted-foreground">Hasil kerja dan langkah berikutnya.</p>
+        <div className="flex w-full items-center justify-between gap-3 md:w-auto">
+          <div className="flex flex-col gap-1">
+            <h1 className="text-2xl font-semibold tracking-tight">Overview</h1>
+            <p className="text-sm text-muted-foreground">Hasil kerja dan langkah berikutnya.</p>
+          </div>
+          <MobileNavigationAvatar />
         </div>
         <div className="flex items-center gap-2">
           <ToggleGroup type="single" variant="outline" size="sm" spacing={0} value={period.range} disabled={pending} aria-label="Periode ringkasan" onValueChange={value => {

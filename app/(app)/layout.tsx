@@ -1,4 +1,5 @@
-import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
+import { SidebarProvider } from '@/components/ui/sidebar'
+import { MobileNavigationInset } from '@/components/mobile-navigation'
 import { StaffDiscussionNotifications } from '@/components/discussion-notifications'
 import { AppSidebar } from '@/components/app-sidebar'
 import { MotionProvider } from '@/components/motion-provider'
@@ -34,6 +35,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         // week. The header trigger and Cmd/Ctrl+B are removed to match; leaving
         // either would be a control that silently does nothing.
         open={false}
+        className="overflow-x-clip"
         style={
           {
             // dashboard-01 ships 72 (288px); our flat nav is tighter at 56 (224px)
@@ -42,7 +44,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         }
       >
         <AppSidebar variant="inset" />
-        <SidebarInset>
+        <MobileNavigationInset>
           {/* No site header. Everything it held moved or went: the theme toggle
               and Keluar are in the sidebar's footer, the page title was redundant
               (the rail's active item says where you are), and the sidebar trigger
@@ -54,7 +56,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               <div className="flex flex-col gap-4 px-4 py-4 md:gap-6 md:py-6 lg:px-6">{children}</div>
             </div>
           </div>
-        </SidebarInset>
+        </MobileNavigationInset>
       </SidebarProvider>
     </MotionProvider>
   )

@@ -70,6 +70,9 @@ export function ProductEditPanel({
   photos,
   onPhotosChange,
   photoOrderDirty = false,
+  originalPhotos,
+  onResetPhotos,
+  onSavingChange,
   pendingFiles,
   onPendingFilesChange,
   onSaved,
@@ -86,6 +89,9 @@ export function ProductEditPanel({
   onPhotosChange: (next: EditPhoto[]) => void
   /** The operator reordered the queue; committed after the upload succeeds. */
   photoOrderDirty?: boolean
+  originalPhotos: string[]
+  onResetPhotos: () => void
+  onSavingChange: (saving: boolean) => void
   /** Files picked in this session, not yet uploaded. Owned by the host. */
   pendingFiles: File[]
   onPendingFilesChange: (next: File[]) => void
@@ -187,16 +193,8 @@ export function ProductEditPanel({
     resetBrandField()
     resetShopeeField()
     resetPicField()
-    // Drop the unsent files and their blob URLs, and un-mark removals.
-    for (const p of photos) {
-      if (p.file) URL.revokeObjectURL(p.url)
-    }
-    onPendingFilesChange([])
-    onPhotosChange(
-      photos
-        .filter((p) => !p.file)
-        .map((p) => ({ url: p.url, filename: p.filename })),
-    )
+    // Restore the saved queue, including removed slides and the cover order.
+    onResetPhotos()
   }
 
   const handleSave = async () => {
@@ -205,6 +203,7 @@ export function ProductEditPanel({
     if (shopeeError !== null || tiktokError !== null) return
 
     setSaving(true)
+    onSavingChange(true)
     // Filenames for the order request. Fresh uploads only get their storage
     // key from the upload response, so this is filled in step 2.
     let finalOrder: string[] | null = null
@@ -245,29 +244,32 @@ export function ProductEditPanel({
         // The server assigns the storage keys; the queue's local blobs are
         // replaced by them so the order below names real filenames.
         const uploaded = photoData?.photos ?? []
-        if (uploaded.length === pendingFiles.length) {
-          let cursor = 0
-          onPhotosChange(
-            photos.map((p) => (p.file ? { url: mediaProxyUrl(uploaded[cursor]), filename: uploaded[cursor++] } : p)),
-          )
-          finalOrder = photos.map((p) => (p.file ? uploaded[cursor++] : p.filename)).filter(
-            (f): f is string => f !== null,
-          )
+        if (uploaded.length !== pendingFiles.length) {
+          toast.error('Hasil unggah foto tidak lengkap. Muat ulang produk sebelum mencoba lagi.')
+          return
         }
+        const uploadedByFile = new Map(pendingFiles.map((file, index) => [file, uploaded[index]]))
+        const uploadedPhotos = photos.map((p) => {
+          if (!p.file) return p
+          const filename = uploadedByFile.get(p.file)!
+          URL.revokeObjectURL(p.url)
+          return { url: mediaProxyUrl(filename), filename }
+        })
+        onPhotosChange(uploadedPhotos)
+        onPendingFilesChange([])
+        finalOrder = uploadedPhotos.map((p) => p.filename).filter((f): f is string => f !== null)
       }
 
-      // Removals are intentionally absent: deleting a photo also deletes its
-      // object from storage, which cannot be undone. That step gets its own
-      // endpoint and confirmation before this panel offers it.
+      const removedPhotos = originalPhotos.filter((filename) => !photos.some((p) => p.filename === filename))
       // 3. Commit the queue order — only possible now, because photos picked
       //    in this session had no server position until they were uploaded.
-      if (photoOrderDirty) {
+      if (photoOrderDirty || finalOrder || removedPhotos.length > 0) {
         const order = finalOrder ?? photos.map((p) => p.filename).filter((f): f is string => f !== null)
         if (order.length > 0) {
           const orderRes = await fetch(`/api/products/${product.id}`, {
             method: 'PATCH',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ photoOrder: order }),
+            body: JSON.stringify({ photoOrder: order, removedPhotos }),
           })
           if (!orderRes.ok) {
             const orderData = await orderRes.json().catch(() => null)
@@ -289,6 +291,7 @@ export function ProductEditPanel({
       toast.error('Gagal menyimpan produk')
     } finally {
       setSaving(false)
+      onSavingChange(false)
     }
   }
 
