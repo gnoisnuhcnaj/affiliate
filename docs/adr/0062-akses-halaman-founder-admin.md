@@ -19,6 +19,10 @@ Peran global dan daftar halaman lama tidak dapat mewakili satu anggota yang bole
 - UI, server page, REST dashboard, SSE/notifikasi dan ringkasan Overview memakai izin efektif yang sama. Pilihan PIC/akun/produk pada workflow lain memakai proyeksi minimal, bukan akses penuh ke registry tersembunyi.
 - Realm Creator owner, API-key agent, dokumentasi publik agent dan IAM ownership tidak diubah. Hak link affiliate tetap syarat tambahan. Operasi kredensial/identitas yang sebelumnya membutuhkan company owner tidak boleh dilemahkan menjadi Manage biasa.
 
+## Penyempurnaan User/Admin/Founder — 2026-10-27
+
+Keputusan lanjutan menggantikan model dua level di atas: **User** mengikuti matrix halaman, **Admin** mendapat Manage seluruh halaman, **Founder** tetap berasal dari IAM dan satu-satunya pengubah izin/level akun. Dialog hanya menawarkan User/Admin; Founder read-only, bukan nilai yang bisa dikirim untuk promosi. Undangan baru default User dengan tiga View yang sama. Level operasional disimpan additive terpisah dari role legacy dan ownership; akun lama berizin eksplisit tidak otomatis menjadi Admin penuh. Matrix User tetap disimpan saat promosi Admin agar bisa dipulihkan saat demosi, dan revision konflik mencakup level akun serta matrix. Dialog dipadatkan tanpa judul grup/teks penjelasan, memakai label halaman dan pill yang berdekatan. Hak affiliate/credential yang lebih ketat tetap berlaku.
+
 ## Rollout dan verifikasi
 
 Migrasi additive otomatis memerlukan backup/preflight produksi sebelum deploy; perubahan ini tidak memberi izin reset IAM/database atau mengubah data produksi secara manual. Verifikasi meliputi fallback, default undangan, Founder-only update, penolakan direct API, batas View/Edit/Manage, picker lintas modul dan redirect. Browser QC memakai Affiliate-QC; jangan menyatakan UI terverifikasi bila kontrol/login browser masih terblokir. Readiness refresh/recovery/SSO/backup yang belum teruji tidak berubah karena keputusan ini.

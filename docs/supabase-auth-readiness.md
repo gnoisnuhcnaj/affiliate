@@ -4,7 +4,7 @@ Status diperbarui 2026-10-20: **owner fresh-start Supabase sudah login, logout d
 
 ## Matrix akses halaman — 2026-10-27 (implementasi lokal)
 
-ADR-0062 memisahkan Founder (IAM company owner terverifikasi) dari Admin dengan izin Hide/View/Edit/Manage per halaman. Hanya Founder dapat mengubah matrix melalui Akses; Manage Team tidak memberi kewenangan pemberian izin atau mengganti ownership. Undangan baru default View Overview/Content/Brand Product saja. Migrasi aplikasi additive dan compatibility map tidak mengubah identity/grant/owner IAM. Sebelum deploy wajib backup/preflight dan acceptance izin API/UI; jangan menganggap perubahan ini membuktikan refresh/recovery/SSO/backup produksi. Tidak ada provisioning, password reset atau perubahan produksi untuk fixture.
+ADR-0062 beserta penyempurnaannya memisahkan Founder (IAM company owner terverifikasi), Admin dengan Manage semua halaman, dan User dengan izin Hide/View/Edit/Manage per halaman. Hanya Founder dapat mengubah matrix melalui Akses; Manage Team tidak memberi kewenangan pemberian izin atau mengganti ownership. Undangan baru menjadi User dengan default View Overview/Content/Brand Product saja. Migrasi aplikasi additive dan compatibility map tidak mengubah identity/grant/owner IAM. Sebelum deploy wajib backup/preflight dan acceptance izin API/UI; jangan menganggap perubahan ini membuktikan refresh/recovery/SSO/backup produksi. Tidak ada provisioning, password reset atau perubahan produksi untuk fixture.
 
 ## Persistent session — 2026-10-24 (lokal, belum deploy)
 

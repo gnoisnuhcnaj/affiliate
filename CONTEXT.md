@@ -278,7 +278,7 @@ Kredensial masuk dashboard milik satu Anggota Tim bertipe human. Onboarding baru
 _Avoid_: akun (itu registry platform di /accounts), kredensial Akun, dash_member (atribusi lama)
 
 **Level Akun**:
-Founder dan Admin (ADR-0062). Founder adalah pemilik perusahaan yang diverifikasi IAM, selalu akses penuh dan hanya Founder yang mengatur izin anggota. Admin mengikuti izin setiap halaman; Manage Team bukan izin mengubah akses. Peran fisik admin/editor/viewer tetap kompatibilitas internal, bukan tiga level yang ditampilkan kepada pengguna. Creator portal tetap realm terpisah, bukan Staff Admin.
+User, Admin, dan Founder (ADR-0062, penyempurnaan 2026-10-27). Founder adalah pemilik perusahaan yang diverifikasi IAM, selalu akses penuh dan hanya Founder yang mengatur izin serta level anggota. Admin mendapat Manage seluruh halaman tetapi bukan hak mengubah izin. User mengikuti matrix per halaman; Manage Team bukan izin mengubah akses. Undangan baru menjadi User. Pilihan level pada dialog hanya User/Admin; Founder tidak dapat dipilih. Peran fisik admin/editor/viewer tetap kompatibilitas internal, bukan tiga level yang ditampilkan kepada pengguna. Creator portal tetap realm terpisah, bukan Staff Admin.
 _Avoid_: menganggap Admin halaman sama dengan Founder, jabatan
 
 **Akses Halaman**:
