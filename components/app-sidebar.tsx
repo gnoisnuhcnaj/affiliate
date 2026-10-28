@@ -1,12 +1,12 @@
 'use client'
 
 import Link from 'next/link'
+import Image from 'next/image'
 import { usePathname } from 'next/navigation'
 
-import { BookOpenText, Clapperboard, ContactRound, Flame, GalleryVerticalEnd, Images, LayoutDashboard, Package, Share2, UploadCloud, UsersRound, X } from 'lucide-react'
+import { BookOpenText, Clapperboard, ContactRound, Flame, Images, LayoutDashboard, Package, Share2, UploadCloud, UsersRound } from 'lucide-react'
 import { useCurrentUser } from '@/hooks/use-current-user'
 import { NavUser } from './nav-user'
-import { Button } from '@/components/ui/button'
 import { hasPagePermission, PAGE_GROUPS } from '@/lib/pages'
 import {
   Sidebar,
@@ -76,12 +76,8 @@ function SidebarBrand() {
     <SidebarMenu>
       <SidebarMenuItem>
         <SidebarMenuButton size="lg">
-          <div className="bg-sidebar-primary text-sidebar-primary-foreground flex size-8 items-center justify-center rounded-lg">
-            <GalleryVerticalEnd className="size-4" />
-          </div>
-          <div className="grid flex-1 text-left text-sm leading-tight">
-            <span className="truncate font-medium">Affiliate LivouGroup</span>
-          </div>
+          <Image src="/livougroup-logo.png" alt="LIVOUgroup" width={701} height={111} className="h-auto w-32 shrink-0 dark:invert group-data-[collapsible=icon]:w-8" />
+          <span className="text-sm text-muted-foreground group-data-[collapsible=icon]:hidden">Affiliate</span>
         </SidebarMenuButton>
       </SidebarMenuItem>
     </SidebarMenu>
@@ -102,12 +98,9 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   })).filter((group) => group.items.length > 0)
 
   return (
-    <Sidebar collapsible="icon" mobileSide="right" mobileClassName="data-[side=right]:w-[min(18rem,80vw)] max-w-[80vw] overscroll-contain pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] motion-reduce:animate-none" {...props}>
+    <Sidebar collapsible="icon" mobileReveal mobileSide="right" mobileClassName="data-[side=right]:w-[min(18rem,80vw)] max-w-[80vw] overscroll-contain pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] motion-reduce:animate-none" {...props}>
       <SidebarHeader>
-        <div className="flex items-center gap-2">
-          <div className="min-w-0 flex-1"><SidebarBrand /></div>
-          <Button type="button" variant="ghost" size="icon" className="shrink-0 md:hidden" aria-label="Tutup navigasi" onClick={() => setOpenMobile(false)}><X aria-hidden="true" /></Button>
-        </div>
+        <SidebarBrand />
       </SidebarHeader>
       <SidebarContent className="gap-4">
         {visibleGroups.map((group) => (

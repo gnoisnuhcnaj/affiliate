@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { RefreshCw, MoreHorizontal } from 'lucide-react'
+import { RefreshCw, MoreVertical } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   AlertDialog,
@@ -695,13 +695,15 @@ function AccountTable({
       },
       {
         id: 'actions',
-        header: ({ column }) => <DataGridColumnHeader title="Aksi" column={column} />,
+        header: () => null,
         cell: ({ row }) => <AccountRowActions account={row.original} canEdit={canEdit} canManage={canManage} actions={actions} />,
+        size: 48,
+        minSize: 48,
+        maxSize: 48,
+        meta: { cellClassName: 'text-right px-2' },
+        enableResizing: false,
         enableSorting: false,
         enableHiding: false,
-        // Icon row: draggable, floored so the icons never overlap.
-        size: 60,
-        minSize: 60,
       },
     )
 
@@ -793,12 +795,13 @@ function AccountRowActions({
         <Button
           variant="ghost"
           size="icon-sm"
+          className="ml-auto"
           aria-label={`Aksi untuk ${a.username}`}
           // The grid has no onRowClick here, but the trigger still stops the
           // event: a row click handler added later must not fire from this menu.
           onClick={(e) => e.stopPropagation()}
         >
-          <MoreHorizontal />
+          <MoreVertical />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>

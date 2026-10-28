@@ -17,6 +17,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Drawer, DrawerContent, DrawerHeader, DrawerTitle, DrawerDescription } from "@/components/ui/drawer"
 import {
   Tooltip,
   TooltipContent,
@@ -37,6 +38,8 @@ type SidebarContextProps = {
   open: boolean
   setOpen: (open: boolean) => void
   openMobile: boolean
+  mobileDragProgress: number | null
+  setMobileDragProgress: (progress: number | null) => void
   setOpenMobile: (open: boolean) => void
   isMobile: boolean
   toggleSidebar: () => void
@@ -68,6 +71,7 @@ function SidebarProvider({
 }) {
   const isMobile = useIsMobile()
   const [openMobile, setOpenMobile] = React.useState(false)
+  const [mobileDragProgress, setMobileDragProgress] = React.useState<number | null>(null)
 
   // This is the internal state of the sidebar.
   // We use openProp and setOpenProp for control from outside the component.
@@ -125,9 +129,11 @@ function SidebarProvider({
       isMobile,
       openMobile,
       setOpenMobile,
+      mobileDragProgress,
+      setMobileDragProgress,
       toggleSidebar,
     }),
-    [state, open, setOpen, isMobile, openMobile, setOpenMobile, toggleSidebar]
+    [state, open, setOpen, isMobile, openMobile, setOpenMobile, mobileDragProgress, toggleSidebar]
   )
 
   return (
@@ -162,15 +168,17 @@ function Sidebar({
   dir,
   mobileSide,
   mobileClassName,
+  mobileReveal = false,
   ...props
 }: React.ComponentProps<"div"> & {
   mobileSide?: "left" | "right"
+  mobileReveal?: boolean
   mobileClassName?: string
   side?: "left" | "right"
   variant?: "sidebar" | "floating" | "inset"
   collapsible?: "offcanvas" | "icon" | "none"
 }) {
-  const { isMobile, state, openMobile, setOpenMobile } = useSidebar()
+  const { isMobile, state, openMobile, setOpenMobile, setMobileDragProgress } = useSidebar()
 
   if (collapsible === "none") {
     return (
@@ -184,6 +192,24 @@ function Sidebar({
       >
         {children}
       </div>
+    )
+  }
+
+  if (isMobile && mobileReveal) {
+    return (
+      <Drawer open={openMobile} direction="right" onOpenChange={(open) => {
+        setMobileDragProgress(null)
+        setOpenMobile(open)
+      }} onDrag={(_event, progress) => setMobileDragProgress(Math.max(0, Math.min(1, progress)))} onRelease={() => setMobileDragProgress(null)}>
+        <DrawerContent
+          data-sidebar="sidebar" data-slot="sidebar" data-mobile="true"
+          overlayClassName="bg-transparent backdrop-blur-none supports-backdrop-filter:backdrop-blur-none"
+          className={cn("data-[vaul-drawer-direction=right]:w-[min(18rem,80vw)] data-[vaul-drawer-direction=right]:rounded-none data-[vaul-drawer-direction=right]:border-0 bg-sidebar p-0 text-sidebar-foreground", mobileClassName)}
+        >
+          <DrawerHeader className="sr-only"><DrawerTitle>Navigasi</DrawerTitle><DrawerDescription>Geser ke kanan untuk menutup navigasi.</DrawerDescription></DrawerHeader>
+          <div className="flex h-full w-full flex-col">{children}</div>
+        </DrawerContent>
+      </Drawer>
     )
   }
 

@@ -143,7 +143,7 @@ export function TeamPanel({ title = 'Team' }: { title?: string }) {
     { id: 'notes', accessorFn: (m) => m.notes ?? '', size: 220,
       meta: { headerTitle: "Catatan" }, header: ({ column }) => <DataGridColumnHeader title="Catatan" column={column} visibility />,
       cell: ({ row }) => <span className="block truncate text-muted-foreground" title={row.original.notes ?? undefined}>{row.original.notes ?? '—'}</span> },
-    ...(canEdit || isFounder ? [{ id: 'actions', header: 'Aksi', size: 100, enableSorting: false, enableHiding: false,
+    ...(canEdit || isFounder ? [{ id: 'actions', header: () => null, size: 48, minSize: 48, maxSize: 48, meta: { cellClassName: 'text-right px-2' }, enableResizing: false, enableSorting: false, enableHiding: false,
       cell: ({ row }) => {
         const m = row.original
         return <div className="flex items-center justify-end gap-2">

@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   gate: vi.fn(),
   origin: vi.fn(),
   validate: vi.fn(),
+  duplicate: vi.fn(),
   create: vi.fn(),
   revise: vi.fn(),
   list: vi.fn(),
@@ -16,13 +17,16 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('@/lib/creator-portal-auth', () => ({ requireCreatorPortal: mocks.gate, checkCreatorPortalOrigin: mocks.origin }))
-vi.mock('@/lib/creator-space-submissions', () => ({ createSubmission: mocks.create, reviseSubmission: mocks.revise, listSubmissions: mocks.list, submissionHistory: mocks.history }))
+vi.mock('@/lib/creator-space-submissions', () => ({ createSubmission: mocks.create, reviseSubmission: mocks.revise, hasDuplicateDriveFile: mocks.duplicate, DuplicateDriveFileError: class DuplicateDriveFileError extends Error {}, DRIVE_FILE_DUPLICATE_MESSAGE: 'File Drive ini sudah digunakan pada kiriman lain.', listSubmissions: mocks.list, submissionHistory: mocks.history }))
 vi.mock('@/lib/drive-media-import', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/drive-media-import')>()
   return { ...actual, validateDriveSubmission: mocks.validate }
 })
 
-afterEach(() => vi.clearAllMocks())
+afterEach(() => {
+  vi.clearAllMocks()
+  mocks.duplicate.mockResolvedValue(false)
+})
 
 const driveUrl = 'https://drive.google.com/file/d/FILE_ID_001/view'
 const context = { params: Promise.resolve({ id: 'submission' }) }
@@ -52,12 +56,31 @@ describe('Creator Space Drive validation routes', () => {
   it('rejects private/inaccessible POST before creating a submission', async () => {
     mocks.origin.mockReturnValue(null)
     mocks.gate.mockResolvedValue({ ok: true, db: {}, identity: { id: 'owner' } })
+    mocks.duplicate.mockResolvedValue(false)
     mocks.validate.mockRejectedValue(new DriveMediaValidationError('invalid', 'File Drive tidak dapat diakses secara publik atau format/ukuran medianya tidak didukung.'))
 
     const response = await POST(postRequest())
     expect(response.status).toBe(422)
     expect(await response.json()).toEqual({ error: 'File Drive tidak dapat diakses secara publik atau format/ukuran medianya tidak didukung.' })
     expect(mocks.create).not.toHaveBeenCalled()
+  })
+
+  it('rejects duplicate links before probing Drive for create and revise without exposing other submissions', async () => {
+    mocks.origin.mockReturnValue(null)
+    mocks.gate.mockResolvedValue({ ok: true, db: {}, identity: { id: 'owner' } })
+    mocks.duplicate.mockResolvedValue(true)
+
+    const created = await POST(postRequest())
+    expect(created.status).toBe(409)
+    expect(await created.json()).toEqual({ error: 'File Drive ini sudah digunakan pada kiriman lain.' })
+    const revised = await PATCH(patchRequest(), context)
+    expect(revised.status).toBe(409)
+    expect(await revised.json()).toEqual({ error: 'File Drive ini sudah digunakan pada kiriman lain.' })
+    expect(mocks.duplicate).toHaveBeenNthCalledWith(1, {}, driveUrl)
+    expect(mocks.duplicate).toHaveBeenNthCalledWith(2, {}, driveUrl, 'submission')
+    expect(mocks.validate).not.toHaveBeenCalled()
+    expect(mocks.create).not.toHaveBeenCalled()
+    expect(mocks.revise).not.toHaveBeenCalled()
   })
 
   it('rejects invalid PATCH media before creating a revision and preserves legacy error DTO', async () => {
@@ -77,6 +100,7 @@ describe('Creator Space Drive validation routes', () => {
     mocks.origin.mockReturnValue(null)
     mocks.gate.mockResolvedValue({ ok: true, db: {}, identity: { id: 'owner' } })
     const calls: string[] = []
+    mocks.duplicate.mockResolvedValue(false)
     mocks.validate.mockImplementation(async () => { calls.push('validate') })
     mocks.create.mockImplementation(async () => { calls.push('create'); return { id: 'created' } })
     mocks.revise.mockImplementation(async () => { calls.push('revise') })

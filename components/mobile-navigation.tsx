@@ -19,11 +19,13 @@ export function MobileNavigationAvatar() {
 }
 
 export function MobileNavigationInset({ children }: { children: React.ReactNode }) {
-  const { isMobile, openMobile } = useSidebar()
+  const { isMobile, openMobile, mobileDragProgress } = useSidebar()
+  const progress = isMobile && openMobile ? 1 - (mobileDragProgress ?? 0) : 0
   return (
     <SidebarInset
       data-mobile-navigation-open={isMobile && openMobile}
-      className="origin-left transition-[transform,border-radius,filter] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] data-[mobile-navigation-open=true]:-translate-x-[min(18rem,80vw)] data-[mobile-navigation-open=true]:rounded-r-3xl data-[mobile-navigation-open=true]:brightness-75 motion-reduce:transform-none motion-reduce:transition-none"
+      style={{ transform: `translateX(calc(-1 * min(18rem, 80vw) * ${progress}))`, transitionDuration: mobileDragProgress === null || mobileDragProgress === undefined ? undefined : '0ms' }}
+      className="relative z-10 origin-left transition-[transform,border-radius] duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] data-[mobile-navigation-open=true]:rounded-r-3xl motion-reduce:transition-none"
     >
       {children}
     </SidebarInset>

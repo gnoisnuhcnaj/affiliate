@@ -162,7 +162,7 @@ export function CreatorPortalManagementPanel() {
     { id: 'name', accessorKey: 'name', size: 220, meta: { headerTitle: "Nama" }, header: ({ column }) => <DataGridColumnHeader title="Nama" column={column} visibility /> },
     { id: 'username', accessorKey: 'username', size: 180, meta: { headerTitle: "Username" }, header: ({ column }) => <DataGridColumnHeader title="Username" column={column} visibility /> },
     { id: 'email', accessorFn: (profile) => profile.email ?? '', size: 240, meta: { headerTitle: "Email" }, header: ({ column }) => <DataGridColumnHeader title="Email" column={column} visibility />, cell: ({ row }) => <span className="block truncate" title={row.original.email ?? undefined}>{row.original.email || '—'}</span> },
-    { id: 'actions', header: 'Aksi', size: 60, enableSorting: false, enableHiding: false, cell: ({ row }) => {
+    { id: 'actions', header: () => null, size: 48, minSize: 48, maxSize: 48, meta: { cellClassName: 'text-right px-2' }, enableResizing: false, enableSorting: false, enableHiding: false, cell: ({ row }) => {
       const canResetPassword = canManageTeam && accountManagement?.provider === 'supabase' && accountManagement.canManage && row.original.auth?.canReset === true
       if (!canEditTeam && !canManageTeam && !canResetPassword) return null
       return <AccountRowActions name={row.original.name}>

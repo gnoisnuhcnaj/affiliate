@@ -147,7 +147,7 @@ export function ProductGallery({
                       decoding="async"
                       className="aspect-[4/5] w-full object-cover"
                     />
-                    {/* Age, top-right — the SAME corner and the same pill as the
+                    {/* Age, top-left — the SAME corner and the same pill as the
                         /content card (`CardOverlay` in content-grid.tsx). It
                         used to sit inline beside the brand under the photo,
                         which put two different vocabularies on one card: a

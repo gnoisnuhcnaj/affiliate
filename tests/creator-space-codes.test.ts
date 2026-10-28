@@ -20,8 +20,11 @@ describe('stable owner-prefixed Creator codes', () => {
     }
     await db.insert(products).values({ id: 'p', name: 'Product', brand: 'Brand', photoFilename: 'p.jpg', shopeeLink: 'https://example.com', picName: 'PIC' })
     const input = { title: 'Edited', brand: 'Brand', completedOn: '2026-10-01', driveUrl: 'https://drive.google.com/file/d/FILE_ID_001/view' }
-    await Promise.all([createSubmission(db, 'a', input), createSubmission(db, 'a', input)])
-    await createSubmission(db, 'b', input)
+    await Promise.all([
+      createSubmission(db, 'a', input),
+      createSubmission(db, 'a', { ...input, driveUrl: 'https://drive.google.com/file/d/FILE_ID_002/view' }),
+    ])
+    await createSubmission(db, 'b', { ...input, driveUrl: 'https://drive.google.com/file/d/FILE_ID_003/view' })
     const a = await listSubmissions(db, { ownerId: 'a' }), b = await listSubmissions(db, { ownerId: 'b' })
     expect(new Set(a.map((row) => row.submissionCode))).toEqual(new Set(['CR-001-0001', 'CR-001-0002']))
     expect(b[0].submissionCode).toBe('CR-002-0001')

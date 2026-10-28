@@ -56,8 +56,9 @@ describe('approved submission to library handoff', () => {
     expect((await db.select().from(creatorSpaceSubmissions))[0].linkedContentId).toBe(first.contentId)
     expect(await getCreatorSpaceMediaStatus(db, row.id, 2)).toEqual({ status: 'completed', contentId: first.contentId })
 
+    let approvedSourceNumber = 2
     const makeApproved = async () => {
-      const submission = await createSubmission(db, 'a', { brand: 'Brand', driveUrl: 'https://drive.google.com/file/d/FILE_ID_002/view' })
+      const submission = await createSubmission(db, 'a', { brand: 'Brand', driveUrl: `https://drive.google.com/file/d/FILE_ID_${String(approvedSourceNumber++).padStart(3, '0')}/view` })
       await reviewSubmission(db, submission.id, { expectedRevision: 1, decision: 'approved', reason: '', reviewerId: null, reviewerName: 'Admin' })
       return submission
     }

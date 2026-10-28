@@ -769,10 +769,9 @@ export function CarouselBody({
 
                       z-30 so the full-width caption row below (z-20) cannot
                       swallow it, the same reason "+ Tambah" needs it. The 24px
-                      inset matches the X at top-left; the buttons that can
-                      appear on THIS corner are bottom-right and
-                      `right-[4.25rem]`, so the cluster at 6/6 has no clash. */}
-                  <div className="absolute top-6 right-6 z-30">
+                      inset keeps the freshness pill at top-left in both the
+                      gallery and the expanded preview, away from edit actions. */}
+                  <div className="absolute top-6 left-6 z-30">
                     <FreshnessBadge
                       label={freshnessLabel(product.uploadedAt, now)}
                       className="border border-white/20 bg-black/35 px-2.5 py-0.5 text-base font-medium leading-6 text-white shadow-md backdrop-blur-sm"
@@ -824,7 +823,7 @@ export function CarouselBody({
                       variant="ghost"
                       size="icon-lg"
                       aria-label="Hapus foto ini"
-                      className={`absolute top-6 right-[4.25rem] z-20 rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 transition-colors ${
+                      className={`absolute top-6 right-6 z-30 rounded-full border shadow-lg backdrop-blur-md backdrop-saturate-150 transition-colors ${
                         isDarkTheme
                           ? 'border-black/10 bg-black/25 text-red-300 hover:bg-black/35 hover:text-red-200'
                           : 'border-white/60 bg-white/45 text-red-600 hover:bg-white/55 hover:text-red-700'

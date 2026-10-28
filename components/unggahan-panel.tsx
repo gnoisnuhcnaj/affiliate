@@ -9,6 +9,7 @@ import {
   Copy,
   DollarSign,
   History,
+  MoreVertical,
   Pencil,
   Plus,
   RefreshCw,
@@ -34,6 +35,12 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Badge } from '@/components/reui/badge'
 import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Calendar } from '@/components/ui/calendar'
 import { Card } from '@/components/ui/card'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -941,69 +948,62 @@ export function UnggahanPanel({ initialCartIncomplete = false }: { initialCartIn
       },
       {
         id: 'actions',
-        header: ({ column }) => <DataGridColumnHeader title="Aksi" column={column} />,
+        header: () => null,
         cell: ({ row }) => {
           const u = row.original
           const attempts = u.failedAttempts?.length ?? 0
           return (
-            <div className="flex justify-end gap-1">
-              {canViewUploaded && <Button
-                variant="ghost"
-                size="icon-sm"
-                title={attempts > 0 ? `${attempts} percobaan otomatis gagal` : 'Riwayat percobaan otomatis'}
-                onClick={() => canViewUploaded && setAttemptTarget(u)}
-              >
-                <TriangleAlert />
-                {attempts > 0 && (
-                  <span className="text-xs text-amber-600 dark:text-amber-400">{attempts}</span>
-                )}
-              </Button>}
-              {canViewUploaded && <Button
-                variant="ghost"
-                size="icon-sm"
-                title="Riwayat metrik"
-                onClick={() => canViewUploaded && setHistoryTarget(u)}
-              >
-                <History />
-              </Button>}
-              {canEditUploaded && <Button
-                variant="ghost"
-                size="icon-sm"
-                title="Input angka penjualan"
-                onClick={() => setCommerceTarget(u)}
-              >
-                <DollarSign />
-              </Button>}
-              {canEditUploaded && <Button
-                variant="ghost"
-                size="icon-sm"
-                title="Edit"
-                onClick={() => {
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="ml-auto"
+                  aria-label={`Aksi untuk ${u.itemName}`}
+                >
+                  <MoreVertical aria-hidden="true" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-64">
+                {canViewUploaded && <DropdownMenuItem
+                  title={attempts > 0 ? `${attempts} percobaan otomatis gagal` : 'Riwayat percobaan otomatis'}
+                  onSelect={() => canViewUploaded && setAttemptTarget(u)}
+                >
+                  <TriangleAlert />
+                  Riwayat percobaan otomatis
+                  {attempts > 0 && <span className="ml-auto text-xs text-amber-600 dark:text-amber-400">{attempts}</span>}
+                </DropdownMenuItem>}
+                {canViewUploaded && <DropdownMenuItem onSelect={() => canViewUploaded && setHistoryTarget(u)}>
+                  <History />
+                  Riwayat metrik
+                </DropdownMenuItem>}
+                {canEditUploaded && <DropdownMenuItem onSelect={() => setCommerceTarget(u)}>
+                  <DollarSign />
+                  Input angka penjualan
+                </DropdownMenuItem>}
+                {canEditUploaded && <DropdownMenuItem onSelect={() => {
                   if (!canEditUploaded) return
                   setEditing(u)
                   setDialogOpen(true)
-                }}
-              >
-                <Pencil />
-              </Button>}
-              {canManageUploaded && <Button
-                variant="ghost"
-                size="icon-sm"
-                title="Hapus"
-                className="text-destructive hover:text-destructive"
-                onClick={() => setPendingDelete(u)}
-              >
-                <Trash2 />
-              </Button>}
-            </div>
+                }}>
+                  <Pencil />
+                  Edit
+                </DropdownMenuItem>}
+                {canManageUploaded && <DropdownMenuItem variant="destructive" onSelect={() => setPendingDelete(u)}>
+                  <Trash2 />
+                  Hapus
+                </DropdownMenuItem>}
+              </DropdownMenuContent>
+            </DropdownMenu>
           )
         },
-        size: 200,
+        size: 48,
+        minSize: 48,
+        maxSize: 48,
+        meta: { cellClassName: 'text-right px-2' },
+        enableResizing: false,
         enableSorting: false,
         enableHiding: false,
-        // Five icon buttons plus the attempt counter: draggable, floored so they
-        // never overlap.
-        minSize: 200,
       },
     ]
   }, [canEditUploaded, canManageUploaded, canViewUploaded, extraMetricKeys, refreshOne, syncingIds])

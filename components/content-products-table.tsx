@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { ArrowDown, ArrowUp, Ellipsis, Plus, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, MoreVertical, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   Command,
@@ -103,7 +103,7 @@ export function ContentProductsTable({
               <TableRow>
                 <TableHead>Brand</TableHead>
                 <TableHead>Product</TableHead>
-                {!readOnly && <TableHead className="w-10" />}
+                {!readOnly && <TableHead className="w-12 min-w-12 max-w-12 px-2" />}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -116,11 +116,11 @@ export function ContentProductsTable({
                     <span className="block truncate font-medium">{p.name}</span>
                   </TableCell>
                   {!readOnly && (
-                    <TableCell className="text-right">
+                    <TableCell className="w-12 min-w-12 max-w-12 px-2 text-right">
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" size="icon-xs" aria-label={`Aksi produk ${p.name}`}>
-                            <Ellipsis />
+                          <Button variant="ghost" size="icon-sm" aria-label={`Aksi produk ${p.name}`}>
+                            <MoreVertical />
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">

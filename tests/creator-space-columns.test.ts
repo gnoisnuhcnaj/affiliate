@@ -10,7 +10,7 @@ describe('shared Creator Space columns', () => {
     const owner = creatorSpaceColumns({ ...common, owner: true })
     const staff = creatorSpaceColumns({ ...common, onReview: vi.fn(), onPayment: vi.fn(), onRegister: vi.fn() })
     expect(owner.map((column) => column.id)).toEqual(staff.map((column) => column.id))
-    expect(owner.map((column) => column.id)).toEqual(['status', 'code', 'creator', 'brand', 'started', 'completed', 'history', 'payment', 'library'])
+    expect(owner.map((column) => column.id)).toEqual(['status', 'code', 'creator', 'brand', 'started', 'completed', 'payment', 'library', 'actions'])
     for (const id of ['status', 'payment', 'library']) {
       const column = owner.find((item) => item.id === id)!
       const cell = column.cell

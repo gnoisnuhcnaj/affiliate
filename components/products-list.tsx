@@ -3,6 +3,13 @@
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { MoreVertical } from 'lucide-react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { type ColumnDef, type SortingState, useTable } from '@tanstack/react-table'
 import {
@@ -275,27 +282,34 @@ export function ProductsList({
       ...base,
       {
         id: 'actions',
-        header: ({ column }) => (
-          <DataGridColumnHeader title="Aksi" column={column} className="justify-end" />
-        ),
+        header: () => null,
         cell: ({ row }) => (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={(e) => {
-              e.stopPropagation()
-              setActionProduct(row.original)
-            }}
-          >
-            Lengkapi
-          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="ml-auto"
+                aria-label={`Aksi untuk ${row.original.name}`}
+                onClick={(event) => event.stopPropagation()}
+              >
+                <MoreVertical aria-hidden="true" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" onClick={(event) => event.stopPropagation()}>
+              <DropdownMenuItem onSelect={() => setActionProduct(row.original)}>
+                Lengkapi
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         ),
-        size: 120,
+        size: 48,
+        minSize: 48,
+        maxSize: 48,
+        meta: { cellClassName: 'text-right px-2' },
+        enableResizing: false,
         enableSorting: false,
         enableHiding: false,
-        // Floor, not a lock: the button stays readable at its default width
-        // while the column can still grow for a longer label.
-        minSize: 120,
       },
     ]
   }, [showAffiliateAction])

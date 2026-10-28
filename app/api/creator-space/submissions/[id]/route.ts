@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { requireCreatorPortal, checkCreatorPortalOrigin } from '@/lib/creator-portal-auth'
-import { reviseSubmission, submissionHistory } from '@/lib/creator-space-submissions'
+import { reviseSubmission, submissionHistory, hasDuplicateDriveFile, DuplicateDriveFileError, DRIVE_FILE_DUPLICATE_MESSAGE } from '@/lib/creator-space-submissions'
 import { DriveMediaValidationError, validateDriveSubmission } from '@/lib/drive-media-import'
 
 function driveValidationResponse(error: unknown) {
@@ -19,6 +19,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   const body: { driveUrl?: unknown; expectedRevision?: unknown } | null = await request.json().catch(() => null)
   if (typeof body?.driveUrl !== 'string' || typeof body.expectedRevision !== 'number' || !Number.isInteger(body.expectedRevision) || body.expectedRevision < 1) return NextResponse.json({ error: 'Link/versi revisi tidak valid' }, { status: 400 })
   try {
+    if (await hasDuplicateDriveFile(gate.db, body.driveUrl, (await params).id)) return NextResponse.json({ error: DRIVE_FILE_DUPLICATE_MESSAGE }, { status: 409 })
     await validateDriveSubmission(body.driveUrl, request.signal)
   } catch (error) {
     const validation = driveValidationResponse(error)
@@ -26,5 +27,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     throw error
   }
   try { await reviseSubmission(gate.db, (await params).id, gate.identity.id, { driveUrl: body.driveUrl, expectedRevision: body.expectedRevision }); return NextResponse.json({ ok: true }) }
-  catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : 'Revisi gagal' }, { status: 409 }) }
+  catch (error) {
+    if (error instanceof DuplicateDriveFileError) return NextResponse.json({ error: DRIVE_FILE_DUPLICATE_MESSAGE }, { status: 409 })
+    return NextResponse.json({ error: error instanceof Error ? error.message : 'Revisi gagal' }, { status: 409 })
+  }
 }

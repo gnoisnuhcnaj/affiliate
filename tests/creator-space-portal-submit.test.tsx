@@ -185,6 +185,16 @@ describe('Creator Space Portal submit integration', () => {
     expect(closingDialogs.some(dialog => dialog.text.includes('Kiriman berhasil dikirim'))).toBe(true)
   })
 
+  it('shows a duplicate failure instead of the Drive sharing hint', async () => {
+    submitResponses = [{ ok: false, body: { error: 'Duplikat: link file Google Drive sudah pernah digunakan.' } }]
+    setupPortal()
+    fillValidForm()
+    fireEvent.click(screen.getByRole('button', { name: 'Kirim' }))
+    const alert = await screen.findByRole('alert', { name: 'Status pengiriman' })
+    expect(alert.textContent).toBe('Duplikat: link file Google Drive sudah pernah digunakan.')
+    expect(screen.queryByText(/Pastikan akses file/)).toBeNull()
+  })
+
   it('shows actual failure feedback, then clears only URL and restores Retry with the brand retained', async () => {
     submitResponses = [{ ok: false, body: { error: 'Akses file Google Drive ditolak.' } }]
     setupPortal()

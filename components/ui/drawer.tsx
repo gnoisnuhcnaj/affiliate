@@ -52,11 +52,12 @@ function DrawerContent({
   onPointerDownOutside,
   onInteractOutside,
   onFocusOutside,
+  overlayClassName,
   ...props
-}: React.ComponentProps<typeof DrawerPrimitive.Content>) {
+}: React.ComponentProps<typeof DrawerPrimitive.Content> & { overlayClassName?: string }) {
   return (
     <DrawerPortal data-slot="drawer-portal">
-      <DrawerOverlay />
+      <DrawerOverlay className={overlayClassName} />
       <DrawerPrimitive.Content
         data-slot="drawer-content"
         // See lib/dismiss-guard: a Radix Select inside the drawer disables

@@ -13,7 +13,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { TruncatedCell } from './truncated-cell'
 import { ProductListTip } from './product-list-tip'
-import { MoreHorizontal } from 'lucide-react'
+import { MoreVertical } from 'lucide-react'
 import { type ColumnDef, type SortingState, useTable } from '@tanstack/react-table'
 import {
   DataGrid,
@@ -268,13 +268,15 @@ export function ContentTableView({ contents }: { contents: ContentItem[] }) {
       },
       {
         id: 'actions',
-        header: ({ column }) => <DataGridColumnHeader title="Aksi" column={column} />,
+        header: () => null,
         cell: ({ row }) => <RowActions photo={row.original} openCarousel={openCarousel} />,
-        size: 60,
+        size: 48,
+        minSize: 48,
+        maxSize: 48,
+        meta: { cellClassName: 'text-right px-2' },
+        enableResizing: false,
         enableSorting: false,
         enableHiding: false,
-        // Icon row: draggable, floored so the icons never overlap.
-        minSize: 60,
       },
     ]
   }, [openCarousel])
@@ -390,12 +392,13 @@ function RowActions({
           <Button
             variant="ghost"
             size="icon-sm"
+            className="ml-auto"
             aria-label={`Aksi untuk ${photo.contentCode ?? 'konten'}`}
             // The row itself opens the carousel (the grid's onRowClick), so the
             // trigger's own click must not also bubble into it.
             onClick={(e) => e.stopPropagation()}
           >
-            <MoreHorizontal />
+            <MoreVertical />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>

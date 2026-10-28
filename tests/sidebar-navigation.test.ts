@@ -7,7 +7,10 @@ describe('four sidebar sections', () => {
   it('opens mobile navigation on the right without moving the desktop rail', () => {
     expect(source).toContain('mobileSide="right"')
     expect(source).not.toContain('<Sidebar side="right"')
-    expect(source).toContain('aria-label="Tutup navigasi"')
+    expect(source).not.toContain('aria-label="Tutup navigasi"')
+    expect(source).toContain('mobileReveal')
+    expect(source).toContain('/livougroup-logo.png')
+    expect(source).not.toContain('GalleryVerticalEnd')
     expect(source).toContain('onClick={() => setOpenMobile(false)}')
   })
 

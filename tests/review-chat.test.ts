@@ -12,7 +12,8 @@ describe('atomic review and chat', () => {
     await db.insert(creatorPortalProfiles).values({ id: 'f', creatorId: 'c', username: 'creator', passwordHash: 'synthetic' })
     await db.insert(products).values({ id: 'p', name: 'Product', brand: 'Brand', photoFilename: 'p.jpg', shopeeLink: 'https://example.com', picName: 'PIC' })
     await db.insert(teamMembers).values({ id: 'staff', name: 'Reviewer', type: 'human', role: 'editor', status: 'active' })
-    const create = () => createSubmission(db, 'f', { brand: 'Brand', driveUrl: 'drive.google.com/file/d/FILE_ID_001/view' })
+    let submissionNumber = 0
+    const create = () => createSubmission(db, 'f', { brand: 'Brand', driveUrl: `drive.google.com/file/d/FILE_ID_${String(++submissionNumber).padStart(3, '0')}/view` })
     const row = await create()
     const input = { expectedRevision: 1, decision: 'rejected' as const, reason: 'Perbaiki warna', reviewerId: 'staff', reviewerName: 'Untrusted name', requestId: 'review-request-001' }
     await reviewSubmission(db, row.id, input)

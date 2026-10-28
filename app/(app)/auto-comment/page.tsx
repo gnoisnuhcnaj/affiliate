@@ -324,7 +324,7 @@ export default async function TrackerPage({
                       <TableHead>Postingan target</TableHead>
                       <TableHead>Alasan</TableHead>
                       <TableHead>Screenshot</TableHead>
-                      <TableHead>Aksi</TableHead>
+                      <TableHead className="w-12 min-w-12 max-w-12 px-2" />
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -369,7 +369,7 @@ export default async function TrackerPage({
                             <span className="text-sm text-muted-foreground">—</span>
                           )}
                         </TableCell>
-                        <TableCell>
+                        <TableCell className="w-12 min-w-12 max-w-12 px-2 text-right">
                           <ResetTaskButton taskId={t.id} />
                         </TableCell>
                       </TableRow>

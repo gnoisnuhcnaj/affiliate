@@ -1,7 +1,7 @@
 'use client'
 
 import type { ReactNode } from 'react'
-import { MoreHorizontal } from 'lucide-react'
+import { MoreVertical } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 
@@ -10,8 +10,8 @@ export function AccountRowActions({ name, children }: { name: string; children: 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button type="button" className="size-7" size="icon" variant="ghost" aria-label={`Aksi untuk ${name}`}>
-          <MoreHorizontal aria-hidden="true" />
+        <Button type="button" className="ml-auto" size="icon-sm" variant="ghost" aria-label={`Aksi untuk ${name}`}>
+          <MoreVertical aria-hidden="true" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent side="bottom" align="end" className="w-48">

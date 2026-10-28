@@ -21,6 +21,37 @@ export async function creatorSpaceBrands(db: DbConnection): Promise<string[]> {
   for (const row of rows) { const brand = row.brand.trim(); if (brand && !map.has(brand.toLowerCase())) map.set(brand.toLowerCase(), brand) }
   return [...map.values()].sort((a, b) => a.localeCompare(b))
 }
+
+export const DRIVE_FILE_DUPLICATE_MESSAGE = 'Duplikat: file Google Drive ini sudah digunakan pada kiriman lain.'
+
+export class DuplicateDriveFileError extends Error {
+  constructor() {
+    super(DRIVE_FILE_DUPLICATE_MESSAGE)
+    this.name = 'DuplicateDriveFileError'
+  }
+}
+
+function sameDriveFile(left: string, right: string): boolean {
+  try {
+    return canonicalDriveFileUrl(left) === canonicalDriveFileUrl(right)
+  } catch {
+    return false
+  }
+}
+
+export async function hasDuplicateDriveFile(db: DbConnection, driveUrl: string, excludingSubmissionId?: string): Promise<boolean> {
+  const revisions = await db.select({ submissionId: creatorSpaceSubmissionRevisions.submissionId, driveUrl: creatorSpaceSubmissionRevisions.driveUrl }).from(creatorSpaceSubmissionRevisions)
+  return revisions.some((revision) => revision.submissionId !== excludingSubmissionId && sameDriveFile(revision.driveUrl, driveUrl))
+}
+
+async function lockDriveFileIdentity(tx: DbConnection) {
+  await tx.execute(sql`select pg_advisory_xact_lock(74296)`)
+}
+
+async function assertDriveFileIsUnique(tx: DbConnection, driveUrl: string, excludingSubmissionId?: string) {
+  if (await hasDuplicateDriveFile(tx, driveUrl, excludingSubmissionId)) throw new DuplicateDriveFileError()
+}
+
 export async function createSubmission(db: DbConnection, ownerId: string, input: { title?: string; brand: string; completedOn?: string; driveUrl: string }) {
   const providedTitle = input.title?.trim()
   if (input.title !== undefined && (!providedTitle || providedTitle.length > 200)) throw new Error('Judul wajib diisi, maksimal 200 karakter')
@@ -28,6 +59,8 @@ export async function createSubmission(db: DbConnection, ownerId: string, input:
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(74293)`)
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`freelancer-profile:${ownerId}`}))`)
+    await lockDriveFileIdentity(tx as DbConnection)
+    await assertDriveFileIsUnique(tx as DbConnection, driveUrl)
     const [profile] = await tx.select({ profile: creatorPortalProfiles, creator: creators }).from(creatorPortalProfiles).innerJoin(creators, eq(creators.id, creatorPortalProfiles.creatorId)).where(eq(creatorPortalProfiles.id, ownerId)).limit(1)
     if (!profile || profile.profile.archivedAt || profile.creator.archivedAt || profile.creator.employmentStatus !== 'freelance') throw new Error('Creator tidak aktif')
     const brands = await creatorSpaceBrands(tx as DbConnection)
@@ -49,12 +82,14 @@ export async function reviseSubmission(db: DbConnection, id: string, ownerId: st
   const driveUrl = canonicalDriveFileUrl(input.driveUrl)
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`freelance:${id}`}))`)
+    await lockDriveFileIdentity(tx as DbConnection)
     const [row] = await tx.select().from(creatorSpaceSubmissions).where(and(eq(creatorSpaceSubmissions.id, id), eq(creatorSpaceSubmissions.creatorProfileId, ownerId))).limit(1)
     if (!row) throw new Error('Kiriman tidak ditemukan')
     if (row.status === 'approved') throw new Error('Kiriman sudah Approve dan terkunci')
     if (row.revision !== input.expectedRevision) throw new Error('Kiriman sudah berubah — muat ulang')
     const [previous] = await tx.select().from(creatorSpaceSubmissionRevisions).where(and(eq(creatorSpaceSubmissionRevisions.submissionId, id), eq(creatorSpaceSubmissionRevisions.sequence, row.latestSequence)))
     if (previous?.driveUrl === driveUrl) throw new Error('Gunakan link file revisi yang baru')
+    await assertDriveFileIsUnique(tx as DbConnection, driveUrl, id)
     const [profile] = await tx.select({ profile: creatorPortalProfiles, creator: creators }).from(creatorPortalProfiles).innerJoin(creators, eq(creators.id, creatorPortalProfiles.creatorId)).where(eq(creatorPortalProfiles.id, ownerId))
     if (!profile || profile.profile.archivedAt || profile.creator.archivedAt || profile.creator.employmentStatus !== 'freelance') throw new Error('Creator tidak aktif')
     const sequence = row.latestSequence + 1, revisionId = nanoid()

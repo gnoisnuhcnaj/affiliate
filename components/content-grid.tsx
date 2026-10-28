@@ -60,7 +60,7 @@ const CARD_VARIANTS = {
  * Thumbnail overlay: ID Content over jenis in the bottom-left, with the two
  * badges at the CORNERS rather than in the text rows.
  *
- *   top-right    — age ("New", "7 days"), the "is this fresh?" glance
+ *   top-left    — age ("New", "7 days"), the "is this fresh?" glance
  *   bottom-right — method ("AI Generate", "Belum diisi"), the "how was this
  *                  made?" glance
  *
@@ -128,7 +128,7 @@ export const BADGE_SIZE =
  * freshness pill in the same corner, and sharing these is what keeps the two
  * surfaces from drifting apart by a few pixels.
  */
-export const CORNER_INSET = 'right-4 top-4 @max-[200px]/card:right-3 @max-[200px]/card:top-3'
+export const CORNER_INSET = 'left-4 top-4'
 export const OVERLAY_INSET = 'px-4 pb-4 @max-[200px]/card:px-3 @max-[200px]/card:pb-3'
 
 /**
@@ -159,7 +159,7 @@ export function CardOverlay({ photo, now }: { photo: ContentItem; now: Date | nu
   const freshness = now ? freshnessLabel(photo.uploadedAt, now) : null
   return (
     <>
-      {/* Age, top-right. Floats on the photo rather than in a gradient: at the
+      {/* Age, top-left. Floats on the photo rather than in a gradient: at the
           top edge there is no text under it to keep legible. */}
       <div className={`absolute flex ${CORNER_INSET}`}>
         <FreshnessBadge label={freshness} className={BADGE_SIZE} />

@@ -4,6 +4,8 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import { MoreVertical, RotateCcw } from 'lucide-react'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 
 export function ResetTaskButton({ taskId }: { taskId: string }) {
   const router = useRouter()
@@ -27,8 +29,9 @@ export function ResetTaskButton({ taskId }: { taskId: string }) {
   }
 
   return (
-    <Button variant="ghost" size="sm" onClick={handleReset} disabled={saving}>
-      Reset ke pending
-    </Button>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild><Button type="button" variant="ghost" size="icon-sm" aria-label={`Aksi task ${taskId}`} disabled={saving}><MoreVertical aria-hidden="true" /></Button></DropdownMenuTrigger>
+      <DropdownMenuContent align="end"><DropdownMenuItem onSelect={() => void handleReset()} disabled={saving}><RotateCcw aria-hidden="true" />Reset ke pending</DropdownMenuItem></DropdownMenuContent>
+    </DropdownMenu>
   )
 }

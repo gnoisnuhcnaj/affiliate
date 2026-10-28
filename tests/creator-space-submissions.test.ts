@@ -1,20 +1,50 @@
 import { describe, expect, it } from 'vitest'
+import { eq } from 'drizzle-orm'
 import { createTestDb } from './helpers/test-db'
-import { creators, products, creatorPortalProfiles } from '@/db/schema'
-import { createSubmission, reviseSubmission, reviewSubmission, submissionHistory, listSubmissions } from '@/lib/creator-space-submissions'
+import { creators, products, creatorPortalProfiles, creatorSpaceSubmissionRevisions, creatorSpaceSubmissions } from '@/db/schema'
+import { createSubmission, reviseSubmission, reviewSubmission, submissionHistory, listSubmissions, hasDuplicateDriveFile, DuplicateDriveFileError } from '@/lib/creator-space-submissions'
 
 describe('freelancer submission lifecycle', () => {
+  it('rejects reuse of Drive file IDs across submissions and full revision history', async () => {
+    const db = await createTestDb()
+    await db.insert(creators).values([{ id: 'creator-a', name: 'Creator A', nameKey: 'creator-a', employmentStatus: 'freelance', dateJoin: '2026-10-01' }, { id: 'creator-b', name: 'Creator B', nameKey: 'creator-b', employmentStatus: 'freelance', dateJoin: '2026-10-01' }])
+    await db.insert(creatorPortalProfiles).values([{ id: 'a', creatorId: 'creator-a', username: 'freelancer-a', passwordHash: 'synthetic' }, { id: 'b', creatorId: 'creator-b', username: 'freelancer-b', passwordHash: 'synthetic' }])
+    await db.insert(products).values({ id: 'p', name: 'Product', brand: 'Brand', photoFilename: 'p.jpg', shopeeLink: 'https://example.com', picName: 'PIC' })
+
+    const original = await createSubmission(db, 'a', { brand: 'Brand', driveUrl: 'https://drive.google.com/file/d/DUPLICATE_FILE_001/view' })
+    const differentLinkVariant = 'https://drive.google.com/open?id=DUPLICATE_FILE_001&usp=sharing'
+    expect(await hasDuplicateDriveFile(db, differentLinkVariant)).toBe(true)
+    await expect(createSubmission(db, 'b', { brand: 'Brand', driveUrl: differentLinkVariant })).rejects.toBeInstanceOf(DuplicateDriveFileError)
+
+    const concurrent = await Promise.allSettled([
+      createSubmission(db, 'a', { brand: 'Brand', driveUrl: 'https://drive.google.com/file/d/CONCURRENT_FILE_001/view' }),
+      createSubmission(db, 'b', { brand: 'Brand', driveUrl: 'https://drive.google.com/open?id=CONCURRENT_FILE_001' }),
+    ])
+    expect(concurrent.filter((result) => result.status === 'fulfilled')).toHaveLength(1)
+    expect(concurrent.filter((result) => result.status === 'rejected' && result.reason instanceof DuplicateDriveFileError)).toHaveLength(1)
+
+    const second = await createSubmission(db, 'b', { brand: 'Brand', driveUrl: 'https://drive.google.com/file/d/UNIQUE_FILE_002/view' })
+    await reviseSubmission(db, original.id, 'a', { expectedRevision: 1, driveUrl: 'https://drive.google.com/file/d/UNIQUE_FILE_001/view' })
+    await expect(reviseSubmission(db, second.id, 'b', { expectedRevision: 1, driveUrl: 'https://drive.google.com/uc?id=DUPLICATE_FILE_001&export=download' })).rejects.toBeInstanceOf(DuplicateDriveFileError)
+
+    const secondRevisions = await db.select().from(creatorSpaceSubmissionRevisions).where(eq(creatorSpaceSubmissionRevisions.submissionId, second.id))
+    expect(secondRevisions).toHaveLength(1)
+    expect((await db.select().from(creatorSpaceSubmissions)).length).toBe(3)
+    expect((await submissionHistory(db, original.id)).revisions).toHaveLength(2)
+    expect((await submissionHistory(db, second.id)).revisions).toHaveLength(1)
+  })
+
   it('isolates owners and preserves revisions and rejection decisions', async () => {
     const db = await createTestDb()
     await db.insert(creators).values({ id: 'creator', name: 'Creator', nameKey: 'creator', employmentStatus: 'freelance', dateJoin: '2026-10-01' })
     await db.insert(creatorPortalProfiles).values({ id: 'a', creatorId: 'creator', username: 'freelancer', passwordHash: 'synthetic' })
     await db.insert(products).values({ id: 'p', name: 'Product', brand: 'Brand', photoFilename: 'p.jpg', shopeeLink: 'https://example.com', picName: 'PIC' })
     const row = await createSubmission(db, 'a', { title: 'Edited content', brand: 'Brand', completedOn: '2026-10-01', driveUrl: 'https://drive.google.com/file/d/FILE_ID_001/view' })
-    const untitled = await createSubmission(db, 'a', { brand: 'Brand', driveUrl: 'https://drive.google.com/file/d/FILE_ID_001/view?usp=sharing' })
+    const untitled = await createSubmission(db, 'a', { brand: 'Brand', driveUrl: 'https://drive.google.com/file/d/FILE_ID_004/view?usp=sharing' })
     expect(untitled.title).toBe(untitled.submissionCode)
     expect(untitled.completedOn).toBeNull()
     expect(untitled.createdAt).toBeTruthy()
-    expect((await submissionHistory(db, untitled.id, 'a')).revisions[0].driveUrl).toBe('https://drive.google.com/file/d/FILE_ID_001/view')
+    expect((await submissionHistory(db, untitled.id, 'a')).revisions[0].driveUrl).toBe('https://drive.google.com/file/d/FILE_ID_004/view')
     expect(row.status).toBe('need_review')
     expect(await listSubmissions(db, { ownerId: 'b' })).toEqual([])
     await expect(submissionHistory(db, row.id, 'b')).rejects.toThrow()

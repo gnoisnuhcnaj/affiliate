@@ -6,6 +6,7 @@ import type { CreatorSpaceSubmissionView } from '@/lib/creator-space-types'
 import { CreatorSpacePortal } from '@/components/creator-space-portal'
 import { CreatorSpaceReviewPanel } from '@/components/creator-space-review-panel'
 
+vi.mock('@/components/mobile-navigation', () => ({ MobileNavigationAvatar: () => null }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ replace: vi.fn() }) }))
 vi.mock('@/hooks/use-discussion-target', () => ({ useDiscussionTarget: () => undefined }))
 vi.mock('@/hooks/use-creator-space-events', () => ({ useCreatorSpaceEvents: () => ({ connection: 'live', update: 0 }) }))

@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, Dialog
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Button } from '@/components/ui/button'
-import { MoreHorizontalIcon, PlusIcon, XIcon } from 'lucide-react'
+import { MoreVerticalIcon, PlusIcon, XIcon } from 'lucide-react'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Field, FieldGroup, FieldLabel, FieldError } from '@/components/ui/field'
@@ -49,13 +49,13 @@ export function TagRegistrySheet() {
       {error && <FieldError>Gagal memuat Tag.</FieldError>}
       {/* Reuse c-table-14's Card / Table composition with registry data. */}
       <Card className="min-h-0 md:flex-1 p-0"><CardContent className="overflow-auto p-0"><Table>
-        <TableHeader><TableRow><TableHead>Tag</TableHead><TableHead>Warna</TableHead><TableHead>Status</TableHead>{isAdmin && <TableHead className="text-right">Aksi</TableHead>}</TableRow></TableHeader>
+        <TableHeader><TableRow><TableHead>Tag</TableHead><TableHead>Warna</TableHead><TableHead>Status</TableHead>{isAdmin && <TableHead className="w-12 min-w-12 max-w-12 px-2" />}</TableRow></TableHeader>
         <TableBody>
           {tags.filter((tag) => tag.name.toLowerCase().includes(search.toLowerCase())).map((tag) => <TableRow key={tag.id}>
             <TableCell><Badge variant={TAG_BADGE_VARIANTS[tag.color]}>{tag.name}</Badge></TableCell>
             <TableCell><Badge variant="outline" size="xs">{TAG_COLOR_LABELS[tag.color]}</Badge></TableCell>
             <TableCell><Badge variant={tag.archivedAt ? 'invert' : 'success-light'} size="sm">{tag.archivedAt ? 'Arsip' : 'Aktif'}</Badge></TableCell>
-            {isAdmin && <TableCell className="text-right"><DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon-sm" disabled={saving} aria-label={`Aksi Tag ${tag.name}`}><MoreHorizontalIcon /></Button></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuGroup><DropdownMenuItem onSelect={() => { setEditing(tag); setName(tag.name); setColor(tag.color); setAttempted(false); setFormOpen(true) }}>Edit</DropdownMenuItem></DropdownMenuGroup><DropdownMenuSeparator /><DropdownMenuGroup><DropdownMenuItem variant={tag.archivedAt ? 'default' : 'destructive'} onSelect={() => setTarget(tag)}>{tag.archivedAt ? 'Aktifkan' : 'Arsipkan'}</DropdownMenuItem></DropdownMenuGroup></DropdownMenuContent></DropdownMenu></TableCell>}
+            {isAdmin && <TableCell className="w-12 min-w-12 max-w-12 px-2 text-right"><DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon-sm" disabled={saving} aria-label={`Aksi Tag ${tag.name}`}><MoreVerticalIcon /></Button></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuGroup><DropdownMenuItem onSelect={() => { setEditing(tag); setName(tag.name); setColor(tag.color); setAttempted(false); setFormOpen(true) }}>Edit</DropdownMenuItem></DropdownMenuGroup><DropdownMenuSeparator /><DropdownMenuGroup><DropdownMenuItem variant={tag.archivedAt ? 'default' : 'destructive'} onSelect={() => setTarget(tag)}>{tag.archivedAt ? 'Aktifkan' : 'Arsipkan'}</DropdownMenuItem></DropdownMenuGroup></DropdownMenuContent></DropdownMenu></TableCell>}
           </TableRow>)}
           {!tags.some((tag) => tag.name.toLowerCase().includes(search.toLowerCase())) && <TableRow><TableCell colSpan={isAdmin ? 4 : 3} className="text-center text-muted-foreground">{tags.length ? 'Tidak ada Tag yang cocok.' : 'Belum ada Tag terdaftar.'}</TableCell></TableRow>}
         </TableBody>
