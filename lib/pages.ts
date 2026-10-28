@@ -63,12 +63,29 @@ export const ALL_PAGE_KEYS: PageKey[] = PAGE_KEYS
 export const PAGE_PERMISSIONS = ['hide', 'view', 'edit', 'manage'] as const
 export type PagePermission = (typeof PAGE_PERMISSIONS)[number]
 export type PagePermissions = Partial<Record<PageKey, PagePermission>>
-export type AccountLevel = 'founder' | 'admin'
+export type AccountLevel = 'user' | 'admin' | 'founder'
+export type SelectableAccountLevel = Exclude<AccountLevel, 'founder'>
+
+export function isSelectableAccountLevel(value: unknown): value is SelectableAccountLevel {
+  return value === 'user' || value === 'admin'
+}
+
+/** Resolve nullable legacy storage without granting privilege on unknown values. */
+export function resolveAccountLevel(input: {
+  storedAccountLevel: unknown
+  legacyRole: StaffRole
+  hasExplicitPermissionMap: boolean
+}): AccountLevel {
+  if (input.storedAccountLevel === 'user' || input.storedAccountLevel === 'admin') return input.storedAccountLevel
+  if (input.storedAccountLevel != null) return 'user'
+  return input.legacyRole === 'admin' && !input.hasExplicitPermissionMap ? 'admin' : 'user'
+}
 
 export interface PageAccessMember {
   role: StaffRole
   allowedPages?: string[] | null
   pagePermissions?: PagePermissions | null
+  /** Resolved value; omitted is equivalent to the backward-compatible legacy role mapping. */
   accountLevel?: AccountLevel
 }
 
@@ -136,7 +153,11 @@ export function getPagePermission(member: PageAccessMember, page: string): PageP
   const normalizedKey = normalizePageKey(page)
   if (typeof normalizedKey !== 'string' || !isPageKey(normalizedKey)) return 'hide'
   const key = normalizedKey
-  if (member.accountLevel === 'founder') return 'manage'
+  if (member.accountLevel === 'founder' || member.accountLevel === 'admin') return 'manage'
+  if (member.accountLevel === 'user') {
+    if (member.pagePermissions != null) return member.pagePermissions[key] ?? 'hide'
+    return legacyPermission({ ...member, role: member.role === 'admin' ? 'viewer' : member.role }, key)
+  }
   if (member.pagePermissions != null) return member.pagePermissions[key] ?? 'hide'
   return legacyPermission(member, key)
 }
@@ -157,6 +178,16 @@ export function resolvePagePermissions(member: PageAccessMember): Record<PageKey
 
 export function pagePermissionsRevision(permissions: Record<PageKey, PagePermission>): string {
   return JSON.stringify(Object.fromEntries(ALL_PAGE_KEYS.map((page) => [page, permissions[page as PageKey]])))
+}
+
+export function accountAccessRevision(storedAccountLevel: unknown, accountLevel: SelectableAccountLevel, permissions: Record<PageKey, PagePermission>): string {
+  return JSON.stringify({ storedAccountLevel: storedAccountLevel ?? null, accountLevel, pagePermissions: JSON.parse(pagePermissionsRevision(permissions)) as Record<PageKey, PagePermission> })
+}
+
+/** Configured User matrix, never the effective all-Manage Admin/Founder view. */
+export function resolveConfiguredUserPermissions(member: PageAccessMember): Record<PageKey, PagePermission> {
+  const userRole = member.role === 'admin' ? 'viewer' : member.role
+  return resolvePagePermissions({ ...member, role: userRole, accountLevel: 'user' })
 }
 
 export function hasVisiblePage(permissions: PagePermissions): boolean {
@@ -219,6 +250,6 @@ export function canEditAffiliateLinks(member: PageAccessMember & {
 }): boolean {
   if (!hasPagePermission(member, '/brand-product', 'edit')) return false
   if (member.accountLevel === 'founder') return true
-  if (member.pagePermissions == null && member.role === 'admin') return true
+  if (member.accountLevel === undefined && member.pagePermissions == null && member.role === 'admin') return true
   return member.canManageAffiliateLinks === true
 }

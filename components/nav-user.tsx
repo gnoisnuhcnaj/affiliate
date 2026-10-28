@@ -29,7 +29,7 @@ export function NavUser() {
   // Theme selection is rendered only inside client-opened portals, never in SSR markup.
   const selectedTheme = theme && isTheme(theme) ? theme : ''
   const name = user?.name ?? 'Tidak masuk'
-  const role = user ? user.accountLevel === 'founder' ? 'Founder' : 'Admin' : 'Memuat identitas…'
+  const role = user ? user.accountLevel === 'founder' ? 'Founder' : user.accountLevel === 'admin' ? 'Admin' : 'User' : 'Memuat identitas…'
   const initials = name.trim().split(/\s+/).slice(0, 2).map(part => part[0]?.toUpperCase() ?? '').join('') || '?'
   const changeTheme = (value: string) => { if (isTheme(value)) setTheme(value) }
 

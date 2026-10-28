@@ -14,7 +14,7 @@ export interface CurrentUser {
   /** Governed pages this member may open (lib/pages.ts). Null/undefined = all pages. */
   allowedPages?: string[] | null
   pagePermissions?: PagePermissions | null
-  accountLevel?: 'founder' | 'admin'
+  accountLevel?: 'founder' | 'admin' | 'user'
   /**
    * May edit a product's affiliate links (admin-granted). Present on the
    * /api/auth/identity payload because memberColumns includes it; absent means

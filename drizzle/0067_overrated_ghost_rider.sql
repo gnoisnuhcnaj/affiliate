@@ -1,0 +1,2 @@
+ALTER TABLE "team_members" ADD COLUMN "account_level" text;--> statement-breakpoint
+ALTER TABLE "team_members" ADD CONSTRAINT "team_members_account_level_check" CHECK ("team_members"."account_level" is null or "team_members"."account_level" in ('user', 'admin'));

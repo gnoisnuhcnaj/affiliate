@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm'
 import { createTestDb } from './helpers/test-db'
 import { getActiveStaffMember, listTeamMembers } from '@/lib/api-team'
 import { iamApplications, iamGrants, iamIdentities, iamMemberships, iamOrganizations, iamPrincipalMappings, teamMembers } from '@/db/schema'
-import { ALL_PAGE_KEYS, type PagePermission, type PageKey, pagePermissionsRevision, resolvePagePermissions } from '@/lib/pages'
+import { ALL_PAGE_KEYS, type AccountLevel, type PagePermission, type PageKey, accountAccessRevision, resolveConfiguredUserPermissions } from '@/lib/pages'
 import { GET, PATCH } from '@/app/api/team/[id]/access/route'
 
 const mocks = vi.hoisted(() => ({ db: vi.fn(), founder: vi.fn() }))
@@ -15,11 +15,11 @@ const origin = 'https://affiliate.example.test'
 const config = { organizationId: 'company', applicationId: 'affiliate', issuer: 'https://auth.example.test/auth/v1' }
 const params = (id: string) => ({ params: Promise.resolve({ id }) })
 
-function request(id: string, pagePermissions: Record<PageKey, PagePermission>, expectedRevision: string) {
+function request(id: string, accountLevel: 'user' | 'admin', pagePermissions: Record<PageKey, PagePermission>, expectedRevision: string) {
   return new Request(`${origin}/api/team/${id}/access`, {
     method: 'PATCH',
     headers: { origin, 'content-type': 'application/json' },
-    body: JSON.stringify({ pagePermissions, expectedRevision }),
+    body: JSON.stringify({ accountLevel, pagePermissions, expectedRevision }),
   })
 }
 
@@ -55,11 +55,38 @@ describe('Founder page access route', () => {
     expect(await response.json()).toMatchObject({ member: { id: 'owner', accountLevel: 'founder' } })
 
     const map = permissions('/content')
-    const patch = await PATCH(request('owner', map, pagePermissionsRevision(resolvePagePermissions({ role: 'admin', allowedPages: null }))), params('owner'))
+    const ownerAccess = await GET(new Request(`${origin}/api/team/owner/access`), params('owner'))
+    const { revision } = await ownerAccess.json() as { revision: string }
+    const patch = await PATCH(request('owner', 'user', map, revision), params('owner'))
     expect(patch.status).toBe(409)
     expect((await db.select({ pagePermissions: teamMembers.pagePermissions }).from(teamMembers).where(eq(teamMembers.id, 'owner')))[0].pagePermissions).toBeNull()
     expect((await getActiveStaffMember(db, 'owner'))?.accountLevel).toBe('founder')
     expect((await listTeamMembers(db)).find(member => member.id === 'owner')?.accountLevel).toBe('founder')
+  })
+
+  it('promotes to Admin with full effective access but preserves the configured User matrix on demotion', async () => {
+    const initial = await GET(new Request(`${origin}/api/team/staff/access`), params('staff'))
+    const { revision } = await initial.json() as { revision: string }
+    expect(revision).toBe(accountAccessRevision(null, 'user', resolveConfiguredUserPermissions({ role: 'viewer', allowedPages: null, pagePermissions: null })))
+    const custom = permissions('/content')
+    const promoted = await PATCH(request('staff', 'admin', custom, revision), params('staff'))
+    expect(promoted.status).toBe(200)
+    const promotedBody = await promoted.json() as { member: { accountLevel: AccountLevel }; pagePermissions: Record<PageKey, PagePermission>; revision: string }
+    expect(promotedBody.member.accountLevel).toBe('admin')
+    expect(promotedBody.pagePermissions).toEqual(custom)
+    const [storedAdmin] = await db.select({ accountLevel: teamMembers.accountLevel, pagePermissions: teamMembers.pagePermissions })
+      .from(teamMembers).where(eq(teamMembers.id, 'staff'))
+    expect(storedAdmin.accountLevel).toBe('admin')
+    expect(storedAdmin.pagePermissions).toEqual(custom)
+
+    const adminRevision = promotedBody.revision
+    const demoted = await PATCH(request('staff', 'user', permissions('/brand-product'), adminRevision), params('staff'))
+    expect(demoted.status).toBe(200)
+    expect((await demoted.json() as { member: { accountLevel: AccountLevel } }).member.accountLevel).toBe('user')
+    const [storedUser] = await db.select({ accountLevel: teamMembers.accountLevel, pagePermissions: teamMembers.pagePermissions })
+      .from(teamMembers).where(eq(teamMembers.id, 'staff'))
+    expect(storedUser.accountLevel).toBe('user')
+    expect(storedUser.pagePermissions).toEqual(permissions('/brand-product'))
   })
 
   it('uses one locked revision for concurrent edits; exactly one stale writer conflicts', async () => {
@@ -67,23 +94,26 @@ describe('Founder page access route', () => {
     expect(initial.status).toBe(200)
     const { revision } = await initial.json() as { revision: string }
     const [first, second] = await Promise.all([
-      PATCH(request('staff', permissions('/content'), revision), params('staff')),
-      PATCH(request('staff', permissions('/brand-product'), revision), params('staff')),
+      PATCH(request('staff', 'user', permissions('/content'), revision), params('staff')),
+      PATCH(request('staff', 'user', permissions('/brand-product'), revision), params('staff')),
     ])
     expect([first.status, second.status].sort()).toEqual([200, 409])
 
     const [stored] = await db.select({ pagePermissions: teamMembers.pagePermissions }).from(teamMembers).where(eq(teamMembers.id, 'staff'))
     const winner = await (first.status === 200 ? first : second).json() as { pagePermissions: Record<PageKey, PagePermission> }
     expect(stored.pagePermissions).toEqual(winner.pagePermissions)
+    expect((await db.select({ accountLevel: teamMembers.accountLevel }).from(teamMembers).where(eq(teamMembers.id, 'staff')))[0].accountLevel).toBe('user')
   })
 
   it('rejects incomplete, all-Hide, extra privilege fields, and stale revisions', async () => {
     const initial = await GET(new Request(`${origin}/api/team/staff/access`), params('staff'))
     const { revision } = await initial.json() as { revision: string }
     const hidden = Object.fromEntries(ALL_PAGE_KEYS.map(page => [page, 'hide'])) as Record<PageKey, PagePermission>
-    expect((await PATCH(request('staff', hidden, revision), params('staff'))).status).toBe(400)
-    expect((await PATCH(request('staff', permissions('/content'), 'stale'), params('staff'))).status).toBe(409)
-    const extra = new Request(`${origin}/api/team/staff/access`, { method: 'PATCH', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ pagePermissions: permissions('/content'), expectedRevision: revision, role: 'admin' }) })
+    expect((await PATCH(request('staff', 'user', hidden, revision), params('staff'))).status).toBe(400)
+    expect((await PATCH(request('staff', 'user', permissions('/content'), 'stale'), params('staff'))).status).toBe(409)
+    const extra = new Request(`${origin}/api/team/staff/access`, { method: 'PATCH', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ accountLevel: 'user', pagePermissions: permissions('/content'), expectedRevision: revision, role: 'admin' }) })
     expect((await PATCH(extra, params('staff'))).status).toBe(400)
+    const founder = new Request(`${origin}/api/team/staff/access`, { method: 'PATCH', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ accountLevel: 'founder', pagePermissions: permissions('/content'), expectedRevision: revision }) })
+    expect((await PATCH(founder, params('staff'))).status).toBe(400)
   })
 })

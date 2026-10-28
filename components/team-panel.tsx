@@ -122,7 +122,7 @@ export function TeamPanel({ title = 'Team' }: { title?: string }) {
     { id: 'type', accessorFn: (m) => m.type === 'agent' ? 'Agent' : 'Human', size: 120,
       meta: { headerTitle: "Tipe" }, header: ({ column }) => <DataGridColumnHeader title="Tipe" column={column} visibility />,
       cell: ({ row }) => <Badge variant="outline">{row.getValue('type')}</Badge> },
-    { id: 'role', accessorFn: (m) => m.type === 'agent' ? '—' : m.accountLevel === 'founder' ? 'Founder' : 'Admin', size: 120,
+    { id: 'role', accessorFn: (m) => m.type === 'agent' ? '—' : m.accountLevel === 'founder' ? 'Founder' : m.accountLevel === 'admin' ? 'Admin' : 'User', size: 120,
       meta: { headerTitle: "Level akun" }, header: ({ column }) => <DataGridColumnHeader title="Level akun" column={column} visibility />,
       cell: ({ row }) => row.original.type === 'agent' ? <span className="text-muted-foreground">—</span> : <Badge variant="outline">{row.getValue('role')}</Badge> },
     { id: 'affiliate', accessorFn: (m) => m.type === 'agent' ? '—' : m.accountLevel === 'founder' || (m.pagePermissions == null && m.role === 'admin') ? 'Selalu bisa' : m.canManageAffiliateLinks ? 'Bisa' : 'Tidak', size: 170,

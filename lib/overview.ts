@@ -81,7 +81,7 @@ export interface OverviewMember {
   role: StaffRole
   allowedPages: string[] | null
   pagePermissions?: PagePermissions | null
-  accountLevel?: 'founder' | 'admin'
+  accountLevel?: 'founder' | 'admin' | 'user'
 }
 
 const RANGE_LABELS: Record<OverviewRange, string> = {

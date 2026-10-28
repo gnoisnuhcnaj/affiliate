@@ -25,6 +25,12 @@ export type TeamMemberType = (typeof TEAM_MEMBER_TYPES)[number]
 export const STAFF_ROLES = ['admin', 'editor', 'viewer'] as const
 export type StaffRole = (typeof STAFF_ROLES)[number]
 
+export const ACCOUNT_LEVELS = ['user', 'admin'] as const
+export type OperationalAccountLevel = (typeof ACCOUNT_LEVELS)[number]
+export function isOperationalAccountLevel(value: unknown): value is OperationalAccountLevel {
+  return (ACCOUNT_LEVELS as readonly unknown[]).includes(value)
+}
+
 /**
  * People who run operations — humans execute content production & uploads;
  * agents are named automation identities (e.g. Hermes). Agents exist here so
@@ -44,6 +50,8 @@ export const teamMembers = pgTable('team_members', {
   /** scrypt hash (lib/staff-auth.ts format). NULL = password login disabled. */
   passwordHash: text('password_hash'),
   role: text('role').notNull().default('viewer'), // STAFF_ROLES
+  /** Operational page-access level; null derives from legacy role and permission data. */
+  accountLevel: text('account_level').$type<OperationalAccountLevel>(),
   /** Dashboard pages this member may open (legacy compatibility; NULL = all pages). */
   allowedPages: jsonb('allowed_pages').$type<string[]>(),
   /** Explicit page-level access map; NULL keeps legacy role/allowedPages resolution. */
@@ -57,7 +65,7 @@ export const teamMembers = pgTable('team_members', {
    */
   canManageAffiliateLinks: boolean('can_manage_affiliate_links').notNull().default(false),
   creatorId: text('creator_id').unique().references((): AnyPgColumn => creators.id, { onDelete: 'restrict' }),
-})
+}, (table) => [check('team_members_account_level_check', sql`${table.accountLevel} is null or ${table.accountLevel} in ('user', 'admin')`)])
 
 export const bufferConnections = pgTable('buffer_connections', {
   id: text('id').primaryKey(),

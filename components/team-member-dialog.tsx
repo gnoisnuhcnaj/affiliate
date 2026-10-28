@@ -44,7 +44,7 @@ export interface TeamMemberData {
   /** Governed pages (lib/pages.ts). Null/undefined = all pages. */
   allowedPages?: string[] | null
   pagePermissions?: PagePermissions | null
-  accountLevel?: 'founder' | 'admin'
+  accountLevel?: 'founder' | 'admin' | 'user'
   /** May edit product affiliate links. Defaults to false server-side. */
   canManageAffiliateLinks?: boolean
   auth?: ManagedAccountAuth

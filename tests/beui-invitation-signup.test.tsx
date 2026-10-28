@@ -19,6 +19,36 @@ vi.mock('motion/react', async () => {
 afterEach(cleanup)
 
 describe('BeUI invitation signup', () => {
+  it('does not flag empty fields just because focus moved away', () => {
+    render(<SignUpForm />)
+    for (const label of ['Nama depan', 'Nama belakang', 'Email', 'Password', 'Konfirmasi password']) {
+      const input = screen.getByLabelText(label, { exact: true })
+      fireEvent.focus(input)
+      fireEvent.blur(input)
+      expect(input.getAttribute('aria-invalid')).not.toBe('true')
+    }
+    expect(screen.queryByText('Nama depan wajib diisi.')).toBeNull()
+    expect(screen.queryByText('Email wajib diisi.')).toBeNull()
+  })
+  it('shows a nonempty invalid email and a nonempty password mismatch on blur', () => {
+    render(<SignUpForm />)
+    const email = screen.getByLabelText('Email')
+    fireEvent.change(email, { target: { value: 'bukan-email' } })
+    fireEvent.blur(email)
+    expect(email.getAttribute('aria-invalid')).toBe('true')
+    fireEvent.change(email, { target: { value: 'person@custom-domain.test' } })
+    expect(email.getAttribute('aria-invalid')).not.toBe('true')
+    fireEvent.change(screen.getByLabelText('Password', { exact: true }), { target: { value: 'abc123' } })
+    const confirmation = screen.getByLabelText('Konfirmasi password')
+    fireEvent.change(confirmation, { target: { value: 'different' } })
+    fireEvent.blur(confirmation)
+    expect(confirmation.getAttribute('aria-invalid')).toBe('true')
+    fireEvent.change(confirmation, { target: { value: 'abc123' } })
+    expect(confirmation.getAttribute('aria-invalid')).not.toBe('true')
+    fireEvent.change(confirmation, { target: { value: '' } })
+    fireEvent.blur(confirmation)
+    expect(confirmation.getAttribute('aria-invalid')).not.toBe('true')
+  })
   it('requires first and last names without terms and submits valid six-character passwords', async () => {
     const onSubmit = vi.fn()
     render(<SignUpForm onSubmit={onSubmit} submitLabel="Daftar" />)

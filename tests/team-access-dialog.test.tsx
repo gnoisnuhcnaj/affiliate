@@ -18,7 +18,7 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn() } }))
 const member = { id: 'member', name: 'Member QC', type: 'human', status: 'active', notes: null }
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
-function setup(accountLevel: 'founder' | 'admin' = 'admin') {
+function setup(accountLevel: 'founder' | 'admin' | 'user' = 'user') {
   const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === 'PATCH' ? {} : { member: { id: member.id, name: member.name, accountLevel }, pagePermissions: { '/': 'view', '/content': 'view', '/brand-product': 'view' }, revision: 'revision-one' }))
   vi.stubGlobal('fetch', fetchMock)
   const onClose = vi.fn()
@@ -35,7 +35,7 @@ describe('Founder access dialog', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled())
     const patch = fetchMock.mock.calls.find(([, init]) => init?.method === 'PATCH')
     const body: Record<string, unknown> = JSON.parse(String(patch?.[1]?.body))
-    expect(body).toEqual({ pagePermissions: { '/': 'edit', '/content': 'view', '/brand-product': 'view' }, expectedRevision: 'revision-one' })
+    expect(body).toEqual({ accountLevel: 'user', pagePermissions: { '/': 'edit', '/content': 'view', '/brand-product': 'view' }, expectedRevision: 'revision-one' })
     expect(body).not.toHaveProperty('role')
   })
   it('keeps Save clickable and rejects an all-Hide matrix with field feedback', async () => {
@@ -47,6 +47,27 @@ describe('Founder access dialog', () => {
     fireEvent.click(save)
     expect(screen.getByText('Berikan minimal satu halaman dengan akses View, Edit, atau Manage.')).toBeTruthy()
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false)
+  })
+  it('selects Admin without discarding the configured User matrix or offering Founder', async () => {
+    const { fetchMock, onClose } = setup()
+    fireEvent.click(await screen.findByRole('tab', { name: 'Admin' }))
+    expect(screen.queryByRole('tab', { name: 'Founder' })).toBeNull()
+    expect(screen.getAllByRole('tab', { name: 'Hide' }).every(tab => (tab as HTMLButtonElement).disabled)).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Simpan akses' }))
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    const patch = fetchMock.mock.calls.find(([, init]) => init?.method === 'PATCH')
+    expect(JSON.parse(String(patch?.[1]?.body))).toMatchObject({ accountLevel: 'admin', pagePermissions: { '/': 'view', '/content': 'view', '/brand-product': 'view' } })
+    expect(screen.queryByText('Pengaturan akses halaman hanya dapat diubah oleh Founder.')).toBeNull()
+    expect(screen.queryByText('Umum')).toBeNull()
+  })
+  it('restores configured User permissions when switching back from Admin', async () => {
+    setup('admin')
+    fireEvent.click(await screen.findByRole('tab', { name: 'User' }))
+    const edit = screen.getAllByRole('tab', { name: 'Edit' })
+    expect(edit.every(tab => !(tab as HTMLButtonElement).disabled)).toBe(true)
+    const view = screen.getAllByRole('tab', { name: 'View' })
+    expect(view[0].getAttribute('aria-selected')).toBe('true')
+    expect(view[1].getAttribute('aria-selected')).toBe('false')
   })
   it('protects Founder permissions from editing', async () => {
     setup('founder')

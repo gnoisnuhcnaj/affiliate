@@ -470,6 +470,13 @@
       "when": 1793098607626,
       "tag": "0066_ancient_gladiator",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1793117433217,
+      "tag": "0067_overrated_ghost_rider",
+      "breakpoints": true
     }
   ]
 }

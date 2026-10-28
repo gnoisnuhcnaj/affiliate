@@ -164,10 +164,9 @@ export function SignUpForm({
 
   const [revealPassword, setRevealPassword] = useState(false);
 
-  // "Reward early, punish late": errors are computed on every change, but a
-  // field only *shows* its error once it has been blurred (or submit touched
-  // everything). So a first entry is never flagged mid-typing, while a field
-  // already in error clears the moment it becomes valid.
+  // Required-field errors wait for submit. Before submit, blur only reveals
+  // a nonempty invalid email or a nonempty password confirmation mismatch.
+  const [attempted, setAttempted] = useState(false);
   const [touched, setTouched] = useState<Partial<Record<keyof SignUpValues, boolean>>>(
     {},
   );
@@ -197,9 +196,13 @@ export function SignUpForm({
     setTouched((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
   }, []);
 
-  /** Error to render for a field — hidden until the field has been touched. */
-  const shownError = (key: keyof SignUpValues) =>
-    touched[key] ? errors[key] : undefined;
+  const shownError = (key: keyof SignUpValues) => {
+    if (attempted) return errors[key];
+    if (!touched[key]) return undefined;
+    if (key === 'email' && values.email.trim()) return errors.email;
+    if (key === 'confirmPassword' && values.confirmPassword && values.password) return errors.confirmPassword;
+    return undefined;
+  };
 
   /** Success check draws only once a touched field is non-empty and valid. */
   const isValid = (key: keyof SignUpValues) =>
@@ -212,6 +215,7 @@ export function SignUpForm({
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (isSubmitting) return;
+    setAttempted(true);
 
     setTouched({
       firstName: true,

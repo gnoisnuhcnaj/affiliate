@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { CreatorSpaceSubmissionView } from '@/lib/creator-space-types'
 import { CreatorSpaceWorkspace } from '@/components/creator-space-workspace'
-vi.mock('@/hooks/use-current-user', () => ({ useCurrentUser: () => ({ user: { id: 'staff', role: 'admin', accountLevel: 'admin', pagePermissions: { '/creator-space': 'edit' } }, loading: false }) }))
+vi.mock('@/hooks/use-current-user', () => ({ useCurrentUser: () => ({ user: { id: 'staff', role: 'admin', accountLevel: 'user', pagePermissions: { '/creator-space': 'edit' } }, loading: false }) }))
 vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => true }))
 vi.mock('@/components/creator-space-theme.module.css', () => ({ default: { space: 'test-theme' } }))
 vi.mock('@/components/drive-preview', () => ({ DrivePreview: () => <div data-testid="drive-preview" /> }))

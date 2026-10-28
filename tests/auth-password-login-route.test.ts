@@ -18,7 +18,7 @@ beforeEach(() => {
   vi.stubEnv('NODE_ENV', 'production')
   mocks.db.mockResolvedValue({})
   mocks.limit.mockResolvedValue(true)
-  mocks.resolve.mockResolvedValue({ id: 'staff', role: 'admin', allowedPages: null, pagePermissions: { '/content': 'view' }, accountLevel: 'admin' })
+  mocks.resolve.mockResolvedValue({ id: 'staff', role: 'admin', allowedPages: null, pagePermissions: { '/content': 'view' }, accountLevel: 'user' })
 })
 afterEach(() => vi.unstubAllEnvs())
 
@@ -48,7 +48,7 @@ describe('password-only staff login response', () => {
 
   it('uses the first visible page instead of a hidden requested page', async () => {
     mocks.login.mockResolvedValue({ status: 'authenticated', token: 'synthetic-session-token', expiresAt: new Date(Date.now() + 3600_000).toISOString() })
-    mocks.resolve.mockResolvedValue({ id: 'staff', role: 'admin', allowedPages: null, accountLevel: 'admin', pagePermissions: { '/brand-product': 'view' } })
+    mocks.resolve.mockResolvedValue({ id: 'staff', role: 'admin', allowedPages: null, accountLevel: 'user', pagePermissions: { '/brand-product': 'view' } })
     const response = await POST(request())
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({ ok: true, next: '/brand-product' })

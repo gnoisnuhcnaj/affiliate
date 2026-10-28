@@ -8,8 +8,9 @@ import { readAuthRuntimeConfig } from '@/lib/auth/runtime-config'
 import { readAuthJson, sameOriginMutation } from '@/lib/auth/request-security'
 import { requireFounder } from '@/lib/api-auth-middleware'
 import {
-  pagePermissionsRevision,
-  resolvePagePermissions,
+  accountAccessRevision,
+  isSelectableAccountLevel,
+  resolveConfiguredUserPermissions,
   validateCompletePagePermissions,
 } from '@/lib/pages'
 
@@ -20,12 +21,14 @@ function unavailable(error: string, status: number) {
   return NextResponse.json({ error }, { status, headers: noStore })
 }
 
-function responseFor(member: TeamMemberView) {
-  const pagePermissions = resolvePagePermissions(member)
+function responseFor(member: TeamMemberView, storedAccountLevel: unknown = null) {
+  const pagePermissions = resolveConfiguredUserPermissions(member)
+  const accountLevel = member.accountLevel ?? 'user'
+  const revision = accountAccessRevision(storedAccountLevel, accountLevel === 'founder' ? 'user' : accountLevel, pagePermissions)
   return {
-    member: { id: member.id, name: member.name, accountLevel: member.accountLevel ?? 'admin' },
+    member: { id: member.id, name: member.name, accountLevel },
     pagePermissions,
-    revision: pagePermissionsRevision(pagePermissions),
+    revision,
   }
 }
 
@@ -49,8 +52,9 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     const { id } = await params
     const { db, member } = await activeHuman(id)
     if (!member) return unavailable('Staff tidak ditemukan', 404)
+    const [stored] = await db.select({ accountLevel: teamMembers.accountLevel }).from(teamMembers).where(eq(teamMembers.id, id)).limit(1)
     if (await isCompanyOwner(db, id)) member.accountLevel = 'founder'
-    return NextResponse.json(responseFor(member), { headers: noStore })
+    return NextResponse.json(responseFor(member, stored?.accountLevel), { headers: noStore })
   } catch (error) {
     console.error('GET team access failed:', error)
     return unavailable('Gagal membaca akses Staff', 500)
@@ -66,9 +70,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const rawBody: unknown = await readAuthJson(request)
     if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) return unavailable('Body tidak valid', 400)
     const body = rawBody as Record<string, unknown>
-    if (Object.keys(body).length !== 2 || !('pagePermissions' in body) || typeof body.expectedRevision !== 'string') {
+    if (Object.keys(body).length !== 3 || !('pagePermissions' in body) || !isSelectableAccountLevel(body.accountLevel) || typeof body.expectedRevision !== 'string') {
       return unavailable('Body tidak valid', 400)
     }
+    const requestedLevel = body.accountLevel
     const parsed = validateCompletePagePermissions(body.pagePermissions)
     if (!parsed.ok) return unavailable(parsed.error, 400)
 
@@ -82,22 +87,22 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       if (!row) return { ok: false as const, error: 'Staff tidak ditemukan', status: 404 as const }
 
       const member = memberToView(row)
-      const currentPermissions = resolvePagePermissions(member)
-      if (pagePermissionsRevision(currentPermissions) !== body.expectedRevision) {
-        return { ok: false as const, error: 'Akses berubah. Muat ulang sebelum menyimpan.', status: 409 as const }
-      }
       if (config.provider === 'supabase' && (await listCompanyOwnerStaffIds(tx as DbConnection, config)).has(id)) {
         return { ok: false as const, error: 'Akses Founder tidak dapat diubah', status: 409 as const }
       }
+      const currentPermissions = resolveConfiguredUserPermissions(member)
+      if (accountAccessRevision(row.accountLevel, member.accountLevel === 'founder' ? 'user' : member.accountLevel ?? 'user', currentPermissions) !== body.expectedRevision) {
+        return { ok: false as const, error: 'Akses berubah. Muat ulang sebelum menyimpan.', status: 409 as const }
+      }
 
-      await tx.update(teamMembers).set({ pagePermissions: parsed.permissions })
+      await tx.update(teamMembers).set({ accountLevel: requestedLevel, pagePermissions: parsed.permissions })
         .where(and(eq(teamMembers.id, id), eq(teamMembers.status, 'active'), eq(teamMembers.type, 'human')))
       const [updated] = await tx.select(memberColumns).from(teamMembers).where(eq(teamMembers.id, id)).limit(1)
       if (!updated) return { ok: false as const, error: 'Akses berubah. Muat ulang sebelum menyimpan.', status: 409 as const }
-      return { ok: true as const, member: memberToView(updated) }
+      return { ok: true as const, member: memberToView(updated), storedAccountLevel: updated.accountLevel }
     })
     if (result.ok === false) return unavailable(result.error, result.status)
-    return NextResponse.json(responseFor(result.member), { headers: noStore })
+    return NextResponse.json(responseFor(result.member, result.storedAccountLevel), { headers: noStore })
   } catch (error) {
     console.error('PATCH team access failed:', error)
     return unavailable('Gagal menyimpan akses Staff', 500)

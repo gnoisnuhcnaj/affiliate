@@ -4,7 +4,7 @@ import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
 import { creators, STAFF_ROLES, TEAM_MEMBER_TYPES, teamMembers, type StaffRole, type TeamMemberType } from '@/db/schema'
 import { normalizeUsername, verifyPasswordHash } from './staff-auth'
-import { ALL_PAGE_KEYS, getPagePermission, normalizeAllowedPages, parsePagePermissions, type AccountLevel, type PagePermissions } from './pages'
+import { normalizeAllowedPages, parsePagePermissions, resolveAccountLevel, resolveConfiguredUserPermissions, type AccountLevel, type PagePermissions } from './pages'
 import { listCompanyOwnerStaffIds, requireCompanyOwner } from './auth/admin-access'
 import { readAuthRuntimeConfig } from './auth/runtime-config'
 import { principalMappings, revokePrincipalSessions } from './auth/enrollment-guard'
@@ -14,10 +14,6 @@ function normalizePagePermissions(value: unknown): PagePermissions | null {
   if (value == null) return null
   const parsed = parsePagePermissions(value)
   return parsed.ok ? parsed.permissions : {}
-}
-
-function fullPagePermissions(member: { role: StaffRole; allowedPages: string[] | null; pagePermissions: PagePermissions | null }) {
-  return Object.fromEntries(ALL_PAGE_KEYS.map((page) => [page, getPagePermission(member, page)])) as Record<string, import('./pages').PagePermission>
 }
 
 export interface TeamMemberView {
@@ -31,7 +27,7 @@ export interface TeamMemberView {
   createdAt: string
   username: string | null
   role: StaffRole
-  /** Compatibility account label; API projections resolve this to Founder/Admin. */
+  /** Resolved operational level; Founder is projected only from company-owner IAM. */
   accountLevel?: AccountLevel
   /** Governed pages this member may open (legacy compatibility). Null = all pages. */
   allowedPages: string[] | null
@@ -58,6 +54,7 @@ export const memberColumns = {
   role: teamMembers.role,
   allowedPages: teamMembers.allowedPages,
   pagePermissions: teamMembers.pagePermissions,
+  accountLevel: teamMembers.accountLevel,
   canManageAffiliateLinks: teamMembers.canManageAffiliateLinks,
 }
 
@@ -74,6 +71,7 @@ type MemberRow = {
   role: string
   allowedPages: string[] | null
   pagePermissions: unknown
+  accountLevel?: unknown
   canManageAffiliateLinks: boolean
 }
 
@@ -92,9 +90,13 @@ function toView(row: MemberRow): TeamMemberView {
     createdAt: row.createdAt,
     username: row.username ?? null,
     role,
-    accountLevel: 'admin',
+    accountLevel: resolveAccountLevel({
+      storedAccountLevel: row.accountLevel,
+      legacyRole: role,
+      hasExplicitPermissionMap: row.pagePermissions != null,
+    }),
     allowedPages,
-    pagePermissions: pagePermissions === null ? null : fullPagePermissions({ role, allowedPages, pagePermissions }),
+    pagePermissions: pagePermissions === null ? null : resolveConfiguredUserPermissions({ role, allowedPages, pagePermissions }),
     canManageAffiliateLinks: Boolean(row.canManageAffiliateLinks),
   }
 }
