@@ -134,7 +134,7 @@ Ada **pipeline kedua yang paralel** dengan alur komentar-agent di atas — janga
 
 ## Git & Deployment Workflow
 
-- **Model:** clone permanen di laptop (tidak dihapus/di-clone ulang). Sinkronisasi via `git pull` (sebelum kerja) dan `git push` (setelah commit). Tidak pakai worktree. Agent memakai checkout aktif tanpa parameter isolation; hook `.claude/settings.json` → `scripts/check-agent-boundary.mjs` memblokir worktree. Jika ditolak, perbaiki parameter—jangan mengulang call identik.
+- **Model:** clone permanen di laptop (tidak dihapus/di-clone ulang). Sinkronisasi via `git pull` (sebelum kerja) dan `git push` (setelah commit). Tidak pakai worktree. Agent memakai checkout aktif tanpa parameter isolation; hook `.claude/settings.json` → `scripts/check-agent-boundary.mjs` otomatis menghapus key isolation dari input Agent/Task sebelum eksekusi, tanpa memberi izin tambahan. Tidak perlu pengingat chat pada sesi baru.
 - **Push:** manual, dilakukan setelah user minta. Kredensial GitHub sudah tersimpan di macOS Keychain (credential helper `osxkeychain`) — tidak perlu token lagi.
 - **Remote:** `origin` = `https://github.com/gnoisnuhcnaj/affiliate.git` (private, branch `main`).
 - **Deploy:** target = VPS via openship. VPS mengambil kode dari GitHub (`git pull`), laptop adalah tempat development. Lihat `docs/deploy-openship.md`.

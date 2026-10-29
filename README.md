@@ -46,7 +46,13 @@ pnpm seed:demo     # isi data dummy (butuh `pnpm dev` + env storage)
 pnpm staff:create  # buat anggota tim + login (matikan dev server bila target lokal)
 ```
 
-⚠️ PGlite (data/pg) hanya boleh dibuka SATU proses. Dua proses yang membuka bersamaan akan membuat database corrupt — guard otomatis menolak proses kedua dengan menyebut PID pemegangnya. Matikan dev server dengan Ctrl+C, bukan kill. Lihat bagian "PGlite Rentan Corrupt" di CLAUDE.md untuk pemulihan.
+⚠️ PGlite (`data/pg`) hanya boleh dibuka **satu proses**; akses bersamaan atau penghentian paksa saat write dapat menyebabkan korupsi. Inisialisasi app memeriksa advisory lock berisi PID dan menolak startup jika mendeteksi pemegang yang masih hidup, tetapi ini bukan jaminan konkurensi menyeluruh: startup serentak masih dapat berlomba dan skrip seperti `staff:create` membuka PGlite langsung tanpa guard tersebut. Hentikan semua proses pemakai database sebelum menjalankan skrip lokal; matikan dev server dengan **Ctrl+C**, bukan `kill -9`. Guard tidak memperbaiki korupsi yang sudah terjadi.
+
+Jika perlu reset, periksa data dan konfirmasi kehilangan data lokal dahulu, pastikan **semua** proses PGlite berhenti, lalu gunakan `pnpm tsx scripts/reset-local-db.ts`. Skrip memindahkan database lama ke `data/pg.corrupt-*`; startup berikutnya membuat skema kosong. Ini **reset, bukan repair/restore data**. Pertahankan salinan lama untuk pemulihan/forensik dan jangan hapus tanpa pemeriksaan serta konfirmasi. Lihat bagian "PGlite Rentan Corrupt" di `CLAUDE.md` untuk konteks tambahan.
+
+## Melanjutkan development / handover
+
+Staff yang mulai dari clone GitHub baru: ikuti [Development Handover](docs/development-handover.md) untuk env development, akun lokal, keamanan PGlite, verifikasi, known gaps, dan audit perubahan yang belum dirilis. Source GitHub tidak mencakup secret, database, media, atau hook lokal `.git/hooks`.
 
 ## Produksi
 

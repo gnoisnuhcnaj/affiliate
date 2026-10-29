@@ -1,6 +1,6 @@
 # Affiliate LivouGroup
 
-Konteks domain dashboard kampanye affiliate Threads: dari foto produk dan link affiliate menjadi komentar berisi foto + link yang disebarkan agent ke postingan Threads yang ramai. Glosarium ini adalah sumber kebenaran istilah — gunakan istilah ini di issue, commit, dan percakapan; hindari sinonim yang terdaftar.
+Konteks domain operasional affiliate: library Content dan Produk, publikasi lintas platform, kiriman serta review Creator Space, dan kampanye komentar Threads oleh agent. Glosarium ini adalah sumber kebenaran istilah — gunakan istilah ini di issue, commit, dan percakapan; hindari sinonim yang terdaftar.
 
 ## Language
 
@@ -19,7 +19,7 @@ Identitas satu Content dengan format `NNN-S/C/R`: nomor urut global diikuti huru
 _Avoid_: kode konten, prefix ID (ambigu dengan huruf jenis)
 
 **Tag**:
-Label terdaftar berwarna untuk mengelompokkan dan mencari Content. Registry dapat dilihat semua pengguna dashboard; hanya admin dapat mendaftarkan, mengganti nama/warna, serta mengarsipkan Tag. Register/edit Content hanya memilih Tag aktif yang telah terdaftar, bukan membuat Tag lewat field. Satu Content dapat memiliki beberapa Tag berurutan. Rename/warna berlaku pada Tag yang sama di semua Content dan Unggahan. Arsip melarang relasi baru tetapi mempertahankan relasi lama sampai dilepas. Nama yang hanya berbeda kapitalisasi atau spasi berlebih dianggap sama.
+Label terdaftar berwarna untuk mengelompokkan dan mencari Content. Registry dapat dibaca pengguna dengan akses View halaman Content; pengelolaan nama, warna dan arsip memerlukan Manage halaman Content. Hak halaman adalah acuan otorisasi, bukan sebutan role legacy. Register/edit Content hanya memilih Tag aktif yang telah terdaftar, bukan membuat Tag lewat field. Satu Content dapat memiliki beberapa Tag berurutan. Rename/warna berlaku pada Tag yang sama di semua Content dan Unggahan. Arsip melarang relasi baru tetapi mempertahankan relasi lama sampai dilepas. Nama yang hanya berbeda kapitalisasi atau spasi berlebih dianggap sama.
 _Avoid_: kategori, label (terlalu generik), koleksi (fitur itu sudah dihapus, ADR-0007)
 
 **Metode Creation**:
@@ -27,7 +27,7 @@ Cara sebuah Content dihasilkan: **AI Generate**, **Re-edit Asset**, atau **Self 
 _Avoid_: jenis (itu format media), metode post (itu `auto`/`manual` pada Unggahan), sumber
 
 **Creator**:
-Orang pembuat Content yang dipilih dari Team, baik Staff human aktif maupun Freelance aktif. Creator adalah peran atribusi, bukan registry orang terpisah: admin mengelola orangnya di /team. Identitas atribusi internal tetap memakai ID Creator stabil agar Content lama tidak putus. Creator legacy yang belum terhubung tetap terbaca pada Content lama, tetapi tidak tersedia untuk penugasan baru. Alur penghubungan Creator lama dihentikan setelah fresh start (ADR-0052); identitas Creator baru berasal langsung dari Staff/Freelance tanpa pencocokan nama otomatis. Berbeda dari PIC Register dan hak login; Freelance tidak otomatis memperoleh akses dashboard/PIC. Arsip melarang penugasan baru tanpa menghapus atribusi lama. Nama Staff mengikuti Team live dan nama Freelance dikelola di tab Freelance. Satu Creator wajib dipilih untuk Content baru; Content lama yang belum diketahui tetap kosong.
+Orang pembuat Content yang dipilih dari Team, baik Staff human aktif maupun Freelance aktif. Creator adalah peran atribusi, bukan registry orang terpisah: admin mengelola orangnya di /team. Identitas atribusi internal tetap memakai ID Creator stabil agar Content lama tidak putus. Creator legacy yang belum terhubung tetap terbaca pada Content lama, tetapi tidak tersedia untuk penugasan baru. Alur penghubungan Creator lama dihentikan setelah fresh start (ADR-0052); identitas Creator baru berasal langsung dari Staff/Freelance tanpa pencocokan nama otomatis. Berbeda dari PIC Register dan hak login; Freelance tidak otomatis memperoleh akses dashboard/PIC. Arsip melarang penugasan baru tanpa menghapus atribusi lama. Nama Staff mengikuti Team live dan nama Creator non-Staff dikelola di tab Creator pada Team; Freelance adalah status kerja, bukan nama tab. Satu Creator wajib dipilih untuk Content baru; Content lama yang belum diketahui tetap kosong.
 _Avoid_: PIC (penanggung jawab/register), Akun (registry platform), Metode Creation (cara pembuatan)
 
 **Judul**:
@@ -39,7 +39,7 @@ Produk pada posisi pertama daftar produk sebuah Content (baris position 1 di `co
 _Avoid_: produk andalan, main product, produk pertama (ambigu dengan urutan slide)
 
 **Foto Produk Tambahan**:
-Slide 2..N milik satu Produk yang didaftarkan bersamaan saat Register Produk (Cover = slide 1). Aset khusus halaman Brand Product; urutannya dikurasi lewat drag & drop di dialog registrasi maupun di strip carousel Brand Product. Slide carousel milik item library Foto adalah konsep terpisah (lihat ADR-0004 revisi 2026-08-25).
+Foto setelah cover milik satu Produk di Brand Product, berbeda dari media Content library. Foto dapat ditambahkan saat registrasi maupun edit; antrean foto dapat diurutkan dan dihapus saat edit, dengan minimal satu foto sebagai cover. Perubahan antrean baru diterapkan saat Simpan; Batal mengembalikan antrean tersimpan. Menghapus foto tersimpan juga menghapus objek medianya, bukan menghapus Content library yang terpisah. Lihat ADR-0004 untuk asal pemisahan ini.
 _Avoid_: foto varian produk (bentrok dengan varian carousel), foto gallery
 
 **Link Produk Langsung**:
@@ -93,12 +93,12 @@ Catatan satu komentar yang berhasil disebarkan agent (permalink komentar, captio
 _Avoid_: post (ambigu dengan postingan target)
 
 **Auto Comment**:
-Riwayat seluruh komentar yang berhasil disebarkan agent, ditampilkan kanban per akun. Halaman `/auto-comment` (dulu "Posting Tracker" di `/tracker`, diganti 2026-08-31).
+Riwayat komentar yang disebarkan agent, dengan tampilan Tabel sebagai default serta Kanban per akun; catatan task gagal dan blocker dibedakan dari komentar yang berhasil. Halaman `/auto-comment` (dulu "Posting Tracker" di `/tracker`, diganti 2026-08-31).
 
 ### Publikasi Organik
 
 **Halaman Content**:
-Halaman `/content` — galeri tunggal berisi seluruh item **Content** (single_photo/carousel/reel, lihat ADR-0007). Tidak ada registrasi terpisah; tambah aset lewat "+ New Content" (satu antrean media untuk foto dan/atau video, PIC, dan daftar produk; ID Content readonly preview di atas menampilkan jenis hasil turunan).
+Halaman `/content` — galeri tunggal berisi seluruh item **Content** (single_photo/carousel/reel, lihat ADR-0007). Tidak ada registrasi terpisah; tambah aset lewat "+ New Content" (satu antrean media untuk foto dan/atau video, Creator, Metode Creation, PIC Register, daftar Produk, dan Tag opsional; jenis Content mengikuti media).
 _Avoid_: library content (tab lama), materi, aset, postingan
 
 **Workspace**:
@@ -226,13 +226,13 @@ _Avoid_: metrik, stats (tanpa konteks)
 ### Creator Space
 
 **Creator Space**:
-Halaman /creator-space untuk kiriman, preview dan diskusi dengan panel/tabel bersama bagi staff dan Creator. Staff admin/editor melihat seluruh kiriman sesuai akses; Creator hanya miliknya, Status/Payment read-only dan tanpa aksi import library. Tampilan Tabel dan Kanban berbagi pencarian, filter status, Ready To Pay, PAID, serta Add to Library (Approve yang belum terhubung). Kanban tidak mengubah status melalui drag; keputusan tetap melalui alur review. URL lama /freelance dan /freelance/login tetap redirect. Freelance adalah status kerja, bukan nama fitur.
+Halaman /creator-space untuk kiriman, preview dan diskusi dengan panel/tabel bersama bagi staff dan Creator. Staff dengan akses View Creator Space melihat seluruh kiriman; Edit diperlukan untuk keputusan review dan Manage untuk mencatat Payment. Creator hanya miliknya, Status/Payment read-only dan tanpa aksi import library. Tampilan Tabel dan Kanban berbagi pencarian, filter status, Ready To Pay, PAID, serta Add to Library (Approve yang belum terhubung). Kanban tidak mengubah status melalui drag; keputusan tetap melalui alur review. URL lama /freelance dan /freelance/login tetap redirect. Freelance adalah status kerja, bukan nama fitur.
 
 **Creator dengan login portal**:
-Creator berstatus Freelance yang diberi login portal tersendiri oleh admin melalui Team → Creator. Bukan staff berperan viewer/editor; hanya dapat melihat dan mengirim hasil sendiri. Arsip profil/Creator atau perubahan status Creator menghentikan akses portal.
+Creator berstatus Freelance yang memiliki identitas login portal tersendiri. Onboarding baru melalui undangan Creator dari pengelola berwenang di Team → Creator; penerima menentukan email dan password sendiri, bukan admin membuatkan kredensial lewat Edit profil. Bukan staff berperan viewer/editor; hanya dapat melihat dan mengirim hasil sendiri. Arsip profil/Creator atau perubahan status Creator menghentikan akses portal.
 
 **Kiriman Creator**:
-Catatan hasil editing untuk satu Brand terdaftar dan satu file Drive publik, dengan Tanggal Submit serta riwayat versi. Judul/tanggal selesai lama merupakan data historis, bukan field wajib kiriman baru. Bukan Content library atau Unggahan. Status Need Review, Approve, atau Need Revise; revisi mempertahankan versi lama dan mengembalikan status Need Review. Creator dapat mengganti link melalui menu Aksi → Edit saat status Review maupun Revise; perubahan membuat versi baru, bukan menimpa histori. Kiriman Approve terkunci bagi Creator. Menu Aksi berada di kanan tabel dan juga memuat Riwayat. File Google Drive yang sama tidak boleh dipakai ulang pada kiriman lain, termasuk file dari histori versinya: identitas dibandingkan melalui file ID canonical, bukan variasi URL atau hash isi file; duplikat ditolak sebelum pemeriksaan akses publik dengan pesan khusus Duplikat tanpa membocorkan identitas kiriman lain.
+Catatan hasil editing untuk satu Brand terdaftar dan satu file Drive publik, dengan Tanggal Submit serta riwayat versi. Judul/tanggal selesai lama merupakan data historis, bukan field wajib kiriman baru. Bukan Content library atau Unggahan. Status Need Review, Approve, atau Need Revise; revisi mempertahankan versi lama dan mengembalikan status Need Review. Creator dapat mengganti link melalui menu ⋮ → Edit saat status Review maupun Revise; perubahan membuat versi baru, bukan menimpa histori. Kiriman Approve terkunci bagi Creator. Menu ⋮ tanpa judul kolom berada di kanan tabel, ikut scroll horizontal, dan juga memuat Riwayat. File Google Drive yang sama tidak boleh dipakai ulang pada kiriman lain, termasuk file dari histori versinya: identitas dibandingkan melalui file ID canonical, bukan variasi URL atau hash isi file; duplikat ditolak sebelum pemeriksaan akses publik dengan pesan khusus Duplikat tanpa membocorkan identitas kiriman lain.
 
 **Kode Creator / Kode Konten**:
 Kode Creator permanen dialokasikan server (`CR-001`, `CR-002`, dst.). Setiap kiriman mendapat nomor berurutan per Creator (`CR-001-0001`); revisi, perubahan login, dan arsip tidak mengganti nomor kode. Awalan FR historis ditampilkan sebagai CR tanpa menulis ulang kode tersimpan; ID serta nomor urut tidak berubah. Digit adalah panjang minimum, bukan batas nomor. Kode tampilan bukan kredensial atau izin akses. ID Content library tetap terpisah melalui tautan `linkedContentId`.
@@ -256,16 +256,16 @@ Pesan baru dari orang lain sejak indikator diaktifkan, dihitung terpisah untuk s
 Pembaruan kiriman, diskusi, review, Payment dan tautan Library tampil pada layar pihak yang berhak tanpa refresh manual. Creator hanya menerima pembaruan miliknya. Setelah koneksi terputus, layar menyelaraskan ulang data dan menandai fallback sebagai Syncing (badge ungu dengan spinner). Pembaruan tidak membuang draft atau riwayat diskusi yang sedang dibaca. Mekanisme teknis dan batas verifikasi ada pada ADR-0046 serta panduan deployment.
 
 **Review Creator Space**:
-Keputusan admin/editor atas versi terbaru suatu kiriman. Kolom Status dan tombol Approve/Need Revise di baris atas composer membuka dialog konfirmasi yang sama; Send menyimpan keputusan sekaligus pesan chat dalam satu transaksi. Need Revise (nilai internal rejected) memerlukan alasan; Approve boleh tanpa catatan. Retry request yang sama tidak membuat chat/keputusan ganda. Review lama tanpa pesan terkait tetap ditampilkan sebagai event histori. Tanggal, alasan, reviewer dan link versi lama tetap tersimpan; ringkasan Riwayat hanya menampilkan pelaku, aksi, versi dan waktu, bukan URL atau isi alasan setelah tanggal. Mengirim revisi mengembalikan status Need Review tanpa menghapus keputusan sebelumnya.
+Keputusan Staff dengan akses Edit Creator Space atas versi terbaru suatu kiriman. Kolom Status dan tombol Approve/Need Revise di baris atas composer membuka dialog konfirmasi yang sama; Send menyimpan keputusan sekaligus pesan chat dalam satu transaksi. Need Revise (nilai internal rejected) memerlukan alasan; Approve boleh tanpa catatan. Retry request yang sama tidak membuat chat/keputusan ganda. Review lama tanpa pesan terkait tetap ditampilkan sebagai event histori. Tanggal, alasan, reviewer dan link versi lama tetap tersimpan; ringkasan Riwayat hanya menampilkan pelaku, aksi, versi dan waktu, bukan URL atau isi alasan setelah tanggal. Mengirim revisi mengembalikan status Need Review tanpa menghapus keputusan sebelumnya.
 
 **Riwayat Kiriman**:
 Ringkasan kronologis kiriman pertama, revisi dikirim, permintaan revisi, persetujuan, staff mulai mengikuti Diskusi, ditambahkan ke Library, dan pembayaran PAID. Chat dan aktivitas membaca pesan tidak masuk ringkasan. Kejadian mengikuti memakai waktu pertama pengikut tercatat, bukan setiap membuka Diskusi. Kejadian Library hanya ditampilkan bila ada catatan impor selesai yang cocok; nama pelaku tidak ditebak jika tidak tersimpan.
 
 **Payment Creator Space**:
-Pencatatan pembayaran manual per kiriman, bukan transfer uang. Kolom kosong sebelum Approve; setelah Approve tampil Ready To Pay sampai admin/editor menandai PAID. Waktu dan staff pencatat disimpan server, tampil pada Riwayat. Freelancer hanya melihat miliknya. PAID tidak dapat dibatalkan lewat UI, tidak memicu impor ke library atau publikasi.
+Pencatatan pembayaran manual per kiriman, bukan transfer uang. Kolom kosong sebelum Approve; setelah Approve tampil Ready To Pay sampai Staff dengan akses Manage Creator Space menandai PAID. Waktu dan staff pencatat disimpan server, tampil pada Riwayat. Creator portal hanya melihat miliknya. PAID tidak dapat dibatalkan lewat UI, tidak memicu impor ke library atau publikasi.
 
 **Auto Register**:
-Aksi admin melalui Library → Add to Library untuk menjadikan kiriman Approve sebagai Content dengan Creator yang sama. Mulai Upload menyiapkan satu file Drive publik dan menampilkan preview media tersimpan; menutup form mempertahankan hasil upload untuk dilanjutkan. Media yang siap belum menjadi Content. Setelah Produk, PIC Register, Metode Creation dan Tag opsional dilengkapi, Simpan Register membuat satu Content dan menautkannya ke kiriman. Bukan auto-publish dan bukan impor folder Google Drive. Detail staging, folder storage, recovery dan batas provider dijelaskan dalam ADR-0055/0056 serta panduan deployment.
+Aksi Staff dengan akses Edit pada Creator Space dan Content melalui Library → Add to Library untuk menjadikan kiriman Approve sebagai Content dengan Creator yang sama. Mulai Upload menyiapkan satu file Drive publik dan menampilkan preview media tersimpan; menutup form mempertahankan hasil upload untuk dilanjutkan. Media yang siap belum menjadi Content. Setelah Produk, PIC Register, Metode Creation dan Tag opsional dilengkapi, Simpan Register membuat satu Content dan menautkannya ke kiriman. Bukan auto-publish dan bukan impor folder Google Drive. Detail staging, folder storage, recovery dan batas provider dijelaskan dalam ADR-0055/0056 serta panduan deployment.
 
 ### Tim
 

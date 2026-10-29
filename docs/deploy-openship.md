@@ -222,9 +222,9 @@ Ganti API key hanya untuk owner/org sama. Arsip mematikan publikasi baru tetapi 
 ## Yang dibutuhkan
 
 1. **Service app** — deploy repo ini dari GitHub. Build memakai `Dockerfile` (bukan compose — lihat catatan di bawah).
-2. **Database** — service **Supabase** di openship, disambungkan ke project ini lewat **Use in a project → DATABASE_URL → Internal**. Produksi existing masih legacy login; Auth opt-in akan menambah dependency Auth+Kong hanya setelah cutover teruji.
+2. **Database** — service **Supabase** di openship, disambungkan ke project ini lewat **Use in a project → DATABASE_URL → Internal**. Owner produksi fresh-start telah memakai Supabase Auth; Auth+Kong adalah dependency login dan tidak boleh dimatikan. Konfirmasi login/logout/login ulang owner tidak membuktikan seluruh alur refresh, recovery, backup/restore atau SSO; lihat `docs/supabase-auth-readiness.md`.
 
-> **Kenapa Supabase, bukan compose?** Compose pernah dicoba dan **tidak dibaca** openship: `composePath` tetap `null`, `volumes` kosong, dan dashboard melaporkan "No services connected". Satu-satunya yang terbangun adalah container aplikasi sendiri — tanpa database, sehingga aplikasi diam-diam memakai PGlite.
+> **Kenapa Supabase, bukan compose?** Compose pernah dicoba dan **tidak dibaca** openship: `composePath` tetap `null`, `volumes` kosong, dan dashboard melaporkan "No services connected". Satu-satunya yang terbangun adalah container aplikasi sendiri — tanpa database. Versi aplikasi pada insiden lama itu diam-diam memakai PGlite; runtime saat ini sudah menolak fallback produksi tersebut.
 >
 > Katalog openship juga tidak punya template Postgres polos. Pilihan yang tersedia: Supabase (10 service) dan Neon (minimum 4 GB RAM). VPS ini punya **3,6 GB RAM / 2 core** — Neon ditolak `host-fit check` karena butuh 4096 MB sementara yang tersedia 3659 MB.
 >
@@ -394,13 +394,16 @@ Ini kegagalan yang paling membingungkan karena gejalanya tidak pernah menyebut
 - Dashboard openship menampilkan project kosong atau `API 500: Internal Server Error`
 - Endpoint MCP/OAuth menolak dengan `Dynamic Client Registration rejected (HTTP 500)`
 - Database tiba-tiba `getaddrinfo EAI_AGAIN db` padahal koneksinya sudah benar
-- Aplikasi tetap merespons 200, tapi **data tidak tersimpan** (jatuh ke PGlite)
+- Request yang bergantung pada database gagal; halaman atau endpoint lain yang tidak mengakses database masih mungkin merespons 200. Runtime produksi **tidak fallback ke PGlite**.
 
 ### Kenapa bisa begitu
 
 Satu akar: **disk 0 bytes**. Docker tidak bisa menulis, sehingga container gagal
-start. Postgres yang tidak bisa menulis masuk **crash loop** — dan karena nama
-host `db` tidak terurai, aplikasi diam-diam beralih ke PGlite.
+start. Postgres yang tidak bisa menulis dapat masuk **crash loop**; kegagalan
+service atau resolusi host `db` kemudian membuat inisialisasi/request database
+aplikasi gagal. Runtime saat ini mewajibkan `DATABASE_URL` pada produksi dan tidak
+mengganti PostgreSQL dengan PGlite ketika koneksinya gagal. Catatan insiden
+2026-09-01 di bagian ini adalah konteks historis, bukan bukti keadaan VPS saat ini.
 
 Perhatikan bahwa ini **bukan** kehabisan memori. Pada kejadian 2026-09-01,
 memori masih tersisa 2,0 GiB saat disk sudah 100% penuh.
@@ -612,14 +615,16 @@ curl -X POST https://affiliate.livougroup.com/api/agent/heartbeat \
 
 | Respons | Arti |
 |---|---|
-| `{"ok":true}` | ✅ Database tersambung |
-| `500` | ❌ Database tidak tersambung — aplikasi jatuh ke PGlite, **data tidak permanen** |
+| `{"ok":true}` | ✅ Request heartbeat berhasil menulis catatan ke database; bukan verifikasi seluruh fitur atau backup |
+| `500` | ❌ Request heartbeat gagal — periksa log untuk penyebab database, migrasi, atau kegagalan server lainnya; tidak fallback ke PGlite |
 | `401` | API key salah |
 
-**Kenapa pemeriksaan ini perlu.** Kegagalan koneksi tidak pernah terlihat di
-UI: aplikasi tetap menjawab 200 di hampir semua endpoint. Tanpa `DATABASE_URL`
-yang tersambung, Drizzle memilih PGlite — database di dalam container yang
-lenyap setiap redeploy — dan semua data ikut hilang tanpa peringatan.
+**Kenapa pemeriksaan ini perlu.** Respons 200 dari halaman login atau endpoint
+yang tidak memakai database bukan bukti PostgreSQL sehat. Heartbeat menguji satu
+jalur tulis database. Tanpa `DATABASE_URL`, runtime produksi menolak inisialisasi;
+dengan URL yang gagal tersambung, request database gagal, bukan berpindah ke
+PGlite. Keberhasilan satu heartbeat tidak membuktikan kesehatan seluruh operasi,
+integritas data historis, atau kesiapan backup/restore.
 
 Kalau `500`, periksa log aplikasi. Sejak perbaikan di `db/index.ts`, kegagalan
 koneksi mencetak penanda yang mudah dicari:
