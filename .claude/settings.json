@@ -1,5 +1,16 @@
 {
   "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "printf '%s\\n' 'Project ini memakai checkout permanen. Jalankan Agent/Task di checkout aktif tanpa parameter isolation; hook otomatis menghapus key isolation jika terkirim, tanpa memberi izin tambahan. Jangan membuat worktree atau memakai remote isolation. Aturan project ini mengesampingkan saran isolation/worktree dari skill.'",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
     "PreToolUse": [
       {
         "matcher": "Agent|Task",

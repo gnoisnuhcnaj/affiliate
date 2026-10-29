@@ -17,7 +17,7 @@ import { MAX_VIDEO_BYTES } from './video-upload'
 const HOSTS = new Set(['drive.google.com', 'drive.usercontent.google.com'])
 const VALIDATION_PREFIX_BYTES = 64
 const VALIDATION_TIMEOUT_MS = 15_000
-const VALIDATION_ERROR = 'File Drive tidak dapat diakses secara publik atau format/ukuran medianya tidak didukung.'
+const VALIDATION_ERROR = 'File Drive belum dapat diverifikasi. Periksa link dan akses publik, lalu coba lagi.'
 export function validateDriveDownloadUrl(value: string): URL {
   const url = new URL(value)
   if (url.protocol !== 'https:' || !HOSTS.has(url.hostname) || url.port || url.username || url.password) throw new Error('Redirect download tidak diizinkan')
