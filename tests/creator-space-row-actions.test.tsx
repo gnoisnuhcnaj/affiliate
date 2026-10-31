@@ -8,19 +8,20 @@ const row: CreatorSpaceSubmissionView = { id: 'submission', submissionCode: 'CR-
 afterEach(cleanup)
 
 function actions(status: CreatorSpaceSubmissionView['status'], owner = true) {
-  const onHistory = vi.fn(), onRevise = vi.fn(), onRowClick = vi.fn()
-  const cell = creatorSpaceColumns({ onSelect: vi.fn(), onHistory, onRevise: owner ? onRevise : undefined, owner }).find(column => column.id === 'actions')!.cell
+  const onHistory = vi.fn(), onRevise = vi.fn(), onEdit = vi.fn(), onRowClick = vi.fn()
+  const cell = creatorSpaceColumns({ onSelect: vi.fn(), onHistory, onRevise: owner ? onRevise : undefined, onEdit: owner ? onEdit : undefined, owner }).find(column => column.id === 'actions')!.cell
   if (typeof cell !== 'function') throw new Error('Expected actions cell')
   render(<div onClick={onRowClick}>{cell({ row: { original: { ...row, status } } } as Parameters<typeof cell>[0])}</div>)
   fireEvent.pointerDown(screen.getByRole('button', { name: 'Aksi CR-001-0001' }), { button: 0, ctrlKey: false, pointerType: 'mouse' })
-  return { onHistory, onRevise, onRowClick }
+  return { onHistory, onRevise, onEdit, onRowClick }
 }
 
 describe('Creator Space row actions', () => {
   it.each(['need_review', 'rejected'] as const)('opens Edit for %s without selecting the row', async status => {
     const callbacks = actions(status)
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit' }))
-    expect(callbacks.onRevise).toHaveBeenCalledWith(expect.objectContaining({ id: row.id, status }))
+    expect(callbacks.onEdit).toHaveBeenCalledWith(expect.objectContaining({ id: row.id, status }))
+    expect(callbacks.onRevise).not.toHaveBeenCalled()
     expect(callbacks.onRowClick).not.toHaveBeenCalled()
   })
   it('keeps approved submissions locked and offers history', async () => {

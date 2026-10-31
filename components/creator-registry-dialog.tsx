@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, Dialog
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Button } from '@/components/ui/button'
+import { NewActionButton } from '@/components/new-action-button'
 import { Input } from '@/components/ui/input'
 import { Field, FieldGroup, FieldLabel, FieldError } from '@/components/ui/field'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -48,7 +49,7 @@ export function CreatorRegistryDialog() {
   return <Dialog onOpenChange={(open) => { if (!open) { reset(); setFormOpen(false) } }}><DialogTrigger asChild><Button variant="outline">Creator</Button></DialogTrigger><DialogContent aria-describedby={undefined} showCloseButton={false} className="flex h-[min(680px,85dvh)] flex-col bg-transparent p-0 ring-0 sm:max-w-4xl">
     <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-y-auto md:grid-cols-[minmax(0,1fr)_minmax(0,34%)]">
       <Card className="min-h-0 min-w-0 border-2 border-border"><CardContent className="flex min-h-0 flex-1 flex-col gap-4">
-        <div className="flex flex-wrap items-center justify-between gap-2"><DialogHeader><DialogTitle className="text-2xl font-bold">Register Creator</DialogTitle></DialogHeader><div className="flex items-center gap-1">{isAdmin && <Button size="sm" disabled={saving} onClick={() => { reset(); setFormOpen(true) }}><PlusIcon data-icon="inline-start" />New</Button>}<DialogClose asChild><Button variant="ghost" size="icon-sm" aria-label="Tutup Register Creator"><XIcon /></Button></DialogClose></div></div>
+        <div className="flex flex-wrap items-center justify-between gap-2"><DialogHeader><DialogTitle className="text-2xl font-bold">Register Creator</DialogTitle></DialogHeader><div className="flex items-center gap-1">{isAdmin && <NewActionButton size="sm" disabled={saving} onClick={() => { reset(); setFormOpen(true) }}><PlusIcon data-icon="inline-start" />New</NewActionButton>}<DialogClose asChild><Button variant="ghost" size="icon-sm" aria-label="Tutup Register Creator"><XIcon /></Button></DialogClose></div></div>
         <Input aria-label="Cari Creator" placeholder="Cari Creator" value={search} onChange={(event) => setSearch(event.target.value)} />
         {error && <FieldError>Gagal memuat Creator.</FieldError>}
         <Card className="min-h-0 p-0 md:flex-1"><CardContent className="overflow-auto p-0"><Table><TableHeader><TableRow><TableHead>Nama</TableHead><TableHead>Status</TableHead><TableHead>Date Join</TableHead><TableHead>Keadaan</TableHead>{isAdmin && <TableHead className="w-12 min-w-12 max-w-12 px-2" />}</TableRow></TableHeader><TableBody>

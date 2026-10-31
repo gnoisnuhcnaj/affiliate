@@ -16,8 +16,9 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const denied = checkCreatorPortalOrigin(request); if (denied) return denied
   const gate = await requireCreatorPortal(); if (!gate.ok) return gate.response
-  const body: { driveUrl?: unknown; expectedRevision?: unknown } | null = await request.json().catch(() => null)
+  const body: { driveUrl?: unknown; expectedRevision?: unknown; brand?: unknown; mode?: unknown } | null = await request.json().catch(() => null)
   if (typeof body?.driveUrl !== 'string' || typeof body.expectedRevision !== 'number' || !Number.isInteger(body.expectedRevision) || body.expectedRevision < 1) return NextResponse.json({ error: 'Link/versi revisi tidak valid' }, { status: 400 })
+  if ((body.brand !== undefined && (typeof body.brand !== 'string' || !body.brand.trim())) || (body.mode !== undefined && body.mode !== 'edit' && body.mode !== 'revise')) return NextResponse.json({ error: 'Brand/aksi tidak valid' }, { status: 400 })
   try {
     if (await hasDuplicateDriveFile(gate.db, body.driveUrl, (await params).id)) return NextResponse.json({ error: DRIVE_FILE_DUPLICATE_MESSAGE }, { status: 409 })
     await validateDriveSubmission(body.driveUrl, request.signal)
@@ -26,7 +27,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (validation) return validation
     throw error
   }
-  try { await reviseSubmission(gate.db, (await params).id, gate.identity.id, { driveUrl: body.driveUrl, expectedRevision: body.expectedRevision }); return NextResponse.json({ ok: true }) }
+  try { await reviseSubmission(gate.db, (await params).id, gate.identity.id, { driveUrl: body.driveUrl, expectedRevision: body.expectedRevision, ...(typeof body.brand === 'string' ? { brand: body.brand } : {}), ...(body.mode === 'edit' || body.mode === 'revise' ? { mode: body.mode } : {}) }); return NextResponse.json({ ok: true }) }
   catch (error) {
     if (error instanceof DuplicateDriveFileError) return NextResponse.json({ error: DRIVE_FILE_DUPLICATE_MESSAGE }, { status: 409 })
     return NextResponse.json({ error: error instanceof Error ? error.message : 'Revisi gagal' }, { status: 409 })

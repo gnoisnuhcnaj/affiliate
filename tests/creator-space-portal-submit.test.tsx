@@ -26,9 +26,9 @@ vi.mock('@/components/reui/data-grid/data-grid-scroll-area', () => ({ DataGridSc
 vi.mock('@/components/creator-space-history-timeline', () => ({ CreatorSpaceHistoryTimeline: () => null }))
 vi.mock('@/components/creator-space-table-selection', () => ({ CreatorSpaceTableSelection: ({ children }: { children?: ReactNode }) => <div>{children}</div> }))
 vi.mock('@/components/creator-space-kanban', () => ({ CreatorSpaceKanban: () => null }))
-vi.mock('@/components/creator-space-list-filters', () => ({ CreatorSpaceListFilters: () => null }))
+vi.mock('@/components/creator-space-list-filters', () => ({ CreatorSpaceListFilters: ({ label }: { label?: ReactNode }) => <>{label}</> }))
 vi.mock('@/components/creator-space-columns', () => ({ creatorSpaceColumns: () => [] }))
-vi.mock('@/components/creator-space-workspace', () => ({ CreatorSpaceWorkspace: () => null }))
+vi.mock('@/components/creator-space-workspace', () => ({ CreatorSpaceWorkspace: ({ filters }: { filters?: ReactNode }) => <>{filters}</> }))
 vi.mock('@tanstack/react-table', () => ({ useTable: () => ({}) }))
 vi.mock('@/components/ui/dialog', async () => {
   const React = await import('react')
@@ -108,6 +108,17 @@ afterEach(() => {
   submitResponses = []
   holdSubmit = false
   resolveSubmit = undefined
+})
+
+it('places New Content beside the Creator name and leaves the mobile title row for the avatar', () => {
+  vi.stubGlobal('fetch', fetchMock)
+  const { container } = render(<CreatorSpacePortal name="Creator A" />)
+  const button = screen.getByRole('button', { name: '+ New Content' })
+  expect(button.parentElement?.querySelector('[aria-label="Creator aktif"]')?.textContent).toBe('Creator A')
+  expect(button.className).toContain('md:absolute')
+  expect(container.querySelector('header button')).toBeNull()
+  expect(container.querySelector('header [data-slot="avatar"]')?.getAttribute('aria-label')).toBe('Creator A')
+  expect(container.firstElementChild?.className).toContain('gap-4')
 })
 
 function setupPortal() {

@@ -112,7 +112,8 @@ export async function validatePublicDriveMedia(source: string, requestSignal?: A
   const timer = setTimeout(() => { timedOut = true; controller.abort() }, network.timeoutMs ?? VALIDATION_TIMEOUT_MS)
   let response: IncomingMessage | undefined
   try {
-    const url = `https://drive.google.com/uc?export=download&id=${encodeURIComponent(id)}`
+    // Confirm Drive's large-file scan warning without relaxing media validation.
+    const url = `https://drive.usercontent.google.com/download?export=download&id=${encodeURIComponent(id)}&confirm=t`
     response = await openDriveResponse(url, controller.signal, { Range: `bytes=0-${VALIDATION_PREFIX_BYTES - 1}`, 'Accept-Encoding': 'identity' }, network)
     if (response.statusCode !== 200 && response.statusCode !== 206) throw new Error(VALIDATION_ERROR)
     const contentType = String(response.headers['content-type'] ?? '').split(';')[0].toLowerCase()
@@ -177,7 +178,8 @@ export async function downloadDriveMedia(source: string, onProgress?: (bytes: { 
   const directory = await mkdtemp(path.join(tmpdir(), 'affiliate-drive-'))
   const filename = path.join(directory, 'media')
   try {
-    const url = `https://drive.google.com/uc?export=download&id=${encodeURIComponent(id)}`
+    // Confirm Drive's large-file scan warning without relaxing media validation.
+    const url = `https://drive.usercontent.google.com/download?export=download&id=${encodeURIComponent(id)}&confirm=t`
     const response = await openDriveResponse(url, controller.signal, undefined, network)
     if (response.statusCode !== 200) { response.destroy(); throw new Error('File Drive tidak tersedia; periksa akses publik/quota') }
     const contentType = String(response.headers['content-type'] ?? '').split(';')[0]

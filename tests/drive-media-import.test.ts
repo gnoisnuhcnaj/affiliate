@@ -63,6 +63,17 @@ describe('bounded public Drive import', () => {
     }
   })
 
+  it('validates large QuickTime files through the confirmed download endpoint', async () => {
+    const quickTimeHeader = Buffer.from([0,0,0,20,102,116,121,112,113,116,32,32,0,0,0,0])
+    const network = networkFor([driveResponse(206, { ...rangeHeaders, 'content-range': 'bytes 0-63/123628131', 'content-length': '64' }, quickTimeHeader)])
+    await expect(validatePublicDriveMedia(driveFile, undefined, network)).resolves.toEqual({ kind: 'video', mime: 'video/mp4', size: 123628131 })
+    expect(network.request).toHaveBeenCalledWith(
+      new URL('https://drive.usercontent.google.com/download?export=download&id=FILE_ID_001&confirm=t'),
+      expect.objectContaining({ headers: { Range: 'bytes=0-63', 'Accept-Encoding': 'identity' } }),
+      expect.any(Function),
+    )
+  })
+
   it('rejects unknown size when Drive ignores Range and omits Content-Length', async () => {
     const network = networkFor([driveResponse(200, { 'content-type': 'application/octet-stream' }, pngHeader)])
     await expect(validatePublicDriveMedia(driveFile, undefined, network)).rejects.toMatchObject({ reason: 'invalid' })
@@ -95,6 +106,11 @@ describe('bounded public Drive import', () => {
     const media = await downloadDriveMedia(driveFile, undefined, network)
     expect(media).toMatchObject({ kind: 'photo', mime: 'image/png', size: pngHeader.length })
     expect(network.request).toHaveBeenCalledTimes(1)
+    expect(network.request).toHaveBeenCalledWith(
+      new URL('https://drive.usercontent.google.com/download?export=download&id=FILE_ID_001&confirm=t'),
+      expect.any(Object),
+      expect.any(Function),
+    )
     await expect(access(media.filename)).resolves.toBeUndefined()
     await media.cleanup()
     await expect(access(media.filename)).rejects.toMatchObject({ code: 'ENOENT' })

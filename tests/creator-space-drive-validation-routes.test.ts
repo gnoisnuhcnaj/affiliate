@@ -42,6 +42,17 @@ const patchRequest = (url = driveUrl) => new Request('https://example.test/api/c
 })
 
 describe('Creator Space Drive validation routes', () => {
+  it('passes explicit latest-version edits and rejects unknown edit modes', async () => {
+    mocks.origin.mockReturnValue(null)
+    mocks.gate.mockResolvedValue({ ok: true, db: {}, identity: { id: 'owner' } })
+    mocks.duplicate.mockResolvedValue(false)
+    mocks.validate.mockResolvedValue({ kind: 'video', mime: 'video/mp4' })
+    const request = (mode: string) => new Request('https://example.test/api/creator-space/submissions/submission', { method: 'PATCH', headers: { origin: 'https://example.test', 'Content-Type': 'application/json' }, body: JSON.stringify({ driveUrl, brand: 'Other Brand', expectedRevision: 2, mode }) })
+    expect((await PATCH(request('edit'), context)).status).toBe(200)
+    expect(mocks.revise).toHaveBeenCalledWith({}, 'submission', 'owner', { driveUrl, brand: 'Other Brand', expectedRevision: 2, mode: 'edit' })
+    expect((await PATCH(request('old-version'), context)).status).toBe(400)
+  })
+
   it('checks portal auth before network access', async () => {
     mocks.origin.mockReturnValue(null)
     mocks.gate.mockResolvedValue({ ok: false, response: Response.json({ error: 'Unauthorized' }, { status: 401 }) })

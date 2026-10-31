@@ -78,7 +78,7 @@ export async function createSubmission(db: DbConnection, ownerId: string, input:
     return row
   })
 }
-export async function reviseSubmission(db: DbConnection, id: string, ownerId: string, input: { expectedRevision: number; driveUrl: string }) {
+export async function reviseSubmission(db: DbConnection, id: string, ownerId: string, input: { expectedRevision: number; driveUrl: string; brand?: string; mode?: 'edit' | 'revise' }) {
   const driveUrl = canonicalDriveFileUrl(input.driveUrl)
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`freelance:${id}`}))`)
@@ -88,14 +88,23 @@ export async function reviseSubmission(db: DbConnection, id: string, ownerId: st
     if (row.status === 'approved') throw new Error('Kiriman sudah Approve dan terkunci')
     if (row.revision !== input.expectedRevision) throw new Error('Kiriman sudah berubah — muat ulang')
     const [previous] = await tx.select().from(creatorSpaceSubmissionRevisions).where(and(eq(creatorSpaceSubmissionRevisions.submissionId, id), eq(creatorSpaceSubmissionRevisions.sequence, row.latestSequence)))
-    if (previous?.driveUrl === driveUrl) throw new Error('Gunakan link file revisi yang baru')
+    if (input.mode !== 'edit' && previous?.driveUrl === driveUrl) throw new Error('Gunakan link file revisi yang baru')
+    const requestedBrand = input.brand?.trim().toLowerCase()
+    const brand = requestedBrand === undefined ? row.brand : (await creatorSpaceBrands(tx as DbConnection)).find(value => value.toLowerCase() === requestedBrand)
+    if (!brand) throw new Error('Brand tidak terdaftar')
     await assertDriveFileIsUnique(tx as DbConnection, driveUrl, id)
     const [profile] = await tx.select({ profile: creatorPortalProfiles, creator: creators }).from(creatorPortalProfiles).innerJoin(creators, eq(creators.id, creatorPortalProfiles.creatorId)).where(eq(creatorPortalProfiles.id, ownerId))
     if (!profile || profile.profile.archivedAt || profile.creator.archivedAt || profile.creator.employmentStatus !== 'freelance') throw new Error('Creator tidak aktif')
+    if (input.mode === 'edit') {
+      if (!previous) throw new Error('Versi terbaru tidak ditemukan')
+      await tx.update(creatorSpaceSubmissionRevisions).set({ driveUrl, brand }).where(eq(creatorSpaceSubmissionRevisions.id, previous.id))
+      await tx.update(creatorSpaceSubmissions).set({ brand, revision: row.revision + 1, updatedAt: new Date().toISOString() }).where(eq(creatorSpaceSubmissions.id, id))
+      return
+    }
     const sequence = row.latestSequence + 1, revisionId = nanoid()
-    await tx.insert(creatorSpaceSubmissionRevisions).values({ id: revisionId, submissionId: id, sequence, driveUrl, title: row.title, brand: row.brand, completedOn: row.completedOn })
+    await tx.insert(creatorSpaceSubmissionRevisions).values({ id: revisionId, submissionId: id, sequence, driveUrl, title: row.title, brand, completedOn: row.completedOn })
     await tx.insert(creatorSpaceDiscussionMessages).values({ id: nanoid(), submissionId: id, sourceRevisionId: revisionId, submissionEvent: 'revised', authorKind: storedDiscussionKind('creator'), creatorProfileId: ownerId, authorKey: discussionPrincipalKey('creator', ownerId), authorName: profile.creator.name, requestId: `submission-event:${revisionId}`, body: 'Need Review\nVersi revisi dikirim untuk direview.' })
-    await tx.update(creatorSpaceSubmissions).set({ latestSequence: sequence, revision: row.revision + 1, status: 'need_review', updatedAt: new Date().toISOString() }).where(eq(creatorSpaceSubmissions.id, id))
+    await tx.update(creatorSpaceSubmissions).set({ brand, latestSequence: sequence, revision: row.revision + 1, status: 'need_review', updatedAt: new Date().toISOString() }).where(eq(creatorSpaceSubmissions.id, id))
   })
 }
 export async function reviewSubmission(db: DbConnection, id: string, input: { expectedRevision: number; decision: 'approved' | 'rejected'; reason: string; reviewerId: string | null; reviewerName: string; requestId?: string }) {

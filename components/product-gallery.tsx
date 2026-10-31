@@ -111,7 +111,7 @@ export function ProductGallery({
   return (
     <>
       <InView
-        viewOptions={{ once: true, margin: '0px 0px -80px 0px' }}
+        viewOptions={{ once: true, amount: 0, margin: '0px' }}
         variants={{
           hidden: { opacity: 0 },
           visible: { opacity: 1, transition: { staggerChildren: 0.06 } },

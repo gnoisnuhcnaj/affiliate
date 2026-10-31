@@ -4,6 +4,7 @@ import { useRef, useState } from 'react'
 import { copyInvitationLink } from '@/lib/copy-invitation-link'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import { NewActionButton } from '@/components/new-action-button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
@@ -89,9 +90,9 @@ export function InvitationManagementPanel({
   return (
     <section aria-label={realm === 'staff' ? 'Undangan Staff' : 'Undangan Creator'} className="flex flex-col gap-3">
       <div className="flex justify-end">
-        <Button type="button" onClick={() => void createInvitation()} disabled={creating}>
+        <NewActionButton type="button" onClick={() => void createInvitation()} disabled={creating}>
           {creating ? 'Membuat…' : '+ New'}
-        </Button>
+        </NewActionButton>
       </div>
       <Dialog open={link !== null} onOpenChange={(open) => { if (!open) { setLink(null); setCopied(false) } }}>
         <DialogContent>

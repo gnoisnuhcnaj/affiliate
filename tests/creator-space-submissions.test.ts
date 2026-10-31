@@ -34,6 +34,24 @@ describe('freelancer submission lifecycle', () => {
     expect((await submissionHistory(db, second.id)).revisions).toHaveLength(1)
   })
 
+  it('edits only the latest version brand and link without rewriting older versions', async () => {
+    const db = await createTestDb()
+    await db.insert(creators).values({ id: 'creator', name: 'Creator', nameKey: 'creator', employmentStatus: 'freelance', dateJoin: '2026-10-01' })
+    await db.insert(creatorPortalProfiles).values({ id: 'a', creatorId: 'creator', username: 'creator', passwordHash: 'synthetic' })
+    await db.insert(products).values([{ id: 'p', name: 'Product', brand: 'Brand', photoFilename: 'p.jpg', shopeeLink: 'https://example.com', picName: 'PIC' }, { id: 'q', name: 'Other', brand: 'Other Brand', photoFilename: 'q.jpg', shopeeLink: 'https://example.com', picName: 'PIC' }])
+    const row = await createSubmission(db, 'a', { brand: 'Brand', driveUrl: 'https://drive.google.com/file/d/FILE_ID_001/view' })
+    await reviseSubmission(db, row.id, 'a', { expectedRevision: 1, driveUrl: 'https://drive.google.com/file/d/FILE_ID_002/view' })
+    await reviseSubmission(db, row.id, 'a', { expectedRevision: 2, mode: 'edit', brand: 'Other Brand', driveUrl: 'https://drive.google.com/file/d/FILE_ID_003/view' })
+    const history = await submissionHistory(db, row.id, 'a')
+    expect(history.revisions).toHaveLength(2)
+    expect(history.revisions[0]).toMatchObject({ brand: 'Brand', driveUrl: 'https://drive.google.com/file/d/FILE_ID_001/view' })
+    expect(history.revisions[1]).toMatchObject({ brand: 'Other Brand', driveUrl: 'https://drive.google.com/file/d/FILE_ID_003/view' })
+    expect(history.submission).toMatchObject({ brand: 'Other Brand', latestSequence: 2, revision: 3 })
+    await expect(reviseSubmission(db, row.id, 'a', { expectedRevision: 2, mode: 'edit', driveUrl: 'https://drive.google.com/file/d/FILE_ID_001/view' })).rejects.toThrow(/berubah/)
+    await reviseSubmission(db, row.id, 'a', { expectedRevision: 3, mode: 'edit', brand: 'Brand', driveUrl: 'https://drive.google.com/file/d/FILE_ID_003/view' })
+    await expect(reviseSubmission(db, row.id, 'a', { expectedRevision: 4, mode: 'edit', brand: 'Unknown', driveUrl: 'https://drive.google.com/file/d/FILE_ID_003/view' })).rejects.toThrow(/Brand/)
+  })
+
   it('isolates owners and preserves revisions and rejection decisions', async () => {
     const db = await createTestDb()
     await db.insert(creators).values({ id: 'creator', name: 'Creator', nameKey: 'creator', employmentStatus: 'freelance', dateJoin: '2026-10-01' })

@@ -33,11 +33,11 @@ export function CreatorSpaceListFilters({
   view?: CreatorSpaceView
   onViewChange?: (value: CreatorSpaceView) => void
 }) {
-  const availableFilters = CREATOR_SPACE_STAFF_FILTERS.filter(value => value !== 'all')
+  const availableFilters = CREATOR_SPACE_STAFF_FILTERS.filter(value => value !== 'all' && (mode === 'staff' || value !== 'add_to_library'))
 
   return (
     <div className="flex w-full min-w-0 max-w-full shrink-0 flex-col gap-4">
-      {label && <div className="min-w-0 truncate">{label}</div>}
+      {label && <div className="min-w-0">{label}</div>}
       <div className="flex w-full min-w-0 items-center gap-2">
       <OverflowTabs value="" variant="pill" className="min-w-0 flex-1">
       <OverflowTabsList role="group" aria-label="Filter kiriman" className="gap-2 bg-transparent p-0" wrapperClassName="bg-transparent">

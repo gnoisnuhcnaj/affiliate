@@ -10,7 +10,7 @@ import { canEditAffiliateLinks } from '@/lib/pages'
 import { useCurrentUser } from '@/hooks/use-current-user'
 import { useTouchedField } from '@/hooks/use-touched-field'
 import { platformLinkError } from '@/lib/products'
-import { GlowEffect } from '@/components/core/glow-effect'
+import { NewActionButton } from '@/components/new-action-button'
 import { ProductPhotoPicker } from '@/components/product-photo-picker'
 import { ProductPhotoStrip } from '@/components/product-photo-strip'
 import { Button } from '@/components/ui/button'
@@ -278,28 +278,7 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
-        {/* relative wrapper: the glow paints behind, the Button (relative)
-            paints above it; Radix's trigger props land here and clicks on the
-            button bubble up.
-
-            mode="static" is deliberate — DO NOT "restore" the rainbow. This
-            used to be the colorShift mode with duration={3}, which repainted
-            blurred conic-gradient forever (repeat: Infinity, no user control)
-            behind a work tool's primary action. `background` is a shorthand
-            that Motion re-rasterises whole on every step, and blur-sm (8px)
-            re-rasterises the result again, so the trigger cost constant paint
-            work for as long as the page was open. `static` keeps the same
-            multicolor backdrop, just still. The palette itself was never the
-            problem — the endless cycling was. */}
-        <span className="relative inline-flex">
-          <GlowEffect
-            colors={['#FF5733', '#33FF57', '#3357FF', '#F1C40F']}
-            mode="static"
-            blur="soft"
-            scale={0.9}
-          />
-          <Button className="relative">+ New Product</Button>
-        </span>
+        <NewActionButton>+ New Product</NewActionButton>
       </DialogTrigger>
       <DialogContent
         onKeyDown={handleDialogKeyDown}

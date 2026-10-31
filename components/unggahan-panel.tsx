@@ -35,6 +35,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Badge } from '@/components/reui/badge'
 import { Button } from '@/components/ui/button'
+import { NewActionButton } from '@/components/new-action-button'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -1219,10 +1220,10 @@ export function UnggahanPanel({ initialCartIncomplete = false }: { initialCartIn
           {canEditUploaded && <Tooltip>
             <TooltipTrigger asChild>
               <span className="inline-flex">
-                <Button disabled>
+                <NewActionButton disabled>
                   <Plus />
                   New Upload
-                </Button>
+                </NewActionButton>
               </span>
             </TooltipTrigger>
             <TooltipContent>Sementara dinonaktifkan — catat lewat Post Manual di panel Platform pada halaman Content</TooltipContent>

@@ -18,6 +18,7 @@ import { AccountAutomateToolBadge } from './account-automate-tool-badge'
 import { AccountAutomateToolLinkDialog } from './account-automate-tool-link-dialog'
 import { AutomateToolsPanel } from './automate-tools-panel'
 import { Button } from '@/components/ui/button'
+import { NewActionButton } from '@/components/new-action-button'
 import { Card } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -276,14 +277,14 @@ export function AccountRegistryPanel() {
             <RefreshCw />
             {checking ? 'Memeriksa…' : 'Periksa Koneksi'}
           </Button>}
-          {canEdit && <Button
+          {canEdit && <NewActionButton
             onClick={() => {
               setEditing(null)
               setDialogOpen(true)
             }}
           >
             + Account
-          </Button>}
+          </NewActionButton>}
         </div>
       </div>
 
