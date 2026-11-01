@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
 import { requirePagePermission } from '@/lib/api-auth-middleware'
 import { dispatchQueueMain } from '@/lib/provider-dispatch'
+import { normalizeFutureScheduledAt } from '@/lib/publication-scheduling'
 
 /**
  * POST /api/auto-schedule/auto-post — dispatch the MAIN post for one row.
@@ -18,17 +19,19 @@ export async function POST(request: Request) {
   if (!auth.ok) return auth.response
 
   const body = (await request.json().catch(() => null)) as
-    | { queueId?: unknown; expectedRevision?: unknown }
+    | { queueId?: unknown; expectedRevision?: unknown; scheduledAt?: unknown }
     | null
   const queueId = typeof body?.queueId === 'string' ? body.queueId : ''
   if (!queueId) return NextResponse.json({ error: 'Baris wajib dipilih' }, { status: 400 })
+  const scheduledAt = normalizeFutureScheduledAt(body?.scheduledAt)
+  if (!scheduledAt) return NextResponse.json({ error: 'Jadwal wajib berupa waktu ISO masa depan yang valid' }, { status: 400 })
   const expectedRevision = typeof body?.expectedRevision === 'number' ? body.expectedRevision : undefined
 
   try {
     const db = await getDbOrThrow()
     // Credential resolved per request, database first: a key an admin replaced
     // from the app applies on the next dispatch, with no restart (ADR-0035).
-    const result = await dispatchQueueMain(db, queueId, expectedRevision)
+    const result = await dispatchQueueMain(db, queueId, expectedRevision, scheduledAt)
     if (result.stage === 'unknown') {
       return NextResponse.json({ ok: true, stage: 'unknown', message: 'Hasil sedang diverifikasi — jangan kirim ulang' }, { status: 202 })
     }

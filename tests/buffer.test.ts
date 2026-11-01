@@ -26,7 +26,7 @@ describe('Buffer publishing contract', () => {
     const api = fake([{ data: { channels: [channel] } }, { data: { createPost: { __typename: 'PostActionSuccess', post: { id: 'buffer-post', channelId: 'ch', status: 'sending', externalLink: null } } } }])
     const client = createBufferClient({ apiKey: 'dummy', organizationId: 'org', fetchImpl: api.fetchImpl })
     expect(await client.submitPost({ accountId: 'ch', content: 'Caption', scheduledAt: '2026-10-11T00:00:00Z', mediaUrls: ['https://media.example/a.jpg', 'https://media.example/b.png'] })).toEqual({ postId: 'buffer-post', accountId: 'ch' })
-    expect(api.calls[1]?.variables?.input).toEqual({ channelId: 'ch', text: 'Caption', schedulingType: 'automatic', mode: 'shareNow', assets: [{ image: { url: 'https://media.example/a.jpg' } }, { image: { url: 'https://media.example/b.png' } }] })
+    expect(api.calls[1]?.variables?.input).toEqual({ channelId: 'ch', text: 'Caption', schedulingType: 'automatic', mode: 'customScheduled', dueAt: '2026-10-11T00:00:00Z', assets: [{ image: { url: 'https://media.example/a.jpg' } }, { image: { url: 'https://media.example/b.png' } }] })
   })
   it('reads sent status without fabricating a native post ID', async () => {
     const api = fake([{ data: { post: { id: 'p', channelId: 'ch', channelService: 'threads', status: 'sent', externalLink: 'https://threads.net/@handle/post/1', sentAt: '2026-10-11T00:00:00Z' } } }, { data: { channels: [channel] } }])

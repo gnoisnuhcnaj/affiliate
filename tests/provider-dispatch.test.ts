@@ -37,7 +37,7 @@ describe('account-selected provider dispatch and pinned reconciliation', () => {
         return [{ id: 'ch', platform: 'threads', name: 'handle', profile: 'handle', nativeAccountId: 'native' }]
       }, submitPost: submit, fetchPostState: async () => null,
     }) }
-    expect((await dispatchQueueMain(db, 'q')).ok).toBe(false)
+    expect((await dispatchQueueMain(db, 'q', undefined, '2099-11-03T12:30:00.000Z')).ok).toBe(false)
     expect(submit).not.toHaveBeenCalled()
   })
 
@@ -49,8 +49,8 @@ describe('account-selected provider dispatch and pinned reconciliation', () => {
     const postnifyFetch = vi.fn(async () => null)
     PROVIDERS.buffer = { ...PROVIDERS.buffer!, createClient: () => ({ listAccounts: async () => [{ id: 'ch', platform: 'threads', name: 'handle', profile: 'handle', nativeAccountId: 'native' }], submitPost: submit, fetchPostState: bufferFetch }) }
     PROVIDERS.postnify = { ...PROVIDERS.postnify!, createClient: () => ({ listAccounts: async () => [], submitPost: async () => ({ postId: 'wrong', accountId: 'wrong' }), fetchPostState: postnifyFetch }) }
-    expect((await dispatchQueueMain(db, 'q')).ok).toBe(true)
-    expect(submit.mock.calls[0]?.[0]).toMatchObject({ accountId: 'ch', mediaUrls: ['https://media.example/image.jpg'] })
+    expect((await dispatchQueueMain(db, 'q', undefined, '2099-11-03T12:30:00.000Z')).ok).toBe(true)
+    expect(submit.mock.calls[0]?.[0]).toMatchObject({ accountId: 'ch', scheduledAt: '2099-11-03T12:30:00.000Z', mediaUrls: ['https://media.example/image.jpg'] })
     const [stage] = await db.select().from(autoScheduleStages).where(eq(autoScheduleStages.kind, 'main'))
     expect(stage).toMatchObject({ providerId: 'buffer', providerAccountId: 'ch', providerOrganizationId: 'org' })
     await db.update(accounts).set({ automateTool: 'postnify', postnifyIntegrationId: 'other' }).where(eq(accounts.id, 'a'))

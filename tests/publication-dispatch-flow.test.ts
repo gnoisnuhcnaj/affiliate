@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { nanoid } from 'nanoid'
 import { eq } from 'drizzle-orm'
 import { createTestDb } from './helpers/test-db'
@@ -151,18 +151,33 @@ describe('claimStage', () => {
 })
 
 describe('startAutoMain', () => {
+  it('refuses a missing or past schedule without claiming or calling the provider', async () => {
+    const db = await createTestDb()
+    const { queueId } = await seedTarget(db)
+    const engine = client()
+    const missing = await startAutoMain(db, queueId, { client: engine, automateToolConfigured: true, scheduledAt: '' })
+    const past = await startAutoMain(db, queueId, { client: engine, automateToolConfigured: true, scheduledAt: '2020-01-01T00:00:00Z' })
+    expect(missing.ok).toBe(false)
+    expect(past.ok).toBe(false)
+    expect(engine.calls).toHaveLength(0)
+    expect((await getStage(db, queueId, 'main'))?.status).toBe('pending')
+  })
+
   it('sends exactly one post and marks the stage in flight', async () => {
     const db = await createTestDb()
     const { queueId } = await seedTarget(db)
     const engine = client()
 
-    const result = await startAutoMain(db, queueId, { client: engine, automateToolConfigured: true })
+    const result = await startAutoMain(db, queueId, { client: engine, automateToolConfigured: true,
+      scheduledAt: '2099-11-03T12:30:00.000Z' })
 
     expect(result.ok).toBe(true)
     expect(engine.calls).toHaveLength(1)
     const stage = await getStage(db, queueId, 'main')
     expect(stage?.status).toBe('progress')
     expect(stage?.externalId).toBe('post-1')
+    expect(stage?.scheduledAt).toBe('2099-11-03T12:30:00.000Z')
+    expect(engine.calls[0]).toMatchObject({ scheduledAt: '2099-11-03T12:30:00.000Z' })
   })
 
   it('sends the current copy and leaves the draft editable (2026-09-24)', async () => {
@@ -173,7 +188,8 @@ describe('startAutoMain', () => {
     const { contentId, queueId } = await seedTarget(db)
     const engine = client()
 
-    const result = await startAutoMain(db, queueId, { client: engine, automateToolConfigured: true })
+    const result = await startAutoMain(db, queueId, { client: engine, automateToolConfigured: true,
+      scheduledAt: '2099-11-03T12:30:00.000Z' })
 
     expect(result.ok).toBe(true)
     const [draft] = await db
@@ -185,13 +201,29 @@ describe('startAutoMain', () => {
     expect(draft?.snapshot).toBeNull()
   })
 
+  it('allows a new future schedule only after a confirmed failed attempt', async () => {
+    const db = await createTestDb()
+    const { queueId } = await seedTarget(db)
+    const failed = client({ async submitMain() { throw new Error('provider refused') } })
+    await startAutoMain(db, queueId, { client: failed, automateToolConfigured: true, scheduledAt: '2099-11-03T12:30:00.000Z' })
+    const retry = await startAutoMain(db, queueId, { client: client(), automateToolConfigured: true, scheduledAt: '2099-11-04T12:30:00.000Z' })
+    expect(retry.ok).toBe(true)
+    expect((await getStage(db, queueId, 'main'))?.scheduledAt).toBe('2099-11-04T12:30:00.000Z')
+    const blocked = client()
+    const duplicate = await startAutoMain(db, queueId, { client: blocked, automateToolConfigured: true, scheduledAt: '2099-11-05T12:30:00.000Z' })
+    expect(duplicate.ok).toBe(false)
+    expect(blocked.calls).toHaveLength(0)
+    expect((await getStage(db, queueId, 'main'))?.scheduledAt).toBe('2099-11-04T12:30:00.000Z')
+  })
+
   it('refuses to dispatch when the account is not connected', async () => {
     const db = await createTestDb()
     const { queueId, accountId } = await seedTarget(db)
     await db.update(accounts).set({ postnifyStatus: 'unknown' }).where(eq(accounts.id, accountId))
     const engine = client()
 
-    const result = await startAutoMain(db, queueId, { client: engine, automateToolConfigured: true })
+    const result = await startAutoMain(db, queueId, { client: engine, automateToolConfigured: true,
+      scheduledAt: '2099-11-03T12:30:00.000Z' })
 
     // A single provider call here would be a real post to an unverified account.
     expect(result.ok).toBe(false)
@@ -203,7 +235,8 @@ describe('startAutoMain', () => {
     const { queueId } = await seedTarget(db, 'shopee')
     const engine = client()
 
-    const result = await startAutoMain(db, queueId, { client: engine, automateToolConfigured: true })
+    const result = await startAutoMain(db, queueId, { client: engine, automateToolConfigured: true,
+      scheduledAt: '2099-11-03T12:30:00.000Z' })
 
     expect(result.ok).toBe(false)
     expect(engine.calls).toHaveLength(0)
@@ -220,7 +253,8 @@ describe('startAutoMain', () => {
       },
     })
 
-    const result = await startAutoMain(db, queueId, { client: engine, automateToolConfigured: true })
+    const result = await startAutoMain(db, queueId, { client: engine, automateToolConfigured: true,
+      scheduledAt: '2099-11-03T12:30:00.000Z' })
     const stage = await getStage(db, queueId, 'main')
 
     // Unknown, not failed: the post may well be out, and a retry here would
@@ -237,6 +271,7 @@ describe('startAutoMain', () => {
     const result = await startAutoMain(db, queueId, {
       client: engine,
       automateToolConfigured: true,
+      scheduledAt: '2099-11-03T12:30:00.000Z',
       expectedRevision: 99,
     })
 
@@ -251,7 +286,8 @@ describe('startAutoMain', () => {
     await db.delete(productAffiliateLinks).where(eq(productAffiliateLinks.productId, productId))
     const engine = client()
 
-    const result = await startAutoMain(db, queueId, { client: engine, automateToolConfigured: true })
+    const result = await startAutoMain(db, queueId, { client: engine, automateToolConfigured: true,
+      scheduledAt: '2099-11-03T12:30:00.000Z' })
 
     expect(result.ok).toBe(false)
     expect(engine.calls).toHaveLength(0)
@@ -259,10 +295,29 @@ describe('startAutoMain', () => {
 })
 
 describe('reconcileFromResponse', () => {
+  it('records a confirmed provider rejection even before the scheduled time', async () => {
+    const db = await createTestDb()
+    const { queueId } = await seedTarget(db)
+    await startAutoMain(db, queueId, { client: client(), automateToolConfigured: true, scheduledAt: '2099-11-03T12:30:00.000Z' })
+    const result = await reconcileFromResponse(db, queueId, { kind: 'failed', url: null, publishedAt: null })
+    expect(result.kind).toBe('failed')
+    expect((await getStage(db, queueId, 'main'))?.status).toBe('failed')
+  })
+
+  it('keeps an accepted future schedule in progress while the provider reports queued', async () => {
+    const db = await createTestDb()
+    const { queueId } = await seedTarget(db)
+    await startAutoMain(db, queueId, { client: client(), automateToolConfigured: true, scheduledAt: '2099-11-03T12:30:00.000Z' })
+    const result = await reconcileFromResponse(db, queueId, { kind: 'queued', url: null, publishedAt: null })
+    expect(result.kind).toBe('progress')
+    expect((await getStage(db, queueId, 'main'))?.status).toBe('progress')
+  })
+
   it('completes the main post only with a URL, leaving the comment pending', async () => {
     const db = await createTestDb()
     const { queueId } = await seedTarget(db)
-    await startAutoMain(db, queueId, { client: client(), automateToolConfigured: true })
+    await startAutoMain(db, queueId, { client: client(), automateToolConfigured: true,
+      scheduledAt: '2099-11-03T12:30:00.000Z' })
 
     const result = await reconcileFromResponse(db, queueId, {
       kind: 'published',
@@ -282,7 +337,8 @@ describe('reconcileFromResponse', () => {
   it('holds as in-flight when the post is published but has no URL yet', async () => {
     const db = await createTestDb()
     const { queueId } = await seedTarget(db)
-    await startAutoMain(db, queueId, { client: client(), automateToolConfigured: true })
+    await startAutoMain(db, queueId, { client: client(), automateToolConfigured: true,
+      scheduledAt: '2099-11-03T12:30:00.000Z' })
 
     await reconcileFromResponse(db, queueId, { kind: 'published', url: null, publishedAt: null })
 
@@ -294,7 +350,8 @@ describe('reconcileFromResponse', () => {
   it('does not overwrite a manual correction with a late provider response', async () => {
     const db = await createTestDb()
     const { queueId } = await seedTarget(db)
-    await startAutoMain(db, queueId, { client: client(), automateToolConfigured: true })
+    await startAutoMain(db, queueId, { client: client(), automateToolConfigured: true,
+      scheduledAt: '2099-11-03T12:30:00.000Z' })
     await db
       .update(autoScheduleStages)
       .set({ status: 'completed', method: 'manual', resultUrl: 'https://manual.example/post' })
@@ -334,8 +391,10 @@ describe('publication attempt log', () => {
       },
     })
 
-    await startAutoMain(db, queueId, { client: fail, automateToolConfigured: true })
-    await startAutoMain(db, queueId, { client: fail, automateToolConfigured: true })
+    await startAutoMain(db, queueId, { client: fail, automateToolConfigured: true,
+      scheduledAt: '2099-11-03T12:30:00.000Z' })
+    await startAutoMain(db, queueId, { client: fail, automateToolConfigured: true,
+      scheduledAt: '2099-11-03T12:30:00.000Z' })
 
     const log = await attemptsFor(db, queueId)
     expect(log).toHaveLength(2)
@@ -353,8 +412,10 @@ describe('publication attempt log', () => {
         throw new Error('ditolak')
       },
     })
-    await startAutoMain(db, queueId, { client: fail, automateToolConfigured: true })
-    await startAutoMain(db, queueId, { client: client(), automateToolConfigured: true })
+    await startAutoMain(db, queueId, { client: fail, automateToolConfigured: true,
+      scheduledAt: '2099-11-03T12:30:00.000Z' })
+    await startAutoMain(db, queueId, { client: client(), automateToolConfigured: true,
+      scheduledAt: '2099-11-03T12:30:00.000Z' })
 
     const stage = await getStage(db, queueId, 'main')
     expect(stage?.status).toBe('progress')
@@ -375,7 +436,8 @@ describe('publication attempt log', () => {
       },
     })
 
-    await startAutoMain(db, queueId, { client: engine, automateToolConfigured: true })
+    await startAutoMain(db, queueId, { client: engine, automateToolConfigured: true,
+      scheduledAt: '2099-11-03T12:30:00.000Z' })
 
     const log = await attemptsFor(db, queueId)
     expect(log).toHaveLength(1)
@@ -383,30 +445,39 @@ describe('publication attempt log', () => {
   })
 
   it('records a late provider rejection against the attempt that claimed the stage', async () => {
-    const db = await createTestDb()
-    const { queueId } = await seedTarget(db)
-    await startAutoMain(db, queueId, { client: client(), automateToolConfigured: true })
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date('2099-11-02T12:30:00.000Z'))
+      const db = await createTestDb()
+      const { queueId } = await seedTarget(db)
+      await startAutoMain(db, queueId, { client: client(), automateToolConfigured: true,
+        scheduledAt: '2099-11-03T12:30:00.000Z' })
 
-    await reconcileFromResponse(db, queueId, {
-      kind: 'failed',
-      url: null,
-      publishedAt: null,
-      message: 'kiriman ditolak oleh mesin posting',
-    })
+      vi.setSystemTime(new Date('2099-11-04T12:30:00.000Z'))
+      await reconcileFromResponse(db, queueId, {
+        kind: 'failed',
+        url: null,
+        publishedAt: null,
+        message: 'kiriman ditolak oleh mesin posting',
+      })
 
-    const log = await attemptsFor(db, queueId)
-    expect(log).toHaveLength(1)
-    expect(log[0]?.failureCode).toBe('provider_failed')
-    expect(log[0]?.failureMessage).toBe('kiriman ditolak oleh mesin posting')
-    // The dispatch itself succeeded, so this is attempt 1 that the provider
-    // later rejected — not a second dispatch.
-    expect(log[0]?.attemptNumber).toBe(1)
+      const log = await attemptsFor(db, queueId)
+      expect(log).toHaveLength(1)
+      expect(log[0]?.failureCode).toBe('provider_failed')
+      expect(log[0]?.failureMessage).toBe('kiriman ditolak oleh mesin posting')
+      // The dispatch itself succeeded, so this is attempt 1 that the provider
+      // later rejected — not a second dispatch.
+      expect(log[0]?.attemptNumber).toBe(1)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('records nothing when a dispatch succeeds first time', async () => {
     const db = await createTestDb()
     const { queueId } = await seedTarget(db)
-    await startAutoMain(db, queueId, { client: client(), automateToolConfigured: true })
+    await startAutoMain(db, queueId, { client: client(), automateToolConfigured: true,
+      scheduledAt: '2099-11-03T12:30:00.000Z' })
     expect(await attemptsFor(db, queueId)).toHaveLength(0)
   })
 })

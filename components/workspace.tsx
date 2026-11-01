@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
+import { Button } from '@/components/ui/button'
 import { useMorphingDialog } from '@/components/core/morphing-dialog'
 import { WorkspacePanes } from './workspace-shell'
 import { WorkspaceContent } from './workspace-content'
@@ -13,6 +14,7 @@ import { AutoScheduleManualDialog, type ManualTarget } from './auto-schedule-man
 import { TiktokBackfillDialog } from './tiktok-backfill-dialog'
 import { TikTokCartDialog } from './tiktok-cart-dialog'
 import { BufferRecoveryDialog } from './buffer-recovery-dialog'
+import { AutoPostScheduleDialog, type ScheduleTarget } from './auto-post-schedule-dialog'
 import { AutoScheduleDraftFields, AutoSchedulePlatformRows } from './auto-schedule-publication'
 import type { PublicationRowView } from './auto-schedule-publication'
 import type { PublicationView } from '@/lib/publication-draft'
@@ -28,7 +30,6 @@ import {
   AUTO_SCHEDULE_API,
   AUTO_SCHEDULE_PUBLICATIONS_API,
   AUTO_SCHEDULE_APPROVE_API,
-  AUTO_SCHEDULE_AUTO_POST_API,
   AUTO_SCHEDULE_REFRESH_API,
 } from '@/lib/api-paths'
 
@@ -167,6 +168,7 @@ export function Workspace({
   const [busy, setBusy] = useState(false)
   const [manualTarget, setManualTarget] = useState<ManualTarget | null>(null)
   const [recoveryQueueId, setRecoveryQueueId] = useState<string | null>(null)
+  const [scheduleTarget, setScheduleTarget] = useState<ScheduleTarget | null>(null)
   /**
    * The Content whose TikTok publication is being filled in.
    *
@@ -408,24 +410,10 @@ export function Workspace({
   )
 
   const autoPost = useCallback(
-    async (rowId: string) => {
-      setBusy(true)
-      try {
-        const res = await fetch(AUTO_SCHEDULE_AUTO_POST_API, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ queueId: rowId, expectedRevision: publication?.revision }),
-        })
-        const result = await res.json().catch(() => null) as { stage?: string; error?: string; message?: string } | null
-        if (result?.stage === 'unknown') toast.warning('Hasil pengiriman belum pasti — periksa status, jangan kirim ulang')
-        else if (!res.ok) toast.error(result?.error ?? 'Gagal mengirim ke Automate Tools')
-        await loadDetail(selectedId)
-        await loadList()
-      } finally {
-        setBusy(false)
-      }
+    (rowId: string) => {
+      setScheduleTarget({ queueId: rowId, expectedRevision: publication?.revision })
     },
-    [selectedId, publication?.revision, loadDetail, loadList],
+    [publication?.revision],
   )
 
   /**
@@ -653,14 +641,16 @@ export function Workspace({
                 onManualSource={() => setBackfillTarget(selectedId)}
                 onEditCart={() => setCartTarget(selectedId)}
               />
-              <button
+              <Button
                 type="button"
+                variant="link"
+                size="sm"
                 onClick={() => void sync()}
                 disabled={busy}
-                className="self-start text-xs text-muted-foreground underline-offset-4 hover:underline disabled:opacity-50"
+                className="self-start"
               >
                 Periksa status
-              </button>
+              </Button>
             </div>
           )}
           edit={() =>
@@ -707,6 +697,14 @@ export function Workspace({
         />
       }
       />
+      {scheduleTarget && (
+        <AutoPostScheduleDialog
+          key={scheduleTarget.queueId}
+          target={scheduleTarget}
+          onClose={() => setScheduleTarget(null)}
+          onSubmitted={() => { void loadDetail(selectedId); void loadList() }}
+        />
+      )}
       <BufferRecoveryDialog queueId={recoveryQueueId} onClose={() => setRecoveryQueueId(null)} onRecovered={() => { void loadDetail(selectedId); void loadList() }} />
       <AutoScheduleManualDialog
         target={manualTarget}

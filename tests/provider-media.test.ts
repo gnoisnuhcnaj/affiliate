@@ -11,8 +11,9 @@ describe('publishing attachments', () => {
     vi.stubEnv('S3_PUBLIC_URL', 'https://media.example')
     const submit = vi.fn(async (input: AutomateToolSubmitInput) => ({ postId: 'p', accountId: input.accountId }))
     const client = toStageClient({ listAccounts: async () => [], submitPost: submit, fetchPostState: async () => null })
-    await client.submitMain({ accountId: 'ch', caption: 'Caption', mediaKeys: ['a.jpg', 'b.mp4'], scheduledAt: 'now' })
+    await client.submitMain({ accountId: 'ch', caption: 'Caption', mediaKeys: ['a.jpg', 'b.mp4'], scheduledAt: '2099-11-03T12:30:00.000Z' })
     expect(submit.mock.calls[0]?.[0].mediaUrls).toEqual(['https://media.example/a.jpg', 'https://media.example/b.mp4'])
+    expect(submit.mock.calls[0]?.[0].scheduledAt).toBe('2099-11-03T12:30:00.000Z')
   })
   it('reads carousel order and chooses the reel video without inventing a cover attachment', async () => {
     const db = await createTestDb()

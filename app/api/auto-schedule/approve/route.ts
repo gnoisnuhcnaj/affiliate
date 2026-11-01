@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
 import { requirePagePermission } from '@/lib/api-auth-middleware'
-import { dispatchQueueMain, reconcileProviders } from '@/lib/provider-dispatch'
+import { reconcileProviders } from '@/lib/provider-dispatch'
 
 /** Legacy batch approval shares the same claim/media/provider path as Auto Post. */
 export async function POST(request: Request) {
@@ -10,17 +10,7 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => null) as { ids?: unknown } | null
   const ids = Array.isArray(body?.ids) ? body.ids.filter((id): id is string => typeof id === 'string' && id.length > 0) : []
   if (ids.length === 0 || ids.length > 100) return NextResponse.json({ error: 'Pilih 1–100 baris' }, { status: 400 })
-  const db = await getDbOrThrow()
-  const results: { id: string; status: string; failureReason: string | null }[] = []
-  for (const id of new Set(ids)) {
-    try {
-      const result = await dispatchQueueMain(db, id)
-      results.push({ id, status: result.stage ?? (result.ok ? 'progress' : 'failed'), failureReason: result.error ?? null })
-    } catch {
-      results.push({ id, status: 'failed', failureReason: 'Tidak dapat memproses publikasi — periksa konfigurasi dan media' })
-    }
-  }
-  return NextResponse.json({ results })
+  return NextResponse.json({ error: 'Gunakan Auto Post untuk menentukan tanggal dan jam jadwal' }, { status: 400 })
 }
 
 /** Read back every provider using each stage's pinned target, not current account links. */

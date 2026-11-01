@@ -260,8 +260,10 @@ function stageSubtitle(stage: StageRecord | undefined): ReactNode {
       : (stage.failureMessage ?? 'Gagal')
   }
   if (stage.status === 'unknown') return 'Perlu diperiksa'
-  // In flight. The spinner beside this text is what makes it read as activity
-  // rather than a static label — see the step renderer.
+  if (stage.status === 'progress' && stage.scheduledAt) {
+    return `Terjadwal · ${formatWibStamp(stage.scheduledAt)} WIB`
+  }
+  // In flight. Only the submission itself is uploading; a scheduled post waits at the provider.
   if (stage.status === 'submitting' || stage.status === 'progress') {
     return (
       <span className="inline-flex items-center gap-1.5">
@@ -1974,7 +1976,8 @@ function PlatformAccordionRow({
   onManual: (rowId: string, kind: StageKind) => void
 }) {
   const logo = platformLogo(row.platform)
-  const badge = badgeFor(row.overall.tone)
+  const hasSchedule = row.stages.some(stage => stage.kind === 'main' && stage.status === 'progress' && stage.scheduledAt)
+  const badge = hasSchedule ? { label: 'Terjadwal', variant: 'info-light' as const } : badgeFor(row.overall.tone)
   return (
     <AccordionItem
       value={row.id}
@@ -2100,7 +2103,9 @@ function PlatformBody({
           <StepperNav className="w-full">
             {kinds.map((kind, index) => {
               const stage = bykind.get(kind)
-              const { completed, loading, failed, isLast } = stepState(stage, index === kinds.length - 1)
+              const state = stepState(stage, index === kinds.length - 1)
+              const { completed, failed, isLast } = state
+              const loading = state.loading && !(stage?.status === 'progress' && stage.scheduledAt)
               /**
                * Why this step's Post button is inert, or null when it is usable.
                *

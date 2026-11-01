@@ -1,0 +1,1 @@
+ALTER TABLE "auto_schedule_stages" ADD COLUMN "scheduled_at" text;

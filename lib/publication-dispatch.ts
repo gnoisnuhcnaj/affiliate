@@ -17,6 +17,7 @@ import { getEngineScope } from './automate-tools/credentials'
 import type { SubmissionSnapshot } from './buffer-recovery-types'
 import { photoPublicUrl } from './r2'
 import { getQueueRow } from './api-auto-schedule'
+import { normalizeFutureScheduledAt } from './publication-scheduling'
 import { composeCommentBlocks, listPublicationLinks } from './publication-draft'
 import { computeOverallStatus } from './publication-status'
 import { ensureStages, getStage, stagesForPlatform, type StageKind } from './publication-stages'
@@ -165,6 +166,7 @@ export async function claimStage(
   attemptToken: string = nanoid(),
   target?: { providerId: string; accountId: string; organizationId?: string; scopeRevision?: number; connectionId?: string },
   submission?: { at: string; snapshot: SubmissionSnapshot },
+  scheduledAt?: string,
 ): Promise<{ ok: boolean; claim?: string; attemptNumber?: number }> {
   const stage = await getStage(db, queueId, kind)
   if (!stage) return { ok: false }
@@ -185,6 +187,7 @@ export async function claimStage(
       attemptNumber,
       ...(target ? { providerId: target.providerId, providerAccountId: target.accountId, providerOrganizationId: target.organizationId ?? null, bufferConnectionId: target.connectionId ?? null } : {}),
       ...(submission ? { submittedAt: submission.at, submissionSnapshot: submission.snapshot } : {}),
+      ...(scheduledAt ? { scheduledAt } : {}),
       failureCode: null,
       failureMessage: null,
       updatedAt: new Date().toISOString(),
@@ -240,10 +243,13 @@ export async function startAutoMain(
     client: AutomateToolStageClient
     automateToolConfigured: boolean
     expectedRevision?: number
+    scheduledAt: string
     target?: { providerId: string; accountId: string; organizationId?: string; scopeRevision?: number; connectionId?: string }
     nowIso?: () => string
   },
 ): Promise<StartResult> {
+  const scheduledAt = normalizeFutureScheduledAt(deps.scheduledAt)
+  if (!scheduledAt) return { ok: false, error: 'Jadwal wajib berupa waktu ISO masa depan yang valid' }
   const row = await getQueueRow(db, queueId)
   if (!row) return { ok: false, error: 'Baris tidak ditemukan' }
 
@@ -294,8 +300,8 @@ export async function startAutoMain(
     const scope = target.connectionId ? connection : await getEngineScope(tx as DbConnection, 'buffer')
     const [currentAccount] = await tx.select().from(accounts).where(eq(accounts.id, row.accountId))
     if (connection?.archivedAt || scope?.organizationId !== target.organizationId || ('scopeRevision' in target && scope?.revision !== target.scopeRevision) || (target.connectionId && currentAccount?.bufferConnectionId !== target.connectionId) || currentAccount?.postnifyIntegrationId !== target.accountId) return { ok: false }
-    return claimStage(tx as DbConnection, queueId, 'main', nanoid(), target, submission)
-  }) : await claimStage(db, queueId, 'main', nanoid(), target)
+    return claimStage(tx as DbConnection, queueId, 'main', nanoid(), target, submission, scheduledAt)
+  }) : await claimStage(db, queueId, 'main', nanoid(), target, undefined, scheduledAt)
   if (!claim.ok) return { ok: false, error: 'Tahap ini sedang diproses atau sudah selesai' }
 
   let accepted = false
@@ -304,7 +310,7 @@ export async function startAutoMain(
       accountId: target.accountId,
       caption: draft.caption,
       mediaKeys,
-      scheduledAt: submittedAt,
+      scheduledAt,
       ...(reply ? { reply } : {}),
     })
     accepted = true

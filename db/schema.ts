@@ -931,6 +931,8 @@ export const autoScheduleStages = pgTable(
     timePrecision: text('time_precision').default('unknown'),
     /** Engine-side handle, when the stage was dispatched automatically. */
     externalId: text('external_id'),
+    /** Requested publication instant for the current attempt. */
+    scheduledAt: text('scheduled_at'),
     // Immutable target for this attempt; null legacy entries belong to PostNify.
     providerId: text('provider_id'),
     providerAccountId: text('provider_account_id'),

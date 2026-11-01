@@ -33,7 +33,7 @@ export async function reconcileProviders(db: DbConnection): Promise<ReconcileOut
 }
 
 /** Resolve the Akun's provider, never the deployment's default client. */
-export async function dispatchQueueMain(db: DbConnection, queueId: string, expectedRevision?: number): Promise<StartResult> {
+export async function dispatchQueueMain(db: DbConnection, queueId: string, expectedRevision: number | undefined, scheduledAt: string): Promise<StartResult> {
   const row = await getQueueRow(db, queueId)
   if (!row) return { ok: false, error: 'Baris tidak ditemukan' }
   await ensureLegacyBufferConnection(db)
@@ -52,7 +52,7 @@ export async function dispatchQueueMain(db: DbConnection, queueId: string, expec
     if (!channel || channel.platform !== account.platform || channel.disconnected || channel.locked || channel.nativeAccountId !== account.automateToolNativeAccountId || (account.platform === 'facebook' ? !account.automateToolIdentityConfirmed : !matchesAkun(channel, account))) return { ok: false, error: 'Channel Buffer berubah atau tidak tersedia — periksa koneksi akun' }
   }
   return startAutoMain(db, queueId, {
-    client: toStageClient(client), automateToolConfigured: true, expectedRevision,
+    client: toStageClient(client), automateToolConfigured: true, expectedRevision, scheduledAt,
     target: { providerId: provider.id, accountId: account.postnifyIntegrationId, organizationId: credential.organizationId, ...(buffer ? { scopeRevision: buffer.revision, connectionId: buffer.id } : {}) },
   })
 }

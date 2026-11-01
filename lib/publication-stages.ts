@@ -38,6 +38,7 @@ export interface StageRecord {
   method: 'auto' | 'manual' | null
   resultUrl: string | null
   resultAt: string | null
+  scheduledAt?: string | null
   timePrecision: 'instant' | 'date' | 'unknown' | null
   externalId: string | null
   attemptToken: string | null
@@ -260,6 +261,7 @@ function toStage(row: typeof autoScheduleStages.$inferSelect): StageRecord {
     method: (row.method as 'auto' | 'manual' | null) ?? null,
     resultUrl: row.resultUrl,
     resultAt: row.resultAt,
+    scheduledAt: row.scheduledAt,
     timePrecision: (row.timePrecision as 'instant' | 'date' | 'unknown' | null) ?? null,
     externalId: row.externalId,
     attemptToken: row.attemptToken,

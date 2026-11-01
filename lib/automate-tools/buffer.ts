@@ -160,7 +160,7 @@ export function createBufferClient(config: { apiKey: string; organizationId: str
       })
       if (assets.some((asset) => 'video' in asset) && (assets.some((asset) => 'image' in asset) || assets.length > 1)) throw new AutomateToolError('Kombinasi media ini belum didukung otomatis — catat secara manual', false, 'buffer')
       const variables = { input: {
-        channelId: input.accountId, text: input.content, schedulingType: 'automatic', mode: 'shareNow', assets,
+        channelId: input.accountId, text: input.content, schedulingType: 'automatic', mode: 'customScheduled', dueAt: input.scheduledAt, assets,
         ...(channel.platform === 'facebook' ? { metadata: { facebook: { type: 'post' } } } : {}),
         ...(channel.platform === 'threads' && input.reply ? { metadata: { threads: { thread: [{ text: input.content, assets }, { text: input.reply, assets: [] }] } } } : {}),
       } }
