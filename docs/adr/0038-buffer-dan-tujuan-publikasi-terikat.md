@@ -3,6 +3,7 @@
 Tanggal: 2026-10-11
 Status: diterima
 Memperluas: ADR-0035, ADR-0037
+Digantikan sebagian: [ADR-0064](0064-kalender-penjadwalan-per-akun.md), 2026-11-01 — butir 3 publish-now diganti jadwal tanggal/jam eksplisit; binding dan uncertainty tetap berlaku.
 
 ## Konteks
 

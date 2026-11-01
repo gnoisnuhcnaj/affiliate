@@ -2,6 +2,12 @@
 
 Panduan deploy dashboard Affiliate LivouGroup ke VPS via [openship](https://github.com/oblien/openship). Produksi berjalan di `https://affiliate.livougroup.com`.
 
+## Kalender Auto Post per Akun (2026-11-01; implementasi lokal)
+
+ADR-0064 mengganti publish-now dengan tanggal/jam masa depan wajib. Auto Post membuka kalender Akun tujuan; Buffer memakai `customScheduled` + `dueAt`, PostNify menerima jadwal eksplisit. Kalender hanya membaca jadwal yang dibuat melalui aplikasi untuk satu Akun/platform/koneksi, bukan semua post di dashboard Buffer. Waktu input WIB dikonversi UTC; waktu jadwal terpisah dari submitted/terbit. Terjadwal belum menghasilkan Unggahan.
+
+Sebelum rollout, backup DB dan review migration `0068_jazzy_rachel_grey.sql` yang menambah nullable `auto_schedule_stages.scheduled_at`, lalu restart graceful agar auto-migrate selesai sebelum UI/API baru digunakan. Jangan reset PGlite atau data produksi. Request lama tanpa jadwal akan ditolak; frontend dan backend harus dirilis bersama. Reconciliation tetap memverifikasi hasil aktual; respons uncertain tidak boleh dikirim ulang secara buta. Pengubahan/pembatalan jadwal dan impor jadwal eksternal belum termasuk. Fixture UI/contract tests bukan bukti jadwal Buffer nyata terbit; acceptance provider nyata memerlukan tindakan operator yang diotorisasi terpisah. Belum deploy dari sesi implementasi ini.
+
 ## Penamaan Creator Space (2026-10-25; lokal)
 
 ADR0061: file/simbol fitur memakai creator-space-* dan creator-portal-*. Client memakai /api/creator-space/submissions, review, profiles, auth, brands dan events. /api/creators tetap registry orang. Handler dan model backend utama kini canonical Creator; endpoint lama adalah thin adapter yang memanggil handler canonical lalu mengembalikan DTO legacy, tanpa mengubah UUID/ownership. Helper storage mempertahankan key pesan/read existing. Property schema TS creatorProfileId/creatorNumber hanya alias kolom fisik, bukan migrasi data. Cookie/token/receipt/SQL physical names/FR codes/status kerja freelance tetap, tidak logout massal atau migration baru. Proxy exemption hanya portal canonical yang ditentukan, review/profiles tetap staff gate. Jangan rename string storage legacy atau rewrite migration historis. Belum deploy/acceptance produksi.

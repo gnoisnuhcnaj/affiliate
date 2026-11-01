@@ -119,8 +119,12 @@ _Avoid_: post, Posting (itu komentar agent), share, konten
 *Dihapus 2026-09-29 (ADR-0033).* Aksi melaporkan Unggahan TikTok yang sudah tayang, langsung dari halaman Content. Dihapus karena jadi permukaan kedua untuk mencatat hal yang sama dengan Post → Manual di panel Platform — dua cara berbeda untuk satu tindakan, dan yang kedua tidak punya tempat centang keranjang. Perekamannya sekarang satu jalur: panel Platform (`/content` → pilih Content → Auto Schedule → baris TikTok → Post → Manual).
 
 **Auto Schedule**:
-Alur menyiapkan dan mencatat publikasi satu Content ke platform-platform yang memiliki Akun sesuai Akun Kontennya. Postingan Utama dapat dikirim otomatis melalui Automate Tools bila platform mendukungnya, atau dicatat melalui Lapor Manual. Unggahan TikTok bukan prasyarat untuk platform lain. Nama diwarisi dari alur penyalinan Unggahan tayang (ADR-0021); bukan fitur penjadwalan terbit di masa depan.
-_Avoid_: Auto Posting (nama kerja awal), penjadwalan (itu kesan nama ini, bukan isinya), cross-post (istilah teknis)
+Alur menyiapkan dan mencatat publikasi satu Content ke platform-platform yang memiliki Akun sesuai Akun Kontennya. Postingan Utama dapat dijadwalkan melalui Automate Tools bila platform mendukungnya, atau dicatat melalui Lapor Manual. Unggahan TikTok bukan prasyarat untuk platform lain. Auto Post membuka Kalender Akun Tujuan untuk memilih tanggal dan jam WIB; bukan perintah terbit langsung.
+_Avoid_: Auto Posting (nama kerja awal), cross-post (istilah teknis)
+
+**Kalender Akun Tujuan**:
+Kalender jadwal Content untuk satu Akun pada satu platform. Menampilkan jadwal yang dibuat melalui aplikasi, bukan gabungan semua Akun dan bukan seluruh jadwal yang dibuat langsung di Automate Tools. Nama yang sama di Threads dan Facebook tetap dua kalender berbeda. Tanggal dan jam memakai WIB. Terjadwal belum berarti Terbit: jadwal baru menghasilkan Unggahan setelah publikasi terkonfirmasi.
+_Avoid_: kalender semua akun, Unggahan (jadwal belum tayang)
 
 **Platform Sumber**:
 Platform asal sebuah Content — **TikTok**, dan tidak pernah jadi platform tujuan. Unggahan TikTok dicatat **setelah** Content dibuat, dari baris TikTok di panel Workspace — form upload tidak lagi menanyakannya (ADR-0032).
