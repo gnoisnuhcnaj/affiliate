@@ -239,6 +239,7 @@ export const creatorSpaceSubmissionRevisions = pgTable('freelance_submission_rev
   submissionId: text('submission_id').notNull().references(() => creatorSpaceSubmissions.id, { onDelete: 'restrict' }),
   sequence: integer('sequence').notNull(),
   driveUrl: text('drive_url').notNull(),
+  mediaSnapshot: jsonb('media_snapshot').$type<import('@/lib/creator-space-types').CreatorSpaceMediaSnapshot | null>(),
   title: text('title').notNull(),
   brand: text('brand').notNull(),
   completedOn: text('completed_on'),

@@ -22,6 +22,7 @@ RUN pnpm build
 
 # --- runtime --------------------------------------------------------------
 FROM base AS runtime
+RUN apk add --no-cache ffmpeg
 ENV NODE_ENV=production
 
 COPY --from=deps /app/node_modules ./node_modules

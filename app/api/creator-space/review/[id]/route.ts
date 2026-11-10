@@ -4,9 +4,10 @@ import { getDbOrThrow } from '@/db'
 import { requirePagePermission } from '@/lib/api-auth-middleware'
 import { sessionSecret } from '@/lib/session-config'
 import { reviewSubmission, submissionHistory } from '@/lib/creator-space-submissions'
+import { creatorSpaceHistoryResponse } from '@/lib/creator-space-media-response'
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const gate = await requirePagePermission('/creator-space', 'view'); if (!gate.ok) return gate.response
-  try { return NextResponse.json(await submissionHistory(await getDbOrThrow(), (await params).id), { headers: { 'Cache-Control': 'no-store' } }) }
+  try { const id = (await params).id; return NextResponse.json(creatorSpaceHistoryResponse(await submissionHistory(await getDbOrThrow(), id), id, 'staff'), { headers: { 'Cache-Control': 'no-store' } }) }
   catch { return NextResponse.json({ error: 'Kiriman tidak ditemukan' }, { status: 404 }) }
 }
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {

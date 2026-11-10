@@ -116,6 +116,14 @@ describe('bounded public Drive import', () => {
     await expect(access(media.filename)).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
+  it('does not start a full download for an already cancelled submission request', async () => {
+    const { downloadDriveMedia } = await import('@/lib/drive-media-import')
+    const controller = new AbortController(); controller.abort()
+    const network = networkFor([])
+    await expect(downloadDriveMedia(driveFile, undefined, network, controller.signal)).rejects.toMatchObject({ reason: 'aborted' })
+    expect(network.request).not.toHaveBeenCalled()
+  })
+
   it('enforces timeout and request abort with typed errors', async () => {
     const slowNetwork: DriveValidationNetwork = {
       lookup: (_hostname, _options, callback) => callback(null, [{ address: '142.250.72.14', family: 4 }]),

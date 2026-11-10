@@ -484,6 +484,13 @@
       "when": 1793512415498,
       "tag": "0068_jazzy_rachel_grey",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1794232351734,
+      "tag": "0069_glossy_rogue",
+      "breakpoints": true
     }
   ]
 }

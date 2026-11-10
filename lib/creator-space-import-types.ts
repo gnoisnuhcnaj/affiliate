@@ -1,9 +1,30 @@
+import { parseCreatorSpaceMediaSnapshot, type CreatorSpaceMediaSnapshot } from './creator-space-types'
+
 export interface ImportProgress { stage: 'downloading' | 'validating' | 'uploading' | 'confirming'; loadedBytes?: number; totalBytes?: number }
+export interface CreatorSpaceSnapshotReadyMedia { name: string; kind: 'photo' | 'video'; url: string }
+export interface CreatorSpaceSnapshotImport {
+  format: 'creator-space-snapshot-import-v1'
+  revision: number
+  sourceRevisionId: string
+  creatorProfileId: string
+  mediaSnapshot: CreatorSpaceMediaSnapshot
+  sourceSnapshot?: CreatorSpaceMediaSnapshot
+}
+export function creatorSpaceSnapshotImport(value: unknown): CreatorSpaceSnapshotImport | null {
+  if (!value || typeof value !== 'object') return null
+  const row = value as Record<string, unknown>
+  const mediaSnapshot = parseCreatorSpaceMediaSnapshot(row.mediaSnapshot)
+  if (row.format !== 'creator-space-snapshot-import-v1' || !Number.isInteger(row.revision) || typeof row.sourceRevisionId !== 'string' || typeof row.creatorProfileId !== 'string' || !mediaSnapshot) return null
+  const sourceSnapshot = row.sourceSnapshot === undefined ? undefined : parseCreatorSpaceMediaSnapshot(row.sourceSnapshot)
+  if (row.sourceSnapshot !== undefined && (!sourceSnapshot || sourceSnapshot.format !== 'creator-space-links-v1')) return null
+  return { format: 'creator-space-snapshot-import-v1', revision: row.revision as number, sourceRevisionId: row.sourceRevisionId, creatorProfileId: row.creatorProfileId, mediaSnapshot, ...(sourceSnapshot ? { sourceSnapshot } : {}) }
+}
+
 export const IMPORT_PROGRESS_LABELS = { downloading: 'Mengunduh dari Google Drive…', validating: 'Memeriksa media…', uploading: 'Mengunggah ke Cloudflare…', confirming: 'Mengonfirmasi hasil upload…' } as const
 export type CreatorSpaceMediaStatus =
   | { status: 'idle' }
   | { status: 'importing' | 'failed' | 'unknown' | 'stale'; attemptId: string; error?: string; progress?: ImportProgress | null }
-  | { status: 'ready'; attemptId: string; kind: 'photo' | 'video'; previewUrl: string }
+  | { status: 'ready'; attemptId: string; kind: 'photo' | 'video'; previewUrl: string; media?: CreatorSpaceSnapshotReadyMedia[] }
   | { status: 'completed'; contentId: string }
 
 /** Reconcile responses only within one source revision; terminal success cannot regress. */

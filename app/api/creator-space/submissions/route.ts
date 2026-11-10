@@ -2,6 +2,14 @@ import { NextResponse } from 'next/server'
 import { requireCreatorPortal, checkCreatorPortalOrigin } from '@/lib/creator-portal-auth'
 import { createSubmission, hasDuplicateDriveFile, DuplicateDriveFileError, DRIVE_FILE_DUPLICATE_MESSAGE, listSubmissions } from '@/lib/creator-space-submissions'
 import { DriveMediaValidationError, validateDriveSubmission } from '@/lib/drive-media-import'
+import { driveFolderId } from '@/lib/drive-folder'
+import { DriveFolderConfigurationError } from '@/lib/drive-folder-list'
+import { prepareDriveFolderSnapshot, CreatorSpaceSnapshotUnavailableError } from '@/lib/creator-space-submission-media'
+import type { CreatorSpaceMediaSnapshot } from '@/lib/creator-space-types'
+import { parseCreatorSpaceMediaLinks } from '@/lib/creator-space-media-links'
+import { prepareDriveLinksSnapshot } from '@/lib/creator-space-prepare-links'
+
+export const maxDuration = 300
 
 function driveValidationResponse(error: unknown) {
   if (!(error instanceof DriveMediaValidationError)) return null
@@ -19,17 +27,26 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const denied = checkCreatorPortalOrigin(request); if (denied) return denied
   const gate = await requireCreatorPortal(); if (!gate.ok) return gate.response
-  const body: { title?: unknown; brand?: unknown; completedOn?: unknown; driveUrl?: unknown } | null = await request.json().catch(() => null)
-  if ((body?.title !== undefined && typeof body.title !== 'string') || typeof body?.brand !== 'string' || (body.completedOn !== undefined && typeof body.completedOn !== 'string') || typeof body.driveUrl !== 'string') return NextResponse.json({ error: 'Isi seluruh field kiriman' }, { status: 400 })
+  const body: { title?: unknown; brand?: unknown; completedOn?: unknown; driveUrl?: unknown; mediaLinks?: unknown; mediaFormat?: unknown } | null = await request.json().catch(() => null)
+  if ((body?.title !== undefined && typeof body.title !== 'string') || typeof body?.brand !== 'string' || (body.completedOn !== undefined && typeof body.completedOn !== 'string') || (body.mediaLinks === undefined && typeof body.driveUrl !== 'string')) return NextResponse.json({ error: 'Isi seluruh field kiriman' }, { status: 400 })
+  let explicit: ReturnType<typeof parseCreatorSpaceMediaLinks> | undefined
+  try { if (body.mediaLinks !== undefined) explicit = parseCreatorSpaceMediaLinks(body.mediaFormat, body.mediaLinks) }
+  catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : 'Media tidak valid' }, { status: 400 }) }
+  const driveUrl = explicit?.links[0] ?? body.driveUrl as string
+  let mediaSnapshot: CreatorSpaceMediaSnapshot | undefined
   try {
-    if (await hasDuplicateDriveFile(gate.db, body.driveUrl)) return NextResponse.json({ error: DRIVE_FILE_DUPLICATE_MESSAGE }, { status: 409 })
-    await validateDriveSubmission(body.driveUrl, request.signal)
+    if (await hasDuplicateDriveFile(gate.db, driveUrl)) return NextResponse.json({ error: DRIVE_FILE_DUPLICATE_MESSAGE }, { status: 409 })
+    if (explicit) mediaSnapshot = await prepareDriveLinksSnapshot(gate.db, gate.identity.id, explicit.links, explicit.format, request.signal)
+    else if (driveFolderId(driveUrl)) mediaSnapshot = await prepareDriveFolderSnapshot(gate.db, gate.identity.id, driveUrl, request.signal)
+    else await validateDriveSubmission(driveUrl, request.signal)
   } catch (error) {
+    if (error instanceof DuplicateDriveFileError) return NextResponse.json({ error: DRIVE_FILE_DUPLICATE_MESSAGE }, { status: 409 })
+    if (error instanceof DriveFolderConfigurationError || error instanceof CreatorSpaceSnapshotUnavailableError) return NextResponse.json({ error: error.message }, { status: 503 })
     const validation = driveValidationResponse(error)
     if (validation) return validation
     throw error
   }
-  try { const row = await createSubmission(gate.db, gate.identity.id, { title: typeof body.title === 'string' ? body.title : undefined, brand: body.brand, completedOn: typeof body.completedOn === 'string' ? body.completedOn : undefined, driveUrl: body.driveUrl }); return NextResponse.json({ id: row.id }, { status: 201 }) }
+  try { const row = await createSubmission(gate.db, gate.identity.id, { title: typeof body.title === 'string' ? body.title : undefined, brand: body.brand, completedOn: typeof body.completedOn === 'string' ? body.completedOn : undefined, driveUrl, ...(mediaSnapshot ? { mediaSnapshot } : {}) }); return NextResponse.json({ id: row.id }, { status: 201 }) }
   catch (error) {
     if (error instanceof DuplicateDriveFileError) return NextResponse.json({ error: DRIVE_FILE_DUPLICATE_MESSAGE }, { status: 409 })
     // Database failures contain SQL and parameters; never return them to the client.

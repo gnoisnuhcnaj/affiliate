@@ -4,6 +4,7 @@ import { loginStaff } from '@/lib/auth/login-service'
 import { readAuthJson, safeLoginRedirect, sameOriginMutation } from '@/lib/auth/request-security'
 import { reserveLoginAttempt } from '@/lib/auth/rate-limit'
 import { SESSION_COOKIE, warnAuthDisabled } from '@/lib/dashboard-auth'
+import { CREATOR_PORTAL_COOKIE } from '@/lib/creator-portal-session'
 import { normalizeLoginIdentifier, resolveStaffToken } from '@/lib/auth/runtime'
 import { firstAccessiblePage, hasPagePermission } from '@/lib/pages'
 import { AUTH_CONFIGURATION_ERROR, sessionSecret } from '@/lib/session-config'
@@ -46,6 +47,7 @@ export async function POST(request: NextRequest) {
   const page = pathname === '/' ? '/' : pathname.startsWith('/creator-space') ? '/creator-space' : `/${pathname.split('/')[1]}`
   const redirectTo = hasPagePermission(member, page, 'view') ? requested : firstAccessiblePage(member) ?? '/access-denied'
   const res = NextResponse.json({ ok: true, next: redirectTo }, { headers: { 'Cache-Control': 'no-store' } })
+  res.cookies.set(CREATOR_PORTAL_COOKIE, '', { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', path: '/', maxAge: 0 })
   res.cookies.set('dash_mfa', '', { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', path: '/api/auth', maxAge: 0 })
   res.cookies.set(SESSION_COOKIE, result.token, {
     httpOnly: true,

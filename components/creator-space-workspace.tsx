@@ -16,6 +16,7 @@ import { toast } from 'sonner'
 import { DiscussionStatusCard } from './discussion-status-card'
 import { CreatorSpaceSwipeReply } from './creator-space-swipe-reply'
 import { DrivePreview } from './drive-preview'
+import { CreatorSpaceMediaPreview, type CreatorSpacePreviewMedia } from './creator-space-media-preview'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Field, FieldError, FieldLabel } from '@/components/ui/field'
@@ -38,7 +39,7 @@ function authorColor(name: string): string {
 }
 
 interface Detail {
-  revisions: { id: string; sequence: number; driveUrl: string; submittedAt: string }[]
+  revisions: { id: string; sequence: number; driveUrl: string; submittedAt: string; media?: CreatorSpacePreviewMedia[] }[]
   reviews: { messageId: string | null; id: string; revisionId: string; decision: string; reason: string | null; reviewerName: string; occurredAt: string }[]
 }
 type ReviewAction = (row: CreatorSpaceSubmissionView, decision: 'approved' | 'rejected') => void
@@ -130,8 +131,8 @@ function SelectedWorkspace({ selected, mode, discussionOpen, onDiscussionChange,
       </CardHeader>
       <CardContent className={cn('flex min-h-0 flex-1 flex-col gap-3', mobile && discussionOpen && 'p-0')}>
         {error === 'Detail kiriman tidak dapat dibaca. Coba Refresh.' ? <Button variant="outline" size="sm" aria-label="Coba muat ulang detail kiriman" onClick={() => void refresh()}>Coba lagi</Button> : error && <FieldError>{error}</FieldError>}
-        {preview ? <div className={cn('relative aspect-[9/16] w-full xl:min-h-0 xl:flex-1 xl:[container-type:size]', mobile && discussionOpen && 'aspect-auto h-full overflow-hidden')}><div className={cn('relative mx-auto aspect-[9/16] w-full xl:w-[min(100cqw,calc(100cqh*9/16))]', mobile && discussionOpen && 'aspect-auto h-full overflow-hidden')}>
-          <DrivePreview key={`${selected.id}:${activeRevisionId}`} title={`Preview ${selected.title} versi ${revision?.sequence}`} src={preview} sourceUrl={revision?.driveUrl ?? ''} miniature={mobile && discussionOpen} />
+        {(preview || revision?.media?.length) ? <div className={cn('relative aspect-[9/16] w-full xl:min-h-0 xl:flex-1 xl:[container-type:size]', mobile && discussionOpen && 'aspect-auto h-full overflow-hidden')}><div className={cn('relative mx-auto aspect-[9/16] w-full xl:w-[min(100cqw,calc(100cqh*9/16))]', mobile && discussionOpen && 'aspect-auto h-full overflow-hidden')}>
+          {revision?.media?.length ? <CreatorSpaceMediaPreview key={`${selected.id}:${activeRevisionId}`} title={`Preview ${selected.title} versi ${revision.sequence}`} media={revision.media} /> : <DrivePreview key={`${selected.id}:${activeRevisionId}`} title={`Preview ${selected.title} versi ${revision?.sequence}`} src={preview!} sourceUrl={revision?.driveUrl ?? ''} miniature={mobile && discussionOpen} />}
           <Button asChild size="icon-sm" variant="secondary" className={cn('absolute top-2 right-2', mobile && discussionOpen && 'hidden')}><a href={revision?.driveUrl} target="_blank" rel="noopener noreferrer" aria-label="Buka di Google Drive" title="Buka di Google Drive"><ExternalLinkIcon /></a></Button>
         </div></div> : <p className="text-muted-foreground">{detail ? 'Preview tidak tersedia; periksa link file.' : 'Memuat versi kiriman…'}</p>}
       </CardContent>
