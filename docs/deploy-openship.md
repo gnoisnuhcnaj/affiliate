@@ -2,6 +2,26 @@
 
 Panduan deploy dashboard Affiliate LivouGroup ke VPS via [openship](https://github.com/oblien/openship). Produksi berjalan di `https://affiliate.livougroup.com`.
 
+## Penguatan validasi Drive dan video (2026-11-10; lokal)
+
+Validasi inline dan submit multi-link memakai budget DB namespace `drive-check:` pada counter existing: 60 probe/Creator/menit dan 240/global/menit (fixed window; batas dapat burst di pergantian menit). Inline yang melebihi budget mengembalikan429+Retry-After60. Maksimal4 probe aktif per proses melalui globalThis; bukan global cluster semaphore. Bila menambah replika, budget DB tetap bersama tetapi concurrency maksimum4×proses; edge/global source limits tetap tanggung jawab deployment. Tidak memakai forwardedIP sebagai identity. Folder inspect compatibility juga memakai budget. Ini bukan perlindungan DDoS menyeluruh.
+
+Full download Add to Library kini memanggil `ffprobe` pada file temp lokal sebelum upload: MP4/MOV, tepat1video H.264, audioAAC/MP3 atau tanpa audio, durasi positif dan dimensi valid. HEVC/AV1/codec lain ditolak, tidak ditranscode otomatis. Jalur Kirim/inline hanya probeprefix, tidak memanggil ffprobe/downloadfull. Video legacy yang sudah tersimpan tidak discan ulang otomatis. ffprobe bukan fulldecode, antivirus, atau bukti kelayakan platform/durasi/rasio.
+
+Dockerfile runtime memasang paketAlpine `ffmpeg` (menyertakanffprobe). Deployment OpenShip non-Dockerfile wajib menyediakan binaryffprobe diPATH; tanpa binary importvideo failclosed, foto tetap jalan. Lokal memerlukanffprobe juga. Proses dibatasi15s,stdout256KiB, max_alloc64MiB peralokasi,threads1,protocolfileonly dan maksimal2inspeksi perproses; bukan totalRAM sandbox. Gunakan runtime nonprivileged/resource caps dan patchFFmpeg rutin. Docker image build/deployment produksi belum diuji dalam sesi ini. Video sintetisH264lokal lolos ffprobe aktual; DB/networktests tidak menyentuhdata/pg ataustorage.
+
+## Format + link per slide Creator Space (2026-11-09; lokal)
+
+ADR-0066 adalah alur UI aktif: BEUI Tabs pill existing memilih Single Photo/Reel/Carousel. Satu link untuk foto/video tunggal; Carousel2–20link file publik berurutan. Tidak memerlukan `GOOGLE_DRIVE_API_KEY`, OAuth atau nama fileNN-. Server memvalidasi jenis terhadap pilihan, duplicate IDs, ownership/versi, lalu menyimpan manifest link source-only (`creator-space-links-v1`), tanpa download penuh/upload storage. Preview Creator Space menggunakan iframe Drive. Transfer seluruh media hanya pada Add to Library → Mulai Upload. Backup dan migration0069 tetap diperlukan karena kolom snapshot baru; tidak ada migration tambahan untukv2. Acceptance Drive/storage development dan authenticated app belum diverifikasi. Jangan menjalankan konfigurasi Google Cloud hanya demi form ini.
+
+## Folder carousel Creator Space (2026-11-09; jalur kompatibilitas optional)
+
+ADR-0065 menambah link folder publik, campuran JPG/PNG/WebP/MP4/MOV, 2–20 media berawalan `01-`, `02-`, dst. Subfolder tidak dibaca. Daftar memakai Google Drive API resmi: aktifkan Drive API pada project Google Cloud dan set `GOOGLE_DRIVE_API_KEY` **server-only** dengan API restriction Google Drive API; jangan gunakan `NEXT_PUBLIC_`, menyimpan ke repo, atau menganggap env laptop tersedia di VPS. Tanpa key, folder ditolak dengan 503 sementara link file tunggal tetap berjalan. Tidak perlu OAuth pemilik Drive. Pastikan quota/API restrictions sesuai host server. Tidak ada perubahan env produksi otomatis dari implementasi.
+
+Sebelum rollout, backup DB dan review migration `0069_glossy_rogue.sql` yang menambah nullable snapshot JSON pada versi kiriman; restart graceful agar auto-migrate selesai sebelum submit folder. Frontend/backend perlu dirilis bersama. Snapshot folder disalin ke bucket aplikasi saat submit, bukan baru setelah Approve. Validasi tiap file dan listing ulang menolak perubahan sumber; preview versi memakai endpoint owner/staff View, Range video, private/no-store. Bucket existing tidak diubah menjadi private oleh gate aplikasi ini. Add to Library mempromosikan snapshot yang sama tanpa redownload Drive. Single-file legacy tetap mengikuti tahap Mulai Upload existing.
+
+Kapasitas request harus menampung transfer berurutan (download/upload timeout per-file mengikuti importer), bukan hanya probe64byte; batas20 bukan jaminan20video besar berhasil dalam satu request. Uji folder kecil dan campuran di bucket development `affiliate-development` dengan credential bucket-scoped sebelum rollout. Jangan memakai folder/storage produksi untuk fixture. Ledger staging mencatat setiap upload; unknown/uncertain jangan dihapus atau retry secara buta. Tidak ada TTL/janitor: orphan, snapshot lama akibat edit, dan percobaan gagal membutuhkan pemeriksaan terotorisasi. Browser/API-key/Drive folder nyata/storage end-to-end dan deploy belum diverifikasi.
+
 ## Kalender Auto Post per Akun (2026-11-01; implementasi lokal)
 
 ADR-0064 mengganti publish-now dengan tanggal/jam masa depan wajib. Auto Post membuka kalender Akun tujuan; Buffer memakai `customScheduled` + `dueAt`, PostNify menerima jadwal eksplisit. Kalender hanya membaca jadwal yang dibuat melalui aplikasi untuk satu Akun/platform/koneksi, bukan semua post di dashboard Buffer. Waktu input WIB dikonversi UTC; waktu jadwal terpisah dari submitted/terbit. Terjadwal belum menghasilkan Unggahan.

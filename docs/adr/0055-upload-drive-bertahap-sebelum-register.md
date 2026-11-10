@@ -7,6 +7,8 @@ Status: diterima; implementasi lokal, belum deploy
 
 ADR-0056 memperluas tahap Simpan Register dengan reservasi kode dan CopyObject dari staging ke folder final. Pernyataan tanpa migrasi schema pada ADR ini berlaku untuk slice awal saja; perubahan folder menambah migration0061. Tidak ada download/upload client ulang, tetapi ada copy server-side. Recovery operasi promoting dan konsistensi retry edit masih release blocker; pengujian lokal bukan kesiapan produksi menyeluruh.
 
+ADR-0065 (2026-11-09) memperluas dukungan ke folder carousel campuran: khusus folder baru, media disalin saat submit dan preview memakai endpoint owner/staff-gated; Add to Library memakai snapshot versi tersebut. Batas satu file dan transfer baru setelah Approve di bawah tetap berlaku untuk file tunggal/legacy, bukan folder baru.
+
 ## Context
 Add to Library sebelumnya men-download Drive, mengunggah media dan membuat Content pada satu submit (ADR-0043). User meminta Mulai Upload di preview pane, preview file storage, lalu registrasi terpisah. User memilih media ready tetap disimpan saat form ditutup.
 
