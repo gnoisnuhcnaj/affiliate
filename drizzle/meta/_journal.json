@@ -491,6 +491,195 @@
       "when": 1794232351734,
       "tag": "0069_glossy_rogue",
       "breakpoints": true
+    },
+    {
+      "idx": 70,
+      "version": "7",
+      "when": 1794549809311,
+      "tag": "0070_soft_mastermind",
+      "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1794550064409,
+      "tag": "0071_loud_forge",
+      "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1794551596560,
+      "tag": "0072_orange_garia",
+      "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1794577611078,
+      "tag": "0073_cute_sandman",
+      "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1794581079401,
+      "tag": "0074_cuddly_menace",
+      "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1794581538702,
+      "tag": "0075_silly_runaways",
+      "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1794582064110,
+      "tag": "0076_workspace_bridge_auth",
+      "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1794919557924,
+      "tag": "0077_agent_delegation_foundation",
+      "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1794919839659,
+      "tag": "0078_agent_access_token_foundation",
+      "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "7",
+      "when": 1794920216458,
+      "tag": "0079_agent_authorization_codes",
+      "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "7",
+      "when": 1794920822979,
+      "tag": "0080_agent_clients_and_consent",
+      "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1794922116604,
+      "tag": "0081_agent_refresh_rotation",
+      "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1794922116605,
+      "tag": "0082_agent_credential_bootstrap",
+      "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "7",
+      "when": 1795009798079,
+      "tag": "0083_agent_pending_authorizations",
+      "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1795009798080,
+      "tag": "0084_agent_pending_retention",
+      "breakpoints": true
+    },
+    {
+      "idx": 85,
+      "version": "7",
+      "when": 1795009798081,
+      "tag": "0085_agent_pending_budget",
+      "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "7",
+      "when": 1795093427467,
+      "tag": "0086_workspace_launch_jobs",
+      "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "7",
+      "when": 1795095174206,
+      "tag": "0087_agent_control_scope",
+      "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "7",
+      "when": 1795162151449,
+      "tag": "0088_workspace_mobile_commands",
+      "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1795166360272,
+      "tag": "0089_workspace_mobile_dispatch",
+      "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1795167057227,
+      "tag": "0090_workspace_mobile_results",
+      "breakpoints": true
+    },
+    {
+      "idx": 91,
+      "version": "7",
+      "when": 1795183443379,
+      "tag": "0091_workspace_mobile_failed_status",
+      "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "version": "7",
+      "when": 1795506622976,
+      "tag": "0092_romantic_green_goblin",
+      "breakpoints": true
+    },
+    {
+      "idx": 93,
+      "version": "7",
+      "when": 1795577722568,
+      "tag": "0093_last_sentry",
+      "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "7",
+      "when": 1795594775696,
+      "tag": "0094_square_the_twelve",
+      "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1795616297098,
+      "tag": "0095_dark_thunderbolt_ross",
+      "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "7",
+      "when": 1795618675080,
+      "tag": "0096_woozy_caretaker",
+      "breakpoints": true
     }
   ]
 }

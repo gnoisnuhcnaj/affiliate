@@ -1,0 +1,5 @@
+ALTER TABLE "workspace_mobile_commands" ADD COLUMN "status" text DEFAULT 'queued' NOT NULL;--> statement-breakpoint
+ALTER TABLE "workspace_mobile_commands" ADD COLUMN "fence" integer;--> statement-breakpoint
+ALTER TABLE "workspace_mobile_commands" ADD COLUMN "claim_hash" text;--> statement-breakpoint
+ALTER TABLE "workspace_mobile_commands" ADD CONSTRAINT "workspace_mobile_status_check" CHECK ("workspace_mobile_commands"."status" in ('queued', 'claimed', 'dispatch_authorized', 'completed', 'cancelled', 'unknown'));--> statement-breakpoint
+ALTER TABLE "workspace_mobile_commands" ADD CONSTRAINT "workspace_mobile_claim_check" CHECK (("workspace_mobile_commands"."fence" is null and "workspace_mobile_commands"."claim_hash" is null and "workspace_mobile_commands"."status" in ('queued', 'cancelled')) or ("workspace_mobile_commands"."fence" is not null and "workspace_mobile_commands"."fence" > 0 and "workspace_mobile_commands"."claim_hash" is not null and "workspace_mobile_commands"."claim_hash" ~ '^[a-f0-9]{64}$' and "workspace_mobile_commands"."status" <> 'queued'));

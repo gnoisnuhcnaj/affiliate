@@ -1,0 +1,2 @@
+ALTER TABLE "workspace_mobile_commands" DROP CONSTRAINT "workspace_mobile_status_check";--> statement-breakpoint
+ALTER TABLE "workspace_mobile_commands" ADD CONSTRAINT "workspace_mobile_status_check" CHECK ("workspace_mobile_commands"."status" in ('queued', 'claimed', 'dispatch_authorized', 'completed', 'failed', 'cancelled', 'unknown'));
