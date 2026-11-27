@@ -1,0 +1,20 @@
+# Dependencies and build outputs are installed/built inside the image.
+node_modules
+**/node_modules
+.next
+**/.next
+.git
+# Local credentials, databases, recovery copies and private test artifacts never enter the build context.
+.env
+.env.*
+!.env.example
+data
+.scratch
+.claude
+HANDOFF.md
+**/*.dpapi
+**/*.dump
+**/*.key
+**/*.pem
+apps/device-connector/dist
+apps/device-connector/release

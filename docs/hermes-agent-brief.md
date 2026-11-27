@@ -55,6 +55,16 @@ Daftar tools MCP (11):
 
 REST tetap antarmuka utama dan referensi perilaku; kedua jalur menulis ke database yang sama. Tool tulis HANYA mencakup siklus posting-tracker — master data (produk/content/akun) tidak bisa diubah lewat MCP.
 
+## MCP workspace per-user (M1 internal, belum aktif)
+
+Jalur `/api/agent-mcp` berbeda dari `/api/mcp` di atas. OAuth per-user memakai PKCE S256 dan grant workspace/perangkat; **AGENT_API_KEY bukan credential untuk jalur baru**. Source kini mempunyai gate inventory internal single-company yang terpisah (ADR-0070): default off/503, wajib Supabase + exact workspace/org/app + restricted runtime. Konfigurasi ini belum diterapkan ke produksi; jangan konfigurasi client produksi seolah endpoint sudah aktif. Guard customer/business/native-control tetap tertutup.
+
+| Tool internal M1 | Fungsi | Status |
+|---|---|---|
+| `list_devices` | Status perangkat yang disetujui grant; tanpa serial/screenshot/kontrol | SDK + restricted PostgreSQL integration tested; source internal inventory gate, default off; production activation not verified |
+
+Authorization/token/revoke `/api/agent-auth/{authorize,token,revoke}`, metadata dan Agent Access source memakai gate internal inventory, sementara register/grants generik dan native review/customer route tetap diblokir. Bridge `/api/internal-inventory/bridge` hanya pair/heartbeat lewat credential mesin; bukan API Hermes dan bukan endpoint kontrol. Source Agent Access kini menyediakan pengelolaan pairing Windows melalui `/api/internal-inventory/connections` (GET status; POST create/revoke). Ini endpoint browser dengan fresh opaque Supabase session, same-origin mutation, status Founder yang diverifikasi fresh dari company-owner IAM, serta izin Kelola Accounts pada workspace konfigurasi server, bukan API Hermes/Bearer. Admin biasa dengan Kelola Accounts saja ditolak 403 untuk daftar koneksi, membuat pairing, dan revoke; perubahan hak Admin di fitur lain tidak dilakukan. Unduhan pairing berbentuk `{origin,bridgeId,code}` sekali pakai; token mesin dan hash tidak ditampilkan. Pembuatan pairing internal dibatasi persisten 10/menit dan maksimal 100 bridge historis per workspace (termasuk expired/revoked); jika batas tercapai endpoint mengembalikan 429. Histori/device tidak dihapus otomatis; penambahan setelah hard cap memerlukan review arsip operator, bukan reset counter atau hapus credential sembarangan. Provisioning memakai capability role browser terpisah (`scripts/internal-inventory-browser-grants.sql`), belum diterapkan live; tidak ada auto-bootstrap owner/workspace. Detail ADR-0070 dan `docs/research/scoped-agent-mcp.md`. Kontrol HP dan full upstream tools adalah pengembangan berikutnya, bukan syarat rilis koneksi `devices:read`.
+
 ## Siklus kerja (cron, tiap 30 menit)
 
 1. `POST /api/agent/heartbeat` — body `{}`.

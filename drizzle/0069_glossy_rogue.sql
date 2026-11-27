@@ -1,0 +1,1 @@
+ALTER TABLE "freelance_submission_revisions" ADD COLUMN "media_snapshot" jsonb;

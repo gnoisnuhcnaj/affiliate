@@ -13,6 +13,8 @@ import { pipeline } from 'node:stream/promises'
 import { canonicalDriveFileUrl } from './creator-space-types'
 import { MAX_PHOTO_BYTES } from './photos'
 import { MAX_VIDEO_BYTES } from './video-upload'
+import { withDriveProbeSlot } from './creator-drive-limits'
+import { inspectImportedVideo } from './video-inspection'
 
 const HOSTS = new Set(['drive.google.com', 'drive.usercontent.google.com'])
 const VALIDATION_PREFIX_BYTES = 64
@@ -165,15 +167,18 @@ export async function validatePublicDriveMedia(source: string, requestSignal?: A
 
 /** Route-facing Drive probe. Rejects request cancellation after the probe before callers persist. */
 export async function validateDriveSubmission(source: string, requestSignal?: AbortSignal): Promise<{ kind: 'photo' | 'video'; mime: string; size?: number }> {
-  const media = await validatePublicDriveMedia(source, requestSignal)
+  const media = await withDriveProbeSlot(() => validatePublicDriveMedia(source, requestSignal))
   if (requestSignal?.aborted) throw new DriveMediaValidationError('aborted', 'Request dibatalkan.')
   return media
 }
 
-export async function downloadDriveMedia(source: string, onProgress?: (bytes: { loadedBytes: number; totalBytes?: number }) => Promise<void>, network: DriveValidationNetwork = {}) {
+export async function downloadDriveMedia(source: string, onProgress?: (bytes: { loadedBytes: number; totalBytes?: number }) => Promise<void>, network: DriveValidationNetwork = {}, requestSignal?: AbortSignal) {
   const canonical = canonicalDriveFileUrl(source)
   const id = /\/d\/([^/]+)/.exec(canonical)![1]
   const controller = new AbortController()
+  if (requestSignal?.aborted) throw new DriveMediaValidationError('aborted', 'Request dibatalkan.')
+  const abortFromRequest = () => controller.abort(requestSignal?.reason)
+  requestSignal?.addEventListener('abort', abortFromRequest, { once: true })
   const timer = setTimeout(() => controller.abort(), 120_000)
   const directory = await mkdtemp(path.join(tmpdir(), 'affiliate-drive-'))
   const filename = path.join(directory, 'media')
@@ -200,7 +205,8 @@ export async function downloadDriveMedia(source: string, onProgress?: (bytes: { 
     if (onProgress) await onProgress({ loadedBytes: size, totalBytes: totalBytes === size ? totalBytes : undefined }).catch(() => {})
     const detected = mediaTypeFromHeader(header)
     if (!detected || size === 0) throw new Error('Isi file bukan media yang didukung')
+    if (detected.kind === 'video') await inspectImportedVideo(filename)
     return { filename, size, ...detected, cleanup: () => rm(directory, { recursive: true, force: true }) }
   } catch (error) { await rm(directory, { recursive: true, force: true }); throw error }
-  finally { clearTimeout(timer) }
+  finally { clearTimeout(timer); requestSignal?.removeEventListener('abort', abortFromRequest) }
 }

@@ -20,6 +20,7 @@ const PUBLIC_PATHS = [
   '/api/auth', // login/logout/invitation/recovery endpoints apply their own gates
   '/api/agent', // bearer-authenticated by lib/api-auth, never cookie-gated
   '/api/mcp', // MCP endpoint: same AGENT_API_KEY bearer check in the route
+  '/api/mobile-bridge', // Own one-use pairing and per-connection bearer gates.
   // One-time bootstrap for the first admin. It cannot use a session cookie —
   // no session can exist before the first member does. It carries its own
   // lock instead: BOOTSTRAP_ADMIN_TOKEN, and it refuses once any member exists.
@@ -32,6 +33,7 @@ const PUBLIC_PATHS = [
 function isPublic(pathname: string): boolean {
   // Invitation pages are exact public entrypoints, not a broad prefix exemption.
   if (pathname === '/join' || pathname === '/recover') return true
+  if (['/api/internal-inventory/bridge', '/api/agent-mcp', '/api/agent-auth/authorize', '/api/agent-auth/token', '/api/agent-auth/revoke', '/.well-known/oauth-authorization-server', '/.well-known/oauth-protected-resource/api/agent-mcp'].includes(pathname)) return true // Independently release-gated OAuth surfaces, not dashboard-cookie routes.
   if (pathname === '/setup') return true // Exact first-owner page; API has its own operator gate.
   return PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))
 }

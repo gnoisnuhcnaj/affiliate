@@ -1,0 +1,2 @@
+ALTER TABLE "agent_delegations" DROP CONSTRAINT "agent_delegation_scope_check";--> statement-breakpoint
+ALTER TABLE "agent_delegations" ADD CONSTRAINT "agent_delegation_scope_check" CHECK ("agent_delegations"."scope" in ('devices:read', 'devices:control'));

@@ -3,6 +3,7 @@ import { getDbOrThrow } from '@/db'
 import { checkCreatorPortalOrigin } from '@/lib/creator-portal-auth'
 import { loginCreator } from '@/lib/auth/login-service'
 import { CREATOR_PORTAL_COOKIE } from '@/lib/creator-portal-session'
+import { SESSION_COOKIE } from '@/lib/dashboard-auth'
 import { sessionSecret } from '@/lib/session-config'
 import { reserveLoginAttempt } from '@/lib/auth/rate-limit'
 import { readAuthJson } from '@/lib/auth/request-security'
@@ -19,7 +20,8 @@ export async function POST(request: Request) {
   const result = await loginCreator(db, identifier, body.password)
   if (result.status === 'unavailable') return NextResponse.json({ error: 'Layanan autentikasi tidak tersedia' }, { status: 503 })
   if (result.status !== 'authenticated') return NextResponse.json({ error: 'ID login atau password salah' }, { status: 401 })
-  const response = NextResponse.json({ ok: true, next: '/creator-space' })
+  const response = NextResponse.json({ ok: true, next: '/creator-space' }, { headers: { 'Cache-Control': 'no-store' } })
+  response.cookies.set(SESSION_COOKIE, '', { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', path: '/', maxAge: 0 })
   response.cookies.set(CREATOR_PORTAL_COOKIE, result.token, { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', path: '/', expires: new Date(result.expiresAt) })
   return response
 }

@@ -9,6 +9,7 @@ import { drizzle as drizzlePglite } from 'drizzle-orm/pglite'
 import { migrate as migratePglite } from 'drizzle-orm/pglite/migrator'
 import * as schema from './schema'
 import { acquireDbLock, lockConflictMessage } from '@/lib/db-lock'
+import { pgliteDirectory } from '@/lib/pglite-directory'
 
 const MIGRATIONS_DIR = path.join(process.cwd(), 'drizzle')
 
@@ -38,7 +39,7 @@ async function createDb(): Promise<Db> {
   // PGlite is in-process: two processes on one data dir corrupt it. The
   // globalThis singleton (below) only covers two instances in ONE process, so
   // claim a cross-process lock before opening — refuse rather than corrupt.
-  const pgDir = path.join(process.cwd(), 'data', 'pg')
+  const pgDir = pgliteDirectory(process.cwd(), process.env.PGLITE_DATA_DIR)
   const lock = acquireDbLock(pgDir, 'dev server / skrip')
   if (!lock.acquired) {
     throw new Error(lockConflictMessage(lock, pgDir))

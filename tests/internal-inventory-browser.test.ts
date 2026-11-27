@@ -1,0 +1,87 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { DbConnection } from '@/db'
+const mock = vi.hoisted(() => ({ session: vi.fn(), transaction: vi.fn(), permission: vi.fn(), create: vi.fn(), revoke: vi.fn(), select: vi.fn(), budget: vi.fn(), founder: vi.fn() }))
+vi.mock('@/lib/workspaces/session', () => ({ resolveWorkspaceSession: mock.session }))
+vi.mock('@/lib/workspaces/transaction', () => ({ withWorkspaceTransaction: mock.transaction }))
+vi.mock('@/lib/workspaces/access', () => ({ requireWorkspacePermission: mock.permission }))
+vi.mock('@/lib/workspaces/bridge-credentials', () => ({ createWorkspaceBridge: mock.create, revokeWorkspaceBridge: mock.revoke }))
+vi.mock('@/lib/agent-auth/inventory-pairing-budget', () => ({ reserveInventoryPairing: mock.budget }))
+vi.mock('@/lib/auth/admin-access', () => ({ requireCompanyOwner: mock.founder }))
+import { handleInternalInventoryConnections } from '@/lib/agent-auth/internal-inventory-browser'
+const db = { select: mock.select } as unknown as DbConnection
+const binding = { workspaceId: 'office', organizationId: 'company', applicationId: 'affiliate', origin: 'https://example.test' }
+const principal = { staffId: 'trusted-staff', issuer: 'https://auth.example.test/auth/v1' }
+const req = (body?: unknown, origin = binding.origin) => new Request(`${binding.origin}/api/internal-inventory/connections`, body === undefined ? {} : { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+const run = (request: Request, cookie: string | undefined = 'opaque') => handleInternalInventoryConnections(request, db, db, cookie, binding)
+beforeEach(() => {
+  vi.resetAllMocks()
+  vi.stubEnv('AUTH_APP_ORIGIN', binding.origin)
+  mock.budget.mockResolvedValue(true)
+  mock.session.mockResolvedValue({ principal })
+  mock.transaction.mockImplementation(async (_db, _p, _w, operation) => operation(db))
+})
+afterEach(() => vi.unstubAllEnvs())
+it('requires same-origin mutation and a fresh verified session before bridge operations', async () => {
+  expect((await run(req({ action: 'create', name: 'Office' }, 'https://other.test'))).status).toBe(403)
+  expect((await handleInternalInventoryConnections(req({ action: 'create', name: 'Office' }), db, db, undefined, binding)).status).toBe(401)
+  expect(mock.create).not.toHaveBeenCalled()
+})
+it('creates once using only the server-bound workspace and returns connector-compatible pairing', async () => {
+  mock.create.mockResolvedValue({ id: 'a'.repeat(21), hostId: 'private-host', code: `wpair_${'b'.repeat(32)}`, expiresAt: '2026-11-27T00:00:00Z' })
+  const response = await run(req({ action: 'create', name: 'Office' }))
+  expect(response.status).toBe(200)
+  expect(await response.json()).toEqual({ pairing: { origin: binding.origin, bridgeId: 'a'.repeat(21), code: `wpair_${'b'.repeat(32)}` }, expiresAt: '2026-11-27T00:00:00Z' })
+  expect(mock.session).toHaveBeenCalledWith(db, 'opaque', 'office')
+  expect(mock.founder).toHaveBeenCalledWith(db, { organizationId: binding.organizationId, applicationId: binding.applicationId, issuer: principal.issuer }, principal.staffId)
+  expect(mock.permission).toHaveBeenCalledWith(db, principal, 'office', '/accounts', 'manage')
+  expect(mock.create).toHaveBeenCalledWith(db, principal, 'office', 'Office')
+  expect(response.headers.get('cache-control')).toContain('no-store')
+})
+it('rejects caller-supplied identity/workspace and denies users without manage permission', async () => {
+  expect((await run(req({ action: 'create', name: 'Office', workspaceId: 'other' }))).status).toBe(400)
+  expect((await run(req({ action: 'create', name: 'Office', principal: {} }))).status).toBe(400)
+  mock.permission.mockRejectedValue(new Error('forbidden'))
+  expect((await run(req({ action: 'create', name: 'Office' })))).toHaveProperty('status', 400)
+  expect(mock.create).not.toHaveBeenCalled()
+})
+it('requires session on reads and never falls back to an owner principal', async () => {
+  mock.session.mockResolvedValue(null)
+  expect((await run(req())).status).toBe(401)
+  expect(mock.transaction).not.toHaveBeenCalled()
+})
+it('revokes using the existing fencing implementation in the server-bound workspace', async () => {
+  const bridgeId = 'a'.repeat(21)
+  const response = await run(req({ action: 'revoke', bridgeId }))
+  expect(await response.json()).toEqual({ revoked: true })
+  expect(mock.revoke).toHaveBeenCalledWith(db, principal, 'office', bridgeId)
+})
+it('returns retryable rate rejection without allocating a pairing when durable budget is exhausted', async () => {
+  mock.budget.mockResolvedValue(false)
+  const response = await run(req({ action: 'create', name: 'Office' }))
+  expect(response.status).toBe(429)
+  expect(response.headers.get('retry-after')).toBe('60')
+  expect(mock.create).not.toHaveBeenCalled()
+})
+it('denies connection list/create/revoke to an Accounts manager who is not a company Founder', async () => {
+  mock.founder.mockRejectedValue(new Error('Akses pengelola perusahaan diperlukan'))
+  for (const request of [req(), req({ action: 'create', name: 'Admin PC' }), req({ action: 'revoke', bridgeId: 'a'.repeat(21) })]) {
+    expect((await run(request)).status).toBe(403)
+  }
+  expect(mock.create).not.toHaveBeenCalled()
+  expect(mock.revoke).not.toHaveBeenCalled()
+  expect(mock.budget).not.toHaveBeenCalled()
+  expect(mock.select).not.toHaveBeenCalled()
+  expect(mock.founder).toHaveBeenCalledWith(db, { organizationId: binding.organizationId, applicationId: binding.applicationId, issuer: principal.issuer }, principal.staffId)
+})
+it('lists only projected bridge/device status and never hash columns', async () => {
+  const limit = vi.fn().mockResolvedValueOnce([{ id: 'a'.repeat(21), name: 'Office', paired: true }]).mockResolvedValueOnce([{ id: 'device', bridgeId: 'a'.repeat(21), name: 'Android', state: 'online', lastSeenAt: '2026-11-26T00:00:00Z' }])
+  mock.select.mockReturnValue({ from: () => ({ where: () => ({ orderBy: () => ({ limit }) }) }) })
+  const response = await run(req())
+  expect(response.status).toBe(200)
+  expect((await response.json()).connections[0].devices[0].name).toBe('Android')
+  for (const [projection] of mock.select.mock.calls) {
+    expect(projection).not.toHaveProperty('credentialHash')
+    expect(projection).not.toHaveProperty('pairingHash')
+    expect(projection).not.toHaveProperty('serial')
+  }
+})

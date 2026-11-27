@@ -10,6 +10,7 @@ import {
   jsonb,
   pgTable,
   pgSchema,
+  pgPolicy,
   foreignKey,
   primaryKey,
   text,
@@ -129,6 +130,8 @@ export const creators = pgTable('creators', {
 
 export const contents = pgTable('contents', {
   id: text('id').primaryKey(),
+  /** NULL preserves unassigned legacy data; customer access never adopts it implicitly. */
+  workspaceId: text('workspace_id').references((): AnyPgColumn => workspaces.id, { onDelete: 'restrict' }),
   creatorId: text('creator_id').references(() => creators.id, { onDelete: 'restrict' }),
   filename: text('filename').notNull(),
   jenis: text('jenis').notNull().default('single_photo'), // JENIS_TYPES
@@ -191,7 +194,7 @@ export const contents = pgTable('contents', {
    */
   tags: jsonb('tags').$type<string[]>().notNull().default([]),
   uploadedAt: text('uploaded_at').notNull().$defaultFn(nowIso),
-})
+}, (table) => [uniqueIndex('contents_workspace_id_unique').on(table.workspaceId, table.id)])
 
 /**
  * Products featured by one library asset, in order (ADR-0008). Position 1 is
@@ -239,6 +242,7 @@ export const creatorSpaceSubmissionRevisions = pgTable('freelance_submission_rev
   submissionId: text('submission_id').notNull().references(() => creatorSpaceSubmissions.id, { onDelete: 'restrict' }),
   sequence: integer('sequence').notNull(),
   driveUrl: text('drive_url').notNull(),
+  mediaSnapshot: jsonb('media_snapshot').$type<import('@/lib/creator-space-types').CreatorSpaceMediaSnapshot | null>(),
   title: text('title').notNull(),
   brand: text('brand').notNull(),
   completedOn: text('completed_on'),
@@ -353,6 +357,7 @@ export const contentProducts = pgTable(
   'content_products',
   {
     id: text('id').primaryKey(),
+    workspaceId: text('workspace_id').references((): AnyPgColumn => workspaces.id, { onDelete: 'restrict' }),
     contentId: text('content_id')
       .notNull()
       .references(() => contents.id, { onDelete: 'cascade' }),
@@ -365,7 +370,11 @@ export const contentProducts = pgTable(
     affiliateLink: text('affiliate_link').notNull(), // mirror of shopeeLink (legacy helper compat)
     createdAt: text('created_at').notNull().$defaultFn(nowIso),
   },
-  (table) => [index('content_products_content_position_idx').on(table.contentId, table.position)],
+  (table) => [
+    index('content_products_content_position_idx').on(table.contentId, table.position),
+    foreignKey({ name: 'content_products_workspace_content_fk', columns: [table.workspaceId, table.contentId], foreignColumns: [contents.workspaceId, contents.id] }).onDelete('cascade'),
+    foreignKey({ name: 'content_products_workspace_product_fk', columns: [table.workspaceId, table.productId], foreignColumns: [products.workspaceId, products.id] }),
+  ],
 )
 
 /** Carousel slides 2..N by position; single photos & reels never have rows here. */
@@ -373,6 +382,7 @@ export const contentSlides = pgTable(
   'content_slides',
   {
     id: text('id').primaryKey(),
+    workspaceId: text('workspace_id').references((): AnyPgColumn => workspaces.id, { onDelete: 'restrict' }),
     contentId: text('content_id')
       .notNull()
       .references(() => contents.id, { onDelete: 'cascade' }),
@@ -380,7 +390,10 @@ export const contentSlides = pgTable(
     position: integer('position').notNull(), // 2..N (cover = contents.filename)
     createdAt: text('created_at').notNull().$defaultFn(nowIso),
   },
-  (table) => [index('content_slides_content_position_idx').on(table.contentId, table.position)],
+  (table) => [
+    index('content_slides_content_position_idx').on(table.contentId, table.position),
+    foreignKey({ name: 'content_slides_workspace_content_fk', columns: [table.workspaceId, table.contentId], foreignColumns: [contents.workspaceId, contents.id] }).onDelete('cascade'),
+  ],
 )
 
 /**
@@ -394,6 +407,7 @@ export const accounts = pgTable(
   'accounts',
   {
     id: text('id').primaryKey(),
+    workspaceId: text('workspace_id').references((): AnyPgColumn => workspaces.id, { onDelete: 'restrict' }),
     platform: text('platform').notNull().default('threads'), // free text, suggestions in UI
     username: text('username').notNull(),
     email: text('email'),
@@ -484,6 +498,7 @@ export const accounts = pgTable(
     ktpNumber: text('ktp_number'),
   },
   (table) => [
+    uniqueIndex('accounts_workspace_id_unique').on(table.workspaceId, table.id),
     uniqueIndex('accounts_platform_username_active_idx')
       .on(table.platform, table.username)
       .where(sql`archived_at IS NULL`),
@@ -1038,6 +1053,7 @@ export const unggahanMetrics = pgTable(
 
 export const products = pgTable('products', {
   id: text('id').primaryKey(),
+  workspaceId: text('workspace_id').references((): AnyPgColumn => workspaces.id, { onDelete: 'restrict' }),
   brand: text('brand').notNull(),
   name: text('name').notNull(),
   photoFilename: text('photo_filename').notNull(),
@@ -1049,7 +1065,7 @@ export const products = pgTable('products', {
   // PIC as a real person (team member). Same convention as contents/unggahans.
   picMemberId: text('pic_member_id').references(() => teamMembers.id),
   createdAt: text('created_at').notNull().$defaultFn(nowIso),
-})
+}, (table) => [uniqueIndex('products_workspace_id_unique').on(table.workspaceId, table.id)])
 
 /**
  * Extra product photos registered alongside the cover (products.photoFilename
@@ -1257,3 +1273,434 @@ export const iamRecoveryAttempts = iam.table('recovery_attempts', {
   check('iam_recovery_state_check', sql`${table.state} in ('unknown', 'pending', 'verified', 'uncertain', 'completed', 'failed')`),
   check('iam_recovery_proof_check', sql`(${table.state} not in ('verified', 'uncertain') or (${table.providerTokensEncrypted} is not null and ${table.verifiedAt} is not null and ${table.identityId} is not null and ${table.subject} is not null and ${table.identityRevision} is not null))`),
 ])
+
+/** Commercial workspace scaffold. No existing business data is assigned automatically. */
+export const workspaces = pgTable('workspaces', {
+  id: text('id').primaryKey(),
+  organizationId: text('organization_id').notNull().references(() => iamOrganizations.id, { onDelete: 'restrict' }),
+  applicationId: text('application_id').notNull().references(() => iamApplications.id, { onDelete: 'restrict' }),
+  name: text('name').notNull(),
+  active: boolean('active').notNull().default(true),
+  createdAt: text('created_at').notNull().$defaultFn(nowIso),
+}, (table) => [
+  uniqueIndex('workspaces_org_app_unique').on(table.organizationId, table.applicationId),
+  uniqueIndex('workspaces_scope_unique').on(table.id, table.organizationId, table.applicationId),
+  check('workspaces_name_check', sql`length(trim(${table.name})) between 1 and 100`),
+])
+
+export const workspaceMembers = pgTable('workspace_members', {
+  workspaceId: text('workspace_id').notNull(),
+  organizationId: text('organization_id').notNull(),
+  applicationId: text('application_id').notNull(),
+  identityId: text('identity_id').notNull(),
+  mappingId: text('mapping_id').notNull().references(() => iamPrincipalMappings.id, { onDelete: 'restrict' }),
+  active: boolean('active').notNull().default(true),
+  createdAt: text('created_at').notNull().$defaultFn(nowIso),
+}, (table) => [
+  primaryKey({ columns: [table.workspaceId, table.identityId] }),
+  foreignKey({ columns: [table.workspaceId, table.organizationId, table.applicationId], foreignColumns: [workspaces.id, workspaces.organizationId, workspaces.applicationId] }),
+  foreignKey({ columns: [table.organizationId, table.applicationId, table.identityId], foreignColumns: [iamGrants.organizationId, iamGrants.applicationId, iamGrants.identityId] }),
+  uniqueIndex('workspace_members_mapping_unique').on(table.workspaceId, table.mappingId),
+])
+
+/** Workspace-local settings; never falls back to legacy global app_settings. */
+export const workspaceSettings = pgTable('workspace_settings', {
+  workspaceId: text('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'restrict' }),
+  key: text('key').notNull(),
+  value: text('value').notNull(),
+  updatedAt: text('updated_at').notNull().$defaultFn(nowIso),
+}, (table) => [
+  primaryKey({ columns: [table.workspaceId, table.key] }),
+  pgPolicy('workspace_settings_scope', { for: 'all', using: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')`, withCheck: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')` }),
+]).enableRLS()
+
+/** Private-media ownership registry. Prefixes are identifiers, never authorization. */
+export const workspaceMedia = pgTable('workspace_media', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'restrict' }),
+  objectKey: text('object_key').notNull().unique(),
+  kind: text('kind').notNull(),
+  mime: text('mime').notNull(),
+  size: bigint('size', { mode: 'number' }).notNull(),
+  state: text('state').notNull().default('staging'),
+  createdAt: text('created_at').notNull().$defaultFn(nowIso),
+}, (table) => [
+  uniqueIndex('workspace_media_scope_unique').on(table.workspaceId, table.id),
+  check('workspace_media_kind_check', sql`${table.kind} in ('photo', 'video')`),
+  check('workspace_media_state_check', sql`${table.state} in ('staging', 'ready', 'unknown', 'archived')`),
+  check('workspace_media_size_check', sql`${table.size} > 0 and ${table.size} <= 524288000`),
+  pgPolicy('workspace_media_scope', { for: 'all', using: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')`, withCheck: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')` }),
+]).enableRLS()
+
+/** Delegated agent access foundation. No public OAuth issuer is enabled by these records. */
+export const agentClients = pgTable('agent_clients', {
+  workspaceId: text('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'restrict' }),
+  id: text('id').notNull(),
+  name: text('name').notNull(),
+  redirectUris: jsonb('redirect_uris').$type<string[]>().notNull(),
+  active: boolean('active').notNull().default(true),
+}, table => [
+  primaryKey({ columns: [table.workspaceId, table.id] }),
+  pgPolicy('agent_clients_scope', { for: 'all', using: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')`, withCheck: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')` }),
+]).enableRLS()
+
+// Before login there is no workspace authority. Scope is the hash of a one-use browser handle.
+export const agentPendingAuthorizations = pgTable('agent_pending_authorizations', {
+  handleHash: text('handle_hash').primaryKey(),
+  payloadEncrypted: text('payload_encrypted').notNull(),
+  expiresAt: text('expires_at').notNull(),
+}, table => [
+  index('agent_pending_expiry_idx').on(table.expiresAt),
+  check('agent_pending_hash_check', sql`${table.handleHash} ~ '^[a-f0-9]{64}$'`),
+  pgPolicy('agent_pending_handle_scope', { for: 'all', using: sql`${table.handleHash} = nullif(current_setting('app.agent_pending_hash', true), '')`, withCheck: sql`${table.handleHash} = nullif(current_setting('app.agent_pending_hash', true), '')` }),
+]).enableRLS()
+
+export const agentConsentRequests = pgTable('agent_consent_requests', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id').notNull(),
+  clientId: text('client_id').notNull(),
+  identityId: text('identity_id').notNull(),
+  mappingId: text('mapping_id').notNull(),
+  payloadEncrypted: text('payload_encrypted').notNull(),
+  confirmationHash: text('confirmation_hash').notNull(),
+  expiresAt: text('expires_at').notNull(),
+  decidedAt: text('decided_at'),
+  decision: text('decision'),
+}, table => [
+  foreignKey({ name: 'agent_consent_client_fk', columns: [table.workspaceId, table.clientId], foreignColumns: [agentClients.workspaceId, agentClients.id] }),
+  foreignKey({ name: 'agent_consent_member_fk', columns: [table.workspaceId, table.identityId], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.identityId] }),
+  foreignKey({ name: 'agent_consent_mapping_fk', columns: [table.workspaceId, table.mappingId], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.mappingId] }),
+  check('agent_consent_decision_check', sql`(${table.decision} is null and ${table.decidedAt} is null) or (${table.decision} in ('approved','denied') and ${table.decidedAt} is not null)`),
+  pgPolicy('agent_consent_requests_scope', { for: 'all', using: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')`, withCheck: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')` }),
+]).enableRLS()
+
+export const agentDelegations = pgTable('agent_delegations', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'restrict' }),
+  identityId: text('identity_id').notNull(),
+  mappingId: text('mapping_id').notNull(),
+  clientId: text('client_id').notNull(),
+  resource: text('resource').notNull(),
+  scope: text('scope').notNull(),
+  createdAt: text('created_at').notNull().$defaultFn(nowIso),
+  expiresAt: text('expires_at').notNull(),
+  revokedAt: text('revoked_at'),
+}, table => [
+  uniqueIndex('agent_delegations_scope_unique').on(table.workspaceId, table.id),
+  foreignKey({ name: 'agent_delegation_member_fk', columns: [table.workspaceId, table.identityId], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.identityId] }),
+  foreignKey({ name: 'agent_delegation_mapping_fk', columns: [table.workspaceId, table.mappingId], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.mappingId] }),
+  check('agent_delegation_scope_check', sql`${table.scope} in ('devices:read', 'devices:control')`),
+  pgPolicy('agent_delegations_scope', { for: 'all', using: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')`, withCheck: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')` }),
+]).enableRLS()
+
+export const agentAuthorizationCodes = pgTable('agent_authorization_codes', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id').notNull(),
+  delegationId: text('delegation_id').notNull(),
+  codeHash: text('code_hash').notNull(),
+  clientId: text('client_id').notNull(),
+  redirectUri: text('redirect_uri').notNull(),
+  resource: text('resource').notNull(),
+  codeChallenge: text('code_challenge').notNull(),
+  expiresAt: text('expires_at').notNull(),
+  consumedAt: text('consumed_at'),
+}, table => [
+  uniqueIndex('agent_authorization_code_hash_unique').on(table.codeHash),
+  foreignKey({ name: 'agent_code_delegation_fk', columns: [table.workspaceId, table.delegationId], foreignColumns: [agentDelegations.workspaceId, agentDelegations.id] }),
+  check('agent_code_hash_check', sql`${table.codeHash} ~ '^[a-f0-9]{64}$'`),
+  pgPolicy('agent_authorization_codes_scope', { for: 'all', using: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')`, withCheck: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')` }),
+]).enableRLS()
+
+export const agentTokenFamilies = pgTable('agent_token_families', {
+  id: text('id').primaryKey(), workspaceId: text('workspace_id').notNull(), delegationId: text('delegation_id').notNull(),
+  expiresAt: text('expires_at').notNull(), revokedAt: text('revoked_at'),
+}, table => [
+  uniqueIndex('agent_family_scope_unique').on(table.workspaceId, table.id),
+  foreignKey({ name: 'agent_family_grant_fk', columns: [table.workspaceId, table.delegationId], foreignColumns: [agentDelegations.workspaceId, agentDelegations.id] }),
+  pgPolicy('agent_token_families_scope', { for: 'all', using: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')`, withCheck: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')` }),
+]).enableRLS()
+
+export const agentRefreshTokens = pgTable('agent_refresh_tokens', {
+  id: text('id').primaryKey(), workspaceId: text('workspace_id').notNull(), familyId: text('family_id').notNull(),
+  tokenHash: text('token_hash').notNull(), consumedAt: text('consumed_at'),
+}, table => [
+  uniqueIndex('agent_refresh_hash_unique').on(table.tokenHash),
+  foreignKey({ name: 'agent_refresh_family_fk', columns: [table.workspaceId, table.familyId], foreignColumns: [agentTokenFamilies.workspaceId, agentTokenFamilies.id] }),
+  pgPolicy('agent_refresh_tokens_scope', { for: 'all', using: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')`, withCheck: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')` }),
+]).enableRLS()
+
+export const agentAccessTokens = pgTable('agent_access_tokens', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id').notNull(),
+  delegationId: text('delegation_id').notNull(),
+  tokenHash: text('token_hash').notNull(),
+  familyId: text('family_id'),
+  createdAt: text('created_at').notNull().$defaultFn(nowIso),
+  expiresAt: text('expires_at').notNull(),
+  revokedAt: text('revoked_at'),
+}, table => [
+  uniqueIndex('agent_access_token_hash_unique').on(table.tokenHash),
+  foreignKey({ name: 'agent_access_delegation_fk', columns: [table.workspaceId, table.delegationId], foreignColumns: [agentDelegations.workspaceId, agentDelegations.id] }),
+  foreignKey({ name: 'agent_access_family_fk', columns: [table.workspaceId, table.familyId], foreignColumns: [agentTokenFamilies.workspaceId, agentTokenFamilies.id] }),
+  check('agent_access_hash_check', sql`${table.tokenHash} ~ '^[a-f0-9]{64}$'`),
+  pgPolicy('agent_access_tokens_scope', { for: 'all', using: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')`, withCheck: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')` }),
+]).enableRLS()
+
+export const agentDelegationDevices = pgTable('agent_delegation_devices', {
+  workspaceId: text('workspace_id').notNull(),
+  delegationId: text('delegation_id').notNull(),
+  deviceId: text('device_id').notNull(),
+}, table => [
+  primaryKey({ columns: [table.workspaceId, table.delegationId, table.deviceId] }),
+  foreignKey({ name: 'agent_granted_device_delegation_fk', columns: [table.workspaceId, table.delegationId], foreignColumns: [agentDelegations.workspaceId, agentDelegations.id] }),
+  foreignKey({ name: 'agent_granted_device_target_fk', columns: [table.workspaceId, table.deviceId], foreignColumns: [workspaceDevices.workspaceId, workspaceDevices.id] }),
+  pgPolicy('agent_delegation_devices_scope', { for: 'all', using: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')`, withCheck: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')` }),
+]).enableRLS()
+
+/** New workspace bridge protocol. Legacy JSON pilot state is not adopted automatically. */
+export const workspaceBridges = pgTable('workspace_bridges', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'restrict' }),
+  name: text('name').notNull(),
+  hostId: text('host_id').notNull(),
+  credentialHash: text('credential_hash'),
+  pairingHash: text('pairing_hash'),
+  pairingExpiresAt: text('pairing_expires_at'),
+  generation: integer('generation').notNull().default(1),
+  revokedAt: text('revoked_at'),
+  lastSeenAt: text('last_seen_at'),
+  createdAt: text('created_at').notNull().$defaultFn(nowIso),
+}, table => [
+  uniqueIndex('workspace_bridges_scope_unique').on(table.workspaceId, table.id),
+  uniqueIndex('workspace_bridges_host_unique').on(table.hostId),
+  pgPolicy('workspace_bridges_scope', { for: 'all', using: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')`, withCheck: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')` }),
+]).enableRLS()
+
+export const workspaceDevices = pgTable('workspace_devices', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id').notNull(),
+  bridgeId: text('bridge_id').notNull(),
+  serial: text('serial').notNull(),
+  name: text('name').notNull(),
+  state: text('state').notNull().default('offline'),
+  lastSeenAt: text('last_seen_at'),
+  fence: integer('fence').notNull().default(0),
+  activeJobId: text('active_job_id'),
+  leaseExpiresAt: text('lease_expires_at'),
+}, table => [
+  uniqueIndex('workspace_devices_scope_unique').on(table.workspaceId, table.id),
+  uniqueIndex('workspace_devices_bridge_serial_unique').on(table.bridgeId, table.serial),
+  foreignKey({ name: 'workspace_devices_bridge_fk', columns: [table.workspaceId, table.bridgeId], foreignColumns: [workspaceBridges.workspaceId, workspaceBridges.id] }),
+  check('workspace_devices_state_check', sql`${table.state} in ('device', 'offline', 'unauthorized')`),
+  pgPolicy('workspace_devices_scope', { for: 'all', using: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')`, withCheck: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')` }),
+]).enableRLS()
+
+export const workspaceDeviceBindings = pgTable('workspace_device_bindings', {
+  workspaceId: text('workspace_id').notNull(),
+  accountId: text('account_id').notNull(),
+  deviceId: text('device_id').notNull(),
+  revision: integer('revision').notNull().default(1),
+}, table => [
+  primaryKey({ columns: [table.workspaceId, table.accountId] }),
+  foreignKey({ name: 'workspace_binding_device_fk', columns: [table.workspaceId, table.deviceId], foreignColumns: [workspaceDevices.workspaceId, workspaceDevices.id] }),
+  foreignKey({ name: 'workspace_binding_account_fk', columns: [table.workspaceId, table.accountId], foreignColumns: [accounts.workspaceId, accounts.id] }),
+  pgPolicy('workspace_device_bindings_scope', { for: 'all', using: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')`, withCheck: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')` }),
+]).enableRLS()
+
+export const workspaceDeviceJobs = pgTable('workspace_device_jobs', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id').notNull(),
+  deviceId: text('device_id').notNull(),
+  accountId: text('account_id').notNull(),
+  bindingRevision: integer('binding_revision').notNull(),
+  bridgeGeneration: integer('bridge_generation').notNull(),
+  expectedUsername: text('expected_username').notNull(),
+  platform: text('platform').notNull(),
+  status: text('status').notNull().default('queued'),
+  fence: integer('fence'),
+  claimHash: text('claim_hash'),
+  resultHash: text('result_hash'),
+  observedUsername: text('observed_username'),
+  createdAt: text('created_at').notNull().$defaultFn(nowIso),
+  finishedAt: text('finished_at'),
+}, table => [
+  foreignKey({ name: 'workspace_jobs_device_fk', columns: [table.workspaceId, table.deviceId], foreignColumns: [workspaceDevices.workspaceId, workspaceDevices.id] }),
+  foreignKey({ name: 'workspace_jobs_account_fk', columns: [table.workspaceId, table.accountId], foreignColumns: [accounts.workspaceId, accounts.id] }),
+  check('workspace_jobs_status_check', sql`${table.status} in ('queued', 'running', 'matched', 'mismatch', 'needs_action', 'unknown', 'cancelled')`),
+  pgPolicy('workspace_device_jobs_scope', { for: 'all', using: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')`, withCheck: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')` }),
+]).enableRLS()
+
+/** Fixed-package staging launch, separate from account verification jobs. */
+export const workspaceLaunchJobs = pgTable('workspace_launch_jobs', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id').notNull(),
+  delegationId: text('delegation_id').notNull(),
+  deviceId: text('device_id').notNull(),
+  operationId: text('operation_id').notNull(),
+  bridgeGeneration: integer('bridge_generation').notNull(),
+  status: text('status').notNull().default('queued'),
+  fence: integer('fence'),
+  claimHash: text('claim_hash'),
+  createdAt: text('created_at').notNull().$defaultFn(nowIso),
+}, table => [
+  // Different operation IDs must not reset the one-launch budget.
+  uniqueIndex('workspace_launch_one_per_grant').on(table.workspaceId, table.delegationId),
+  foreignKey({ name: 'workspace_launch_approved_device_fk', columns: [table.workspaceId, table.delegationId, table.deviceId], foreignColumns: [agentDelegationDevices.workspaceId, agentDelegationDevices.delegationId, agentDelegationDevices.deviceId] }),
+  check('workspace_launch_status_check', sql`${table.status} in ('queued', 'claimed', 'dispatch_authorized', 'foreground_verified', 'foreground_unverified', 'cancelled', 'unknown')`),
+  check('workspace_launch_claim_check', sql`(${table.claimHash} is null and ${table.fence} is null and ${table.status} in ('queued', 'cancelled')) or (${table.claimHash} is not null and ${table.claimHash} ~ '^[a-f0-9]{64}$' and ${table.fence} is not null and ${table.fence} > 0 and ${table.status} <> 'queued')`),
+  check('workspace_launch_operation_check', sql`${table.operationId} ~ '^[A-Za-z0-9_-]{1,100}$' and ${table.bridgeGeneration} > 0`),
+  pgPolicy('workspace_launch_jobs_scope', { for: 'all', using: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')`, withCheck: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')` }),
+]).enableRLS()
+
+/** Native discovery and operations stay bound to one authenticated bridge generation. */
+export const nativeMobileSessions = pgTable('native_mobile_sessions', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id').notNull(),
+  bridgeId: text('bridge_id').notNull(),
+  generation: integer('generation').notNull(),
+  catalogDigest: text('catalog_digest').notNull(),
+  catalogEncrypted: text('catalog_encrypted').notNull(),
+  expiresAt: text('expires_at').notNull(),
+  revokedAt: text('revoked_at'),
+  createdAt: text('created_at').notNull().$defaultFn(nowIso),
+}, table => [
+  uniqueIndex('native_mobile_session_scope_unique').on(table.workspaceId, table.id),
+  foreignKey({ name: 'native_mobile_session_bridge_fk', columns: [table.workspaceId, table.bridgeId], foreignColumns: [workspaceBridges.workspaceId, workspaceBridges.id] }),
+  check('native_mobile_session_binding_check', sql`${table.generation} > 0 and ${table.catalogDigest} ~ '^[a-f0-9]{64}$'`),
+  pgPolicy('native_mobile_session_scope', { for: 'all', using: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')`, withCheck: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')` }),
+]).enableRLS()
+
+/** Opaque MCP client sessions prevent JSON-RPC IDs from colliding across client restarts. */
+export const nativeMcpClientSessions = pgTable('native_mcp_client_sessions', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id').notNull(),
+  connectorSessionId: text('connector_session_id').notNull(),
+  delegationId: text('delegation_id').notNull(),
+  identityId: text('identity_id').notNull(),
+  accessTokenHash: text('access_token_hash').notNull(),
+  handleHash: text('handle_hash').notNull(),
+  expiresAt: text('expires_at').notNull(),
+  revokedAt: text('revoked_at'),
+  createdAt: text('created_at').notNull().$defaultFn(nowIso),
+}, table => [
+  uniqueIndex('native_mcp_client_handle_unique').on(table.handleHash),
+  uniqueIndex('native_mcp_client_scope_unique').on(table.workspaceId, table.id),
+  foreignKey({ name: 'native_mcp_client_connector_fk', columns: [table.workspaceId, table.connectorSessionId], foreignColumns: [nativeMobileSessions.workspaceId, nativeMobileSessions.id] }),
+  foreignKey({ name: 'native_mcp_client_grant_fk', columns: [table.workspaceId, table.delegationId], foreignColumns: [agentDelegations.workspaceId, agentDelegations.id] }),
+  check('native_mcp_client_hash_check', sql`${table.accessTokenHash} ~ '^[a-f0-9]{64}$' and ${table.handleHash} ~ '^[a-f0-9]{64}$'`),
+  pgPolicy('native_mcp_client_scope', { for: 'all', using: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')`, withCheck: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')` }),
+]).enableRLS()
+
+/** Exact native-operation approval; never an unrestricted host or filesystem grant. */
+export const nativeOperationConsents = pgTable('native_operation_consents', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id').notNull(),
+  connectorSessionId: text('connector_session_id').notNull(),
+  clientSessionId: text('client_session_id').notNull(),
+  operationId: text('operation_id').notNull(),
+  identityId: text('identity_id').notNull(),
+  commandDigest: text('command_digest').notNull(),
+  authorityDigest: text('authority_digest').notNull(),
+  expiresAt: text('expires_at').notNull(),
+  revokedAt: text('revoked_at'),
+  createdAt: text('created_at').notNull().$defaultFn(nowIso),
+}, table => [
+  uniqueIndex('native_operation_consent_unique').on(table.workspaceId, table.clientSessionId, table.operationId),
+  foreignKey({ name: 'native_operation_consent_connector_fk', columns: [table.workspaceId, table.connectorSessionId], foreignColumns: [nativeMobileSessions.workspaceId, nativeMobileSessions.id] }),
+  foreignKey({ name: 'native_operation_consent_client_fk', columns: [table.workspaceId, table.clientSessionId], foreignColumns: [nativeMcpClientSessions.workspaceId, nativeMcpClientSessions.id] }),
+  check('native_operation_consent_digest_check', sql`${table.commandDigest} ~ '^[a-f0-9]{64}$' and ${table.authorityDigest} ~ '^[a-f0-9]{64}$'`),
+  pgPolicy('native_operation_consent_scope', { for: 'all', using: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')`, withCheck: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')` }),
+]).enableRLS()
+
+/** Immutable native command proposals, reviewed only by the delegated human browser session. */
+export const nativeOperationRequests = pgTable('native_operation_requests', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id').notNull(),
+  clientSessionId: text('client_session_id').notNull(),
+  operationId: text('operation_id').notNull(),
+  identityId: text('identity_id').notNull(),
+  admissionDigest: text('admission_digest').notNull(),
+  admissionEncrypted: text('admission_encrypted').notNull(),
+  status: text('status').notNull().default('pending'),
+  consentId: text('consent_id').references(() => nativeOperationConsents.id, { onDelete: 'restrict' }),
+  expiresAt: text('expires_at').notNull(),
+  decidedAt: text('decided_at'),
+  createdAt: text('created_at').notNull().$defaultFn(nowIso),
+}, table => [
+  uniqueIndex('native_operation_request_unique').on(table.workspaceId, table.clientSessionId, table.operationId),
+  foreignKey({ name: 'native_operation_request_client_fk', columns: [table.workspaceId, table.clientSessionId], foreignColumns: [nativeMcpClientSessions.workspaceId, nativeMcpClientSessions.id] }),
+  check('native_operation_request_digest_check', sql`${table.admissionDigest} ~ '^[a-f0-9]{64}$'`),
+  check('native_operation_request_state_check', sql`${table.status} in ('pending','approved','denied','revoked')`),
+  pgPolicy('native_operation_request_scope', { for: 'all', using: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')`, withCheck: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')` }),
+]).enableRLS()
+
+/** Operator-owned resource permissions, scoped to one authenticated client/connector session. */
+export const nativeResourceOwnerships = pgTable('native_resource_ownerships', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id').notNull(),
+  connectorSessionId: text('connector_session_id').notNull(),
+  clientSessionId: text('client_session_id').notNull(),
+  identityId: text('identity_id').notNull(),
+  authorityDigest: text('authority_digest').notNull(),
+  ownershipDigest: text('ownership_digest').notNull(),
+  ownershipEncrypted: text('ownership_encrypted').notNull(),
+  expiresAt: text('expires_at').notNull(),
+  revokedAt: text('revoked_at'),
+  createdAt: text('created_at').notNull().$defaultFn(nowIso),
+}, table => [
+  uniqueIndex('native_resource_ownership_client_unique').on(table.workspaceId, table.clientSessionId),
+  foreignKey({ name: 'native_resource_ownership_connector_fk', columns: [table.workspaceId, table.connectorSessionId], foreignColumns: [nativeMobileSessions.workspaceId, nativeMobileSessions.id] }),
+  foreignKey({ name: 'native_resource_ownership_client_fk', columns: [table.workspaceId, table.clientSessionId], foreignColumns: [nativeMcpClientSessions.workspaceId, nativeMcpClientSessions.id] }),
+  check('native_resource_ownership_digest_check', sql`${table.authorityDigest} ~ '^[a-f0-9]{64}$' and ${table.ownershipDigest} ~ '^[a-f0-9]{64}$'`),
+  pgPolicy('native_resource_ownership_scope', { for: 'all', using: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')`, withCheck: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')` }),
+]).enableRLS()
+
+export const nativeMobileJobs = pgTable('native_mobile_jobs', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id').notNull(),
+  sessionId: text('session_id').notNull(),
+  operationId: text('operation_id').notNull(),
+  digest: text('digest').notNull(),
+  commandEncrypted: text('command_encrypted').notNull(),
+  authorityEncrypted: text('authority_encrypted').notNull(),
+  status: text('status').notNull().default('queued'),
+  claimHash: text('claim_hash'),
+  leaseExpiresAt: text('lease_expires_at'),
+  resultDigest: text('result_digest'),
+  resultEncrypted: text('result_encrypted'),
+  expiresAt: text('expires_at').notNull(),
+  createdAt: text('created_at').notNull().$defaultFn(nowIso),
+}, table => [
+  foreignKey({ name: 'native_mobile_job_session_fk', columns: [table.workspaceId, table.sessionId], foreignColumns: [nativeMobileSessions.workspaceId, nativeMobileSessions.id] }),
+  uniqueIndex('native_mobile_operation_unique').on(table.workspaceId, table.sessionId, table.operationId),
+  check('native_mobile_job_digest_check', sql`${table.digest} ~ '^[a-f0-9]{64}$'`),
+  check('native_mobile_job_state_check', sql`${table.status} in ('queued','claimed','dispatch_authorized','completed','failed','cancelled','unknown')`),
+  check('native_mobile_job_claim_check', sql`(${table.claimHash} is null and ${table.leaseExpiresAt} is null and ${table.status} in ('queued','cancelled')) or (${table.claimHash} is not null and ${table.claimHash} ~ '^[a-f0-9]{64}$' and ${table.leaseExpiresAt} is not null and ${table.status} <> 'queued')`),
+  pgPolicy('native_mobile_job_scope', { for: 'all', using: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')`, withCheck: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')` }),
+]).enableRLS()
+
+/** Staging catalog commands must not consume or extend the legacy one-launch grant. */
+export const workspaceMobileCommands = pgTable('workspace_mobile_commands', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id').notNull(),
+  delegationId: text('delegation_id').notNull(),
+  deviceId: text('device_id').notNull(),
+  operationId: text('operation_id').notNull(),
+  bridgeGeneration: integer('bridge_generation').notNull(),
+  tool: text('tool').notNull(),
+  digest: text('digest').notNull(),
+  argumentsEncrypted: text('arguments_encrypted').notNull(),
+  resultEncrypted: text('result_encrypted'),
+  resultDigest: text('result_digest'),
+  expiresAt: text('expires_at').notNull(),
+  status: text('status').notNull().default('queued'),
+  fence: integer('fence'),
+  claimHash: text('claim_hash'),
+}, table => [
+  check('workspace_mobile_status_check', sql`${table.status} in ('queued', 'claimed', 'dispatch_authorized', 'completed', 'failed', 'cancelled', 'unknown')`),
+  check('workspace_mobile_claim_check', sql`(${table.fence} is null and ${table.claimHash} is null and ${table.status} in ('queued', 'cancelled')) or (${table.fence} is not null and ${table.fence} > 0 and ${table.claimHash} is not null and ${table.claimHash} ~ '^[a-f0-9]{64}$' and ${table.status} <> 'queued')`),
+  uniqueIndex('workspace_mobile_operation_unique').on(table.workspaceId, table.delegationId, table.operationId),
+  foreignKey({ name: 'workspace_mobile_approved_device_fk', columns: [table.workspaceId, table.delegationId, table.deviceId], foreignColumns: [agentDelegationDevices.workspaceId, agentDelegationDevices.delegationId, agentDelegationDevices.deviceId] }),
+  check('workspace_mobile_operation_check', sql`${table.operationId} ~ '^[A-Za-z0-9_-]{1,100}$' and ${table.digest} ~ '^[a-f0-9]{64}$' and ${table.bridgeGeneration} > 0`),
+  pgPolicy('workspace_mobile_commands_scope', { for: 'all', using: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')`, withCheck: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')` }),
+]).enableRLS()
