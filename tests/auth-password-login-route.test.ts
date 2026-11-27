@@ -22,8 +22,8 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllEnvs())
 
-function request() {
-  return new NextRequest('http://internal:3000/api/auth/login?next=%2Fcontent', { method: 'POST',
+function request(next = '/content') {
+  return new NextRequest(`http://internal:3000/api/auth/login?next=${encodeURIComponent(next)}`, { method: 'POST',
     headers: { origin: 'https://affiliate.example.test', 'content-type': 'application/json' },
     body: JSON.stringify({ username: ' Admin ', password: 'synthetic-password' }) })
 }
@@ -52,6 +52,15 @@ describe('password-only staff login response', () => {
     const response = await POST(request())
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({ ok: true, next: '/brand-product' })
+  })
+
+  it('returns to agent consent only when Accounts is visible', async () => {
+    mocks.login.mockResolvedValue({ status: 'authenticated', token: `sb1_${'a'.repeat(43)}`, expiresAt: new Date(Date.now() + 3600_000).toISOString() })
+    const member = { id: 'staff', role: 'admin', allowedPages: null, accountLevel: 'user' }
+    mocks.resolve.mockResolvedValue({ ...member, pagePermissions: { '/accounts': 'view' } })
+    expect(await (await POST(request('/agent-access'))).json()).toEqual({ ok: true, next: '/agent-access' })
+    mocks.resolve.mockResolvedValue({ ...member, pagePermissions: { '/content': 'view' } })
+    expect(await (await POST(request('/agent-access'))).json()).toEqual({ ok: true, next: '/content' })
   })
 
   it('preserves rate-limit rejection without issuing a session or checking password', async () => {
