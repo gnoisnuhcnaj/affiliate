@@ -3,7 +3,7 @@
   "info": {
     "title": "Affiliate LivouGroup — Agent API",
     "version": "1.0.0",
-    "description": "HTTP API yang dipakai Hermes agent untuk berkoordinasi dengan dashboard Affiliate LivouGroup: mengambil task, melaporkan komentar yang berhasil diposting, melaporkan kegagalan beserta screenshot, dan menyetor hasil hunting postingan viral. Semua endpoint memakai autentikasi Bearer token (AGENT_API_KEY).",
+    "description": "HTTP API yang dipakai Hermes agent untuk berkoordinasi dengan dashboard Affiliate LivouGroup: mengambil task, melaporkan komentar yang berhasil diposting, melaporkan kegagalan beserta screenshot, dan menyetor hasil hunting postingan viral. Endpoint operasional legacy memakai autentikasi Bearer token (AGENT_API_KEY). Entri OAuth inventory internal ditandai terpisah: default 503, dapat dikonfigurasi untuk satu workspace perusahaan melalui gate internal ADR-0070 yang direview, bukan key legacy. Aktivasi produksi belum diverifikasi; customer/control tetap diblokir. Pengelolaan pairing browser internal GET/POST /api/internal-inventory/connections adalah antarmuka sesi Supabase (Founder dari company-owner IAM + Kelola Accounts, same-origin, workspace server-bound; Admin non-Founder ditolak 403), bukan API Hermes/Bearer; source pairing dibatasi persisten 10 pembuatan/menit dan 100 bridge historis/workspace (429 saat batas tercapai), tanpa penghapusan histori otomatis. Acceptance Windows/Supabase/CLI staging telah lulus; provisioning dan aktivasi produksi belum diverifikasi.",
     "contact": {
       "name": "LivouGroup"
     }
@@ -431,6 +431,51 @@
     }
   },
   "paths": {
+    "/api/agent-auth/token": {
+      "post": {
+        "operationId": "agentOAuthTokenExchange",
+        "summary": "Internal inventory OAuth token exchange (default off)",
+        "description": "Default 503 before database access. Explicit internal inventory configuration requires Supabase, exact registered workspace/org/app and restricted PostgreSQL runtime. Only devices:read; not AGENT_API_KEY. Production activation not verified; customer/control guards remain closed.",
+        "security": [],
+        "requestBody": { "required": true, "content": { "application/x-www-form-urlencoded": { "schema": { "type": "object", "required": ["grant_type", "client_id", "resource"], "properties": { "grant_type": { "type": "string", "enum": ["authorization_code", "refresh_token"] }, "client_id": { "type": "string" }, "resource": { "type": "string", "format": "uri" }, "code": { "type": "string" }, "code_verifier": { "type": "string" }, "redirect_uri": { "type": "string", "format": "uri" }, "refresh_token": { "type": "string" } } } } } },
+        "responses": { "200": { "description": "Internal inventory scoped OAuth token response." }, "400": { "description": "Invalid request, grant or unsupported scope." }, "503": { "description": "Internal inventory not configured or runtime unavailable." } }
+      }
+    },
+    "/api/agent-auth/revoke": {
+      "post": {
+        "operationId": "agentOAuthRevoke",
+        "summary": "Internal inventory OAuth revocation (default off)",
+        "description": "Default 503. Configured internal inventory runtime revokes matching per-user credentials without exposing whether an unknown credential exists. Not the legacy AGENT_API_KEY protocol; no customer activation.",
+        "security": [],
+        "requestBody": { "required": true, "content": { "application/x-www-form-urlencoded": { "schema": { "type": "object", "required": ["client_id", "token"], "properties": { "client_id": { "type": "string" }, "token": { "type": "string" }, "token_type_hint": { "type": "string" } }, "additionalProperties": false } } } },
+        "responses": { "200": { "description": "Revocation processed without credential disclosure." }, "400": { "description": "Invalid revocation request." }, "503": { "description": "Internal inventory not configured or runtime unavailable." } }
+      }
+    },
+    "/api/agent-auth/authorize": {
+      "get": {
+        "operationId": "agentOAuthAuthorize",
+        "summary": "Internal inventory OAuth authorization (default off)",
+        "description": "Default 503. Configured internal inventory stages one bounded PKCE request and redirects to authenticated browser consent. Only devices:read, registered client and redirect URI; no device action or grant before consent.",
+        "security": [],
+        "parameters": [
+          { "in": "query", "name": "response_type", "required": true, "schema": { "type": "string", "const": "code" } },
+          { "in": "query", "name": "client_id", "required": true, "schema": { "type": "string" } },
+          { "in": "query", "name": "redirect_uri", "required": true, "schema": { "type": "string", "format": "uri" } },
+          { "in": "query", "name": "resource", "required": true, "schema": { "type": "string", "format": "uri" } },
+          { "in": "query", "name": "scope", "required": true, "schema": { "type": "string", "const": "devices:read" } },
+          { "in": "query", "name": "state", "required": true, "schema": { "type": "string" } },
+          { "in": "query", "name": "code_challenge", "required": true, "schema": { "type": "string" } },
+          { "in": "query", "name": "code_challenge_method", "required": true, "schema": { "type": "string", "const": "S256" } }
+        ],
+        "responses": { "303": { "description": "Continue to login and browser consent with opaque pending cookie." }, "400": { "description": "Invalid authorization request." }, "429": { "description": "Pending authorization allocation budget exceeded." }, "503": { "description": "Internal inventory not configured or runtime unavailable." } }
+      },
+      "post": {
+        "operationId": "agentOAuthConsentUnavailable",
+        "summary": "Workspace OAuth consent decision (release-blocked)",
+        "security": [],
+        "responses": { "503": { "description": "Customer consent entrypoint is not activated." } }
+      }
+    },
     "/api/agent/heartbeat": {
       "post": {
         "operationId": "heartbeat",
