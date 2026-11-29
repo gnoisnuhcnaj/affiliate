@@ -18,7 +18,7 @@ RUN pnpm install --frozen-lockfile
 FROM base AS build
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
-RUN pnpm build
+RUN pnpm build --webpack
 
 # --- runtime --------------------------------------------------------------
 FROM base AS runtime
