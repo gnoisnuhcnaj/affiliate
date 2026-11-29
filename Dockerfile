@@ -18,7 +18,7 @@ RUN pnpm install --frozen-lockfile
 FROM base AS build
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
-RUN pnpm build --webpack
+RUN AFFILIATE_WEBPACK_MEMORY_OPTIMIZATIONS=1 NODE_OPTIONS=--max-old-space-size=768 pnpm build --webpack
 
 # --- runtime --------------------------------------------------------------
 FROM base AS runtime
