@@ -10,6 +10,9 @@ permissions:
 
 jobs:
   verify:
+    permissions:
+      contents: read
+      packages: write
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -34,3 +37,33 @@ jobs:
           done
           docker logs --tail 60 affiliate-smoke
           exit 1
+
+      - name: Publish the tested image to private GHCR
+        # Only the first run of the push from the previously verified baseline may publish.
+        if: github.event_name == 'push' && github.ref == 'refs/heads/ci/verify-turbopack' && github.run_attempt == 1 && github.event.before == '095750d5c728f3209f2d5621e4bb0698c215a65c'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REPOSITORY" == 'gnoisnuhcnaj/affiliate' ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility)" == private ]]
+          endpoint='users/gnoisnuhcnaj/packages/container/affiliate'
+          api="https://api.github.com/$endpoint"
+          status=$(curl --silent --show-error --output "$RUNNER_TEMP/package.json" --write-out '%{http_code}' \
+            -H "Authorization: Bearer $GH_TOKEN" "$api")
+          case "$status" in
+            200) jq -e '.visibility == "private"' "$RUNNER_TEMP/package.json" > /dev/null ;;
+            404)
+              # New GHCR packages start private. Rule out an existing public destination independently.
+              public=$(gh api --paginate --method GET /users/gnoisnuhcnaj/packages \
+                -f package_type=container -f visibility=public -F per_page=100 \
+                --jq '.[] | select(.name == "affiliate") | .name')
+              [[ -z "$public" ]] ;;
+            *) printf 'Package visibility check failed (HTTP %s).\n' "$status" >&2; exit 1 ;;
+          esac
+          image="ghcr.io/$GITHUB_REPOSITORY"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag "affiliate-ci:$GITHUB_SHA" "$image:sha-$GITHUB_SHA"
+          docker push "$image:sha-$GITHUB_SHA"
+          [[ "$(gh api "$endpoint" --jq .visibility)" == private ]]
+          docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image:sha-$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
