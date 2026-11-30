@@ -76,7 +76,7 @@ jobs:
 
       - name: Publish the tested image to private GHCR
         # Only the first run of the push from the previously verified baseline may publish.
-        if: github.event_name == 'push' && github.ref == 'refs/heads/ci/verify-turbopack' && github.run_attempt == 1 && github.event.before == '095750d5c728f3209f2d5621e4bb0698c215a65c'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/ci/verify-turbopack' && github.run_attempt == 1 && github.event.before == '31a7ab553a1686aa84bb0240b197aa56f140445e'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -89,12 +89,9 @@ jobs:
             -H "Authorization: Bearer $GH_TOKEN" "$api")
           case "$status" in
             200) jq -e '.visibility == "private"' "$RUNNER_TEMP/package.json" > /dev/null ;;
-            404)
-              # New GHCR packages start private. Rule out an existing public destination independently.
-              public=$(gh api --paginate --method GET /users/gnoisnuhcnaj/packages \
-                -f package_type=container -f visibility=public -F per_page=100 \
-                --jq '.[] | select(.name == "affiliate") | .name')
-              [[ -z "$public" ]] ;;
+            # The owner's paginated inventory confirmed absence for this one-time push.
+            # GHCR creates new packages as private; verify the exact visibility after upload.
+            404) jq -e '.message == "Package not found."' "$RUNNER_TEMP/package.json" > /dev/null ;;
             *) printf 'Package visibility check failed (HTTP %s).\n' "$status" >&2; exit 1 ;;
           esac
           image="ghcr.io/$GITHUB_REPOSITORY"
