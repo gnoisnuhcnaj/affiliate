@@ -1,0 +1,36 @@
+name: Verify Linux image
+
+on:
+  push:
+    branches: [ci/verify-turbopack]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Build production image
+        run: docker build --platform linux/amd64 --tag affiliate-ci:${GITHUB_SHA} .
+
+      - name: Check that the login page returns HTTP 200
+        shell: bash
+        run: |
+          export SESSION_SECRET="$(openssl rand -hex 32)"
+          docker run -d --name affiliate-smoke -p 127.0.0.1:3000:3000 \
+            -e SESSION_SECRET "affiliate-ci:${GITHUB_SHA}"
+          for attempt in {1..30}; do
+            if [[ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:3000/login)" == 200 ]]; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs --tail 60 affiliate-smoke
+          exit 1
