@@ -9,7 +9,43 @@ permissions:
   contents: read
 
 jobs:
+  inspect-registry:
+    if: github.event_name == 'push' && github.event.before == '019b7b1c645b4431430208b0a5b1b4d41c19fcda'
+    permissions:
+      contents: read
+      packages: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Compare package metadata requests (no build or publish)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          probe() {
+            local label="$1" path="$2" file="$RUNNER_TEMP/response.json" code
+            code=$(curl --silent --show-error --max-time 15 --output "$file" --write-out '%{http_code}' \
+              -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/$path")
+            printf '%s: HTTP %s — ' "$label" "$code"
+            jq -c 'if type == "array" then {count_on_page:length,target:[.[]|select(.name=="affiliate")|.visibility]} else {visibility,message,errors} end' "$file"
+          }
+          packages='users/gnoisnuhcnaj/packages'
+          probe repo "repos/$GITHUB_REPOSITORY"
+          probe exact "$packages/container/affiliate"
+          probe original-list "$packages?package_type=container&visibility=public&per_page=100"
+          probe default-page "$packages?package_type=container&visibility=public"
+          probe no-visibility "$packages?package_type=container&per_page=100"
+          probe minimal-list "$packages?package_type=container"
+          # Compare the original CLI pagination separately from the equivalent REST request.
+          if gh api --paginate --method GET "/$packages" -f package_type=container -f visibility=public \
+              -F per_page=100 --jq '.[] | select(.name == "affiliate") | .visibility'; then
+            printf 'original CLI pagination: succeeded\n'
+          else
+            printf 'original CLI pagination: failed (%s)\n' "$?"
+          fi
+
   verify:
+    if: github.event_name != 'push' || github.event.before != '019b7b1c645b4431430208b0a5b1b4d41c19fcda'
     permissions:
       contents: read
       packages: write
