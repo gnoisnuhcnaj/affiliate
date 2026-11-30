@@ -247,7 +247,7 @@ Ganti API key hanya untuk owner/org sama. Arsip mematikan publikasi baru tetapi 
 
 ## Yang dibutuhkan
 
-1. **Service app** — deploy repo ini dari GitHub. Build memakai `Dockerfile` (bukan compose — lihat catatan di bawah).
+1. **Service app** — GitHub Actions membangun `Dockerfile` di runner Linux. OpenShip menjalankan image privat GHCR yang dipilih operator, bukan membangun source atau membaca compose.
 2. **Database** — service **Supabase** di openship, disambungkan ke project ini lewat **Use in a project → DATABASE_URL → Internal**. Owner produksi fresh-start telah memakai Supabase Auth; Auth+Kong adalah dependency login dan tidak boleh dimatikan. Konfirmasi login/logout/login ulang owner tidak membuktikan seluruh alur refresh, recovery, backup/restore atau SSO; lihat `docs/supabase-auth-readiness.md`.
 
 > **Kenapa Supabase, bukan compose?** Compose pernah dicoba dan **tidak dibaca** openship: `composePath` tetap `null`, `volumes` kosong, dan dashboard melaporkan "No services connected". Satu-satunya yang terbangun adalah container aplikasi sendiri — tanpa database. Versi aplikasi pada insiden lama itu diam-diam memakai PGlite; runtime saat ini sudah menolak fallback produksi tersebut.
@@ -258,10 +258,10 @@ Ganti API key hanya untuk owner/org sama. Arsip mematikan publikasi baru tetapi 
 
 ## Cara deploy (ringkas)
 
-1. Commit & push ke `main` — openship menarik kode dari GitHub, bukan dari laptop.
-2. Pastikan **Environment variables** terisi (lihat tabel di bawah).
-3. Pastikan **Build image** berisi `node:22-alpine`. Tanpa itu deploy ditolak: `Pre-deploy checks failed: Missing required fields: build image`.
-4. Klik **Deploy now**.
+1. Pastikan perubahan yang akan dirilis sudah masuk `main`. Push biasa tidak menjalankan workflow rilis dan tidak mengganti versi produksi.
+2. Buka **GitHub → Actions → Rilis image Affiliate → Run workflow**. Pilih branch `main` dan masukkan tag versi baru (misalnya `v1.2.3`). Workflow membangun commit `main` saat dispatch dengan Turbopack untuk Linux `amd64`, menyalakan container uji, dan hanya mengunggah image yang sama ke GHCR privat bila `/login` merespons HTTP 200. Ini bukan uji login akun atau migrasi database produksi. Jika workflow gagal, jangan ganti versi di OpenShip.
+3. Untuk deploy, salin **Pinned version** dari ringkasan run yang sukses. Di project `affiliate` → **Source & Triggers**, pertahankan mode prebuilt dengan image template `ghcr.io/gnoisnuhcnaj/affiliate:{tag}`; ubah hanya **Pinned version**. Jangan ubah environment, port, domain, atau koneksi database. Untuk rilis dengan migrasi, periksa backup dan dampak rollback terlebih dahulu.
+4. Pilih **deploy baru** dari source project (bukan redeploy histori lama). Pastikan release **Ready** dan aktif, digest sama dengan **Image** pada ringkasan CI, lalu verifikasi `/login` dan satu pembacaan data dengan akun nyata. Rollback image tidak otomatis mengembalikan database.
 
 > ⚠️ **Redeploy manual bisa melewatkan lampiran jaringan database.** Bila setelah deploy muncul `getaddrinfo EAI_AGAIN db`, putuskan lalu sambungkan kembali koneksi service di **Apps & Services** — redeploy yang dipicu koneksi service-lah yang melampirkan jaringan dengan benar. Lihat bagian "Cara cepat mengecek kesehatan database".
 
