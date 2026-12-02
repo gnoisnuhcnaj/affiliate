@@ -2,6 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { InternalInventoryConnections } from '@/components/internal-inventory-connections'
+vi.mock('@/hooks/use-current-user', () => ({ useCurrentUser: () => ({ user: { accountLevel: 'admin' } }) }))
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 const bridgeId = 'a'.repeat(21)
 const row = { id: bridgeId, name: 'Office PC', paired: true, pairingExpiresAt: null, lastSeenAt: new Date().toISOString(), revokedAt: null, devices: [{ id: 'device', name: 'Office Android', state: 'device', lastSeenAt: new Date().toISOString() }] }

@@ -22,6 +22,20 @@ async function verifyWorkspaceStaff(db: DbConnection, token: string | undefined)
   return { session, principal }
 }
 
+/** Verified opaque staff principal without requiring a registered workspace yet.
+ * Used only by the internal inventory activation seam (registration chicken-and-egg).
+ */
+export async function resolveVerifiedStaffPrincipal(db: DbConnection, token: string | undefined) {
+  const verified = await verifyWorkspaceStaff(db, token)
+  if (!verified) return null
+  return {
+    principal: verified.principal,
+    mappingId: verified.session.mapping.id,
+    organizationId: verified.session.envelope.organizationId,
+    applicationId: verified.session.envelope.applicationId,
+  }
+}
+
 export async function resolveWorkspaceSession(db: DbConnection, token: string | undefined, workspaceId: string) {
   const verified = await verifyWorkspaceStaff(db, token)
   if (!verified) return null

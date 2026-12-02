@@ -8,6 +8,9 @@ import { Badge } from '@/components/ui/badge'
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card'
 import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel } from '@/components/ui/alert-dialog'
 
+import { useCurrentUser } from '@/hooks/use-current-user'
+import { InternalInventorySetup } from './internal-inventory-setup'
+
 type Connection = { id: string; name: string; paired: boolean; pairingExpiresAt: string | null; lastSeenAt: string | null; revokedAt: string | null; devices: { id: string; name: string; state: string; lastSeenAt: string | null }[] }
 type Pairing = { pairing: { origin: string; bridgeId: string; code: string }; expiresAt: string }
 const endpoint = '/api/internal-inventory/connections'
@@ -16,6 +19,7 @@ const timestamp = (value: string | null) => value ? new Date(value).toLocaleStri
 
 /** Browser management for the server-configured internal workspace, never the legacy control panel. */
 export function InternalInventoryConnections() {
+  const { user } = useCurrentUser()
   const [connections, setConnections] = useState<Connection[]>([])
   const [installerVersion, setInstallerVersion] = useState<string | null>(null)
   const [now, setNow] = useState(0)
@@ -85,6 +89,7 @@ export function InternalInventoryConnections() {
       {!loading && !error && <FieldGroup><FieldDescription>2. Buat pairing untuk komputer ini. Jika sudah terhubung, tidak perlu pairing ulang.</FieldDescription><Field data-invalid={invalidName || undefined}><FieldLabel htmlFor="inventory-connection-name">Nama komputer</FieldLabel><Input id="inventory-connection-name" value={name} onChange={event => setName(event.target.value)} aria-invalid={invalidName || undefined} disabled={busy} />{invalidName && <FieldError>Isi nama komputer, maksimal 100 karakter.</FieldError>}</Field><Button type="button" disabled={busy} onClick={() => void create()}>Buat pairing Windows</Button></FieldGroup>}
       {!error && pairing && <Field><FieldLabel>Berkas pairing sekali pakai</FieldLabel><FieldDescription>Berlaku sampai {timestamp(pairing.expiresAt)}. Buka Affiliate Phone Connector di Windows, ikuti panduan USB, lalu pilih berkas pairing ini. Berkas ini rahasia; hapus manual setelah digunakan. Kode tidak dapat ditampilkan ulang setelah halaman ditutup.</FieldDescription><Button type="button" variant="outline" disabled={busy} onClick={download}>Unduh pairing internal</Button></Field>}
       {error && <FieldError>{error}</FieldError>}
+      {error && user?.accountLevel === 'founder' && <InternalInventorySetup onActivated={load} />}
       <Button type="button" variant="outline" disabled={busy} onClick={() => void load()}>Refresh status koneksi</Button>
       {loading && <FieldDescription>Memuat koneksi…</FieldDescription>}
       {!loading && !error && connections.length === 0 && <FieldDescription>Belum ada komputer yang dipasangkan.</FieldDescription>}
