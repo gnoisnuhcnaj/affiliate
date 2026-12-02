@@ -6,7 +6,7 @@ vi.mock('@/lib/workspaces/transaction', () => ({ withWorkspaceTransaction: mock.
 vi.mock('@/lib/workspaces/access', () => ({ requireWorkspacePermission: mock.permission }))
 vi.mock('@/lib/workspaces/bridge-credentials', () => ({ createWorkspaceBridge: mock.create, revokeWorkspaceBridge: mock.revoke }))
 vi.mock('@/lib/agent-auth/inventory-pairing-budget', () => ({ reserveInventoryPairing: mock.budget }))
-vi.mock('@/lib/auth/admin-access', () => ({ requireCompanyOwner: mock.founder }))
+vi.mock('@/lib/api-team', () => ({ getActiveStaffMember: mock.founder }))
 import { handleInternalInventoryConnections } from '@/lib/agent-auth/internal-inventory-browser'
 const db = { select: mock.select } as unknown as DbConnection
 const binding = { workspaceId: 'office', organizationId: 'company', applicationId: 'affiliate', origin: 'https://example.test' }
@@ -17,7 +17,8 @@ beforeEach(() => {
   vi.resetAllMocks()
   vi.stubEnv('AUTH_APP_ORIGIN', binding.origin)
   mock.budget.mockResolvedValue(true)
-  mock.session.mockResolvedValue({ principal })
+  mock.founder.mockResolvedValue({ type: 'human', accountLevel: 'founder', role: 'admin' })
+  mock.session.mockResolvedValue({ principal, context: binding })
   mock.transaction.mockImplementation(async (_db, _p, _w, operation) => operation(db))
 })
 afterEach(() => vi.unstubAllEnvs())
@@ -32,7 +33,7 @@ it('creates once using only the server-bound workspace and returns connector-com
   expect(response.status).toBe(200)
   expect(await response.json()).toEqual({ pairing: { origin: binding.origin, bridgeId: 'a'.repeat(21), code: `wpair_${'b'.repeat(32)}` }, expiresAt: '2026-11-27T00:00:00Z' })
   expect(mock.session).toHaveBeenCalledWith(db, 'opaque', 'office')
-  expect(mock.founder).toHaveBeenCalledWith(db, { organizationId: binding.organizationId, applicationId: binding.applicationId, issuer: principal.issuer }, principal.staffId)
+  expect(mock.founder).toHaveBeenCalledWith(db, principal.staffId)
   expect(mock.permission).toHaveBeenCalledWith(db, principal, 'office', '/accounts', 'manage')
   expect(mock.create).toHaveBeenCalledWith(db, principal, 'office', 'Office')
   expect(response.headers.get('cache-control')).toContain('no-store')
@@ -63,7 +64,7 @@ it('returns retryable rate rejection without allocating a pairing when durable b
   expect(mock.create).not.toHaveBeenCalled()
 })
 it('denies connection list/create/revoke to an Accounts manager who is not a company Founder', async () => {
-  mock.founder.mockRejectedValue(new Error('Akses pengelola perusahaan diperlukan'))
+  mock.founder.mockResolvedValue({ type: 'human', accountLevel: 'admin', role: 'admin', canManageDeviceConnections: false })
   for (const request of [req(), req({ action: 'create', name: 'Admin PC' }), req({ action: 'revoke', bridgeId: 'a'.repeat(21) })]) {
     expect((await run(request)).status).toBe(403)
   }
@@ -71,7 +72,15 @@ it('denies connection list/create/revoke to an Accounts manager who is not a com
   expect(mock.revoke).not.toHaveBeenCalled()
   expect(mock.budget).not.toHaveBeenCalled()
   expect(mock.select).not.toHaveBeenCalled()
-  expect(mock.founder).toHaveBeenCalledWith(db, { organizationId: binding.organizationId, applicationId: binding.applicationId, issuer: principal.issuer }, principal.staffId)
+  expect(mock.founder).toHaveBeenCalledWith(db, principal.staffId)
+})
+it('allows a selected Admin only within the configured scope', async () => {
+  mock.founder.mockResolvedValue({ type: 'human', accountLevel: 'admin', role: 'viewer', canManageDeviceConnections: true })
+  const revoke = () => req({ action: 'revoke', bridgeId: 'a'.repeat(21) })
+  expect((await run(revoke())).status).toBe(200)
+  mock.session.mockResolvedValue({ principal, context: { ...binding, organizationId: 'other' } })
+  expect((await run(revoke())).status).toBe(403)
+  expect(mock.revoke).toHaveBeenCalledTimes(1)
 })
 it('lists only projected bridge/device status and never hash columns', async () => {
   const limit = vi.fn().mockResolvedValueOnce([{ id: 'a'.repeat(21), name: 'Office', paired: true }]).mockResolvedValueOnce([{ id: 'device', bridgeId: 'a'.repeat(21), name: 'Android', state: 'online', lastSeenAt: '2026-11-26T00:00:00Z' }])

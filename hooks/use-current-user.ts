@@ -21,6 +21,7 @@ export interface CurrentUser {
    * "unknown" — never treat a missing value as permission.
    */
   canManageAffiliateLinks?: boolean
+  canManageDeviceConnections?: boolean
 }
 
 interface IdentityResponse {

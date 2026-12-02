@@ -680,6 +680,13 @@
       "when": 1795618675080,
       "tag": "0096_woozy_caretaker",
       "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1796118997671,
+      "tag": "0097_device_connection_grant",
+      "breakpoints": true
     }
   ]
 }

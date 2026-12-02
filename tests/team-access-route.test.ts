@@ -89,6 +89,19 @@ describe('Founder page access route', () => {
     expect(storedUser.pagePermissions).toEqual(permissions('/brand-product'))
   })
 
+  it('grants device management explicitly and clears the grant on demotion', async () => {
+    const read = async () => (await GET(new Request(`${origin}/api/team/staff/access`), params('staff'))).json()
+    const initial = await read()
+    expect(initial.canManageDeviceConnections).toBe(false)
+    const req = request('staff', 'admin', permissions('/content'), initial.revision)
+    const grant = new Request(req.url, { method: 'PATCH', headers: req.headers, body: JSON.stringify({ ...await req.json(), canManageDeviceConnections: true }) })
+    expect((await PATCH(grant, params('staff'))).status).toBe(200)
+    const enabled = await read()
+    expect(enabled.canManageDeviceConnections).toBe(true)
+    expect((await PATCH(request('staff', 'user', permissions('/content'), enabled.revision), params('staff'))).status).toBe(200)
+    expect((await read()).canManageDeviceConnections).toBe(false)
+  })
+
   it('uses one locked revision for concurrent edits; exactly one stale writer conflicts', async () => {
     const initial = await GET(new Request(`${origin}/api/team/staff/access`), params('staff'))
     expect(initial.status).toBe(200)

@@ -1,0 +1,1 @@
+ALTER TABLE "team_members" ADD COLUMN "can_manage_device_connections" boolean DEFAULT false NOT NULL;

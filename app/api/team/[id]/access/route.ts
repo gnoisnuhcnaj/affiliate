@@ -24,8 +24,9 @@ function unavailable(error: string, status: number) {
 function responseFor(member: TeamMemberView, storedAccountLevel: unknown = null) {
   const pagePermissions = resolveConfiguredUserPermissions(member)
   const accountLevel = member.accountLevel ?? 'user'
-  const revision = accountAccessRevision(storedAccountLevel, accountLevel === 'founder' ? 'user' : accountLevel, pagePermissions)
+  const revision = accountAccessRevision(storedAccountLevel, accountLevel === 'founder' ? 'user' : accountLevel, pagePermissions, member.canManageDeviceConnections)
   return {
+    canManageDeviceConnections: member.canManageDeviceConnections === true,
     member: { id: member.id, name: member.name, accountLevel },
     pagePermissions,
     revision,
@@ -70,7 +71,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const rawBody: unknown = await readAuthJson(request)
     if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) return unavailable('Body tidak valid', 400)
     const body = rawBody as Record<string, unknown>
-    if (Object.keys(body).length !== 3 || !('pagePermissions' in body) || !isSelectableAccountLevel(body.accountLevel) || typeof body.expectedRevision !== 'string') {
+    if (Object.keys(body).some(key => !['pagePermissions', 'accountLevel', 'expectedRevision', 'canManageDeviceConnections'].includes(key)) || ('canManageDeviceConnections' in body && (typeof body.canManageDeviceConnections !== 'boolean' || (body.canManageDeviceConnections && body.accountLevel !== 'admin'))) || !('pagePermissions' in body) || !isSelectableAccountLevel(body.accountLevel) || typeof body.expectedRevision !== 'string') {
       return unavailable('Body tidak valid', 400)
     }
     const requestedLevel = body.accountLevel
@@ -91,11 +92,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         return { ok: false as const, error: 'Akses Founder tidak dapat diubah', status: 409 as const }
       }
       const currentPermissions = resolveConfiguredUserPermissions(member)
-      if (accountAccessRevision(row.accountLevel, member.accountLevel === 'founder' ? 'user' : member.accountLevel ?? 'user', currentPermissions) !== body.expectedRevision) {
+      if (accountAccessRevision(row.accountLevel, member.accountLevel === 'founder' ? 'user' : member.accountLevel ?? 'user', currentPermissions, row.canManageDeviceConnections) !== body.expectedRevision) {
         return { ok: false as const, error: 'Akses berubah. Muat ulang sebelum menyimpan.', status: 409 as const }
       }
 
-      await tx.update(teamMembers).set({ accountLevel: requestedLevel, pagePermissions: parsed.permissions })
+      await tx.update(teamMembers).set({ accountLevel: requestedLevel, pagePermissions: parsed.permissions,
+        canManageDeviceConnections: requestedLevel === 'admin' && (body.canManageDeviceConnections === true || (body.canManageDeviceConnections === undefined && row.canManageDeviceConnections)), })
         .where(and(eq(teamMembers.id, id), eq(teamMembers.status, 'active'), eq(teamMembers.type, 'human')))
       const [updated] = await tx.select(memberColumns).from(teamMembers).where(eq(teamMembers.id, id)).limit(1)
       if (!updated) return { ok: false as const, error: 'Akses berubah. Muat ulang sebelum menyimpan.', status: 409 as const }

@@ -3,12 +3,14 @@ import { desc, eq, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import type { DbConnection } from '@/db'
 import { workspaceBridges, workspaceDevices } from '@/db/schema'
-import { requireCompanyOwner } from '@/lib/auth/admin-access'
+import { getActiveStaffMember } from '@/lib/api-team'
+import { canManageDeviceConnections } from '@/lib/pages'
 import { readAuthJson, sameOriginMutation } from '@/lib/auth/request-security'
 import { resolveWorkspaceSession } from '@/lib/workspaces/session'
 import { withWorkspaceTransaction } from '@/lib/workspaces/transaction'
 import { requireWorkspacePermission } from '@/lib/workspaces/access'
 import { createWorkspaceBridge, revokeWorkspaceBridge } from '@/lib/workspaces/bridge-credentials'
+import { connectorInstallerDownload, connectorInstallerVersion } from '@/lib/connector-installer'
 import { reserveInventoryPairing } from './inventory-pairing-budget'
 import type { InternalInventoryBinding } from './internal-inventory-policy'
 
@@ -27,9 +29,9 @@ export async function handleInternalInventoryConnections(request: Request, db: D
     const body = request.method === 'POST' ? mutation.parse(await readAuthJson(request, 2048)) : null
     const session = await resolveWorkspaceSession(sessionDb, cookie, binding.workspaceId)
     if (!session) return Response.json({ error: 'Unauthorized' }, { status: 401, headers })
-    try {
-      await requireCompanyOwner(db, { organizationId: binding.organizationId, applicationId: binding.applicationId, issuer: session.principal.issuer }, session.principal.staffId)
-    } catch { return Response.json({ error: 'Hanya Founder yang dapat mengelola koneksi internal' }, { status: 403, headers }) }
+    if (session.context.organizationId !== binding.organizationId || session.context.applicationId !== binding.applicationId) return new Response(null, { status: 403, headers })
+    const member = await getActiveStaffMember(sessionDb, session.principal.staffId)
+    if (!member || member.type !== 'human' || !canManageDeviceConnections(member)) return Response.json({ error: 'Akses koneksi perangkat ditolak' }, { status: 403, headers })
     const result = await withWorkspaceTransaction(db, session.principal, binding.workspaceId, async tx => {
       await requireWorkspacePermission(tx, session.principal, binding.workspaceId, '/accounts', 'manage')
       if (body?.action === 'create') {
@@ -41,13 +43,18 @@ export async function handleInternalInventoryConnections(request: Request, db: D
         await revokeWorkspaceBridge(tx, session.principal, binding.workspaceId, body.bridgeId)
         return { revoked: true }
       }
+      if (request.method === 'GET' && new URL(request.url).searchParams.get('download') === 'windows') {
+        const url = await connectorInstallerDownload()
+        return url ? new Response(null, { status: 302, headers: { ...headers, Location: url } }) : Response.json({ error: 'Installer Windows belum tersedia.' }, { status: 503, headers })
+      }
       // Project status only. Credential/pairing hashes and raw device serials never leave the server.
       const bridges = await tx.select({ id: workspaceBridges.id, name: workspaceBridges.name, paired: sql<boolean>`${workspaceBridges.credentialHash} is not null`, pairingExpiresAt: workspaceBridges.pairingExpiresAt, lastSeenAt: workspaceBridges.lastSeenAt, revokedAt: workspaceBridges.revokedAt })
         .from(workspaceBridges).where(eq(workspaceBridges.workspaceId, binding.workspaceId)).orderBy(desc(workspaceBridges.createdAt), desc(workspaceBridges.id)).limit(100)
       const devices = await tx.select({ id: workspaceDevices.id, bridgeId: workspaceDevices.bridgeId, name: workspaceDevices.name, state: workspaceDevices.state, lastSeenAt: workspaceDevices.lastSeenAt })
         .from(workspaceDevices).where(eq(workspaceDevices.workspaceId, binding.workspaceId)).orderBy(desc(workspaceDevices.lastSeenAt), desc(workspaceDevices.id)).limit(3200)
-      return { connections: bridges.map(bridge => ({ ...bridge, devices: devices.filter(device => device.bridgeId === bridge.id) })) }
+      return { installerVersion: connectorInstallerVersion(), connections: bridges.map(bridge => ({ ...bridge, devices: devices.filter(device => device.bridgeId === bridge.id) })) }
     })
+    if (result instanceof Response) return result
     if ('error' in result) return Response.json(result, { status: 429, headers: { ...headers, 'Retry-After': '60' } })
     return Response.json(result, { headers })
   } catch { return Response.json({ error: 'Pengelolaan koneksi internal tidak tersedia' }, { status: 400, headers }) }

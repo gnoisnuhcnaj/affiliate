@@ -65,6 +65,7 @@ export const teamMembers = pgTable('team_members', {
    * some of them manage affiliate programs.
    */
   canManageAffiliateLinks: boolean('can_manage_affiliate_links').notNull().default(false),
+  canManageDeviceConnections: boolean('can_manage_device_connections').notNull().default(false),
   creatorId: text('creator_id').unique().references((): AnyPgColumn => creators.id, { onDelete: 'restrict' }),
 }, (table) => [check('team_members_account_level_check', sql`${table.accountLevel} is null or ${table.accountLevel} in ('user', 'admin')`)])
 

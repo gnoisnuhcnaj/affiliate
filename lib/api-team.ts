@@ -34,6 +34,7 @@ export interface TeamMemberView {
   /** Explicit page access matrix. Undefined preserves legacy role mapping. */
   pagePermissions?: PagePermissions | null
   /** May edit a product's affiliate links — off by default, admin-granted. */
+  canManageDeviceConnections?: boolean
   canManageAffiliateLinks: boolean
 }
 
@@ -56,6 +57,7 @@ export const memberColumns = {
   pagePermissions: teamMembers.pagePermissions,
   accountLevel: teamMembers.accountLevel,
   canManageAffiliateLinks: teamMembers.canManageAffiliateLinks,
+  canManageDeviceConnections: teamMembers.canManageDeviceConnections,
 }
 
 type MemberRow = {
@@ -72,6 +74,7 @@ type MemberRow = {
   allowedPages: string[] | null
   pagePermissions: unknown
   accountLevel?: unknown
+  canManageDeviceConnections?: boolean
   canManageAffiliateLinks: boolean
 }
 
@@ -98,6 +101,7 @@ function toView(row: MemberRow): TeamMemberView {
     allowedPages,
     pagePermissions: pagePermissions === null ? null : resolveConfiguredUserPermissions({ role, allowedPages, pagePermissions }),
     canManageAffiliateLinks: Boolean(row.canManageAffiliateLinks),
+    canManageDeviceConnections: row.canManageDeviceConnections === true,
   }
 }
 

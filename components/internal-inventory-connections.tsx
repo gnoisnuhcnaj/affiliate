@@ -17,6 +17,7 @@ const timestamp = (value: string | null) => value ? new Date(value).toLocaleStri
 /** Browser management for the server-configured internal workspace, never the legacy control panel. */
 export function InternalInventoryConnections() {
   const [connections, setConnections] = useState<Connection[]>([])
+  const [installerVersion, setInstallerVersion] = useState<string | null>(null)
   const [now, setNow] = useState(0)
   const [pairing, setPairing] = useState<Pairing | null>(null)
   const [name, setName] = useState('')
@@ -28,9 +29,14 @@ export function InternalInventoryConnections() {
   const load = useCallback(async () => {
     try {
       const response = await fetch(endpoint, { cache: 'no-store' })
-      if (!response.ok) throw new Error()
-      const data = await response.json() as { connections: Connection[] }
+      if (!response.ok) {
+        setConnections([]); setPairing(null); setRevoking(null)
+        setError(response.status === 503 ? 'Koneksi perangkat belum tersedia untuk workspace ini. Hubungi pengelola sistem untuk memeriksa konfigurasi.' : response.status === 403 ? 'Status koneksi belum dapat dimuat. Anda tidak memiliki izin Kelola koneksi perangkat.' : 'Status koneksi belum dapat dimuat. Periksa sesi dan coba lagi.')
+        return
+      }
+      const data = await response.json() as { connections: Connection[]; installerVersion?: string }
       if (!Array.isArray(data.connections)) throw new Error()
+      setInstallerVersion(data.installerVersion ?? null)
       setConnections(data.connections); setNow(Date.now()); setError('')
     } catch { setError('Status koneksi belum dapat dimuat. Diperlukan izin Kelola Accounts dan konfigurasi internal yang siap.') }
     finally { setLoading(false) }
@@ -75,8 +81,9 @@ export function InternalInventoryConnections() {
   return <Card>
     <CardHeader><CardTitle>Koneksi Windows internal</CardTitle><CardDescription>Hanya identitas dan status Android yang dipilih. Tidak membaca layar, mengendalikan HP, atau mengirim posting.</CardDescription></CardHeader>
     <CardContent className="flex min-w-0 flex-col gap-4">
-      <FieldGroup><Field data-invalid={invalidName || undefined}><FieldLabel htmlFor="inventory-connection-name">Nama komputer</FieldLabel><Input id="inventory-connection-name" value={name} onChange={event => setName(event.target.value)} aria-invalid={invalidName || undefined} disabled={busy} />{invalidName && <FieldError>Isi nama komputer, maksimal 100 karakter.</FieldError>}</Field><Button type="button" disabled={busy} onClick={() => void create()}>Buat pairing Windows</Button></FieldGroup>
-      {pairing && <Field><FieldLabel>Berkas pairing sekali pakai</FieldLabel><FieldDescription>Berlaku sampai {timestamp(pairing.expiresAt)}. Buka connector dengan mode --internal-inventory, pilih adb.exe, lalu Hubungkan status perangkat. Berkas ini rahasia; hapus manual setelah digunakan. Kode tidak dapat ditampilkan ulang setelah halaman ditutup.</FieldDescription><Button type="button" variant="outline" disabled={busy} onClick={download}>Unduh pairing internal</Button></Field>}
+      {!loading && !error && <Field><FieldLabel>1. Pasang connector di PC Windows</FieldLabel><FieldDescription>{installerVersion ? `Windows 64-bit · versi ${installerVersion}. Unduh dan instal sekali di komputer yang akan disambungkan.` : 'Installer Windows belum tersedia. Jika connector sudah terpasang, lanjutkan ke pairing.'}</FieldDescription>{installerVersion && <Button variant="outline" asChild><a href={`${endpoint}?download=windows`}>Unduh Affiliate Phone Connector untuk Windows (.exe)</a></Button>}</Field>}
+      {!loading && !error && <FieldGroup><FieldDescription>2. Buat pairing untuk komputer ini. Jika sudah terhubung, tidak perlu pairing ulang.</FieldDescription><Field data-invalid={invalidName || undefined}><FieldLabel htmlFor="inventory-connection-name">Nama komputer</FieldLabel><Input id="inventory-connection-name" value={name} onChange={event => setName(event.target.value)} aria-invalid={invalidName || undefined} disabled={busy} />{invalidName && <FieldError>Isi nama komputer, maksimal 100 karakter.</FieldError>}</Field><Button type="button" disabled={busy} onClick={() => void create()}>Buat pairing Windows</Button></FieldGroup>}
+      {!error && pairing && <Field><FieldLabel>Berkas pairing sekali pakai</FieldLabel><FieldDescription>Berlaku sampai {timestamp(pairing.expiresAt)}. Buka Affiliate Phone Connector di Windows, ikuti panduan USB, lalu pilih berkas pairing ini. Berkas ini rahasia; hapus manual setelah digunakan. Kode tidak dapat ditampilkan ulang setelah halaman ditutup.</FieldDescription><Button type="button" variant="outline" disabled={busy} onClick={download}>Unduh pairing internal</Button></Field>}
       {error && <FieldError>{error}</FieldError>}
       <Button type="button" variant="outline" disabled={busy} onClick={() => void load()}>Refresh status koneksi</Button>
       {loading && <FieldDescription>Memuat koneksi…</FieldDescription>}

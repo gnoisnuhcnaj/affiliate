@@ -20,6 +20,13 @@ it('validates an empty name on click and sends only the entered name, not worksp
   await screen.findByRole('button', { name: 'Unduh pairing internal' })
   expect(fetcher).toHaveBeenCalledWith('/api/internal-inventory/connections', expect.objectContaining({ body: JSON.stringify({ action: 'create', name: 'Office PC' }) }))
 })
+it('distinguishes an unavailable workspace from an empty or offline device list', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 503 })))
+  render(<InternalInventoryConnections />)
+  await screen.findByText(/Koneksi perangkat belum tersedia untuk workspace ini/)
+  expect(screen.queryByRole('button', { name: 'Buat pairing Windows' })).toBeNull()
+  expect(screen.queryByText('Belum ada komputer yang dipasangkan.')).toBeNull()
+})
 it('requires confirmation before revoking and refetches status after success', async () => {
   let revoked = false
   const fetcher = vi.fn(async (_url, init?: RequestInit) => {

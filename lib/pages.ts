@@ -180,8 +180,13 @@ export function pagePermissionsRevision(permissions: Record<PageKey, PagePermiss
   return JSON.stringify(Object.fromEntries(ALL_PAGE_KEYS.map((page) => [page, permissions[page as PageKey]])))
 }
 
-export function accountAccessRevision(storedAccountLevel: unknown, accountLevel: SelectableAccountLevel, permissions: Record<PageKey, PagePermission>): string {
-  return JSON.stringify({ storedAccountLevel: storedAccountLevel ?? null, accountLevel, pagePermissions: JSON.parse(pagePermissionsRevision(permissions)) as Record<PageKey, PagePermission> })
+export function canManageDeviceConnections(member: PageAccessMember & { canManageDeviceConnections?: boolean }): boolean {
+  return hasPagePermission(member, '/accounts', 'manage') && (member.accountLevel === 'founder' ||
+    (member.accountLevel === 'admin' && member.canManageDeviceConnections === true))
+}
+
+export function accountAccessRevision(storedAccountLevel: unknown, accountLevel: SelectableAccountLevel, permissions: Record<PageKey, PagePermission>, deviceGrant = false): string {
+  return JSON.stringify({ storedAccountLevel: storedAccountLevel ?? null, accountLevel, deviceGrant, pagePermissions: JSON.parse(pagePermissionsRevision(permissions)) as Record<PageKey, PagePermission> })
 }
 
 /** Configured User matrix, never the effective all-Manage Admin/Founder view. */

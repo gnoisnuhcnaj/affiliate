@@ -6,6 +6,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/motion/tabs'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Switch } from '@/components/ui/switch'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Badge } from '@/components/reui/badge'
 import { PAGE_ACCESS_GROUPS, type PagePermission, type PagePermissions } from '@/lib/pages'
@@ -18,6 +19,7 @@ const LEVELS: { value: PagePermission; label: string }[] = [
 interface AccessResponse {
   member: { id: string; name: string; accountLevel: 'founder' | 'admin' | 'user' }
   pagePermissions: PagePermissions
+  canManageDeviceConnections: boolean
   revision: string
 }
 
@@ -37,6 +39,7 @@ function TeamAccessContent({ member, onClose, onChanged }: {
   onChanged?: () => unknown | Promise<unknown>
 }) {
   const [loaded, setLoaded] = useState<AccessResponse | null>(null)
+  const [deviceGrant, setDeviceGrant] = useState(false)
   const [permissions, setPermissions] = useState<PagePermissions>({})
   const [accountLevel, setAccountLevel] = useState<'user' | 'admin'>('user')
   const [error, setError] = useState('')
@@ -52,6 +55,7 @@ function TeamAccessContent({ member, onClose, onChanged }: {
       if (controller.signal.aborted) return
       setLoaded(data)
       setPermissions(data.pagePermissions)
+      setDeviceGrant(data.canManageDeviceConnections === true)
       setAccountLevel(data.member.accountLevel === 'admin' ? 'admin' : 'user')
       setError('')
       setConflict(false)
@@ -65,7 +69,7 @@ function TeamAccessContent({ member, onClose, onChanged }: {
     if (!loaded || founder || (accountLevel === 'user' && allHidden) || saving) return
     setSaving(true)
     try {
-      const response = await fetch(`/api/team/${member.id}/access`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ accountLevel, pagePermissions: permissions, expectedRevision: loaded.revision }) })
+      const response = await fetch(`/api/team/${member.id}/access`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ accountLevel, pagePermissions: permissions, expectedRevision: loaded.revision, ...(accountLevel === 'admin' && { canManageDeviceConnections: deviceGrant }) }) })
       const result: { error?: string } = await response.json()
       if (!response.ok) { setError(result.error ?? 'Akses belum dapat disimpan.'); setConflict(response.status === 409); return }
       clearCurrentUserCache()
@@ -79,6 +83,7 @@ function TeamAccessContent({ member, onClose, onChanged }: {
     <DialogHeader><DialogTitle>Akses · {member.name}</DialogTitle></DialogHeader>
     {!loaded ? error ? <FieldError>{error}<Button variant="outline" size="sm" onClick={() => setRetry(value => value + 1)}>Coba lagi</Button></FieldError> : <div className="flex flex-col gap-3"><Skeleton className="h-12 w-full" /><Skeleton className="h-12 w-full" /><Skeleton className="h-12 w-full" /></div> : <FieldGroup>
       <Field className="flex-col items-start gap-2 sm:flex-row sm:items-center sm:gap-3 sm:*:w-auto"><FieldLabel id="access-account-level" className="shrink-0 sm:basis-28">Level akun</FieldLabel>{founder ? <Badge variant="outline">Founder</Badge> : <Tabs variant="pill" value={accountLevel} onValueChange={value => { setAccountLevel(value as 'user' | 'admin'); setError('') }}><TabsList aria-labelledby="access-account-level"><TabsTrigger value="user" disabled={saving}>User</TabsTrigger><TabsTrigger value="admin" disabled={saving}>Admin</TabsTrigger></TabsList></Tabs>}</Field>
+      {!founder && accountLevel === 'admin' && <Field orientation="horizontal"><Switch id="access-device-connections" checked={deviceGrant} onCheckedChange={setDeviceGrant} disabled={saving} /><FieldLabel htmlFor="access-device-connections">Kelola koneksi perangkat</FieldLabel></Field>}
       {PAGE_ACCESS_GROUPS.flatMap(group => group.pages).map(page => <Field key={page.key} className="flex-col items-start gap-2 sm:flex-row sm:items-center sm:gap-3 sm:*:w-auto">
           <FieldLabel className="shrink-0 sm:basis-28" id={`access-label-${page.key.replace(/\W/g, '') || 'overview'}`}>{page.label}</FieldLabel>
           <Tabs variant="pill" value={founder || accountLevel === 'admin' ? 'manage' : permissions[page.key] ?? 'hide'} onValueChange={value => { setPermissions(before => ({ ...before, [page.key]: value as PagePermission })); setError('') }} className="min-w-0">

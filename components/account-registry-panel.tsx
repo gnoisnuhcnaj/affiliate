@@ -44,7 +44,8 @@ import { DataGridTableVirtual } from '@/components/reui/data-grid/data-grid-tabl
 import type { AccountView } from '@/lib/api-accounts'
 import { MobileNavigationAvatar } from '@/components/mobile-navigation'
 import { useCurrentUser } from '@/hooks/use-current-user'
-import { hasPagePermission } from '@/lib/pages'
+import { canManageDeviceConnections, hasPagePermission } from '@/lib/pages'
+import { InternalInventoryConnections } from './internal-inventory-connections'
 import { ACCOUNTS_API, AUTOMATE_TOOLS_API } from '@/lib/api-paths'
 import { AccountFormDialog } from './account-form-dialog'
 import { AccountHistoryDialog } from './account-history-dialog'
@@ -259,6 +260,7 @@ export function AccountRegistryPanel() {
       <TabsList variant="line">
         <TabsTrigger value="akun">Account</TabsTrigger>
         <TabsTrigger value="tools">Automate Tools</TabsTrigger>
+        {user && canManageDeviceConnections(user) && <TabsTrigger value="devices">Koneksi perangkat</TabsTrigger>}
       </TabsList>
 
       <TabsContent value="akun" className="flex flex-col gap-4">
@@ -315,6 +317,7 @@ export function AccountRegistryPanel() {
           No heading of its own: the active tab already says "Automate Tools" in
           the tab strip right above, and the page title sits above that. A third
           line repeating the same two words pushed the cards down for nothing. */}
+      {user && canManageDeviceConnections(user) && <TabsContent value="devices"><InternalInventoryConnections /></TabsContent>}
       <TabsContent value="tools" className="flex flex-col gap-4">
         <AutomateToolsPanel canManage={canManage} />
       </TabsContent>
