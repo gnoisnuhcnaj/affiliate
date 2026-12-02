@@ -1,0 +1,34 @@
+{
+  "name": "affiliate-device-connector-pilot",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Unsigned single-owner read-only Windows connector test",
+  "main": "dist/main.cjs",
+  "scripts": {
+    "preflight": "node preflight.mjs",
+    "bundle": "node preflight.mjs && node build.mjs",
+    "pack:customer": "node preflight.mjs --installer && node build.mjs --customer && electron-builder --config customer-builder.json --win nsis --x64 --publish never",
+    "pack:unpacked": "pnpm bundle && electron-builder --win --x64 --dir --publish never",
+    "pack:win": "node preflight.mjs --installer && pnpm bundle && electron-builder --win nsis --x64 --publish never"
+  },
+  "dependencies": {
+    "@mobilenext/mobile-mcp": "1.0.17",
+    "@modelcontextprotocol/sdk": "1.32.1",
+    "zod": "4.4.3"
+  },
+  "devDependencies": {
+    "electron": "39.2.7",
+    "electron-builder": "26.18.0",
+    "esbuild": "0.25.12"
+  },
+  "build": {
+    "appId": "local.deviceconnector.pilot",
+    "productName": "Device Connector TEST",
+    "asar": false,
+    "npmRebuild": false,
+    "directories": { "output": "release" },
+    "files": ["dist/**", "package.json", "node_modules/**"],
+    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "signAndEditExecutable": false },
+    "nsis": { "oneClick": false, "perMachine": false, "allowElevation": false, "allowToChangeInstallationDirectory": true, "artifactName": "device-connector-UNSIGNED-TEST-${version}-${arch}.${ext}" }
+  }
+}
