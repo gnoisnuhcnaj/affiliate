@@ -1,0 +1,10 @@
+{
+  "extends": "./customer-builder.json",
+  "appId": "com.livougroup.affiliate.device-status-internal-test",
+  "productName": "Affiliate Phone Connector - UJI INTERNAL",
+  "extraMetadata": { "main": "dist-customer/main.cjs", "name": "livou-device-status-internal-test", "description": "Uji internal status perangkat Android - bukan untuk distribusi customer" },
+  "directories": { "output": "release-internal-test" },
+  "forceCodeSigning": false,
+  "win": { "signAndEditExecutable": false },
+  "nsis": { "runAfterFinish": false, "artifactName": "Affiliate-Phone-Connector-UJI-INTERNAL-UNSIGNED-${version}-win-x64.exe" }
+}

@@ -1,0 +1,49 @@
+name: Installer Windows - Uji Internal
+on:
+  push:
+    branches: [ci/windows-internal-test]
+    paths: ['.github/workflows/windows-internal-test.yml', 'apps/device-connector/internal-test-builder.json']
+permissions:
+  contents: read
+jobs:
+  internal-test:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: apps/device-connector
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install locked dependencies
+        run: |
+          npm install --global pnpm@12.11.2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm install --frozen-lockfile
+      - name: Package status-only connector for internal Windows test
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          node preflight.mjs --installer
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node build.mjs --customer
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm exec electron-builder --config internal-test-builder.json --win nsis --x64 --publish never
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $files = @(Get-ChildItem release-internal-test/Affiliate-Phone-Connector-UJI-INTERNAL-UNSIGNED-*-win-x64.exe)
+          if ($files.Count -ne 1) { throw 'Expected one internal installer.' }
+          $hash = (Get-FileHash -Algorithm SHA256 $files[0].FullName).Hash
+          "$hash  $($files[0].Name)" | Set-Content -Encoding ascii release-internal-test/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UJI-INTERNAL-UNSIGNED-${{ github.sha }}
+          path: |
+            apps/device-connector/release-internal-test/Affiliate-Phone-Connector-UJI-INTERNAL-UNSIGNED-*-win-x64.exe
+            apps/device-connector/release-internal-test/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 3
