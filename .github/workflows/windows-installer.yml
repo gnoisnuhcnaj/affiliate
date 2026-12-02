@@ -1,0 +1,55 @@
+name: Buat Installer Windows
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  installer:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-2022
+    environment: windows-signing
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check connector source
+        run: |
+          if (!(Test-Path apps/device-connector/customer-builder.json)) { throw 'Source connector customer belum ada pada commit ini.' }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install locked connector dependencies
+        working-directory: apps/device-connector
+        run: |
+          npm install --global pnpm@12.11.2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm install --frozen-lockfile
+      - name: Build signed customer installer
+        working-directory: apps/device-connector
+        env:
+          WIN_CSC_LINK: ${{ secrets.WINDOWS_SIGNING_PFX_BASE64 }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PFX_PASSWORD }}
+          EXPECTED_SIGNER: ${{ vars.WINDOWS_SIGNER_THUMBPRINT }}
+        run: |
+          if (!$env:WIN_CSC_LINK -or !$env:WIN_CSC_KEY_PASSWORD -or $env:EXPECTED_SIGNER -notmatch '^[0-9a-fA-F]{40}$') { throw 'Signing belum dikonfigurasi. Tidak membuat installer tanpa tanda tangan.' }
+          pnpm pack:customer
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $file = Get-Item "release-customer/Livou-Status-Perangkat-$version-win-x64.exe"
+          $sig = Get-AuthenticodeSignature -FilePath $file.FullName
+          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Thumbprint -ne $env:EXPECTED_SIGNER) { throw 'Signature installer atau identitas penerbit tidak cocok.' }
+          $hash = (Get-FileHash -Algorithm SHA256 -Path $file.FullName).Hash
+          "$hash  $($file.Name)" | Set-Content -Encoding ascii release-customer/SHA256SUMS.txt
+      - name: Save internal test artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-windows-x64-${{ github.sha }}
+          path: |
+            apps/device-connector/release-customer/Livou-Status-Perangkat-*-win-x64.exe
+            apps/device-connector/release-customer/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
