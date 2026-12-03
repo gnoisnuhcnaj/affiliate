@@ -172,7 +172,10 @@ function autoEnabled() {
   if (!autoAvailable()) return false
   const options = loginOptions()
   // Electron 39 parses the lookup path as a command line; quote names with spaces.
-  return app.getLoginItemSettings({ ...options, path: `"${options.path}"` }).launchItems.some(item => item.enabled && item.scope === 'user' && item.name === options.name && item.path.toLowerCase() === options.path.toLowerCase() && item.args.length === options.args.length && item.args.every((arg, i) => arg === options.args[i]))
+  // launchItems.args uses Chromium GetArgs(), which omits --switches. It cannot
+  // prove startup flags. Entry approval is not authority: automatic resume also
+  // requires --resume-status, internal mode and encrypted device-bound consent.
+  return app.getLoginItemSettings({ ...options, path: `"${options.path}"` }).launchItems.some(item => item.enabled && item.scope === 'user' && item.name === options.name && item.path.toLowerCase() === options.path.toLowerCase())
 }
 async function adbFingerprint(executable) {
   const hash = createHash('sha256')
@@ -187,7 +190,7 @@ async function changeAutoResume(enabled) {
   const saved = await store.load()
   if (!saved && enabled) throw new Error('Pasangkan perangkat terlebih dahulu')
   if (saved) await store.save({ ...saved, autoResumeAdbHash: enabled ? await adbFingerprint(saved.adbExecutable) : undefined })
-  app.setLoginItemSettings({ ...loginOptions(), openAtLogin: enabled })
+  app.setLoginItemSettings({ ...loginOptions(), path: `"${process.execPath}"`, openAtLogin: enabled })
   updateTray()
 }
 async function beginInventory(client, token, selectedSerial) {
@@ -199,10 +202,22 @@ async function beginInventory(client, token, selectedSerial) {
   status = report.status; updateTray()
   timer = setTimeout(() => { void tick() }, report.delay)
 }
+async function diagnoseAutoResume() {
+  if (!internalInventoryMode) return
+  let message = `Versi aplikasi: ${app.getVersion()}\nArgumen startup: ${process.argv.includes('--resume-status') ? 'ada' : 'tidak ada'}\n`
+  try {
+    message += `Startup Windows cocok dan diizinkan: ${autoEnabled() ? 'ya' : 'tidak'}\n`
+    const saved = await createInventoryCredentialStore(root, safeStorage).load()
+    message += `Koneksi tersimpan: ${saved ? 'ada' : 'tidak ada'}\nPersetujuan otomatis tersimpan: ${saved?.autoResumeAdbHash ? 'ada' : 'tidak ada'}\n`
+    if (saved?.autoResumeAdbHash) message += `Integritas ADB: ${await adbFingerprint(saved.adbExecutable) === saved.autoResumeAdbHash ? 'cocok' : 'berubah'}\n`
+  } catch { message += 'Pemeriksaan penyimpanan atau ADB belum berhasil.\n' }
+  await dialog.showMessageBox({ type: 'info', title: 'Diagnosis sambungan otomatis', message, buttons: ['Tutup'] })
+}
 async function resumeInventory(automatic = false) {
-  if (!internalInventoryMode || active || runner || stopping || (automatic && !autoEnabled())) return
+  if (!internalInventoryMode || active || runner || stopping) return
+  if (automatic && !autoEnabled()) { status = 'Otomatis ditahan · pengaturan startup belum cocok'; updateTray(); return }
   const saved = await createInventoryCredentialStore(root, safeStorage).load()
-  if (automatic && !saved?.autoResumeAdbHash) return
+  if (automatic && !saved?.autoResumeAdbHash) { status = 'Otomatis ditahan · persetujuan tersimpan belum ada'; updateTray(); return }
   if (automatic && await adbFingerprint(saved.adbExecutable) !== saved.autoResumeAdbHash) throw new Error('ADB berubah; periksa Platform-Tools sebelum mengaktifkan kembali sambungan otomatis.')
   if (!saved) { await dialog.showMessageBox({ type: 'info', message: 'Belum ada koneksi tersimpan. Hubungkan status perangkat terlebih dahulu.' }); return }
   if (!automatic) {
@@ -466,6 +481,7 @@ function updateTray() {
       : inventoryMode
         ? [{ label: internalInventoryMode ? 'Hubungkan status perangkat' : 'Hubungkan status perangkat staging', enabled, click: guarded(customerStatus ? customerConnect : reportInventory) }, ...(internalInventoryMode ? [{ label: 'Lanjutkan koneksi tersimpan', enabled, click: guarded(resumeInventory) }] : [])]
         : [{ label: 'Impor pairing', enabled, click: guarded(importPairing) }, { label: 'Mulai kontrol Mobile MCP', enabled, click: guarded(start) }]
+  if (internalInventoryMode) modeActions.push({ label: 'Diagnosis sambungan otomatis', enabled: !operationBusy && !stopping, click: guarded(diagnoseAutoResume) })
   if (autoAvailable()) modeActions.push({ type: 'checkbox', label: 'Sambungkan otomatis saat masuk Windows', checked: autoEnabled(), enabled: !operationBusy && !stopping, click: item => guarded(() => changeAutoResume(item.checked))() })
   tray.setToolTip(`Device Connector ${catalogMode ? 'CATALOG TEST' : launchMode ? 'LAUNCH TEST' : internalInventoryMode ? 'Status perangkat' : inventoryMode ? 'INVENTORY TEST' : 'TEST'} · ${status}`)
   tray.setContextMenu(Menu.buildFromTemplate([{ label: status, enabled: false }, { label: 'Pilih adb.exe', enabled, click: guarded(selectAdb) }, { label: 'Diagnosis USB', enabled, click: guarded(diagnoseAdb) }, ...modeActions, { label: 'Hentikan', enabled: !stopping && (!!runner || !!sessionAbort && !sessionAbort.signal.aborted), click: () => { void stop().then(() => { status = 'Dihentikan'; updateTray() }) } }, { type:'separator' }, { label:'Keluar', click: () => app.quit() }]))

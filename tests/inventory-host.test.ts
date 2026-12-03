@@ -15,7 +15,7 @@ const token = `wbridge_${bridgeId}_${'b'.repeat(43)}`
 const adbExecutable = 'C:\\tools\\adb.exe'
 const device = { id: 'ANDROID-A', name: 'Office Android', state: 'online' }
 
-const loginState = (enabled: boolean) => ({ launchItems: [{ enabled, scope: 'user', name: 'AffiliateInventoryStatus', path: 'C:\\app\\connector.exe', args: ['--internal-inventory', '--resume-status'] }] })
+const loginState = (enabled: boolean) => ({ launchItems: [{ enabled, scope: 'user', name: 'AffiliateInventoryStatus', path: 'C:\\app\\connector.exe', args: [] as string[] }] })
 async function host(internal = true) {
   const root = await mkdtemp(path.join(tmpdir(), 'inventory-host-'))
   roots.push(root)
@@ -28,7 +28,7 @@ async function host(internal = true) {
   const client = { pair: vi.fn(async () => ({ token })), heartbeat: vi.fn(async () => {}) }
   const mcp = { listDevices: vi.fn(async () => [device]) }
   const reporter = { runOnce: vi.fn(async () => { await client.heartbeat(); return { status: 'Terhubung', delay: 10000 } }) }
-  const dialog = { showOpenDialog: vi.fn(async () => ({ canceled: false, filePaths: ['pairing.json'] })), showMessageBox: vi.fn(async () => ({ response: 1 })) }
+  const dialog = { showOpenDialog: vi.fn(async () => ({ canceled: false, filePaths: ['pairing.json'] })), showMessageBox: vi.fn(async (_options: unknown) => ({ response: 1 })) }
   const boundedFile = vi.fn(async (filename: string) => filename === 'pairing.json'
     ? Buffer.from(JSON.stringify({ origin, bridgeId, code: `wpair_${'c'.repeat(32)}` }))
     : Buffer.from([0x4d, 0x5a]))
@@ -39,7 +39,7 @@ async function host(internal = true) {
   const createReporter = vi.fn(() => reporter)
   const menu = vi.fn()
   const context = {
-    path: path.win32, process: { execPath: 'C:\\app\\connector.exe' }, createHash, root, safeStorage, createInventoryCredentialStore, z, fetch,
+    path: path.win32, process: { execPath: 'C:\\app\\connector.exe', argv: ['connector.exe', '--resume-status'] }, createHash, root, safeStorage, createInventoryCredentialStore, z, fetch,
     customerStatus: false, internalInventoryMode: internal, inventoryMode: true, catalogMode: false, launchMode: false,
     adbExecutable, active: undefined, runner: undefined, stopping: false, operationBusy: false,
     sessionAbort: new AbortController(), status: '', timer: undefined, mcp,
@@ -48,13 +48,13 @@ async function host(internal = true) {
     createWorkspaceInventoryClient: createClient, createWorkspaceInventoryReporter: createReporter,
     connectMobileMcp: connect, stop, setTimeout, tick: vi.fn(),
     tray: { setToolTip: vi.fn(), setContextMenu: vi.fn() }, Menu: { buildFromTemplate: menu },
-    guarded: (fn: unknown) => fn, selectAdb: vi.fn(), diagnoseAdb: vi.fn(), app: { quit: vi.fn(), isPackaged: true, getLoginItemSettings: vi.fn((_options: { path: string }) => loginState(false)), setLoginItemSettings: vi.fn() },
+    guarded: (fn: unknown) => fn, selectAdb: vi.fn(), diagnoseAdb: vi.fn(), app: { getVersion: () => '0.1.1', quit: vi.fn(), isPackaged: true, getLoginItemSettings: vi.fn((_options: { path: string }) => loginState(false)), setLoginItemSettings: vi.fn() },
   }
   // Execute the real host functions with only their Electron/MCP/I/O dependencies replaced.
   const inventoryFunctions = source.slice(source.indexOf('const loginOptions ='), source.indexOf('async function startWorkspaceLaunch()'))
   const trayFunction = source.slice(source.indexOf('function updateTray()'), source.indexOf("app.on('window-all-closed'"))
-  const api = runInNewContext(`${inventoryFunctions}\n${trayFunction}\n({ reportInventory, resumeInventory, changeAutoResume, updateTray })`, context) as {
-    reportInventory(): Promise<void>; resumeInventory(automatic?: boolean): Promise<void>; changeAutoResume(enabled: boolean): Promise<void>; updateTray(): void
+  const api = runInNewContext(`${inventoryFunctions}\n${trayFunction}\n({ reportInventory, resumeInventory, changeAutoResume, diagnoseAutoResume, updateTray })`, context) as {
+    diagnoseAutoResume(): Promise<void>; reportInventory(): Promise<void>; resumeInventory(automatic?: boolean): Promise<void>; changeAutoResume(enabled: boolean): Promise<void>; updateTray(): void
   }
   return { ...api, context, root, safeStorage, client, reporter, dialog, boundedFile, connect, stop, setTimeout, createClient, createReporter, menu }
 }
@@ -161,8 +161,32 @@ it('quotes the lookup executable path so Electron can match installed names cont
   await h.changeAutoResume(true)
   h.context.runner = undefined
   await h.resumeInventory(true)
+  expect(h.context.app.setLoginItemSettings).toHaveBeenCalledWith(expect.objectContaining({ path: '"C:\\app\\Affiliate Phone Connector.exe"', openAtLogin: true }))
   expect(h.context.app.getLoginItemSettings).toHaveBeenCalledWith(expect.objectContaining({ path: '"C:\\app\\Affiliate Phone Connector.exe"' }))
   expect(h.connect).toHaveBeenCalledTimes(2)
+})
+it('explains blocked startup and reports only coarse diagnostic values without credential or device identifiers', async () => {
+  const h = await host()
+  await h.reportInventory()
+  h.context.runner = undefined
+  await h.resumeInventory(true)
+  expect(h.context.status).toContain('pengaturan startup belum cocok')
+  await h.diagnoseAutoResume()
+  const payload = h.dialog.showMessageBox.mock.calls.at(-1)?.[0] as unknown as { message: string }
+  expect(payload.message).toContain('Persetujuan otomatis tersimpan: tidak ada')
+  for (const secret of [token, bridgeId, device.id, origin, adbExecutable]) expect(payload.message).not.toContain(secret)
+})
+it('does not accept another login entry, another executable, machine scope or disabled startup', async () => {
+  const h = await host()
+  await h.reportInventory()
+  await h.changeAutoResume(true)
+  h.context.runner = undefined
+  const valid = loginState(true).launchItems[0]
+  for (const patch of [{name:'OtherApp'}, {path:'C:\\other\\connector.exe'}, {scope:'machine'}, {enabled:false}]) {
+    h.context.app.getLoginItemSettings.mockReturnValue({launchItems:[{...valid,...patch}]})
+    await h.resumeInventory(true)
+  }
+  expect(h.connect).toHaveBeenCalledTimes(1)
 })
 it('refuses resume when the saved ADB is missing or no longer a Windows executable', async () => {
   const h = await host()
