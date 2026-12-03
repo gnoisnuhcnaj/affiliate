@@ -1,6 +1,6 @@
 {
   "name": "affiliate-device-connector-pilot",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Unsigned single-owner read-only Windows connector test",
   "main": "dist/main.cjs",

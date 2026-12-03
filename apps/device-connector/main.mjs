@@ -171,7 +171,8 @@ const autoAvailable = () => internalInventoryMode && !launchMode && !catalogMode
 function autoEnabled() {
   if (!autoAvailable()) return false
   const options = loginOptions()
-  return app.getLoginItemSettings(options).launchItems.some(item => item.enabled && item.scope === 'user' && item.name === options.name && item.path.toLowerCase() === options.path.toLowerCase() && item.args.length === options.args.length && item.args.every((arg, i) => arg === options.args[i]))
+  // Electron 39 parses the lookup path as a command line; quote names with spaces.
+  return app.getLoginItemSettings({ ...options, path: `"${options.path}"` }).launchItems.some(item => item.enabled && item.scope === 'user' && item.name === options.name && item.path.toLowerCase() === options.path.toLowerCase() && item.args.length === options.args.length && item.args.every((arg, i) => arg === options.args[i]))
 }
 async function adbFingerprint(executable) {
   const hash = createHash('sha256')

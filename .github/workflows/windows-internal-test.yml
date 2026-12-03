@@ -2,7 +2,7 @@ name: Installer Windows - Uji Internal
 on:
   push:
     branches: [ci/windows-internal-test]
-    paths: ['.github/workflows/windows-internal-test.yml', 'apps/device-connector/internal-test-builder.json', 'apps/device-connector/pnpm-workspace.yaml']
+    paths: ['.github/workflows/windows-internal-test.yml', 'apps/device-connector/internal-test-builder.json', 'apps/device-connector/pnpm-workspace.yaml', 'apps/device-connector/main.mjs', 'apps/device-connector/package.json']
 permissions:
   contents: read
 jobs:

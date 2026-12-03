@@ -48,7 +48,7 @@ async function host(internal = true) {
     createWorkspaceInventoryClient: createClient, createWorkspaceInventoryReporter: createReporter,
     connectMobileMcp: connect, stop, setTimeout, tick: vi.fn(),
     tray: { setToolTip: vi.fn(), setContextMenu: vi.fn() }, Menu: { buildFromTemplate: menu },
-    guarded: (fn: unknown) => fn, selectAdb: vi.fn(), diagnoseAdb: vi.fn(), app: { quit: vi.fn(), isPackaged: true, getLoginItemSettings: vi.fn(() => loginState(false)), setLoginItemSettings: vi.fn() },
+    guarded: (fn: unknown) => fn, selectAdb: vi.fn(), diagnoseAdb: vi.fn(), app: { quit: vi.fn(), isPackaged: true, getLoginItemSettings: vi.fn((_options: { path: string }) => loginState(false)), setLoginItemSettings: vi.fn() },
   }
   // Execute the real host functions with only their Electron/MCP/I/O dependencies replaced.
   const inventoryFunctions = source.slice(source.indexOf('const loginOptions ='), source.indexOf('async function startWorkspaceLaunch()'))
@@ -152,6 +152,17 @@ it('requires both the Windows login setting and opt-in bound to the saved device
   expect(restarted.client.pair).not.toHaveBeenCalled()
   await h.changeAutoResume(false)
   expect((await createInventoryCredentialStore(h.root, h.safeStorage).load())?.autoResumeAdbHash).toBeUndefined()
+})
+it('quotes the lookup executable path so Electron can match installed names containing spaces', async () => {
+  const h = await host()
+  h.context.process.execPath = 'C:\\app\\Affiliate Phone Connector.exe'
+  h.context.app.getLoginItemSettings.mockImplementation(options => ({ launchItems: options.path === '"C:\\app\\Affiliate Phone Connector.exe"' ? [{ ...loginState(true).launchItems[0], path: h.context.process.execPath }] : [] }))
+  await h.reportInventory()
+  await h.changeAutoResume(true)
+  h.context.runner = undefined
+  await h.resumeInventory(true)
+  expect(h.context.app.getLoginItemSettings).toHaveBeenCalledWith(expect.objectContaining({ path: '"C:\\app\\Affiliate Phone Connector.exe"' }))
+  expect(h.connect).toHaveBeenCalledTimes(2)
 })
 it('refuses resume when the saved ADB is missing or no longer a Windows executable', async () => {
   const h = await host()
