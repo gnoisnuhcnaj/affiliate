@@ -294,6 +294,20 @@ Ganti API key hanya untuk owner/org sama. Arsip mematikan publikasi baru tetapi 
 
 Cara praktis: **Configuration → Object storage** di dashboard openship → pilih provider (Cloudflare R2 eksternal atau MinIO) → **Test & connect** memvalidasi kredensial dengan objek uji. Pastikan nama env yang ditulis sesuai `S3_*` di atas (connector menulis env standar openship; sesuaikan bila beda), dan `S3_PUBLIC_URL` tetap perlu ditambahkan manual di Environment variables karena connector tidak membuatnya.
 
+## Env vars Native Mobile MCP (opsional — ADR-0072/0074)
+
+Cakupan fitur ini adalah **single-workspace opt-in** (default nonaktif; customer multi-company tetap tertutup). Tiga connection string di bawah wajib memakai tiga login Postgres runtime terbatas yang berbeda (`affiliate_native_{user,machine,authority}_runtime`, tanpa superuser/owner/BYPASSRLS dan tidak boleh berbagi login dengan `DATABASE_URL` atau `AGENT_RUNTIME_DATABASE_URL`). Hak akses role mengikuti template di `scripts/native-control-staging-grants.sql` dan `scripts/native-authority-staging-grants.sql` (dengan kredensial SCRAM tersendiri melalui prosedur provisioning operator, bukan auto-migrate aplikasi).
+
+| Var | Nilai / Format | Keterangan |
+|---|---|---|
+| `NATIVE_MCP_CONTROL_ENABLED` | `false` (default) / `true` | Gate opt-in eksplisit. Bila bukan `true`, seluruh endpoint `/api/agent-mcp/native*` dan `/api/internal-native` fail-closed (`503`, kecuali discovery root fallback `404`). |
+| `NATIVE_MCP_WORKSPACE_ID` | ID workspace aktif (mis. `ws_...`) | Workspace tunggal yang diikat server. Wajib sama dengan `INTERNAL_INVENTORY_WORKSPACE_ID` bila inventory internal aktif. |
+| `NATIVE_MCP_USER_DATABASE_URL` | `postgresql://<user_role>:***@<host>:5432/<db>` | Pool web/user untuk grant kontrol, DCR `agent_clients`, sesi MCP, dan OAuth consent/token (`affiliate_native_user_runtime`). |
+| `NATIVE_MCP_MACHINE_DATABASE_URL` | `postgresql://<machine_role>:***@<host>:5432/<db>` | Pool mesin untuk outbound connector `/api/internal-native` (claim, checkpoint, complete job; `affiliate_native_machine_runtime`). |
+| `NATIVE_MCP_AUTHORITY_DATABASE_URL` | `postgresql://<authority_role>:***@<host>:5432/<db>` | Pool read-only (`default_transaction_read_only=on`) untuk recheck otoritas user/grant/device sebelum dispatch (`affiliate_native_authority_runtime`). |
+| `NATIVE_MCP_HOST_PLATFORM` | `win32` / `posix` | Identitas platform host connector yang dipercaya server untuk normalisasi path sandbox file relatif. |
+| `NATIVE_MCP_HOST_CWD` | Path absolut host (mis. `C:\...` untuk `win32`) | Direktori kerja sandbox host connector; wajib path absolut sesuai `NATIVE_MCP_HOST_PLATFORM`. |
+
 ## Sambungkan Buffer dari dashboard (ADR-0038)
 
 Tidak perlu shell server/API key ter-commit. Admin membuka **Account → Automate Tools → Buffer → Click to connect**:

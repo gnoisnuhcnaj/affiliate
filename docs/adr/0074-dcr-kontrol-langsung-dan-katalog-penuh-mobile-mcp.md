@@ -1,6 +1,6 @@
 # DCR, kontrol langsung sesi panjang, dan katalog penuh Mobile MCP
 
-Tanggal: 2026-12-04. Status: implementasi lokal (memperbarui ADR-0073); bukan aktivasi produksi/customer.
+Tanggal: 2026-12-04. Status: dirilis internal v0.1.3 (memperbarui ADR-0073); dokumen keputusan ini sendiri bukan aktivasi produksi/customer tanpa provisioning terpisah (customer multi-company tetap tertutup).
 
 ## Konteks
 
@@ -36,3 +36,4 @@ Pada ADR-0073, native Mobile MCP control mewajibkan registrasi client manual, me
 - Klien MCP standar dapat terhubung lewat satu URL (`/api/agent-mcp/native`) melalui discovery + DCR + consent sekali per sesi 12–24 jam tanpa klik berulang per perintah.
 - Revokasi grant, kehilangan izin IAM/Accounts Manage, atau disconnect sesi tetap segera memblokir panggilan baru; efek aksi HP yang sudah selesai tidak dapat dibatalkan retroaktif.
 - Perubahan ini adalah implementasi source lokal dan **bukan** klaim aktivasi produksi, provisioning SQL produksi, atau hardware/client acceptance produksi (tetap mengikuti `docs/research/remote-mobile-mcp-acceptance.md`).
+- Verifikasi live single-workspace pada perangkat fisik tanggal `2026-12-04` (v0.1.3, Antigravity native MCP client ke Samsung Galaxy S22 `SM-S901E`, serta batasan sekuensial host lock dan sisa tool yang tetap **not tested**) dicatat di `docs/research/remote-mobile-mcp-acceptance.md`.

@@ -1,0 +1,101 @@
+---
+name: mobile-operations
+description: Standard operating procedure for controlling office Android phones through the livou-mobile MCP server (`livou-mobile_livou-mobile`). Use whenever operating a physical Android device for TikTok, Shopee, or affiliate phone workflows — including checking device status, inspecting UI with `mobile_list_elements_on_screen`, scrolling feeds, reading captions or product commissions, taking targeted screenshots, and enforcing sequential execution and human confirmation gates.
+---
+
+# Mobile Operations SOP (`livou-mobile` MCP)
+
+Practical playbook for operating physical office Android phones connected via Affiliate LivouGroup's native Mobile MCP gateway (`livou-mobile_livou-mobile`).
+
+---
+
+## 1. Connection & Pre-Flight
+
+- **MCP server:** `livou-mobile_livou-mobile` (backed by `https://affiliate.livougroup.com/api/agent-mcp/native`, OAuth 2.1 + PKCE + DCR).
+- **Inspect schemas first:** Before calling any tool for the first time in a session, read its schema file at `<appDataDir>/mcp/livou-mobile_livou-mobile/<tool>.json` so argument names and types are exact.
+- **Step 1 — Discover online device:** Call `mobile_list_available_devices` (no args).
+  - Verify `status: "online"`.
+  - Capture the delegated `id` (ADB serial, e.g. `RRCT602T43R`) and logical `screenSize` (e.g. `1080x2340`). Pass `device: "<id>"` to all subsequent device tools.
+- **Step 2 — Check current state:** Call `mobile_get_foreground_app({ device })` so you know which package/activity is currently open before navigating or sending `BACK`.
+- **Troubleshooting:**
+  - **`503 Service Unavailable` or device `offline`:** Confirm the Windows host is running `Affiliate Phone Connector` with **`Aktifkan Kontrol Agent`** enabled, USB debugging is connected, and the phone screen is unlocked. Also check whether you accidentally sent overlapping tool calls (see Section 2).
+  - **`401 Unauthorized` or expired/revoked grant:** Stop retrying and surface the plugin authorization link `[Livou Mobile Control](customization://livou-mobile)` so the user can re-authenticate and approve a fresh control session on `/agent-access/native`.
+
+---
+
+## 2. Strict Sequential Tool Rule (Critical)
+
+> **NEVER invoke two `livou-mobile_livou-mobile` tools in parallel in the same turn.**
+
+The Windows connector enforces a **single-device host lock** around the active phone transport. Concurrent or overlapping calls immediately fail with `503 Service Unavailable` and leave state ambiguous.
+
+- Execute **strictly 1 `livou-mobile_livou-mobile` tool call per turn**, wait for its result, then decide the next step.
+- If a multi-step sequence is completely deterministic (for example, tap an input coordinate then type text, or swipe and wait), group it into a single `mobile_batch_commands` call instead of firing parallel calls.
+- Never blindly replay a timed-out or interrupted write/tap call; re-inspect state first with `mobile_get_foreground_app` or `mobile_list_elements_on_screen`.
+
+---
+
+## 3. Text-First Observation vs Visual Screenshot
+
+Prefer the Accessibility/View tree over screenshots for speed, accuracy, and token cost.
+
+| Method | Latency & Cost | Use When |
+|---|---|---|
+| `mobile_list_elements_on_screen` | ~1–2s, lightweight text | **Default choice.** Navigation, reading labels/captions/stats/prices/commissions, finding exact tap coordinates, verifying dialogs or overlays. |
+| `mobile_take_screenshot` / `mobile_save_screenshot` | Slower, image payload | **Visual-only needs:** inspecting video frames, product photos, burned-in subtitles, custom canvas charts, or diagnosing unknown visual blockers missing from the view tree. |
+
+- **Logical coordinates:** `mobile_list_elements_on_screen` returns elements with `@ref`, `text`, `label`, `identifier`, `focused`, `at=x,y`, and `size=WxH` in **logical device pixels** (e.g. `1080x2340`). Compute tap centers directly from `at` + `size` (`x + W/2`, `y + H/2`).
+- **Screenshot downscaling warning:** `mobile_take_screenshot` downscales images to fit transport limits (for example, `473x1025` on a `1080x2340` screen — roughly a `2.283x` scale factor). Do **not** pass raw pixel coordinates measured from a downscaled screenshot directly into `mobile_click_on_screen_at_coordinates`; always cross-check logical coordinates via `mobile_list_elements_on_screen` first, or multiply by `logicalWidth / screenshotWidth` and `logicalHeight / screenshotHeight` when tapping non-accessible canvas targets.
+
+---
+
+## 4. TikTok (`com.ss.android.ugc.trill` / `com.zhiliaoapp.musically`) Playbook
+
+1. **Verify package before launch:** Call `mobile_list_apps({ device })` first. SEA/Indonesia phones typically install `com.ss.android.ugc.trill` (global builds use `com.zhiliaoapp.musically`). Launch with `mobile_launch_app({ device, packageName })`.
+2. **Vertical feed swiping (`1080x2340` baseline):**
+   - **Never omit `x, y`** on feed swipes — the default center (`y=1170`) often drags into the top header tabs (`Following` / `For You` / `Shop`) or triggers unintended pull-to-refresh.
+   - **Next video (swipe up from lower third):**
+     ```json
+     { "device": "<id>", "direction": "up", "x": 540, "y": 1750, "distance": 1100 }
+     ```
+   - **Previous video (swipe down from upper-middle):**
+     ```json
+     { "device": "<id>", "direction": "down", "x": 540, "y": 650, "distance": 1100 }
+     ```
+   - For other screen resolutions, scale proportionally (`x ≈ 0.50 * W`, next-video `y ≈ 0.75 * H`, previous-video `y ≈ 0.28 * H`, `distance ≈ 0.47 * H`).
+3. **Dismissing rewards, promo, or LIVE overlays:**
+   - Call `mobile_list_elements_on_screen` and tap the explicit close (`Close` / `Tutup` / `X`) element if present.
+   - If no close node is exposed, send a single `mobile_press_button({ device, button: "BACK" })`, then re-check `mobile_get_foreground_app` to ensure you did not exit TikTok.
+4. **Reading creator, caption, and engagement stats (text-first):**
+   - Inspect `mobile_list_elements_on_screen` directly instead of screenshotting:
+     - Creator handle/title: `com.ss.android.ugc.trill:id/title`
+     - Video caption & hashtags: `com.ss.android.ugc.trill:id/desc` (or adjacent description nodes)
+     - Metrics & product anchor: read accessibility `label`/`text` on like, comment, bookmark/favorite, share, and yellow basket/product tag nodes.
+
+---
+
+## 5. Shopee (`com.shopee.id`) Playbook
+
+1. **Verify package before launch:** Confirm `com.shopee.id` via `mobile_list_apps({ device })`, then call `mobile_launch_app({ device, packageName: "com.shopee.id" })`.
+2. **Clear startup popups:** Shopee frequently displays splash promo banners or voucher modals on open. Inspect with `mobile_list_elements_on_screen` for a dismiss/close button; if unavailable, send `mobile_press_button({ device, button: "BACK" })` once and confirm `com.shopee.id` is still foreground.
+3. **Product search & affiliate inspection:**
+   - Call `mobile_list_elements_on_screen` to locate the search bar coordinate.
+   - Tap the search field (`mobile_click_on_screen_at_coordinates`), wait for the focused input if Shopee transitions to a dedicated search screen, then send `mobile_type_keys({ device, text: "<query>", submit: true })`.
+   - Read product title, price, rating/sold count, stock status, affiliate commission rate/amount, and affiliate link controls directly from `mobile_list_elements_on_screen`.
+4. **Shopee Video & Shopee Live checks:**
+   - Navigate via bottom tab coordinates from `mobile_list_elements_on_screen` (`Video` / `Live`).
+   - Scroll vertical video/live feeds using the same lower-third swipe geometry as Section 4 (`x ≈ 0.50 * W`, `y ≈ 0.75 * H`, `distance ≈ 0.47 * H`) so top tabs and overlays are not accidentally triggered.
+   - Only take a screenshot when verifying product imagery, visual layout, or live-stream overlays not exposed in the element tree.
+
+---
+
+## 6. Safety & Human Confirmation Gates (Mandatory)
+
+1. **Verify account identity first:** Before any account-bound workflow (drafts, affiliate showcase/keranjang kuning, commissions, profile checks, or posting), navigate to the Profile/Me tab and confirm the active logged-in handle matches the account requested by the user.
+2. **Pause and require explicit human confirmation before high-consequence or irreversible actions:**
+   - Publishing, scheduling, editing, or deleting videos, stories, captions, or comments.
+   - Editing profile bio, external links, username, login credentials, or account security settings.
+   - Adding, pinning, or removing products in an affiliate showcase / yellow basket / Shopee affiliate collection.
+   - Any cart checkout, payment, order placement, withdrawal, or financial action.
+   - Note: revoking an MCP grant stops future tool calls only; it **cannot** undo an action already executed on the phone.
+3. **Prohibited automation:** Never perform automated engagement farming or spam — no bulk scripted likes, mass follows/unfollows, or repetitive spam comments on third-party accounts.
