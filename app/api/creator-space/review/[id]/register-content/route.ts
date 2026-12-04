@@ -5,7 +5,7 @@ import { registerCreatorSpaceContent } from '@/lib/creator-space-content-import'
 import { parseTagIds } from '@/lib/api-tags'
 export const maxDuration = 300
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const gate = await requirePagePermission('/creator-space', 'edit'); if (!gate.ok) return gate.response
+  const gate = await requirePagePermission('/creator-space', 'manage'); if (!gate.ok) return gate.response
   const contentGate = await requirePagePermission('/content', 'edit'); if (!contentGate.ok) return contentGate.response
   const body: { attemptId?: unknown; expectedRevision?: unknown; productIds?: unknown; picMemberId?: unknown; creationMethod?: unknown; tagIds?: unknown } | null = await request.json().catch(() => null)
   if (!body || typeof body.attemptId !== 'string' || !body.attemptId.trim() || typeof body.expectedRevision !== 'number' || !Number.isInteger(body.expectedRevision) || !Array.isArray(body.productIds) || body.productIds.some((id) => typeof id !== 'string') || typeof body.picMemberId !== 'string' || typeof body.creationMethod !== 'string') return NextResponse.json({ error: 'Pilih produk, PIC dan metode creation' }, { status: 400 })

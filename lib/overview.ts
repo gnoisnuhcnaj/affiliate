@@ -125,7 +125,7 @@ export function deriveOverviewPermissions(member: OverviewMember): OverviewPermi
     content,
     uploaded: hasPagePermission(member, '/uploaded', 'view'),
     creatorSpace,
-    creatorLibrary: hasPagePermission(member, '/content', 'edit') && hasPagePermission(member, '/creator-space', 'edit'),
+    creatorLibrary: hasPagePermission(member, '/content', 'edit') && hasPagePermission(member, '/creator-space', 'manage'),
     accounts: hasPagePermission(member, '/accounts', 'view'),
     autoComment: hasPagePermission(member, '/auto-comment', 'view'),
   }

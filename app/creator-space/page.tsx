@@ -37,7 +37,7 @@ export default async function CreatorSpacePage({ searchParams }: { searchParams:
     return <AppLayout><CreatorSpaceDevelopmentPreview /></AppLayout>
   }
   const db = await getDbOrThrow()
-  const canRegister = hasPagePermission(staff.member, '/content', 'edit') && hasPagePermission(staff.member, '/creator-space', 'edit')
+  const canRegister = hasPagePermission(staff.member, '/content', 'edit') && hasPagePermission(staff.member, '/creator-space', 'manage')
   const [catalog, members] = canRegister ? await Promise.all([
     db.select({ id: products.id, name: products.name, brand: products.brand, shopeeLink: products.shopeeLink, tiktokLink: products.tiktokLink }).from(products),
     db.select({ id: teamMembers.id, name: teamMembers.name }).from(teamMembers).where(and(eq(teamMembers.type, 'human'), eq(teamMembers.status, 'active'))),

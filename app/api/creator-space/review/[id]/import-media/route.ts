@@ -17,7 +17,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 }
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const gate = await requirePagePermission('/creator-space', 'edit')
+  const gate = await requirePagePermission('/creator-space', 'manage')
   if (!gate.ok) return gate.response
   const contentGate = await requirePagePermission('/content', 'edit')
   if (!contentGate.ok) return contentGate.response

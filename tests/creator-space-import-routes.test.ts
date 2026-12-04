@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { GET, POST } from '@/app/api/freelance-review/[id]/import-media/route'
 import { POST as register } from '@/app/api/freelance-review/[id]/register-content/route'
+import { deriveOverviewPermissions, type OverviewMember } from '@/lib/overview'
 
 const mocks = vi.hoisted(() => ({ gate: vi.fn(), status: vi.fn(), stage: vi.fn(), register: vi.fn() }))
 vi.mock('@/lib/api-auth-middleware', () => ({ requirePagePermission: mocks.gate }))
@@ -18,6 +19,15 @@ describe('staged import API', () => {
     expect(response.headers.get('cache-control')).toBe('no-store')
     expect(mocks.stage).not.toHaveBeenCalled()
     expect(mocks.status).toHaveBeenCalledWith({}, 'source', 2)
+  })
+  it('requires Manage Creator Space for both transfer and registration, plus Edit Content', async () => {
+    mocks.gate.mockImplementation(async (page: string, permission: string) => page === '/creator-space' && permission === 'manage' ? { ok: false, response: new Response(null, { status: 403 }) } : { ok: true })
+    expect((await POST(request({ expectedRevision: 2 }), context)).status).toBe(403)
+    expect((await register(request({ attemptId: 'a', expectedRevision: 2, productIds: ['p'], picMemberId: 'pic', creationMethod: 're_edit_asset' }), context)).status).toBe(403)
+    expect(mocks.stage).not.toHaveBeenCalled(); expect(mocks.register).not.toHaveBeenCalled()
+    mocks.gate.mockResolvedValue({ ok: true })
+    await POST(request({ expectedRevision: 2 }), context)
+    expect(mocks.gate).toHaveBeenCalledWith('/content', 'edit')
   })
   it('requires fresh admin authorization', async () => {
     mocks.gate.mockResolvedValue({ ok: false, response: new Response(null, { status: 403 }) })
@@ -37,5 +47,41 @@ describe('staged import API', () => {
   it('reports unavailable storage distinctly', async () => {
     mocks.stage.mockRejectedValue(new Error('Object storage belum dikonfigurasi'))
     expect((await POST(request({ expectedRevision: 2 }), context)).status).toBe(503)
+  })
+})
+
+describe('deriveOverviewPermissions creatorLibrary gate', () => {
+  it('denies creatorLibrary when staff has Edit Content and Edit Creator Space while keeping creatorSpace true', () => {
+    const member: OverviewMember = {
+      role: 'editor',
+      allowedPages: null,
+      accountLevel: 'user',
+      pagePermissions: { '/content': 'edit', '/creator-space': 'edit' },
+    }
+    const permissions = deriveOverviewPermissions(member)
+    expect(permissions.creatorLibrary).toBe(false)
+    expect(permissions.creatorSpace).toBe(true)
+  })
+
+  it('allows creatorLibrary when staff has Edit Content and Manage Creator Space', () => {
+    const member: OverviewMember = {
+      role: 'editor',
+      allowedPages: null,
+      accountLevel: 'user',
+      pagePermissions: { '/content': 'edit', '/creator-space': 'manage' },
+    }
+    const permissions = deriveOverviewPermissions(member)
+    expect(permissions.creatorLibrary).toBe(true)
+  })
+
+  it('denies creatorLibrary when staff has View Content and Manage Creator Space', () => {
+    const member: OverviewMember = {
+      role: 'viewer',
+      allowedPages: null,
+      accountLevel: 'user',
+      pagePermissions: { '/content': 'view', '/creator-space': 'manage' },
+    }
+    const permissions = deriveOverviewPermissions(member)
+    expect(permissions.creatorLibrary).toBe(false)
   })
 })
