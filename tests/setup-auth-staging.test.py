@@ -24,7 +24,7 @@ class StagingSetupTests(unittest.TestCase):
     def test_never_overwrites_existing_directory(self):
         with tempfile.TemporaryDirectory() as folder, \
              patch.object(setup, 'ROOT', Path(folder)), \
-             patch.object(setup.sys, 'argv', ['setup', '--create-isolated-staging']), \
+             patch.object(setup.sys, 'platform', 'linux'), patch.object(setup.sys, 'argv', ['setup', '--create-isolated-staging']), \
              patch.object(setup.os, 'geteuid', return_value=1000), \
              patch.object(setup.shutil, 'which', return_value='/usr/bin/docker'), \
              patch.object(setup, 'run') as run:
@@ -40,12 +40,27 @@ class StagingSetupTests(unittest.TestCase):
             return original_read(path, *args, **kwargs)
         with tempfile.TemporaryDirectory() as folder, \
              patch.object(setup, 'ROOT', Path(folder) / 'staging'), \
-             patch.object(setup.sys, 'argv', ['setup', '--create-isolated-staging']), \
+             patch.object(setup.sys, 'platform', 'linux'), patch.object(setup.sys, 'argv', ['setup', '--create-isolated-staging']), \
              patch.object(setup.os, 'geteuid', return_value=1000), \
              patch.object(setup.shutil, 'which', return_value='/usr/bin/docker'), \
              patch.object(Path, 'read_text', read), \
              patch.object(setup, 'run') as run:
             with self.assertRaises(SystemExit):
+                setup.main()
+            run.assert_not_called()
+            self.assertFalse(setup.ROOT.exists())
+
+    def test_mac_refuses_nonlocal_docker_endpoint_before_writes(self):
+        with tempfile.TemporaryDirectory() as folder, \
+             patch.object(setup, 'ROOT', Path(folder) / 'staging'), \
+             patch.object(setup.sys, 'platform', 'darwin'), \
+             patch.object(setup.sys, 'argv', ['setup', '--create-isolated-mac-staging']), \
+             patch.object(setup.os, 'geteuid', return_value=1000), \
+             patch.dict(setup.os.environ, {'DOCKER_HOST': '', 'DOCKER_CONTEXT': ''}), \
+             patch.object(setup.shutil, 'which', return_value='/usr/bin/docker'), \
+             patch.object(setup.subprocess, 'check_output', return_value='ssh://other.example.test'), \
+             patch.object(setup, 'run') as run:
+            with self.assertRaisesRegex(SystemExit, 'local Docker Desktop Unix socket'):
                 setup.main()
             run.assert_not_called()
             self.assertFalse(setup.ROOT.exists())
@@ -65,7 +80,7 @@ class StagingSetupTests(unittest.TestCase):
             old_umask = setup.os.umask(0o077)
             try:
                 with patch.object(setup, 'ROOT', root), \
-                     patch.object(setup.sys, 'argv', ['setup', '--create-isolated-staging']), \
+                     patch.object(setup.sys, 'platform', 'linux'), patch.object(setup.sys, 'argv', ['setup', '--create-isolated-staging']), \
                      patch.object(setup.os, 'geteuid', return_value=1000), \
                      patch.object(setup.shutil, 'which', return_value='/usr/bin/docker'), \
                      patch.object(setup.shutil, 'disk_usage', return_value=MagicMock(free=10 * 1024 ** 3)), \
@@ -81,6 +96,7 @@ class StagingSetupTests(unittest.TestCase):
                 setup.os.umask(old_umask)
             compose = (root / 'compose.yaml').read_text()
             self.assertIn('127.0.0.1:54331:8080', compose)
+            self.assertIn('map_hash_bucket_size 1024;', (root / 'nginx.conf').read_text())
             self.assertIn('supabase/gotrue:v2.189.0', compose)
             self.assertEqual(compose.count('memswap_limit:'), 3)
             self.assertNotIn('/var/lib/docker', compose)

@@ -71,6 +71,10 @@ docker compose --project-directory "$HOME/affiliate-auth-staging" -f "$HOME/affi
 
 Do not use `down -v`, `prune`, kill production containers, or increase limits silently after an OOM. Auth/DB logs may contain sensitive operational details; redact before sharing.
 
+## Local Mac alternative
+
+For a Mac with Docker Desktop already running, invoke `python3 -I -B scripts/setup-auth-staging.py --create-isolated-mac-staging` from the checkout. The script requires the local `desktop-linux` Unix socket, rejects Docker endpoint overrides, and refuses existing resources. Do not rerun it against an existing staging directory. The same loopback-only gateway and Docker resource limits apply. Use the exact `stop` command printed by setup (including `--context desktop-linux`) to stop just this project while preserving its files and volume.
+
 ## What remains after startup
 
 Runtime live acceptance still needs explicit approved real test identities, exact localhost issuer/SDK routing verification, secure test credentials, app/Postgres migration and privilege tests, MFA recovery, backup/restore and runtime browser E2E. Loopback staging must not be treated as proof of public HTTPS/Kong routing. No fixture may use production Auth/database, and passing startup is not production readiness.

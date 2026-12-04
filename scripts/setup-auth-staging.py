@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One-shot isolated VPS staging setup. Never run against production volumes.
+"""One-shot isolated staging setup. Never run against production volumes.
 Run with python3 -I. This creates no Auth users and sends no mail.
 """
 import base64
@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import shlex
 import shutil
 import socket
 import subprocess
@@ -38,27 +39,44 @@ def jwt(secret, role):
 
 
 def main():
-    if sys.argv[1:] != ['--create-isolated-staging']:
-        raise SystemExit('Explicit flag required: --create-isolated-staging')
+    local_mac = sys.argv[1:] == ['--create-isolated-mac-staging']
+    if not local_mac and sys.argv[1:] != ['--create-isolated-staging']:
+        raise SystemExit('Explicit flag required: --create-isolated-staging or --create-isolated-mac-staging')
+    if sys.platform != ('darwin' if local_mac else 'linux'):
+        raise SystemExit('Staging flag does not match this operating system')
     if os.geteuid() == 0:
-        raise SystemExit('Run as the normal ubuntu user, not sudo/root')
+        raise SystemExit('Run as the normal user, not sudo/root')
     if not shutil.which('docker'):
         raise SystemExit('Docker not found; nothing installed')
     if ROOT.exists():
         raise SystemExit('Staging directory already exists; refusing overwrite/retry. Inspect existing state first.')
-    available = next(int(line.split()[1]) for line in Path('/proc/meminfo').read_text().splitlines() if line.startswith('MemAvailable:'))
-    if available < 768 * 1024 or shutil.disk_usage(Path.home()).free < 5 * 1024 ** 3:
-        raise SystemExit('Insufficient headroom: require at least 768MiB available RAM and 5GiB disk')
-    run('docker', 'compose', 'version')
+    docker = ['docker']
+    if local_mac:
+        if os.environ.get('DOCKER_HOST') or os.environ.get('DOCKER_CONTEXT'):
+            raise SystemExit('Unset Docker endpoint overrides before creating local staging')
+        endpoint = subprocess.check_output(['docker', 'context', 'inspect', 'desktop-linux', '--format', '{{.Endpoints.docker.Host}}'], text=True).strip()
+        if endpoint != f'unix://{Path.home() / ".docker/run/docker.sock"}':
+            raise SystemExit('Mac staging requires the local Docker Desktop Unix socket')
+        docker += ['--context', 'desktop-linux']
+        memory = int(subprocess.check_output([*docker, 'info', '--format', '{{.MemTotal}}'], text=True))
+        if memory < 2 * 1024 ** 3:
+            raise SystemExit('Docker Desktop needs at least 2GiB assigned RAM')
+    else:
+        available = next(int(line.split()[1]) for line in Path('/proc/meminfo').read_text().splitlines() if line.startswith('MemAvailable:'))
+        if available < 768 * 1024:
+            raise SystemExit('Insufficient headroom: require at least 768MiB available RAM')
+    if shutil.disk_usage(Path.home()).free < 5 * 1024 ** 3:
+        raise SystemExit('Insufficient headroom: require at least 5GiB disk')
+    run(*docker, 'compose', 'version')
     for kind in ('container', 'network', 'volume'):
-        command = ['docker', kind, 'ls'] + (['--all'] if kind == 'container' else [])
+        command = [*docker, kind, 'ls'] + (['--all'] if kind == 'container' else [])
         result = subprocess.check_output(command + ['--filter', 'label=com.docker.compose.project=' + PROJECT, '--format', '{{.ID}}' if kind != 'volume' else '{{.Name}}'], text=True)
         if result.strip():
             raise SystemExit('Staging resources already exist; refusing to adopt them')
     # A pre-existing unlabelled volume/network could otherwise be adopted by
     # Compose even though the project-label check above found no resources.
     for kind, name in [('volume', PROJECT + '_pgdata'), ('network', PROJECT + '_default')]:
-        probe = subprocess.run(['docker', kind, 'inspect', name], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        probe = subprocess.run([*docker, kind, 'inspect', name], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         if probe.returncode == 0:
             raise SystemExit('Conflicting staging resource name exists; refusing adoption')
         if b'no such' not in probe.stderr.lower() and b'not found' not in probe.stderr.lower():
@@ -97,6 +115,8 @@ def main():
     (ROOT / 'nginx.conf').write_text('''events { worker_connections 64; }
 http {
   access_log off;
+  # The generated JWT keys are too long for nginx's default map bucket.
+  map_hash_bucket_size 1024;
   map $http_apikey $allowed { default 0; "''' + anon + '''" 1; "''' + admin + '''" 1; }
   server {
     listen 8080;
@@ -161,7 +181,7 @@ services:
 volumes:
   pgdata:
 ''')
-    compose = ['docker', 'compose', '--project-directory', str(ROOT), '-f', str(ROOT / 'compose.yaml')]
+    compose = [*docker, 'compose', '--project-name', PROJECT, '--project-directory', str(ROOT), '--env-file', str(ROOT / '.env'), '-f', str(ROOT / 'compose.yaml')]
     run(*compose, 'config', '--quiet')
     run(*compose, 'up', '-d')
     run(*compose, 'ps')
@@ -175,7 +195,7 @@ volumes:
         print('Staging health not confirmed yet. Do not rerun setup or inspect env/secrets in chat.')
     print('Resource limit: total512MiB, CPU0.75, no extra swap. Observe host pressure before tests.')
     print('No users created; no mail sent; no production resources configured.')
-    print('Stop staging only (preserves volume): docker compose --project-directory ' + str(ROOT) + ' -f ' + str(ROOT / 'compose.yaml') + ' stop')
+    print('Stop staging only (preserves volume): ' + shlex.join([*compose, 'stop']))
     print('Private keys stored locally in staging directory. DO NOT paste .env, auth.env, keys.json, init.sql or nginx.conf into chat.')
 
 
