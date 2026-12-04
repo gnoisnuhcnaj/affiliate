@@ -7,7 +7,7 @@ describe('invitation UI contract', () => {
   it('uses a single login field labelled Username atau Email and keeps the legacy wire key', () => {
     const staff = read('components/login-form.tsx')
     const creator = read('components/creator-login-form.tsx')
-    expect(staff).toContain('Username atau Email')
+    expect(staff).toContain('Username / Email')
     expect(staff).toContain('JSON.stringify({ username, password })')
     expect(creator).toContain('initialRealm="creator"')
     expect(creator).toContain('<LoginForm')

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextResponse } from 'next/server'
 import { PATCH } from '@/app/api/freelance-review/[id]/route'
 const mocks = vi.hoisted(() => ({ role: vi.fn(), secret: vi.fn(), db: vi.fn(), review: vi.fn() }))
-vi.mock('@/lib/api-auth-middleware', () => ({ requireRole: mocks.role }))
+vi.mock('@/lib/api-auth-middleware', () => ({ requirePagePermission: mocks.role }))
 vi.mock('@/lib/session-config', () => ({ sessionSecret: mocks.secret }))
 vi.mock('@/db', () => ({ getDbOrThrow: mocks.db }))
 vi.mock('@/lib/creator-space-submissions', () => ({ reviewSubmission: mocks.review, submissionHistory: vi.fn() }))

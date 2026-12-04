@@ -13,7 +13,7 @@ describe('Creator Space motion scopes', () => {
     const upload = readComponent('content-upload-sheet.tsx')
     const motionOverride = 'motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none'
 
-    expect(portal).toMatch(/<DialogContent\b[^>]*className=\{cn\('motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none',/)
+    expect(portal).toMatch(/<DialogContent\b[^>]*className=\{cn\('[^']*motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none',/)
     expect(portal).toContain(`p-6 ${motionOverride} sm:max-w-3xl`)
     expect(review).toContain(`<DialogContent className="${motionOverride}">`)
     expect(review).toContain(`<AlertDialogContent className="${motionOverride}">`)

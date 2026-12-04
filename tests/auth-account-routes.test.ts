@@ -12,7 +12,7 @@ import { PATCH as patchCreator } from '@/app/api/freelancers/[id]/route'
 
 const mocks = vi.hoisted(() => ({ db: vi.fn(), gate: vi.fn(), remote: vi.fn() }))
 vi.mock('@/db', () => ({ getDbOrThrow: mocks.db }))
-vi.mock('@/lib/api-auth-middleware', () => ({ requireRole: mocks.gate, requireAuth: vi.fn().mockResolvedValue(null), resolveSessionMember: vi.fn() }))
+vi.mock('@/lib/api-auth-middleware', () => ({ requireRole: mocks.gate, requirePagePermission: mocks.gate, requireFounder: mocks.gate, requireAuth: vi.fn().mockResolvedValue(null), resolveSessionMember: vi.fn() }))
 vi.mock('@/lib/auth/supabase-client', () => ({ createAuthProvider: () => ({ provision: mocks.remote, resetPassword: mocks.remote, sendRecovery: mocks.remote }) }))
 let db: Awaited<ReturnType<typeof createTestDb>>
 const scope = { organizationId: 'company', applicationId: 'affiliate', issuer: 'https://auth.example.test/auth/v1' }
@@ -52,7 +52,7 @@ describe('normal management uses invitations rather than admin-filled credential
 
   it('retires direct Supabase Staff and Creator creation before provider work', async () => {
     const input = { name: 'Person', type: 'human', username: 'person', email: 'person@example.test', emailOwnershipConfirmed: true, password: 'synthetic-password' }
-    expect((await createStaff(req('/api/team', input))).status).toBe(410)
+    expect((await createStaff(req('/api/team', input))).status).toBe(400)
     expect((await createCreator(req('/api/freelancers', input))).status).toBe(410)
     expect(await db.select().from(teamMembers)).toHaveLength(1)
     expect(mocks.remote).not.toHaveBeenCalled()
@@ -60,9 +60,12 @@ describe('normal management uses invitations rather than admin-filled credential
 
   it('preserves operational human/agent creation and profile editing without an admin key', async () => {
     vi.stubEnv('SUPABASE_AUTH_ADMIN_KEY', '')
-    expect((await createStaff(req('/api/team', { name: 'No Login', type: 'human' }))).status).toBe(201)
+    const created = await createStaff(req('/api/team', { name: 'No Login', type: 'human' }))
+    expect(created.status).toBe(201)
+    const { id } = await created.json() as { id: string }
     expect((await createStaff(req('/api/team', { name: 'Hermes', type: 'agent' }))).status).toBe(201)
-    expect((await patchStaff(req('/api/team/owner', { name: 'Owner Updated' }), { params: Promise.resolve({ id: 'owner' }) })).status).toBe(200)
+    expect((await patchStaff(req(`/api/team/${id}`, { name: 'No Login Updated' }), { params: Promise.resolve({ id }) })).status).toBe(200)
+    expect((await patchStaff(req('/api/team/owner', { name: 'Owner Updated' }), { params: Promise.resolve({ id: 'owner' }) })).status).toBe(409)
     expect(mocks.remote).not.toHaveBeenCalled()
   })
 

@@ -4,7 +4,7 @@ import { POST as inspect } from '@/app/api/automate-tools/[providerId]/inspect/r
 import { PUT } from '@/app/api/automate-tools/[providerId]/route'
 
 const mocks = vi.hoisted(() => ({ gate: vi.fn(), db: vi.fn(), inspect: vi.fn(), save: vi.fn(), configured: vi.fn(), log: vi.fn() }))
-vi.mock('@/lib/api-auth-middleware', () => ({ requireRole: mocks.gate }))
+vi.mock('@/lib/api-auth-middleware', () => ({ requirePagePermission: mocks.gate }))
 vi.mock('@/db', () => ({ getDbOrThrow: mocks.db }))
 vi.mock('@/lib/crypto', () => ({ credentialsSecretConfigured: mocks.configured }))
 vi.mock('@/lib/activity-log', () => ({ logActivity: mocks.log }))

@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server'
 import { GET } from '@/app/api/storage/media-audit/route'
 
 const mocks = vi.hoisted(() => ({ gate: vi.fn(), db: vi.fn(), inventory: vi.fn(), configured: vi.fn(), probe: vi.fn() }))
-vi.mock('@/lib/api-auth-middleware', () => ({ requireRole: mocks.gate }))
+vi.mock('@/lib/api-auth-middleware', () => ({ requirePagePermission: mocks.gate }))
 vi.mock('@/db', () => ({ getDbOrThrow: mocks.db }))
 vi.mock('@/lib/media-storage-audit', async (original) => ({ ...await original<typeof import('@/lib/media-storage-audit')>(), readMediaInventory: mocks.inventory }))
 vi.mock('@/lib/r2', () => ({ objectStorageConfigured: mocks.configured, probeStorageObject: mocks.probe }))
@@ -22,7 +22,7 @@ describe('admin media audit endpoint', () => {
       mocks.gate.mockResolvedValue({ ok: false, response: NextResponse.json({ error: 'denied' }, { status }) })
       expect((await GET(new Request('http://localhost/api/storage/media-audit'))).status).toBe(status)
     }
-    expect(mocks.gate).toHaveBeenCalledWith('admin')
+    expect(mocks.gate).toHaveBeenCalledWith('/content', 'manage')
     expect(mocks.db).not.toHaveBeenCalled()
     expect(mocks.probe).not.toHaveBeenCalled()
   })

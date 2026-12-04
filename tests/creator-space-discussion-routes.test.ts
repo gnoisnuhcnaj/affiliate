@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server'
 import { GET as staffGet, POST as staffPost } from '@/app/api/freelance-review/[id]/messages/route'
 import { GET as ownerGet, POST as ownerPost } from '@/app/api/freelance/submissions/[id]/messages/route'
 const mocks = vi.hoisted(() => ({ role: vi.fn(), owner: vi.fn(), db: vi.fn(), get: vi.fn(), post: vi.fn(), secret: vi.fn(() => 'configured') }))
-vi.mock('@/lib/api-auth-middleware', () => ({ requireRole: mocks.role }))
+vi.mock('@/lib/api-auth-middleware', () => ({ requirePagePermission: mocks.role }))
 vi.mock('@/lib/creator-portal-auth', () => ({ requireCreatorPortal: mocks.owner }))
 vi.mock('@/lib/session-config', () => ({ sessionSecret: mocks.secret }))
 vi.mock('@/db', () => ({ getDbOrThrow: mocks.db }))

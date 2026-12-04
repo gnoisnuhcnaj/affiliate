@@ -4,7 +4,7 @@ import { creators, products, teamMembers, contents, stagedMediaUploads } from '@
 import { POST } from '@/app/api/contents/route'
 const mocks = vi.hoisted(() => ({ db: vi.fn(), copy: vi.fn<(source: string, target: string) => Promise<void>>(async () => {}), upload: vi.fn<(key: string, bytes: Uint8Array, mime: string) => Promise<void>>(async () => {}) }))
 vi.mock('@/db', () => ({ getDbOrThrow: mocks.db }))
-vi.mock('@/lib/api-auth-middleware', () => ({ requireRole: async () => ({ ok: true, member: { id: 'staff' } }) }))
+vi.mock('@/lib/api-auth-middleware', () => ({ requirePagePermission: async () => ({ ok: true, member: { id: 'staff' } }) }))
 vi.mock('@/lib/r2', () => ({ r2Configured: () => true, uploadPhoto: mocks.upload, copyMediaObject: mocks.copy, mediaObjectIdentity: async (key: string) => key.startsWith('staging/') || mocks.copy.mock.calls.some((call) => call[1] === key) ? { etag: 'synthetic', size: 100, contentType: key.endsWith('.mp4') ? 'video/mp4' : 'image/jpeg' } : null, photoPublicUrl: (key: string) => `https://media.example.test/${key}` }))
 vi.mock('@/lib/api-auto-schedule', () => ({ buildQueueForContent: async () => {} }))
 beforeEach(() => vi.clearAllMocks())

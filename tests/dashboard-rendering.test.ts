@@ -6,7 +6,7 @@ describe('dashboard request-time authentication', () => {
     const source = readFileSync('app/(app)/layout.tsx', 'utf8')
     expect(source).toMatch(/import\s*\{\s*connection\s*\}\s*from ['"]next\/server['"]/)
     const requestBoundary = source.indexOf('await connection()')
-    const authGate = source.indexOf("await requirePageAccess('overview')")
+    const authGate = source.indexOf('await requireDashboardSession()')
     expect(requestBoundary).toBeGreaterThan(-1)
     expect(authGate).toBeGreaterThan(requestBoundary)
   })

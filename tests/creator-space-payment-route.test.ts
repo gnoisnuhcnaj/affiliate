@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextResponse } from 'next/server'
 import { POST } from '@/app/api/freelance-review/[id]/payment/route'
 const mocks = vi.hoisted(() => ({ role: vi.fn(), secret: vi.fn(), db: vi.fn(), pay: vi.fn() }))
-vi.mock('@/lib/api-auth-middleware', () => ({ requireRole: mocks.role }))
+vi.mock('@/lib/api-auth-middleware', () => ({ requirePagePermission: mocks.role }))
 vi.mock('@/lib/session-config', () => ({ sessionSecret: mocks.secret }))
 vi.mock('@/db', () => ({ getDbOrThrow: mocks.db }))
 vi.mock('@/lib/creator-space-payment', () => ({ markCreatorSpacePaid: mocks.pay }))
@@ -28,7 +28,7 @@ describe('payment route', () => {
   })
   it('takes actor identity only from fresh server authorization', async () => {
     expect((await POST(request({ expectedRevision: 2 }), params)).status).toBe(200)
-    expect(mocks.role).toHaveBeenCalledWith('editor')
+    expect(mocks.role).toHaveBeenCalledWith('/creator-space', 'manage')
     expect(mocks.pay).toHaveBeenCalledWith({}, 'submission', 2, 'editor')
   })
 })

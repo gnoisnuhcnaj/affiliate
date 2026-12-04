@@ -3,7 +3,7 @@ import { GET, POST } from '@/app/api/freelance-review/[id]/import-media/route'
 import { POST as register } from '@/app/api/freelance-review/[id]/register-content/route'
 
 const mocks = vi.hoisted(() => ({ gate: vi.fn(), status: vi.fn(), stage: vi.fn(), register: vi.fn() }))
-vi.mock('@/lib/api-auth-middleware', () => ({ requireRole: mocks.gate }))
+vi.mock('@/lib/api-auth-middleware', () => ({ requirePagePermission: mocks.gate }))
 vi.mock('@/db', () => ({ getDbOrThrow: async () => ({}) }))
 vi.mock('@/lib/creator-space-content-import', () => ({ getCreatorSpaceMediaStatus: mocks.status, stageCreatorSpaceMedia: mocks.stage, registerCreatorSpaceContent: mocks.register }))
 const context = { params: Promise.resolve({ id: 'source' }) }

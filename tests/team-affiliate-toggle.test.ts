@@ -19,7 +19,7 @@ describe('kolom Link affiliate di halaman Tim', () => {
   })
 
   it('admin ditampilkan "Selalu bisa", bukan switch yang bisa menyesatkan', () => {
-    expect(SOURCE).toMatch(/m\.role === 'admin' \? \(/)
+    expect(SOURCE).toMatch(/m\.accountLevel === 'founder' \|\| \(m\.pagePermissions == null && m\.role === 'admin'\) \? \(/)
     expect(SOURCE).toMatch(/Selalu bisa/)
   })
 
@@ -33,7 +33,7 @@ describe('kolom Link affiliate di halaman Tim', () => {
   })
 
   it('hanya admin yang dapat mengubahnya', () => {
-    expect(SOURCE).toMatch(/disabled=\{!isAdmin\}/)
+    expect(SOURCE).toMatch(/disabled=\{!isFounder\}/)
   })
 
   it('perubahan dikirim sebagai boolean ke PATCH', () => {

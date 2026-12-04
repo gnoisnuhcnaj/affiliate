@@ -2,9 +2,11 @@ import { redirect } from 'next/navigation'
 import { resolveSessionMember } from './api-auth-middleware'
 import { firstAccessiblePage, hasPagePermission } from './pages'
 import type { TeamMemberView } from './api-team'
+import { AUTH_CONFIGURATION_ERROR, dashboardAuthMisconfigured } from './session-config'
 
 /** The shared shell authenticates without requiring Overview visibility. */
 export async function requireDashboardSession(): Promise<TeamMemberView> {
+  if (dashboardAuthMisconfigured()) throw new Error(AUTH_CONFIGURATION_ERROR)
   const { member, response } = await resolveSessionMember()
   if (!member || response) redirect('/login')
   return member

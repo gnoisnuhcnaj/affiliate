@@ -6,7 +6,7 @@ import { createTag, listContentTagDetails } from '@/lib/api-tags'
 import { PATCH } from '@/app/api/contents/[id]/route'
 const mocks = vi.hoisted(() => ({ db: vi.fn(), gate: vi.fn() }))
 vi.mock('@/db', () => ({ getDbOrThrow: mocks.db }))
-vi.mock('@/lib/api-auth-middleware', () => ({ requireRole: mocks.gate }))
+vi.mock('@/lib/api-auth-middleware', () => ({ requirePagePermission: mocks.gate }))
 beforeEach(() => { mocks.gate.mockResolvedValue({ ok: true }) })
 const request = (body: unknown) => new Request('http://localhost/api/contents/c', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 const params = { params: Promise.resolve({ id: 'c' }) }

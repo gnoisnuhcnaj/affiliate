@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { DELETE } from '@/app/api/videos/discard/route'
 const storage = vi.hoisted(() => ({ remove: vi.fn() }))
-vi.mock('@/lib/api-auth-middleware', () => ({ requireRole: async () => ({ ok: true, member: { id: 'staff' } }) }))
+vi.mock('@/lib/api-auth-middleware', () => ({ requirePagePermission: async () => ({ ok: true, member: { id: 'staff' } }) }))
 vi.mock('@/lib/r2', () => ({ r2Configured: () => true, deletePhoto: storage.remove }))
 
 describe('video discard safety', () => {

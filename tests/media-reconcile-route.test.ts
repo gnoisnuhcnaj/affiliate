@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { POST } from '@/app/api/storage/operations/[id]/reconcile/route'
 const mocks = vi.hoisted(() => ({ gate: vi.fn(), reconcile: vi.fn(), db: vi.fn() }))
-vi.mock('@/lib/api-auth-middleware', () => ({ requireRole: mocks.gate }))
+vi.mock('@/lib/api-auth-middleware', () => ({ requirePagePermission: mocks.gate }))
 vi.mock('@/db', () => ({ getDbOrThrow: mocks.db }))
 vi.mock('@/lib/media-registration', () => ({ reconcileMediaRegistration: mocks.reconcile }))
 const context = { params: Promise.resolve({ id: 'operation' }) }

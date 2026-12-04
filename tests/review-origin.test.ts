@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PATCH } from '@/app/api/freelance-review/[id]/route'
 const review = vi.hoisted(() => vi.fn())
 vi.mock('@/db', () => ({ getDbOrThrow: async () => ({}) }))
-vi.mock('@/lib/api-auth-middleware', () => ({ requireRole: async () => ({ ok: true, member: { id: 'staff', name: 'Staff' } }) }))
+vi.mock('@/lib/api-auth-middleware', () => ({ requirePagePermission: async () => ({ ok: true, member: { id: 'staff', name: 'Staff' } }) }))
 vi.mock('@/lib/session-config', () => ({ sessionSecret: () => 'synthetic-secret' }))
 vi.mock('@/lib/creator-space-submissions', () => ({ reviewSubmission: review, submissionHistory: vi.fn() }))
 afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks() })
