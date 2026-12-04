@@ -1,3 +1,4 @@
+import { isValidElement } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { creatorSpaceColumns } from '@/components/creator-space-columns'
@@ -28,6 +29,15 @@ describe('shared Creator Space columns', () => {
     expect(html).toContain('Add to Library')
     expect(html).toContain('data-slot="badge"')
     expect(html).toContain('bg-info/10')
+  })
+  it('labels the library column Sync To Library without typo', () => {
+    const header = creatorSpaceColumns({ onSelect: vi.fn(), onHistory: vi.fn() }).find(column => column.id === 'library')?.header
+    if (typeof header !== 'function') throw new Error('Expected header renderer')
+    const element = header({ column: {} } as Parameters<typeof header>[0])
+    expect(isValidElement<{ title?: string }>(element)).toBe(true)
+    if (isValidElement<{ title?: string }>(element)) {
+      expect(element.props.title).toBe('Sync To Library')
+    }
   })
   it('renders unread counts as separate actions without changing review status', () => {
     const columns = creatorSpaceColumns({ onSelect: vi.fn(), onHistory: vi.fn(), onOpenDiscussion: vi.fn(), owner: true })
