@@ -44,8 +44,8 @@ export async function POST(request: NextRequest) {
   if (!member) return NextResponse.json({ error: 'Sesi tidak dapat diverifikasi' }, { status: 503 })
   const requested = safeLoginRedirect(new URL(request.url).searchParams.get('next'))
   const pathname = new URL(requested, request.url).pathname
-  // This consent page shares the Accounts permission; it is not a sidebar permission key.
-  const page = pathname === '/agent-access' ? '/accounts' : pathname === '/' ? '/' : pathname.startsWith('/creator-space') ? '/creator-space' : `/${pathname.split('/')[1]}`
+  // These consent pages share the Accounts permission; they are not sidebar permission keys.
+  const page = pathname === '/agent-access' || pathname === '/agent-access/native' ? '/accounts' : pathname === '/' ? '/' : pathname.startsWith('/creator-space') ? '/creator-space' : `/${pathname.split('/')[1]}`
   const redirectTo = hasPagePermission(member, page, 'view') ? requested : firstAccessiblePage(member) ?? '/access-denied'
   const res = NextResponse.json({ ok: true, next: redirectTo }, { headers: { 'Cache-Control': 'no-store' } })
   res.cookies.set(CREATOR_PORTAL_COOKIE, '', { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', path: '/', maxAge: 0 })

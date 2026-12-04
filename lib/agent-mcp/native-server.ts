@@ -1,0 +1,49 @@
+import 'server-only'
+import { Server } from '@modelcontextprotocol/sdk/server/index.js'
+import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
+import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
+import { readAuthJson } from '@/lib/auth/request-security'
+import type { AuthorizeNativeMobileCall, NativeMobileCall, NativeMobileMcp } from '@/connector/core/mobile-mcp-native'
+
+export interface NativeMobileMcpDependencies<Principal> {
+  /** Resolve a fresh authenticated principal; never use a request-supplied workspace. */
+  verify(request: Request): Promise<Principal | null>
+  /** A connector-bound transport, not a process spawned using caller-provided paths. */
+  transport: Pick<NativeMobileMcp, 'listTools' | 'callTool'>
+  /** Enforce host/device/path authority and consequential-action consent before native dispatch. */
+  authorize(principal: Principal, call: NativeMobileCall): Promise<void>
+  /** Optional durable queue transport scoped to the SDK request ID, never native tool arguments. */
+  invocationTransport?(principal: Principal, invocation: { requestId: string | number; signal: AbortSignal }): Pick<NativeMobileMcp, 'callTool'>
+}
+
+/** Internal native-contract adapter only. No public route or customer release gate is opened.
+ * The connector transport and authorization must be bound to the verified principal by the host.
+ */
+export async function handleNativeMobileMcp<Principal>(request: Request, dependencies: NativeMobileMcpDependencies<Principal>): Promise<Response> {
+  const headers = { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' }
+  const principal = await dependencies.verify(request)
+  if (principal === null) return Response.json({ error: 'unauthorized' }, { status: 401, headers })
+  if (request.method !== 'POST') return new Response(null, { status: 405, headers: { ...headers, Allow: 'POST' } })
+  const body = await readAuthJson(request, 1024 * 1024)
+  if (!body) return Response.json({ error: 'invalid_request' }, { status: 400, headers })
+  const authorize: AuthorizeNativeMobileCall = call => dependencies.authorize(principal, call)
+  const server = new Server({ name: 'workspace-native-mobile-transport', version: '0.1.0' }, { capabilities: { tools: {} } })
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: await dependencies.transport.listTools(async () => {}) }))
+  server.setRequestHandler(CallToolRequestSchema, async (message, extra) => {
+    try {
+      // Native device/path/batch arguments go to the policy unchanged. No app-only wrapper fields.
+      const transport = dependencies.invocationTransport?.(principal, { requestId: extra.requestId, signal: extra.signal }) ?? dependencies.transport
+      return await transport.callTool(message.params.name, message.params.arguments ?? {}, authorize, extra.signal)
+    } catch {
+      // Do not echo native paths, secrets or ambiguous transport errors. Never retry a tool call here.
+      return { isError: true, content: [{ type: 'text' as const, text: 'Native mobile command unavailable; inspect execution status before retrying' }] }
+    }
+  })
+  const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
+  try {
+    await server.connect(transport)
+    const response = await transport.handleRequest(request, { parsedBody: body })
+    const bytes = await response.arrayBuffer()
+    return new Response(bytes, { status: response.status, headers: { ...Object.fromEntries(response.headers), ...headers } })
+  } finally { await server.close() }
+}

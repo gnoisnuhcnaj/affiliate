@@ -8,12 +8,28 @@ import { decryptSecret, encryptSecret } from '@/lib/crypto'
 import { resolveWorkspaceSession } from '@/lib/workspaces/session'
 import { withWorkspaceTransaction } from '@/lib/workspaces/transaction'
 import { parseAgentAuthorizationRequest } from './authorize'
-import { AGENT_CODE_TTL_MS, AGENT_READ_SCOPE, parseAgentAuthorization, type AgentAuthorization } from './contract'
+import { AGENT_CODE_TTL_MS, AGENT_CONTROL_SCOPE, AGENT_READ_SCOPE, parseAgentAuthorization, type AgentScopeAllowance } from './contract'
 import { beginAgentConsent } from './consent'
 import { reserveAgentAttempt } from './rate-limit'
 
 export const AGENT_PENDING_COOKIE = '__Host-agent_oauth_pending'
+/** Separate handle for native control: both flows can be pending at once, and the native consent
+ * page is a different fixed return path. */
+export const AGENT_NATIVE_PENDING_COOKIE = '__Host-agent_native_oauth_pending'
 const handlePattern = /^ap1_[A-Za-z0-9_-]{43}$/
+/** Fixed, scope-derived consent path. Never built from caller input such as redirect_uri.
+ * Unauthenticated browsers are redirected to /login?next=... by proxy.ts; logged-in users
+ * proceed straight to consent without an extra login hop.
+ */
+export function agentLoginPath(scope: AgentScopeAllowance): string {
+  const control = Array.isArray(scope) ? scope.includes(AGENT_CONTROL_SCOPE) : scope === AGENT_CONTROL_SCOPE
+  return control ? '/agent-access/native' : '/agent-access'
+}
+/** The pending handle cookie follows the same scope allowance as the staged request. */
+export function agentPendingCookieName(scope: AgentScopeAllowance): string {
+  const control = Array.isArray(scope) ? scope.includes(AGENT_CONTROL_SCOPE) : scope === AGENT_CONTROL_SCOPE
+  return control ? AGENT_NATIVE_PENDING_COOKIE : AGENT_PENDING_COOKIE
+}
 
 async function withPendingHandle<T>(db: DbConnection, handle: string, action: (tx: DbConnection, hash: string) => Promise<T>) {
   if (!handlePattern.test(handle)) throw new Error('Invalid pending authorization')
@@ -30,7 +46,7 @@ async function withPendingHandle<T>(db: DbConnection, handle: string, action: (t
 class PendingAllocationLimitError extends Error {}
 
 /** Internal only. The caller must enforce the release gate and edge limits before allocating a record. */
-export async function stageAgentAuthorization(db: DbConnection, request: Request, origin: string, now = Date.now(), scope: AgentAuthorization['scope'] = AGENT_READ_SCOPE) {
+export async function stageAgentAuthorization(db: DbConnection, request: Request, origin: string, now = Date.now(), scope: AgentScopeAllowance = AGENT_READ_SCOPE) {
   const params = parseAgentAuthorizationRequest(request, origin, scope)
   const handle = `ap1_${randomBytes(32).toString('base64url')}`
   await withPendingHandle(db, handle, async (tx, handleHash) => {
@@ -42,13 +58,13 @@ export async function stageAgentAuthorization(db: DbConnection, request: Request
     })
   })
   return {
-    loginPath: `/login?${new URLSearchParams({ next: '/agent-access' })}`,
-    cookie: { name: AGENT_PENDING_COOKIE, value: handle, path: '/', httpOnly: true, secure: true, sameSite: 'lax' as const, maxAge: AGENT_CODE_TTL_MS / 1000 },
+    loginPath: agentLoginPath(scope),
+    cookie: { name: agentPendingCookieName(scope), value: handle, path: '/', httpOnly: true, secure: true, sameSite: 'lax' as const, maxAge: AGENT_CODE_TTL_MS / 1000 },
   }
 }
 
 /** Internal HTTP entrypoint; the public wrapper stays release-blocked. */
-export async function handleAgentAuthorizationStart(request: Request, db: DbConnection, origin: string, scope: AgentAuthorization['scope'] = AGENT_READ_SCOPE) {
+export async function handleAgentAuthorizationStart(request: Request, db: DbConnection, origin: string, scope: AgentScopeAllowance = AGENT_READ_SCOPE) {
   const headers = { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }
   if (request.method !== 'GET') return new Response(null, { status: 405, headers: { ...headers, Allow: 'GET' } })
   try {
@@ -65,7 +81,7 @@ export async function handleAgentAuthorizationStart(request: Request, db: DbConn
 }
 
 /** Selected workspace is only a selector. Login and workspace membership are verified before consuming the request. */
-export async function resumeAgentAuthorization(db: DbConnection, sessionDb: DbConnection, input: { handle: string; sessionCookie: string | undefined; workspaceId: string; origin: string }, now = Date.now(), scope: AgentAuthorization['scope'] = AGENT_READ_SCOPE) {
+export async function resumeAgentAuthorization(db: DbConnection, sessionDb: DbConnection, input: { handle: string; sessionCookie: string | undefined; workspaceId: string; origin: string }, now = Date.now(), scope: AgentScopeAllowance = AGENT_READ_SCOPE) {
   if (!handlePattern.test(input.handle) || !/^[A-Za-z0-9_-]{1,100}$/.test(input.workspaceId)) throw new Error('Invalid pending authorization')
   const session = await resolveWorkspaceSession(sessionDb, input.sessionCookie, input.workspaceId)
   if (!session || session.context.workspaceId !== input.workspaceId) throw new Error('Workspace access unavailable')

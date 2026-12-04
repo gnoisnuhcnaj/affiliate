@@ -10,7 +10,7 @@ import { readDevicesWithAccessToken } from './access-tokens'
 import { exchangeAgentAuthorizationCode } from './authorization-codes'
 import { rotateAgentRefreshToken } from './refresh-tokens'
 import { reserveAgentAttempt } from './rate-limit'
-import { AGENT_READ_SCOPE, agentResource, type AgentAuthorization } from './contract'
+import { AGENT_READ_SCOPE, agentAllowedResources, agentResourceForScope, type AgentScopeAllowance } from './contract'
 
 type Kind = 'access' | 'code' | 'refresh'
 const patterns = { access: /^agt1_[A-Za-z0-9_-]{43}$/, code: /^ac1_[A-Za-z0-9_-]{43}$/, refresh: /^agr1_[A-Za-z0-9_-]{43}$/ }
@@ -26,8 +26,8 @@ export async function resolveAgentCredential(db: DbConnection, kind: Kind, token
   return { principal, workspaceId: row.workspace_id, delegationId: row.delegation_id, clientId: row.client_id }
 }
 /** Restricted runtime DB only; grant/identity/workspace never come from token-request JSON. */
-export async function exchangeAgentCredential(db: DbConnection, origin: string, input: { kind: 'code'; token: string; clientId: string; redirectUri: string; resource: string; verifier: string } | { kind: 'refresh'; token: string; clientId: string; resource: string }, now = Date.now(), allowedScope: AgentAuthorization['scope'] = AGENT_READ_SCOPE) {
-  if (input.resource !== agentResource(origin)) throw new Error('Invalid resource')
+export async function exchangeAgentCredential(db: DbConnection, origin: string, input: { kind: 'code'; token: string; clientId: string; redirectUri: string; resource: string; verifier: string } | { kind: 'refresh'; token: string; clientId: string; resource: string }, now = Date.now(), allowedScope: AgentScopeAllowance = AGENT_READ_SCOPE) {
+  if (!agentAllowedResources(origin, allowedScope).includes(input.resource)) throw new Error('Invalid resource')
   const context = await resolveAgentCredential(db, input.kind, input.token)
   if (context.clientId !== input.clientId) throw new Error('Invalid client')
   // Rotation owns its transaction so replay revocation commits before throwing.
@@ -57,7 +57,7 @@ export async function revokeAgentCredential(db: DbConnection, origin: string, to
   await withWorkspaceTransaction(db, context.principal, context.workspaceId, async tx => {
     const [grant] = await tx.select().from(agentDelegations).where(and(eq(agentDelegations.workspaceId, context.workspaceId), eq(agentDelegations.id, context.delegationId)))
     const [client] = await tx.select().from(agentClients).where(and(eq(agentClients.workspaceId, context.workspaceId), eq(agentClients.id, context.clientId)))
-    if (!client || !grant || grant.resource !== agentResource(origin)) return
+    if (!client || !grant || grant.resource !== agentResourceForScope(origin, grant.scope)) return
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`agent-delegation:${grant.id}`}))`)
     await tx.update(agentDelegations).set({ revokedAt: new Date(now).toISOString() }).where(and(eq(agentDelegations.workspaceId, context.workspaceId), eq(agentDelegations.id, grant.id)))
     // Family/access records remain for replay detection and audit; grant revocation invalidates all readers.

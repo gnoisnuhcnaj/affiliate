@@ -10,6 +10,7 @@
     "typecheck": "next typegen && tsc --noEmit",
     "db:generate": "drizzle-kit generate",
     "test": "vitest run",
+    "test:workspace:postgres": "node scripts/test-workspace-postgres.mjs",
     "test:auth:integration": "vitest run --config vitest.auth-integration.config.ts",
     "agent:mock": "tsx scripts/agent-mock.ts",
     "seed:demo": "tsx scripts/seed-demo.ts",

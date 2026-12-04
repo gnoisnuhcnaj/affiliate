@@ -8,8 +8,7 @@ import { agentClients, agentConsentRequests } from '@/db/schema'
 import { encryptSecret, decryptSecret } from '@/lib/crypto'
 import { requireWorkspacePermission } from '@/lib/workspaces/access'
 import type { VerifiedWorkspacePrincipal } from '@/lib/workspaces/context'
-import { AGENT_CODE_TTL_MS, AGENT_CONTROL_SCOPE, AGENT_CONTROL_TTL_MS, AGENT_FAMILY_TTL_MS, AGENT_READ_SCOPE, parseAgentAuthorization, validateAgentRedirect, type AgentAuthorization } from './contract'
-type Scope = AgentAuthorization['scope']
+import { AGENT_CODE_TTL_MS, AGENT_CONTROL_DEFAULT_TTL_MS, AGENT_CONTROL_SCOPE, AGENT_CONTROL_TTL_MS, AGENT_FAMILY_TTL_MS, AGENT_READ_SCOPE, parseAgentAuthorization, validateAgentRedirect, type AgentScopeAllowance } from './contract'
 import { createAgentDelegation } from './delegations'
 import { issueAgentAuthorizationCode } from './authorization-codes'
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
@@ -27,7 +26,7 @@ export async function registerAgentClient(db: DbConnection, principal: VerifiedW
   })
 }
 /** Principal must be derived from a verified browser session; no request-supplied principal is trusted. */
-export async function beginAgentConsent(db: DbConnection, principal: VerifiedWorkspacePrincipal, workspaceId: string, origin: string, input: unknown, now = Date.now(), allowedScope: Scope = AGENT_READ_SCOPE) {
+export async function beginAgentConsent(db: DbConnection, principal: VerifiedWorkspacePrincipal, workspaceId: string, origin: string, input: unknown, now = Date.now(), allowedScope: AgentScopeAllowance = AGENT_READ_SCOPE) {
   const params = parseAgentAuthorization(input, origin, allowedScope)
   return db.transaction(async transaction => {
     const tx = transaction as DbConnection
@@ -42,9 +41,9 @@ export async function beginAgentConsent(db: DbConnection, principal: VerifiedWor
 }
 const decisionSchema = z.discriminatedUnion('decision', [
   z.object({ id: z.string().regex(/^[A-Za-z0-9_-]{1,100}$/), confirmation: z.string().regex(/^[A-Za-z0-9_-]{43}$/), decision: z.literal('denied') }).strict(),
-  z.object({ id: z.string().regex(/^[A-Za-z0-9_-]{1,100}$/), confirmation: z.string().regex(/^[A-Za-z0-9_-]{43}$/), decision: z.literal('approved'), deviceIds: z.array(z.string().regex(/^[A-Za-z0-9_-]{1,100}$/)).min(1).max(32) }).strict(),
+  z.object({ id: z.string().regex(/^[A-Za-z0-9_-]{1,100}$/), confirmation: z.string().regex(/^[A-Za-z0-9_-]{43}$/), decision: z.literal('approved'), deviceIds: z.array(z.string().regex(/^[A-Za-z0-9_-]{1,100}$/)).min(1).max(32), expiresAt: z.iso.datetime().optional() }).strict(),
 ])
-export async function decideAgentConsent(db: DbConnection, principal: VerifiedWorkspacePrincipal, workspaceId: string, origin: string, input: unknown, now = Date.now(), allowedScope: Scope = AGENT_READ_SCOPE) {
+export async function decideAgentConsent(db: DbConnection, principal: VerifiedWorkspacePrincipal, workspaceId: string, origin: string, input: unknown, now = Date.now(), allowedScope: AgentScopeAllowance = AGENT_READ_SCOPE) {
   const value = decisionSchema.parse(input)
   return db.transaction(async transaction => {
     const tx = transaction as DbConnection
@@ -62,8 +61,13 @@ export async function decideAgentConsent(db: DbConnection, principal: VerifiedWo
     const updated = await tx.update(agentConsentRequests).set({ decidedAt: new Date(now).toISOString(), decision: value.decision }).where(and(eq(agentConsentRequests.workspaceId, workspaceId), eq(agentConsentRequests.id, value.id), isNull(agentConsentRequests.decidedAt))).returning()
     if (updated.length !== 1) throw new Error('Consent already decided')
     if (value.decision === 'denied') return { decision: 'denied' as const, redirectUri: params.redirect_uri, state: params.state, error: 'access_denied' }
-    const ttl = params.scope === AGENT_CONTROL_SCOPE ? AGENT_CONTROL_TTL_MS : AGENT_FAMILY_TTL_MS
-    const delegation = await createAgentDelegation(tx, principal, workspaceId, origin, { clientId: client.id, deviceIds: value.deviceIds, scope: params.scope, expiresAt: new Date(now + ttl).toISOString() }, now, allowedScope)
+    const isControl = params.scope === AGENT_CONTROL_SCOPE
+    const maxTtl = isControl ? AGENT_CONTROL_TTL_MS : AGENT_FAMILY_TTL_MS
+    const defaultTtl = isControl ? AGENT_CONTROL_DEFAULT_TTL_MS : AGENT_FAMILY_TTL_MS
+    const expiresAt = value.expiresAt ?? new Date(now + defaultTtl).toISOString()
+    const expiryMs = Date.parse(expiresAt)
+    if (!Number.isFinite(expiryMs) || expiryMs <= now || expiryMs > now + maxTtl) throw new Error('Invalid delegation expiry')
+    const delegation = await createAgentDelegation(tx, principal, workspaceId, origin, { clientId: client.id, deviceIds: value.deviceIds, scope: params.scope, expiresAt }, now, allowedScope)
     const result = await issueAgentAuthorizationCode(tx, principal, workspaceId, delegation.id, origin, client, params, now, allowedScope)
     return { decision: 'approved' as const, delegationId: delegation.id, ...result }
   })

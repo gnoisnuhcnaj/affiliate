@@ -1,9 +1,11 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import { AlertCircle } from 'lucide-react'
 import { AgentGrantList, type AgentGrantRow } from '@/components/agent-grant-list'
+import { Alert, AlertAction, AlertDescription } from '@/components/reui/alert'
 import { Button } from '@/components/ui/button'
-import { FieldDescription, FieldError } from '@/components/ui/field'
+import { Spinner } from '@/components/ui/spinner'
 
 /** Internal browser binding for a same-origin grant-list endpoint. */
 export function AgentGrantFlow({ endpoint }: { endpoint: string }) {
@@ -29,7 +31,10 @@ export function AgentGrantFlow({ endpoint }: { endpoint: string }) {
     }
   }, [endpoint])
 
-  useEffect(() => { void load() }, [load])
+  useEffect(() => {
+    const timer = window.setTimeout(() => { void load() }, 0)
+    return () => window.clearTimeout(timer)
+  }, [load])
 
   const revoke = async (grantId: string) => {
     const target = new URL(endpoint, window.location.origin)
@@ -44,9 +49,29 @@ export function AgentGrantFlow({ endpoint }: { endpoint: string }) {
     await load()
   }
 
-  if (loading && grants.length === 0) return <FieldDescription>Memuat akses agent…</FieldDescription>
-  return <div className="flex min-w-0 flex-col gap-3">
-    {error && <><FieldError>{error}</FieldError><Button type="button" variant="outline" disabled={loading} onClick={() => void load()}>Muat ulang akses</Button></>}
-    {!error && <AgentGrantList grants={grants} onRevoke={revoke} />}
-  </div>
+  if (loading && grants.length === 0) {
+    return (
+      <div className="flex items-center gap-2 text-sm text-muted-foreground">
+        <Spinner className="size-3.5" aria-hidden="true" />
+        <span>Memuat sesi agent…</span>
+      </div>
+    )
+  }
+
+  return (
+    <div className="flex min-w-0 flex-col gap-3">
+      {error && (
+        <Alert variant="destructive">
+          <AlertCircle aria-hidden="true" />
+          <AlertDescription>{error}</AlertDescription>
+          <AlertAction>
+            <Button type="button" variant="outline" size="xs" disabled={loading} onClick={() => void load()}>
+              Muat ulang
+            </Button>
+          </AlertAction>
+        </Alert>
+      )}
+      {!error && <AgentGrantList grants={grants} onRevoke={revoke} />}
+    </div>
+  )
 }

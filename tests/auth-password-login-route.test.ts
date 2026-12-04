@@ -59,6 +59,7 @@ describe('password-only staff login response', () => {
     const member = { id: 'staff', role: 'admin', allowedPages: null, accountLevel: 'user' }
     mocks.resolve.mockResolvedValue({ ...member, pagePermissions: { '/accounts': 'view' } })
     expect(await (await POST(request('/agent-access'))).json()).toEqual({ ok: true, next: '/agent-access' })
+    expect(await (await POST(request('/agent-access/native'))).json()).toEqual({ ok: true, next: '/agent-access/native' })
     mocks.resolve.mockResolvedValue({ ...member, pagePermissions: { '/content': 'view' } })
     expect(await (await POST(request('/agent-access'))).json()).toEqual({ ok: true, next: '/content' })
   })

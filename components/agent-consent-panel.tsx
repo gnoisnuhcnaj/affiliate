@@ -1,11 +1,15 @@
 'use client'
 
 import { useId, useState, type FormEvent } from 'react'
-import { Badge } from '@/components/ui/badge'
+import { Smartphone } from 'lucide-react'
+import { Badge } from '@/components/reui/badge'
+import { IconTile } from '@/components/reui/icon-tile'
+import { Tabs, TabsList, TabsTrigger } from '@/components/motion/tabs'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldSet, FieldLegend } from '@/components/ui/field'
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet } from '@/components/ui/field'
+import { cn } from '@/lib/utils'
 
 export type AgentConsentView = {
   clientName: string
@@ -16,18 +20,33 @@ export type AgentConsentView = {
 }
 
 export type AgentConsentDecision =
-  | { decision: 'approved'; deviceIds: string[] }
   | { decision: 'denied' }
+  | { decision: 'approved'; deviceIds: string[]; expiresAt?: string }
+
+const CONTROL_DURATIONS = [
+  { value: '1', hours: 1, label: '1 jam' },
+  { value: '8', hours: 8, label: '8 jam' },
+  { value: '12', hours: 12, label: '12 jam' },
+  { value: '24', hours: 24, label: '24 jam' },
+] as const
+
+type ControlDurationValue = (typeof CONTROL_DURATIONS)[number]['value']
 
 export function AgentConsentPanel({
   view,
   onDecision,
+  controlKind = 'launch',
 }: {
+  controlKind?: 'launch' | 'native'
   view: AgentConsentView
   onDecision: (decision: AgentConsentDecision) => Promise<void>
 }) {
+  // Retained on the public prop contract so callers can distinguish launch vs native control flows.
+  void controlKind
+
   const id = useId()
   const [selectedDeviceIds, setSelectedDeviceIds] = useState<string[]>([])
+  const [duration, setDuration] = useState<ControlDurationValue>('12')
   const [attempted, setAttempted] = useState(false)
   const [saving, setSaving] = useState(false)
   const [completed, setCompleted] = useState(false)
@@ -37,7 +56,7 @@ export function AgentConsentPanel({
   const expiresAt = new Date(view.expiresAt)
   const expiryLabel = Number.isNaN(expiresAt.getTime())
     ? view.expiresAt
-    : `${new Intl.DateTimeFormat('id-ID', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Asia/Jakarta' }).format(expiresAt)} WIB`
+    : `${new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' }).format(expiresAt)} WIB`
 
   const decide = async (decision: AgentConsentDecision) => {
     if (saving || completed) return
@@ -58,10 +77,19 @@ export function AgentConsentPanel({
     setAttempted(true)
     if (saving || completed || needsDevice) return
     const allowedDeviceIds = new Set(view.devices.map(device => device.id))
-    await decide({
-      decision: 'approved',
-      deviceIds: view.devices.filter(device => allowedDeviceIds.has(device.id) && selectedDeviceIds.includes(device.id)).map(device => device.id),
-    })
+    const deviceIds = view.devices
+      .filter(device => allowedDeviceIds.has(device.id) && selectedDeviceIds.includes(device.id))
+      .map(device => device.id)
+    if (control) {
+      const selectedDuration = CONTROL_DURATIONS.find(option => option.value === duration) ?? CONTROL_DURATIONS[2]
+      await decide({
+        decision: 'approved',
+        deviceIds,
+        expiresAt: new Date(Date.now() + selectedDuration.hours * 60 * 60_000).toISOString(),
+      })
+      return
+    }
+    await decide({ decision: 'approved', deviceIds })
   }
 
   const setDeviceSelected = (deviceId: string, checked: boolean) => {
@@ -70,51 +98,131 @@ export function AgentConsentPanel({
       : current.filter(selectedId => selectedId !== deviceId))
   }
 
-  return <Card className="mx-auto w-full max-w-lg">
-    <CardHeader>
-      <CardTitle>Persetujuan akses perangkat</CardTitle>
-      <CardDescription><span className="font-medium text-foreground">{view.clientName}</span> meminta akses di workspace <span className="font-medium text-foreground">{view.workspaceName}</span>.</CardDescription>
-    </CardHeader>
-    <CardContent>
-      {completed ? <p role="status" className="text-sm text-muted-foreground">Keputusan berhasil dikirim.</p> : <form onSubmit={approve} noValidate aria-busy={saving}>
-        <FieldGroup>
-          <Field>
-            <FieldLabel>Ruang lingkup</FieldLabel>
-            <div><Badge variant="secondary">{view.scope}</Badge></div>
-            <FieldDescription>{control ? 'Izinkan agent membuka TikTok satu kali pada satu perangkat pilihan dalam 5 menit. Tidak mengizinkan tindakan lain, screenshot, atau posting.' : 'Hanya dapat membaca informasi perangkat. Tidak mengizinkan kontrol HP, screenshot, atau posting.'}</FieldDescription>
-          </Field>
-          <FieldSet data-invalid={attempted && needsDevice}>
-            <FieldLegend>{control ? 'Perangkat untuk membuka TikTok' : 'Perangkat yang boleh dibaca'}</FieldLegend>
-            <FieldGroup>
-              {view.devices.map((device, index) => {
-                const checkboxId = `${id}-device-${index}`
-                return <Field key={device.id} orientation="horizontal" data-invalid={attempted && needsDevice}>
-                  <Checkbox
-                    id={checkboxId}
-                    checked={selectedDeviceIds.includes(device.id)}
-                    onCheckedChange={checked => setDeviceSelected(device.id, checked === true)}
-                    aria-invalid={attempted && needsDevice}
-                    aria-describedby={attempted && needsDevice ? `${id}-devices-error` : undefined}
-                    disabled={saving}
-                  />
-                  <FieldLabel htmlFor={checkboxId}>{device.name}</FieldLabel>
+  return (
+    <Card className="mx-auto w-full min-w-0 max-w-md">
+      <CardHeader className="gap-2">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+          <CardTitle className="min-w-0">Persetujuan akses perangkat</CardTitle>
+          <Badge variant={control ? 'primary-light' : 'info-light'}>{view.scope}</Badge>
+        </div>
+        <CardDescription className="min-w-0 break-words">
+          <span className="font-medium text-foreground">{view.clientName}</span> meminta akses di workspace{' '}
+          <span className="font-medium text-foreground">{view.workspaceName}</span>.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="min-w-0">
+        {completed ? (
+          <p role="status" className="text-sm text-muted-foreground">Keputusan berhasil dikirim.</p>
+        ) : (
+          <form onSubmit={approve} noValidate aria-busy={saving}>
+            <FieldGroup className="gap-4">
+              <FieldDescription>
+                {control
+                  ? 'Izinkan agent mengontrol satu HP pilihan. Akses dapat dicabut kapan saja.'
+                  : 'Hanya membaca status perangkat. Tidak dapat mengontrol HP.'}
+              </FieldDescription>
+
+              <FieldSet data-invalid={(attempted && needsDevice) || undefined} className="gap-2.5">
+                <FieldLegend variant="label">
+                  {control ? 'Pilih HP yang diizinkan' : 'Perangkat yang boleh dibaca'}
+                </FieldLegend>
+                <div className="flex min-w-0 flex-col gap-2">
+                  {view.devices.map((device, index) => {
+                    const checkboxId = `${id}-device-${index}`
+                    const isSelected = selectedDeviceIds.includes(device.id)
+                    return (
+                      <Field
+                        key={device.id}
+                        orientation="horizontal"
+                        data-invalid={(attempted && needsDevice) || undefined}
+                        className={cn(
+                          'min-w-0 items-center gap-3 rounded-lg border px-3 py-2.5 transition-colors',
+                          isSelected ? 'border-primary/40 bg-primary/5' : 'border-border bg-card',
+                          attempted && needsDevice && 'border-destructive/50',
+                        )}
+                      >
+                        <Checkbox
+                          id={checkboxId}
+                          checked={isSelected}
+                          onCheckedChange={checked => setDeviceSelected(device.id, checked === true)}
+                          aria-invalid={(attempted && needsDevice) || undefined}
+                          aria-describedby={attempted && needsDevice ? `${id}-devices-error` : undefined}
+                          disabled={saving}
+                        />
+                        <IconTile
+                          aria-hidden="true"
+                          size="sm"
+                          variant={isSelected ? 'soft' : 'outline'}
+                          className={isSelected ? 'text-primary' : 'text-muted-foreground'}
+                        >
+                          <Smartphone />
+                        </IconTile>
+                        <FieldLabel
+                          htmlFor={checkboxId}
+                          className="min-w-0 flex-1 cursor-pointer truncate font-medium"
+                        >
+                          {device.name}
+                        </FieldLabel>
+                      </Field>
+                    )
+                  })}
+                </div>
+                {view.devices.length === 0 && (
+                  <FieldDescription>Belum ada perangkat terdaftar di workspace ini.</FieldDescription>
+                )}
+                {attempted && needsDevice && (
+                  <FieldError id={`${id}-devices-error`}>
+                    {control
+                      ? 'Pilih tepat satu perangkat untuk memberikan akses kontrol.'
+                      : 'Pilih minimal satu perangkat untuk memberikan akses.'}
+                  </FieldError>
+                )}
+              </FieldSet>
+
+              {control && (
+                <Field>
+                  <FieldLabel>Durasi sesi</FieldLabel>
+                  <Tabs
+                    value={duration}
+                    variant="pill"
+                    onValueChange={next => {
+                      if (next === '1' || next === '8' || next === '12' || next === '24') {
+                        setDuration(next)
+                      }
+                    }}
+                  >
+                    <TabsList aria-label="Durasi sesi" className="border border-border bg-muted/50">
+                      {CONTROL_DURATIONS.map(option => (
+                        <TabsTrigger key={option.value} value={option.value} disabled={saving}>
+                          {option.label}
+                        </TabsTrigger>
+                      ))}
+                    </TabsList>
+                  </Tabs>
                 </Field>
-              })}
+              )}
+
+              <p className="text-xs text-muted-foreground">Permintaan berlaku sampai {expiryLabel}</p>
+
+              {error && <FieldError>{error}</FieldError>}
+
+              <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={saving}
+                  onClick={() => void decide({ decision: 'denied' })}
+                >
+                  Tolak
+                </Button>
+                <Button type="submit" disabled={saving}>
+                  {saving ? 'Menyimpan…' : 'Izinkan perangkat terpilih'}
+                </Button>
+              </div>
             </FieldGroup>
-            {view.devices.length === 0 && <FieldDescription>Belum ada perangkat terdaftar di workspace ini.</FieldDescription>}
-            {attempted && needsDevice && <FieldError id={`${id}-devices-error`}>Pilih minimal satu perangkat untuk memberikan akses.</FieldError>}
-          </FieldSet>
-          <Field>
-            <FieldLabel>Permintaan berlaku sampai</FieldLabel>
-            <p className="text-sm">{expiryLabel}</p>
-          </Field>
-          {error && <FieldError>{error}</FieldError>}
-          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-            <Button type="button" variant="outline" disabled={saving} onClick={() => void decide({ decision: 'denied' })}>Tolak</Button>
-            <Button type="submit" disabled={saving}>{saving ? 'Menyimpan…' : 'Izinkan perangkat terpilih'}</Button>
-          </div>
-        </FieldGroup>
-      </form>}
-    </CardContent>
-  </Card>
+          </form>
+        )}
+      </CardContent>
+    </Card>
+  )
 }

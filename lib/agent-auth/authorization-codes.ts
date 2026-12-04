@@ -8,11 +8,11 @@ import { agentAuthorizationCodes, agentDelegations } from '@/db/schema'
 import type { VerifiedWorkspacePrincipal } from '@/lib/workspaces/context'
 import { readDelegatedDevices } from './delegations'
 import { createAgentTokenFamily } from './refresh-tokens'
-import { AGENT_CODE_TTL_MS, AGENT_READ_SCOPE, parseAgentAuthorization, validateAgentRedirect, verifyAgentPkce, type AgentAuthorization } from './contract'
+import { AGENT_CODE_TTL_MS, AGENT_READ_SCOPE, agentScopeAllowed, parseAgentAuthorization, validateAgentRedirect, verifyAgentPkce, type AgentAuthorization, type AgentScopeAllowance } from './contract'
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 /** Client record must come from a trusted registry, not browser/token-request metadata. */
 export interface RegisteredAgentClient { id: string; redirectUris: readonly string[]; active: boolean }
-async function approvedGrant(db: DbConnection, principal: VerifiedWorkspacePrincipal, workspaceId: string, grantId: string, origin: string, now: number, allowedScope: AgentAuthorization['scope']) {
+async function approvedGrant(db: DbConnection, principal: VerifiedWorkspacePrincipal, workspaceId: string, grantId: string, origin: string, now: number, allowedScope: AgentScopeAllowance) {
   await db.execute(sql`select pg_advisory_xact_lock(hashtext(${`agent-delegation:${grantId}`}))`)
   await readDelegatedDevices(db, principal, workspaceId, grantId, origin, now, allowedScope)
   const [grant] = await db.select().from(agentDelegations).where(and(eq(agentDelegations.workspaceId, workspaceId), eq(agentDelegations.id, grantId)))
@@ -20,8 +20,9 @@ async function approvedGrant(db: DbConnection, principal: VerifiedWorkspacePrinc
   return grant
 }
 /** Called only after authenticated one-use consent; it does not establish consent itself. */
-export async function issueAgentAuthorizationCode(db: DbConnection, principal: VerifiedWorkspacePrincipal, workspaceId: string, grantId: string, origin: string, registered: RegisteredAgentClient, input: AgentAuthorization, now = Date.now(), allowedScope: AgentAuthorization['scope'] = AGENT_READ_SCOPE) {
+export async function issueAgentAuthorizationCode(db: DbConnection, principal: VerifiedWorkspacePrincipal, workspaceId: string, grantId: string, origin: string, registered: RegisteredAgentClient, input: AgentAuthorization, now = Date.now(), allowedScope: AgentScopeAllowance = AGENT_READ_SCOPE) {
   const params = parseAgentAuthorization(input, origin, allowedScope)
+  if (!agentScopeAllowed(allowedScope, params.scope)) throw new Error('OAuth scope unavailable')
   if (!registered.active || registered.id !== params.client_id) throw new Error('Invalid OAuth client')
   validateAgentRedirect(params.redirect_uri, registered.redirectUris)
   return db.transaction(async transaction => {
@@ -35,7 +36,7 @@ export async function issueAgentAuthorizationCode(db: DbConnection, principal: V
 }
 const exchangeSchema = z.object({ code: z.string().regex(/^ac1_[A-Za-z0-9_-]{43}$/), clientId: z.string().min(1).max(100), redirectUri: z.string().max(2048), resource: z.string().max(2048), codeVerifier: z.string().max(128) }).strict()
 /** Internal scoped exchange. Public token bootstrap must derive scope/principal from trusted records, never request claims. */
-export async function exchangeAgentAuthorizationCode(db: DbConnection, principal: VerifiedWorkspacePrincipal, workspaceId: string, origin: string, registered: RegisteredAgentClient, input: unknown, now = Date.now(), allowedScope: AgentAuthorization['scope'] = AGENT_READ_SCOPE) {
+export async function exchangeAgentAuthorizationCode(db: DbConnection, principal: VerifiedWorkspacePrincipal, workspaceId: string, origin: string, registered: RegisteredAgentClient, input: unknown, now = Date.now(), allowedScope: AgentScopeAllowance = AGENT_READ_SCOPE) {
   const value = exchangeSchema.parse(input)
   if (!registered.active || registered.id !== value.clientId) throw new Error('Invalid authorization code')
   validateAgentRedirect(value.redirectUri, registered.redirectUris)

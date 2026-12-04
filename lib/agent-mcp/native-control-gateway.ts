@@ -1,0 +1,93 @@
+import 'server-only'
+import { and, eq } from 'drizzle-orm'
+import { workspaceDevices } from '@/db/schema'
+import { AGENT_CONTROL_SCOPE } from '@/lib/agent-auth/contract'
+import { withAgentAccessToken } from '@/lib/agent-auth/access-tokens'
+import type { NativeMobileSession } from '@/connector/protocol/native-mobile-session'
+import { createNativeClientSessionStore, NativeAuthError, NativeConnectorUnavailableError } from './native-client-sessions'
+import { handleNativeLifecycle } from './native-lifecycle'
+import { handleNativeUserRequest } from './native-user-http'
+import { selectNativeConnector } from './native-control-connector'
+import { nativeControlCapabilities } from './native-control-consent'
+import { resolveAgentCredential } from '@/lib/agent-auth/runtime'
+import { withWorkspaceTransaction } from '@/lib/workspaces/transaction'
+import type { NativeControlRuntime } from './native-control-runtime'
+
+/** Native control gateway composition. The exact delegated connector is selected server-side;
+ * every request revalidates the stored client session, grant, device freshness and bridge.
+ * It mounts only behind the explicit native-control configuration. It is its own OAuth resource
+ * (/api/agent-mcp/native), so a control grant is never accepted by the read-only inventory
+ * endpoint and a read credential is rejected here by the control-scope check.
+ */
+export async function handleNativeControlGateway(request: Request, runtime: NativeControlRuntime): Promise<Response> {
+  const { binding, user } = runtime
+  const store = createNativeClientSessionStore(user, binding.origin)
+  const response = await handleNativeLifecycle(request, {
+    origin: binding.origin,
+    store,
+    selectConnector: async (token: string): Promise<NativeMobileSession> => {
+      let context: Awaited<ReturnType<typeof resolveAgentCredential>>
+      try {
+        context = await resolveAgentCredential(user, 'access', token)
+      } catch (error) {
+        throw new NativeAuthError(error instanceof Error ? error.message : 'Native credential unavailable')
+      }
+      if (context.workspaceId !== binding.workspaceId) throw new NativeAuthError('Native control workspace mismatch')
+      let authPassed = false
+      try {
+        return await withWorkspaceTransaction(user, context.principal, binding.workspaceId, async tx => {
+          await withAgentAccessToken(tx, context.principal, binding.workspaceId, token, binding.origin, Date.now(), AGENT_CONTROL_SCOPE, async () => {
+            authPassed = true
+          })
+          return selectNativeConnector(user, context.principal, binding.workspaceId, context.delegationId, binding.origin, { transaction: run => run(tx) })
+        })
+      } catch (error) {
+        if (authPassed) throw error
+        throw new NativeAuthError(error instanceof Error ? error.message : 'Native credential unavailable')
+      }
+    },
+    initializationInstructions: async (token, connector) => {
+      let context: Awaited<ReturnType<typeof resolveAgentCredential>>
+      try {
+        context = await resolveAgentCredential(user, 'access', token)
+      } catch (error) {
+        throw new NativeAuthError(error instanceof Error ? error.message : 'Native credential unavailable')
+      }
+      if (context.workspaceId !== binding.workspaceId) throw new NativeAuthError('Native control workspace mismatch')
+      let authPassed = false
+      try {
+        return await withWorkspaceTransaction(user, context.principal, binding.workspaceId, tx =>
+          withAgentAccessToken(tx, context.principal, binding.workspaceId, token, binding.origin, Date.now(), AGENT_CONTROL_SCOPE, async (scoped, _grant, approved) => {
+            authPassed = true
+            if (approved.length !== 1 || !approved[0].online) throw new NativeConnectorUnavailableError('Native delegated device unavailable')
+            const [device] = await scoped.select({ serial: workspaceDevices.serial }).from(workspaceDevices).where(and(eq(workspaceDevices.workspaceId, binding.workspaceId), eq(workspaceDevices.id, approved[0].deviceId), eq(workspaceDevices.bridgeId, connector.bridgeId)))
+            if (!device) throw new NativeConnectorUnavailableError('Native delegated device unavailable')
+            return `Delegated Android device serial: ${JSON.stringify(device.serial)}. You may call mobile_list_available_devices or pass this device serial directly. Relative file paths resolve inside the connector workspace directory.`
+          }),
+        )
+      } catch (error) {
+        if (authPassed) throw error
+        throw new NativeAuthError(error instanceof Error ? error.message : 'Native credential unavailable')
+      }
+    },
+    dispatch: async (incoming, verified) => {
+      const response = await handleNativeUserRequest(incoming, {
+        db: user,
+        origin: binding.origin,
+        resolveSession: async () => {
+          if (verified.connectorSession.workspaceId !== binding.workspaceId) return null
+          return verified
+        },
+        capabilities: nativeControlCapabilities(binding),
+        timeoutMs: 120_000,
+        pollMs: 500,
+        reviewOperations: false,
+      })
+      return response
+    },
+  })
+  if (response.status === 401) {
+    response.headers.set('WWW-Authenticate', `Bearer resource_metadata="${binding.origin}/.well-known/oauth-protected-resource/api/agent-mcp/native", scope="devices:control"`)
+  }
+  return response
+}

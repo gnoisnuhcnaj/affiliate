@@ -1,7 +1,7 @@
 import 'server-only'
 import type { DbConnection } from '@/db'
 import { assertCustomerWorkspaceAccess } from '@/lib/workspaces/context'
-import { AGENT_READ_SCOPE, agentResource, type AgentAuthorization } from './contract'
+import { AGENT_READ_SCOPE, agentAllowedResources, agentResource, agentScopeAllowed, agentScopeSchema, type AgentScopeAllowance } from './contract'
 import { exchangeAgentCredential, revokeAgentCredential } from './runtime'
 const headers = { 'Cache-Control': 'no-store', Pragma: 'no-cache', 'X-Content-Type-Options': 'nosniff' }
 export function agentServiceUnavailable() { return Response.json({ error: 'temporarily_unavailable' }, { status: 503, headers }) }
@@ -36,15 +36,27 @@ export async function readAgentOAuthForm(request: Request): Promise<Record<strin
   } finally { clearTimeout(timeout); await reader.cancel().catch(() => {}); reader.releaseLock() }
 }
 /** Internal testable handler: public wrapper must apply release gate and trusted runtime pool first. */
-export async function handleAgentTokenRequest(request: Request, db: DbConnection, origin: string, scope: AgentAuthorization['scope'] = AGENT_READ_SCOPE) {
+export async function handleAgentTokenRequest(request: Request, db: DbConnection, origin: string, scope: AgentScopeAllowance = AGENT_READ_SCOPE) {
   try {
     const input = await readAgentOAuthForm(request)
-    const allowed = input.grant_type === 'authorization_code' ? ['grant_type', 'client_id', 'code', 'code_verifier', 'redirect_uri', 'resource'] : ['grant_type', 'client_id', 'refresh_token', 'resource']
-    if (Object.keys(input).some(key => !allowed.includes(key)) || !input.client_id || !input.resource) throw new Error('Invalid request')
+    if (input.grant_type !== 'authorization_code' && input.grant_type !== 'refresh_token') throw new Error('Unsupported grant')
+    const allowed = input.grant_type === 'authorization_code'
+      ? ['grant_type', 'client_id', 'client_secret', 'code', 'code_verifier', 'redirect_uri', 'resource']
+      : ['grant_type', 'client_id', 'client_secret', 'refresh_token', 'resource', 'scope']
+    if (Object.keys(input).some(key => !allowed.includes(key)) || !input.client_id) throw new Error('Invalid request')
+    if ('client_secret' in input && input.client_secret !== '') throw new Error('Client secret unsupported')
+    let effectiveScope: AgentScopeAllowance = scope
+    if (input.grant_type === 'refresh_token' && input.scope !== undefined && input.scope.trim() !== '') {
+      const requestedScopes = input.scope.trim().split(/\s+/).filter(token => token.length > 0 && token !== 'offline_access')
+      if (requestedScopes.length > 1 || requestedScopes.some(token => !agentScopeAllowed(scope, token))) throw new Error('Invalid refresh scope')
+      if (requestedScopes.length === 1) effectiveScope = agentScopeSchema.parse(requestedScopes[0])
+    }
+    const allowedResources = agentAllowedResources(origin, effectiveScope)
+    const resource = input.resource?.trim() || (allowedResources.length === 1 ? allowedResources[0] : '')
+    if (!resource) throw new Error('Invalid request')
     const result = input.grant_type === 'authorization_code'
-      ? await exchangeAgentCredential(db, origin, { kind: 'code', token: input.code ?? '', clientId: input.client_id, redirectUri: input.redirect_uri ?? '', resource: input.resource, verifier: input.code_verifier ?? '' }, Date.now(), scope)
-      : input.grant_type === 'refresh_token' ? await exchangeAgentCredential(db, origin, { kind: 'refresh', token: input.refresh_token ?? '', clientId: input.client_id, resource: input.resource }, Date.now(), scope) : null
-    if (!result) throw new Error('Unsupported grant')
+      ? await exchangeAgentCredential(db, origin, { kind: 'code', token: input.code ?? '', clientId: input.client_id, redirectUri: input.redirect_uri ?? '', resource, verifier: input.code_verifier ?? '' }, Date.now(), effectiveScope)
+      : await exchangeAgentCredential(db, origin, { kind: 'refresh', token: input.refresh_token ?? '', clientId: input.client_id, resource }, Date.now(), effectiveScope)
     return Response.json({ access_token: result.accessToken, refresh_token: result.refreshToken, token_type: result.tokenType, scope: result.scope, expires_in: Math.max(0, Math.floor((Date.parse(result.expiresAt) - Date.now()) / 1000)) }, { headers })
   } catch { return Response.json({ error: 'invalid_grant' }, { status: 400, headers }) }
 }

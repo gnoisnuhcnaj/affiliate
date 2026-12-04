@@ -1,6 +1,9 @@
 import { Suspense } from 'react'
+import { redirect } from 'next/navigation'
 import { LoginForm } from '@/components/login-form'
 import { dashboardAuthEnabled, warnAuthDisabled } from '@/lib/dashboard-auth'
+import { resolveSessionMember } from '@/lib/api-auth-middleware'
+import { safeLoginRedirect } from '@/lib/auth/request-security'
 import Link from 'next/link'
 import { Button } from '@/components/ui/button'
 import { initialOwnerSetupStatus } from '@/lib/auth/initial-setup'
@@ -16,8 +19,15 @@ export const metadata = { title: 'Masuk — Affiliate LivouGroup' }
 // wrong warning survives even after the env is configured.
 export const dynamic = 'force-dynamic'
 
-export default async function LoginPage({ searchParams }: { searchParams: Promise<{ realm?: string }> }) {
-  const { realm } = await searchParams
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ realm?: string; next?: string }> }) {
+  const { realm, next } = await searchParams
+  if (next && realm !== 'creator') {
+    const target = safeLoginRedirect(next)
+    if (target !== '/login' && !target.startsWith('/login?') && !target.startsWith('/login/')) {
+      const { member, response } = await resolveSessionMember()
+      if (member && !response) redirect(target)
+    }
+  }
   warnAuthDisabled()
   const authEnabled = dashboardAuthEnabled()
   const setupAvailable = await initialOwnerSetupStatus() === 'available'
