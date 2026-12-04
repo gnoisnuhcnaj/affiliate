@@ -60,3 +60,8 @@ openship.json
 # sendiri. Dikeluarkan juga karena memicu pemindai kredensial di pre-commit
 # (berisi contoh DATABASE_URL ber-placeholder, bukan kredensial nyata).
 /.agents/skills/postnify-agent/server/
+
+# Local private handoff and scratch artifacts (keep on disk, never commit)
+/HANDOFF.md
+/.scratch/
+/.screenshots/
