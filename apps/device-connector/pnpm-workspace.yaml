@@ -1,0 +1,16 @@
+packages:
+  - '.'
+supportedArchitectures:
+  os:
+    - current
+    - win32
+  cpu:
+    - current
+    - x64
+allowBuilds:
+  electron: false
+  # The NSIS installer does not use the Squirrel.Windows packaging script.
+  electron-winstaller: false
+  esbuild: false
+  core-js: false
+  protobufjs: false

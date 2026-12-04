@@ -1,0 +1,597 @@
+import { app, Tray, Menu, dialog, nativeImage, safeStorage, shell } from 'electron'
+import { createRequire } from 'node:module'
+import path from 'node:path'
+import { lstat, mkdir, readFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import { z } from 'zod'
+import { MobileMcpReadOnly } from '../../connector/core/mobile-mcp.ts'
+import { NativeMobileMcp } from '../../connector/core/mobile-mcp-native.ts'
+import { createNativeControlClient } from '../../connector/core/native-connector-client.ts'
+import { createNativeControlAuthorizer, createNativeControlRunner, createNativeHostLock } from '../../connector/core/native-control-host.ts'
+import { FileCommandStore } from '../../connector/core/command-store.ts'
+import { ConnectorFailure, connectorDiagnostic, summarizeAdbInventory } from '../../connector/core/diagnostics.ts'
+import { recoverRead } from '../../connector/core/read-recovery.ts'
+import { createWorkspaceInventoryReporter } from '../../connector/core/workspace-inventory-reporter.ts'
+import { createInventoryCredentialStore } from '../../connector/core/inventory-credential-store.ts'
+import { createWorkspaceInventoryClient } from '../../connector/core/workspace-inventory.ts'
+import { cachedAdb, installAdb } from './managed-adb.mjs'
+
+// Replaced at bundle time, not a runtime switch a customer can override.
+const customerStatus = typeof CUSTOMER_STATUS_BUILD !== 'undefined' && CUSTOMER_STATUS_BUILD
+// Compile-time marker so each bundle reads its own runtime-manifest.json.
+const nativeControlBuild = typeof NATIVE_CONTROL_BUILD !== 'undefined' && NATIVE_CONTROL_BUILD
+const stagingInventoryMode = !customerStatus && process.argv.includes('--workspace-inventory-test')
+const internalInventoryMode = customerStatus || !stagingInventoryMode
+// Native control is never enabled in the customer/status build, auto-resume, or startup.
+const nativeControlMode = !customerStatus && !stagingInventoryMode
+
+const inventoryPairingSchema = z.strictObject({
+  origin: z.string().url(),
+  bridgeId: z.string().regex(/^[A-Za-z0-9_-]{21}$/),
+  code: z.string().regex(/^wpair_[A-Za-z0-9_-]{32}$/),
+})
+const exec = promisify(execFile)
+const platformToolsTerms = 'https://developer.android.com/studio/terms'
+const require = createRequire(path.join(app.getAppPath(), 'package.json'))
+
+let tray, runner, mcp, active, timer, root, adbExecutable, sessionAbort
+let readyForExit = false, stopping = false, operationBusy = false, status = 'Belum berjalan'
+let nativeMcp, nativeRunner, nativeTimer, nativeAbort, nativeStatus
+
+function validateOrigin(value) {
+  const url = new URL(value)
+  if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
+    throw new Error('HTTPS origin tanpa path wajib')
+  }
+  return url.origin
+}
+
+async function secureDirectory() {
+  // Use trusted Windows utilities, fixed arguments, and the current process user SID.
+  const windows = process.env.SystemRoot
+  if (!windows || !path.isAbsolute(windows)) throw new Error('SystemRoot tidak valid')
+  const system32 = path.join(windows, 'System32')
+  const { stdout } = await exec(path.join(system32, 'whoami.exe'), ['/user', '/fo', 'csv', '/nh'], { windowsHide: true, timeout: 5000, maxBuffer: 8192 })
+  const sid = /S-1-5-(?:\d+-)*\d+/.exec(stdout)?.[0]
+  if (!sid) throw new Error('Windows SID tidak terbaca')
+  // Unified internal and native-control builds share the same DPAPI pairing directory.
+  root = path.join(app.getPath('userData'), internalInventoryMode ? 'private-internal-inventory' : 'private-workspace-inventory')
+  await mkdir(root, { recursive: true })
+  const stat = await lstat(root)
+  if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error('Private directory tidak aman')
+  await exec(path.join(system32, 'icacls.exe'), [root, '/inheritance:r', '/grant:r', `*${sid}:(OI)(CI)F`, '*S-1-5-18:(OI)(CI)F'], { windowsHide: true, timeout: 5000, maxBuffer: 8192 })
+  const rootB64 = Buffer.from(root, 'utf16le').toString('base64')
+  // Reject pre-existing explicit grants to other users; chmod alone is not Windows protection.
+  const aclCheck = `$ErrorActionPreference='Stop'; $p=[Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('${rootB64}')); $a=Get-Acl -LiteralPath $p; if(-not $a.AreAccessRulesProtected){throw 'Inherited ACL'}; foreach($r in $a.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])){if($r.IdentityReference.Value -ne '${sid}' -and $r.IdentityReference.Value -ne 'S-1-5-18'){throw 'Unexpected ACL'}}`
+  await exec(path.join(system32, 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(aclCheck, 'utf16le').toString('base64')], { windowsHide: true, timeout: 5000, maxBuffer: 8192 })
+}
+
+async function boundedFile(filename, limit) {
+  const stat = await lstat(filename)
+  if (!stat.isFile() || stat.isSymbolicLink() || stat.size > limit) throw new Error('Berkas tidak valid')
+  return readFile(filename)
+}
+
+async function selectAdb() {
+  if (runner || active || nativeRunner || stopping) return false
+  try {
+    const ready = await cachedAdb(root)
+    if (ready) { adbExecutable = ready; status = 'USB siap'; updateTray(); return true }
+  } catch {
+    await dialog.showMessageBox({ type: 'error', message: 'File USB connector tidak lolos pemeriksaan. Hubungi pengelola untuk memperbaiki instalasi.' })
+    return false
+  }
+  let candidate
+  const sdk = process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Android', 'Sdk', 'platform-tools', 'adb.exe')
+  if (sdk && await lstat(sdk).then(s => s.isFile() && !s.isSymbolicLink(), () => false)) {
+    candidate = sdk
+  } else {
+    for (;;) {
+      const choice = await dialog.showMessageBox({
+        type: 'info',
+        title: 'Siapkan USB sekali saja',
+        message: 'Connector dapat mengunduh Android Platform-Tools langsung dari Google. Dengan memilih Setuju dan unduh, Anda menerima ketentuan Android SDK. Tidak perlu administrator atau mengubah PATH.',
+        buttons: ['Setuju dan unduh', 'Baca ketentuan Google', 'Pilih adb.exe sendiri', 'Batal'],
+        defaultId: 3,
+        cancelId: 3,
+      })
+      if (choice.response === 3) return false
+      if (choice.response === 1) { await shell.openExternal(platformToolsTerms); continue }
+      if (choice.response === 2) break
+      if (choice.response !== 0) return false
+      status = 'Menyiapkan USB · mengunduh dari Google'; updateTray()
+      try {
+        adbExecutable = await installAdb(root)
+        status = 'USB siap'; updateTray()
+        return true
+      } catch {
+        status = 'USB belum siap'; updateTray()
+        const fallback = await dialog.showMessageBox({
+          type: 'error',
+          title: 'Unduhan ADB gagal',
+          message: 'Gagal mengunduh Android Platform-Tools. Periksa koneksi internet lalu coba lagi, atau pilih adb.exe secara manual.',
+          buttons: ['Pilih adb.exe sendiri', 'Batal'],
+          defaultId: 1,
+          cancelId: 1,
+        })
+        if (fallback.response === 0) break
+        return false
+      }
+    }
+    const selected = await dialog.showOpenDialog({
+      title: 'Pilih adb.exe dari Platform-Tools resmi',
+      properties: ['openFile'],
+      filters: [{ name: 'Android Debug Bridge', extensions: ['exe'] }],
+    })
+    if (selected.canceled || selected.filePaths.length !== 1) return false
+    candidate = selected.filePaths[0]
+  }
+  if (!path.isAbsolute(candidate) || candidate.startsWith('\\\\') || candidate.includes(';') || path.basename(candidate).toLowerCase() !== 'adb.exe') {
+    throw new Error('Pilih adb.exe lokal yang dipercaya')
+  }
+  const bytes = await boundedFile(candidate, 64 * 1024 * 1024)
+  if (bytes[0] !== 0x4d || bytes[1] !== 0x5a) throw new Error('ADB bukan executable Windows')
+  // Check companion files without executing an arbitrary executable during selection.
+  for (const name of ['AdbWinApi.dll', 'AdbWinUsbApi.dll']) await boundedFile(path.join(path.dirname(candidate), name), 64 * 1024 * 1024)
+  const consent = await dialog.showMessageBox({
+    type: 'warning',
+    title: 'Gunakan ADB lokal ini?',
+    message: `${candidate}\n\nPilih hanya Platform-Tools dari sumber resmi Google. Folder ini ditambahkan hanya ke PATH proses MCP, bukan PATH Windows.`,
+    buttons: ['Batal', 'Gunakan ADB ini'],
+    defaultId: 0,
+    cancelId: 0,
+  })
+  if (consent.response !== 1) return false
+  adbExecutable = candidate
+  status = 'USB siap'; updateTray()
+  return true
+}
+
+async function mobileMcpOptions(cwd = root) {
+  const script = require.resolve('@mobilenext/mobile-mcp/lib/index.js')
+  // The manifest is written next to the bundle that ships it.
+  const bundleDirectory = customerStatus ? 'dist-customer' : nativeControlBuild ? 'dist-native-control' : 'dist'
+  const manifest = JSON.parse(await readFile(path.join(app.getAppPath(), bundleDirectory, 'runtime-manifest.json'), 'utf8'))
+  if (createHash('sha256').update(await readFile(script)).digest('hex') !== manifest.entrySha256 || manifest.version !== '1.0.17') {
+    throw new Error('Runtime MCP berubah; start ditolak')
+  }
+  const runtimeRequire = createRequire(require.resolve('@mobilenext/mobile-mcp/package.json'))
+  const cliRequire = createRequire(runtimeRequire.resolve('mobilecli/package.json'))
+  const mobileCliExecutable = path.join(path.dirname(cliRequire.resolve('@mobilenext/mobilecli-windows-amd64/package.json')), 'mobilecli-windows-amd64.exe')
+  await boundedFile(mobileCliExecutable, 100 * 1024 * 1024)
+  return { nodeExecutable: process.execPath, serverScript: script, cwd, electronRunAsNode: true, mobileCliExecutable, adbExecutable }
+}
+
+async function connectMobileMcp() {
+  const options = await mobileMcpOptions()
+  sessionAbort = new AbortController()
+  const signal = sessionAbort.signal
+  updateTray()
+  await recoverRead(async () => {
+    const candidate = new MobileMcpReadOnly(options)
+    mcp = candidate
+    try { await candidate.connect(); signal.throwIfAborted() }
+    catch { await candidate.close(); signal.throwIfAborted(); throw new ConnectorFailure('initialize') }
+  }, signal)
+}
+
+const loginOptions = () => ({ name: 'AffiliateInventoryStatus', path: process.execPath, args: ['--internal-inventory', '--resume-status'] })
+const autoAvailable = () => internalInventoryMode && app.isPackaged
+
+function autoEnabled() {
+  if (!autoAvailable()) return false
+  const options = loginOptions()
+  // Electron 39 parses the lookup path as a command line; quote names with spaces.
+  return app.getLoginItemSettings({ ...options, path: `"${options.path}"` }).launchItems.some(
+    item => item.enabled && item.scope === 'user' && item.name === options.name && item.path.toLowerCase() === options.path.toLowerCase(),
+  )
+}
+
+async function adbFingerprint(executable) {
+  const hash = createHash('sha256')
+  for (const file of [executable, ...['AdbWinApi.dll', 'AdbWinUsbApi.dll'].map(name => path.join(path.dirname(executable), name))]) {
+    hash.update(createHash('sha256').update(await boundedFile(file, 64 * 1024 * 1024)).digest())
+  }
+  return hash.digest('hex')
+}
+
+async function verifySavedAdb(saved, checkFingerprint = false) {
+  const bytes = await boundedFile(saved.adbExecutable, 64 * 1024 * 1024)
+  if (bytes[0] !== 0x4d || bytes[1] !== 0x5a) throw new Error('ADB tersimpan tidak valid')
+  for (const name of ['AdbWinApi.dll', 'AdbWinUsbApi.dll']) await boundedFile(path.join(path.dirname(saved.adbExecutable), name), 64 * 1024 * 1024)
+  if (checkFingerprint && saved.autoResumeAdbHash && await adbFingerprint(saved.adbExecutable) !== saved.autoResumeAdbHash) {
+    throw new Error('ADB berubah; periksa Platform-Tools sebelum melanjutkan.')
+  }
+}
+
+async function changeAutoResume(enabled) {
+  if (!autoAvailable()) return
+  const store = createInventoryCredentialStore(root, safeStorage)
+  const saved = await store.load()
+  if (!saved && enabled) throw new Error('Pasangkan perangkat terlebih dahulu')
+  if (saved) await store.save({ ...saved, autoResumeAdbHash: enabled ? await adbFingerprint(saved.adbExecutable) : undefined })
+  app.setLoginItemSettings({ ...loginOptions(), path: `"${process.execPath}"`, openAtLogin: enabled })
+  updateTray()
+}
+
+async function beginInventory(client, token, selectedSerial) {
+  const candidate = createWorkspaceInventoryReporter({ selectedSerial, token, client, mcp })
+  const signal = sessionAbort.signal
+  const report = await candidate.runOnce(signal)
+  signal.throwIfAborted()
+  runner = candidate
+  status = report.status; updateTray()
+  timer = setTimeout(() => { void tick() }, report.delay)
+}
+
+async function resumeInventory(automatic = false) {
+  if (!internalInventoryMode || active || runner || nativeRunner || stopping) return
+  if (automatic && !autoEnabled()) { status = 'Otomatis ditahan · pengaturan startup belum cocok'; updateTray(); return }
+  const saved = await createInventoryCredentialStore(root, safeStorage).load()
+  if (automatic && !saved?.autoResumeAdbHash) { status = 'Otomatis ditahan · persetujuan tersimpan belum ada'; updateTray(); return }
+  if (!saved) { await dialog.showMessageBox({ type: 'info', message: 'Belum ada koneksi tersimpan. Hubungkan perangkat terlebih dahulu.' }); return }
+  if (automatic) await verifySavedAdb(saved, true)
+  else {
+    const consent = await dialog.showMessageBox({
+      type: 'question',
+      title: 'Lanjutkan koneksi status perangkat?',
+      message: `Server: ${saved.origin}\nPerangkat: ${saved.selectedSerial}\nADB: ${saved.adbExecutable}\n\nHanya identitas dan status perangkat yang dilaporkan. Tidak membaca layar atau menjalankan aksi HP.`,
+      buttons: ['Batal', 'Lanjutkan'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    })
+    if (consent.response !== 1) return
+    await verifySavedAdb(saved, false)
+  }
+  adbExecutable = saved.adbExecutable
+  const client = createWorkspaceInventoryClient(validateOrigin(saved.origin), saved.bridgeId, fetch, 'internal')
+  let reporting = false
+  try {
+    await connectMobileMcp()
+    await beginInventory(client, saved.token, saved.selectedSerial)
+    reporting = true
+  } finally { if (!reporting) await stop() }
+}
+
+async function connectAndPair() {
+  if (nativeRunner || stopping) return
+  if (customerStatus) {
+    const ready = await dialog.showMessageBox({
+      type: 'info',
+      title: 'Hubungkan HP ke Affiliate',
+      message: '1. Di website: Account → Koneksi perangkat → Buat pairing Windows, lalu unduh berkas pairing.\n2. Colok satu HP Android dengan kabel data. Aktifkan USB debugging dan izinkan PC ini pada HP.\n3. Klik Lanjutkan untuk memeriksa USB dan memilih berkas pairing.',
+      buttons: ['Lanjutkan', 'Nanti'],
+      defaultId: 0,
+      cancelId: 1,
+    })
+    if (ready.response !== 0) return
+  }
+  if (!adbExecutable) await selectAdb()
+  if (adbExecutable) await reportInventory()
+}
+
+async function reportInventory() {
+  if (active || nativeRunner || stopping) return
+  if (internalInventoryMode && !safeStorage.isEncryptionAvailable()) throw new Error('Enkripsi DPAPI tidak tersedia; pairing ditolak')
+  if (!adbExecutable) {
+    await selectAdb()
+    if (!adbExecutable) return
+  }
+  const selected = await dialog.showOpenDialog({
+    title: internalInventoryMode ? 'Buka berkas pairing perangkat' : 'Buka pairing inventory staging',
+    properties: ['openFile'],
+    filters: [{ name: 'Pairing JSON', extensions: ['json'] }],
+  })
+  if (selected.canceled || selected.filePaths.length !== 1) return
+  if (runner) await stop()
+  const pairing = inventoryPairingSchema.parse(JSON.parse((await boundedFile(selected.filePaths[0], 8192)).toString('utf8')))
+  if (customerStatus && pairing.origin !== 'https://affiliate.livougroup.com') throw new Error('Gunakan berkas pairing dari website Affiliate.')
+  const client = createWorkspaceInventoryClient(validateOrigin(pairing.origin), pairing.bridgeId, fetch, internalInventoryMode ? 'internal' : 'staging')
+  let reporting = false
+  try {
+    await connectMobileMcp()
+    const signal = sessionAbort.signal
+    const inventory = await mcp.listDevices(async () => signal.throwIfAborted(), signal)
+    const online = inventory.filter(device => device.state === 'online')
+    if (online.length !== 1) throw new Error('Hubungkan tepat satu Android fisik yang telah diotorisasi.')
+    const device = online[0]
+    const consent = await dialog.showMessageBox({
+      type: 'question',
+      title: 'Hubungkan perangkat Android?',
+      message: `Perangkat: ${device.name}\nServer: ${pairing.origin}\n\nKoneksi awal hanya melaporkan identitas dan status perangkat.${internalInventoryMode ? '\n\nKoneksi tersimpan hanya untuk HP ini.' : ''}`,
+      ...(autoAvailable() && { checkboxLabel: 'Sambungkan otomatis saat saya masuk Windows', checkboxChecked: false }),
+      buttons: ['Batal', 'Hubungkan'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    })
+    if (consent.response !== 1) return
+    signal.throwIfAborted()
+    const fresh = await mcp.listDevices(async () => signal.throwIfAborted(), signal)
+    const present = fresh.filter(item => item.state === 'online')
+    if (present.length !== 1 || present[0].id !== device.id) throw new Error('Perangkat berubah; pairing dibatalkan.')
+    signal.throwIfAborted()
+    const { token } = await client.pair(pairing.code)
+    if (internalInventoryMode) {
+      await createInventoryCredentialStore(root, safeStorage).save({
+        version: 1, origin: validateOrigin(pairing.origin), bridgeId: pairing.bridgeId, token, selectedSerial: device.id, adbExecutable,
+      })
+    }
+    signal.throwIfAborted()
+    if (autoAvailable()) await changeAutoResume(consent.checkboxChecked === true)
+    signal.throwIfAborted()
+    await beginInventory(client, token, device.id)
+    reporting = true
+  } finally { if (!reporting) await stop() }
+}
+
+async function nativeDeviceInventory(native, signal) {
+  const result = await native.callTool('mobile_list_available_devices', {}, async () => signal.throwIfAborted(), signal)
+  if (result.isError) throw new Error('Inventory native gagal dibaca')
+  const content = result.content
+  if (!Array.isArray(content) || content.length !== 1 || content[0]?.type !== 'text' || typeof content[0].text !== 'string') {
+    throw new Error('Inventory native tidak valid')
+  }
+  const listed = z.object({
+    devices: z.array(z.object({ id: z.string().min(1).max(128), platform: z.string(), type: z.string(), state: z.string() }).passthrough()).max(64),
+  }).passthrough().parse(JSON.parse(content[0].text))
+  return listed.devices
+}
+
+async function requireNativeDevice(native, serial, signal) {
+  const matches = (await nativeDeviceInventory(native, signal)).filter(device => device.id === serial)
+  if (matches.length !== 1 || matches[0].platform !== 'android' || matches[0].type !== 'real' || matches[0].state !== 'online') {
+    throw new Error('Android fisik yang dipasangkan tidak tersedia; kontrol agent tidak dimulai')
+  }
+}
+
+async function requireAdbDevice(serial, signal) {
+  // Fresh host-local check for the exact serial while the native transport is busy.
+  signal.throwIfAborted()
+  if (!/^[A-Za-z0-9_.:-]{1,128}$/.test(serial) || serial.startsWith('-')) throw new Error('Serial perangkat native tidak valid')
+  if (!adbExecutable) throw new Error('ADB belum dipilih')
+  let stdout
+  try { ({ stdout } = await exec(adbExecutable, ['-s', serial, 'get-state'], { shell: false, windowsHide: true, timeout: 5000, maxBuffer: 4096 })) }
+  catch { throw new Error('ADB tidak dapat memastikan perangkat native tersedia') }
+  signal.throwIfAborted()
+  if (stdout.trim() !== 'device') throw new Error('Android fisik yang dipasangkan tidak tersedia')
+}
+
+async function startNativeStatusHeartbeat(saved, origin) {
+  // Status-only heartbeat keeps the paired device fresh for server-side authority checks.
+  const readback = new MobileMcpReadOnly(await mobileMcpOptions())
+  await readback.connect()
+  try {
+    const client = createWorkspaceInventoryClient(origin, saved.bridgeId, fetch, 'internal')
+    const reporter = createWorkspaceInventoryReporter({ selectedSerial: saved.selectedSerial, token: saved.token, client, mcp: readback })
+    const state = { reporter, readback, signal: nativeAbort.signal, timer: undefined }
+    const report = await reporter.runOnce(state.signal)
+    nativeStatus = state
+    state.timer = setTimeout(() => { void nativeStatusTick() }, report.delay)
+  } catch (error) {
+    await readback.close().catch(() => {})
+    throw error
+  }
+}
+
+async function nativeStatusTick() {
+  const state = nativeStatus
+  if (!state || stopping) return
+  let delay = 10000
+  try {
+    const report = await state.reporter.runOnce(state.signal)
+    delay = report.delay
+  } catch (error) {
+    if (!stopping && !state.signal.aborted) { status = connectorDiagnostic(error).message; await stop(false) }
+    return
+  }
+  if (nativeStatus === state && !stopping) state.timer = setTimeout(() => { void nativeStatusTick() }, delay)
+}
+
+async function nativeTick() {
+  if (!nativeRunner || stopping) return
+  active = nativeRunner.runOnce(nativeAbort.signal)
+  let delay = 1000
+  try {
+    const report = await active
+    delay = report.delay
+    if (!stopping) { status = report.status === 'acknowledged' ? 'Kontrol agent aktif · perintah selesai' : 'Kontrol agent aktif · menunggu perintah'; updateTray() }
+  } catch (error) {
+    // Unknown/aborted native outcomes stop the loop; receipts and the host lock stay for reconciliation.
+    if (!stopping) { status = connectorDiagnostic(error).message; await stop(false) }
+    return
+  } finally { active = undefined }
+  if (nativeRunner && !stopping) nativeTimer = setTimeout(() => { void nativeTick() }, delay)
+}
+
+async function startNativeControl() {
+  if (!nativeControlMode || stopping || nativeRunner || nativeMcp) return
+  // Release the status-only reporter before the native transport takes over; pairing is unchanged.
+  if (runner) await stop()
+  if (active) return
+  if (!safeStorage.isEncryptionAvailable()) throw new Error('DPAPI tidak tersedia')
+  const saved = await createInventoryCredentialStore(root, safeStorage).load()
+  if (!saved) {
+    await dialog.showMessageBox({
+      type: 'info',
+      message: 'Belum ada perangkat terhubung. Pilih Hubungkan Perangkat (Pairing)... terlebih dahulu.',
+    })
+    return
+  }
+  const origin = validateOrigin(saved.origin)
+  await verifySavedAdb(saved, true)
+  adbExecutable = saved.adbExecutable
+  const workspaceDir = path.join(root, 'agent-workspace')
+  await mkdir(workspaceDir, { recursive: true, mode: 0o700 })
+  const workspaceStat = await lstat(workspaceDir)
+  if (!workspaceStat.isDirectory() || workspaceStat.isSymbolicLink()) throw new Error('Folder kerja agent tidak aman')
+  const abort = nativeAbort = new AbortController()
+  const signal = abort.signal
+  const native = new NativeMobileMcp({ ...(await mobileMcpOptions(workspaceDir)), cwd: workspaceDir })
+  let started = false
+  try {
+    await native.connect(signal)
+    nativeMcp = native
+    await requireNativeDevice(native, saved.selectedSerial, signal)
+    const consent = await dialog.showMessageBox({
+      type: 'warning',
+      title: 'Aktifkan Kontrol Agent?',
+      message: `Izinkan agent mengontrol perangkat ${saved.selectedSerial} melalui ${origin} (tap, ketik, buka aplikasi, rekam layar, dan file di folder kerja khusus agent)?`,
+      buttons: ['Batal', 'Aktifkan'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    })
+    if (consent.response !== 1) return
+    signal.throwIfAborted()
+    const client = createNativeControlClient({ endpoint: `${origin}/api/internal-native`, credential: saved.token })
+    const directory = path.join(root, 'native-control')
+    const candidate = createNativeControlRunner({
+      client,
+      transport: native,
+      selectedSerial: saved.selectedSerial,
+      store: new FileCommandStore(path.join(directory, 'command-receipts')),
+      lock: createNativeHostLock(directory),
+      authorizeResources: createNativeControlAuthorizer({
+        selectedSerial: saved.selectedSerial,
+        cwd: workspaceDir,
+        platform: process.platform === 'win32' ? 'win32' : 'posix',
+        verifyDevice: requireAdbDevice,
+      }),
+    })
+    await candidate.start(signal)
+    nativeRunner = candidate
+    await startNativeStatusHeartbeat(saved, origin)
+    started = true
+    status = 'Kontrol agent aktif · menunggu perintah'; updateTray()
+    void nativeTick()
+  } finally {
+    if (!started) {
+      nativeRunner = undefined
+      nativeAbort?.abort()
+      nativeAbort = undefined
+      const statusState = nativeStatus; nativeStatus = undefined
+      if (statusState) { clearTimeout(statusState.timer); await statusState.readback.close().catch(() => {}) }
+      await native.close().catch(() => {})
+      if (nativeMcp === native) nativeMcp = undefined
+    }
+  }
+}
+
+async function stopNativeControl() {
+  await stop()
+  status = 'Kontrol agent dimatikan'
+  updateTray()
+}
+
+async function tick() {
+  if (!runner || stopping) return
+  active = runner.runOnce(sessionAbort?.signal)
+  let delay = 10000
+  try {
+    const report = await active
+    if (!stopping && runner) { delay = report.delay; status = report.status; updateTray() }
+  } catch (error) {
+    if (!stopping) { status = connectorDiagnostic(error).message; await stop(false) }
+    return
+  } finally { active = undefined }
+  if (runner && !stopping) timer = setTimeout(() => { void tick() }, delay)
+}
+
+async function stop(waitForActive = true) {
+  stopping = true; sessionAbort?.abort(); clearTimeout(timer); runner?.stop(); runner = undefined
+  // Native control shares the stop switch: abort polling, close the native transport and the
+  // status-only readback. Receipts and an uncertain host lock are deliberately preserved.
+  nativeAbort?.abort(); nativeAbort = undefined; clearTimeout(nativeTimer); nativeTimer = undefined
+  nativeRunner = undefined
+  const statusState = nativeStatus; nativeStatus = undefined
+  if (statusState) { clearTimeout(statusState.timer); await statusState.readback.close().catch(() => {}) }
+  await nativeMcp?.close(); nativeMcp = undefined
+  await mcp?.close(); mcp = undefined
+  if (waitForActive) await active?.catch(() => {})
+  stopping = false; updateTray()
+}
+
+function guarded(fn) {
+  return () => {
+    if (operationBusy) return
+    operationBusy = true; updateTray()
+    void fn()
+      .catch(async error => {
+        await stop()
+        status = connectorDiagnostic(error).message
+        await dialog.showMessageBox({ type: 'error', message: status })
+      })
+      .finally(() => { operationBusy = false; updateTray() })
+  }
+}
+
+async function diagnoseAdb() {
+  if (!adbExecutable && internalInventoryMode && safeStorage.isEncryptionAvailable()) {
+    const saved = await createInventoryCredentialStore(root, safeStorage).load().catch(() => null)
+    if (saved) {
+      try { await verifySavedAdb(saved, true); adbExecutable = saved.adbExecutable } catch {}
+    }
+  }
+  if (!adbExecutable) {
+    const ready = await selectAdb()
+    if (!ready || !adbExecutable) return
+  }
+  let message
+  try {
+    const { stdout } = await exec(adbExecutable, ['devices', '-l'], { shell: false, windowsHide: true, timeout: 8000, maxBuffer: 65536 })
+    const counts = summarizeAdbInventory(stdout)
+    message = `ADB: ${counts.online} device siap, ${counts.unauthorized} menunggu izin USB, ${counts.offline} offline.\nDaftar kosong bukan bukti HP siap. Jika ADB siap tetapi inventory web kosong, hentikan lalu periksa sesi MCP; jangan ulangi job yang belum pasti.`
+  } catch {
+    message = 'Diagnosis ADB gagal. Periksa executable dan kabel; output mentah tidak ditampilkan.'
+  }
+  await dialog.showMessageBox({ type: 'info', title: 'Diagnosis USB (tanpa membaca layar)', message })
+}
+
+function updateTray() {
+  if (!tray) return
+  const idle = !stopping && !operationBusy
+  const items = [
+    { label: status, enabled: false },
+    { label: 'Hubungkan Perangkat (Pairing)...', enabled: idle && !nativeRunner, click: guarded(connectAndPair) },
+  ]
+  if (nativeControlMode) {
+    items.push(
+      nativeRunner
+        ? { label: 'Matikan Kontrol Agent', enabled: idle, click: guarded(stopNativeControl) }
+        : { label: 'Aktifkan Kontrol Agent', enabled: idle, click: guarded(startNativeControl) },
+    )
+  }
+  items.push(
+    { label: 'Diagnosis USB', enabled: idle, click: guarded(diagnoseAdb) },
+    { type: 'separator' },
+    { label: 'Keluar', click: () => app.quit() },
+  )
+  tray.setToolTip(`Affiliate Phone Connector · ${status}`)
+  tray.setContextMenu(Menu.buildFromTemplate(items))
+}
+
+app.on('window-all-closed', () => {})
+app.on('before-quit', event => { if (!readyForExit) { event.preventDefault(); void stop().finally(() => { readyForExit = true; app.quit() }) } })
+if (!app.requestSingleInstanceLock()) app.quit()
+else app.whenReady().then(async () => {
+  if (process.platform !== 'win32') throw new Error('Connector ini hanya untuk Windows')
+  await secureDirectory()
+  const pixels = Buffer.alloc(16 * 16 * 4)
+  for (let y = 2; y < 14; y++) for (let x = 4; x < 12; x++) {
+    if (x === 4 || x === 11 || y === 2 || y === 13) pixels.set([90, 90, 90, 255], (y * 16 + x) * 4)
+  }
+  const icon = nativeImage.createFromBitmap(pixels, { width: 16, height: 16, scaleFactor: 1 })
+  tray = new Tray(icon); updateTray()
+  if (autoAvailable() && process.argv.includes('--resume-status')) guarded(() => resumeInventory(true))()
+  else if (customerStatus) guarded(async () => {
+    if (await createInventoryCredentialStore(root, safeStorage).load()) await resumeInventory()
+    else await connectAndPair()
+  })()
+}).catch(async () => {
+  await dialog.showMessageBox({ type: 'error', message: 'Connector tidak dapat memverifikasi penyimpanan Windows yang aman. Tidak dijalankan.' })
+  app.quit()
+})

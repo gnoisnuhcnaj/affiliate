@@ -1,0 +1,217 @@
+import path from 'node:path'
+import { lstat, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { runInNewContext } from 'node:vm'
+import { afterEach, expect, it, vi } from 'vitest'
+import { z } from 'zod'
+import { createInventoryCredentialStore } from '@/connector/core/inventory-credential-store'
+
+const roots: string[] = []
+afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))) })
+const origin = 'https://example.test'
+const bridgeId = 'a'.repeat(21)
+const token = `wbridge_${bridgeId}_${'b'.repeat(43)}`
+const adbExecutable = 'C:\\tools\\adb.exe'
+const selectedSerial = 'ANDROID-A'
+
+/** Runs the real native-control host functions from main.mjs with Electron/MCP/network stubbed.
+ * The status-only inventory functions are covered by inventory-host.test.ts and are not re-run here.
+ */
+async function host(options: { saved?: boolean; consent?: number; startFailure?: Error; approvedAdbHash?: string; fingerprint?: string; firstHeartbeatFailure?: Error } = {}) {
+  const root = await mkdtemp(path.join(tmpdir(), 'native-control-host-'))
+  roots.push(root)
+  const source = await readFile(new URL('../apps/device-connector/main.mjs', import.meta.url), 'utf8')
+  const safeStorage = {
+    isEncryptionAvailable: vi.fn(() => true),
+    encryptString: (text: string) => Buffer.from(Buffer.from(text).map(byte => byte ^ 127)),
+    decryptString: (bytes: Buffer) => Buffer.from(bytes.map(byte => byte ^ 127)).toString('utf8'),
+  }
+  if (options.saved !== false) await createInventoryCredentialStore(root, safeStorage).save({ version: 1, origin, bridgeId, token, selectedSerial, adbExecutable, ...(options.approvedAdbHash ? { autoResumeAdbHash: options.approvedAdbHash } : {}) })
+  const events: string[] = []
+  const showMessageBox = vi.fn<(options: { title?: string; message?: string; buttons?: string[] }) => Promise<{ response: number }>>(async () => ({ response: options.consent ?? 1 }))
+  const dialog = { showOpenDialog: vi.fn(async () => ({ canceled: true, filePaths: [] })), showMessageBox }
+  const boundedFile = vi.fn(async () => Buffer.from([0x4d, 0x5a]))
+  const exec = vi.fn(async () => ({ stdout: 'device\n' }))
+  const adbFingerprint = vi.fn(async () => options.fingerprint ?? 'f'.repeat(64))
+  const native = {
+    connect: vi.fn(async () => { events.push('connect') }),
+    close: vi.fn(async () => { events.push('close') }),
+    callTool: vi.fn(async () => ({ content: [{ type: 'text', text: JSON.stringify({ devices: [{ id: selectedSerial, platform: 'android', type: 'real', state: 'online' }] }) }] })),
+  }
+  const nativeRunner = {
+    start: vi.fn(async () => { events.push('start'); if (options.startFailure) throw options.startFailure; return { workspaceId: 'workspace-a', bridgeId, generation: 1, sessionId: 'session-a', catalogDigest: 'a'.repeat(64), expiresAt: new Date(Date.now() + 24 * 60 * 60_000).toISOString() } }),
+    runOnce: vi.fn(async () => { events.push('native-tick'); return { status: 'idle' as const, delay: 1000 } }),
+  }
+  const createNativeControlRunner = vi.fn(() => nativeRunner)
+  const createNativeControlAuthorizer = vi.fn((input: unknown) => { events.push('authorizer'); return input })
+  const createNativeHostLock = vi.fn(() => vi.fn())
+  const createNativeControlClient = vi.fn(() => ({ registerCatalog: vi.fn() }))
+  const readback = { connect: vi.fn(async () => { events.push('status-connect') }), close: vi.fn(async () => { events.push('status-close') }) }
+  const reporter = { runOnce: vi.fn(async () => { events.push('status-report'); if (options.firstHeartbeatFailure) throw options.firstHeartbeatFailure; return { status: 'Terhubung', delay: 10000 } }) }
+  const setTimeout = vi.fn()
+  const NativeMobileMcp = vi.fn(function () { return native })
+  const MobileMcpReadOnly = vi.fn(function () { return readback })
+  const FileCommandStore = vi.fn(function () { return {} })
+  const mobileMcpOptions = vi.fn(async (cwd?: string) => ({ nodeExecutable: 'node', serverScript: 'server', cwd: cwd ?? root }))
+  const context = {
+    path, process, z, root, safeStorage, dialog, boundedFile, exec, setTimeout, clearTimeout, AbortController, fetch,
+    mkdir, lstat,
+    nativeControlMode: true, active: undefined as unknown, stopping: false, nativeRunner: undefined as unknown, nativeMcp: undefined as unknown, runner: undefined as unknown, adbExecutable: undefined as unknown,
+    status: '', nativeAbort: undefined, nativeStatus: undefined, nativeTimer: undefined,
+    validateOrigin: (value: string) => value,
+    createInventoryCredentialStore,
+    mobileMcpOptions,
+    NativeMobileMcp,
+    MobileMcpReadOnly,
+    createWorkspaceInventoryClient: vi.fn(() => ({})),
+    createWorkspaceInventoryReporter: vi.fn(() => reporter),
+    createNativeControlClient, createNativeControlRunner, createNativeControlAuthorizer, createNativeHostLock,
+    FileCommandStore, adbFingerprint,
+    connectorDiagnostic: (error: Error) => ({ message: error.message, retryable: false }),
+    stop: vi.fn(async () => { events.push('stop') }),
+    updateTray: vi.fn(),
+    statusOf: () => context.status,
+    events,
+  }
+  const verifyAdbSlice = source.slice(source.indexOf('async function verifySavedAdb('), source.indexOf('async function changeAutoResume('))
+  const nativeSlice = source.slice(source.indexOf('async function nativeDeviceInventory('), source.indexOf('async function stopNativeControl('))
+  const api = runInNewContext(`${verifyAdbSlice}\n${nativeSlice}\n({ startNativeControl })`, context) as { startNativeControl(): Promise<void> }
+  return { ...api, context, root, safeStorage, dialog, boundedFile, exec, native, nativeRunner, mobileMcpOptions, createNativeControlRunner, createNativeControlClient, createNativeControlAuthorizer, createNativeHostLock, readback, reporter, setTimeout, adbFingerprint, events }
+}
+
+it('reuses the saved status pairing, prepares agent-workspace and starts native control only after fresh local consent', async () => {
+  const h = await host()
+  await h.startNativeControl()
+  expect(h.events.slice(0, 3)).toEqual(['connect', 'authorizer', 'start'])
+  expect(h.createNativeControlClient).toHaveBeenCalledWith({ endpoint: `${origin}/api/internal-native`, credential: token })
+  const expectedWorkspace = path.join(h.root, 'agent-workspace')
+  expect(h.mobileMcpOptions).toHaveBeenCalledWith(expectedWorkspace)
+  expect(h.createNativeControlAuthorizer).toHaveBeenCalledWith(expect.objectContaining({
+    selectedSerial,
+    cwd: expectedWorkspace,
+    platform: expect.stringMatching(/win32|posix/),
+  }))
+  expect(h.createNativeControlRunner).toHaveBeenCalledWith(expect.objectContaining({ selectedSerial }))
+  expect(h.dialog.showMessageBox).toHaveBeenCalledOnce()
+  const consent = h.dialog.showMessageBox.mock.calls[0][0]
+  expect(consent.title).toBe('Aktifkan Kontrol Agent?')
+  expect(consent.message).toContain(selectedSerial)
+  expect(consent.message).toContain('folder kerja khusus agent')
+  expect(h.events).toContain('status-connect')
+  expect(h.events).toContain('status-report')
+  expect(h.context.status).toContain('Kontrol agent aktif')
+  expect(h.boundedFile).toHaveBeenCalled()
+  expect(h.context.nativeRunner).toBe(h.nativeRunner)
+})
+
+it('does not start, connect or save anything when the operator declines local control consent', async () => {
+  const h = await host({ consent: 0 })
+  await h.startNativeControl()
+  expect(h.events).not.toContain('start')
+  expect(h.createNativeControlRunner).not.toHaveBeenCalled()
+  expect(h.context.nativeRunner).toBeUndefined()
+  const saved = await createInventoryCredentialStore(h.root, h.safeStorage).load()
+  expect(saved).toEqual({ version: 1, origin, bridgeId, token, selectedSerial, adbExecutable })
+})
+
+it('refuses native control without an existing status pairing instead of creating a new one', async () => {
+  const h = await host({ saved: false })
+  await h.startNativeControl()
+  expect(h.events).not.toContain('connect')
+  expect(h.createNativeControlClient).not.toHaveBeenCalled()
+  expect(h.dialog.showMessageBox).toHaveBeenCalledOnce()
+  expect(h.dialog.showMessageBox.mock.calls[0][0].message).toMatch(/Hubungkan Perangkat \(Pairing\)/)
+})
+
+it('closes the native transport and never starts status heartbeat when registration fails', async () => {
+  const h = await host({ startFailure: new Error('catalog changed') })
+  await expect(h.startNativeControl()).rejects.toThrow('catalog changed')
+  expect(h.events).toContain('close')
+  expect(h.events).not.toContain('status-connect')
+  expect(h.context.nativeMcp).toBeUndefined()
+  expect(h.context.nativeRunner).toBeUndefined()
+})
+
+it('rejects a device that is absent from fresh inventory before asking for control consent', async () => {
+  const h = await host()
+  h.native.callTool.mockResolvedValueOnce({ content: [{ type: 'text', text: JSON.stringify({ devices: [{ id: 'OTHER', platform: 'android', type: 'real', state: 'online' }] }) }] })
+  await expect(h.startNativeControl()).rejects.toThrow(/tidak tersedia/)
+  expect(h.dialog.showMessageBox).not.toHaveBeenCalled()
+  expect(h.events).toContain('close')
+})
+
+it('does not start a second native session while one is active', async () => {
+  const h = await host()
+  await h.startNativeControl()
+  h.context.nativeRunner = h.nativeRunner
+  h.context.nativeMcp = h.native
+  const before = h.dialog.showMessageBox.mock.calls.length
+  await h.startNativeControl()
+  expect(h.dialog.showMessageBox.mock.calls.length).toBe(before)
+  expect(h.createNativeControlRunner).toHaveBeenCalledOnce()
+})
+
+it('rejects a changed ADB binary against the saved approval before any native execution', async () => {
+  const approved = 'a'.repeat(64)
+  const h = await host({ approvedAdbHash: approved, fingerprint: 'b'.repeat(64) })
+  await expect(h.startNativeControl()).rejects.toThrow(/ADB berubah/)
+  expect(h.adbFingerprint).toHaveBeenCalledWith(adbExecutable)
+  expect(h.exec).not.toHaveBeenCalled()
+  expect(h.events).not.toContain('connect')
+  expect(h.dialog.showMessageBox).not.toHaveBeenCalled()
+  expect(h.createNativeControlRunner).not.toHaveBeenCalled()
+  expect(h.events).not.toContain('status-connect')
+})
+
+it('starts when the saved ADB approval still matches the current binary', async () => {
+  const approved = 'a'.repeat(64)
+  const h = await host({ approvedAdbHash: approved, fingerprint: approved })
+  await h.startNativeControl()
+  expect(h.adbFingerprint).toHaveBeenCalledWith(adbExecutable)
+  expect(h.createNativeControlRunner).toHaveBeenCalledOnce()
+  expect(h.events).toContain('start')
+})
+
+it('does not fingerprint an unapproved ADB, keeping the previous status-only behavior', async () => {
+  const h = await host()
+  await h.startNativeControl()
+  expect(h.adbFingerprint).not.toHaveBeenCalled()
+  expect(h.createNativeControlRunner).toHaveBeenCalledOnce()
+})
+
+it('awaits the first status heartbeat before reporting control started', async () => {
+  const h = await host()
+  await h.startNativeControl()
+  expect(h.reporter.runOnce).toHaveBeenCalledOnce()
+  expect(h.events.indexOf('status-report')).toBeLessThan(h.events.length)
+  expect(h.setTimeout).toHaveBeenCalledOnce()
+  expect(h.setTimeout).toHaveBeenCalledWith(expect.any(Function), 10000)
+})
+
+it('rolls back a start when the first status heartbeat fails and schedules no timer', async () => {
+  const h = await host({ firstHeartbeatFailure: new Error('status unavailable') })
+  await expect(h.startNativeControl()).rejects.toThrow('status unavailable')
+  expect(h.setTimeout).not.toHaveBeenCalled()
+  expect(h.context.nativeStatus).toBeUndefined()
+  expect(h.context.nativeRunner).toBeUndefined()
+  expect(h.events).toContain('status-close')
+  expect(h.events).toContain('close')
+  expect(h.context.nativeMcp).toBeUndefined()
+})
+
+it('keeps native control off in the customer build and unifies internal status+control in the internal installer', async () => {
+  const source = await readFile(new URL('../apps/device-connector/main.mjs', import.meta.url), 'utf8')
+  expect(source).toContain("const nativeControlBuild = typeof NATIVE_CONTROL_BUILD !== 'undefined' && NATIVE_CONTROL_BUILD")
+  expect(source).toContain('const nativeControlMode = !customerStatus && !stagingInventoryMode')
+  expect(source).not.toContain('startWorkspaceLaunch')
+  expect(source).not.toContain('startWorkspaceCatalog')
+  const [customer, internal] = await Promise.all([
+    readFile(new URL('../apps/device-connector/customer-builder.json', import.meta.url), 'utf8'),
+    readFile(new URL('../apps/device-connector/internal-test-builder.json', import.meta.url), 'utf8'),
+  ])
+  expect(JSON.parse(customer).extraMetadata.main).toBe('dist-customer/main.cjs')
+  expect(JSON.parse(internal).extraMetadata.main).toBe('dist-native-control/main.cjs')
+  const build = await readFile(new URL('../apps/device-connector/build.mjs', import.meta.url), 'utf8')
+  expect(build).toContain("const customer = process.argv.includes('--customer')")
+  expect(build).toContain("entryPoints: ['main.mjs'], outfile: `${output}/main.cjs`")
+})

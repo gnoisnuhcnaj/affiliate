@@ -1,0 +1,13 @@
+{
+  "extends": null,
+  "appId": "com.livougroup.affiliate.device-status-internal-test",
+  "productName": "Affiliate Phone Connector - UJI INTERNAL",
+  "extraMetadata": { "main": "dist-native-control/main.cjs", "name": "livou-device-status-internal-test", "description": "Kandidat kontrol native internal - bukan untuk distribusi customer" },
+  "asar": false,
+  "npmRebuild": false,
+  "forceCodeSigning": false,
+  "directories": { "output": "release-internal-native-control" },
+  "files": ["dist-native-control/**", "package.json", "node_modules/**"],
+  "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "signAndEditExecutable": false },
+  "nsis": { "oneClick": true, "perMachine": false, "runAfterFinish": false, "artifactName": "Affiliate-Phone-Connector-KONTROL-INTERNAL-UNSIGNED-${version}-win-x64.exe" }
+}
