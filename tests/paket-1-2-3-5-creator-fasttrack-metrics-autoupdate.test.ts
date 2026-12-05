@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { NextRequest } from 'next/server'
 import { eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import {
@@ -43,10 +44,12 @@ import { completeMobileMetricsSync, pollDueMobileMetricsSync } from '@/lib/mobil
 import { getMobileWeeklyPlannerData } from '@/lib/mobile-weekly-planner'
 import { listPendingTikTokCartItems } from '@/lib/tiktok-cart-scheduling'
 import { assignAccountIdentityToDevice } from '@/lib/workspaces/device-account-slots'
+import { proxy } from '@/proxy'
 import { createTestDb } from './helpers/test-db'
 
 const tempDirs: string[] = []
 afterEach(async () => {
+  vi.unstubAllEnvs()
   await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })))
 })
 
@@ -575,7 +578,20 @@ describe('Nomor 2 — Auto-Sync Views & Metrik langsung dari HP', () => {
 })
 
 describe('Nomor 3 — Auto-Update Windows Connector Otomatis', () => {
+  it('opens only exact /api/internal-connector-update in proxy and blocks subpaths with 401', async () => {
+    vi.stubEnv('SESSION_SECRET', 'synthetic-session-secret')
+    const exact = await proxy(
+      new NextRequest('https://affiliate.livougroup.com/api/internal-connector-update?mode=meta'),
+    )
+    expect(exact.status).toBe(200)
+    const subpath = await proxy(
+      new NextRequest('https://affiliate.livougroup.com/api/internal-connector-update/extra'),
+    )
+    expect(subpath.status).toBe(401)
+  })
+
   it('authenticates /api/internal-connector-update with bridge token and applies verified idle update atomically', async () => {
+    vi.stubEnv('SESSION_SECRET', 'synthetic-session-secret')
     const db = await createTestDb()
     const env = await seedDeviceWorkspace(db, '2026-12-05T10:00:00.000Z')
     const dir = await mkdtemp(path.join(tmpdir(), 'connector-update-test-'))
@@ -623,6 +639,10 @@ describe('Nomor 3 — Auto-Update Windows Connector Otomatis', () => {
 
     const serverFetch: typeof fetch = async (input, init) => {
       const reqUrl = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+      const proxyRes = await proxy(
+        new NextRequest(reqUrl, { method: init?.method ?? 'GET', headers: init?.headers }),
+      )
+      expect(proxyRes.status).toBe(200)
       const req = new Request(reqUrl, { method: init?.method ?? 'GET', headers: init?.headers })
       return handleInternalConnectorUpdateRequest(req, { db, releaseDir })
     }

@@ -759,6 +759,18 @@ function scheduleConnectorAutoUpdate(delayMs = 10 * 60_000) {
   }, delayMs)
 }
 
+function formatConnectorUpdateError(error) {
+  if (error instanceof Error) {
+    if (/^(?:Pemeriksaan pembaruan connector gagal \(HTTP \d{3}\)|Gagal mengunduh pembaruan connector \(HTTP \d{3}\)|Ukuran bundel pembaruan connector tidak sesuai manifest|Integritas SHA-256 bundel pembaruan connector tidak cocok|Header integritas SHA-256 pembaruan connector tidak cocok)$/.test(error.message)) {
+      return error.message
+    }
+    if (error.name === 'TimeoutError' || error.name === 'AbortError') {
+      return 'Pemeriksaan pembaruan melewati batas waktu jaringan. Coba lagi saat koneksi stabil.'
+    }
+  }
+  return connectorDiagnostic(error).message
+}
+
 async function runConnectorAutoUpdate(interactive) {
   if (!nativeControlMode || connectorUpdateInFlight || stopping || readyForExit) return null
   if (!safeStorage.isEncryptionAvailable()) {
@@ -809,6 +821,7 @@ async function runConnectorAutoUpdate(interactive) {
       },
       relaunch: () => {
         readyForExit = true
+        app.releaseSingleInstanceLock()
         app.relaunch()
         app.exit(0)
       },
@@ -831,7 +844,7 @@ async function runConnectorAutoUpdate(interactive) {
     return result
   } catch (error) {
     if (interactive) {
-      await dialog.showMessageBox({ type: 'error', title: 'Pembaruan Connector', message: connectorDiagnostic(error).message })
+      await dialog.showMessageBox({ type: 'error', title: 'Pembaruan Connector', message: formatConnectorUpdateError(error) })
     }
     return null
   } finally {

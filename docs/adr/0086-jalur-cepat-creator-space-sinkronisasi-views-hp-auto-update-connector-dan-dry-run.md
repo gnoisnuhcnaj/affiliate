@@ -27,7 +27,7 @@ Setelah rilis indikator **Matang Organik** & **Komentar Sendiri HP** ([ADR-0085]
 
 3. **Auto-Update Windows Connector Otomatis (`scripts/build-connector-release-bundle.mjs`, `Dockerfile`, `lib/connector-auto-update-server.ts`, `app/api/internal-connector-update/route.ts`, `connector/core/connector-auto-updater.ts`, `apps/device-connector/main.mjs`):**
    - `Dockerfile` membangun bundel `connector-release/native-control/main.cjs` dan `release-manifest.json` (`bundleSha256`, `bundleBytes`, `mobileMcpVersion`, `mobileMcpEntrySha256`) saat build image web produksi tanpa mengunduh Electron di Linux.
-   - `GET /api/internal-connector-update` (`?mode=meta|bundle|installer`) dilindungi autentikasi bridge `Bearer wbridge_...`.
+   - `GET /api/internal-connector-update` (`?mode=meta|bundle|installer`) dikecualikan secara *exact-path* dari cookie gate dashboard di `proxy.ts` dan diautentikasi ketat dengan kredensial bridge `Bearer wbridge_...` di `handleInternalConnectorUpdateRequest`.
    - Hanya pada build internal (`nativeControlMode && app.isPackaged`, tidak pernah aktif pada build customer status-only), Windows Connector memeriksa pembaruan secara berkala (45 detik pasca-start, lalu tiap 10 menit) serta lewat menu tray **Periksa Pembaruan Connector**.
    - Penerapan pembaruan bersifat *fail-closed*: mencocokkan `mobileMcpVersion` & `mobileMcpEntrySha256` lokal, memeriksa cooldown anti-loop, memastikan perangkat 100% idle (tanpa job aktif maupun `native-host.lock`), memverifikasi ukuran & SHA-256 penuh bundel unduhan, membuat cadangan `main.cjs.bak`, menukar `main.cjs` secara atomik, lalu menjalankan `app.relaunch(); app.exit(0)`.
 
