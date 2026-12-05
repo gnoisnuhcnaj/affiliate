@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
 import { requirePagePermission } from '@/lib/api-auth-middleware'
+import { queueRefresh } from '@/lib/api-unggahan-metrics'
 import { hasPagePermission } from '@/lib/pages'
 import {
   batchScheduleTikTokCartJobs,
@@ -82,6 +83,25 @@ export async function POST(request: Request) {
         .filter(Boolean)
       const res = await batchScheduleTikTokCartJobs(db, { unggahanIds })
       return NextResponse.json(res, { status: res.ok ? 202 : (res.statusCode ?? 400) })
+    }
+
+    if (body.action === 'queue_metrics_sync') {
+      const requested = Array.isArray(body.unggahanIds)
+        ? body.unggahanIds
+            .filter((value): value is string => typeof value === 'string')
+            .map((value) => value.trim())
+            .filter(Boolean)
+        : []
+      const pending = await listPendingTikTokCartItems(db)
+      const pendingIds = new Set(pending.map((item) => item.unggahanId))
+      const targetIds =
+        requested.length > 0
+          ? requested.filter((id) => pendingIds.has(id))
+          : pending.map((item) => item.unggahanId)
+      if (targetIds.length > 0) {
+        await queueRefresh(db, targetIds)
+      }
+      return NextResponse.json({ ok: true, queuedCount: targetIds.length })
     }
 
     return NextResponse.json({ error: 'Aksi tidak dikenal' }, { status: 400 })

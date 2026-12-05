@@ -20,4 +20,5 @@ apps/device-connector/dist
 apps/device-connector/release
 apps/device-connector/dist-*
 apps/device-connector/release-*
+connector-release
 .agents

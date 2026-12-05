@@ -18,7 +18,7 @@ RUN pnpm install --frozen-lockfile
 FROM base AS build
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
-RUN pnpm build
+RUN node scripts/build-connector-release-bundle.mjs && pnpm build
 
 # --- runtime --------------------------------------------------------------
 FROM base AS runtime
@@ -28,6 +28,7 @@ ENV NODE_ENV=production
 COPY --from=deps /app/node_modules ./node_modules
 COPY --from=build /app/.next ./.next
 COPY --from=build /app/public ./public
+COPY --from=build /app/connector-release ./connector-release
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml next.config.ts ./
 
 # Drizzle butuh folder migrasi saat runtime — app menjalankan migration

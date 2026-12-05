@@ -113,6 +113,7 @@ Indeks seluruh keputusan arsitektur **Affiliate LivouGroup** (`ADR-0001` sampai 
 | [ADR-0083](0083-kalibrasi-format-mobile-mcp-dan-planner-mingguan-multi-hp.md) | Kalibrasi format `@mobilenext/mobile-mcp` & Planner Mingguan Multi-HP (`Jam × HP` + Batch Auto-Fill) | Diterima |
 | [ADR-0084](0084-plug-and-play-otomatis-windows-connector.md) | Plug-and-Play otomatis & co-hosting Kontrol Agent + Auto Upload pada Windows Connector internal | Diterima |
 | [ADR-0085](0085-indikator-matang-organik-batch-keranjang-tiktok-dan-komentar-otomatis-hp.md) | Indikator Matang Organik, Batch Jadwal Keranjang TikTok, & Otomasi Komentar Sendiri FB/IG via HP | Diterima |
+| [ADR-0086](0086-jalur-cepat-creator-space-sinkronisasi-views-hp-auto-update-connector-dan-dry-run.md) | Jalur cepat Creator Space ke Siap Jadwal, Auto-Sync Views HP, Auto-Update Windows Connector, & Dry-Run Kalibrasi | Diterima |
 
 ## 7. Infrastruktur & Lingkungan
 

@@ -31,6 +31,9 @@ import {
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Textarea } from '@/components/ui/textarea'
+import { normalizeUsername } from '@/lib/auto-schedule'
+import type { AccountDeviceSlotSummary } from '@/lib/device-slot-types'
 import {
   deriveJenis,
   formatContentCode,
@@ -57,6 +60,16 @@ const VIDEO_ENDPOINTS: VideoUploadEndpoints = {
   initiate: '/api/videos/initiate',
   complete: '/api/videos/complete',
   abort: '/api/videos/abort',
+}
+
+/** Client-safe template renderer mirroring lib/settings.ts#renderCaption (empty link). */
+function renderAutoCaptionFromTemplate(template: string, productNames: string[]): string {
+  const rendered = template
+    .replaceAll('{produk}', productNames.join(', '))
+    .replaceAll('{link}', '')
+    .replace(/:\s*$/, '')
+    .trim()
+  return rendered || productNames.join(', ')
 }
 
 /** One queued media file: the File, its local preview URL, and what it is. */
@@ -163,6 +176,12 @@ export function NewContentSheet({
    */
   const [tags, setTags] = useState<string[]>([])
   const [creatorId, setCreatorId] = useState(creatorSpaceSource?.creatorId ?? '')
+  const [accountOptions, setAccountOptions] = useState<Array<{ id: string; username: string }> | null>(null)
+  const [deviceSlots, setDeviceSlots] = useState<Record<string, AccountDeviceSlotSummary>>({})
+  const [captionTemplate, setCaptionTemplate] = useState('Cek {produk} di sini: {link}')
+  const [accountUsername, setAccountUsername] = useState<string | null>(null)
+  const [captionDraft, setCaptionDraft] = useState('')
+  const [captionTouched, setCaptionTouched] = useState(false)
   const [importMedia, setImportMedia] = useState<CreatorSpaceMediaStatus>({ status: 'idle' })
   const [checkingImport, setCheckingImport] = useState(Boolean(creatorSpaceSource))
   const [uploadingImport, setUploadingImport] = useState(false)
@@ -178,6 +197,45 @@ export function NewContentSheet({
   const sourceRevision = creatorSpaceSource?.revision
   const importSourceRef = useRef('')
   useEffect(() => { importSourceRef.current = open ? `${sourceId}:${sourceRevision}` : '' }, [sourceId, sourceRevision, open])
+
+  useEffect(() => {
+    if (!open) return
+    let cancelled = false
+    fetch('/api/options?scope=content')
+      .then((r) =>
+        r.ok
+          ? (r.json() as Promise<{
+              accounts?: Array<{ id: string; username: string; platform: string }>
+              deviceSlots?: Record<string, AccountDeviceSlotSummary>
+              captionTemplate?: string
+            }>)
+          : null,
+      )
+      .then((data) => {
+        if (cancelled || !data) return
+        setDeviceSlots(data.deviceSlots ?? {})
+        if (typeof data.captionTemplate === 'string') setCaptionTemplate(data.captionTemplate)
+        const byHandle = new Map<string, { id: string; username: string }>()
+        for (const acc of data.accounts ?? []) {
+          const handle = normalizeUsername(acc.username)
+          if (!handle || byHandle.has(handle)) continue
+          byHandle.set(handle, { id: acc.id, username: handle })
+        }
+        setAccountOptions([...byHandle.values()].sort((a, b) => a.username.localeCompare(b.username)))
+      })
+      .catch(() => {
+        if (!cancelled) setAccountOptions([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [open])
+
+  const templateCaptionPreview = renderAutoCaptionFromTemplate(
+    captionTemplate,
+    selectedProducts.map((product) => product.name),
+  )
+  const effectiveCaption = captionTouched ? captionDraft : templateCaptionPreview
 
   useEffect(() => {
     if (!sourceId || sourceRevision === undefined || !open) return
@@ -303,6 +361,9 @@ export function NewContentSheet({
     setCreationMethod(null)
     setTags([])
     setCreatorId('')
+    setAccountUsername(null)
+    setCaptionDraft('')
+    setCaptionTouched(false)
     setAttempted(false)
   }
 
@@ -322,10 +383,33 @@ export function NewContentSheet({
       if (importMedia.status !== 'ready') return
       setSaving(true)
       try {
-        const response = await fetch(`/api/creator-space/review/${creatorSpaceSource.id}/register-content`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ attemptId: importMedia.attemptId, expectedRevision: creatorSpaceSource.revision, productIds: selectedProducts.map((product) => product.id), picMemberId, creationMethod, tagIds: tags }) })
+        const payload = {
+          attemptId: importMedia.attemptId,
+          expectedRevision: creatorSpaceSource.revision,
+          productIds: selectedProducts.map((product) => product.id),
+          picMemberId,
+          creationMethod,
+          tagIds: tags,
+          ...(accountUsername
+            ? {
+                accountUsername,
+                caption: effectiveCaption.trim(),
+                preparePublication: true,
+              }
+            : {}),
+        }
+        const response = await fetch(`/api/creator-space/review/${creatorSpaceSource.id}/register-content`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        })
         const data: { error?: string } = await response.json()
         if (!response.ok) throw new Error(data.error ?? 'Impor belum terkonfirmasi; periksa sebelum mengulangi')
-        toast.success('Content tersimpan di library')
+        toast.success(
+          accountUsername
+            ? `Content tersimpan & langsung Siap Jadwal untuk @${accountUsername}`
+            : 'Content tersimpan di library',
+        )
         setOpen(false)
         await onCreated?.()
         onClose?.()
@@ -352,6 +436,10 @@ export function NewContentSheet({
       form.append('tagIds', JSON.stringify(tags))
       // Featured products in table order — repeated fields, position 1 first.
       for (const p of selectedProducts) form.append('productIds', p.id)
+      if (accountUsername) {
+        form.append('accountUsername', accountUsername)
+        if (effectiveCaption.trim()) form.append('caption', effectiveCaption.trim())
+      }
 
       // Videos are staged first (a carousel may carry them): presigned parts go
       // straight client→bucket, and only the completed keys are sent.
@@ -620,6 +708,84 @@ export function NewContentSheet({
                     <FieldError>Pilih minimal satu produk lewat “Tambah produk”.</FieldError>
                   )}
                 </Field>
+
+                {/* Fast-track publication setup (optional): pick Akun Konten + auto caption so the new Content enters Weekly Planner as ready immediately. */}
+                <Field>
+                  <FieldLabel htmlFor="register-content-account">
+                    Akun Konten (Opsional · Langsung Siap Jadwal)
+                  </FieldLabel>
+                  <Select
+                    value={accountUsername ?? '__none__'}
+                    onValueChange={(next) => {
+                      const nextHandle = next === '__none__' ? null : next
+                      setAccountUsername(nextHandle)
+                      if (!nextHandle) {
+                        setCaptionDraft('')
+                        setCaptionTouched(false)
+                      }
+                    }}
+                    disabled={saving || accountOptions === null}
+                  >
+                    <SelectTrigger id="register-content-account" className="w-full">
+                      <SelectValue
+                        placeholder={
+                          accountOptions === null ? 'Memuat akun…' : 'Pilih nanti di Workspace'
+                        }
+                      />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__none__">Pilih nanti di Workspace</SelectItem>
+                      {(accountOptions ?? []).map((option) => {
+                        const slot = deviceSlots[option.username]
+                        return (
+                          <SelectItem key={option.id} value={option.username}>
+                            {slot
+                              ? `${option.username} · ${slot.deviceName} (Slot ${slot.slotNumber}/2)`
+                              : option.username}
+                          </SelectItem>
+                        )
+                      })}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-muted-foreground">
+                    {accountUsername
+                      ? 'Begitu disimpan, Content otomatis siap masuk Auto-Fill Seminggu di Planner Mingguan.'
+                      : 'Biarkan kosong bila ingin menentukan akun dan caption nanti di Workspace.'}
+                  </p>
+                </Field>
+
+                {accountUsername && (
+                  <Field>
+                    <div className="flex items-center justify-between gap-2">
+                      <FieldLabel htmlFor="register-content-caption">Caption Publikasi</FieldLabel>
+                      {captionTouched && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="xs"
+                          disabled={saving}
+                          onClick={() => {
+                            setCaptionTouched(false)
+                            setCaptionDraft('')
+                          }}
+                        >
+                          Isi dari Template
+                        </Button>
+                      )}
+                    </div>
+                    <Textarea
+                      id="register-content-caption"
+                      rows={3}
+                      value={effectiveCaption}
+                      onChange={(event) => {
+                        setCaptionTouched(true)
+                        setCaptionDraft(event.target.value)
+                      }}
+                      placeholder="Caption otomatis dari template produk..."
+                      disabled={saving}
+                    />
+                  </Field>
+                )}
 
                 {attempted && !filled.media && (
                   <FieldError>{creatorSpaceSource ? 'Klik Mulai Upload dan tunggu upload selesai sebelum Simpan Register.' : 'Unggah minimal satu foto atau video.'}</FieldError>

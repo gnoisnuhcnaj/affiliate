@@ -1,8 +1,11 @@
 import 'server-only'
-import { and, desc, eq, inArray, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
-import { contentProducts, contentSlides, contents, creators, creatorSpaceImportAttempts, creatorSpaceSubmissionRevisions, creatorSpaceSubmissions, products, stagedMediaUploads, teamMembers } from '@/db/schema'
+import { accounts, autoSchedulePublications, contentProducts, contentSlides, contents, creators, creatorSpaceImportAttempts, creatorSpaceSubmissionRevisions, creatorSpaceSubmissions, products, stagedMediaUploads, teamMembers } from '@/db/schema'
+import { buildQueueForContent } from './api-auto-schedule'
+import { normalizeUsername } from './auto-schedule'
+import { getOrCreatePublication } from './publication-draft'
 import { downloadDriveMedia } from './drive-media-import'
 import { mediaObjectIdentity, probeStorageObject, r2Configured, uploadImportedMedia } from './r2'
 import { encodedMediaKey, safeMediaObjectKey, stagedObjectKey } from './media-object-key'
@@ -18,7 +21,27 @@ import { creatorSpaceSnapshotImport, stagedMediaSnapshot, type CreatorSpaceMedia
 
 type Attempt = typeof creatorSpaceImportAttempts.$inferSelect
 type ImportDeps = { download?: typeof downloadDriveMedia; upload?: typeof uploadImportedMedia; probe?: typeof probeStorageObject; identity?: typeof mediaObjectIdentity; storageReady?: () => boolean }
-interface ImportInput { attemptId: string; expectedRevision: number; productIds: string[]; picMemberId: string; creationMethod: string; tagIds?: string[] }
+interface ImportInput {
+  attemptId: string
+  expectedRevision: number
+  productIds: string[]
+  picMemberId: string
+  creationMethod: string
+  tagIds?: string[]
+  accountUsername?: string | null
+  caption?: string | null
+  preparePublication?: boolean
+}
+
+async function resolveActiveAccountHandle(db: DbConnection, raw: string | null | undefined): Promise<string | null> {
+  if (!raw || !raw.trim()) return null
+  const normalized = normalizeUsername(raw)
+  if (!normalized) return null
+  const activeAccounts = await db.select({ username: accounts.username }).from(accounts).where(isNull(accounts.archivedAt))
+  const found = activeAccounts.some((account) => normalizeUsername(account.username) === normalized)
+  if (!found) throw new Error('Akun Konten tidak ditemukan atau sudah diarsipkan')
+  return normalized
+}
 
 function attemptView(attempt: Attempt, revision: number, sourceRevisionId: string, submissionId: string): CreatorSpaceMediaStatus {
   const folderSnapshot = creatorSpaceSnapshotImport(attempt.snapshot)
@@ -223,12 +246,24 @@ export async function registerCreatorSpaceContent(db: DbConnection, submissionId
   const [validatedPic] = await db.select().from(teamMembers).where(eq(teamMembers.id, input.picMemberId))
   const validatedProducts = await db.select().from(products).where(inArray(products.id, input.productIds))
   if (!validatedPic || validatedPic.type !== 'human' || validatedPic.status !== 'active' || validatedProducts.length !== input.productIds.length || validatedProducts.some((product) => product.brand.trim().toLowerCase() !== source.row.brand.toLowerCase())) throw new Error('PIC atau produk/brand tidak cocok')
-  const fingerprint = JSON.stringify({ sourceRevisionId: source.revision!.id, keys: media.map(item => item.sourceKey), input })
+  const normalizedAccountUsername = await resolveActiveAccountHandle(db, input.accountUsername)
+  const explicitCaption = typeof input.caption === 'string' ? input.caption.trim() : ''
+  const shouldPreparePublication = Boolean(normalizedAccountUsername || input.preparePublication || explicitCaption.length > 0)
+  const fingerprintInput = {
+    attemptId: input.attemptId,
+    expectedRevision: input.expectedRevision,
+    productIds: input.productIds,
+    picMemberId: input.picMemberId,
+    creationMethod: input.creationMethod,
+    tagIds: input.tagIds,
+    ...(normalizedAccountUsername ? { accountUsername: normalizedAccountUsername } : {}),
+  }
+  const fingerprint = JSON.stringify({ sourceRevisionId: source.revision!.id, keys: media.map(item => item.sourceKey), input: fingerprintInput })
   const operationId = folder ? `creator-${source.revision!.id}` : `drive-${input.attemptId}`
   const reservation = await reserveMediaRegistration(db, operationId, `submission:${submissionId}`, jenis, fingerprint, media.map(item => item.sourceKey))
   try {
     await promoteMediaRegistration(db, reservation.operation.id, reservation.operation.ownerId, deps)
-    return await db.transaction(async (tx) => {
+    const txResult = await db.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`freelance:${submissionId}`}))`)
       await tx.execute(sql`select pg_advisory_xact_lock(74293)`)
       await tx.execute(sql`select pg_advisory_xact_lock(74294)`)
@@ -255,7 +290,18 @@ export async function registerCreatorSpaceContent(db: DbConnection, submissionId
       await validateContentTags(tx as DbConnection, tagIds)
       const id = reservation.operation.contentId, kind = jenis
       const finalKeys = reservation.snapshot.media.map(item => item.targetKey)
-      await tx.insert(contents).values({ id, creatorId: row.creatorId, filename: kind === 'reel' ? '' : finalKeys[0], videoFilename: kind === 'reel' ? finalKeys[0] : null, jenis: kind, contentCode: reservation.operation.contentCode, creationMethod: method, picMemberId: pic.id, picName: pic.name })
+      await tx.insert(contents).values({
+        id,
+        creatorId: row.creatorId,
+        filename: kind === 'reel' ? '' : finalKeys[0],
+        videoFilename: kind === 'reel' ? finalKeys[0] : null,
+        jenis: kind,
+        contentCode: reservation.operation.contentCode,
+        creationMethod: method,
+        picMemberId: pic.id,
+        picName: pic.name,
+        ...(normalizedAccountUsername ? { accountUsername: normalizedAccountUsername } : {}),
+      })
       if (finalKeys.length > 1) await tx.insert(contentSlides).values(finalKeys.slice(1).map((filename, index) => ({ id: nanoid(), contentId: id, filename, position: index + 2 })))
       await assignContentTags(tx as DbConnection, id, tagIds)
       const byId = new Map(selected.map((product) => [product.id, product]))
@@ -266,6 +312,28 @@ export async function registerCreatorSpaceContent(db: DbConnection, submissionId
       if (folder) await tx.update(stagedMediaUploads).set({ status: 'consumed', updatedAt: new Date().toISOString() }).where(and(eq(stagedMediaUploads.ownerId, `creator:${row.creatorProfileId}`), eq(stagedMediaUploads.operationId, revision.id)))
       return { contentId: id, alreadyRegistered: false }
     })
+
+    if (!txResult.alreadyRegistered && shouldPreparePublication) {
+      const draft = await getOrCreatePublication(db, txResult.contentId)
+      const byId = new Map(validatedProducts.map((product) => [product.id, product]))
+      const fallbackCaption = input.productIds.map((pid) => byId.get(pid)?.name).filter(Boolean).join(', ')
+      const targetCaption = explicitCaption || (draft.caption.trim() || fallbackCaption)
+      if (draft.lockedAt === null && targetCaption && targetCaption !== draft.caption) {
+        await db
+          .update(autoSchedulePublications)
+          .set({ caption: targetCaption, updatedAt: new Date().toISOString() })
+          .where(eq(autoSchedulePublications.id, draft.id))
+      }
+      if (normalizedAccountUsername) {
+        await buildQueueForContent(db, txResult.contentId)
+      }
+    }
+
+    return {
+      contentId: txResult.contentId,
+      alreadyRegistered: txResult.alreadyRegistered,
+      readyForSchedule: Boolean(normalizedAccountUsername),
+    }
   } catch (error) {
     try {
       const [row] = await db.select().from(creatorSpaceSubmissions).where(eq(creatorSpaceSubmissions.id, submissionId))

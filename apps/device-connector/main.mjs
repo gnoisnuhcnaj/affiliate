@@ -18,8 +18,9 @@ import { createInventoryCredentialStore } from '../../connector/core/inventory-c
 import { createWorkspaceInventoryClient } from '../../connector/core/workspace-inventory.ts'
 import { createAdbCommandRunner, createMobileMediaStager, sweepStaleLocalStaging } from '../../connector/core/mobile-media-transfer.ts'
 import { probeAndroidDeviceTelemetry, readAndroidClipboardText, sweepOrphanRemoteUploadDirs, wakeAndPrepareAndroidDevice } from '../../connector/core/mobile-device-health.ts'
-import { captureMobileFailureScreenshot, createDefaultMobileMcpUploadDriver, createSerializedMobileToolTransport, createSharedNativeMcp } from '../../connector/core/mobile-platform-uploader.ts'
+import { captureMobileFailureScreenshot, createDefaultMobileMcpUploadDriver, createDefaultMobileMetricsReader, createSerializedMobileToolTransport, createSharedNativeMcp } from '../../connector/core/mobile-platform-uploader.ts'
 import { createMobileUploadJobsClient, createMultiDeviceUploadScheduler } from '../../connector/core/mobile-upload-scheduler.ts'
+import { checkAndApplyConnectorUpdate } from '../../connector/core/connector-auto-updater.ts'
 import { cachedAdb, installAdb } from './managed-adb.mjs'
 
 // Replaced at bundle time, not a runtime switch a customer can override.
@@ -44,7 +45,7 @@ let tray, runner, mcp, active, timer, root, adbExecutable, sessionAbort
 let readyForExit = false, stopping = false, operationBusy = false, status = 'Belum berjalan'
 let nativeMcp, nativeRunner, nativeTimer, nativeAbort, nativeStatus
 let autoUploadScheduler, autoUploadMcp, autoUploadTimer, autoUploadAbort, autoUploadPowerBlockerId
-let manualPaused = false, plugAndPlayTimer
+let manualPaused = false, plugAndPlayTimer, connectorUpdateTimer, connectorUpdateInFlight = false
 
 function validateOrigin(value) {
   const url = new URL(value)
@@ -643,11 +644,13 @@ async function attachAutoUploadToSharedMcp(sharedNative, saved, origin, _workspa
     const uploadDriver = createDefaultMobileMcpUploadDriver(invokeTool, {
       readDeviceClipboard: (serial, clipSignal) => readAndroidClipboardText(runAdb, serial, clipSignal),
     })
+    const metricsReader = createDefaultMobileMetricsReader(invokeTool)
     const candidate = createMultiDeviceUploadScheduler({
       jobsClient,
       mediaStager,
       listDevices: listAndroidDevices,
       uploadDriver,
+      metricsReader,
       heartbeatDevices: (devices, heartbeatSignal) =>
         inventoryClient.heartbeatDevices(saved.token, devices, heartbeatSignal),
       collectDeviceTelemetry: (serials, telemetrySignal) =>
@@ -657,6 +660,11 @@ async function attachAutoUploadToSharedMcp(sharedNative, saved, origin, _workspa
       prepareDevice: (job, prepSignal) =>
         wakeAndPrepareAndroidDevice(runAdb, job.deviceSerial, {
           checkStorage: job.jobKind !== 'tiktok_cart' && job.jobKind !== 'mobile_comment',
+          signal: prepSignal,
+        }),
+      prepareDeviceForMetrics: (serial, prepSignal) =>
+        wakeAndPrepareAndroidDevice(runAdb, serial, {
+          checkStorage: false,
           signal: prepSignal,
         }),
       captureFallbackScreenshot: (serial) => captureMobileFailureScreenshot(invokeTool, serial),
@@ -711,6 +719,7 @@ async function tick() {
 
 async function stop(waitForActive = true) {
   stopping = true; clearTimeout(plugAndPlayTimer); plugAndPlayTimer = undefined
+  clearTimeout(connectorUpdateTimer); connectorUpdateTimer = undefined
   sessionAbort?.abort(); clearTimeout(timer); runner?.stop(); runner = undefined
   // Native control shares the stop switch: abort polling, close the native transport and the
   // status-only readback. Receipts and an uncertain host lock are deliberately preserved.
@@ -737,6 +746,101 @@ function guarded(fn) {
       })
       .finally(() => { operationBusy = false; updateTray() })
   }
+}
+
+function scheduleConnectorAutoUpdate(delayMs = 10 * 60_000) {
+  if (!nativeControlMode || !app.isPackaged || stopping || readyForExit) return
+  clearTimeout(connectorUpdateTimer)
+  connectorUpdateTimer = setTimeout(() => {
+    connectorUpdateTimer = undefined
+    void runConnectorAutoUpdate(false).finally(() => {
+      if (!stopping && !readyForExit) scheduleConnectorAutoUpdate(10 * 60_000)
+    })
+  }, delayMs)
+}
+
+async function runConnectorAutoUpdate(interactive) {
+  if (!nativeControlMode || connectorUpdateInFlight || stopping || readyForExit) return null
+  if (!safeStorage.isEncryptionAvailable()) {
+    if (interactive) {
+      await dialog.showMessageBox({ type: 'error', message: 'Enkripsi DPAPI Windows tidak tersedia untuk memeriksa pembaruan.' })
+    }
+    return null
+  }
+  const saved = await createInventoryCredentialStore(root, safeStorage).load().catch(() => null)
+  if (!saved) {
+    if (interactive) {
+      await dialog.showMessageBox({ type: 'info', message: 'Hubungkan Perangkat (Pairing) terlebih dahulu sebelum memeriksa pembaruan.' })
+    }
+    return null
+  }
+  const bundleDirName = customerStatus ? 'dist-customer' : nativeControlBuild ? 'dist-native-control' : 'dist'
+  const bundlePath = path.join(app.getAppPath(), bundleDirName, 'main.cjs')
+  const runtimeManifestPath = path.join(app.getAppPath(), bundleDirName, 'runtime-manifest.json')
+  const stateFilePath = path.join(root, 'connector-update-state.json')
+  const lockPath = path.join(root, 'native-control', 'native-host.lock')
+
+  const isConnectorIdle = async () => {
+    if (stopping || readyForExit || (!interactive && operationBusy)) return false
+    if ((autoUploadScheduler?.activeSerials().length ?? 0) > 0) return false
+    const lockExists = await lstat(lockPath).then(() => true, (err) => err?.code !== 'ENOENT')
+    return !lockExists
+  }
+
+  connectorUpdateInFlight = true
+  try {
+    const result = await checkAndApplyConnectorUpdate({
+      origin: validateOrigin(saved.origin),
+      credential: saved.token,
+      bundlePath,
+      runtimeManifestPath,
+      stateFilePath,
+      isIdle: isConnectorIdle,
+      prepareForSwap: async () => {
+        manualPaused = true
+        await stop(true)
+        const lockExists = await lstat(lockPath).then(() => true, (err) => err?.code !== 'ENOENT')
+        if (lockExists) {
+          manualPaused = false
+          schedulePlugAndPlayWatch(5000)
+          return false
+        }
+        return true
+      },
+      relaunch: () => {
+        readyForExit = true
+        app.relaunch()
+        app.exit(0)
+      },
+    })
+    if (interactive) {
+      const msg =
+        result.status === 'up_to_date'
+          ? `Connector sudah versi terbaru (${result.bundleSha256.slice(0, 10)}).`
+          : result.status === 'deferred_busy'
+            ? 'HP sedang sibuk menjalankan tugas — pembaruan akan dicoba otomatis saat perangkat idle.'
+            : result.status === 'incompatible_runtime'
+              ? `Pembaruan memerlukan installer penuh (.exe) karena versi Mobile MCP berubah (${result.expectedMcpVersion} → ${result.remoteMcpVersion}).`
+              : result.status === 'cooldown'
+                ? 'Pembaruan terbaru baru saja diterapkan. Tunggu beberapa menit sebelum memeriksa ulang.'
+                : result.status === 'unwritable'
+                  ? result.reason
+                  : 'Pembaruan berhasil diunduh dan sedang memuat ulang connector...'
+      await dialog.showMessageBox({ type: 'info', title: 'Pembaruan Connector', message: msg })
+    }
+    return result
+  } catch (error) {
+    if (interactive) {
+      await dialog.showMessageBox({ type: 'error', title: 'Pembaruan Connector', message: connectorDiagnostic(error).message })
+    }
+    return null
+  } finally {
+    connectorUpdateInFlight = false
+  }
+}
+
+async function checkConnectorUpdateManual() {
+  await runConnectorAutoUpdate(true)
 }
 
 async function diagnoseAdb() {
@@ -866,6 +970,7 @@ function updateTray() {
     )
   }
   items.push(
+    ...(nativeControlMode ? [{ label: 'Periksa Pembaruan Connector', enabled: idle, click: guarded(checkConnectorUpdateManual) }] : []),
     { label: 'Diagnosis USB', enabled: idle, click: guarded(diagnoseAdb) },
     { type: 'separator' },
     { label: 'Keluar', click: () => app.quit() },
@@ -886,6 +991,7 @@ else app.whenReady().then(async () => {
   }
   const icon = nativeImage.createFromBitmap(pixels, { width: 16, height: 16, scaleFactor: 1 })
   tray = new Tray(icon); updateTray()
+  if (nativeControlMode && app.isPackaged) scheduleConnectorAutoUpdate(45_000)
   if (nativeControlMode) schedulePlugAndPlayWatch(0)
   else if (autoAvailable() && process.argv.includes('--resume-status')) guarded(() => resumeInventory(true))()
   else if (customerStatus) guarded(async () => {

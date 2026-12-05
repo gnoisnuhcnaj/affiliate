@@ -1,5 +1,9 @@
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js'
-import type { ClaimedMobileUploadJob } from '../protocol/mobile-upload-jobs'
+import type {
+  ClaimedMetricsSyncItem,
+  ClaimedMobileUploadJob,
+  SyncedPostMetrics,
+} from '../protocol/mobile-upload-jobs'
 import type { StagedJobMedia } from './mobile-media-transfer'
 import type { AuthorizeNativeMobileCall } from './mobile-mcp-native'
 
@@ -1792,5 +1796,453 @@ export function createDefaultMobileMcpUploadDriver(
         sanitizeErrorMessage(error, 'Gagal menjalankan alur unggah di HP'),
       )
     }
+  }
+}
+
+/**
+ * Parse compact metric counters seen on Indonesian and English TikTok/Instagram screens:
+ * - Plain integers: "850", "1234"
+ * - Grouped thousands: "1.234" (ID), "1,234" (EN), "1.234.567"
+ * - Compact suffixes: "1,2rb", "1.2rb", "1.2 ribu", "1.2K", "2,5jt", "2.5 juta", "2.5M"
+ */
+export function parseCompactMetricCount(raw: string): number | null {
+  const cleaned = raw.trim().toLowerCase().replace(/\u00a0/g, ' ')
+  if (!cleaned) return null
+  const match = cleaned.match(
+    /(?:^|[^\d.,-])(\d+(?:[.,]\d+)*)\s*(rb|ribu|jt|juta|k|m|b)?(?:\b|(?=\s|$|[^a-z]))/i,
+  )
+  if (!match) return null
+  const numToken = match[1]
+  const suffix = (match[2] ?? '').toLowerCase()
+  if (!numToken) return null
+
+  let value: number
+  if (!suffix) {
+    if (/^\d{1,3}(?:\.\d{3})+$/.test(numToken)) {
+      value = Number(numToken.replace(/\./g, ''))
+    } else if (/^\d{1,3}(?:,\d{3})+$/.test(numToken)) {
+      value = Number(numToken.replace(/,/g, ''))
+    } else if (/^\d+$/.test(numToken)) {
+      value = Number(numToken)
+    } else {
+      return null
+    }
+  } else {
+    const normalized =
+      numToken.includes(',') && !numToken.includes('.')
+        ? numToken.replace(',', '.')
+        : numToken.replace(/,/g, '')
+    const base = Number(normalized)
+    if (!Number.isFinite(base) || base < 0) return null
+    const multiplier =
+      suffix === 'rb' || suffix === 'ribu' || suffix === 'k'
+        ? 1_000
+        : suffix === 'jt' || suffix === 'juta' || suffix === 'm'
+          ? 1_000_000
+          : suffix === 'b'
+            ? 1_000_000_000
+            : 1
+    value = Math.round(base * multiplier)
+  }
+
+  if (!Number.isFinite(value) || value < 0 || value > 10_000_000_000) return null
+  return Math.round(value)
+}
+
+function extractLabeledCount(text: string, labelPattern: RegExp): number | null {
+  const before = text.match(
+    new RegExp(
+      `(\\d+(?:[.,]\\d+)*\\s*(?:rb|ribu|jt|juta|k|m|b)?)\\s*(?:${labelPattern.source})`,
+      'i',
+    ),
+  )
+  if (before?.[1]) return parseCompactMetricCount(before[1])
+  const after = text.match(
+    new RegExp(
+      `(?:${labelPattern.source})\\s*[:·\\-]?\\s*(\\d+(?:[.,]\\d+)*\\s*(?:rb|ribu|jt|juta|k|m|b)?)`,
+      'i',
+    ),
+  )
+  if (after?.[1]) return parseCompactMetricCount(after[1])
+  return null
+}
+
+/**
+ * Pure extractor reading `views`, `likes`, `comments`, `shares`, and `saves` from a
+ * TikTok or Instagram Accessibility/View tree without touching any interactive control.
+ */
+export function extractPostMetricsFromElements(
+  elements: readonly ScreenElement[],
+  platform: 'tiktok' | 'instagram',
+): SyncedPostMetrics {
+  const out: SyncedPostMetrics = {}
+  const viewIdPattern =
+    platform === 'instagram'
+      ? /(view_count|play_count|video_views|reel_views|clips_view_count|insights_view)/i
+      : /(view_count|play_count|video_views|insights_view|play_num|aweme_play)/i
+
+  const readCandidate = (element: ScreenElement): number | null =>
+    parseCompactMetricCount(element.text) ?? parseCompactMetricCount(element.label)
+
+  for (const element of elements) {
+    const id = element.identifier.toLowerCase()
+    const combined = `${element.text} ${element.label}`.trim()
+
+    if (out.views === undefined) {
+      if (viewIdPattern.test(id)) {
+        const count = readCandidate(element)
+        if (count !== null) out.views = count
+      } else {
+        const count = extractLabeledCount(combined, /tayangan|views?|plays?|diputar|ditonton/)
+        if (count !== null) out.views = count
+      }
+    }
+
+    if (out.likes === undefined) {
+      if (/(like_count|digg_count|row_feed_button_like)/i.test(id)) {
+        const count = readCandidate(element)
+        if (count !== null) out.likes = count
+      } else {
+        const count = extractLabeledCount(combined, /suka|likes?/)
+        if (count !== null) out.likes = count
+      }
+    }
+
+    if (out.comments === undefined) {
+      if (/(comment_count|row_feed_button_comment)/i.test(id)) {
+        const count = readCandidate(element)
+        if (count !== null) out.comments = count
+      } else {
+        const count = extractLabeledCount(combined, /komentar|comments?/)
+        if (count !== null) out.comments = count
+      }
+    }
+
+    if (out.shares === undefined) {
+      if (/(share_count|forward_count)/i.test(id)) {
+        const count = readCandidate(element)
+        if (count !== null) out.shares = count
+      } else {
+        const count = extractLabeledCount(combined, /bagikan|shares?/)
+        if (count !== null) out.shares = count
+      }
+    }
+
+    if (out.saves === undefined) {
+      if (/(favorite_count|collect_count|bookmark_count)/i.test(id)) {
+        const count = readCandidate(element)
+        if (count !== null) out.saves = count
+      } else {
+        const count = extractLabeledCount(combined, /favorit|simpan|saves?|bookmarks?/)
+        if (count !== null) out.saves = count
+      }
+    }
+  }
+
+  return out
+}
+
+/**
+ * Fallback view-count reader for TikTok/Instagram profile grids when a single-post
+ * screen hides numeric play counts on the overlay but tiles expose caption + views.
+ */
+export function extractProfileGridViewsForCaption(
+  elements: readonly ScreenElement[],
+  captionSnippet?: string | null,
+): number | undefined {
+  const normalizedCaption = (captionSnippet ?? '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim()
+  const needle = normalizedCaption.slice(0, 24)
+
+  if (needle.length >= 6) {
+    for (const element of elements) {
+      const combined = `${element.text} ${element.label}`.toLowerCase().replace(/\s+/g, ' ').trim()
+      if (!combined.includes(needle)) continue
+      const labeled = extractLabeledCount(combined, /tayangan|views?|plays?|diputar|ditonton/)
+      if (labeled !== null) return labeled
+    }
+  }
+
+  for (const element of elements) {
+    const id = element.identifier.toLowerCase()
+    if (!/(play_count|view_count|video_views|grid_item|aweme_play)/i.test(id)) continue
+    const count = parseCompactMetricCount(element.text) ?? parseCompactMetricCount(element.label)
+    if (count !== null) return count
+  }
+
+  return undefined
+}
+
+export interface MobileMetricsReadResult {
+  ok: boolean
+  metrics?: SyncedPostMetrics
+  error?: string
+}
+
+export type MobilePlatformMetricsReader = (
+  item: ClaimedMetricsSyncItem,
+  signal?: AbortSignal,
+) => Promise<MobileMetricsReadResult>
+
+/**
+ * Strictly read-only HP metrics reader: opens the published post URL natively,
+ * extracts views/engagement from the accessibility tree (with TikTok profile grid
+ * fallback when views are hidden on the player overlay), and resets to HOME.
+ * Never taps publish, like, comment, edit, save, or delete controls.
+ */
+export function createDefaultMobileMetricsReader(
+  invokeTool: MobileToolInvoker,
+  options?: { stepDelayMs?: number },
+): MobilePlatformMetricsReader {
+  const stepDelayMs = options?.stepDelayMs ?? 1200
+
+  async function pause(signal?: AbortSignal): Promise<void> {
+    if (stepDelayMs <= 0) return
+    await delay(stepDelayMs, signal)
+  }
+
+  async function inspect(serial: string, signal?: AbortSignal): Promise<ScreenElement[]> {
+    const result = await invokeTool(
+      serial,
+      'mobile_list_elements_on_screen',
+      { format: 'json' },
+      signal,
+    )
+    if (result.isError) {
+      throw new Error(extractResultText(result) || 'Gagal membaca layar HP saat cek views')
+    }
+    return parseScreenElements(extractResultText(result))
+  }
+
+  return async (item, signal) => {
+    try {
+      signal?.throwIfAborted()
+      const appsRes = await invokeTool(item.deviceSerial, 'mobile_list_apps', {}, signal)
+      if (appsRes.isError) {
+        return { ok: false, error: 'Gagal memeriksa aplikasi di HP saat sinkronisasi views' }
+      }
+      const installed = parseInstalledPackages(extractResultText(appsRes))
+      const packageName = PLATFORM_PACKAGE_CANDIDATES[item.platform].find((candidate) =>
+        installed.has(candidate),
+      )
+      if (!packageName) {
+        return { ok: false, error: `Aplikasi ${item.platform} belum terpasang di ${item.deviceName}` }
+      }
+
+      const openRes = await invokeTool(
+        item.deviceSerial,
+        'mobile_open_url',
+        { url: item.linkUpload },
+        signal,
+      )
+      if (openRes.isError) {
+        return { ok: false, error: `Gagal membuka tautan ${item.platform} di HP` }
+      }
+      await pause(signal)
+
+      let elements = await inspect(item.deviceSerial, signal)
+      const popupDismiss = elements.find((element) => {
+        if (!isTappable(element)) return false
+        const haystack = elementHaystack(element)
+        if (PUBLISH_PATTERNS.some((p) => p.test(haystack))) return false
+        if (CART_SAVE_PATTERNS.some((p) => p.test(haystack))) return false
+        return POPUP_DISMISS_PATTERNS.some((p) => p.test(haystack))
+      })
+      if (popupDismiss && Object.keys(extractPostMetricsFromElements(elements, item.platform)).length === 0) {
+        const tapArgs = popupDismiss.ref
+          ? { ref: popupDismiss.ref }
+          : { x: popupDismiss.x, y: popupDismiss.y }
+        await invokeTool(item.deviceSerial, 'mobile_click_on_screen_at_coordinates', tapArgs, signal).catch(() => {})
+        await pause(signal)
+        elements = await inspect(item.deviceSerial, signal)
+      }
+
+      const metrics = extractPostMetricsFromElements(elements, item.platform)
+
+      if (item.platform === 'tiktok' && metrics.views === undefined) {
+        const cleanHandle = item.expectedUsername.trim().replace(/^@+/, '')
+        if (cleanHandle) {
+          const profileRes = await invokeTool(
+            item.deviceSerial,
+            'mobile_open_url',
+            { url: `https://www.tiktok.com/@${cleanHandle}` },
+            signal,
+          )
+          if (!profileRes.isError) {
+            await pause(signal)
+            const gridElements = await inspect(item.deviceSerial, signal)
+            const gridViews = extractProfileGridViewsForCaption(gridElements, item.captionSnippet)
+            if (gridViews !== undefined) {
+              metrics.views = gridViews
+            }
+          }
+        }
+      }
+
+      await invokeTool(item.deviceSerial, 'mobile_press_button', { button: 'HOME' }, signal).catch(() => {})
+
+      if (Object.keys(metrics).length === 0) {
+        return { ok: false, error: 'Angka views/metrik belum terbaca pada layar aplikasi HP' }
+      }
+      return { ok: true, metrics }
+    } catch (error) {
+      await invokeTool(item.deviceSerial, 'mobile_press_button', { button: 'HOME' }).catch(() => {})
+      return {
+        ok: false,
+        error: sanitizeErrorMessage(error, 'Gagal membaca metrik postingan di HP'),
+      }
+    }
+  }
+}
+
+export interface PlatformDryRunCalibrationEntry {
+  platform: ClaimedMobileUploadJob['platform']
+  installedPackage: string | null
+  launched: boolean
+  loginWallDetected: boolean
+  mismatchedHandle: string | null
+  elementCount: number
+  matchedRoles: PlatformScreenDiagnostic['matchedRoles'] | null
+  detectedMetrics: SyncedPostMetrics
+  error?: string
+}
+
+export interface PlatformDryRunCalibrationReport {
+  serial: string
+  checkedAt: string
+  platforms: PlatformDryRunCalibrationEntry[]
+}
+
+/**
+ * Non-destructive live screen calibration helper for real Android phones:
+ * inspects installed packages, launches each platform, checks login walls,
+ * verifies account identity, diagnoses upload/cart/comment selectors, and
+ * reads sample metric nodes without ever tapping Publish, Save, or Send.
+ */
+export async function runPlatformDryRunCalibration(
+  invokeTool: MobileToolInvoker,
+  input: {
+    serial: string
+    platforms?: readonly ClaimedMobileUploadJob['platform'][]
+    expectedUsername?: string
+    sampleTikTokUrl?: string
+    stepDelayMs?: number
+    signal?: AbortSignal
+  },
+): Promise<PlatformDryRunCalibrationReport> {
+  const stepDelayMs = input.stepDelayMs ?? 1200
+  const platforms = input.platforms ?? (['tiktok', 'shopee', 'instagram', 'facebook'] as const)
+  const appsRes = await invokeTool(input.serial, 'mobile_list_apps', {}, input.signal)
+  const installed = appsRes.isError
+    ? new Set<string>()
+    : parseInstalledPackages(extractResultText(appsRes))
+
+  const results: PlatformDryRunCalibrationEntry[] = []
+
+  for (const platform of platforms) {
+    input.signal?.throwIfAborted()
+    const installedPackage =
+      PLATFORM_PACKAGE_CANDIDATES[platform].find((candidate) => installed.has(candidate)) ?? null
+    if (!installedPackage) {
+      results.push({
+        platform,
+        installedPackage: null,
+        launched: false,
+        loginWallDetected: false,
+        mismatchedHandle: null,
+        elementCount: 0,
+        matchedRoles: null,
+        detectedMetrics: {},
+      })
+      continue
+    }
+
+    try {
+      const openRes =
+        platform === 'tiktok' && input.sampleTikTokUrl
+          ? await invokeTool(input.serial, 'mobile_open_url', { url: input.sampleTikTokUrl }, input.signal)
+          : await invokeTool(input.serial, 'mobile_launch_app', { packageName: installedPackage }, input.signal)
+      if (openRes.isError) {
+        results.push({
+          platform,
+          installedPackage,
+          launched: false,
+          loginWallDetected: false,
+          mismatchedHandle: null,
+          elementCount: 0,
+          matchedRoles: null,
+          detectedMetrics: {},
+          error: extractResultText(openRes) || 'Gagal membuka aplikasi di HP',
+        })
+        continue
+      }
+      if (stepDelayMs > 0) await delay(stepDelayMs, input.signal)
+
+      const listRes = await invokeTool(
+        input.serial,
+        'mobile_list_elements_on_screen',
+        { format: 'json' },
+        input.signal,
+      )
+      if (listRes.isError) {
+        results.push({
+          platform,
+          installedPackage,
+          launched: true,
+          loginWallDetected: false,
+          mismatchedHandle: null,
+          elementCount: 0,
+          matchedRoles: null,
+          detectedMetrics: {},
+          error: extractResultText(listRes) || 'Gagal membaca elemen layar HP',
+        })
+        continue
+      }
+
+      const rawText = extractResultText(listRes)
+      const elements = parseScreenElements(rawText)
+      const diagnostic = diagnosePlatformScreenElements(rawText, platform)
+      const loginWallDetected = detectLoginWall(elements, CREATE_PATTERNS[platform])
+      const mismatchedHandle = input.expectedUsername
+        ? detectAccountMismatch(elements, input.expectedUsername)
+        : null
+      const detectedMetrics =
+        platform === 'tiktok' || platform === 'instagram'
+          ? extractPostMetricsFromElements(elements, platform)
+          : {}
+
+      results.push({
+        platform,
+        installedPackage,
+        launched: true,
+        loginWallDetected,
+        mismatchedHandle,
+        elementCount: diagnostic.elementCount,
+        matchedRoles: diagnostic.matchedRoles,
+        detectedMetrics,
+      })
+    } catch (error) {
+      results.push({
+        platform,
+        installedPackage,
+        launched: false,
+        loginWallDetected: false,
+        mismatchedHandle: null,
+        elementCount: 0,
+        matchedRoles: null,
+        detectedMetrics: {},
+        error: sanitizeErrorMessage(error, 'Dry-run kalibrasi layar gagal'),
+      })
+    }
+  }
+
+  await invokeTool(input.serial, 'mobile_press_button', { button: 'HOME' }, input.signal).catch(() => {})
+
+  return {
+    serial: input.serial,
+    checkedAt: new Date().toISOString(),
+    platforms: results,
   }
 }

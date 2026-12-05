@@ -1,6 +1,6 @@
 import 'server-only'
 import { createHash, randomBytes } from 'node:crypto'
-import { and, asc, eq, inArray, isNotNull, lte, sql } from 'drizzle-orm'
+import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { NextResponse } from 'next/server'
 import { getDbOrThrow, type DbConnection } from '@/db'
@@ -19,6 +19,7 @@ import {
   unggahanProducts,
   unggahans,
   workspaceBridges,
+  workspaceDeviceAccountSlots,
   workspaceDevices,
 } from '@/db/schema'
 import {
@@ -26,12 +27,15 @@ import {
   MOBILE_UPLOAD_LEASE_GRACE_MS,
   MOBILE_UPLOAD_LEASE_MS,
   mobileUploadJobRequestSchema,
+  type ClaimedMetricsSyncItem,
   type ClaimedMobileUploadJob,
+  type CompleteMetricsSyncItem,
   type DeviceTelemetryItem,
   type MobileCommentOutcome,
 } from '@/connector/protocol/mobile-upload-jobs'
 import { getQueueRow } from './api-auto-schedule'
 import { createUnggahan, normalizePostUrl, updateUnggahan } from './api-unggahan'
+import { recordSnapshot } from './api-unggahan-metrics'
 import { normalizeUsername } from './auto-schedule'
 import { readAuthJson } from './auth/request-security'
 import type { MobileExecutionState, SubmissionSnapshot } from './buffer-recovery-types'
@@ -2081,6 +2085,324 @@ export async function completeMobileUploadJob(
   })
 }
 
+const METRICS_SYNC_MAX_ITEMS_PER_DEVICE = 3
+const METRICS_SYNC_UPCOMING_GUARD_PAST_MS = 5 * 60_000
+const METRICS_SYNC_UPCOMING_GUARD_FUTURE_MS = 10 * 60_000
+const METRICS_SYNC_QUEUED_RETRY_MS = 60_000
+const METRICS_SYNC_TIKTOK_UNCARTED_MAX_AGE_MS = 14 * 24 * 60 * 60_000
+const METRICS_SYNC_TIKTOK_UNCARTED_STALE_MS = 2 * 60 * 60_000
+const METRICS_SYNC_TIKTOK_UNCARTED_ATTEMPT_MS = 30 * 60_000
+const METRICS_SYNC_RECENT_MAX_AGE_MS = 7 * 24 * 60 * 60_000
+const METRICS_SYNC_RECENT_STALE_MS = 6 * 60 * 60_000
+const METRICS_SYNC_RECENT_ATTEMPT_MS = 60 * 60_000
+
+/**
+ * Selects read-only post metrics sync tasks for idle Android phones on this bridge.
+ * Never picks a device with an active job, low battery (<20%), locked screen, or
+ * any scheduled upload/comment/cart job within [-5m, +10m].
+ */
+export async function pollDueMobileMetricsSync(
+  db: DbConnection,
+  scope: VerifiedBridgeScope,
+  idleSerials: readonly string[],
+  now = Date.now(),
+): Promise<ClaimedMetricsSyncItem[]> {
+  const uniqueSerials = [...new Set(idleSerials)]
+  if (uniqueSerials.length === 0) return []
+
+  const devices = await db
+    .select({
+      id: workspaceDevices.id,
+      name: workspaceDevices.name,
+      serial: workspaceDevices.serial,
+      state: workspaceDevices.state,
+      activeJobId: workspaceDevices.activeJobId,
+      batteryPercent: workspaceDevices.batteryPercent,
+      screenLocked: workspaceDevices.screenLocked,
+    })
+    .from(workspaceDevices)
+    .where(
+      and(
+        eq(workspaceDevices.workspaceId, scope.workspaceId),
+        eq(workspaceDevices.bridgeId, scope.bridgeId),
+        inArray(workspaceDevices.serial, uniqueSerials),
+      ),
+    )
+
+  const eligibleDevices = devices.filter(
+    (device) =>
+      device.state === 'device' &&
+      device.activeJobId === null &&
+      device.screenLocked !== true &&
+      (device.batteryPercent === null || device.batteryPercent >= 20),
+  )
+  if (eligibleDevices.length === 0) return []
+
+  const windowStartIso = new Date(now - METRICS_SYNC_UPCOMING_GUARD_PAST_MS).toISOString()
+  const windowEndIso = new Date(now + METRICS_SYNC_UPCOMING_GUARD_FUTURE_MS).toISOString()
+  const eligibleIds = eligibleDevices.map((d) => d.id)
+
+  const [upcomingStages, upcomingCarts, slots] = await Promise.all([
+    db
+      .select({ deviceId: autoScheduleStages.providerAccountId })
+      .from(autoScheduleStages)
+      .where(
+        and(
+          eq(autoScheduleStages.providerId, 'mobile-mcp'),
+          inArray(autoScheduleStages.providerAccountId, eligibleIds),
+          inArray(autoScheduleStages.status, ['pending', 'scheduled', 'submitting', 'progress']),
+          isNotNull(autoScheduleStages.scheduledAt),
+          gte(autoScheduleStages.scheduledAt, windowStartIso),
+          lte(autoScheduleStages.scheduledAt, windowEndIso),
+        ),
+      ),
+    db
+      .select({ deviceId: tiktokCartJobs.deviceId })
+      .from(tiktokCartJobs)
+      .where(
+        and(
+          inArray(tiktokCartJobs.deviceId, eligibleIds),
+          inArray(tiktokCartJobs.status, ['scheduled', 'submitting']),
+          gte(tiktokCartJobs.scheduledAt, windowStartIso),
+          lte(tiktokCartJobs.scheduledAt, windowEndIso),
+        ),
+      ),
+    db
+      .select({
+        deviceId: workspaceDeviceAccountSlots.deviceId,
+        slotNumber: workspaceDeviceAccountSlots.slotNumber,
+        identityUsername: workspaceDeviceAccountSlots.identityUsername,
+      })
+      .from(workspaceDeviceAccountSlots)
+      .where(
+        and(
+          eq(workspaceDeviceAccountSlots.workspaceId, scope.workspaceId),
+          inArray(workspaceDeviceAccountSlots.deviceId, eligibleIds),
+        ),
+      ),
+  ])
+
+  const busySoonIds = new Set<string>()
+  for (const row of upcomingStages) if (row.deviceId) busySoonIds.add(row.deviceId)
+  for (const row of upcomingCarts) busySoonIds.add(row.deviceId)
+
+  const freeDevices = eligibleDevices.filter((d) => !busySoonIds.has(d.id))
+  if (freeDevices.length === 0) return []
+
+  const deviceById = new Map(freeDevices.map((d) => [d.id, d]))
+  const slotByIdentity = new Map<string, { deviceId: string; slotNumber: 1 | 2 }>()
+  for (const slot of slots) {
+    if (!deviceById.has(slot.deviceId)) continue
+    const normalized = normalizeUsername(slot.identityUsername)
+    if (!normalized) continue
+    const num = slot.slotNumber === 2 ? 2 : 1
+    slotByIdentity.set(normalized, { deviceId: slot.deviceId, slotNumber: num })
+  }
+  if (slotByIdentity.size === 0) return []
+
+  const candidateRows = await db
+    .select({
+      id: unggahans.id,
+      platform: unggahans.platform,
+      linkUpload: unggahans.linkUpload,
+      uploadedAt: unggahans.uploadedAt,
+      caption: unggahans.caption,
+      cartConfirmed: unggahans.cartConfirmed,
+      refreshStatus: unggahans.refreshStatus,
+      lastSyncStatus: unggahans.lastSyncStatus,
+      lastSyncAttemptAt: unggahans.lastSyncAttemptAt,
+      latestMeasuredAt: unggahans.latestMeasuredAt,
+      username: accounts.username,
+    })
+    .from(unggahans)
+    .innerJoin(accounts, eq(accounts.id, unggahans.socialAccountId))
+    .where(
+      and(
+        inArray(unggahans.platform, ['tiktok', 'instagram']),
+        or(isNull(unggahans.providerId), ne(unggahans.providerId, 'buffer')),
+        or(isNull(unggahans.lastSyncStatus), ne(unggahans.lastSyncStatus, 'syncing')),
+      ),
+    )
+
+  interface RankedCandidate {
+    priority: number
+    measuredAtMs: number
+    deviceId: string
+    item: ClaimedMetricsSyncItem
+  }
+
+  const ranked: RankedCandidate[] = []
+  for (const row of candidateRows) {
+    const link = row.linkUpload?.trim() ?? ''
+    if (!/^https?:\/\//i.test(link)) continue
+    const platform = row.platform === 'tiktok' ? 'tiktok' : row.platform === 'instagram' ? 'instagram' : null
+    if (!platform) continue
+    const identity = normalizeUsername(row.username)
+    const bound = slotByIdentity.get(identity)
+    if (!bound) continue
+    const device = deviceById.get(bound.deviceId)
+    if (!device) continue
+
+    const uploadedMs = Date.parse(row.uploadedAt)
+    const ageMs = Number.isFinite(uploadedMs) ? Math.max(0, now - uploadedMs) : Number.POSITIVE_INFINITY
+    const measuredMs = row.latestMeasuredAt ? Date.parse(row.latestMeasuredAt) : Number.NaN
+    const staleMs = Number.isFinite(measuredMs) ? now - measuredMs : Number.POSITIVE_INFINITY
+    const attemptMs = row.lastSyncAttemptAt ? Date.parse(row.lastSyncAttemptAt) : Number.NaN
+    const sinceAttemptMs = Number.isFinite(attemptMs) ? now - attemptMs : Number.POSITIVE_INFINITY
+
+    let priority: number | null = null
+    if (row.refreshStatus === 'queued' && sinceAttemptMs >= METRICS_SYNC_QUEUED_RETRY_MS) {
+      priority = 0
+    } else if (
+      platform === 'tiktok' &&
+      row.cartConfirmed !== true &&
+      ageMs <= METRICS_SYNC_TIKTOK_UNCARTED_MAX_AGE_MS &&
+      staleMs >= METRICS_SYNC_TIKTOK_UNCARTED_STALE_MS &&
+      sinceAttemptMs >= METRICS_SYNC_TIKTOK_UNCARTED_ATTEMPT_MS
+    ) {
+      priority = 1
+    } else if (
+      ageMs <= METRICS_SYNC_RECENT_MAX_AGE_MS &&
+      staleMs >= METRICS_SYNC_RECENT_STALE_MS &&
+      sinceAttemptMs >= METRICS_SYNC_RECENT_ATTEMPT_MS
+    ) {
+      priority = 2
+    }
+
+    if (priority === null) continue
+    const snippet = row.caption ? row.caption.replace(/\s+/g, ' ').trim().slice(0, 200) : null
+    ranked.push({
+      priority,
+      measuredAtMs: Number.isFinite(measuredMs) ? measuredMs : 0,
+      deviceId: device.id,
+      item: {
+        unggahanId: row.id,
+        deviceId: device.id,
+        deviceName: device.name,
+        deviceSerial: device.serial,
+        slotNumber: bound.slotNumber,
+        platform,
+        expectedUsername: row.username.replace(/^@+/, ''),
+        linkUpload: link,
+        ...(snippet ? { captionSnippet: snippet } : {}),
+      },
+    })
+  }
+
+  ranked.sort((a, b) => a.priority - b.priority || a.measuredAtMs - b.measuredAtMs)
+
+  const countByDevice = new Map<string, number>()
+  const selected: ClaimedMetricsSyncItem[] = []
+  for (const entry of ranked) {
+    const count = countByDevice.get(entry.deviceId) ?? 0
+    if (count >= METRICS_SYNC_MAX_ITEMS_PER_DEVICE) continue
+    countByDevice.set(entry.deviceId, count + 1)
+    selected.push(entry.item)
+    if (selected.length >= 20) break
+  }
+
+  if (selected.length > 0) {
+    const nowIso = new Date(now).toISOString()
+    // Keep lastSyncStatus = 'queued' (never 'syncing') so recordSnapshot(..., 'agent')
+    // accepts the measurement atomically and transitions it to 'success' / 'idle'.
+    await db
+      .update(unggahans)
+      .set({
+        lastSyncAttemptAt: nowIso,
+        lastSyncStatus: 'queued',
+        refreshStatus: 'queued',
+        lastSyncError: null,
+      })
+      .where(inArray(unggahans.id, selected.map((item) => item.unggahanId)))
+  }
+
+  return selected
+}
+
+/** Records metrics read from an idle phone into `unggahans` + `unggahan_metrics`. */
+export async function completeMobileMetricsSync(
+  db: DbConnection,
+  scope: VerifiedBridgeScope,
+  input: {
+    deviceSerial: string
+    results: readonly CompleteMetricsSyncItem[]
+  },
+  now = Date.now(),
+): Promise<{ ok: true; updatedCount: number }> {
+  const [device] = await db
+    .select({ id: workspaceDevices.id })
+    .from(workspaceDevices)
+    .where(
+      and(
+        eq(workspaceDevices.workspaceId, scope.workspaceId),
+        eq(workspaceDevices.bridgeId, scope.bridgeId),
+        eq(workspaceDevices.serial, input.deviceSerial),
+      ),
+    )
+    .limit(1)
+  if (!device) {
+    throw new WorkspaceNotFoundError('Perangkat HP tidak terdaftar pada bridge ini')
+  }
+
+  const slotRows = await db
+    .select({ identityUsername: workspaceDeviceAccountSlots.identityUsername })
+    .from(workspaceDeviceAccountSlots)
+    .where(
+      and(
+        eq(workspaceDeviceAccountSlots.workspaceId, scope.workspaceId),
+        eq(workspaceDeviceAccountSlots.deviceId, device.id),
+      ),
+    )
+  const boundIdentities = new Set(slotRows.map((row) => normalizeUsername(row.identityUsername)))
+
+  const ids = [...new Set(input.results.map((r) => r.unggahanId))]
+  const existingRows =
+    ids.length > 0
+      ? await db
+          .select({
+            id: unggahans.id,
+            username: accounts.username,
+          })
+          .from(unggahans)
+          .innerJoin(accounts, eq(accounts.id, unggahans.socialAccountId))
+          .where(inArray(unggahans.id, ids))
+      : []
+  const allowedIds = new Set(
+    existingRows
+      .filter((row) => boundIdentities.has(normalizeUsername(row.username)))
+      .map((row) => row.id),
+  )
+
+  const measuredAt = new Date(now).toISOString()
+  let updatedCount = 0
+  for (const entry of input.results) {
+    if (!allowedIds.has(entry.unggahanId)) continue
+    const cleanMetrics: Record<string, number> = {}
+    if (entry.ok && entry.metrics) {
+      for (const [key, value] of Object.entries(entry.metrics)) {
+        if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
+          cleanMetrics[key] = Math.round(value)
+        }
+      }
+    }
+    if (entry.ok && Object.keys(cleanMetrics).length > 0) {
+      const saved = await recordSnapshot(db, entry.unggahanId, cleanMetrics, 'agent', measuredAt)
+      if (saved) updatedCount += 1
+    } else {
+      await db
+        .update(unggahans)
+        .set({
+          lastSyncStatus: 'failed',
+          lastSyncError: (entry.error ?? 'Gagal membaca metrik di layar HP').slice(0, 300),
+          refreshStatus: 'idle',
+        })
+        .where(eq(unggahans.id, entry.unggahanId))
+    }
+  }
+
+  return { ok: true, updatedCount }
+}
+
 /** HTTP handler for `POST /api/internal-mobile-upload/jobs`. */
 export async function handleMobileUploadJobsRequest(
   request: Request,
@@ -2115,6 +2437,14 @@ export async function handleMobileUploadJobsRequest(
     }
     if (payload.action === 'checkpoint_job') {
       const result = await checkpointMobileUploadJob(db, scope, payload, now)
+      return NextResponse.json(result, { headers: PRIVATE_NO_STORE })
+    }
+    if (payload.action === 'poll_due_metrics_sync') {
+      const items = await pollDueMobileMetricsSync(db, scope, payload.idleSerials, now)
+      return NextResponse.json({ items }, { headers: PRIVATE_NO_STORE })
+    }
+    if (payload.action === 'complete_metrics_sync') {
+      const result = await completeMobileMetricsSync(db, scope, payload, now)
       return NextResponse.json(result, { headers: PRIVATE_NO_STORE })
     }
     const result = await completeMobileUploadJob(db, scope, payload, now, {

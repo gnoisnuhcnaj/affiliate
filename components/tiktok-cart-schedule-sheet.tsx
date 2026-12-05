@@ -2,7 +2,7 @@
 
 import { useCallback, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { CalendarClockIcon, ExternalLinkIcon, ShoppingBagIcon, SmartphoneIcon, SparklesIcon, XIcon } from 'lucide-react'
+import { CalendarClockIcon, ExternalLinkIcon, RefreshCwIcon, ShoppingBagIcon, SmartphoneIcon, SparklesIcon, XIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/reui/badge'
 import { Button } from '@/components/ui/button'
@@ -46,6 +46,7 @@ export function TikTokCartScheduleSheet({
   const [items, setItems] = useState<PendingTikTokCartItem[]>([])
   const [busyId, setBusyId] = useState<string | null>(null)
   const [batchBusy, setBatchBusy] = useState(false)
+  const [syncingViews, setSyncingViews] = useState(false)
   const [maturityFilter, setMaturityFilter] = useState<'all' | 'mature' | 'warming'>('all')
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
   const [scheduleDrafts, setScheduleDrafts] = useState<Record<string, { date: string; time: string }>>({})
@@ -249,6 +250,38 @@ export function TikTokCartScheduleSheet({
     }
   }
 
+  const queueViewsSync = async () => {
+    if (syncingViews) return
+    setSyncingViews(true)
+    try {
+      const res = await fetch(AUTO_SCHEDULE_TIKTOK_CART_API, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'queue_metrics_sync' }),
+      })
+      const data = (await res.json().catch(() => null)) as {
+        ok?: boolean
+        queuedCount?: number
+        error?: string
+      } | null
+      if (!res.ok || !data?.ok) {
+        toast.error(data?.error ?? 'Gagal meminta sinkronisasi views dari HP')
+        return
+      }
+      const count = data.queuedCount ?? 0
+      toast.success(
+        count > 0
+          ? `${count} video TikTok masuk antrean cek views HP saat perangkat idle`
+          : 'Belum ada video TikTok yang perlu disinkronkan views-nya',
+      )
+      await load()
+    } catch {
+      toast.error('Gagal meminta sinkronisasi views dari HP')
+    } finally {
+      setSyncingViews(false)
+    }
+  }
+
   return (
     <Sheet
       open={open}
@@ -270,10 +303,27 @@ export function TikTokCartScheduleSheet({
       </SheetTrigger>
       <SheetContent className="flex w-full flex-col gap-4 overflow-y-auto sm:max-w-xl">
         <SheetHeader>
-          <SheetTitle>Antrean Pasang Keranjang TikTok</SheetTitle>
-          <SheetDescription>
-            Unggahan TikTok tayang organik terlebih dahulu tanpa keranjang. Jadwalkan pemasangan keranjang ke HP setelah akun berstatus Siap Keranjang.
-          </SheetDescription>
+          <div className="flex items-start justify-between gap-2 pr-6">
+            <div>
+              <SheetTitle>Antrean Pasang Keranjang TikTok</SheetTitle>
+              <SheetDescription>
+                Unggahan TikTok tayang organik terlebih dahulu tanpa keranjang. Jadwalkan pemasangan keranjang ke HP setelah akun berstatus Siap Keranjang.
+              </SheetDescription>
+            </div>
+            {canEdit && items.length > 0 && (
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                className="shrink-0 gap-1"
+                disabled={syncingViews}
+                onClick={() => void queueViewsSync()}
+              >
+                <RefreshCwIcon className="size-3.5" aria-hidden="true" />
+                {syncingViews ? 'Meminta…' : 'Sinkronkan Views HP'}
+              </Button>
+            )}
+          </div>
         </SheetHeader>
 
         {loading && items.length === 0 ? (

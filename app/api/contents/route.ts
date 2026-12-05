@@ -7,7 +7,7 @@ import { reserveMediaRegistration, promoteMediaRegistration, registrationSnapsho
 import { requireOwnedStagedMedia } from '@/lib/staged-media'
 import { nanoid } from 'nanoid'
 import { getDbOrThrow } from '@/db'
-import { contentProducts, contentSlides, contents, products, teamMembers } from '@/db/schema'
+import { accounts, autoSchedulePublications, contentProducts, contentSlides, contents, products, teamMembers } from '@/db/schema'
 import {
   deriveJenis,
   extensionFor,
@@ -27,6 +27,8 @@ import {
 } from '@/lib/api-library'
 import { createUnggahan } from '@/lib/api-unggahan'
 import { buildQueueForContent } from '@/lib/api-auto-schedule'
+import { normalizeUsername } from '@/lib/auto-schedule'
+import { getOrCreatePublication } from '@/lib/publication-draft'
 import { validateTiktokPublication } from '@/lib/queue-build'
 import { businessDateToday } from '@/lib/day-window'
 import { photoPublicUrl, r2Configured, uploadPhoto } from '@/lib/r2'
@@ -147,6 +149,8 @@ async function createMediaItem(
      * the panel records the source publication afterwards.
      */
     tiktok: { accountId: string; link: string } | null
+    accountUsername: string | null
+    caption: string | null
   },
 ) {
   const fingerprints: string[] = []
@@ -247,6 +251,7 @@ async function createMediaItem(
       picMemberId: meta.pic.picMemberId,
       creationMethod: meta.creationMethod,
       tags: [],
+      ...(meta.accountUsername ? { accountUsername: meta.accountUsername } : {}),
     })
     await assignCreator(tx as typeof db, id, meta.creatorId)
     await assignContentTags(tx as typeof db, id, meta.tags)
@@ -281,6 +286,17 @@ async function createMediaItem(
   // One created WITHOUT builds nothing yet: `buildCandidatesForContent` requires
   // the source publication, and the backfill endpoint rebuilds once it is
   // recorded — so the queue is never left stale-but-present.
+  if (meta.accountUsername || meta.caption) {
+    const draft = await getOrCreatePublication(db, id)
+    const fallbackCaption = featured.map((p) => p.name).join(', ')
+    const targetCaption = (meta.caption ?? '').trim() || (draft.caption.trim() || fallbackCaption)
+    if (draft.lockedAt === null && targetCaption && targetCaption !== draft.caption) {
+      await db
+        .update(autoSchedulePublications)
+        .set({ caption: targetCaption, updatedAt: new Date().toISOString() })
+        .where(eq(autoSchedulePublications.id, draft.id))
+    }
+  }
   await buildQueueForContent(db, id)
 
   const cover = filenames[0] ?? ''
@@ -378,6 +394,23 @@ export async function POST(request: Request) {
       if (tiktokError) return NextResponse.json({ error: tiktokError }, { status: 400 })
     }
 
+    const rawAccountUsername = String(form.get('accountUsername') ?? '').trim()
+    let accountUsername: string | null = null
+    if (rawAccountUsername) {
+      const normalized = normalizeUsername(rawAccountUsername)
+      if (!normalized) return NextResponse.json({ error: 'Akun Konten tidak valid' }, { status: 400 })
+      const activeAccounts = await db.select({ username: accounts.username }).from(accounts).where(isNull(accounts.archivedAt))
+      if (!activeAccounts.some((acc) => normalizeUsername(acc.username) === normalized)) {
+        return NextResponse.json({ error: 'Akun Konten tidak ditemukan atau sudah diarsipkan' }, { status: 400 })
+      }
+      accountUsername = normalized
+    }
+    const rawCaption = String(form.get('caption') ?? '').trim()
+    if (rawCaption.length > 10_000) {
+      return NextResponse.json({ error: 'Caption terlalu panjang (maksimal 10.000 karakter)' }, { status: 400 })
+    }
+    const caption = rawCaption || null
+
     // ID Content numbers come from the server (race-safe enough at this team
     // size; the UNIQUE index rejects the rare concurrent collision).
     const requestedOperation = String(form.get('operationId') ?? '').trim()
@@ -389,6 +422,8 @@ export async function POST(request: Request) {
       creatorId,
       tags,
       tiktok: tiktokProvided ? { accountId: tiktokAccountId, link: tiktokLink } : null,
+      accountUsername,
+      caption,
     })
   } catch (error) {
     console.error('POST photos failed:', error)

@@ -38,6 +38,7 @@ const eslintConfig = [
       ".screenshots/**",
       "apps/device-connector/dist*/**",
       "apps/device-connector/release/**",
+      "connector-release/**",
       "out/**",
       "build/**",
       "next-env.d.ts",

@@ -3,8 +3,12 @@ import {
   MOBILE_UPLOAD_RENEW_INTERVAL_MS,
   checkpointJobResponseSchema,
   completeJobResponseSchema,
+  completeMetricsSyncResponseSchema,
   pollDueJobsResponseSchema,
+  pollDueMetricsSyncResponseSchema,
+  type ClaimedMetricsSyncItem,
   type ClaimedMobileUploadJob,
+  type CompleteMetricsSyncItem,
   type DeviceTelemetryItem,
   type MobileCommentOutcome,
 } from '../protocol/mobile-upload-jobs'
@@ -12,6 +16,7 @@ import type { StagedJobMedia } from './mobile-media-transfer'
 import type {
   CapturedFailureScreenshot,
   FailureScreenshotMime,
+  MobilePlatformMetricsReader,
   MobilePlatformUploadDriver,
 } from './mobile-platform-uploader'
 
@@ -62,6 +67,17 @@ export interface MobileUploadJobsClient {
     unggahanId?: string | null
     failureScreenshotKey?: string | null
   }>
+  pollDueMetricsSync?(
+    idleSerials: readonly string[],
+    signal?: AbortSignal,
+  ): Promise<ClaimedMetricsSyncItem[]>
+  completeMetricsSync?(
+    input: {
+      deviceSerial: string
+      results: readonly CompleteMetricsSyncItem[]
+    },
+    signal?: AbortSignal,
+  ): Promise<{ ok: true; updatedCount: number }>
 }
 
 export interface MobileMediaStagerLike {
@@ -187,6 +203,23 @@ export function createMobileUploadJobsClient(options: {
     async completeJob(input, signal) {
       return postJson({ action: 'complete_job', ...input }, completeJobResponseSchema, signal)
     },
+    async pollDueMetricsSync(idleSerials, signal) {
+      const unique = [...new Set(idleSerials)]
+      if (unique.length === 0) return []
+      const parsed = await postJson(
+        { action: 'poll_due_metrics_sync', idleSerials: unique },
+        pollDueMetricsSyncResponseSchema,
+        signal,
+      )
+      return parsed.items
+    },
+    async completeMetricsSync(input, signal) {
+      return postJson(
+        { action: 'complete_metrics_sync', ...input },
+        completeMetricsSyncResponseSchema,
+        signal,
+      )
+    },
   }
 }
 
@@ -217,6 +250,9 @@ export function createMultiDeviceUploadScheduler(options: {
   mediaStager: MobileMediaStagerLike
   listDevices: (signal?: AbortSignal) => Promise<readonly SchedulerDevice[]>
   uploadDriver: MobilePlatformUploadDriver
+  metricsReader?: MobilePlatformMetricsReader
+  metricsSyncIntervalMs?: number
+  now?: () => number
   heartbeatDevices?: (devices: readonly SchedulerDevice[], signal?: AbortSignal) => Promise<void>
   collectDeviceTelemetry?: (
     serials: readonly string[],
@@ -226,12 +262,19 @@ export function createMultiDeviceUploadScheduler(options: {
     job: ClaimedMobileUploadJob,
     signal?: AbortSignal,
   ) => Promise<{ ok: true } | { ok: false; failureCode: string; failureMessage: string }>
+  prepareDeviceForMetrics?: (
+    serial: string,
+    signal?: AbortSignal,
+  ) => Promise<{ ok: true } | { ok: false; failureCode: string; failureMessage: string }>
   captureFallbackScreenshot?: (serial: string) => Promise<CapturedFailureScreenshot | undefined>
   renewIntervalMs?: number
   onStatusChange?: (status: string) => void
 }): MultiDeviceUploadScheduler {
   const renewIntervalMs = options.renewIntervalMs ?? MOBILE_UPLOAD_RENEW_INTERVAL_MS
+  const metricsSyncIntervalMs = options.metricsSyncIntervalMs ?? 5 * 60_000
+  const clock = options.now ?? Date.now
   const inFlightBySerial = new Map<string, Promise<void>>()
+  const lastMetricsPollBySerial = new Map<string, number>()
   let lastOnlineCount = 0
   let stopped = false
 
@@ -441,6 +484,54 @@ export function createMultiDeviceUploadScheduler(options: {
     }
   }
 
+  async function executeMetricsSyncBatch(
+    deviceSerial: string,
+    items: readonly ClaimedMetricsSyncItem[],
+    signal?: AbortSignal,
+  ): Promise<void> {
+    if (!options.metricsReader || !options.jobsClient.completeMetricsSync || items.length === 0) return
+    try {
+      if (options.prepareDeviceForMetrics) {
+        const prep = await options.prepareDeviceForMetrics(deviceSerial, signal)
+        if (!prep.ok) {
+          await options.jobsClient
+            .completeMetricsSync(
+              {
+                deviceSerial,
+                results: items.map((item) => ({
+                  unggahanId: item.unggahanId,
+                  ok: false,
+                  error: prep.failureMessage,
+                })),
+              },
+              signal,
+            )
+            .catch(() => {})
+          return
+        }
+      }
+      const results: CompleteMetricsSyncItem[] = []
+      for (const item of items) {
+        if (stopped || signal?.aborted) break
+        const read = await options.metricsReader(item, signal)
+        results.push({
+          unggahanId: item.unggahanId,
+          ok: read.ok,
+          ...(read.metrics ? { metrics: read.metrics } : {}),
+          ...(read.error ? { error: read.error } : {}),
+        })
+      }
+      if (results.length > 0) {
+        await options.jobsClient
+          .completeMetricsSync({ deviceSerial, results }, signal)
+          .catch(() => {})
+      }
+    } finally {
+      inFlightBySerial.delete(deviceSerial)
+      emitStatus()
+    }
+  }
+
   return {
     async runTick(signal) {
       if (stopped || signal?.aborted) {
@@ -476,6 +567,34 @@ export function createMultiDeviceUploadScheduler(options: {
         startedCount += 1
         const worker = executeClaimedJob(job, signal)
         inFlightBySerial.set(job.deviceSerial, worker)
+      }
+
+      if (options.metricsReader && options.jobsClient.pollDueMetricsSync) {
+        const nowMs = clock()
+        const metricsEligibleSerials = idleSerials.filter(
+          (serial) =>
+            !inFlightBySerial.has(serial) &&
+            nowMs - (lastMetricsPollBySerial.get(serial) ?? 0) >= metricsSyncIntervalMs,
+        )
+        if (metricsEligibleSerials.length > 0) {
+          for (const serial of metricsEligibleSerials) {
+            lastMetricsPollBySerial.set(serial, nowMs)
+          }
+          const dueMetrics = await options.jobsClient
+            .pollDueMetricsSync(metricsEligibleSerials, signal)
+            .catch(() => [])
+          const bySerial = new Map<string, ClaimedMetricsSyncItem[]>()
+          for (const item of dueMetrics) {
+            if (inFlightBySerial.has(item.deviceSerial)) continue
+            const list = bySerial.get(item.deviceSerial) ?? []
+            list.push(item)
+            bySerial.set(item.deviceSerial, list)
+          }
+          for (const [serial, batch] of bySerial.entries()) {
+            const worker = executeMetricsSyncBatch(serial, batch, signal)
+            inFlightBySerial.set(serial, worker)
+          }
+        }
       }
 
       emitStatus()

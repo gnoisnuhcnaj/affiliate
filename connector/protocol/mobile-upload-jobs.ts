@@ -92,10 +92,56 @@ export const completeJobRequestSchema = z.strictObject({
   commentOutcome: mobileCommentOutcomeSchema.optional(),
 })
 
+export const claimedMetricsSyncItemSchema = z.strictObject({
+  unggahanId: idSchema,
+  deviceId: idSchema,
+  deviceName: z.string().min(1).max(120),
+  deviceSerial: serialSchema,
+  slotNumber: z.union([z.literal(1), z.literal(2)]),
+  platform: z.enum(['tiktok', 'instagram']),
+  expectedUsername: z.string().min(1).max(120),
+  linkUpload: z.string().min(1).max(2048),
+  captionSnippet: z.string().max(300).nullable().optional(),
+})
+
+export type ClaimedMetricsSyncItem = z.infer<typeof claimedMetricsSyncItemSchema>
+
+export const syncedPostMetricsSchema = z.strictObject({
+  views: z.number().int().min(0).max(10_000_000_000).optional(),
+  likes: z.number().int().min(0).max(10_000_000_000).optional(),
+  comments: z.number().int().min(0).max(10_000_000_000).optional(),
+  shares: z.number().int().min(0).max(10_000_000_000).optional(),
+  saves: z.number().int().min(0).max(10_000_000_000).optional(),
+})
+
+export type SyncedPostMetrics = z.infer<typeof syncedPostMetricsSchema>
+
+export const pollDueMetricsSyncRequestSchema = z.strictObject({
+  action: z.literal('poll_due_metrics_sync'),
+  idleSerials: z.array(serialSchema).max(32),
+})
+
+export const completeMetricsSyncItemSchema = z.strictObject({
+  unggahanId: idSchema,
+  ok: z.boolean(),
+  metrics: syncedPostMetricsSchema.optional(),
+  error: z.string().max(300).optional(),
+})
+
+export type CompleteMetricsSyncItem = z.infer<typeof completeMetricsSyncItemSchema>
+
+export const completeMetricsSyncRequestSchema = z.strictObject({
+  action: z.literal('complete_metrics_sync'),
+  deviceSerial: serialSchema,
+  results: z.array(completeMetricsSyncItemSchema).min(1).max(20),
+})
+
 export const mobileUploadJobRequestSchema = z.discriminatedUnion('action', [
   pollDueJobsRequestSchema,
   checkpointJobRequestSchema,
   completeJobRequestSchema,
+  pollDueMetricsSyncRequestSchema,
+  completeMetricsSyncRequestSchema,
 ])
 
 export type MobileUploadJobRequest = z.infer<typeof mobileUploadJobRequestSchema>
@@ -114,4 +160,13 @@ export const completeJobResponseSchema = z.strictObject({
   status: z.enum(['completed', 'failed', 'unknown']),
   unggahanId: z.string().nullable().optional(),
   failureScreenshotKey: z.string().nullable().optional(),
+})
+
+export const pollDueMetricsSyncResponseSchema = z.strictObject({
+  items: z.array(claimedMetricsSyncItemSchema).max(20),
+})
+
+export const completeMetricsSyncResponseSchema = z.strictObject({
+  ok: z.literal(true),
+  updatedCount: z.number().int().min(0),
 })
