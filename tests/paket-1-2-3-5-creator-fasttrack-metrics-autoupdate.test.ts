@@ -29,7 +29,10 @@ import {
 } from '@/db/schema'
 import { checkAndApplyConnectorUpdate } from '@/connector/core/connector-auto-updater'
 import {
+  createDefaultMobileMcpUploadDriver,
   createDefaultMobileMetricsReader,
+  detectScreenLocked,
+  diagnosePlatformScreenElements,
   extractPostMetricsFromElements,
   extractProfileGridViewsForCaption,
   parseCompactMetricCount,
@@ -799,5 +802,169 @@ describe('Nomor 1 — Mesin Kalibrasi Dry-Run Layar Asli (Non-Destruktif)', () =
     expect(toolsCalled).not.toContain('mobile_click_on_screen_at_coordinates')
     expect(toolsCalled).not.toContain('mobile_type_keys')
     expect(toolsCalled.at(-1)).toBe('mobile_press_button')
+  })
+
+  it('calibrates real Android 16 S22 trees: detects AOD lockscreen, ignores TikTok promote banner in favor of view_entrance_text, and matches Indonesian TikTok/Facebook controls', async () => {
+    // 1. Samsung Always-On Display / Keyguard detection & fail-fast
+    const aodTree = [
+      {
+        ref: '@e1',
+        type: 'android.widget.FrameLayout',
+        text: '',
+        label: '',
+        identifier: 'com.android.systemui:id/keyguard_root_view',
+        x: 540,
+        y: 1170,
+      },
+      {
+        ref: '@e2',
+        type: 'android.widget.TextView',
+        text: '74%',
+        label: 'Pengisian daya baterai, 74 persen',
+        identifier: 'com.samsung.android.app.aodservice:id/common_battery_text',
+        x: 600,
+        y: 1980,
+      },
+    ]
+    expect(detectScreenLocked(aodTree)).toBe(true)
+
+    const aodDriver = createDefaultMobileMcpUploadDriver(
+      async (_serial, toolName) => {
+        if (toolName === 'mobile_list_apps') {
+          return {
+            content: [{ type: 'text' as const, text: 'Found these apps on device: TikTok (com.ss.android.ugc.trill)' }],
+          }
+        }
+        if (toolName === 'mobile_list_elements_on_screen') {
+          return { content: [{ type: 'text' as const, text: JSON.stringify(aodTree) }] }
+        }
+        return { content: [{ type: 'text' as const, text: 'ok' }] }
+      },
+      { stepDelayMs: 0, stepJitterMs: 0 },
+    )
+    const lockedRes = await aodDriver(
+      {
+        jobKind: 'content_upload',
+        stageId: 'st-aod-1',
+        queueId: 'q-aod-1',
+        contentId: 'c-aod-1',
+        contentCode: '001-R',
+        workspaceId: 'ws-aod-1',
+        deviceId: 'dev-1',
+        deviceName: 'S22 Demo',
+        deviceSerial: 'RRCT602T43R',
+        slotNumber: 1,
+        accountId: 'acc-1',
+        expectedUsername: 'akun_demo',
+        platform: 'tiktok',
+        caption: 'Test',
+        commentText: '',
+        productNames: [],
+        scheduledAt: '2099-01-01T00:00:00.000Z',
+        claimToken: 'c'.repeat(43),
+        fence: 1,
+        leaseExpiresAt: '2099-01-01T00:00:00.000Z',
+      },
+      {
+        jobId: 'job-aod-1',
+        queueId: 'q-aod-1',
+        deviceSerial: 'RRCT602T43R',
+        localDir: '/tmp/job-aod-1',
+        remoteDir: '/sdcard/DCIM/LivouUpload/job-aod-1',
+        items: [
+          {
+            index: 0,
+            objectKey: 'contents/c1/video.mp4',
+            fileName: '01_item.mp4',
+            kind: 'video',
+            localPath: '/tmp/job-aod-1/01_item.mp4',
+            remotePath: '/sdcard/DCIM/LivouUpload/job-aod-1/01_item.mp4',
+            bytes: 1024,
+            sha256: 'a'.repeat(64),
+          },
+        ],
+        cleanup: async () => {},
+      },
+    )
+    expect(lockedRes).toMatchObject({ outcome: 'failed', failureCode: 'device_screen_locked' })
+
+    // 2. Real TikTok own-post overlay: must read `218 penayangan` from `view_entrance_text` and NEVER `10705` from Promote banner
+    const tiktokPostMetrics = extractPostMetricsFromElements(
+      [
+        {
+          type: 'TextView',
+          text: 'Video Anda disukai—bagikan lebih luas hari ini. Belanjakan Rp40.073, raih 10.705 tayangan',
+          label: '',
+          identifier: '',
+        },
+        {
+          type: 'Button',
+          text: '',
+          label: 'Sukai video. 210 suka',
+          identifier: 'com.ss.android.ugc.trill:id/gfl',
+        },
+        {
+          type: 'Button',
+          text: '',
+          label: 'Baca atau tambahkan komentar. 22 komentar',
+          identifier: 'com.ss.android.ugc.trill:id/ex0',
+        },
+        {
+          type: 'Button',
+          text: '',
+          label: 'Bagikan video. 13 kali dibagikan',
+          identifier: 'com.ss.android.ugc.trill:id/gfl',
+        },
+        {
+          type: 'TextView',
+          text: '218 penayangan',
+          label: '',
+          identifier: 'com.ss.android.ugc.trill:id/view_entrance_text',
+        },
+      ],
+      'tiktok',
+    )
+    expect(tiktokPostMetrics).toEqual({ views: 218, likes: 210, comments: 22, shares: 13 })
+
+    // 3. Real TikTok profile with obfuscated `:id/taw` handle & `:id/teq` switcher + real Facebook Indonesian labels
+    const tikTokProfileText = [
+      '@e41 Button text="Nama Demo" id="com.ss.android.ugc.trill:id/teq" at=36,289 size=317x84',
+      '@e42 Button text="@akun_lain" id="com.ss.android.ugc.trill:id/taw" at=36,379 size=197x45',
+      '@e55 Button label="Buat Story" at=931,508 size=149x137',
+      '@e104 Button label="Buat" id="com.ss.android.ugc.trill:id/osa" at=432,2049 size=216x147',
+      '@e108 FrameLayout label="Profil" id="com.ss.android.ugc.trill:id/osg" at=864,2049 size=216x147',
+    ].join('\n')
+    const tikTokDiag = diagnosePlatformScreenElements(tikTokProfileText, 'tiktok')
+    expect(tikTokDiag.matchedRoles.create).toBe(true)
+    expect(tikTokDiag.matchedRoles.profileTab).toBe(true)
+    expect(tikTokDiag.matchedRoles.accountSwitcher).toBe(true)
+
+    const dryRunMismatch = await runPlatformDryRunCalibration(
+      async (_serial, toolName) => {
+        if (toolName === 'mobile_list_apps') {
+          return { content: [{ type: 'text' as const, text: 'TikTok (com.ss.android.ugc.trill)' }] }
+        }
+        if (toolName === 'mobile_list_elements_on_screen') {
+          return { content: [{ type: 'text' as const, text: tikTokProfileText }] }
+        }
+        return { content: [{ type: 'text' as const, text: 'ok' }] }
+      },
+      { serial: 'RRCT602T43R', platforms: ['tiktok'], expectedUsername: 'akun_target', stepDelayMs: 0 },
+    )
+    expect(dryRunMismatch.platforms[0]?.mismatchedHandle).toBe('akun_lain')
+    expect(dryRunMismatch.platforms[0]?.screenLockedDetected).toBe(false)
+
+    // 4. Real Facebook home & profile Indonesian accessibility labels
+    const fbScreen = JSON.stringify([
+      { ref: '@e20', type: 'android.widget.Button', text: '', label: 'Buka profil', x: 96, y: 177 },
+      { ref: '@e22', type: 'android.widget.Button', text: 'Apa yang Anda pikirkan?', label: 'Apa yang Anda pikirkan?', x: 540, y: 177 },
+      { ref: '@e23', type: 'android.view.ViewGroup', text: '', label: 'Pilih foto atau video untuk postingan Anda', x: 990, y: 177 },
+      { ref: '@e33', type: 'android.widget.Button', text: '', label: 'Buka pengalih profil', x: 996, y: 1107 },
+    ])
+    const fbDiag = diagnosePlatformScreenElements(fbScreen, 'facebook')
+    expect(fbDiag.matchedRoles.create).toBe(true)
+    expect(fbDiag.matchedRoles.gallery).toBe(true)
+    expect(fbDiag.matchedRoles.profileTab).toBe(true)
+    expect(fbDiag.matchedRoles.accountSwitcher).toBe(true)
   })
 })

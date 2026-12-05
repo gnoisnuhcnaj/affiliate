@@ -33,6 +33,7 @@ Setelah rilis indikator **Matang Organik** & **Komentar Sendiri HP** ([ADR-0085]
 
 4. **Mesin Kalibrasi Dry-Run Non-Destruktif (`connector/core/mobile-platform-uploader.ts`):**
    - `runPlatformDryRunCalibration` memeriksa aplikasi terpasang, dinding login, kecocokan handle akun, peran selector upload/keranjang/komentar, serta pembacaan metrik sampel di layar HP secara non-destruktif lalu kembali ke `HOME`.
+   - Kalibrasi layar nyata pada Samsung Galaxy S22 (`SM-S901E`, Android 16) menambahkan `detectScreenLocked` (Samsung AOD/Keyguard → fail-fast `device_screen_locked`), prioritas `view_entrance_text` (`"penayangan"`) dan pengecualian banner promosi TikTok (`"Belanjakan ... raih ... tayangan"`), ekstraksi `"kali dibagikan"`, deteksi handle terobfuskasi (`:id/taw`) & switcher (`:id/teq`, `"Buka pengalih profil"`), pemilahan tab `Buat`/`Profil` (`:id/osa`, `:id/osg`, `"Buka profil"`) dari avatar kreator lain/`Buat Story`, tile grid `:id/cover`, serta shortcut galeri Facebook `"foto atau video"`.
 
 ## Konsekuensi
 

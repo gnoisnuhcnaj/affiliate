@@ -545,7 +545,26 @@ function sanitizeErrorMessage(error: unknown, fallback: string): string {
   return clean.length > 280 ? `${clean.slice(0, 277)}...` : clean
 }
 
+const LOCK_SCREEN_ID_PATTERN =
+  /(?:^com\.samsung\.android\.app\.aodservice:|^com\.android\.systemui:id\/keyguard_)/i
+const SYSTEM_OVERLAY_PACKAGE_PATTERN =
+  /^(?:android|com\.android\.systemui|com\.samsung\.android\.app\.aodservice|com\.sec\.android\.app\.launcher):/i
+const STANDALONE_HANDLE_PATTERN = /^@([a-z0-9._-]{2,60})$/i
+const ANDROID_RESOURCE_REF_PATTERN = /^@\d{6,}$/
+
+/** Detect Samsung Always-On Display or Android Keyguard lockscreen blocking the foreground app. */
+export function detectScreenLocked(elements: readonly ScreenElement[]): boolean {
+  const hasLockNode = elements.some((element) => LOCK_SCREEN_ID_PATTERN.test(element.identifier))
+  if (!hasLockNode) return false
+  const hasTargetAppNode = elements.some(
+    (element) =>
+      element.identifier.includes(':id/') && !SYSTEM_OVERLAY_PACKAGE_PATTERN.test(element.identifier),
+  )
+  return !hasTargetAppNode
+}
+
 function detectLoginWall(elements: readonly ScreenElement[], createPatterns: readonly RegExp[]): boolean {
+  if (detectScreenLocked(elements)) return false
   if (findElement(elements, createPatterns)) return false
   return elements.some((element) =>
     /\b(log\s*in|sign\s*in|masuk|daftar|sign\s*up|create account|buat akun)\b/i.test(
@@ -561,15 +580,20 @@ function detectAccountMismatch(
   const expected = expectedUsername.trim().replace(/^@+/, '').toLowerCase()
   if (!expected) return null
 
-  const accountScoped = elements.filter((element) =>
-    /(?:account|profile|username|akun|switch_account|account_name|profile_handle|unique_id|nickname|user_id|handle|:id\/title\b)/i.test(
-      `${element.identifier} ${element.type} ${element.label}`,
-    ),
+  const accountScoped = elements.filter(
+    (element) =>
+      /(?:account|profile|username|akun|switch_account|account_name|profile_handle|unique_id|nickname|user_id|handle|:id\/title\b|:id\/taw\b)/i.test(
+        `${element.identifier} ${element.type} ${element.label}`,
+      ) ||
+      (/(?:button|textview)/i.test(element.type) &&
+        STANDALONE_HANDLE_PATTERN.test(element.text.trim()) &&
+        !ANDROID_RESOURCE_REF_PATTERN.test(element.text.trim())),
   )
   const handles = new Set<string>()
   for (const element of accountScoped) {
     const matches = `${element.text} ${element.label}`.match(/@([a-z0-9._-]{2,60})/gi) ?? []
     for (const raw of matches) {
+      if (ANDROID_RESOURCE_REF_PATTERN.test(raw)) continue
       handles.add(raw.slice(1).toLowerCase())
     }
   }
@@ -605,14 +629,16 @@ function extractPublishedUrl(
 }
 
 const CREATE_PATTERNS: Record<ClaimedMobileUploadJob['platform'], readonly RegExp[]> = {
-  tiktok: [/\b(create|upload|post|buat|unggah)\b/, /\bcreate_post\b/, /(?:^|\s)\+(?:\s|$)/],
+  tiktok: [/com\.ss\.android\.ugc\.trill:id\/osa\b/, /\b(create|upload|post|buat|unggah)\b/, /\bcreate_post\b/, /(?:^|\s)\+(?:\s|$)/],
   instagram: [/\b(create|new post|reel|buat|postingan baru)\b/, /\bcreation_tab\b/, /(?:^|\s)\+(?:\s|$)/],
   facebook: [/\b(what'?s on your mind|apa yang anda pikirkan|create post|buat postingan|reel|create)\b/],
   shopee: [/\b(create|upload|buat video|buat|unggah|post|shopee video)\b/, /(?:^|\s)\+(?:\s|$)/],
 }
 
+const STORY_CREATE_EXCLUDE_PATTERN = /\b(buat\s+story|create\s+story|buat\s+cerita|buat\s+catatan)\b/i
+
 const GALLERY_ENTRY_PATTERNS: readonly RegExp[] = [
-  /\b(upload|unggah|gallery|galeri|album|livouupload|photo\/video|foto\/video)\b/,
+  /\b(upload|unggah|gallery|galeri|album|livouupload|photo\/video|foto\/video|foto\s+atau\s+video|photo\s+or\s+video)\b/,
 ]
 
 const NEXT_PATTERNS: readonly RegExp[] = [/\b(next|berikutnya|lanjut|selanjutnya|continue|done|selesai)\b/]
@@ -657,12 +683,14 @@ const POPUP_DISMISS_PATTERNS: readonly RegExp[] = [
 ]
 
 const PROFILE_TAB_PATTERNS: readonly RegExp[] = [
+  /com\.ss\.android\.ugc\.trill:id\/osg\b/,
+  /\bbuka\s+profil\b/,
   /\b(profile|profil|saya|me|you|akun)\b/,
 ]
 
 const ACCOUNT_SWITCHER_PATTERNS: readonly RegExp[] = [
-  /\b(switch account|ganti akun|beralih akun|account_switcher|change account|pilih akun|switch_account|profile_handle|unique_id|nickname)\b/,
-  /com\.ss\.android\.ugc\.trill:id\/title\b/,
+  /\b(switch account|ganti akun|beralih akun|pengalih\s+profil|profile\s+switcher|account_switcher|change account|pilih akun|switch_account|profile_handle|unique_id|nickname)\b/,
+  /com\.ss\.android\.ugc\.trill:id\/(?:title|teq)\b/,
 ]
 
 const COPY_LINK_PATTERNS: readonly RegExp[] = [
@@ -689,8 +717,60 @@ const COMMENT_SEND_PATTERNS: readonly RegExp[] = [
 ]
 
 const PROFILE_POST_TILE_PATTERNS: readonly RegExp[] = [
-  /\b(clips_grid_item|grid_item|media_item|reel|video|post|photo|foto)\b/,
+  /:id\/cover\b/,
+  /\b(video_info_container|tv_play_count|clips_grid_item|grid_item|media_item)\b/,
+  /\b(reel|video|post|photo|foto)\b/,
 ]
+
+function findCreateButton(
+  elements: readonly ScreenElement[],
+  platform: ClaimedMobileUploadJob['platform'],
+): ScreenElement | null {
+  if (platform === 'tiktok') {
+    const exactNav = elements.find(
+      (element) =>
+        isTappable(element) &&
+        (/com\.ss\.android\.ugc\.trill:id\/osa\b/i.test(element.identifier) ||
+          /^(?:buat|create)$/i.test(element.label.trim()) ||
+          /^(?:buat|create)$/i.test(element.text.trim())),
+    )
+    if (exactNav) return exactNav
+  }
+  const filtered = elements.filter(
+    (element) => !STORY_CREATE_EXCLUDE_PATTERN.test(`${element.text} ${element.label}`),
+  )
+  return findElement(filtered, CREATE_PATTERNS[platform]) ?? findElement(elements, CREATE_PATTERNS[platform])
+}
+
+function findProfileTab(elements: readonly ScreenElement[]): ScreenElement | null {
+  const isOtherUserAvatar = (element: ScreenElement): boolean => {
+    if (/\buser_avatar\b/i.test(element.identifier)) return true
+    const label = element.label.trim().toLowerCase()
+    if (/^foto\s+profil\b/.test(label)) return true
+    if (/^profil\s+/.test(label) && !/^profil,\s*tab\b/.test(label)) return true
+    return false
+  }
+  const candidates = elements.filter((element) => isTappable(element) && !isOtherUserAvatar(element))
+  const exactTab = candidates.find(
+    (element) =>
+      /com\.ss\.android\.ugc\.trill:id\/osg\b/i.test(element.identifier) ||
+      /^(?:profil|profile|saya|me|you|akun)(?:,\s*tab\b.*)?$/i.test(element.label.trim()) ||
+      /^(?:profil|profile|saya|me|you|akun)$/i.test(element.text.trim()) ||
+      /^buka\s+profil$/i.test(element.label.trim()),
+  )
+  return exactTab ?? findElement(candidates, PROFILE_TAB_PATTERNS)
+}
+
+function findProfilePostTile(elements: readonly ScreenElement[]): ScreenElement | null {
+  const isProfileTabHeader = (element: ScreenElement): boolean => {
+    const label = element.label.trim().toLowerCase()
+    return /^(?:video|postingan|video privat|favorit|video yang disukai|video yang diposting ulang)$/.test(
+      label,
+    )
+  }
+  const candidates = elements.filter((element) => !isProfileTabHeader(element))
+  return findElement(candidates, PROFILE_POST_TILE_PATTERNS)
+}
 
 function findCommentInput(elements: readonly ScreenElement[]): ScreenElement | null {
   for (const pattern of COMMENT_INPUT_PATTERNS) {
@@ -753,12 +833,12 @@ export function diagnosePlatformScreenElements(
   return {
     elementCount: elements.length,
     matchedRoles: {
-      create: Boolean(findElement(elements, CREATE_PATTERNS[platform])),
+      create: Boolean(findCreateButton(elements, platform)),
       gallery: Boolean(findElement(elements, GALLERY_ENTRY_PATTERNS)),
       next: Boolean(findElement(elements, NEXT_PATTERNS)),
       caption: Boolean(findElement(elements, CAPTION_PATTERNS)),
       publish: Boolean(findElement(elements, PUBLISH_PATTERNS)),
-      profileTab: Boolean(findElement(elements, PROFILE_TAB_PATTERNS)),
+      profileTab: Boolean(findProfileTab(elements)),
       accountSwitcher: Boolean(findElement(elements, ACCOUNT_SWITCHER_PATTERNS)),
       share: Boolean(findElement(elements, SHARE_POST_PATTERNS)),
       copyLink: Boolean(findElement(elements, COPY_LINK_PATTERNS)),
@@ -896,7 +976,7 @@ export function createDefaultMobileMcpUploadDriver(
 
     let switcherTrigger = findSwitcherTrigger(elements)
     if (!switcherTrigger) {
-      const profileTab = findElement(elements, PROFILE_TAB_PATTERNS)
+      const profileTab = findProfileTab(elements)
       if (profileTab) {
         const tapProfile = await tapElement(serial, profileTab, signal)
         if (!tapProfile.isError) {
@@ -1069,7 +1149,7 @@ export function createDefaultMobileMcpUploadDriver(
       )
 
       if (!findCommentInput(elements) && !findElement(elements, COMMENT_BUTTON_PATTERNS) && !hasDirectPostUrl) {
-        const profileTab = findElement(elements, PROFILE_TAB_PATTERNS)
+        const profileTab = findProfileTab(elements)
         if (profileTab) {
           const tapProfile = await tapElement(params.serial, profileTab, params.signal)
           if (!tapProfile.isError) {
@@ -1083,7 +1163,7 @@ export function createDefaultMobileMcpUploadDriver(
                 `Profil aktif @${mismatch} tidak cocok dengan @${params.expectedUsername} saat membuka komentar`,
               )
             }
-            const firstPost = findElement(elements, PROFILE_POST_TILE_PATTERNS)
+            const firstPost = findProfilePostTile(elements)
             if (firstPost) {
               const tapPost = await tapElement(params.serial, firstPost, params.signal)
               if (!tapPost.isError) {
@@ -1561,6 +1641,13 @@ export function createDefaultMobileMcpUploadDriver(
       await stepPause(signal)
 
       let elements = await inspectScreen(job.deviceSerial, signal)
+      if (detectScreenLocked(elements)) {
+        return withScreenshot(
+          'failed',
+          'device_screen_locked',
+          'Layar HP terkunci atau dalam mode Always-On Display — matikan kunci layar atau aktifkan Tetap Terjaga di Opsi Pengembang',
+        )
+      }
       const createPatterns = CREATE_PATTERNS[job.platform]
       elements = await dismissBlockingPopupIfNeeded(job.deviceSerial, elements, createPatterns, signal)
       if (detectLoginWall(elements, createPatterns)) {
@@ -1590,7 +1677,7 @@ export function createDefaultMobileMcpUploadDriver(
         signal,
       )
 
-      const createButton = findElement(elements, createPatterns)
+      const createButton = findCreateButton(elements, job.platform)
       if (!createButton) {
         return withScreenshot(
           'failed',
@@ -1867,6 +1954,9 @@ function extractLabeledCount(text: string, labelPattern: RegExp): number | null 
   return null
 }
 
+const PROMOTE_BANNER_PATTERN =
+  /\b(belanjakan|promosikan|promote|raih\s+\d|spend\s+|boost\s+your|reach\s+\d)\b/i
+
 /**
  * Pure extractor reading `views`, `likes`, `comments`, `shares`, and `saves` from a
  * TikTok or Instagram Accessibility/View tree without touching any interactive control.
@@ -1879,26 +1969,42 @@ export function extractPostMetricsFromElements(
   const viewIdPattern =
     platform === 'instagram'
       ? /(view_count|play_count|video_views|reel_views|clips_view_count|insights_view)/i
-      : /(view_count|play_count|video_views|insights_view|play_num|aweme_play)/i
+      : /(view_entrance_text|view_count|play_count|video_views|insights_view|play_num|aweme_play)/i
 
   const readCandidate = (element: ScreenElement): number | null =>
-    parseCompactMetricCount(element.text) ?? parseCompactMetricCount(element.label)
+    parseCompactMetricCount(element.text) ??
+    parseCompactMetricCount(element.label) ??
+    extractLabeledCount(
+      `${element.text} ${element.label}`,
+      /penayangan|tayangan|views?|plays?|diputar|ditonton/,
+    )
+
+  // First pass: prefer explicit view resource IDs (e.g. TikTok `view_entrance_text`, `tv_play_count`)
+  // so promotional/upsell banners appearing higher in the tree never shadow real post views.
+  for (const element of elements) {
+    const id = element.identifier.toLowerCase()
+    if (!viewIdPattern.test(id)) continue
+    const count = readCandidate(element)
+    if (count !== null) {
+      out.views = count
+      break
+    }
+  }
 
   for (const element of elements) {
     const id = element.identifier.toLowerCase()
     const combined = `${element.text} ${element.label}`.trim()
+    const isPromoBanner = PROMOTE_BANNER_PATTERN.test(combined)
 
-    if (out.views === undefined) {
-      if (viewIdPattern.test(id)) {
-        const count = readCandidate(element)
-        if (count !== null) out.views = count
-      } else {
-        const count = extractLabeledCount(combined, /tayangan|views?|plays?|diputar|ditonton/)
-        if (count !== null) out.views = count
-      }
+    if (out.views === undefined && !isPromoBanner) {
+      const count = extractLabeledCount(
+        combined,
+        /penayangan|tayangan|views?|plays?|diputar|ditonton/,
+      )
+      if (count !== null) out.views = count
     }
 
-    if (out.likes === undefined) {
+    if (out.likes === undefined && !isPromoBanner) {
       if (/(like_count|digg_count|row_feed_button_like)/i.test(id)) {
         const count = readCandidate(element)
         if (count !== null) out.likes = count
@@ -1908,7 +2014,7 @@ export function extractPostMetricsFromElements(
       }
     }
 
-    if (out.comments === undefined) {
+    if (out.comments === undefined && !isPromoBanner) {
       if (/(comment_count|row_feed_button_comment)/i.test(id)) {
         const count = readCandidate(element)
         if (count !== null) out.comments = count
@@ -1918,17 +2024,17 @@ export function extractPostMetricsFromElements(
       }
     }
 
-    if (out.shares === undefined) {
+    if (out.shares === undefined && !isPromoBanner) {
       if (/(share_count|forward_count)/i.test(id)) {
         const count = readCandidate(element)
         if (count !== null) out.shares = count
       } else {
-        const count = extractLabeledCount(combined, /bagikan|shares?/)
+        const count = extractLabeledCount(combined, /kali\s+dibagikan|bagikan|shares?/)
         if (count !== null) out.shares = count
       }
     }
 
-    if (out.saves === undefined) {
+    if (out.saves === undefined && !isPromoBanner) {
       if (/(favorite_count|collect_count|bookmark_count)/i.test(id)) {
         const count = readCandidate(element)
         if (count !== null) out.saves = count
@@ -1960,7 +2066,10 @@ export function extractProfileGridViewsForCaption(
     for (const element of elements) {
       const combined = `${element.text} ${element.label}`.toLowerCase().replace(/\s+/g, ' ').trim()
       if (!combined.includes(needle)) continue
-      const labeled = extractLabeledCount(combined, /tayangan|views?|plays?|diputar|ditonton/)
+      const labeled = extractLabeledCount(
+        combined,
+        /penayangan|tayangan|views?|plays?|diputar|ditonton/,
+      )
       if (labeled !== null) return labeled
     }
   }
@@ -2101,6 +2210,7 @@ export interface PlatformDryRunCalibrationEntry {
   platform: ClaimedMobileUploadJob['platform']
   installedPackage: string | null
   launched: boolean
+  screenLockedDetected?: boolean
   loginWallDetected: boolean
   mismatchedHandle: string | null
   elementCount: number
@@ -2204,6 +2314,7 @@ export async function runPlatformDryRunCalibration(
       const rawText = extractResultText(listRes)
       const elements = parseScreenElements(rawText)
       const diagnostic = diagnosePlatformScreenElements(rawText, platform)
+      const screenLockedDetected = detectScreenLocked(elements)
       const loginWallDetected = detectLoginWall(elements, CREATE_PATTERNS[platform])
       const mismatchedHandle = input.expectedUsername
         ? detectAccountMismatch(elements, input.expectedUsername)
@@ -2217,6 +2328,7 @@ export async function runPlatformDryRunCalibration(
         platform,
         installedPackage,
         launched: true,
+        screenLockedDetected,
         loginWallDetected,
         mismatchedHandle,
         elementCount: diagnostic.elementCount,
