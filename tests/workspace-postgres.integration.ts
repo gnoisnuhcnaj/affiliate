@@ -110,6 +110,7 @@ beforeAll(async () => {
   await ownerPool.query('GRANT SELECT ON workspaces, workspace_members, team_members, iam.identities, iam.principal_mappings, iam.memberships, iam.application_grants, iam.organizations, iam.applications TO workspace_runtime_test')
   await ownerPool.query('GRANT SELECT, INSERT, UPDATE, DELETE ON workspace_settings, workspace_media TO workspace_runtime_test')
   await ownerPool.query('GRANT SELECT, INSERT, UPDATE ON workspace_bridges, workspace_devices, workspace_device_bindings, workspace_device_jobs TO workspace_runtime_test')
+  await ownerPool.query('GRANT SELECT, INSERT, UPDATE, DELETE ON workspace_device_account_slots TO workspace_runtime_test')
   await ownerPool.query('CREATE ROLE native_machine_test LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE')
   await ownerPool.query('GRANT USAGE ON SCHEMA public TO native_machine_test')
   await ownerPool.query('GRANT EXECUTE ON FUNCTION public.workspace_bridge_verify(text,text) TO native_machine_test')

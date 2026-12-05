@@ -2,6 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { InternalInventoryConnections } from '@/components/internal-inventory-connections'
+import type { DeviceAccountSlotView } from '@/lib/device-slot-types'
 
 vi.mock('@/hooks/use-current-user', () => ({ useCurrentUser: () => ({ user: { accountLevel: 'admin' } }) }))
 vi.mock('@/components/native-agent-access', () => ({ NativeAgentAccess: () => null }))
@@ -135,4 +136,127 @@ it('does not call stale inventory online and shows load failures without fabrica
   render(<InternalInventoryConnections />)
   await screen.findByText(/Status koneksi belum dapat dimuat/)
   expect(screen.queryByText('Terhubung')).toBeNull()
+})
+
+it('shows 2-slot capacity per device, validates & assigns an account identity, and unassigns via AlertDialog', async () => {
+  if (!Element.prototype.hasPointerCapture) {
+    Element.prototype.hasPointerCapture = () => false
+  }
+  if (!Element.prototype.scrollIntoView) {
+    Element.prototype.scrollIntoView = () => {}
+  }
+
+  let deviceSlots: DeviceAccountSlotView[] = [
+    {
+      deviceId: 'device',
+      deviceName: 'Office Android',
+      deviceState: 'device',
+      deviceLastSeenAt: row.devices[0].lastSeenAt,
+      bridgeId,
+      bridgeName: 'Office PC',
+      bridgeRevoked: false,
+      identityUsername: 'sliceoflivou',
+      slotNumber: 1,
+      platforms: ['facebook', 'instagram', 'shopee', 'tiktok'],
+      accountIds: ['acc-1'],
+      createdAt: '2026-12-04T00:00:00.000Z',
+      updatedAt: '2026-12-04T00:00:00.000Z',
+    },
+  ]
+
+  const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    if (url === '/api/internal-inventory/device-slots' && init?.method === 'POST') {
+      const parsed = JSON.parse(String(init.body)) as { action: string; identityUsername: string; slotNumber?: 1 | 2 }
+      if (parsed.action === 'assign') {
+        deviceSlots = [
+          ...deviceSlots,
+          {
+            deviceId: 'device',
+            deviceName: 'Office Android',
+            deviceState: 'device',
+            deviceLastSeenAt: row.devices[0].lastSeenAt,
+            bridgeId,
+            bridgeName: 'Office PC',
+            bridgeRevoked: false,
+            identityUsername: parsed.identityUsername,
+            slotNumber: parsed.slotNumber ?? 2,
+            platforms: ['shopee', 'tiktok'],
+            accountIds: ['acc-2'],
+            createdAt: '2026-12-04T00:00:00.000Z',
+            updatedAt: '2026-12-04T00:00:00.000Z',
+          },
+        ]
+        return Response.json({ ok: true, deviceId: 'device', identityUsername: parsed.identityUsername, slotNumber: 2, changed: true })
+      }
+      if (parsed.action === 'unassign') {
+        deviceSlots = deviceSlots.filter((s) => s.identityUsername !== parsed.identityUsername)
+        return Response.json({ ok: true, removed: true, deviceId: 'device', slotNumber: 2 })
+      }
+    }
+    if (url === '/api/internal-inventory/device-slots') {
+      return Response.json({
+        maxSlotsPerDevice: 2,
+        slotsByDevice: { device: deviceSlots },
+        identities: [
+          {
+            identityUsername: 'sliceoflivou',
+            platforms: ['facebook', 'instagram', 'shopee', 'tiktok'],
+            accountIds: ['acc-1'],
+            deviceId: deviceSlots.some((s) => s.identityUsername === 'sliceoflivou') ? 'device' : null,
+            deviceName: 'Office Android',
+            deviceState: 'device',
+            deviceLastSeenAt: row.devices[0].lastSeenAt,
+            bridgeName: 'Office PC',
+            bridgeRevoked: false,
+            slotNumber: 1,
+          },
+          {
+            identityUsername: 'xyz',
+            platforms: ['shopee', 'tiktok'],
+            accountIds: ['acc-2'],
+            deviceId: deviceSlots.some((s) => s.identityUsername === 'xyz') ? 'device' : null,
+            deviceName: deviceSlots.some((s) => s.identityUsername === 'xyz') ? 'Office Android' : null,
+            deviceState: 'device',
+            deviceLastSeenAt: row.devices[0].lastSeenAt,
+            bridgeName: 'Office PC',
+            bridgeRevoked: false,
+            slotNumber: deviceSlots.some((s) => s.identityUsername === 'xyz') ? 2 : null,
+          },
+        ],
+      })
+    }
+    return Response.json({ connections: [row] })
+  })
+  vi.stubGlobal('fetch', fetcher)
+
+  render(<InternalInventoryConnections />)
+  await screen.findByText('@sliceoflivou')
+  expect(screen.getByText('1/2 akun')).toBeTruthy()
+  expect(screen.getByText('Slot 2 · Kosong')).toBeTruthy()
+
+  // Open assign dialog on Slot 2 and validate required selection on submit
+  fireEvent.click(screen.getByRole('button', { name: 'Pasang Akun ke Office Android Slot 2' }))
+  const dialog = await screen.findByRole('dialog')
+  const saveBtn = within(dialog).getByRole('button', { name: 'Simpan' })
+  expect(saveBtn.hasAttribute('disabled')).toBe(false)
+  fireEvent.click(saveBtn)
+  expect(await within(dialog).findByText('Pilih akun yang akan dipasang.')).toBeTruthy()
+
+  // Select @xyz and submit
+  fireEvent.click(within(dialog).getByRole('combobox'))
+  fireEvent.click(await screen.findByRole('option', { name: /@xyz/ }))
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Simpan' }))
+
+  await screen.findByText('@xyz')
+  expect(screen.getByText('Penuh (2/2)')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: /Pasang Akun/ })).toBeNull()
+
+  // Unassign @xyz via AlertDialog
+  fireEvent.click(screen.getByRole('button', { name: 'Lepas @xyz dari Office Android' }))
+  const alertDialog = await screen.findByRole('alertdialog')
+  fireEvent.click(within(alertDialog).getByRole('button', { name: 'Lepas akun' }))
+
+  await screen.findByText('1/2 akun')
+  await waitFor(() => expect(screen.queryByText('@xyz')).toBeNull())
 })

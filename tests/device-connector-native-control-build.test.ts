@@ -14,16 +14,21 @@ it('compiles native control in only through a deliberate non-customer build prof
   expect(build).not.toMatch(/NATIVE_CONTROL_BUILD: String\(true\)/)
 })
 
-it('unifies internal status+control while keeping customer status-only and auto-resume status-only', async () => {
+it('enables plug-and-play startup for internal builds while keeping customer builds strictly status-only', async () => {
   const source = await file('main.mjs')
   expect(source).toContain("const nativeControlBuild = typeof NATIVE_CONTROL_BUILD !== 'undefined' && NATIVE_CONTROL_BUILD")
   expect(source).toContain('const nativeControlMode = !customerStatus && !stagingInventoryMode')
   expect(source).toContain('if (!internalInventoryMode || active || runner || nativeRunner || stopping) return')
   expect(source).toContain('const autoAvailable = () => internalInventoryMode && app.isPackaged')
-  // Startup never opens control: only status auto-resume and the customer connect path exist.
-  expect(source).toContain("if (autoAvailable() && process.argv.includes('--resume-status')) guarded(() => resumeInventory(true))()")
+  // Internal builds auto-arm the plug-and-play USB watcher (still gated by ADB hash + native-host.lock);
+  // customer builds compile customerStatus=true so nativeControlMode is always false and stay strictly status-only.
+  expect(source).toContain('if (nativeControlMode) schedulePlugAndPlayWatch(0)')
+  expect(source).toContain("else if (autoAvailable() && process.argv.includes('--resume-status')) guarded(() => resumeInventory(true))()")
   expect(source).not.toMatch(/whenReady[\s\S]{0,400}startNativeControl/)
-  // The Windows login item stays a status-only command line even in the unified internal build.
+  // Shared serialized MCP wrapper co-hosts Kontrol Agent + Multi-HP Auto Upload simultaneously.
+  expect(source).toContain('createSharedNativeMcp')
+  expect(source).toContain('attachAutoUploadToSharedMcp')
+  // The Windows login item stays a clean user-scoped startup command line without native-control CLI flags.
   expect(source).toContain("const loginOptions = () => ({ name: 'AffiliateInventoryStatus', path: process.execPath, args: ['--internal-inventory', '--resume-status'] })")
   expect(source).not.toMatch(/args: \[[^\]]*--native-control/)
   // Unified internal and native-control builds share the same DPAPI pairing directory.

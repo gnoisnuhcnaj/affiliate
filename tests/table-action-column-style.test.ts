@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 const read = (file: string) => readFileSync(new URL(`../components/${file}`, import.meta.url), 'utf8')
 
 describe('consistent table overflow actions', () => {
-  for (const file of ['creator-space-columns.tsx', 'products-list.tsx', 'unggahan-panel.tsx', 'content-table-view.tsx', 'account-registry-panel.tsx', 'team-panel.tsx', 'creator-portal-management-panel.tsx']) {
+  for (const file of ['creator-space-columns.tsx', 'products-list.tsx', 'uploaded-panel.tsx', 'content-table-view.tsx', 'account-registry-panel.tsx', 'team-panel.tsx', 'creator-portal-management-panel.tsx']) {
     it(`${file} keeps the overflow column compact and untitled`, () => {
       const source = read(file)
       const start = source.indexOf("id: 'actions'")

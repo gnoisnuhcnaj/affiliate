@@ -57,7 +57,7 @@ describe('findOrphanQueueRows', () => {
   })
 
   it('keeps a live row on a platform the queue still targets', () => {
-    for (const platform of ['threads', 'facebook', 'shopee']) {
+    for (const platform of ['threads', 'facebook', 'instagram', 'shopee', 'tiktok']) {
       expect(findOrphanQueueRows([row({ platform })], [account('a1')])).toEqual([])
     }
   })

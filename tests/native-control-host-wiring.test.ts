@@ -17,7 +17,14 @@ const selectedSerial = 'ANDROID-A'
 /** Runs the real native-control host functions from main.mjs with Electron/MCP/network stubbed.
  * The status-only inventory functions are covered by inventory-host.test.ts and are not re-run here.
  */
-async function host(options: { saved?: boolean; consent?: number; startFailure?: Error; approvedAdbHash?: string; fingerprint?: string; firstHeartbeatFailure?: Error } = {}) {
+async function host(options: {
+  saved?: boolean
+  startFailure?: Error
+  approvedAdbHash?: string
+  fingerprint?: string
+  firstHeartbeatFailure?: Error
+  autoUploadFailure?: Error
+} = {}) {
   const root = await mkdtemp(path.join(tmpdir(), 'native-control-host-'))
   roots.push(root)
   const source = await readFile(new URL('../apps/device-connector/main.mjs', import.meta.url), 'utf8')
@@ -28,7 +35,7 @@ async function host(options: { saved?: boolean; consent?: number; startFailure?:
   }
   if (options.saved !== false) await createInventoryCredentialStore(root, safeStorage).save({ version: 1, origin, bridgeId, token, selectedSerial, adbExecutable, ...(options.approvedAdbHash ? { autoResumeAdbHash: options.approvedAdbHash } : {}) })
   const events: string[] = []
-  const showMessageBox = vi.fn<(options: { title?: string; message?: string; buttons?: string[] }) => Promise<{ response: number }>>(async () => ({ response: options.consent ?? 1 }))
+  const showMessageBox = vi.fn<(options: { title?: string; message?: string; buttons?: string[] }) => Promise<{ response: number }>>(async () => ({ response: 1 }))
   const dialog = { showOpenDialog: vi.fn(async () => ({ canceled: true, filePaths: [] })), showMessageBox }
   const boundedFile = vi.fn(async () => Buffer.from([0x4d, 0x5a]))
   const exec = vi.fn(async () => ({ stdout: 'device\n' }))
@@ -38,6 +45,18 @@ async function host(options: { saved?: boolean; consent?: number; startFailure?:
     close: vi.fn(async () => { events.push('close') }),
     callTool: vi.fn(async () => ({ content: [{ type: 'text', text: JSON.stringify({ devices: [{ id: selectedSerial, platform: 'android', type: 'real', state: 'online' }] }) }] })),
   }
+  const sharedNativeWrapper = {
+    ...native,
+    __shared: true,
+  }
+  const createSharedNativeMcp = vi.fn(() => {
+    events.push('shared-wrap')
+    return sharedNativeWrapper
+  })
+  const attachAutoUploadToSharedMcp = vi.fn(async () => {
+    events.push('attach-auto-upload')
+    if (options.autoUploadFailure) throw options.autoUploadFailure
+  })
   const nativeRunner = {
     start: vi.fn(async () => { events.push('start'); if (options.startFailure) throw options.startFailure; return { workspaceId: 'workspace-a', bridgeId, generation: 1, sessionId: 'session-a', catalogDigest: 'a'.repeat(64), expiresAt: new Date(Date.now() + 24 * 60 * 60_000).toISOString() } }),
     runOnce: vi.fn(async () => { events.push('native-tick'); return { status: 'idle' as const, delay: 1000 } }),
@@ -63,6 +82,8 @@ async function host(options: { saved?: boolean; consent?: number; startFailure?:
     mobileMcpOptions,
     NativeMobileMcp,
     MobileMcpReadOnly,
+    createSharedNativeMcp,
+    attachAutoUploadToSharedMcp,
     createWorkspaceInventoryClient: vi.fn(() => ({})),
     createWorkspaceInventoryReporter: vi.fn(() => reporter),
     createNativeControlClient, createNativeControlRunner, createNativeControlAuthorizer, createNativeHostLock,
@@ -76,13 +97,13 @@ async function host(options: { saved?: boolean; consent?: number; startFailure?:
   const verifyAdbSlice = source.slice(source.indexOf('async function verifySavedAdb('), source.indexOf('async function changeAutoResume('))
   const nativeSlice = source.slice(source.indexOf('async function nativeDeviceInventory('), source.indexOf('async function stopNativeControl('))
   const api = runInNewContext(`${verifyAdbSlice}\n${nativeSlice}\n({ startNativeControl })`, context) as { startNativeControl(): Promise<void> }
-  return { ...api, context, root, safeStorage, dialog, boundedFile, exec, native, nativeRunner, mobileMcpOptions, createNativeControlRunner, createNativeControlClient, createNativeControlAuthorizer, createNativeHostLock, readback, reporter, setTimeout, adbFingerprint, events }
+  return { ...api, context, root, safeStorage, dialog, boundedFile, exec, native, sharedNativeWrapper, createSharedNativeMcp, attachAutoUploadToSharedMcp, nativeRunner, mobileMcpOptions, createNativeControlRunner, createNativeControlClient, createNativeControlAuthorizer, createNativeHostLock, readback, reporter, setTimeout, adbFingerprint, events }
 }
 
-it('reuses the saved status pairing, prepares agent-workspace and starts native control only after fresh local consent', async () => {
+it('reuses the saved status pairing, prepares agent-workspace, and starts native control + co-hosted auto upload with zero modal popups', async () => {
   const h = await host()
   await h.startNativeControl()
-  expect(h.events.slice(0, 3)).toEqual(['connect', 'authorizer', 'start'])
+  expect(h.events.slice(0, 4)).toEqual(['connect', 'shared-wrap', 'authorizer', 'start'])
   expect(h.createNativeControlClient).toHaveBeenCalledWith({ endpoint: `${origin}/api/internal-native`, credential: token })
   const expectedWorkspace = path.join(h.root, 'agent-workspace')
   expect(h.mobileMcpOptions).toHaveBeenCalledWith(expectedWorkspace)
@@ -91,27 +112,34 @@ it('reuses the saved status pairing, prepares agent-workspace and starts native 
     cwd: expectedWorkspace,
     platform: expect.stringMatching(/win32|posix/),
   }))
-  expect(h.createNativeControlRunner).toHaveBeenCalledWith(expect.objectContaining({ selectedSerial }))
-  expect(h.dialog.showMessageBox).toHaveBeenCalledOnce()
-  const consent = h.dialog.showMessageBox.mock.calls[0][0]
-  expect(consent.title).toBe('Aktifkan Kontrol Agent?')
-  expect(consent.message).toContain(selectedSerial)
-  expect(consent.message).toContain('folder kerja khusus agent')
+  expect(h.createNativeControlRunner).toHaveBeenCalledWith(expect.objectContaining({
+    selectedSerial,
+    transport: h.sharedNativeWrapper,
+  }))
+  expect(h.attachAutoUploadToSharedMcp).toHaveBeenCalledWith(
+    h.sharedNativeWrapper,
+    expect.objectContaining({ selectedSerial, token }),
+    origin,
+    expectedWorkspace,
+    expect.any(AbortSignal),
+  )
+  expect(h.dialog.showMessageBox).not.toHaveBeenCalled()
   expect(h.events).toContain('status-connect')
   expect(h.events).toContain('status-report')
-  expect(h.context.status).toContain('Kontrol agent aktif')
+  expect(h.events).toContain('attach-auto-upload')
+  expect(h.context.status).toContain('Kontrol Agent & Auto Upload aktif')
   expect(h.boundedFile).toHaveBeenCalled()
   expect(h.context.nativeRunner).toBe(h.nativeRunner)
 })
 
-it('does not start, connect or save anything when the operator declines local control consent', async () => {
-  const h = await host({ consent: 0 })
+it('keeps native control active when co-hosted auto-upload attachment hits a transient error', async () => {
+  const h = await host({ autoUploadFailure: new Error('upload endpoint temporarily offline') })
   await h.startNativeControl()
-  expect(h.events).not.toContain('start')
-  expect(h.createNativeControlRunner).not.toHaveBeenCalled()
-  expect(h.context.nativeRunner).toBeUndefined()
-  const saved = await createInventoryCredentialStore(h.root, h.safeStorage).load()
-  expect(saved).toEqual({ version: 1, origin, bridgeId, token, selectedSerial, adbExecutable })
+  expect(h.events).toContain('start')
+  expect(h.events).toContain('status-report')
+  expect(h.events).toContain('attach-auto-upload')
+  expect(h.context.nativeRunner).toBe(h.nativeRunner)
+  expect(h.dialog.showMessageBox).not.toHaveBeenCalled()
 })
 
 it('refuses native control without an existing status pairing instead of creating a new one', async () => {
@@ -132,7 +160,7 @@ it('closes the native transport and never starts status heartbeat when registrat
   expect(h.context.nativeRunner).toBeUndefined()
 })
 
-it('rejects a device that is absent from fresh inventory before asking for control consent', async () => {
+it('rejects a device that is absent from fresh inventory before starting native control', async () => {
   const h = await host()
   h.native.callTool.mockResolvedValueOnce({ content: [{ type: 'text', text: JSON.stringify({ devices: [{ id: 'OTHER', platform: 'android', type: 'real', state: 'online' }] }) }] })
   await expect(h.startNativeControl()).rejects.toThrow(/tidak tersedia/)

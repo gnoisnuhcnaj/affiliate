@@ -123,11 +123,11 @@ describe('buildWorkspaceRows', () => {
     // column; the eye learns the layout once.
     const rows = buildWorkspaceRows([content()], [])
 
-    expect(rows[0]?.chips.map((c) => c.platform)).toEqual(['tiktok', 'shopee', 'threads', 'facebook'])
+    expect(rows[0]?.chips.map((c) => c.platform)).toEqual(['tiktok', 'shopee', 'instagram', 'threads', 'facebook'])
   })
 
   it('carries all-platform availability in the initial payload without inventing a TikTok account', () => {
-    const availability = { tiktok: false, shopee: false, threads: true, facebook: false }
+    const availability = { tiktok: false, shopee: false, instagram: false, threads: true, facebook: false }
     const [workspace] = buildWorkspaceRows([content()], [], { c1: availability })
     expect(workspace?.platformAccounts).toEqual(availability)
     expect(platformChipState(workspace!, 'tiktok')).toBe('no-account')

@@ -118,4 +118,67 @@ describe('Auto Post scheduling dialog', () => {
     expect(onClose).not.toHaveBeenCalled()
     expect(onSubmitted).not.toHaveBeenCalled()
   })
+  it('shows live HP status, preset WIB slots, device busy entries, and blocks <15m same-HP collisions', async () => {
+    const mobileCalendar = {
+      account: { id: 'account-slice', username: '@sliceoflivou', platform: 'tiktok' },
+      entries: [],
+      device: {
+        id: 'dev-a',
+        name: 'HP A',
+        state: 'device',
+        lastSeenAt: new Date().toISOString(),
+        bridgeName: 'Windows PC',
+        slotNumber: 1 as const,
+      },
+      deviceBusyEntries: [
+        {
+          queueId: 'queue-xyz',
+          contentId: 'content-xyz',
+          contentCode: '020-S',
+          accountId: 'account-xyz',
+          accountUsername: 'xyz',
+          platform: 'instagram',
+          scheduledAt: '2099-11-03T02:00:00.000Z', // 09:00 WIB
+          status: 'progress',
+        },
+      ],
+    }
+    const fetchMock = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) =>
+      Response.json(init?.method === 'POST' ? { ok: true, stage: 'progress' } : mobileCalendar),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const onClose = vi.fn()
+    const onSubmitted = vi.fn()
+    render(<AutoPostScheduleDialog target={target} onClose={onClose} onSubmitted={onSubmitted} />)
+
+    await screen.findByText('tiktok · @sliceoflivou')
+    expect(screen.getByText('HP A')).toBeTruthy()
+    expect(screen.getByText('Slot 1/2')).toBeTruthy()
+    expect(screen.getByText('Terhubung')).toBeTruthy()
+
+    fireEvent.change(screen.getByLabelText('Tanggal posting'), { target: { value: '2099-11-03' } })
+    expect(await screen.findByText('Jam sibuk HP A')).toBeTruthy()
+    expect(screen.getByText('@xyz · instagram')).toBeTruthy()
+    expect(screen.getByText('HP sibuk')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '09:00 · Sibuk' })).toBeTruthy()
+
+    // Trying to submit 09:05 WIB collides with @xyz at 09:00 WIB on HP A
+    fireEvent.change(screen.getByLabelText('Jam posting (WIB)'), { target: { value: '09:05' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Jadwalkan' }))
+    expect(screen.getByText(/Jam ini bentrok di HP A dengan @xyz/i)).toBeTruthy()
+    expect(screen.getByLabelText('Jam posting (WIB)').getAttribute('aria-invalid')).toBe('true')
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false)
+
+    // Clicking an open preset WIB slot (11:00) fills the time and submits cleanly
+    fireEvent.click(screen.getByRole('button', { name: '11:00' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Jadwalkan' }))
+    await waitFor(() => expect(onSubmitted).toHaveBeenCalledOnce())
+    const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')
+    expect(JSON.parse(String(post?.[1]?.body))).toEqual({
+      queueId: 'queue-a',
+      expectedRevision: 4,
+      scheduledAt: '2099-11-03T04:00:00.000Z',
+    })
+    expect(onClose).toHaveBeenCalledOnce()
+  })
 })

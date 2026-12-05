@@ -93,6 +93,7 @@ describe('platformAccountAvailability', () => {
     expect(platformAccountAvailability(REGISTRY, { username: 'janjushop' })).toEqual({
       tiktok: true,
       shopee: true,
+      instagram: false,
       threads: true,
       facebook: false,
     })
@@ -104,7 +105,7 @@ describe('platformAccountAvailability', () => {
 
   it('reports "no account" for a platform with no row for that name', () => {
     const availability = platformAccountAvailability(REGISTRY, { username: 'lain' })
-    expect(availability).toEqual({ tiktok: false, shopee: false, threads: false, facebook: false })
+    expect(availability).toEqual({ tiktok: false, shopee: false, instagram: false, threads: false, facebook: false })
   })
 
   it('reports nothing available before a name is chosen', () => {
@@ -113,12 +114,14 @@ describe('platformAccountAvailability', () => {
     expect(platformAccountAvailability(REGISTRY, null)).toEqual({
       tiktok: false,
       shopee: false,
+      instagram: false,
       threads: false,
       facebook: false,
     })
     expect(platformAccountAvailability(REGISTRY, { username: '   ' })).toEqual({
       tiktok: false,
       shopee: false,
+      instagram: false,
       threads: false,
       facebook: false,
     })
@@ -126,7 +129,12 @@ describe('platformAccountAvailability', () => {
 
   it('does not promise TikTok availability for a handle registered only on Threads', () => {
     const result = platformAccountAvailability([{ id: 'threads-only', username: '@janxcxs', platform: 'threads' }], { username: 'JANXCXS' })
-    expect(result).toEqual({ tiktok: false, shopee: false, threads: true, facebook: false })
+    expect(result).toEqual({ tiktok: false, shopee: false, instagram: false, threads: true, facebook: false })
+  })
+
+  it('reports instagram availability when an Instagram account carries the chosen handle', () => {
+    const result = platformAccountAvailability([{ id: 'ig-1', username: '@janjushop', platform: 'instagram' }], { username: 'janjushop' })
+    expect(result).toEqual({ tiktok: false, shopee: false, instagram: true, threads: false, facebook: false })
   })
 })
 
@@ -206,6 +214,16 @@ describe('buildQueue', () => {
       ] }),
     ])
     expect(rows.map((r) => r.platform)).toContain('shopee')
+  })
+
+  it('includes Instagram as a target platform when a matching Instagram account exists', () => {
+    const rows = buildQueue([
+      candidate({ accounts: [
+        { id: 'acc-tiktok', username: 'janjushop', platform: 'tiktok' },
+        { id: 'acc-ig', username: 'janjushop', platform: 'instagram' },
+      ] }),
+    ])
+    expect(rows.map((r) => r.platform)).toEqual(['instagram'])
   })
 
   it('marks which platforms the API engine can actually serve', () => {

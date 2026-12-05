@@ -11,6 +11,7 @@ describe('platformLogo', () => {
     expect(platformLogo('facebook')).toBe('/platform/facebook.png')
     expect(platformLogo('shopee')).toBe('/platform/shopee.png')
     expect(platformLogo('threads')).toBe('/platform/threads.png')
+    expect(platformLogo('instagram')).toBe('/platform/instagram.svg')
   })
 
   it('matches regardless of the casing the row was stored with', () => {
@@ -21,7 +22,7 @@ describe('platformLogo', () => {
   it('returns null for a platform with no logo, so callers must fall back', () => {
     // A placeholder here would silently render a wrong mark; null forces the
     // caller to decide.
-    expect(platformLogo('instagram')).toBeNull()
+    expect(platformLogo('youtube')).toBeNull()
     expect(platformLogo('')).toBeNull()
     expect(platformLogo(null)).toBeNull()
     expect(platformLogo(undefined)).toBeNull()
@@ -29,7 +30,8 @@ describe('platformLogo', () => {
 
   it('reports presence without leaking the path', () => {
     expect(hasPlatformLogo('shopee')).toBe(true)
-    expect(hasPlatformLogo('instagram')).toBe(false)
+    expect(hasPlatformLogo('instagram')).toBe(true)
+    expect(hasPlatformLogo('youtube')).toBe(false)
   })
 })
 
@@ -42,10 +44,11 @@ describe('logoInvertsOnDark', () => {
   it('leaves the colourful marks alone, so their brand colours stay true', () => {
     expect(logoInvertsOnDark('facebook')).toBe(false)
     expect(logoInvertsOnDark('shopee')).toBe(false)
+    expect(logoInvertsOnDark('instagram')).toBe(false)
   })
 
   it('is false for unknown and empty input, never crashing a caller', () => {
-    expect(logoInvertsOnDark('instagram')).toBe(false)
+    expect(logoInvertsOnDark('youtube')).toBe(false)
     expect(logoInvertsOnDark('')).toBe(false)
     expect(logoInvertsOnDark(null)).toBe(false)
     expect(logoInvertsOnDark(undefined)).toBe(false)
