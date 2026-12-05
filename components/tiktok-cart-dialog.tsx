@@ -19,6 +19,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { UPLOADED_API } from '@/lib/api-paths'
 import { platformLogo } from '@/lib/platform-logo'
 import { Pattern as MonthYearPicker } from './examples/c-calendar-26'
 
@@ -101,7 +102,7 @@ export function TikTokCartDialog({
   const save = async () => {
     setSaving(true)
     try {
-      const res = await fetch(`/api/unggahan/${unggahanId}`, {
+      const res = await fetch(`${UPLOADED_API}/${unggahanId}`, {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({

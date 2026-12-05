@@ -4,6 +4,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { useMorphingDialog } from '@/components/core/morphing-dialog'
 import { WorkspacePanes } from './workspace-shell'
 import { WorkspaceContent } from './workspace-content'
@@ -15,12 +25,15 @@ import { TiktokBackfillDialog } from './tiktok-backfill-dialog'
 import { TikTokCartDialog } from './tiktok-cart-dialog'
 import { BufferRecoveryDialog } from './buffer-recovery-dialog'
 import { AutoPostScheduleDialog, type ScheduleTarget } from './auto-post-schedule-dialog'
+import { MobileFailureDetailDialog, type FailureDetailTarget } from './mobile-failure-detail-dialog'
+import { MOBILE_FAILURE_SYNC_EVENT } from './mobile-upload-failure-notifications'
 import { AutoScheduleDraftFields, AutoSchedulePlatformRows } from './auto-schedule-publication'
 import type { PublicationRowView } from './auto-schedule-publication'
 import type { PublicationView } from '@/lib/publication-draft'
 import type { CommentBlock } from '@/db/schema'
-import type { ProductForCarousel } from './product-carousel-modal'
+import type { ContentForCarousel } from './content-carousel-modal'
 import type { SaveOutcome, SourceUpload } from './auto-schedule-types'
+import { collectIssueContentIds } from '@/lib/mobile-upload-alert-types'
 import type { StageKind } from '@/lib/publication-stages'
 import type { WorkspaceRow } from '@/lib/workspace-rows'
 import { mergeTagSuggestions } from '@/lib/tags'
@@ -28,10 +41,15 @@ import { hasWrittenText } from '@/lib/comment-blocks'
 import {
   WORKSPACE_API,
   AUTO_SCHEDULE_API,
+  AUTO_SCHEDULE_ALL_API,
+  AUTO_SCHEDULE_CANCEL_API,
   AUTO_SCHEDULE_PUBLICATIONS_API,
   AUTO_SCHEDULE_APPROVE_API,
   AUTO_SCHEDULE_REFRESH_API,
+  AUTO_SCHEDULE_RESOLVE_UNKNOWN_API,
+  AUTO_SCHEDULE_SMART_RESCHEDULE_API,
 } from '@/lib/api-paths'
+import { formatWibStamp } from '@/lib/wib-time'
 
 /**
  * The Workspace (ADR-0028): three panes, one selected Content.
@@ -169,6 +187,8 @@ export function Workspace({
   const [manualTarget, setManualTarget] = useState<ManualTarget | null>(null)
   const [recoveryQueueId, setRecoveryQueueId] = useState<string | null>(null)
   const [scheduleTarget, setScheduleTarget] = useState<ScheduleTarget | null>(null)
+  const [failureDetailTarget, setFailureDetailTarget] = useState<FailureDetailTarget | null>(null)
+  const [cancelScheduleQueueId, setCancelScheduleQueueId] = useState<string | null>(null)
   /**
    * The Content whose TikTok publication is being filled in.
    *
@@ -201,6 +221,16 @@ export function Workspace({
     const ids = new Set(selected?.rows.map((r) => r.id) ?? [])
     return allRows.filter((r) => ids.has(r.id))
   }, [allRows, selected])
+
+  const issueContentIds = useMemo(() => {
+    const contentByRowId = new Map<string, string>()
+    for (const item of rows) {
+      for (const q of item.rows) {
+        contentByRowId.set(q.id, item.contentId)
+      }
+    }
+    return collectIssueContentIds(allRows, contentByRowId)
+  }, [rows, allRows])
 
   const sourceUpload = sourceUploads[selectedId]
 
@@ -309,6 +339,14 @@ export function Workspace({
     if (!initialRows) void loadList()
   }, [initialRows, loadList])
 
+  useEffect(() => {
+    const onFailureSync = () => {
+      void loadList()
+    }
+    window.addEventListener(MOBILE_FAILURE_SYNC_EVENT, onFailureSync)
+    return () => window.removeEventListener(MOBILE_FAILURE_SYNC_EVENT, onFailureSync)
+  }, [loadList])
+
   /**
    * Commit the handle this Content posts as, on every platform (2026-09-26).
    *
@@ -416,6 +454,164 @@ export function Workspace({
     [publication?.revision],
   )
 
+  const autoSource = useCallback(async () => {
+    if (!selectedId) return
+    setBusy(true)
+    try {
+      const res = await fetch(`${AUTO_SCHEDULE_API}/ensure-row`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ contentId: selectedId, platform: 'tiktok' }),
+      })
+      const data = (await res.json().catch(() => null)) as { queueId?: string; error?: string } | null
+      if (!res.ok || !data?.queueId) {
+        toast.error(data?.error ?? 'Gagal menyiapkan penjadwalan TikTok')
+        return
+      }
+      await loadList()
+      setScheduleTarget({ queueId: data.queueId, expectedRevision: publication?.revision })
+    } catch {
+      toast.error('Gagal menyiapkan penjadwalan TikTok')
+    } finally {
+      setBusy(false)
+    }
+  }, [selectedId, publication, loadList])
+
+  const scheduleAllPlatforms = useCallback(async () => {
+    if (!selectedId) return
+    if (!publication?.caption.trim()) {
+      toast.error('Simpan caption terlebih dahulu sebelum menjadwalkan semua platform')
+      return
+    }
+    setBusy(true)
+    try {
+      const res = await fetch(AUTO_SCHEDULE_ALL_API, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          contentId: selectedId,
+          expectedRevision: publication?.revision,
+        }),
+      })
+      const data = (await res.json().catch(() => null)) as {
+        blockStartAt?: string
+        deviceName?: string
+        scheduled?: Array<{ platform: string; scheduledAt: string }>
+        error?: string
+      } | null
+      if (!res.ok || !data?.scheduled?.length) {
+        toast.error(data?.error ?? 'Gagal menjadwalkan semua platform')
+        return
+      }
+      const platforms = data.scheduled.map((item) => item.platform).join(', ')
+      const startStamp = data.blockStartAt ? formatWibStamp(data.blockStartAt) : ''
+      toast.success(
+        `Terjadwal ${data.scheduled.length} platform (${platforms}) di ${data.deviceName ?? 'HP'} mulai ${startStamp} WIB`,
+      )
+      await Promise.all([loadDetail(selectedId), loadList()])
+    } catch {
+      toast.error('Gagal menjadwalkan semua platform')
+    } finally {
+      setBusy(false)
+    }
+  }, [selectedId, publication, loadDetail, loadList])
+
+  const smartRescheduleStage = useCallback(
+    async (queueId: string) => {
+      setBusy(true)
+      try {
+        const res = await fetch(AUTO_SCHEDULE_SMART_RESCHEDULE_API, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ queueId, expectedRevision: publication?.revision }),
+        })
+        const data = (await res.json().catch(() => null)) as {
+          scheduledAt?: string
+          deviceName?: string | null
+          error?: string
+        } | null
+        if (!res.ok || !data?.scheduledAt) {
+          toast.error(data?.error ?? 'Gagal menjadwalkan ulang otomatis')
+          return
+        }
+        toast.success(
+          `Dijadwalkan ulang ke ${formatWibStamp(data.scheduledAt)} WIB${data.deviceName ? ` (${data.deviceName})` : ''}`,
+        )
+        await Promise.all([loadDetail(selectedId), loadList()])
+      } catch {
+        toast.error('Gagal menjadwalkan ulang otomatis')
+      } finally {
+        setBusy(false)
+      }
+    },
+    [publication, selectedId, loadDetail, loadList],
+  )
+
+  const confirmCancelSchedule = useCallback(async () => {
+    if (!cancelScheduleQueueId) return
+    const targetQueueId = cancelScheduleQueueId
+    setCancelScheduleQueueId(null)
+    setBusy(true)
+    try {
+      const res = await fetch(AUTO_SCHEDULE_CANCEL_API, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ queueId: targetQueueId }),
+      })
+      const data = (await res.json().catch(() => null)) as { error?: string } | null
+      if (!res.ok) {
+        toast.error(data?.error ?? 'Gagal membatalkan jadwal upload HP')
+        return
+      }
+      toast.success('Jadwal upload HP dibatalkan.')
+      await Promise.all([loadDetail(selectedId), loadList()])
+    } catch {
+      toast.error('Gagal membatalkan jadwal upload HP')
+    } finally {
+      setBusy(false)
+    }
+  }, [cancelScheduleQueueId, selectedId, loadDetail, loadList])
+
+  const resolveUnknownStage = useCallback(
+    async (input: {
+      queueId: string
+      resolution: 'published' | 'reset'
+      publishedUrl?: string
+    }): Promise<boolean> => {
+      setBusy(true)
+      try {
+        const res = await fetch(AUTO_SCHEDULE_RESOLVE_UNKNOWN_API, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            targetKind: 'stage',
+            id: input.queueId,
+            resolution: input.resolution,
+            ...(input.publishedUrl ? { publishedUrl: input.publishedUrl } : {}),
+          }),
+        })
+        const data = (await res.json().catch(() => null)) as { error?: string } | null
+        if (!res.ok) {
+          toast.error(data?.error ?? 'Gagal menyelesaikan status Perlu Cek HP')
+          return false
+        }
+        toast.success(
+          input.resolution === 'published'
+            ? 'Unggahan dikonfirmasi sudah tayang dan link tersimpan.'
+            : 'Status direset ke Menunggu — aman untuk dijadwalkan ulang.',
+        )
+        await Promise.all([loadDetail(selectedId), loadList()])
+        return true
+      } catch {
+        toast.error('Gagal menyelesaikan status Perlu Cek HP')
+        return false
+      } finally {
+        setBusy(false)
+      }
+    },
+    [selectedId, loadDetail, loadList],
+  )
+
   /**
    * Recording a stage the operator did by hand.
    *
@@ -504,7 +700,7 @@ export function Workspace({
    * had discarded them; the PATCH was fine all along, only the re-seed was
    * wrong.
    */
-  const product: ProductForCarousel | null = useMemo(
+  const selectedContent: ContentForCarousel | null = useMemo(
     () =>
       selected
         ? {
@@ -566,12 +762,13 @@ export function Workspace({
             rows={rows}
             selectedId={selectedId}
             onSelect={select}
+            issueContentIds={issueContentIds}
           />
         }
         content={
-          product ? (
+          selectedContent ? (
             <WorkspaceContent
-              product={product}
+              content={selectedContent}
               morphLayoutId={morphLayoutId}
               onCardClick={close}
             />
@@ -605,6 +802,7 @@ export function Workspace({
                 key={selectedId}
                 accountUsername={selected?.accountUsername ?? null}
                 accountSaving={accountSaving}
+                deviceSlot={selected?.deviceSlot ?? null}
                 onAccountChange={setAccountDraft}
                 onAccountSave={() => void saveAccountUsername()}
                 onSaveDraft={saveDraft}
@@ -628,18 +826,34 @@ export function Workspace({
                 // identity yet, and every badge below answers for the saved one
                 // (reported 2026-09-26).
                 identityChosen={(selected?.accountUsername ?? null) !== null}
+                deviceSlot={selected?.deviceSlot ?? null}
                 busy={busy}
                 canEdit={canEdit}
                 captionReady={captionReady}
                 commentReady={commentReady}
                 materialReady={captionReady && commentReady}
                 onAutoPost={autoPost}
+                onAutoSource={() => void autoSource()}
                 onManual={manual}
                 // The source row's Post → Manual opens the SAME dialog the
                 // "Isi TikTok" mark in the left list opens, so a Content can be
                 // reported from either side and the recording is one code path.
                 onManualSource={() => setBackfillTarget(selectedId)}
                 onEditCart={() => setCartTarget(selectedId)}
+                onOpenFailureDetail={(row, stage) => {
+                  const slot = row.deviceSlot ?? selected?.deviceSlot ?? null
+                  setFailureDetailTarget({
+                    queueId: row.id,
+                    contentCode: selected?.contentCode ?? null,
+                    platform: row.platform,
+                    accountUsername: row.accountUsername ?? selected?.accountUsername ?? null,
+                    deviceName: slot?.deviceName ?? null,
+                    deviceSlotNumber: slot?.slotNumber ?? stage.deviceSlotNumber ?? null,
+                    stage,
+                  })
+                }}
+                onScheduleAllPlatforms={() => void scheduleAllPlatforms()}
+                onCancelSchedule={(queueId) => setCancelScheduleQueueId(queueId)}
               />
               <Button
                 type="button"
@@ -654,9 +868,9 @@ export function Workspace({
             </div>
           )}
           edit={() =>
-            product ? (
+            selectedContent ? (
               <ContentEditPanel
-                product={product}
+                content={selectedContent}
                 canEdit={canEdit}
                 canManage={canManage}
                 // Every tag in use across the library, so the Edit tab's picker
@@ -705,6 +919,38 @@ export function Workspace({
           onSubmitted={() => { void loadDetail(selectedId); void loadList() }}
         />
       )}
+      {failureDetailTarget && (
+        <MobileFailureDetailDialog
+          key={failureDetailTarget.stage.id}
+          target={failureDetailTarget}
+          canEdit={canEdit}
+          onClose={() => setFailureDetailTarget(null)}
+          onReschedule={(queueId) => { void autoPost(queueId) }}
+          onSmartReschedule={(queueId) => { void smartRescheduleStage(queueId) }}
+          onResolveUnknown={resolveUnknownStage}
+        />
+      )}
+      <AlertDialog
+        open={cancelScheduleQueueId !== null}
+        onOpenChange={(open) => {
+          if (!open) setCancelScheduleQueueId(null)
+        }}
+      >
+        <AlertDialogContent className="z-[60]">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Batalkan jadwal upload HP?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Slot waktu pada HP akan dilepas dan status platform kembali ke Menunggu agar bisa dijadwalkan ulang kapan saja.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Tidak</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void confirmCancelSchedule()}>
+              Ya, batalkan jadwal
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <BufferRecoveryDialog queueId={recoveryQueueId} onClose={() => setRecoveryQueueId(null)} onRecovered={() => { void loadDetail(selectedId); void loadList() }} />
       <AutoScheduleManualDialog
         target={manualTarget}

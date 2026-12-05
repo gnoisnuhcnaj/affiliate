@@ -1,10 +1,22 @@
 import type { BufferPostSummary } from './buffer-read-types'
 
+export interface MobileExecutionState {
+  state: 'claimed' | 'running'
+  claimHash: string
+  fence: number
+  bridgeId: string
+  bridgeGeneration: number
+  deviceSerial: string
+  claimedAt: string
+  leaseExpiresAt: string
+  lastRenewedAt: string
+}
+
 export interface SubmissionSnapshot {
   version: 1
   caption: string
   reply?: string
-  publicationMode?: 'threads_bundle'
+  publicationMode?: 'threads_bundle' | 'mobile_device'
   mediaKeys: string[]
   mediaUrls: string[]
   draftRevision: number
@@ -12,6 +24,11 @@ export interface SubmissionSnapshot {
   channelId: string
   organizationId: string | null
   connectionId?: string
+  deviceId?: string
+  deviceSlotNumber?: 1 | 2
+  identityUsername?: string
+  execution?: MobileExecutionState | null
+  lastFailureScreenshotKey?: string | null
 }
 export interface RecoveryCandidate extends BufferPostSummary {
   captionMatches: boolean

@@ -3,7 +3,7 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { mediaKindFor, mediaProxyUrl } from '@/lib/photos'
 import { EASE_OUT } from '@/components/motion-provider'
-import { CarouselBody, type ProductForCarousel } from './product-carousel-modal'
+import { ContentCarouselBody, type ContentForCarousel } from './content-carousel-modal'
 
 /**
  * The Workspace's centre pane (ADR-0028): ONE Content, and no way to leave it.
@@ -57,12 +57,10 @@ import { CarouselBody, type ProductForCarousel } from './product-carousel-modal'
  */
 const SWAP = { duration: 0.15, ease: EASE_OUT }
 
-export function WorkspaceContent({
-  product,
-  morphLayoutId,
-  onCardClick,
-}: {
-  product: ProductForCarousel
+type WorkspaceContentProps = (
+  | { content: ContentForCarousel; product?: never }
+  | { product: ContentForCarousel; content?: never }
+) & {
   /** Shared-layout id for the morph — carried by the card's own box. */
   morphLayoutId?: string
   /**
@@ -70,9 +68,17 @@ export function WorkspaceContent({
    * dialog morphs back into the thumbnail it grew from (request 2026-09-23).
    */
   onCardClick?: () => void
-}) {
-  const isReel = product.jenis === 'reel' || mediaKindFor(product.videoFilename ?? '') === 'video'
-  const src = mediaProxyUrl(product.videoFilename ?? product.filename)
+}
+
+export function WorkspaceContent({
+  content,
+  product,
+  morphLayoutId,
+  onCardClick,
+}: WorkspaceContentProps) {
+  const contentItem = (content ?? product)!
+  const isReel = contentItem.jenis === 'reel' || mediaKindFor(contentItem.videoFilename ?? '') === 'video'
+  const src = mediaProxyUrl(contentItem.videoFilename ?? contentItem.filename)
 
   return (
     // `items-stretch`, not `items-center`: a centred flex child does not
@@ -126,7 +132,7 @@ export function WorkspaceContent({
                 dip out of the pane's FIRST paint — the morph flies in opaque. */}
             <AnimatePresence initial={false} mode="wait">
               <motion.video
-                key={product.id}
+                key={contentItem.id}
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
@@ -135,7 +141,7 @@ export function WorkspaceContent({
                 controls
                 playsInline
                 preload="metadata"
-                aria-label={`Video ${product.contentCode ?? ''}`}
+                aria-label={`Video ${contentItem.contentCode ?? ''}`}
                 className="relative z-10 h-full w-full object-contain"
               />
             </AnimatePresence>
@@ -162,7 +168,7 @@ export function WorkspaceContent({
                 component shared with the two dialog surfaces untouched. */}
             <AnimatePresence initial={false} mode="wait">
               <motion.div
-                key={product.id}
+                key={contentItem.id}
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
@@ -179,8 +185,8 @@ export function WorkspaceContent({
                 // for the length of the fade, which is as far as that goes.
                 className="relative h-full w-full"
               >
-                <CarouselBody
-                  products={[product]}
+                <ContentCarouselBody
+                  products={[contentItem]}
                   initialIndex={0}
                   onClose={() => {}}
                   chrome={{ fillHeight: true, hideNavigation: true }}

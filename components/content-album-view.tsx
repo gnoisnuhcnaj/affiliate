@@ -1,9 +1,10 @@
 'use client'
 
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { motion } from 'motion/react'
 import { InView } from '@/components/core/in-view'
+import { MOBILE_FAILURE_OPEN_EVENT } from './mobile-upload-failure-notifications'
 import { ContentGrid, type ContentItem } from './content-grid'
 import { Workspace } from './workspace'
 import type { WorkspaceRow } from '@/lib/workspace-rows'
@@ -72,6 +73,15 @@ export function ContentAlbumView({
     const qs = next.toString()
     router.replace(qs ? `/content?${qs}` : '/content', { scroll: false })
   }, [router, searchParams])
+
+  useEffect(() => {
+    const onOpenFailed = (event: Event) => {
+      const detail = (event as CustomEvent<{ contentId?: string }>).detail
+      if (detail?.contentId) open(detail.contentId)
+    }
+    window.addEventListener(MOBILE_FAILURE_OPEN_EVENT, onOpenFailed)
+    return () => window.removeEventListener(MOBILE_FAILURE_OPEN_EVENT, onOpenFailed)
+  }, [open])
 
   return (
     <InView

@@ -3,14 +3,16 @@ import { eq } from 'drizzle-orm'
 import type { DbConnection } from '@/db'
 import { accounts } from '@/db/schema'
 import { getQueueRow } from './api-auto-schedule'
+import { normalizeUsername } from './auto-schedule'
 import { getProvider } from './automate-tools/registry'
 import { resolveEngineCredential } from './automate-tools/credentials'
 import { ensureLegacyBufferConnection, listBufferConnections, resolveBufferConnection } from './buffer-connections'
 import { toStageClient } from './automate-tools/stage-adapter'
-import { startAutoMain, type StartResult } from './publication-dispatch'
+import { startAutoMain, startMobileMcpMain, usesMobileMcpForRow, type StartResult } from './publication-dispatch'
 import { listProviders } from './automate-tools/registry'
 import { matchesAkun } from './account-connection'
 import { reconcileInFlight, type ReconcileOutcome } from './publication-reconcile'
+import { getAccountDeviceSlotMap } from './workspaces/device-account-slots'
 
 export async function reconcileProviders(db: DbConnection): Promise<ReconcileOutcome[]> {
   const outcomes: ReconcileOutcome[] = []
@@ -38,7 +40,22 @@ export async function dispatchQueueMain(db: DbConnection, queueId: string, expec
   if (!row) return { ok: false, error: 'Baris tidak ditemukan' }
   await ensureLegacyBufferConnection(db)
   const [account] = await db.select().from(accounts).where(eq(accounts.id, row.accountId)).limit(1)
-  if (!account || account.archivedAt || !account.postnifyIntegrationId) return { ok: false, error: 'Akun tujuan tidak tersedia atau belum ditautkan' }
+  if (!account || account.archivedAt) return { ok: false, error: 'Akun tujuan tidak tersedia atau belum ditautkan' }
+  const deviceSlots = await getAccountDeviceSlotMap(db)
+  const deviceSlot = deviceSlots.get(normalizeUsername(account.username)) ?? null
+  if (
+    deviceSlot &&
+    usesMobileMcpForRow({
+      platform: row.platform,
+      providerId: account.automateTool,
+      integrationId: account.postnifyIntegrationId,
+      connectionStatus: account.postnifyStatus,
+      deviceSlot,
+    })
+  ) {
+    return startMobileMcpMain(db, queueId, { deviceSlot, expectedRevision, scheduledAt })
+  }
+  if (!account.postnifyIntegrationId) return { ok: false, error: 'Akun tujuan tidak tersedia atau belum ditautkan' }
   const provider = getProvider(account.automateTool)
   if (!provider) return { ok: false, error: 'Automate Tools tidak dikenal' }
   const buffer = provider.id === 'buffer' ? await resolveBufferConnection(db, account.bufferConnectionId) : null

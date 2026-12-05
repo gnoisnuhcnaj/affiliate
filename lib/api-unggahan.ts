@@ -15,6 +15,7 @@ import {
   unggahanCartProducts,
   unggahanProducts,
   unggahans,
+  workspaceDevices,
 } from '@/db/schema'
 import { libraryItemLabel } from './photos'
 import type { RegisteredTag } from './tag-registry'
@@ -248,6 +249,12 @@ export interface UnggahanView {
   lastSyncAttemptAt?: string | null
   lastSyncCompletedAt?: string | null
   lastSyncError?: string | null
+  /** Execution provider (`'mobile-mcp'`, `'buffer'`, `'postnify'`, etc.), when uploaded automatically. */
+  providerId?: string | null
+  /** Bound physical Android device id when uploaded via Mobile MCP. */
+  mobileDeviceId?: string | null
+  /** Friendly HP name when uploaded via Mobile MCP. */
+  mobileDeviceName?: string | null
 }
 
 /** All Unggahan rows, newest upload first — enriched for the tracking table. */
@@ -258,7 +265,7 @@ export async function listUnggahans(db: DbConnection): Promise<UnggahanView[]> {
   const creatorNames = new Map((await listCreators(db)).map((creator) => [creator.id, creator.name]))
   // Every lookup below only needs `db` (or an id it already has), so they run
   // concurrently instead of queueing six round-trips on every /uploaded render.
-  const [rows, photoRows, accountRows, productRows, assetProductRows, memberRows, attemptRows, commentStageRows, cartRows] = await Promise.all([
+  const [rows, photoRows, accountRows, productRows, assetProductRows, memberRows, attemptRows, commentStageRows, cartRows, deviceRows] = await Promise.all([
     db.select().from(unggahans).orderBy(desc(unggahans.uploadedAt), desc(unggahans.createdAt)),
     db.select().from(contents),
     db.select().from(accounts),
@@ -314,7 +321,9 @@ export async function listUnggahans(db: DbConnection): Promise<UnggahanView[]> {
     db
       .select({ unggahanId: unggahanCartProducts.unggahanId, productId: unggahanCartProducts.productId })
       .from(unggahanCartProducts),
+    db.select({ id: workspaceDevices.id, name: workspaceDevices.name }).from(workspaceDevices),
   ])
+  const deviceNameById = new Map(deviceRows.map((d) => [d.id, d.name]))
   const photoById = new Map(photoRows.map((p) => [p.id, p]))
   const accountById = new Map(accountRows.map((a) => [a.id, a]))
   // Primary featured product per asset (position 1) feeds the brand · product
@@ -420,6 +429,12 @@ export async function listUnggahans(db: DbConnection): Promise<UnggahanView[]> {
       lastSyncAttemptAt: u.lastSyncAttemptAt,
       lastSyncCompletedAt: u.lastSyncCompletedAt,
       lastSyncError: u.lastSyncError,
+      providerId: u.providerId ?? null,
+      mobileDeviceId: u.providerId === 'mobile-mcp' ? (u.providerAccountId ?? null) : null,
+      mobileDeviceName:
+        u.providerId === 'mobile-mcp' && u.providerAccountId
+          ? (deviceNameById.get(u.providerAccountId) ?? 'HP Kantor')
+          : null,
     }
   })
 }

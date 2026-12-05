@@ -1,5 +1,8 @@
 'use client'
 
+import { useMemo, useState } from 'react'
+import { TriangleAlertIcon } from 'lucide-react'
+import { Badge } from '@/components/reui/badge'
 import { cn } from '@/lib/utils'
 import { BorderTrail } from '@/components/core/border-trail'
 import { ContentCardMedia } from './content-grid'
@@ -123,33 +126,83 @@ export function WorkspaceList({
   rows,
   selectedId,
   onSelect,
+  issueContentIds,
 }: {
   rows: WorkspaceRow[]
   selectedId: string | null
   onSelect: (contentId: string) => void
+  /** Contents with at least one failed or uncertain (`unknown`) upload stage. */
+  issueContentIds?: ReadonlySet<string>
 }) {
   // Null until the client settles "today", so the freshness badge never causes
   // a hydration mismatch (same rule as the grid).
   const now = useBusinessNow()
+  const [onlyIssues, setOnlyIssues] = useState(false)
+
+  const rowHasIssue = useMemo(
+    () => (row: WorkspaceRow) =>
+      issueContentIds
+        ? issueContentIds.has(row.contentId)
+        : row.chips.some((chip) => chip.state === 'failed'),
+    [issueContentIds],
+  )
+
+  const issueCount = useMemo(
+    () => rows.filter(rowHasIssue).length,
+    [rows, rowHasIssue],
+  )
+
+  const visibleRows = useMemo(
+    () => (onlyIssues ? rows.filter(rowHasIssue) : rows),
+    [onlyIssues, rows, rowHasIssue],
+  )
 
   if (rows.length === 0) {
     return <p className="text-sm text-muted-foreground">Belum ada konten di library.</p>
   }
 
   return (
-    // The scrollbar sits ON the pane's border: the scroller is pulled out by
-    // the pane's whole right padding (`-mr-6`), so the bar's right edge lands
-    // on the border line rather than floating 14px inside it.
-    //
-    // `pr-4` is then the SMALLEST padding that keeps the card's own 24px
-    // intact: the bar (10px) plus this (14px) together fill the 24px, so the
-    // card still stops at the same place from either edge — measured 25/25.
-    // Padding for the bar without pulling the scroller out would count it twice
-    // and push the card 10px too far left; pulling the scroller out without
-    // padding would run the card underneath the bar.
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
+      {(issueCount > 0 || onlyIssues) && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setOnlyIssues(false)}
+            aria-pressed={!onlyIssues}
+            className={cn(
+              'rounded-md border px-2 py-1 text-xs font-medium transition-colors',
+              !onlyIssues
+                ? 'border-foreground/20 bg-accent text-foreground'
+                : 'border-border bg-background text-muted-foreground hover:text-foreground',
+            )}
+          >
+            Semua ({rows.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setOnlyIssues(true)}
+            aria-pressed={onlyIssues}
+            className={cn(
+              'inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium transition-colors',
+              onlyIssues
+                ? 'border-destructive/40 bg-destructive/15 text-destructive'
+                : 'border-destructive/30 bg-background text-destructive hover:bg-destructive/10',
+            )}
+          >
+            <TriangleAlertIcon className="size-3" aria-hidden="true" />
+            Gagal ({issueCount})
+          </button>
+        </div>
+      )}
+      {visibleRows.length === 0 ? (
+        <p className="text-xs text-muted-foreground">
+          Tidak ada konten berstatus gagal atau perlu cek HP.
+        </p>
+      ) : (
     <div className="-mr-6 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pr-4">
-      {rows.map((row) => {
+      {visibleRows.map((row) => {
         const selected = row.contentId === selectedId
+        const hasIssue = rowHasIssue(row)
         return (
           // A wrapper, not the button itself: the backlog mark below is a SECOND
           // control, and a button inside a button is invalid — measured, the
@@ -215,15 +268,22 @@ export function WorkspaceList({
 
             {/* Every platform, always, in the project's fixed order: the eye
                 learns the column once instead of re-reading each card. */}
-            <div className="flex items-center gap-2 px-2 pb-1">
+            <div className="flex flex-wrap items-center gap-2 px-2 pb-1">
               {row.chips.map((chip) => (
                 <PlatformChip key={chip.platform} platform={chip.platform} state={chip.state} />
               ))}
+              {hasIssue && (
+                <Badge variant="destructive-light" size="xs" className="ml-auto">
+                  Gagal
+                </Badge>
+              )}
             </div>
             </button>
           </div>
         )
       })}
+    </div>
+      )}
     </div>
   )
 }

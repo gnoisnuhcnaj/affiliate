@@ -24,7 +24,7 @@ import {
 import { DataGridColumnHeader } from '@/components/reui/data-grid/data-grid-column-header'
 import { DataGridScrollArea } from '@/components/reui/data-grid/data-grid-scroll-area'
 import { DataGridTableVirtual } from '@/components/reui/data-grid/data-grid-table-virtual'
-import { ProductCarouselModal } from './product-carousel-modal'
+import { ContentCarouselModal, type ContentForCarousel } from './content-carousel-modal'
 import type { ContentItem } from './content-grid'
 import {
   CREATION_METHOD_LABELS,
@@ -46,7 +46,7 @@ export function ContentTableView({ contents }: { contents: ContentItem[] }) {
   // derivations were rebuilt on every render (they only change with `contents`),
   // matching how content-grid.tsx already does it.
   const imageItems = useMemo(() => contents.filter((p) => p.jenis !== 'reel'), [contents])
-  const modalItems = useMemo(
+  const modalItems = useMemo<ContentForCarousel[]>(
     () =>
       imageItems.map((p) => ({
         ...p,
@@ -354,7 +354,7 @@ export function ContentTableView({ contents }: { contents: ContentItem[] }) {
 
       {/* Same carousel modal as Gallery view */}
       {showCarousel && (
-        <ProductCarouselModal
+        <ContentCarouselModal
           products={modalItems}
           initialIndex={selectedSlideIndex}
           onClose={() => setShowCarousel(false)}

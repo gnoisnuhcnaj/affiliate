@@ -9,6 +9,7 @@ GRANT INSERT ON public.workspace_bridges TO affiliate_internal_inventory_browser
 GRANT UPDATE (credential_hash, pairing_hash, pairing_expires_at, revoked_at, generation)
   ON public.workspace_bridges TO affiliate_internal_inventory_browser;
 GRANT UPDATE (state, fence) ON public.workspace_devices TO affiliate_internal_inventory_browser;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.workspace_device_account_slots TO affiliate_internal_inventory_browser;
 GRANT SELECT (workspace_id, device_id, status), UPDATE (status)
   ON public.workspace_device_jobs TO affiliate_internal_inventory_browser;
 COMMIT;

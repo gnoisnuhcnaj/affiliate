@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { RefreshCw, MoreVertical } from 'lucide-react'
+import { RefreshCw, MoreVertical, Smartphone } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   AlertDialog,
@@ -41,7 +41,7 @@ import {
 import { DataGridColumnHeader } from '@/components/reui/data-grid/data-grid-column-header'
 import { DataGridScrollArea } from '@/components/reui/data-grid/data-grid-scroll-area'
 import { DataGridTableVirtual } from '@/components/reui/data-grid/data-grid-table-virtual'
-import type { AccountView } from '@/lib/api-accounts'
+import type { AccountView, TikTokCartStatus } from '@/lib/api-accounts'
 import { MobileNavigationAvatar } from '@/components/mobile-navigation'
 import { useCurrentUser } from '@/hooks/use-current-user'
 import { canManageDeviceConnections, hasPagePermission } from '@/lib/pages'
@@ -238,12 +238,45 @@ export function AccountRegistryPanel() {
       unlink: (account: AccountView) => { if (canManage) setPendingUnlink(account) },
       archive: (account: AccountView) => { if (canManage) setPendingArchive(account) },
       restore: (account: AccountView) => { if (canManage) void restore(account) },
+      reviewTikTokCart: (account: AccountView, nextStatus: TikTokCartStatus) => {
+        if (!canEdit) return
+        void (async () => {
+          try {
+            const res = await fetch(`${ACCOUNTS_API}/${account.id}`, {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ tiktokCartStatus: nextStatus }),
+            })
+            if (!res.ok) {
+              const data = (await res.json().catch(() => null)) as { error?: string } | null
+              toast.error(data?.error ?? 'Gagal memperbarui status keranjang TikTok')
+              return
+            }
+            const label =
+              nextStatus === 'ready'
+                ? 'Siap Keranjang'
+                : nextStatus === 'not_ready'
+                  ? 'Belum Siap Keranjang'
+                  : 'Belum Direview'
+            toast.success(`Status keranjang @${account.username.replace(/^@+/, '')} → ${label}`)
+            void load()
+          } catch {
+            toast.error('Gagal memperbarui status keranjang TikTok')
+          }
+        })()
+      },
     }),
     [canEdit, canManage],
   )
 
   return (
-    <Tabs defaultValue="akun" className="flex flex-col gap-4">
+    <Tabs
+      defaultValue="akun"
+      onValueChange={(value) => {
+        if (value === 'akun') void load()
+      }}
+      className="flex flex-col gap-4"
+    >
       {/* The page title sits ABOVE the tabs so it stays put when the reader
           switches tabs — a heading that vanished with its tab would read as a
           different page.
@@ -419,6 +452,7 @@ interface AccountTableActions {
   unlink: (account: AccountView) => void
   archive: (account: AccountView) => void
   restore: (account: AccountView) => void
+  reviewTikTokCart: (account: AccountView, status: TikTokCartStatus) => void
 }
 
 /**
@@ -577,6 +611,26 @@ function AccountTable({
         minSize: 130,
       },
       {
+        id: 'deviceSlot',
+        header: ({ column }) => <DataGridColumnHeader title="Perangkat HP" column={column} visibility />,
+        cell: ({ row }) => {
+          const slot = row.original.deviceSlot
+          if (!slot) return <span className="text-muted-foreground">—</span>
+          return (
+            <Badge variant={slot.deviceState === 'device' ? 'success-light' : 'outline'} className="gap-1">
+              <Smartphone className="size-3" aria-hidden="true" />
+              <span className="truncate">
+                {slot.deviceName} · Slot {slot.slotNumber}/2
+              </span>
+            </Badge>
+          )
+        },
+        accessorFn: (a) => (a.deviceSlot ? `${a.deviceSlot.deviceName} ${a.deviceSlot.slotNumber}` : ''),
+        sortFn: 'text',
+        size: 180,
+        minSize: 150,
+      },
+      {
         accessorKey: 'persona',
         id: 'persona',
         header: ({ column }) => <DataGridColumnHeader title="Persona" column={column} visibility />,
@@ -638,6 +692,57 @@ function AccountTable({
         accessorFn: (a) => a.platform === 'tiktok' || a.platform === 'shopee' ? a.commissionVerified : 'skip',
         sortFn: 'text',
         size: 170,
+        minSize: 140,
+      },
+      {
+        id: 'tiktokCartStatus',
+        header: ({ column }) => <DataGridColumnHeader title="Keranjang TikTok" column={column} visibility />,
+        cell: ({ row }) => {
+          const a = row.original
+          if (a.platform !== 'tiktok') return <span className="text-muted-foreground">—</span>
+          const variant =
+            a.tiktokCartStatus === 'ready'
+              ? ('success-light' as const)
+              : a.tiktokCartStatus === 'not_ready'
+                ? ('warning-light' as const)
+                : ('secondary' as const)
+          const label =
+            a.tiktokCartStatus === 'ready'
+              ? 'Siap Keranjang'
+              : a.tiktokCartStatus === 'not_ready'
+                ? 'Belum Siap'
+                : 'Belum Direview'
+          if (!canEdit || a.archivedAt) {
+            return <Badge variant={variant}>{label}</Badge>
+          }
+          return (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  className="inline-flex cursor-pointer items-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  title="Review kesiapan keranjang kuning akun TikTok"
+                >
+                  <Badge variant={variant}>{label}</Badge>
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start">
+                <DropdownMenuItem onClick={() => actions.reviewTikTokCart(a, 'ready')}>
+                  Siap Keranjang
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => actions.reviewTikTokCart(a, 'not_ready')}>
+                  Belum Siap Keranjang
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => actions.reviewTikTokCart(a, 'unreviewed')}>
+                  Belum Direview
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )
+        },
+        accessorFn: (a) => (a.platform === 'tiktok' ? a.tiktokCartStatus : ''),
+        sortFn: 'text',
+        size: 165,
         minSize: 140,
       },
     ]

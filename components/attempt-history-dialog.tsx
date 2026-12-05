@@ -11,7 +11,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Badge } from '@/components/ui/badge'
-import type { AttemptData, UnggahanData } from './new-unggahan-dialog'
+import type { UploadedData } from './uploaded-form-dialog'
 
 /** Stage names, mirroring lib/publication-stages.ts — 'cart' only on legacy rows. */
 const KIND_LABELS: Record<string, string> = {
@@ -45,7 +45,7 @@ export function AttemptHistoryDialog({
   open,
   onOpenChange,
 }: {
-  unggahan: UnggahanData | null
+  unggahan: UploadedData | null
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {

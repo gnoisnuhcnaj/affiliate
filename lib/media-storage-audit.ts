@@ -1,5 +1,15 @@
 import type { DbConnection } from '@/db'
-import { autoSchedulePublications, contents, contentSlides, products, productPhotos, tasks } from '@/db/schema'
+import {
+  autoSchedulePublications,
+  autoScheduleStages,
+  contents,
+  contentSlides,
+  mobileDeviceExecutionLogs,
+  products,
+  productPhotos,
+  tasks,
+  tiktokCartJobs,
+} from '@/db/schema'
 import { safePhotoFilename } from './photos'
 import type { StorageProbe } from './r2'
 
@@ -33,13 +43,16 @@ export function buildMediaInventory(references: MediaReference[], warnings: Inve
 
 /** Project only references, never credentials or media bytes. No DB writes. */
 export async function readMediaInventory(db: DbConnection): Promise<MediaInventory> {
-  const [contentRows, slides, productRows, extraPhotos, screenshots, publications] = await Promise.all([
+  const [contentRows, slides, productRows, extraPhotos, screenshots, publications, stageSnapshots, cartJobShots, execLogShots] = await Promise.all([
     db.select({ id: contents.id, kind: contents.jenis, filename: contents.filename, video: contents.videoFilename }).from(contents),
     db.select({ id: contentSlides.id, filename: contentSlides.filename }).from(contentSlides),
     db.select({ id: products.id, filename: products.photoFilename }).from(products),
     db.select({ id: productPhotos.id, filename: productPhotos.filename }).from(productPhotos),
     db.select({ id: tasks.id, filename: tasks.failureScreenshot }).from(tasks),
     db.select({ id: autoSchedulePublications.id, snapshot: autoSchedulePublications.snapshot }).from(autoSchedulePublications),
+    db.select({ id: autoScheduleStages.id, snapshot: autoScheduleStages.submissionSnapshot }).from(autoScheduleStages),
+    db.select({ id: tiktokCartJobs.id, screenshot: tiktokCartJobs.failureScreenshotKey }).from(tiktokCartJobs),
+    db.select({ id: mobileDeviceExecutionLogs.id, screenshot: mobileDeviceExecutionLogs.failureScreenshotKey }).from(mobileDeviceExecutionLogs),
   ])
   const refs: MediaReference[] = []
   const warnings: InventoryWarning[] = []
@@ -69,6 +82,18 @@ export async function readMediaInventory(db: DbConnection): Promise<MediaInvento
       }
       add('auto_schedule_publications', row.id, `snapshot.mediaKeys[${index}]`, key, true)
     }
+  }
+  for (const row of stageSnapshots) {
+    const key = row.snapshot?.lastFailureScreenshotKey
+    if (typeof key === 'string' && key.length > 0) {
+      add('auto_schedule_stages', row.id, 'submission_snapshot.lastFailureScreenshotKey', key)
+    }
+  }
+  for (const row of cartJobShots) {
+    if (row.screenshot) add('tiktok_cart_jobs', row.id, 'failure_screenshot_key', row.screenshot)
+  }
+  for (const row of execLogShots) {
+    if (row.screenshot) add('mobile_device_execution_logs', row.id, 'failure_screenshot_key', row.screenshot, true)
   }
   return buildMediaInventory(refs, warnings)
 }

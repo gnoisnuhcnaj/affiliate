@@ -15,6 +15,7 @@ GRANT UPDATE (credential_hash, pairing_hash, pairing_expires_at, revoked_at, gen
   ON public.workspace_bridges TO affiliate_inventory_web;
 GRANT SELECT ON public.workspace_devices TO affiliate_inventory_web;
 GRANT UPDATE (state, fence) ON public.workspace_devices TO affiliate_inventory_web;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.workspace_device_account_slots TO affiliate_inventory_web;
 GRANT SELECT (workspace_id, device_id, status), UPDATE (status)
   ON public.workspace_device_jobs TO affiliate_inventory_web;
 -- reserveAgentAttempt stores the durable pairing budget here; RLS remains enabled.

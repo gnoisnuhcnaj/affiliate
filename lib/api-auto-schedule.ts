@@ -794,7 +794,7 @@ export async function buildQueueForContent(db: DbConnection, contentId: string):
 export async function ensureQueueRowForPlatform(
   db: DbConnection,
   contentId: string,
-  platform: AutoSchedulePlatform,
+  platform: AutoSchedulePlatform | 'tiktok',
 ): Promise<string | null> {
   const candidates = await buildCandidatesForContent(db, contentId)
   if (candidates.length === 0) return null
@@ -839,7 +839,10 @@ export async function ensureQueueRowForPlatform(
       caption: candidate.captionTemplate,
       productIds: JSON.stringify(candidate.productIds),
       scheduledFor: candidate.today ?? businessDateToday(),
-      status: publication && platform === 'shopee' ? 'completed' : 'pending',
+      status:
+        publication && (platform === 'shopee' || platform === 'instagram' || platform === 'tiktok')
+          ? 'completed'
+          : 'pending',
       publishedUrl: publication?.linkUpload ?? null,
       unggahanId: publication?.id ?? null,
     })

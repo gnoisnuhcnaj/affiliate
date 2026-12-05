@@ -497,6 +497,9 @@ export const accounts = pgTable(
      */
     ktpName: text('ktp_name'),
     ktpNumber: text('ktp_number'),
+    /** Review readiness for attaching TikTok Shop yellow cart: 'unreviewed' | 'not_ready' | 'ready'. */
+    tiktokCartStatus: text('tiktok_cart_status').notNull().default('unreviewed'),
+    tiktokCartReviewedAt: text('tiktok_cart_reviewed_at'),
   },
   (table) => [
     uniqueIndex('accounts_workspace_id_unique').on(table.workspaceId, table.id),
@@ -1488,6 +1491,10 @@ export const workspaceDevices = pgTable('workspace_devices', {
   fence: integer('fence').notNull().default(0),
   activeJobId: text('active_job_id'),
   leaseExpiresAt: text('lease_expires_at'),
+  batteryPercent: integer('battery_percent'),
+  freeStorageMb: integer('free_storage_mb'),
+  screenLocked: boolean('screen_locked'),
+  telemetryUpdatedAt: text('telemetry_updated_at'),
 }, table => [
   uniqueIndex('workspace_devices_scope_unique').on(table.workspaceId, table.id),
   uniqueIndex('workspace_devices_bridge_serial_unique').on(table.bridgeId, table.serial),
@@ -1507,6 +1514,104 @@ export const workspaceDeviceBindings = pgTable('workspace_device_bindings', {
   foreignKey({ name: 'workspace_binding_account_fk', columns: [table.workspaceId, table.accountId], foreignColumns: [accounts.workspaceId, accounts.id] }),
   pgPolicy('workspace_device_bindings_scope', { for: 'all', using: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')`, withCheck: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')` }),
 ]).enableRLS()
+
+/**
+ * Akun Konten identity slots bound to a physical mobile device (max 2 per device).
+ * One cross-platform identity (e.g. sliceoflivou across TikTok/IG/FB/Shopee) occupies 1 slot.
+ */
+export const workspaceDeviceAccountSlots = pgTable('workspace_device_account_slots', {
+  workspaceId: text('workspace_id').notNull(),
+  deviceId: text('device_id').notNull(),
+  identityUsername: text('identity_username').notNull(),
+  slotNumber: integer('slot_number').notNull(),
+  createdAt: text('created_at').notNull().$defaultFn(nowIso),
+  updatedAt: text('updated_at').notNull().$defaultFn(nowIso),
+}, table => [
+  primaryKey({ columns: [table.workspaceId, table.identityUsername] }),
+  uniqueIndex('workspace_device_account_slots_device_slot_unique').on(table.workspaceId, table.deviceId, table.slotNumber),
+  foreignKey({ name: 'workspace_device_slots_device_fk', columns: [table.workspaceId, table.deviceId], foreignColumns: [workspaceDevices.workspaceId, workspaceDevices.id] }),
+  check('workspace_device_account_slots_slot_check', sql`${table.slotNumber} in (1, 2)`),
+  check('workspace_device_account_slots_identity_check', sql`length(btrim(${table.identityUsername})) > 0`),
+  pgPolicy('workspace_device_account_slots_scope', { for: 'all', using: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')`, withCheck: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')` }),
+]).enableRLS()
+
+/**
+ * Delayed TikTok shopping cart attachment jobs scheduled onto a bound physical Android device.
+ * Kept separate from `auto_schedule_stages` to preserve ADR-0026 (cart is never a publication stage).
+ */
+export const tiktokCartJobs = pgTable(
+  'tiktok_cart_jobs',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id').references((): AnyPgColumn => workspaces.id, { onDelete: 'restrict' }),
+    unggahanId: text('unggahan_id')
+      .notNull()
+      .references(() => unggahans.id, { onDelete: 'cascade' }),
+    contentId: text('content_id')
+      .notNull()
+      .references(() => contents.id, { onDelete: 'cascade' }),
+    accountId: text('account_id')
+      .notNull()
+      .references(() => accounts.id, { onDelete: 'cascade' }),
+    deviceId: text('device_id').notNull(),
+    scheduledAt: text('scheduled_at').notNull(),
+    /** 'scheduled' | 'running' | 'completed' | 'failed' | 'unknown' | 'missed' | 'canceled' */
+    status: text('status').notNull().default('scheduled'),
+    attemptNumber: integer('attempt_number').notNull().default(1),
+    claimHash: text('claim_hash'),
+    fence: integer('fence'),
+    /** 'claimed' | 'running' | null */
+    executionState: text('execution_state'),
+    leaseExpiresAt: text('lease_expires_at'),
+    failureCode: text('failure_code'),
+    failureMessage: text('failure_message'),
+    failureScreenshotKey: text('failure_screenshot_key'),
+    startedAt: text('started_at'),
+    completedAt: text('completed_at'),
+    createdAt: text('created_at').notNull().$defaultFn(nowIso),
+    updatedAt: text('updated_at').notNull().$defaultFn(nowIso),
+  },
+  (table) => [
+    index('tiktok_cart_jobs_device_schedule_idx').on(table.deviceId, table.status, table.scheduledAt),
+    index('tiktok_cart_jobs_unggahan_idx').on(table.unggahanId),
+  ],
+)
+
+/**
+ * Append-only execution audit trail for Mobile MCP uploads and delayed TikTok cart jobs.
+ */
+export const mobileDeviceExecutionLogs = pgTable(
+  'mobile_device_execution_logs',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id'),
+    deviceId: text('device_id').notNull(),
+    deviceName: text('device_name').notNull(),
+    slotNumber: integer('slot_number'),
+    /** 'content_upload' | 'tiktok_cart' */
+    jobKind: text('job_kind').notNull().default('content_upload'),
+    targetId: text('target_id').notNull(),
+    contentId: text('content_id'),
+    contentCode: text('content_code'),
+    platform: text('platform').notNull(),
+    accountUsername: text('account_username').notNull(),
+    scheduledAt: text('scheduled_at'),
+    startedAt: text('started_at'),
+    finishedAt: text('finished_at').notNull(),
+    durationMs: integer('duration_ms'),
+    /** 'published' | 'cart_attached' | 'failed' | 'uncertain' | 'missed' */
+    outcome: text('outcome').notNull(),
+    resultUrl: text('result_url'),
+    failureCode: text('failure_code'),
+    failureMessage: text('failure_message'),
+    failureScreenshotKey: text('failure_screenshot_key'),
+    createdAt: text('created_at').notNull().$defaultFn(nowIso),
+  },
+  (table) => [
+    index('mobile_exec_logs_device_idx').on(table.deviceId, table.createdAt),
+    index('mobile_exec_logs_created_idx').on(table.createdAt),
+  ],
+)
 
 export const workspaceDeviceJobs = pgTable('workspace_device_jobs', {
   id: text('id').primaryKey(),

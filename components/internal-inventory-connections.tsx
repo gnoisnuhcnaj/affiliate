@@ -8,10 +8,13 @@ import {
   Info,
   Monitor,
   MoreVertical,
+  Plus,
   RefreshCw,
   Smartphone,
   Trash2,
+  Unlink,
 } from 'lucide-react'
+import { toast } from 'sonner'
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/reui/alert'
 import { Badge } from '@/components/reui/badge'
 import { IconTile } from '@/components/reui/icon-tile'
@@ -41,9 +44,17 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -56,6 +67,13 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useCurrentUser } from '@/hooks/use-current-user'
 import { InternalInventorySetup } from './internal-inventory-setup'
 import { NativeAgentAccess } from './native-agent-access'
+import {
+  MAX_ACCOUNTS_PER_DEVICE,
+  type AccountIdentityDeviceView,
+  type DeviceAccountSlotView,
+  type DeviceHealthTelemetryView,
+  type WorkspaceDeviceAccountSlotsResponse,
+} from '@/lib/device-slot-types'
 
 type Device = {
   id: string
@@ -87,6 +105,7 @@ type ConnectionStatus = {
 }
 
 const endpoint = '/api/internal-inventory/connections'
+const slotsEndpoint = '/api/internal-inventory/device-slots'
 
 const recent = (value: string | null, now: number) =>
   !!value && now - Date.parse(value) >= 0 && now - Date.parse(value) < 30_000
@@ -119,6 +138,12 @@ function getConnectionStatus(connection: Connection, now: number): ConnectionSta
 export function InternalInventoryConnections() {
   const { user } = useCurrentUser()
   const [connections, setConnections] = useState<Connection[]>([])
+  const [slotsByDevice, setSlotsByDevice] = useState<Record<string, DeviceAccountSlotView[]>>({})
+  const [deviceHealthByDevice, setDeviceHealthByDevice] = useState<
+    Record<string, DeviceHealthTelemetryView>
+  >({})
+  const [identities, setIdentities] = useState<AccountIdentityDeviceView[]>([])
+  const [maxSlotsPerDevice, setMaxSlotsPerDevice] = useState(MAX_ACCOUNTS_PER_DEVICE)
   const [installerVersion, setInstallerVersion] = useState<string | null>(null)
   const [now, setNow] = useState(0)
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -133,14 +158,31 @@ export function InternalInventoryConnections() {
   const [dialogError, setDialogError] = useState('')
   const [revokeError, setRevokeError] = useState('')
   const [revoking, setRevoking] = useState<Connection | null>(null)
+  const [assignTarget, setAssignTarget] = useState<{ device: Device; slotNumber: 1 | 2 } | null>(null)
+  const [selectedIdentity, setSelectedIdentity] = useState('')
+  const [assignAttempted, setAssignAttempted] = useState(false)
+  const [assignError, setAssignError] = useState('')
+  const [unassignTarget, setUnassignTarget] = useState<{
+    deviceName: string
+    slot: DeviceAccountSlotView
+  } | null>(null)
+  const [unassignError, setUnassignError] = useState('')
 
   const load = useCallback(async () => {
     try {
-      const response = await fetch(endpoint, { cache: 'no-store' })
+      const [response, slotsResponse] = await Promise.all([
+        fetch(endpoint, { cache: 'no-store' }),
+        fetch(slotsEndpoint, { cache: 'no-store' }).catch(() => null),
+      ])
       if (!response.ok) {
         setConnections([])
+        setSlotsByDevice({})
+        setDeviceHealthByDevice({})
+        setIdentities([])
         setPairing(null)
         setRevoking(null)
+        setAssignTarget(null)
+        setUnassignTarget(null)
         setDialogOpen(false)
         if (response.status === 503) {
           setErrorKind('unavailable')
@@ -156,6 +198,36 @@ export function InternalInventoryConnections() {
       }
       const data = (await response.json()) as { connections: Connection[]; installerVersion?: string }
       if (!Array.isArray(data.connections)) throw new Error()
+      if (slotsResponse?.ok) {
+        const slotData = (await slotsResponse.json().catch(() => null)) as
+          | Partial<WorkspaceDeviceAccountSlotsResponse>
+          | null
+        if (
+          slotData &&
+          Array.isArray(slotData.identities) &&
+          slotData.slotsByDevice &&
+          typeof slotData.slotsByDevice === 'object'
+        ) {
+          setSlotsByDevice(slotData.slotsByDevice)
+          setDeviceHealthByDevice(
+            slotData.deviceHealthByDevice && typeof slotData.deviceHealthByDevice === 'object'
+              ? slotData.deviceHealthByDevice
+              : {},
+          )
+          setIdentities(slotData.identities)
+          if (typeof slotData.maxSlotsPerDevice === 'number') {
+            setMaxSlotsPerDevice(slotData.maxSlotsPerDevice)
+          }
+        } else {
+          setSlotsByDevice({})
+          setDeviceHealthByDevice({})
+          setIdentities([])
+        }
+      } else {
+        setSlotsByDevice({})
+        setDeviceHealthByDevice({})
+        setIdentities([])
+      }
       setInstallerVersion(data.installerVersion ?? null)
       setConnections(data.connections)
       setNow(Date.now())
@@ -163,8 +235,13 @@ export function InternalInventoryConnections() {
       setLoadError('')
     } catch {
       setConnections([])
+      setSlotsByDevice({})
+      setDeviceHealthByDevice({})
+      setIdentities([])
       setPairing(null)
       setRevoking(null)
+      setAssignTarget(null)
+      setUnassignTarget(null)
       setErrorKind('other')
       setLoadError('Status koneksi belum dapat dimuat. Periksa sesi dan coba lagi.')
     } finally {
@@ -238,6 +315,77 @@ export function InternalInventoryConnections() {
     }
   }
 
+  const openAssignDialog = (device: Device, slotNumber: 1 | 2) => {
+    setAssignTarget({ device, slotNumber })
+    setSelectedIdentity('')
+    setAssignAttempted(false)
+    setAssignError('')
+  }
+
+  const assignSlot = async () => {
+    if (!assignTarget) return
+    setAssignAttempted(true)
+    setAssignError('')
+    if (!selectedIdentity) return
+    setBusy(true)
+    try {
+      const response = await fetch(slotsEndpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'assign',
+          deviceId: assignTarget.device.id,
+          identityUsername: selectedIdentity,
+          slotNumber: assignTarget.slotNumber,
+        }),
+      })
+      const result = (await response.json().catch(() => null)) as { error?: string } | null
+      if (!response.ok) {
+        setAssignError(result?.error ?? 'Gagal memasang akun ke HP.')
+        return
+      }
+      toast.success(
+        `Akun @${selectedIdentity} dipasang ke ${assignTarget.device.name} (Slot ${assignTarget.slotNumber}/${maxSlotsPerDevice}).`,
+      )
+      setAssignTarget(null)
+      setSelectedIdentity('')
+      setAssignAttempted(false)
+      await load()
+    } catch {
+      setAssignError('Gagal memasang akun ke HP. Muat ulang status sebelum mencoba kembali.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const unassignSlot = async () => {
+    if (!unassignTarget) return
+    setBusy(true)
+    setUnassignError('')
+    try {
+      const response = await fetch(slotsEndpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'unassign',
+          identityUsername: unassignTarget.slot.identityUsername,
+        }),
+      })
+      const result = (await response.json().catch(() => null)) as { error?: string } | null
+      if (!response.ok) {
+        setUnassignError(result?.error ?? 'Gagal melepas akun dari HP.')
+        return
+      }
+      toast.success(`Akun @${unassignTarget.slot.identityUsername} dilepas dari ${unassignTarget.deviceName}.`)
+      setUnassignTarget(null)
+      await load()
+    } catch {
+      setUnassignError('Gagal melepas akun dari HP. Coba lagi.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const download = () => {
     if (!pairing || Date.parse(pairing.expiresAt) <= Date.now()) {
       setDialogError('Kode pairing kedaluwarsa. Buat koneksi baru.')
@@ -282,6 +430,8 @@ export function InternalInventoryConnections() {
   }
 
   const invalidName = attempted && (!name.trim() || name.trim().length > 100)
+  const unassignedIdentities = identities.filter((item) => !item.deviceId)
+  const assignInvalid = assignAttempted && !selectedIdentity
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -395,31 +545,171 @@ export function InternalInventoryConnections() {
                     </div>
 
                     {connection.devices.length > 0 && (
-                      <div className="flex min-w-0 flex-col gap-1.5 border-t border-border/60 pt-2.5">
+                      <div className="flex min-w-0 flex-col gap-2 border-t border-border/60 pt-2.5">
                         {connection.devices.map(device => {
                           const ready =
                             !connection.revokedAt &&
                             recent(device.lastSeenAt, now) &&
                             device.state === 'device'
+                          const deviceSlots = slotsByDevice[device.id] ?? []
+                          const health = deviceHealthByDevice[device.id]
+                          const hasHealth =
+                            health &&
+                            (health.batteryPercent !== null ||
+                              health.freeStorageMb !== null ||
+                              health.screenLocked !== null)
+                          const usedCount = deviceSlots.length
+                          const isFull = usedCount >= maxSlotsPerDevice
                           return (
                             <div
                               key={device.id}
-                              className="flex min-w-0 items-center justify-between gap-2 rounded-md bg-muted/40 px-2.5 py-1.5"
+                              className="flex min-w-0 flex-col gap-2 rounded-md bg-muted/40 px-2.5 py-2"
                             >
-                              <div className="flex min-w-0 items-center gap-2">
-                                <Smartphone
-                                  className="size-3.5 shrink-0 text-muted-foreground"
-                                  aria-hidden="true"
-                                />
-                                <span className="truncate text-sm text-foreground">{device.name}</span>
+                              <div className="flex min-w-0 items-center justify-between gap-2">
+                                <div className="flex min-w-0 items-center gap-2">
+                                  <Smartphone
+                                    className="size-3.5 shrink-0 text-muted-foreground"
+                                    aria-hidden="true"
+                                  />
+                                  <span className="truncate text-sm font-medium text-foreground">
+                                    {device.name}
+                                  </span>
+                                </div>
+                                <div className="flex shrink-0 items-center gap-1.5">
+                                  <Badge
+                                    variant={isFull ? 'secondary' : 'outline'}
+                                    size="sm"
+                                    className="tabular-nums"
+                                  >
+                                    {isFull
+                                      ? `Penuh (${usedCount}/${maxSlotsPerDevice})`
+                                      : `${usedCount}/${maxSlotsPerDevice} akun`}
+                                  </Badge>
+                                  <Badge
+                                    variant={ready ? 'success-light' : 'outline'}
+                                    size="sm"
+                                    className="shrink-0"
+                                  >
+                                    {ready ? 'Siap' : 'Offline'}
+                                  </Badge>
+                                </div>
                               </div>
-                              <Badge
-                                variant={ready ? 'success-light' : 'outline'}
-                                size="sm"
-                                className="shrink-0"
-                              >
-                                {ready ? 'Siap' : 'Offline'}
-                              </Badge>
+                              {hasHealth && (
+                                <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                                  {health.batteryPercent !== null && (
+                                    <Badge
+                                      variant={
+                                        health.batteryPercent < 15
+                                          ? 'destructive-light'
+                                          : health.batteryPercent < 25
+                                            ? 'warning-light'
+                                            : 'outline'
+                                      }
+                                      size="xs"
+                                      className="tabular-nums"
+                                    >
+                                      Baterai {health.batteryPercent}%
+                                    </Badge>
+                                  )}
+                                  {health.freeStorageMb !== null && (
+                                    <Badge
+                                      variant={health.freeStorageMb < 500 ? 'warning-light' : 'outline'}
+                                      size="xs"
+                                      className="tabular-nums"
+                                    >
+                                      Storage{' '}
+                                      {health.freeStorageMb >= 1024
+                                        ? `${(health.freeStorageMb / 1024).toFixed(1)} GB`
+                                        : `${health.freeStorageMb} MB`}
+                                    </Badge>
+                                  )}
+                                  {health.screenLocked !== null && (
+                                    <Badge
+                                      variant={health.screenLocked ? 'warning-light' : 'success-light'}
+                                      size="xs"
+                                    >
+                                      {health.screenLocked ? 'Layar Terkunci' : 'Layar Siap'}
+                                    </Badge>
+                                  )}
+                                </div>
+                              )}
+
+                              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                                {([1, 2] as const).map((slotNum) => {
+                                  const occupant = deviceSlots.find((s) => s.slotNumber === slotNum)
+                                  if (occupant) {
+                                    return (
+                                      <div
+                                        key={slotNum}
+                                        className="flex min-w-0 items-center justify-between gap-2 rounded border border-border/70 bg-background px-2 py-1.5"
+                                      >
+                                        <div className="flex min-w-0 flex-col gap-0.5">
+                                          <div className="flex min-w-0 items-center gap-1.5">
+                                            <span className="text-[11px] font-medium text-muted-foreground tabular-nums">
+                                              Slot {slotNum}
+                                            </span>
+                                            <span className="truncate text-xs font-medium text-foreground">
+                                              @{occupant.identityUsername}
+                                            </span>
+                                          </div>
+                                          {occupant.platforms.length > 0 && (
+                                            <div className="flex flex-wrap gap-1">
+                                              {occupant.platforms.map((platform) => (
+                                                <Badge key={platform} variant="outline" size="xs">
+                                                  {platform}
+                                                </Badge>
+                                              ))}
+                                            </div>
+                                          )}
+                                        </div>
+                                        {!connection.revokedAt && (
+                                          <Button
+                                            type="button"
+                                            size="xs"
+                                            variant="ghost"
+                                            disabled={busy}
+                                            aria-label={`Lepas @${occupant.identityUsername} dari ${device.name}`}
+                                            onClick={() => {
+                                              setUnassignError('')
+                                              setUnassignTarget({
+                                                deviceName: device.name,
+                                                slot: occupant,
+                                              })
+                                            }}
+                                          >
+                                            <Unlink aria-hidden="true" />
+                                            Lepas
+                                          </Button>
+                                        )}
+                                      </div>
+                                    )
+                                  }
+
+                                  return (
+                                    <div
+                                      key={slotNum}
+                                      className="flex min-w-0 items-center justify-between gap-2 rounded border border-dashed border-border/70 bg-background/60 px-2 py-1.5"
+                                    >
+                                      <span className="text-xs text-muted-foreground tabular-nums">
+                                        Slot {slotNum} · Kosong
+                                      </span>
+                                      {!connection.revokedAt && !isFull && (
+                                        <Button
+                                          type="button"
+                                          size="xs"
+                                          variant="outline"
+                                          disabled={busy}
+                                          aria-label={`Pasang Akun ke ${device.name} Slot ${slotNum}`}
+                                          onClick={() => openAssignDialog(device, slotNum)}
+                                        >
+                                          <Plus aria-hidden="true" />
+                                          Pasang Akun
+                                        </Button>
+                                      )}
+                                    </div>
+                                  )
+                                })}
+                              </div>
                             </div>
                           )
                         })}
@@ -562,6 +852,113 @@ export function InternalInventoryConnections() {
           </Stepper>
         </DialogContent>
       </Dialog>
+
+      <Dialog
+        open={!!assignTarget}
+        onOpenChange={(open) => {
+          if (!busy && !open) {
+            setAssignTarget(null)
+            setAssignError('')
+          }
+        }}
+      >
+        <DialogContent className="min-w-0 sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Pasang Akun ke {assignTarget?.device.name}</DialogTitle>
+            <DialogDescription>
+              Slot {assignTarget?.slotNumber}/{maxSlotsPerDevice} · Maksimal {maxSlotsPerDevice} identitas
+              akun lintas platform per HP.
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            noValidate
+            onSubmit={(event) => {
+              event.preventDefault()
+              void assignSlot()
+            }}
+            className="flex flex-col gap-4"
+          >
+            <Field data-invalid={assignInvalid || undefined}>
+              <FieldLabel htmlFor="device-slot-identity">Akun Konten</FieldLabel>
+              <Select
+                value={selectedIdentity}
+                onValueChange={(value) => {
+                  setSelectedIdentity(value)
+                  setAssignError('')
+                }}
+                disabled={busy}
+              >
+                <SelectTrigger
+                  id="device-slot-identity"
+                  className="w-full"
+                  aria-invalid={assignInvalid || undefined}
+                >
+                  <SelectValue placeholder="Pilih akun yang belum terpasang" />
+                </SelectTrigger>
+                <SelectContent>
+                  {unassignedIdentities.map((identity) => (
+                    <SelectItem key={identity.identityUsername} value={identity.identityUsername}>
+                      @{identity.identityUsername} ({identity.platforms.join(', ')})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {unassignedIdentities.length === 0 && (
+                <p className="text-xs text-muted-foreground">
+                  Semua akun aktif sudah terpasang ke HP atau belum ada akun terdaftar.
+                </p>
+              )}
+              {assignInvalid && <FieldError>Pilih akun yang akan dipasang.</FieldError>}
+              {assignError && <FieldError>{assignError}</FieldError>}
+            </Field>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={() => setAssignTarget(null)}
+              >
+                Batal
+              </Button>
+              <Button type="submit" disabled={busy}>
+                {busy ? 'Menyimpan…' : 'Simpan'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog
+        open={!!unassignTarget}
+        onOpenChange={(open) => {
+          if (!busy && !open) {
+            setUnassignTarget(null)
+            setUnassignError('')
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Lepas akun dari HP?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Akun @{unassignTarget?.slot.identityUsername} akan dilepas dari Slot{' '}
+              {unassignTarget?.slot.slotNumber}/{maxSlotsPerDevice} di {unassignTarget?.deviceName}.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {unassignError && <FieldError>{unassignError}</FieldError>}
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={busy}>Batal</AlertDialogCancel>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={busy}
+              onClick={() => void unassignSlot()}
+            >
+              {busy ? 'Melepas…' : 'Lepas akun'}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog
         open={!!revoking}

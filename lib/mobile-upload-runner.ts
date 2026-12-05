@@ -1,0 +1,1616 @@
+import 'server-only'
+import { createHash, randomBytes } from 'node:crypto'
+import { and, asc, eq, isNotNull, lte, sql } from 'drizzle-orm'
+import { nanoid } from 'nanoid'
+import { NextResponse } from 'next/server'
+import { getDbOrThrow, type DbConnection } from '@/db'
+import {
+  accounts,
+  autoScheduleQueue,
+  autoScheduleStages,
+  contentProducts,
+  contents,
+  mobileDeviceExecutionLogs,
+  products,
+  publicationAttempts,
+  tiktokCartJobs,
+  unggahanCartProducts,
+  unggahanProducts,
+  unggahans,
+  workspaceBridges,
+  workspaceDevices,
+} from '@/db/schema'
+import {
+  MOBILE_SCHEDULE_MISSED_GRACE_MS,
+  MOBILE_UPLOAD_LEASE_GRACE_MS,
+  MOBILE_UPLOAD_LEASE_MS,
+  mobileUploadJobRequestSchema,
+  type ClaimedMobileUploadJob,
+  type DeviceTelemetryItem,
+} from '@/connector/protocol/mobile-upload-jobs'
+import { getQueueRow } from './api-auto-schedule'
+import { createUnggahan, normalizePostUrl, updateUnggahan } from './api-unggahan'
+import { normalizeUsername } from './auto-schedule'
+import { readAuthJson } from './auth/request-security'
+import type { MobileExecutionState, SubmissionSnapshot } from './buffer-recovery-types'
+import { isMobileMcpPlatform } from './device-slot-types'
+import { detectPlatformByMarker } from './link-validation'
+import { agentScreenshotObjectKey } from './media-object-key'
+import { authenticateMobileUploadBridge } from './mobile-upload-media'
+import { syncRowStatus } from './publication-dispatch'
+import {
+  buildDeviceAccountBlocks,
+  DEVICE_SCHEDULE_BUFFER_MINUTES,
+  type DeviceCalendarBusyEntry,
+} from './publication-scheduling'
+import { objectStorageConfigured, uploadPhoto } from './r2'
+import { listActiveDeviceScheduleEntries } from './tiktok-cart-scheduling'
+import { getAccountDeviceSlotMap } from './workspaces/device-account-slots'
+import type { VerifiedBridgeScope } from './workspaces/device-jobs'
+import {
+  WorkspaceAccessError,
+  WorkspaceConflictError,
+  WorkspaceInputError,
+  WorkspaceNotFoundError,
+} from './workspaces/errors'
+
+const ACTIVE_JOB_PREFIX = 'mobile_upload:'
+const ACTIVE_CART_JOB_PREFIX = 'tiktok_cart:'
+const PRIVATE_NO_STORE = { 'Cache-Control': 'private, no-store' } as const
+const MAX_FAILURE_SCREENSHOT_BYTES = 5 * 1024 * 1024
+
+interface DecodedFailureScreenshot {
+  bytes: Uint8Array
+  ext: 'png' | 'jpg' | 'webp'
+  contentType: 'image/png' | 'image/jpeg' | 'image/webp'
+}
+
+function decodeFailureScreenshot(base64: string): DecodedFailureScreenshot {
+  const cleaned = base64.trim().replace(/^data:image\/[a-z0-9.+-]+;base64,/i, '').replace(/\s+/g, '')
+  if (!cleaned || !/^[A-Za-z0-9+/=]+$/.test(cleaned)) {
+    throw new WorkspaceInputError('Screenshot kegagalan HP tidak valid atau melebihi batas 5 MB')
+  }
+  const bytes = Buffer.from(cleaned, 'base64')
+  if (bytes.byteLength === 0 || bytes.byteLength > MAX_FAILURE_SCREENSHOT_BYTES) {
+    throw new WorkspaceInputError('Screenshot kegagalan HP tidak valid atau melebihi batas 5 MB')
+  }
+  const isPng =
+    bytes.byteLength >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  if (isPng) return { bytes, ext: 'png', contentType: 'image/png' }
+  const isJpeg = bytes.byteLength >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff
+  if (isJpeg) return { bytes, ext: 'jpg', contentType: 'image/jpeg' }
+  const isWebp =
+    bytes.byteLength >= 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  if (isWebp) return { bytes, ext: 'webp', contentType: 'image/webp' }
+  throw new WorkspaceInputError('Screenshot kegagalan HP harus berupa PNG, JPEG, atau WebP')
+}
+
+function sha256(value: string): string {
+  return createHash('sha256').update(value).digest('hex')
+}
+
+function activeJobTag(stageId: string): string {
+  return `${ACTIVE_JOB_PREFIX}${stageId}`
+}
+
+function activeCartJobTag(jobId: string): string {
+  return `${ACTIVE_CART_JOB_PREFIX}${jobId}`
+}
+
+function parseActiveMobileJob(
+  activeJobId: string | null,
+): { kind: 'content_upload' | 'tiktok_cart'; id: string } | null {
+  if (!activeJobId) return null
+  if (activeJobId.startsWith(ACTIVE_JOB_PREFIX)) {
+    const id = activeJobId.slice(ACTIVE_JOB_PREFIX.length)
+    return id.length > 0 ? { kind: 'content_upload', id } : null
+  }
+  if (activeJobId.startsWith(ACTIVE_CART_JOB_PREFIX)) {
+    const id = activeJobId.slice(ACTIVE_CART_JOB_PREFIX.length)
+    return id.length > 0 ? { kind: 'tiktok_cart', id } : null
+  }
+  return null
+}
+
+async function logMobileDeviceExecution(
+  tx: DbConnection,
+  entry: {
+    workspaceId: string
+    deviceId: string
+    deviceName: string
+    slotNumber: number | null
+    jobKind: 'content_upload' | 'tiktok_cart'
+    targetId: string
+    contentId: string | null
+    contentCode: string | null
+    platform: string
+    accountUsername: string
+    scheduledAt: string | null
+    startedAt: string | null
+    now: number
+    outcome: 'published' | 'cart_attached' | 'failed' | 'uncertain' | 'missed'
+    resultUrl?: string | null
+    failureCode?: string | null
+    failureMessage?: string | null
+    failureScreenshotKey?: string | null
+  },
+): Promise<void> {
+  const startedMs = entry.startedAt ? Date.parse(entry.startedAt) : NaN
+  const durationMs = Number.isFinite(startedMs) ? Math.max(0, entry.now - startedMs) : null
+  await tx.insert(mobileDeviceExecutionLogs).values({
+    id: nanoid(),
+    workspaceId: entry.workspaceId,
+    deviceId: entry.deviceId,
+    deviceName: entry.deviceName,
+    slotNumber: entry.slotNumber,
+    jobKind: entry.jobKind,
+    targetId: entry.targetId,
+    contentId: entry.contentId,
+    contentCode: entry.contentCode,
+    platform: entry.platform,
+    accountUsername: entry.accountUsername.replace(/^@+/, ''),
+    scheduledAt: entry.scheduledAt,
+    startedAt: entry.startedAt,
+    finishedAt: new Date(entry.now).toISOString(),
+    durationMs,
+    outcome: entry.outcome,
+    resultUrl: entry.resultUrl ?? null,
+    failureCode: entry.failureCode ?? null,
+    failureMessage: entry.failureMessage ?? null,
+    failureScreenshotKey: entry.failureScreenshotKey ?? null,
+  })
+}
+
+/**
+ * Missed-Window Guard (anti-serobot):
+ * Rejects overdue jobs that are more than 60 minutes late OR more than 15 minutes late
+ * when executing now would encroach on another account's active 1-hour session block.
+ */
+function checkMissedScheduleWindow(
+  scheduledAtIso: string,
+  accountIdentity: string,
+  activeEntries: readonly DeviceCalendarBusyEntry[],
+  now: number,
+): string | null {
+  const scheduledMs = Date.parse(scheduledAtIso)
+  if (!Number.isFinite(scheduledMs)) return null
+  const latenessMs = now - scheduledMs
+  if (latenessMs > MOBILE_SCHEDULE_MISSED_GRACE_MS) {
+    return 'Jadwal terlewat lebih dari 60 menit karena HP offline atau sibuk — jadwalkan ulang ke blok kosong'
+  }
+  const bufferMs = DEVICE_SCHEDULE_BUFFER_MINUTES * 60_000
+  if (latenessMs > bufferMs) {
+    const blocks = buildDeviceAccountBlocks(activeEntries)
+    const encroached = blocks.find(
+      (block) =>
+        block.identityUsername !== accountIdentity &&
+        now >= block.startMs - bufferMs &&
+        now < block.endMs,
+    )
+    if (encroached) {
+      return `Jadwal terlewat karena masuk ke blok 1 jam akun @${encroached.identityUsername} — jadwalkan ulang ke blok kosong`
+    }
+  }
+  return null
+}
+
+function baseSnapshotForStage(
+  existing: SubmissionSnapshot | null,
+  fallback: {
+    caption: string
+    deviceId: string
+    slotNumber: 1 | 2
+    identityUsername: string
+  },
+): SubmissionSnapshot {
+  if (existing) return existing
+  return {
+    version: 1,
+    publicationMode: 'mobile_device',
+    caption: fallback.caption,
+    mediaKeys: [],
+    mediaUrls: [],
+    draftRevision: 1,
+    providerId: 'mobile-mcp',
+    channelId: fallback.deviceId,
+    organizationId: null,
+    deviceId: fallback.deviceId,
+    deviceSlotNumber: fallback.slotNumber,
+    identityUsername: fallback.identityUsername,
+  }
+}
+
+/**
+ * Poll due Mobile MCP scheduled jobs for all online phones attached to this bridge.
+ *
+ * Claims at most ONE due job per phone (strictly serial per HP via `workspace_devices.active_job_id`
+ * and per-device advisory locks) while returning jobs for multiple idle phones in one batch so the
+ * Windows Connector can execute 2–5 phones concurrently in parallel.
+ */
+export async function pollDueMobileUploadJobs(
+  db: DbConnection,
+  scope: VerifiedBridgeScope,
+  onlineSerials: readonly string[],
+  now = Date.now(),
+  deviceTelemetry?: readonly DeviceTelemetryItem[],
+): Promise<ClaimedMobileUploadJob[]> {
+  const uniqueSerials = [...new Set(onlineSerials)].sort((a, b) => a.localeCompare(b))
+  if (uniqueSerials.length === 0) return []
+
+  const telemetryBySerial = new Map<string, DeviceTelemetryItem>()
+  for (const item of deviceTelemetry ?? []) {
+    telemetryBySerial.set(item.serial, item)
+  }
+
+  const slotMap = await getAccountDeviceSlotMap(db, scope.workspaceId)
+  const nowIso = new Date(now).toISOString()
+  const claimed: ClaimedMobileUploadJob[] = []
+
+  for (const serial of uniqueSerials) {
+    const job = await db.transaction(async (transaction) => {
+      const tx = transaction as DbConnection
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`bridge-credential:${scope.bridgeId}`}))`)
+
+      const [bridge] = await tx
+        .select({ generation: workspaceBridges.generation, revokedAt: workspaceBridges.revokedAt })
+        .from(workspaceBridges)
+        .where(
+          and(
+            eq(workspaceBridges.id, scope.bridgeId),
+            eq(workspaceBridges.workspaceId, scope.workspaceId),
+          ),
+        )
+        .limit(1)
+      if (!bridge || bridge.revokedAt || bridge.generation !== scope.generation) {
+        throw new WorkspaceAccessError('Credential bridge tidak lagi berlaku')
+      }
+
+      const [device] = await tx
+        .select()
+        .from(workspaceDevices)
+        .where(
+          and(
+            eq(workspaceDevices.workspaceId, scope.workspaceId),
+            eq(workspaceDevices.bridgeId, scope.bridgeId),
+            eq(workspaceDevices.serial, serial),
+          ),
+        )
+        .limit(1)
+      if (!device) return null
+
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtext(${`device:${scope.workspaceId}:${device.id}`}))`,
+      )
+
+      const [freshDeviceRow] = await tx
+        .select()
+        .from(workspaceDevices)
+        .where(
+          and(
+            eq(workspaceDevices.id, device.id),
+            eq(workspaceDevices.workspaceId, scope.workspaceId),
+          ),
+        )
+        .limit(1)
+      if (!freshDeviceRow) return null
+      let freshDevice = freshDeviceRow
+
+      // Persist optional battery / storage / lockscreen telemetry reported by the Windows Connector.
+      const telemetry = telemetryBySerial.get(serial)
+      if (telemetry) {
+        const nextBattery = telemetry.batteryPercent ?? freshDevice.batteryPercent
+        const nextStorage = telemetry.freeStorageMb ?? freshDevice.freeStorageMb
+        const nextLocked = telemetry.screenLocked ?? freshDevice.screenLocked
+        await tx
+          .update(workspaceDevices)
+          .set({
+            batteryPercent: nextBattery,
+            freeStorageMb: nextStorage,
+            screenLocked: nextLocked,
+            telemetryUpdatedAt: nowIso,
+            lastSeenAt: nowIso,
+          })
+          .where(
+            and(
+              eq(workspaceDevices.id, freshDevice.id),
+              eq(workspaceDevices.workspaceId, scope.workspaceId),
+            ),
+          )
+        freshDevice = {
+          ...freshDevice,
+          batteryPercent: nextBattery,
+          freeStorageMb: nextStorage,
+          screenLocked: nextLocked,
+          telemetryUpdatedAt: nowIso,
+          lastSeenAt: nowIso,
+        }
+      }
+
+      // Recover an expired mobile_upload or tiktok_cart lease after the grace window so one crashed job
+      // never deadlocks subsequent scheduled posts on the same phone.
+      const stuckJob = parseActiveMobileJob(freshDevice.activeJobId)
+      if (stuckJob) {
+        const expiryMs = Date.parse(freshDevice.leaseExpiresAt ?? '')
+        if (Number.isFinite(expiryMs) && now >= expiryMs + MOBILE_UPLOAD_LEASE_GRACE_MS) {
+          if (stuckJob.kind === 'content_upload') {
+            const [stuckStage] = await tx
+              .select()
+              .from(autoScheduleStages)
+              .where(eq(autoScheduleStages.id, stuckJob.id))
+              .limit(1)
+            if (stuckStage && stuckStage.status === 'progress' && stuckStage.submissionSnapshot?.execution) {
+              const wasRunning = stuckStage.submissionSnapshot.execution.state === 'running'
+              const nextStatus = wasRunning ? 'unknown' : 'failed'
+              const failureCode = wasRunning ? 'lease_expired_uncertain' : 'lease_expired_before_publish'
+              const failureMessage = wasRunning
+                ? 'Eksekusi HP melewati batas waktu sebelum konfirmasi selesai — periksa aplikasi di HP sebelum mengirim ulang'
+                : 'Koneksi konektor terputus sebelum aplikasi dibuka — aman dijadwalkan ulang'
+              const [stuckQueue] = await tx
+                .select({
+                  id: autoScheduleQueue.id,
+                  contentId: autoScheduleQueue.contentId,
+                  platform: autoScheduleQueue.platform,
+                  username: accounts.username,
+                  contentCode: contents.contentCode,
+                })
+                .from(autoScheduleQueue)
+                .innerJoin(accounts, eq(accounts.id, autoScheduleQueue.accountId))
+                .innerJoin(contents, eq(contents.id, autoScheduleQueue.contentId))
+                .where(eq(autoScheduleQueue.id, stuckStage.queueId))
+                .limit(1)
+              await tx
+                .update(autoScheduleStages)
+                .set({
+                  status: nextStatus,
+                  failureCode,
+                  failureMessage,
+                  submissionSnapshot: { ...stuckStage.submissionSnapshot, execution: null },
+                  updatedAt: nowIso,
+                })
+                .where(eq(autoScheduleStages.id, stuckStage.id))
+              await tx.insert(publicationAttempts).values({
+                id: nanoid(),
+                queueId: stuckStage.queueId,
+                kind: 'main',
+                attemptNumber: stuckStage.attemptNumber,
+                failureCode,
+                failureMessage,
+                failedAt: nowIso,
+              })
+              if (stuckQueue) {
+                await syncRowStatus(tx, stuckQueue.id, stuckQueue.platform)
+                await logMobileDeviceExecution(tx, {
+                  workspaceId: scope.workspaceId,
+                  deviceId: freshDevice.id,
+                  deviceName: freshDevice.name,
+                  slotNumber: stuckStage.submissionSnapshot.deviceSlotNumber ?? null,
+                  jobKind: 'content_upload',
+                  targetId: stuckStage.id,
+                  contentId: stuckQueue.contentId,
+                  contentCode: stuckQueue.contentCode,
+                  platform: stuckQueue.platform,
+                  accountUsername: stuckQueue.username,
+                  scheduledAt: stuckStage.scheduledAt,
+                  startedAt: stuckStage.submissionSnapshot.execution.claimedAt,
+                  now,
+                  outcome: wasRunning ? 'uncertain' : 'failed',
+                  failureCode,
+                  failureMessage,
+                })
+              }
+            }
+          } else {
+            const [stuckCart] = await tx
+              .select({
+                job: tiktokCartJobs,
+                username: accounts.username,
+                contentCode: contents.contentCode,
+              })
+              .from(tiktokCartJobs)
+              .innerJoin(accounts, eq(accounts.id, tiktokCartJobs.accountId))
+              .innerJoin(contents, eq(contents.id, tiktokCartJobs.contentId))
+              .where(eq(tiktokCartJobs.id, stuckJob.id))
+              .limit(1)
+            if (stuckCart && (stuckCart.job.status === 'scheduled' || stuckCart.job.status === 'running')) {
+              const wasRunning = stuckCart.job.executionState === 'running'
+              const nextStatus = wasRunning ? 'unknown' : 'failed'
+              const failureCode = wasRunning ? 'lease_expired_uncertain' : 'lease_expired_before_publish'
+              const failureMessage = wasRunning
+                ? 'Pasang keranjang TikTok melewati batas waktu — cek postingan di HP sebelum menjadwalkan ulang'
+                : 'Koneksi konektor terputus sebelum membuka TikTok — aman dijadwalkan ulang'
+              await tx
+                .update(tiktokCartJobs)
+                .set({
+                  status: nextStatus,
+                  executionState: null,
+                  claimHash: null,
+                  fence: null,
+                  leaseExpiresAt: null,
+                  failureCode,
+                  failureMessage,
+                  updatedAt: nowIso,
+                })
+                .where(eq(tiktokCartJobs.id, stuckCart.job.id))
+              await logMobileDeviceExecution(tx, {
+                workspaceId: scope.workspaceId,
+                deviceId: freshDevice.id,
+                deviceName: freshDevice.name,
+                slotNumber: slotMap.get(normalizeUsername(stuckCart.username))?.slotNumber ?? null,
+                jobKind: 'tiktok_cart',
+                targetId: stuckCart.job.id,
+                contentId: stuckCart.job.contentId,
+                contentCode: stuckCart.contentCode,
+                platform: 'tiktok',
+                accountUsername: stuckCart.username,
+                scheduledAt: stuckCart.job.scheduledAt,
+                startedAt: stuckCart.job.startedAt,
+                now,
+                outcome: wasRunning ? 'uncertain' : 'failed',
+                failureCode,
+                failureMessage,
+              })
+            }
+          }
+          await tx
+            .update(workspaceDevices)
+            .set({ activeJobId: null, leaseExpiresAt: null })
+            .where(
+              and(
+                eq(workspaceDevices.id, freshDevice.id),
+                eq(workspaceDevices.workspaceId, scope.workspaceId),
+              ),
+            )
+          freshDevice = { ...freshDevice, activeJobId: null, leaseExpiresAt: null }
+        }
+      }
+
+      // Enforce strictly serial per-HP execution (and never preempt non-upload device jobs).
+      if (freshDevice.activeJobId !== null || freshDevice.state !== 'device') {
+        return null
+      }
+
+      const activeDeviceEntries = await listActiveDeviceScheduleEntries(tx, freshDevice.id)
+
+      const [stageCandidates, cartCandidates] = await Promise.all([
+        tx
+          .select({
+            stageId: autoScheduleStages.id,
+            queueId: autoScheduleQueue.id,
+            contentId: autoScheduleQueue.contentId,
+            contentCode: contents.contentCode,
+            platform: autoScheduleQueue.platform,
+            accountId: autoScheduleQueue.accountId,
+            queueCaption: autoScheduleQueue.caption,
+            scheduledAt: autoScheduleStages.scheduledAt,
+            attemptNumber: autoScheduleStages.attemptNumber,
+            submissionSnapshot: autoScheduleStages.submissionSnapshot,
+            username: accounts.username,
+            accountArchivedAt: accounts.archivedAt,
+            createdAt: autoScheduleStages.createdAt,
+          })
+          .from(autoScheduleStages)
+          .innerJoin(autoScheduleQueue, eq(autoScheduleQueue.id, autoScheduleStages.queueId))
+          .innerJoin(accounts, eq(accounts.id, autoScheduleQueue.accountId))
+          .innerJoin(contents, eq(contents.id, autoScheduleQueue.contentId))
+          .where(
+            and(
+              eq(autoScheduleStages.providerId, 'mobile-mcp'),
+              eq(autoScheduleStages.providerAccountId, freshDevice.id),
+              eq(autoScheduleStages.kind, 'main'),
+              eq(autoScheduleStages.status, 'progress'),
+              isNotNull(autoScheduleStages.scheduledAt),
+              lte(autoScheduleStages.scheduledAt, nowIso),
+            ),
+          )
+          .orderBy(asc(autoScheduleStages.scheduledAt), asc(autoScheduleStages.createdAt))
+          .limit(8),
+        tx
+          .select({
+            jobId: tiktokCartJobs.id,
+            unggahanId: tiktokCartJobs.unggahanId,
+            contentId: tiktokCartJobs.contentId,
+            contentCode: contents.contentCode,
+            accountId: tiktokCartJobs.accountId,
+            scheduledAt: tiktokCartJobs.scheduledAt,
+            executionState: tiktokCartJobs.executionState,
+            createdAt: tiktokCartJobs.createdAt,
+            username: accounts.username,
+            accountArchivedAt: accounts.archivedAt,
+            tiktokCartStatus: accounts.tiktokCartStatus,
+            linkUpload: unggahans.linkUpload,
+          })
+          .from(tiktokCartJobs)
+          .innerJoin(accounts, eq(accounts.id, tiktokCartJobs.accountId))
+          .innerJoin(contents, eq(contents.id, tiktokCartJobs.contentId))
+          .innerJoin(unggahans, eq(unggahans.id, tiktokCartJobs.unggahanId))
+          .where(
+            and(
+              eq(tiktokCartJobs.deviceId, freshDevice.id),
+              eq(tiktokCartJobs.status, 'scheduled'),
+              lte(tiktokCartJobs.scheduledAt, nowIso),
+            ),
+          )
+          .orderBy(asc(tiktokCartJobs.scheduledAt), asc(tiktokCartJobs.createdAt))
+          .limit(8),
+      ])
+
+      type DueCandidate =
+        | { kind: 'content_upload'; scheduledAt: string; createdAt: string; data: (typeof stageCandidates)[number] }
+        | { kind: 'tiktok_cart'; scheduledAt: string; createdAt: string; data: (typeof cartCandidates)[number] }
+
+      const mergedCandidates: DueCandidate[] = [
+        ...stageCandidates.map((data) => ({
+          kind: 'content_upload' as const,
+          scheduledAt: data.scheduledAt!,
+          createdAt: data.createdAt,
+          data,
+        })),
+        ...cartCandidates.map((data) => ({
+          kind: 'tiktok_cart' as const,
+          scheduledAt: data.scheduledAt,
+          createdAt: data.createdAt,
+          data,
+        })),
+      ].sort((a, b) => {
+        const diff = Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt)
+        if (diff !== 0) return diff
+        return a.createdAt.localeCompare(b.createdAt)
+      })
+
+      for (const item of mergedCandidates) {
+        if (item.kind === 'content_upload') {
+          const candidate = item.data
+          if (candidate.submissionSnapshot?.execution) continue
+          const identity = normalizeUsername(candidate.username)
+          const slot = slotMap.get(identity)
+
+          if (
+            candidate.accountArchivedAt !== null ||
+            !isMobileMcpPlatform(candidate.platform) ||
+            !slot ||
+            slot.deviceId !== freshDevice.id
+          ) {
+            const failureCode = 'target_unbound'
+            const failureMessage = 'Akun sudah dilepas dari perangkat ini atau diarsipkan'
+            await tx
+              .update(autoScheduleStages)
+              .set({
+                status: 'failed',
+                failureCode,
+                failureMessage,
+                updatedAt: nowIso,
+              })
+              .where(eq(autoScheduleStages.id, candidate.stageId))
+            await tx.insert(publicationAttempts).values({
+              id: nanoid(),
+              queueId: candidate.queueId,
+              kind: 'main',
+              attemptNumber: candidate.attemptNumber,
+              failureCode,
+              failureMessage,
+              failedAt: nowIso,
+            })
+            await syncRowStatus(tx, candidate.queueId, candidate.platform)
+            continue
+          }
+
+          const missedMessage = checkMissedScheduleWindow(
+            candidate.scheduledAt!,
+            identity,
+            activeDeviceEntries,
+            now,
+          )
+          if (missedMessage) {
+            const failureCode = 'missed_schedule_window'
+            await tx
+              .update(autoScheduleStages)
+              .set({
+                status: 'failed',
+                failureCode,
+                failureMessage: missedMessage,
+                updatedAt: nowIso,
+              })
+              .where(eq(autoScheduleStages.id, candidate.stageId))
+            await tx.insert(publicationAttempts).values({
+              id: nanoid(),
+              queueId: candidate.queueId,
+              kind: 'main',
+              attemptNumber: candidate.attemptNumber,
+              failureCode,
+              failureMessage: missedMessage,
+              failedAt: nowIso,
+            })
+            await syncRowStatus(tx, candidate.queueId, candidate.platform)
+            await logMobileDeviceExecution(tx, {
+              workspaceId: scope.workspaceId,
+              deviceId: freshDevice.id,
+              deviceName: freshDevice.name,
+              slotNumber: slot.slotNumber,
+              jobKind: 'content_upload',
+              targetId: candidate.stageId,
+              contentId: candidate.contentId,
+              contentCode: candidate.contentCode,
+              platform: candidate.platform,
+              accountUsername: identity,
+              scheduledAt: candidate.scheduledAt,
+              startedAt: null,
+              now,
+              outcome: 'missed',
+              failureCode,
+              failureMessage: missedMessage,
+            })
+            continue
+          }
+
+          const claimToken = randomBytes(32).toString('base64url')
+          const fence = freshDevice.fence + 1
+          const leaseExpiresAt = new Date(now + MOBILE_UPLOAD_LEASE_MS).toISOString()
+          const execution: MobileExecutionState = {
+            state: 'claimed',
+            claimHash: sha256(claimToken),
+            fence,
+            bridgeId: scope.bridgeId,
+            bridgeGeneration: scope.generation,
+            deviceSerial: freshDevice.serial,
+            claimedAt: nowIso,
+            leaseExpiresAt,
+            lastRenewedAt: nowIso,
+          }
+          const nextSnapshot: SubmissionSnapshot = {
+            ...baseSnapshotForStage(candidate.submissionSnapshot, {
+              caption: candidate.queueCaption,
+              deviceId: freshDevice.id,
+              slotNumber: slot.slotNumber,
+              identityUsername: identity,
+            }),
+            execution,
+          }
+
+          await tx
+            .update(workspaceDevices)
+            .set({
+              activeJobId: activeJobTag(candidate.stageId),
+              fence,
+              leaseExpiresAt,
+              lastSeenAt: nowIso,
+            })
+            .where(
+              and(
+                eq(workspaceDevices.id, freshDevice.id),
+                eq(workspaceDevices.workspaceId, scope.workspaceId),
+              ),
+            )
+          await tx
+            .update(autoScheduleStages)
+            .set({
+              submissionSnapshot: nextSnapshot,
+              updatedAt: nowIso,
+            })
+            .where(eq(autoScheduleStages.id, candidate.stageId))
+
+          const featured = await tx
+            .select({ productName: contentProducts.productName })
+            .from(contentProducts)
+            .where(eq(contentProducts.contentId, candidate.contentId))
+            .orderBy(asc(contentProducts.position))
+
+          return {
+            jobKind: 'content_upload',
+            stageId: candidate.stageId,
+            queueId: candidate.queueId,
+            contentId: candidate.contentId,
+            contentCode: candidate.contentCode,
+            workspaceId: scope.workspaceId,
+            deviceId: freshDevice.id,
+            deviceName: freshDevice.name,
+            deviceSerial: freshDevice.serial,
+            slotNumber: slot.slotNumber,
+            accountId: candidate.accountId,
+            expectedUsername: identity,
+            platform: candidate.platform,
+            caption: nextSnapshot.caption || candidate.queueCaption,
+            productNames: featured.map((entry) => entry.productName),
+            scheduledAt: candidate.scheduledAt!,
+            claimToken,
+            fence,
+            leaseExpiresAt,
+          } satisfies ClaimedMobileUploadJob
+        }
+
+        // Delayed TikTok Cart Attachment Job
+        const cartJob = item.data
+        if (cartJob.executionState) continue
+        const identity = normalizeUsername(cartJob.username)
+        const slot = slotMap.get(identity)
+
+        if (
+          cartJob.accountArchivedAt !== null ||
+          cartJob.tiktokCartStatus !== 'ready' ||
+          !slot ||
+          slot.deviceId !== freshDevice.id ||
+          !/^https?:\/\//i.test(cartJob.linkUpload.trim())
+        ) {
+          const failureCode =
+            cartJob.tiktokCartStatus !== 'ready' ? 'account_cart_not_ready' : 'target_unbound'
+          const failureMessage =
+            cartJob.tiktokCartStatus !== 'ready'
+              ? 'Status akun tidak lagi Siap Keranjang — review ulang di halaman Account'
+              : 'Akun sudah dilepas dari perangkat ini atau link postingan tidak valid'
+          await tx
+            .update(tiktokCartJobs)
+            .set({
+              status: 'failed',
+              failureCode,
+              failureMessage,
+              updatedAt: nowIso,
+            })
+            .where(eq(tiktokCartJobs.id, cartJob.jobId))
+          await logMobileDeviceExecution(tx, {
+            workspaceId: scope.workspaceId,
+            deviceId: freshDevice.id,
+            deviceName: freshDevice.name,
+            slotNumber: slot?.slotNumber ?? null,
+            jobKind: 'tiktok_cart',
+            targetId: cartJob.jobId,
+            contentId: cartJob.contentId,
+            contentCode: cartJob.contentCode,
+            platform: 'tiktok',
+            accountUsername: identity,
+            scheduledAt: cartJob.scheduledAt,
+            startedAt: null,
+            now,
+            outcome: 'failed',
+            failureCode,
+            failureMessage,
+          })
+          continue
+        }
+
+        const missedMessage = checkMissedScheduleWindow(
+          cartJob.scheduledAt,
+          identity,
+          activeDeviceEntries,
+          now,
+        )
+        if (missedMessage) {
+          const failureCode = 'missed_schedule_window'
+          await tx
+            .update(tiktokCartJobs)
+            .set({
+              status: 'missed',
+              failureCode,
+              failureMessage: missedMessage,
+              updatedAt: nowIso,
+            })
+            .where(eq(tiktokCartJobs.id, cartJob.jobId))
+          await logMobileDeviceExecution(tx, {
+            workspaceId: scope.workspaceId,
+            deviceId: freshDevice.id,
+            deviceName: freshDevice.name,
+            slotNumber: slot.slotNumber,
+            jobKind: 'tiktok_cart',
+            targetId: cartJob.jobId,
+            contentId: cartJob.contentId,
+            contentCode: cartJob.contentCode,
+            platform: 'tiktok',
+            accountUsername: identity,
+            scheduledAt: cartJob.scheduledAt,
+            startedAt: null,
+            now,
+            outcome: 'missed',
+            failureCode,
+            failureMessage: missedMessage,
+          })
+          continue
+        }
+
+        const [marketedProducts, alreadyCarted] = await Promise.all([
+          tx
+            .select({ productId: products.id, productName: products.name })
+            .from(unggahanProducts)
+            .innerJoin(products, eq(products.id, unggahanProducts.productId))
+            .where(eq(unggahanProducts.unggahanId, cartJob.unggahanId))
+            .orderBy(asc(unggahanProducts.position)),
+          tx
+            .select({ productId: unggahanCartProducts.productId })
+            .from(unggahanCartProducts)
+            .where(eq(unggahanCartProducts.unggahanId, cartJob.unggahanId)),
+        ])
+        const cartedIds = new Set(alreadyCarted.map((row) => row.productId))
+        const remainingProducts = marketedProducts.filter((p) => !cartedIds.has(p.productId))
+        const targetProductNames =
+          remainingProducts.length > 0
+            ? remainingProducts.map((p) => p.productName)
+            : marketedProducts.map((p) => p.productName)
+
+        const claimToken = randomBytes(32).toString('base64url')
+        const fence = freshDevice.fence + 1
+        const leaseExpiresAt = new Date(now + MOBILE_UPLOAD_LEASE_MS).toISOString()
+
+        await tx
+          .update(workspaceDevices)
+          .set({
+            activeJobId: activeCartJobTag(cartJob.jobId),
+            fence,
+            leaseExpiresAt,
+            lastSeenAt: nowIso,
+          })
+          .where(
+            and(
+              eq(workspaceDevices.id, freshDevice.id),
+              eq(workspaceDevices.workspaceId, scope.workspaceId),
+            ),
+          )
+        await tx
+          .update(tiktokCartJobs)
+          .set({
+            status: 'running',
+            claimHash: sha256(claimToken),
+            fence,
+            executionState: 'claimed',
+            leaseExpiresAt,
+            startedAt: nowIso,
+            updatedAt: nowIso,
+          })
+          .where(eq(tiktokCartJobs.id, cartJob.jobId))
+
+        return {
+          jobKind: 'tiktok_cart',
+          stageId: cartJob.jobId,
+          queueId: cartJob.jobId,
+          unggahanId: cartJob.unggahanId,
+          targetPostUrl: cartJob.linkUpload,
+          contentId: cartJob.contentId,
+          contentCode: cartJob.contentCode,
+          workspaceId: scope.workspaceId,
+          deviceId: freshDevice.id,
+          deviceName: freshDevice.name,
+          deviceSerial: freshDevice.serial,
+          slotNumber: slot.slotNumber,
+          accountId: cartJob.accountId,
+          expectedUsername: identity,
+          platform: 'tiktok',
+          caption: '',
+          productNames: targetProductNames,
+          scheduledAt: cartJob.scheduledAt,
+          claimToken,
+          fence,
+          leaseExpiresAt,
+        } satisfies ClaimedMobileUploadJob
+      }
+
+      return null
+    })
+
+    if (job) claimed.push(job)
+  }
+
+  return claimed
+}
+
+/** Verify active claim ownership, renew lease, and optionally transition `claimed` → `running`. */
+export async function checkpointMobileUploadJob(
+  db: DbConnection,
+  scope: VerifiedBridgeScope,
+  input: {
+    stageId: string
+    deviceSerial: string
+    fence: number
+    claimToken: string
+    phase: 'publishing' | 'renew'
+  },
+  now = Date.now(),
+): Promise<{ ok: true; leaseExpiresAt: string }> {
+  const nowIso = new Date(now).toISOString()
+
+  return db.transaction(async (transaction) => {
+    const tx = transaction as DbConnection
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`bridge-credential:${scope.bridgeId}`}))`)
+
+    const [bridge] = await tx
+      .select({ generation: workspaceBridges.generation, revokedAt: workspaceBridges.revokedAt })
+      .from(workspaceBridges)
+      .where(
+        and(
+          eq(workspaceBridges.id, scope.bridgeId),
+          eq(workspaceBridges.workspaceId, scope.workspaceId),
+        ),
+      )
+      .limit(1)
+    if (!bridge || bridge.revokedAt || bridge.generation !== scope.generation) {
+      throw new WorkspaceAccessError('Credential bridge tidak lagi berlaku')
+    }
+
+    const [device] = await tx
+      .select()
+      .from(workspaceDevices)
+      .where(
+        and(
+          eq(workspaceDevices.workspaceId, scope.workspaceId),
+          eq(workspaceDevices.bridgeId, scope.bridgeId),
+          eq(workspaceDevices.serial, input.deviceSerial),
+        ),
+      )
+      .limit(1)
+    if (!device) throw new WorkspaceNotFoundError('Perangkat HP tidak ditemukan pada bridge ini')
+
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtext(${`device:${scope.workspaceId}:${device.id}`}))`,
+    )
+    const [freshDevice] = await tx
+      .select()
+      .from(workspaceDevices)
+      .where(
+        and(
+          eq(workspaceDevices.id, device.id),
+          eq(workspaceDevices.workspaceId, scope.workspaceId),
+        ),
+      )
+      .limit(1)
+    if (!freshDevice) {
+      throw new WorkspaceConflictError('Claim job HP tidak lagi berlaku')
+    }
+
+    if (freshDevice.activeJobId === activeCartJobTag(input.stageId)) {
+      const [cartJob] = await tx
+        .select()
+        .from(tiktokCartJobs)
+        .where(eq(tiktokCartJobs.id, input.stageId))
+        .limit(1)
+      if (
+        !cartJob ||
+        (cartJob.status !== 'scheduled' && cartJob.status !== 'running') ||
+        !cartJob.executionState ||
+        freshDevice.fence !== input.fence ||
+        cartJob.fence !== input.fence ||
+        cartJob.claimHash !== sha256(input.claimToken) ||
+        !freshDevice.leaseExpiresAt ||
+        !Number.isFinite(Date.parse(freshDevice.leaseExpiresAt)) ||
+        now >= Date.parse(freshDevice.leaseExpiresAt)
+      ) {
+        throw new WorkspaceConflictError('Claim job keranjang HP tidak lagi berlaku')
+      }
+
+      const leaseExpiresAt = new Date(now + MOBILE_UPLOAD_LEASE_MS).toISOString()
+      await tx
+        .update(workspaceDevices)
+        .set({ leaseExpiresAt, lastSeenAt: nowIso })
+        .where(
+          and(
+            eq(workspaceDevices.id, freshDevice.id),
+            eq(workspaceDevices.workspaceId, scope.workspaceId),
+          ),
+        )
+      await tx
+        .update(tiktokCartJobs)
+        .set({
+          status: 'running',
+          executionState: input.phase === 'publishing' ? 'running' : cartJob.executionState,
+          leaseExpiresAt,
+          updatedAt: nowIso,
+        })
+        .where(eq(tiktokCartJobs.id, cartJob.id))
+
+      return { ok: true as const, leaseExpiresAt }
+    }
+
+    const [stage] = await tx
+      .select()
+      .from(autoScheduleStages)
+      .where(eq(autoScheduleStages.id, input.stageId))
+      .limit(1)
+
+    const execution = stage?.submissionSnapshot?.execution
+    if (
+      !stage ||
+      stage.status !== 'progress' ||
+      !execution ||
+      freshDevice.activeJobId !== activeJobTag(input.stageId) ||
+      freshDevice.fence !== input.fence ||
+      execution.fence !== input.fence ||
+      execution.claimHash !== sha256(input.claimToken) ||
+      !freshDevice.leaseExpiresAt ||
+      !Number.isFinite(Date.parse(freshDevice.leaseExpiresAt)) ||
+      now >= Date.parse(freshDevice.leaseExpiresAt)
+    ) {
+      throw new WorkspaceConflictError('Claim job HP tidak lagi berlaku')
+    }
+
+    const leaseExpiresAt = new Date(now + MOBILE_UPLOAD_LEASE_MS).toISOString()
+    const nextExecution: MobileExecutionState = {
+      ...execution,
+      state: input.phase === 'publishing' ? 'running' : execution.state,
+      leaseExpiresAt,
+      lastRenewedAt: nowIso,
+    }
+
+    await tx
+      .update(workspaceDevices)
+      .set({ leaseExpiresAt, lastSeenAt: nowIso })
+      .where(
+        and(
+          eq(workspaceDevices.id, freshDevice.id),
+          eq(workspaceDevices.workspaceId, scope.workspaceId),
+        ),
+      )
+    await tx
+      .update(autoScheduleStages)
+      .set({
+        submissionSnapshot: { ...stage.submissionSnapshot!, execution: nextExecution },
+        updatedAt: nowIso,
+      })
+      .where(eq(autoScheduleStages.id, stage.id))
+
+    return { ok: true as const, leaseExpiresAt }
+  })
+}
+
+/** Finalize a claimed Mobile MCP job (`published` creating/updating `Unggahan`, `failed`, or `uncertain`) and release the device lease. */
+export async function completeMobileUploadJob(
+  db: DbConnection,
+  scope: VerifiedBridgeScope,
+  input: {
+    stageId: string
+    deviceSerial: string
+    fence: number
+    claimToken: string
+    outcome: 'published' | 'failed' | 'uncertain'
+    publishedUrl?: string
+    publishedAt?: string
+    failureCode?: string
+    failureMessage?: string
+    failureScreenshotBase64?: string
+    failureScreenshotMimeType?: 'image/png' | 'image/jpeg' | 'image/webp'
+  },
+  now = Date.now(),
+  storageDeps?: {
+    storageReady?: () => boolean
+    storeScreenshot?: (key: string, bytes: Uint8Array, contentType: string) => Promise<void>
+  },
+): Promise<{
+  ok: true
+  status: 'completed' | 'failed' | 'unknown'
+  unggahanId: string | null
+  failureScreenshotKey: string | null
+}> {
+  const nowIso = new Date(now).toISOString()
+
+  // Validate and persist optional failure screenshot outside DB advisory locks so storage I/O never stalls Postgres.
+  let uploadedScreenshotKey: string | null = null
+  if (input.outcome !== 'published' && input.failureScreenshotBase64) {
+    const decoded = decodeFailureScreenshot(input.failureScreenshotBase64)
+    const isReady = storageDeps?.storageReady ?? objectStorageConfigured
+    if (isReady()) {
+      const key = agentScreenshotObjectKey(nanoid(), decoded.ext)
+      const store = storageDeps?.storeScreenshot ?? uploadPhoto
+      try {
+        await store(key, decoded.bytes, decoded.contentType)
+        uploadedScreenshotKey = key
+      } catch (error) {
+        console.warn('Gagal menyimpan screenshot kegagalan HP ke object storage:', error)
+      }
+    }
+  }
+
+  return db.transaction(async (transaction) => {
+    const tx = transaction as DbConnection
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`bridge-credential:${scope.bridgeId}`}))`)
+
+    const [bridge] = await tx
+      .select({ generation: workspaceBridges.generation, revokedAt: workspaceBridges.revokedAt })
+      .from(workspaceBridges)
+      .where(
+        and(
+          eq(workspaceBridges.id, scope.bridgeId),
+          eq(workspaceBridges.workspaceId, scope.workspaceId),
+        ),
+      )
+      .limit(1)
+    if (!bridge || bridge.revokedAt || bridge.generation !== scope.generation) {
+      throw new WorkspaceAccessError('Credential bridge tidak lagi berlaku')
+    }
+
+    const [device] = await tx
+      .select()
+      .from(workspaceDevices)
+      .where(
+        and(
+          eq(workspaceDevices.workspaceId, scope.workspaceId),
+          eq(workspaceDevices.bridgeId, scope.bridgeId),
+          eq(workspaceDevices.serial, input.deviceSerial),
+        ),
+      )
+      .limit(1)
+    if (!device) throw new WorkspaceNotFoundError('Perangkat HP tidak ditemukan pada bridge ini')
+
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtext(${`device:${scope.workspaceId}:${device.id}`}))`,
+    )
+    const [freshDevice] = await tx
+      .select()
+      .from(workspaceDevices)
+      .where(
+        and(
+          eq(workspaceDevices.id, device.id),
+          eq(workspaceDevices.workspaceId, scope.workspaceId),
+        ),
+      )
+      .limit(1)
+    if (!freshDevice) throw new WorkspaceNotFoundError('Perangkat HP tidak ditemukan')
+
+    if (freshDevice.activeJobId === activeCartJobTag(input.stageId)) {
+      const [cartRow] = await tx
+        .select({
+          job: tiktokCartJobs,
+          username: accounts.username,
+          contentCode: contents.contentCode,
+          linkUpload: unggahans.linkUpload,
+        })
+        .from(tiktokCartJobs)
+        .innerJoin(accounts, eq(accounts.id, tiktokCartJobs.accountId))
+        .innerJoin(contents, eq(contents.id, tiktokCartJobs.contentId))
+        .innerJoin(unggahans, eq(unggahans.id, tiktokCartJobs.unggahanId))
+        .where(eq(tiktokCartJobs.id, input.stageId))
+        .limit(1)
+      if (!cartRow) throw new WorkspaceNotFoundError('Job pasang keranjang TikTok tidak ditemukan')
+      const cartJob = cartRow.job
+      if (
+        (cartJob.status !== 'scheduled' && cartJob.status !== 'running') ||
+        !cartJob.executionState ||
+        freshDevice.fence !== input.fence ||
+        cartJob.fence !== input.fence ||
+        cartJob.claimHash !== sha256(input.claimToken)
+      ) {
+        throw new WorkspaceConflictError('Claim job keranjang HP tidak lagi berlaku')
+      }
+
+      const slotMap = await getAccountDeviceSlotMap(tx, scope.workspaceId)
+      const slotNumber = slotMap.get(normalizeUsername(cartRow.username))?.slotNumber ?? null
+
+      if (input.outcome === 'published') {
+        const [marketed, existingCart] = await Promise.all([
+          tx
+            .select({ productId: unggahanProducts.productId })
+            .from(unggahanProducts)
+            .where(eq(unggahanProducts.unggahanId, cartJob.unggahanId)),
+          tx
+            .select({ productId: unggahanCartProducts.productId })
+            .from(unggahanCartProducts)
+            .where(eq(unggahanCartProducts.unggahanId, cartJob.unggahanId)),
+        ])
+        const alreadySet = new Set(existingCart.map((c) => c.productId))
+        const toInsert = marketed.filter((m) => !alreadySet.has(m.productId))
+        if (toInsert.length > 0) {
+          await tx.insert(unggahanCartProducts).values(
+            toInsert.map((m) => ({
+              id: nanoid(),
+              unggahanId: cartJob.unggahanId,
+              productId: m.productId,
+            })),
+          )
+        }
+        await tx
+          .update(unggahans)
+          .set({ cartConfirmed: true })
+          .where(eq(unggahans.id, cartJob.unggahanId))
+
+        await tx
+          .update(tiktokCartJobs)
+          .set({
+            status: 'completed',
+            executionState: null,
+            claimHash: null,
+            fence: null,
+            leaseExpiresAt: null,
+            failureCode: null,
+            failureMessage: null,
+            failureScreenshotKey: null,
+            completedAt: nowIso,
+            updatedAt: nowIso,
+          })
+          .where(eq(tiktokCartJobs.id, cartJob.id))
+
+        await tx
+          .update(workspaceDevices)
+          .set({ activeJobId: null, leaseExpiresAt: null, lastSeenAt: nowIso })
+          .where(
+            and(
+              eq(workspaceDevices.id, freshDevice.id),
+              eq(workspaceDevices.workspaceId, scope.workspaceId),
+            ),
+          )
+
+        await logMobileDeviceExecution(tx, {
+          workspaceId: scope.workspaceId,
+          deviceId: freshDevice.id,
+          deviceName: freshDevice.name,
+          slotNumber,
+          jobKind: 'tiktok_cart',
+          targetId: cartJob.id,
+          contentId: cartJob.contentId,
+          contentCode: cartRow.contentCode,
+          platform: 'tiktok',
+          accountUsername: cartRow.username,
+          scheduledAt: cartJob.scheduledAt,
+          startedAt: cartJob.startedAt,
+          now,
+          outcome: 'cart_attached',
+          resultUrl: input.publishedUrl?.trim() || cartRow.linkUpload,
+        })
+
+        return {
+          ok: true as const,
+          status: 'completed' as const,
+          unggahanId: cartJob.unggahanId,
+          failureScreenshotKey: null,
+        }
+      }
+
+      const nextStatus = input.outcome === 'uncertain' ? 'unknown' : 'failed'
+      const failureCode =
+        input.failureCode?.trim() ||
+        (input.outcome === 'uncertain' ? 'cart_attach_uncertain' : 'cart_attach_failed')
+      const failureMessage =
+        input.failureMessage?.trim() ||
+        (input.outcome === 'uncertain'
+          ? 'Hasil pasang keranjang belum pasti — cek postingan TikTok di HP'
+          : 'Gagal memasang keranjang kuning pada postingan TikTok di HP')
+      const screenshotKey = uploadedScreenshotKey ?? cartJob.failureScreenshotKey ?? null
+
+      await tx
+        .update(tiktokCartJobs)
+        .set({
+          status: nextStatus,
+          executionState: null,
+          claimHash: null,
+          fence: null,
+          leaseExpiresAt: null,
+          failureCode,
+          failureMessage,
+          failureScreenshotKey: screenshotKey,
+          updatedAt: nowIso,
+        })
+        .where(eq(tiktokCartJobs.id, cartJob.id))
+
+      await tx
+        .update(workspaceDevices)
+        .set({ activeJobId: null, leaseExpiresAt: null, lastSeenAt: nowIso })
+        .where(
+          and(
+            eq(workspaceDevices.id, freshDevice.id),
+            eq(workspaceDevices.workspaceId, scope.workspaceId),
+          ),
+        )
+
+      await logMobileDeviceExecution(tx, {
+        workspaceId: scope.workspaceId,
+        deviceId: freshDevice.id,
+        deviceName: freshDevice.name,
+        slotNumber,
+        jobKind: 'tiktok_cart',
+        targetId: cartJob.id,
+        contentId: cartJob.contentId,
+        contentCode: cartRow.contentCode,
+        platform: 'tiktok',
+        accountUsername: cartRow.username,
+        scheduledAt: cartJob.scheduledAt,
+        startedAt: cartJob.startedAt,
+        now,
+        outcome: input.outcome === 'uncertain' ? 'uncertain' : 'failed',
+        failureCode,
+        failureMessage,
+        failureScreenshotKey: screenshotKey,
+      })
+
+      return {
+        ok: true as const,
+        status: nextStatus,
+        unggahanId: cartJob.unggahanId,
+        failureScreenshotKey: screenshotKey,
+      }
+    }
+
+    const [stage] = await tx
+      .select()
+      .from(autoScheduleStages)
+      .where(eq(autoScheduleStages.id, input.stageId))
+      .limit(1)
+    if (!stage) throw new WorkspaceNotFoundError('Stage job HP tidak ditemukan')
+
+    const execution = stage.submissionSnapshot?.execution
+    if (
+      stage.status !== 'progress' ||
+      !execution ||
+      freshDevice.activeJobId !== activeJobTag(input.stageId) ||
+      freshDevice.fence !== input.fence ||
+      execution.fence !== input.fence ||
+      execution.claimHash !== sha256(input.claimToken)
+    ) {
+      throw new WorkspaceConflictError('Claim job HP tidak lagi berlaku')
+    }
+
+    const row = await getQueueRow(tx, stage.queueId)
+    if (!row) throw new WorkspaceNotFoundError('Baris antrean tidak ditemukan')
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${row.id}))`)
+
+    const nextSnapshot: SubmissionSnapshot = {
+      ...stage.submissionSnapshot!,
+      execution: null,
+      lastFailureScreenshotKey:
+        input.outcome === 'published'
+          ? null
+          : uploadedScreenshotKey ?? stage.submissionSnapshot?.lastFailureScreenshotKey ?? null,
+    }
+
+    if (input.outcome === 'published') {
+      const normalizedUrl = normalizePostUrl(input.publishedUrl ?? '')
+      if (!normalizedUrl) {
+        throw new WorkspaceInputError('URL hasil unggahan wajib valid')
+      }
+      const detected = detectPlatformByMarker(normalizedUrl)
+      if (detected !== null && detected !== row.platform) {
+        throw new WorkspaceInputError('URL hasil unggahan tidak cocok dengan platform tujuan')
+      }
+      const parsedAt = input.publishedAt ? Date.parse(input.publishedAt) : NaN
+      const publishedAtIso = Number.isFinite(parsedAt) ? new Date(parsedAt).toISOString() : nowIso
+      const postedCaption = nextSnapshot.caption || row.caption
+
+      const existingUnggahanId =
+        row.unggahanId ??
+        (
+          await tx
+            .select({ id: unggahans.id })
+            .from(unggahans)
+            .where(and(eq(unggahans.contentId, row.contentId), eq(unggahans.platform, row.platform)))
+            .limit(1)
+        )[0]?.id ??
+        null
+
+      let unggahanId: string
+      if (existingUnggahanId) {
+        unggahanId = existingUnggahanId
+        await updateUnggahan(tx, unggahanId, {
+          linkUpload: normalizedUrl,
+          uploadedAt: publishedAtIso,
+          caption: postedCaption,
+          method: 'auto',
+          ...(row.platform === 'shopee' ? { cartConfirmed: true } : {}),
+        })
+      } else {
+        unggahanId = await createUnggahan(tx, {
+          contentId: row.contentId,
+          platform: row.platform,
+          socialAccountId: row.accountId,
+          linkUpload: normalizedUrl,
+          uploadedAt: publishedAtIso,
+          caption: postedCaption,
+          productIds: row.productIds,
+          method: 'auto',
+          ...(row.platform === 'shopee' ? { cartConfirmed: true } : {}),
+        })
+      }
+
+      await tx
+        .update(unggahans)
+        .set({
+          providerId: 'mobile-mcp',
+          providerPostId: stage.externalId ?? null,
+          providerAccountId: freshDevice.id,
+          providerOrganizationId: null,
+        })
+        .where(eq(unggahans.id, unggahanId))
+
+      await tx
+        .update(autoScheduleQueue)
+        .set({ unggahanId, publishedUrl: normalizedUrl, failureReason: null, updatedAt: nowIso })
+        .where(eq(autoScheduleQueue.id, row.id))
+
+      await tx
+        .update(autoScheduleStages)
+        .set({
+          status: 'completed',
+          method: 'auto',
+          resultUrl: normalizedUrl,
+          resultAt: publishedAtIso,
+          timePrecision: 'instant',
+          failureCode: null,
+          failureMessage: null,
+          submissionSnapshot: nextSnapshot,
+          ...(row.platform === 'shopee' ? { cartConfirmed: true } : {}),
+          updatedAt: nowIso,
+        })
+        .where(eq(autoScheduleStages.id, stage.id))
+
+      await tx
+        .update(workspaceDevices)
+        .set({ activeJobId: null, leaseExpiresAt: null, lastSeenAt: nowIso })
+        .where(
+          and(
+            eq(workspaceDevices.id, freshDevice.id),
+            eq(workspaceDevices.workspaceId, scope.workspaceId),
+          ),
+        )
+
+      await syncRowStatus(tx, row.id, row.platform)
+      const [contentMeta] = await tx
+        .select({ contentCode: contents.contentCode })
+        .from(contents)
+        .where(eq(contents.id, row.contentId))
+        .limit(1)
+      await logMobileDeviceExecution(tx, {
+        workspaceId: scope.workspaceId,
+        deviceId: freshDevice.id,
+        deviceName: freshDevice.name,
+        slotNumber: nextSnapshot.deviceSlotNumber ?? null,
+        jobKind: 'content_upload',
+        targetId: stage.id,
+        contentId: row.contentId,
+        contentCode: contentMeta?.contentCode ?? null,
+        platform: row.platform,
+        accountUsername: nextSnapshot.identityUsername ?? '',
+        scheduledAt: stage.scheduledAt,
+        startedAt: execution.claimedAt,
+        now,
+        outcome: 'published',
+        resultUrl: normalizedUrl,
+      })
+      return {
+        ok: true as const,
+        status: 'completed' as const,
+        unggahanId,
+        failureScreenshotKey: null,
+      }
+    }
+
+    const nextStatus = input.outcome === 'uncertain' ? 'unknown' : 'failed'
+    const failureCode =
+      input.failureCode?.trim() ||
+      (input.outcome === 'uncertain' ? 'mobile_upload_uncertain' : 'mobile_upload_failed')
+    const failureMessage =
+      input.failureMessage?.trim() ||
+      (input.outcome === 'uncertain'
+        ? 'Hasil unggahan belum pasti — periksa aplikasi di HP sebelum mengirim ulang'
+        : 'Gagal mengunggah konten di perangkat HP')
+
+    await tx
+      .update(autoScheduleStages)
+      .set({
+        status: nextStatus,
+        failureCode,
+        failureMessage,
+        submissionSnapshot: nextSnapshot,
+        updatedAt: nowIso,
+      })
+      .where(eq(autoScheduleStages.id, stage.id))
+
+    await tx.insert(publicationAttempts).values({
+      id: nanoid(),
+      queueId: row.id,
+      kind: 'main',
+      attemptNumber: stage.attemptNumber,
+      failureCode,
+      failureMessage,
+      failedAt: nowIso,
+    })
+
+    await tx
+      .update(workspaceDevices)
+      .set({ activeJobId: null, leaseExpiresAt: null, lastSeenAt: nowIso })
+      .where(
+        and(
+          eq(workspaceDevices.id, freshDevice.id),
+          eq(workspaceDevices.workspaceId, scope.workspaceId),
+        ),
+      )
+
+    await syncRowStatus(tx, row.id, row.platform)
+    const [failedContentMeta] = await tx
+      .select({ contentCode: contents.contentCode })
+      .from(contents)
+      .where(eq(contents.id, row.contentId))
+      .limit(1)
+    await logMobileDeviceExecution(tx, {
+      workspaceId: scope.workspaceId,
+      deviceId: freshDevice.id,
+      deviceName: freshDevice.name,
+      slotNumber: nextSnapshot.deviceSlotNumber ?? null,
+      jobKind: 'content_upload',
+      targetId: stage.id,
+      contentId: row.contentId,
+      contentCode: failedContentMeta?.contentCode ?? null,
+      platform: row.platform,
+      accountUsername: nextSnapshot.identityUsername ?? '',
+      scheduledAt: stage.scheduledAt,
+      startedAt: execution.claimedAt,
+      now,
+      outcome: input.outcome === 'uncertain' ? 'uncertain' : 'failed',
+      failureCode,
+      failureMessage,
+      failureScreenshotKey: nextSnapshot.lastFailureScreenshotKey ?? null,
+    })
+    return {
+      ok: true as const,
+      status: nextStatus,
+      unggahanId: null,
+      failureScreenshotKey: nextSnapshot.lastFailureScreenshotKey ?? null,
+    }
+  })
+}
+
+/** HTTP handler for `POST /api/internal-mobile-upload/jobs`. */
+export async function handleMobileUploadJobsRequest(
+  request: Request,
+  deps?: {
+    db?: DbConnection
+    now?: () => number
+    storageReady?: () => boolean
+    storeScreenshot?: (key: string, bytes: Uint8Array, contentType: string) => Promise<void>
+  },
+): Promise<Response> {
+  try {
+    const db = deps?.db ?? (await getDbOrThrow())
+    const scope = await authenticateMobileUploadBridge(db, request.headers.get('authorization'))
+    // Bridge credential is already verified; allow up to 8 MB for optional base64 phone failure screenshots.
+    const rawBody = await readAuthJson(request, 8 * 1024 * 1024)
+    const parsed = mobileUploadJobRequestSchema.safeParse(rawBody)
+    if (!parsed.success) {
+      throw new WorkspaceInputError('Payload job upload mobile tidak valid')
+    }
+    const now = (deps?.now ?? Date.now)()
+    const payload = parsed.data
+
+    if (payload.action === 'poll_due_jobs') {
+      const jobs = await pollDueMobileUploadJobs(
+        db,
+        scope,
+        payload.onlineSerials,
+        now,
+        payload.deviceTelemetry,
+      )
+      return NextResponse.json({ jobs }, { headers: PRIVATE_NO_STORE })
+    }
+    if (payload.action === 'checkpoint_job') {
+      const result = await checkpointMobileUploadJob(db, scope, payload, now)
+      return NextResponse.json(result, { headers: PRIVATE_NO_STORE })
+    }
+    const result = await completeMobileUploadJob(db, scope, payload, now, {
+      storageReady: deps?.storageReady,
+      storeScreenshot: deps?.storeScreenshot,
+    })
+    return NextResponse.json(result, { headers: PRIVATE_NO_STORE })
+  } catch (error) {
+    if (error instanceof WorkspaceAccessError) {
+      return NextResponse.json({ error: error.message }, { status: 401, headers: PRIVATE_NO_STORE })
+    }
+    if (error instanceof WorkspaceInputError) {
+      return NextResponse.json({ error: error.message }, { status: 400, headers: PRIVATE_NO_STORE })
+    }
+    if (error instanceof WorkspaceNotFoundError) {
+      return NextResponse.json({ error: error.message }, { status: 404, headers: PRIVATE_NO_STORE })
+    }
+    if (error instanceof WorkspaceConflictError) {
+      return NextResponse.json({ error: error.message }, { status: 409, headers: PRIVATE_NO_STORE })
+    }
+    console.error('POST /api/internal-mobile-upload/jobs failed:', error)
+    return NextResponse.json(
+      { error: 'Scheduler upload mobile sementara tidak tersedia' },
+      { status: 503, headers: PRIVATE_NO_STORE },
+    )
+  }
+}

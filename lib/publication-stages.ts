@@ -46,6 +46,11 @@ export interface StageRecord {
   failureCode: string | null
   failureMessage: string | null
   cartConfirmed: boolean | null
+  providerId?: string | null
+  failureScreenshotKey?: string | null
+  updatedAt?: string | null
+  deviceId?: string | null
+  deviceSlotNumber?: 1 | 2 | null
 }
 
 /**
@@ -60,7 +65,9 @@ export interface StageRecord {
  * into its main publication; Facebook keeps the post-then-comment pair.
  */
 export function stagesForPlatform(platform: string): StageKind[] {
-  return platform === 'shopee' || platform === 'threads' ? ['main'] : ['main', 'comment']
+  return platform === 'shopee' || platform === 'threads' || platform === 'instagram' || platform === 'tiktok'
+    ? ['main']
+    : ['main', 'comment']
 }
 
 export async function listStages(db: DbConnection, queueIds: string[]): Promise<StageRecord[]> {
@@ -269,6 +276,11 @@ function toStage(row: typeof autoScheduleStages.$inferSelect): StageRecord {
     failureCode: row.failureCode,
     failureMessage: row.failureMessage,
     cartConfirmed: row.cartConfirmed,
+    providerId: row.providerId ?? null,
+    failureScreenshotKey: row.submissionSnapshot?.lastFailureScreenshotKey ?? null,
+    updatedAt: row.updatedAt ?? null,
+    deviceId: row.submissionSnapshot?.deviceId ?? row.providerAccountId ?? null,
+    deviceSlotNumber: row.submissionSnapshot?.deviceSlotNumber ?? null,
   }
 }
 

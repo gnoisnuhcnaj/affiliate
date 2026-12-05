@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { type PickerAccountOption } from '@/lib/account-options'
 import { normalizeUsername } from '@/lib/auto-schedule'
+import type { AccountDeviceSlotSummary } from '@/lib/device-slot-types'
 
 /**
  * One Akun for the whole Content (2026-09-26).
@@ -44,6 +45,7 @@ export function ContentAccountPicker({
   onSave: () => void
 }) {
   const [options, setOptions] = useState<PickerAccountOption[] | null>(null)
+  const [deviceSlots, setDeviceSlots] = useState<Record<string, AccountDeviceSlotSummary>>({})
   /**
    * What the operator has chosen but not yet saved.
    *
@@ -67,9 +69,17 @@ export function ContentAccountPicker({
   useEffect(() => {
     let cancelled = false
     fetch('/api/options?scope=content')
-      .then((r) => (r.ok ? r.json() as Promise<{ accounts?: Array<{ id: string; username: string; platform: string }> }> : null))
+      .then((r) =>
+        r.ok
+          ? (r.json() as Promise<{
+              accounts?: Array<{ id: string; username: string; platform: string }>
+              deviceSlots?: Record<string, AccountDeviceSlotSummary>
+            }>)
+          : null,
+      )
       .then((data) => {
         if (cancelled) return
+        setDeviceSlots(data?.deviceSlots ?? {})
         const accounts = (data?.accounts ?? []).map((account) => ({
           id: account.id,
           name: account.username,
@@ -133,11 +143,14 @@ export function ContentAccountPicker({
             <SelectValue placeholder={label} />
           </SelectTrigger>
           <SelectContent>
-            {options?.map((option) => (
-              <SelectItem key={option.id} value={option.name}>
-                {option.name}
-              </SelectItem>
-            ))}
+            {options?.map((option) => {
+              const slot = deviceSlots[option.name]
+              return (
+                <SelectItem key={option.id} value={option.name}>
+                  {slot ? `${option.name} · ${slot.deviceName} (Slot ${slot.slotNumber}/2)` : option.name}
+                </SelectItem>
+              )
+            })}
           </SelectContent>
         </Select>
         {/* Only while there is something to commit. Once saved the Select locks

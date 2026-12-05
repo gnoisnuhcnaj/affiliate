@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { InView } from '@/components/core/in-view'
-import type { ProductForCarousel } from './product-carousel-modal'
+import type { ContentForCarousel } from './content-carousel-modal'
 import { ProductCarouselMorph } from './product-carousel-morph'
 import { WorkspaceMorph } from './workspace-morph'
 import { FreshnessBadge, useBusinessNow } from './use-business-now'
@@ -263,7 +263,7 @@ export function ContentGrid({
   // own inline player cards (the morph dialog is image-only).
   const imageItems = useMemo(() => initialPhotos.filter((p) => p.jenis !== 'reel'), [initialPhotos])
   const reels = useMemo(() => initialPhotos.filter((p) => p.jenis === 'reel'), [initialPhotos])
-  const carouselItems = useMemo<ProductForCarousel[]>(
+  const carouselItems = useMemo<ContentForCarousel[]>(
     () =>
       imageItems.map((p) => ({
         ...p,

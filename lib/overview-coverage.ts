@@ -56,6 +56,7 @@ export interface CoverageQueueWithStage {
 const PLATFORM_LABELS: Record<CoveragePlatform, string> = {
   tiktok: 'TikTok',
   shopee: 'Shopee',
+  instagram: 'Instagram',
   threads: 'Threads',
   facebook: 'Facebook',
 }

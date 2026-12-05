@@ -15,9 +15,22 @@ import { providerMetadata } from './automate-tools/metadata'
 import { contentMediaKeys } from './publication-media'
 import { getEngineScope } from './automate-tools/credentials'
 import type { SubmissionSnapshot } from './buffer-recovery-types'
-import { photoPublicUrl } from './r2'
+import { photoPublicUrl, r2Configured } from './r2'
+import { mediaProxyUrl } from './photos'
 import { getQueueRow } from './api-auto-schedule'
-import { normalizeFutureScheduledAt } from './publication-scheduling'
+import { normalizeUsername } from './auto-schedule'
+import {
+  isDeviceSlotLive,
+  isMobileMcpPlatform,
+  type AccountDeviceSlotSummary,
+} from './device-slot-types'
+import {
+  DEVICE_ACCOUNT_BLOCK_MINUTES,
+  DEVICE_SCHEDULE_BUFFER_MINUTES,
+  findConflictingDeviceEntry,
+  normalizeFutureScheduledAt,
+} from './publication-scheduling'
+import { listActiveDeviceScheduleEntries } from './tiktok-cart-scheduling'
 import { composeCommentBlocks, listPublicationLinks } from './publication-draft'
 import { computeOverallStatus } from './publication-status'
 import { ensureStages, getStage, stagesForPlatform, type StageKind } from './publication-stages'
@@ -38,6 +51,7 @@ export type AutoAvailability = {
   supportedStages: 'none' | 'main' | 'main_and_comment'
   reasonCode:
     | 'ready'
+    | 'device_offline'
     | 'engine_unconfigured'
     | 'platform_unsupported'
     | 'account_unlinked'
@@ -56,6 +70,24 @@ export interface AvailabilityRow {
   connectionStatus?: string | null
   integrationPlatform?: string | null
   providerId?: string
+  deviceSlot?: AccountDeviceSlotSummary | null
+  now?: number
+}
+
+/**
+ * Determine whether a queue row should execute through Mobile MCP rather than
+ * a cloud API provider (PostNify / Buffer).
+ */
+export function usesMobileMcpForRow(
+  row: Pick<AvailabilityRow, 'platform' | 'providerId' | 'integrationId' | 'connectionStatus' | 'deviceSlot'>,
+): boolean {
+  if (!row.deviceSlot || !isMobileMcpPlatform(row.platform)) return false
+  if (row.providerId === 'mobile-mcp') return true
+  const api = providerMetadata(row.providerId ?? 'postnify')
+  if (api?.autoPublishablePlatforms.includes(row.platform) && row.integrationId && row.connectionStatus === 'connected') {
+    return false
+  }
+  return true
 }
 
 /**
@@ -74,6 +106,31 @@ export interface AvailabilityRow {
 export const COMMENT_AUTOMATION_SUPPORTED: boolean = someProviderSupportsComment()
 
 export function availabilityForRow(row: AvailabilityRow, automateToolConfigured: boolean): AutoAvailability {
+  if (usesMobileMcpForRow(row) && row.deviceSlot) {
+    const live = isDeviceSlotLive(row.deviceSlot, row.now)
+    if (!live) {
+      return {
+        ready: true,
+        supportedStages: 'main',
+        reasonCode: 'device_offline',
+        reason: `Terjadwal melalui ${row.deviceSlot.deviceName} (Slot ${row.deviceSlot.slotNumber}/2) — HP sedang offline`,
+      }
+    }
+    if (row.platform === 'facebook') {
+      return {
+        ready: true,
+        supportedStages: 'main',
+        reasonCode: 'comment_unsupported',
+        reason: `Siap dijadwalkan via ${row.deviceSlot.deviceName} (Slot ${row.deviceSlot.slotNumber}/2); komentar dicatat manual`,
+      }
+    }
+    return {
+      ready: true,
+      supportedStages: 'main',
+      reasonCode: 'ready',
+      reason: `Siap dijadwalkan via ${row.deviceSlot.deviceName} (Slot ${row.deviceSlot.slotNumber}/2)`,
+    }
+  }
   if (!automateToolConfigured) {
     return {
       ready: false,
@@ -170,7 +227,11 @@ export async function claimStage(
 ): Promise<{ ok: boolean; claim?: string; attemptNumber?: number }> {
   const stage = await getStage(db, queueId, kind)
   if (!stage) return { ok: false }
-  if (stage.status !== 'pending' && stage.status !== 'failed') return { ok: false }
+  const isMobileReschedule =
+    target?.providerId === 'mobile-mcp' &&
+    stage.status === 'progress' &&
+    stage.providerId === 'mobile-mcp'
+  if (stage.status !== 'pending' && stage.status !== 'failed' && !isMobileReschedule) return { ok: false }
 
   const attemptNumber = stage.attemptNumber + 1
   // The previous token is NULL on a stage that has never been claimed, and
@@ -178,6 +239,12 @@ export async function claimStage(
   // first claim fail, so the untouched case compares with IS NULL instead.
   const tokenGuard =
     stage.attemptToken === null ? isNull(autoScheduleStages.attemptToken) : eq(autoScheduleStages.attemptToken, stage.attemptToken)
+  const allowedStatuses = isMobileReschedule ? ['pending', 'failed', 'progress'] : ['pending', 'failed']
+  const unclaimedMobileGuard = isMobileReschedule
+    ? [
+        sql`(${autoScheduleStages.submissionSnapshot} is null or ${autoScheduleStages.submissionSnapshot}->'execution' is null or ${autoScheduleStages.submissionSnapshot}->'execution' = 'null'::jsonb)`,
+      ]
+    : []
 
   const updated = await db
     .update(autoScheduleStages)
@@ -192,7 +259,7 @@ export async function claimStage(
       failureMessage: null,
       updatedAt: new Date().toISOString(),
     })
-    .where(and(eq(autoScheduleStages.id, stage.id), tokenGuard, inArray(autoScheduleStages.status, ['pending', 'failed'])))
+    .where(and(eq(autoScheduleStages.id, stage.id), tokenGuard, inArray(autoScheduleStages.status, allowedStatuses), ...unclaimedMobileGuard))
     .returning()
 
   if (updated.length === 0) return { ok: false }
@@ -353,6 +420,135 @@ export async function startAutoMain(
 
     return { ok: false, error: failureMessage, stage: uncertain ? 'unknown' : 'failed' }
   }
+}
+
+const wibClockFormatter = new Intl.DateTimeFormat('id-ID', {
+  timeZone: 'Asia/Jakarta',
+  hour: '2-digit',
+  minute: '2-digit',
+})
+
+/**
+ * Schedule the main post on a bound physical Android phone (`mobile-mcp`).
+ *
+ * Acquires a per-device transaction advisory lock and rejects overlapping
+ * schedules within ±15 minutes on the same `deviceId` (across all platforms
+ * and both account slots on that phone) before persisting the schedule for the
+ * Windows Connector runner.
+ */
+export async function startMobileMcpMain(
+  db: DbConnection,
+  queueId: string,
+  deps: {
+    deviceSlot: AccountDeviceSlotSummary
+    expectedRevision?: number
+    scheduledAt: string
+    nowIso?: () => string
+  },
+): Promise<StartResult> {
+  const scheduledAt = normalizeFutureScheduledAt(deps.scheduledAt)
+  if (!scheduledAt) return { ok: false, error: 'Jadwal wajib berupa waktu ISO masa depan yang valid' }
+  const row = await getQueueRow(db, queueId)
+  if (!row) return { ok: false, error: 'Baris tidak ditemukan' }
+
+  const [account] = await db.select().from(accounts).where(eq(accounts.id, row.accountId)).limit(1)
+  if (!account || account.archivedAt) return { ok: false, error: 'Akun tujuan tidak tersedia atau belum ditautkan' }
+  if (!isMobileMcpPlatform(row.platform)) {
+    return { ok: false, error: `Platform ${row.platform} belum mendukung penjadwalan Mobile MCP` }
+  }
+
+  const links = await listPublicationLinks(db, row.contentId)
+  const missing = links.filter((l) => l.missing)
+  if (missing.length > 0) {
+    return {
+      ok: false,
+      error: `Link affiliate belum ada untuk: ${missing.map((m) => m.productName).join(', ')}`,
+    }
+  }
+
+  const draft = await readDraft(db, row.contentId, deps.expectedRevision)
+  if (!draft.ok) return { ok: false, error: draft.error }
+  if (!draft.caption.trim()) return { ok: false, error: 'Caption wajib diisi sebelum menjadwalkan' }
+
+  const mediaKeys = await contentMediaKeys(db, row.contentId)
+  if (mediaKeys.length === 0) return { ok: false, error: 'Media Content belum tersedia untuk diunggah' }
+
+  await ensureStages(db, queueId, row.platform)
+
+  const nowIso = deps.nowIso ?? (() => new Date().toISOString())
+  const submittedAt = nowIso()
+  const attemptToken = nanoid()
+  const externalId = `mobile-mcp:${deps.deviceSlot.deviceId}:${attemptToken}`
+  const snapshot: SubmissionSnapshot = {
+    version: 1,
+    publicationMode: 'mobile_device',
+    caption: draft.caption,
+    mediaKeys,
+    mediaUrls: r2Configured() ? mediaKeys.map(photoPublicUrl) : mediaKeys.map(mediaProxyUrl),
+    draftRevision: draft.revision,
+    providerId: 'mobile-mcp',
+    channelId: deps.deviceSlot.deviceId,
+    organizationId: null,
+    deviceId: deps.deviceSlot.deviceId,
+    deviceSlotNumber: deps.deviceSlot.slotNumber,
+    identityUsername: normalizeUsername(account.username),
+  }
+
+  return db.transaction(async (transaction) => {
+    const tx = transaction as DbConnection
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtext(${`mobile-schedule-device:${deps.deviceSlot.deviceId}`}))`,
+    )
+
+    const activeEntries = await listActiveDeviceScheduleEntries(tx, deps.deviceSlot.deviceId)
+    const conflict = findConflictingDeviceEntry(scheduledAt, activeEntries, row.id, {
+      currentUsername: account.username,
+    })
+    if (conflict) {
+      const wibTime = wibClockFormatter.format(new Date(conflict.scheduledAt))
+      const conflictHandle = conflict.accountUsername.replace(/^@+/, '')
+      const sameAccount = normalizeUsername(conflict.accountUsername) === normalizeUsername(account.username)
+      return {
+        ok: false,
+        error: sameAccount
+          ? `Jadwal bentrok di ${deps.deviceSlot.deviceName} dengan @${conflictHandle} (${conflict.platform} · ${wibTime} WIB) — beri jeda minimal ${DEVICE_SCHEDULE_BUFFER_MINUTES} menit`
+          : `Jadwal bentrok di ${deps.deviceSlot.deviceName} dengan blok 1 jam @${conflictHandle} (${conflict.platform} · ${wibTime} WIB) — pilih jam di luar blok ${DEVICE_ACCOUNT_BLOCK_MINUTES} menit akun tersebut`,
+      }
+    }
+
+    const claim = await claimStage(
+      tx,
+      queueId,
+      'main',
+      attemptToken,
+      { providerId: 'mobile-mcp', accountId: deps.deviceSlot.deviceId },
+      { at: submittedAt, snapshot },
+      scheduledAt,
+    )
+    if (!claim.ok) return { ok: false, error: 'Tahap ini sedang diproses atau sudah selesai' }
+
+    await tx
+      .update(autoScheduleStages)
+      .set({
+        status: 'progress',
+        method: 'auto',
+        externalId,
+        failureCode: null,
+        failureMessage: null,
+        updatedAt: submittedAt,
+      })
+      .where(
+        and(
+          eq(autoScheduleStages.queueId, queueId),
+          eq(autoScheduleStages.kind, 'main'),
+          eq(autoScheduleStages.attemptToken, attemptToken),
+          eq(autoScheduleStages.status, 'submitting'),
+        ),
+      )
+
+    await syncRowStatus(tx, queueId, row.platform)
+    return { ok: true, stage: 'progress', externalId }
+  })
 }
 
 export interface ReconcileResponse {

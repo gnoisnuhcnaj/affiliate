@@ -32,7 +32,7 @@ import { renderCaption } from './settings'
  */
 export const SOURCE_PLATFORM = 'tiktok'
 
-export const AUTO_SCHEDULE_PLATFORMS = ['threads', 'facebook', 'shopee'] as const
+export const AUTO_SCHEDULE_PLATFORMS = ['threads', 'facebook', 'instagram', 'shopee'] as const
 export type AutoSchedulePlatform = (typeof AUTO_SCHEDULE_PLATFORMS)[number]
 
 /**
@@ -47,7 +47,7 @@ export type AutoSchedulePlatform = (typeof AUTO_SCHEDULE_PLATFORMS)[number]
  * Single source of truth: the queue grouping sorts by this and the card renders
  * from it, so the two cannot drift and give a different column order.
  */
-export const PLATFORM_CHIP_ORDER = ['tiktok', 'shopee', 'threads', 'facebook'] as const
+export const PLATFORM_CHIP_ORDER = ['tiktok', 'shopee', 'instagram', 'threads', 'facebook'] as const
 
 /**
  * Platforms the API engine can actually post to right now.
@@ -222,7 +222,7 @@ export function platformAccountAvailability(
   accounts: readonly QueueAccount[],
   identity: { username: string } | null,
 ): Record<(typeof PLATFORM_CHIP_ORDER)[number], boolean> {
-  const result = { tiktok: false, shopee: false, threads: false, facebook: false }
+  const result = { tiktok: false, shopee: false, instagram: false, threads: false, facebook: false }
   if (!identity || identity.username.trim() === '') return result
   const wanted = normalizeUsername(identity.username)
   for (const platform of PLATFORM_CHIP_ORDER) {
@@ -381,7 +381,7 @@ export function findOrphanQueueRows(
     if (!account || account.archived) return true
     // A live Akun, but a platform the queue no longer targets — the row can
     // never be advanced, so it is an orphan too.
-    return !(AUTO_SCHEDULE_PLATFORMS as readonly string[]).includes(row.platform)
+    return !(PLATFORM_CHIP_ORDER as readonly string[]).includes(row.platform)
   })
 }
 

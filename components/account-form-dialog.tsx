@@ -63,6 +63,7 @@ export function AccountFormDialog({
   // PIC = a team member ('' = none, the field is optional on accounts).
   const [picMemberId, setPicMemberId] = useState('')
   const [status, setStatus] = useState('active')
+  const [tiktokCartStatus, setTiktokCartStatus] = useState('unreviewed')
   // Payout eligibility + KTP identity (2026-09-30). Manage-only.
   const [commissionVerified, setCommissionVerified] = useState('unknown')
   const [ktpName, setKtpName] = useState('')
@@ -117,6 +118,7 @@ export function AccountFormDialog({
     // A legacy row (no FK) starts unselected — picking a member links it.
     setPicMemberId(account?.picMemberId ?? '')
     setStatus(account?.status ?? 'active')
+    setTiktokCartStatus(account?.tiktokCartStatus ?? 'unreviewed')
     setCommissionVerified(account?.commissionVerified ?? 'unknown')
     // Blank rather than the stored value for a NON-admin: the server withholds
     // these fields from them entirely (they arrive null), so seeding the field
@@ -187,6 +189,9 @@ export function AccountFormDialog({
         // '' clears the PIC; the server snapshots the member name into `pic`.
         payload.picMemberId = picMemberId || null
         payload.status = status
+        if (platform.trim().toLowerCase() === 'tiktok') {
+          payload.tiktokCartStatus = tiktokCartStatus
+        }
         // Sent only with Manage (2026-09-30). Omitted for everyone else so
         // these sensitive fields never accompany ordinary account edits.
         if (canManage) {
@@ -407,6 +412,21 @@ export function AccountFormDialog({
                     </SelectContent>
                   </Select>
                 </Field>
+                {platform.trim().toLowerCase() === 'tiktok' && (
+                  <Field>
+                    <FieldLabel>Keranjang TikTok</FieldLabel>
+                    <Select value={tiktokCartStatus} onValueChange={setTiktokCartStatus}>
+                      <SelectTrigger className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="unreviewed">Belum Direview</SelectItem>
+                        <SelectItem value="not_ready">Belum Siap Keranjang</SelectItem>
+                        <SelectItem value="ready">Siap Keranjang</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                )}
               </div>
               {/* Payout eligibility and the KTP identity behind it (2026-09-30).
                   Admin-only, and gated on BOTH ends: the server refuses these

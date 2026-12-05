@@ -4,13 +4,15 @@ import { ensureStagesForRows, listStages, overallLabel } from './publication-sta
 import { isNull } from 'drizzle-orm'
 import { availabilityForRow } from './publication-dispatch'
 import { computeOverallStatus } from './publication-status'
-import { platformAccountAvailability, type AutoSchedulePlatform, type QueueAccount } from './auto-schedule'
+import { normalizeUsername, platformAccountAvailability, type AutoSchedulePlatform, type QueueAccount } from './auto-schedule'
+import type { AccountDeviceSlotSummary } from './device-slot-types'
 import { automateToolConfigured } from './automate-tools/registry'
 import { listAllLibraryContents } from './workspace-library'
 import { buildWorkspaceRows, type WorkspaceRow } from './workspace-rows'
 import type { QueueRowRecord } from './api-auto-schedule'
 import { accounts } from '@/db/schema'
 import { ensureLegacyBufferConnection, listBufferConnections } from './buffer-connections'
+import { getAccountDeviceSlotMap } from './workspaces/device-account-slots'
 
 /**
  * Every LIVE Akun, in the shape the identity rules read.
@@ -44,6 +46,7 @@ export interface WorkspaceRowView extends QueueRowRecord {
   stages: Awaited<ReturnType<typeof listStages>>
   overall: ReturnType<typeof overallLabel>
   auto: ReturnType<typeof availabilityForRow>
+  deviceSlot?: AccountDeviceSlotSummary | null
 }
 
 export interface WorkspacePayload {
@@ -65,10 +68,11 @@ export interface WorkspacePayload {
 export async function buildWorkspacePayload(db: DbConnection, { readOnly = false }: { readOnly?: boolean } = {}): Promise<WorkspacePayload> {
   if (!readOnly) await ensureLegacyBufferConnection(db)
   const bufferConnections = new Map((await listBufferConnections(db, { readOnly })).map((connection) => [connection.id, connection]))
-  const [library, queueRows, registry] = await Promise.all([
+  const [library, queueRows, registry, deviceSlots] = await Promise.all([
     listAllLibraryContents(db),
     listQueueRowsWithConnection(db),
     listRegistryAccounts(db),
+    getAccountDeviceSlotMap(db),
   ])
 
   // The TikTok source per Content. It has no queue row — copying starts FROM it
@@ -108,19 +112,27 @@ export async function buildWorkspacePayload(db: DbConnection, { readOnly = false
   // Legacy comment rows remain historical facts, not an outstanding Threads step.
   const refreshedQueueRows = queueRows.map((row) => row.platform === 'threads'
     ? { ...row, status: computeOverallStatus(['main'], stagesByQueue.get(row.id) ?? []) } : row)
-  const contents = buildWorkspaceRows(library, refreshedQueueRows, platformAccounts)
+  const deviceSlotsRecord = Object.fromEntries(deviceSlots)
+  const contents = buildWorkspaceRows(library, refreshedQueueRows, platformAccounts, deviceSlotsRecord)
 
   // Async because the key may now live in the database (ADR-0035). Resolved
   // here, during a server render, so it must degrade rather than throw.
   const configuredByProvider = new Map(await Promise.all([...new Set(queueRows.map((row) => row.providerId))].map(async (providerId) => [providerId, await automateToolConfigured(db, providerId)] as const)))
-  const engineIsConfigured = [...configuredByProvider.values()].some(Boolean) || [...bufferConnections.values()].some((connection) => !connection.archivedAt)
+  const engineIsConfigured = [...configuredByProvider.values()].some(Boolean) || [...bufferConnections.values()].some((connection) => !connection.archivedAt) || deviceSlots.size > 0
   const rows = refreshedQueueRows.map((row) => {
     const rowStages = stagesByQueue.get(row.id) ?? []
+    const rowDeviceSlot = row.accountUsername ? deviceSlots.get(normalizeUsername(row.accountUsername)) ?? null : null
     return {
       ...row,
+      ...(rowDeviceSlot ? { deviceSlot: rowDeviceSlot } : {}),
       stages: rowStages,
       overall: overallLabel(rowStages, row.platform),
-      auto: availabilityForRow(row, row.providerId === 'buffer' ? !!row.bufferConnectionId && !!bufferConnections.get(row.bufferConnectionId) && !bufferConnections.get(row.bufferConnectionId)?.archivedAt : configuredByProvider.get(row.providerId) === true),
+      auto: availabilityForRow(
+        { ...row, deviceSlot: rowDeviceSlot },
+        row.providerId === 'buffer'
+          ? !!row.bufferConnectionId && !!bufferConnections.get(row.bufferConnectionId) && !bufferConnections.get(row.bufferConnectionId)?.archivedAt
+          : configuredByProvider.get(row.providerId) === true,
+      ),
     }
   })
 

@@ -8,6 +8,9 @@ import { pruneOrphanQueueRows } from './api-auto-schedule'
 import { decryptSecret, encryptSecret } from './crypto'
 import { memberNameMap, picDisplayName } from './pic'
 import { listBufferConnections } from './buffer-connections'
+import { normalizeUsername } from './auto-schedule'
+import type { AccountDeviceSlotSummary } from './device-slot-types'
+import { getAccountDeviceSlotMap } from './workspaces/device-account-slots'
 
 /**
  * The unified account registry (ADR-0009). All credential handling lives
@@ -15,6 +18,10 @@ import { listBufferConnections } from './buffer-connections'
  * one Riwayat Akun row, and password reveals are attributed through the
  * activity log. No DELETE — archiving replaces it.
  */
+
+/** Review readiness states for attaching TikTok Shop yellow cart. */
+export const TIKTOK_CART_STATUSES = ['unreviewed', 'not_ready', 'ready'] as const
+export type TikTokCartStatus = (typeof TIKTOK_CART_STATUSES)[number]
 
 /** Logical history fields; 'password' rows always store ENCRYPTED values. */
 const TEXT_FIELDS = ['platform', 'username', 'email', 'persona', 'pic', 'handledBy', 'status'] as const
@@ -92,6 +99,11 @@ export interface AccountView {
   ktpName: string | null
   /** The KTP number, under the same withholding rule as `ktpName`. */
   ktpNumber: string | null
+  /** TikTok Shop yellow-cart readiness review state: 'unreviewed' | 'not_ready' | 'ready'. */
+  tiktokCartStatus: TikTokCartStatus
+  tiktokCartReviewedAt: string | null
+  /** Bound physical mobile device & slot (1/2) for this Akun Konten identity. */
+  deviceSlot?: AccountDeviceSlotSummary | null
 }
 
 export interface AccountInput {
@@ -113,6 +125,8 @@ export interface AccountInput {
   ktpName?: string | null
   /** Admin-only (2026-10-01). */
   ktpNumber?: string | null
+  /** 'unreviewed' | 'not_ready' | 'ready'. Editable by /accounts editors. */
+  tiktokCartStatus?: string
 }
 
 function trimmed(value: string | null | undefined): string | null {
@@ -146,7 +160,21 @@ export function validateAccount(body: AccountInput, requireIdentity = true): str
   if (body.dailyLimit != null && (!Number.isInteger(body.dailyLimit) || body.dailyLimit < 0)) {
     return 'dailyLimit harus angka bulat >= 0'
   }
+  if (
+    body.tiktokCartStatus !== undefined &&
+    !(TIKTOK_CART_STATUSES as readonly string[]).includes(body.tiktokCartStatus.trim().toLowerCase())
+  ) {
+    return 'Status keranjang TikTok harus unreviewed, not_ready, atau ready'
+  }
   return null
+}
+
+function normalizeTikTokCartStatus(value: string | undefined): TikTokCartStatus | null {
+  if (value === undefined) return null
+  const normalized = value.trim().toLowerCase()
+  return (TIKTOK_CART_STATUSES as readonly string[]).includes(normalized)
+    ? (normalized as TikTokCartStatus)
+    : null
 }
 
 function toView(
@@ -179,6 +207,8 @@ function toView(
     // NOT the same as "not recorded". The UI treats both as blank.
     ktpName: canSeePii ? row.ktpName : null,
     ktpNumber: canSeePii ? row.ktpNumber : null,
+    tiktokCartStatus: normalizeTikTokCartStatus(row.tiktokCartStatus) ?? 'unreviewed',
+    tiktokCartReviewedAt: row.tiktokCartReviewedAt ?? null,
   }
 }
 
@@ -186,8 +216,17 @@ function toView(
 export async function listAccounts(db: DbConnection, canSeePii = false): Promise<AccountView[]> {
   const connections = await listBufferConnections(db, { readOnly: true })
   const names = new Map(connections.map((connection) => [connection.id, connection.organizationName]))
-  const [all, memberNames] = await Promise.all([db.select().from(accounts).orderBy(desc(accounts.createdAt)), memberNameMap(db)])
-  return all.map((row) => ({ ...toView(row, memberNames, canSeePii), bufferConnectionId: row.bufferConnectionId, bufferOrganizationName: row.bufferConnectionId ? names.get(row.bufferConnectionId) ?? null : null }))
+  const [all, memberNames, slotMap] = await Promise.all([
+    db.select().from(accounts).orderBy(desc(accounts.createdAt)),
+    memberNameMap(db),
+    getAccountDeviceSlotMap(db),
+  ])
+  return all.map((row) => ({
+    ...toView(row, memberNames, canSeePii),
+    bufferConnectionId: row.bufferConnectionId,
+    bufferOrganizationName: row.bufferConnectionId ? names.get(row.bufferConnectionId) ?? null : null,
+    deviceSlot: slotMap.get(normalizeUsername(row.username)) ?? null,
+  }))
 }
 
 /**
@@ -270,6 +309,8 @@ export async function createAccount(db: DbConnection, body: AccountInput): Promi
     commissionVerified: normalizeCommissionVerified(body.commissionVerified) ?? 'unknown',
     ktpName: trimmed(body.ktpName),
     ktpNumber: trimmed(body.ktpNumber),
+    tiktokCartStatus: normalizeTikTokCartStatus(body.tiktokCartStatus) ?? 'unreviewed',
+    tiktokCartReviewedAt: body.tiktokCartStatus !== undefined ? new Date().toISOString() : null,
   })
   return id
 }
@@ -408,6 +449,17 @@ export async function updateAccount(
   if (body.dailyLimit !== undefined && row.dailyLimit !== body.dailyLimit) {
     await db.update(accounts).set({ dailyLimit: body.dailyLimit }).where(eq(accounts.id, id))
     await writeHistory(db, id, 'dailyLimit', row.dailyLimit === null ? null : String(row.dailyLimit), body.dailyLimit === null ? null : String(body.dailyLimit))
+  }
+
+  if (body.tiktokCartStatus !== undefined) {
+    const next = normalizeTikTokCartStatus(body.tiktokCartStatus) ?? 'unreviewed'
+    if (row.tiktokCartStatus !== next) {
+      await db
+        .update(accounts)
+        .set({ tiktokCartStatus: next, tiktokCartReviewedAt: new Date().toISOString() })
+        .where(eq(accounts.id, id))
+      await writeHistory(db, id, 'tiktokCartStatus', row.tiktokCartStatus, next)
+    }
   }
 
   return 'ok'

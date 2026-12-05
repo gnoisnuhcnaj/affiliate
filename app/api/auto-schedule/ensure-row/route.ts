@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
 import { requirePagePermission } from '@/lib/api-auth-middleware'
 import { ensureQueueRowForPlatform } from '@/lib/api-auto-schedule'
-import { AUTO_SCHEDULE_PLATFORMS } from '@/lib/auto-schedule'
+import { PLATFORM_CHIP_ORDER } from '@/lib/auto-schedule'
 
 /**
  * POST /api/auto-schedule/ensure-row — make sure a queue row exists for one
@@ -31,7 +31,7 @@ export async function POST(request: Request) {
   const platform = typeof body?.platform === 'string' ? body.platform.trim() : ''
 
   if (!contentId) return NextResponse.json({ error: 'Content wajib diisi' }, { status: 400 })
-  if (!(AUTO_SCHEDULE_PLATFORMS as readonly string[]).includes(platform)) {
+  if (!(PLATFORM_CHIP_ORDER as readonly string[]).includes(platform)) {
     return NextResponse.json({ error: 'Platform tidak dikenal' }, { status: 400 })
   }
 
@@ -40,7 +40,7 @@ export async function POST(request: Request) {
     const queueId = await ensureQueueRowForPlatform(
       db,
       contentId,
-      platform as (typeof AUTO_SCHEDULE_PLATFORMS)[number],
+      platform as (typeof PLATFORM_CHIP_ORDER)[number],
     )
     if (!queueId) {
       // No Akun carries this Content's handle on that platform, so there is no

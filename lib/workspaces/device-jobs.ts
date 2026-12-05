@@ -6,6 +6,7 @@ import type { DbConnection } from '@/db'
 import { accounts, workspaceBridges, workspaceDeviceBindings, workspaceDeviceJobs, workspaceDevices } from '@/db/schema'
 import { requireWorkspacePermission } from './access'
 import type { VerifiedWorkspacePrincipal } from './context'
+import { isMobileMcpPlatform } from '@/lib/device-slot-types'
 import { WorkspaceConflictError, WorkspaceNotFoundError, WorkspaceInputError } from './errors'
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 const normalize = (value: string) => value.trim().replace(/^@/, '').toLowerCase()
@@ -28,7 +29,7 @@ export async function queueWorkspaceDeviceCheck(db: DbConnection, principal: Ver
       .innerJoin(workspaceBridges, and(eq(workspaceBridges.id, workspaceDevices.bridgeId), eq(workspaceBridges.workspaceId, workspaceId)))
       .innerJoin(accounts, and(eq(accounts.id, accountId), eq(accounts.workspaceId, workspaceId)))
       .where(and(eq(workspaceDevices.id, binding.deviceId), eq(workspaceDevices.workspaceId, workspaceId)))
-    if (!target || target.bridge.revokedAt || target.account.archivedAt || target.account.status !== 'active' || target.account.automateTool !== 'mobile-mcp' || !['tiktok', 'shopee'].includes(target.account.platform)) throw new WorkspaceConflictError('Target akun/device tidak siap')
+    if (!target || target.bridge.revokedAt || target.account.archivedAt || target.account.status !== 'active' || target.account.automateTool !== 'mobile-mcp' || !isMobileMcpPlatform(target.account.platform)) throw new WorkspaceConflictError('Target akun/device tidak siap')
     const [existing] = await tx.select().from(workspaceDeviceJobs).where(and(eq(workspaceDeviceJobs.workspaceId, workspaceId), eq(workspaceDeviceJobs.accountId, accountId), inArray(workspaceDeviceJobs.status, activeStatuses))).limit(1)
     if (existing) return { jobId: existing.id, status: existing.status }
     const id = nanoid()

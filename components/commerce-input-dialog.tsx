@@ -18,7 +18,8 @@ import {
   FieldLabel,
 } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import type { UnggahanData } from './new-unggahan-dialog'
+import { UPLOADED_API } from '@/lib/api-paths'
+import type { UploadedData } from './uploaded-form-dialog'
 
 interface CommerceField {
   key: 'sales' | 'klikEtalase' | 'revenue'
@@ -49,7 +50,7 @@ export function CommerceInputDialog({
   onOpenChange,
   onSaved,
 }: {
-  unggahan: UnggahanData | null
+  unggahan: UploadedData | null
   open: boolean
   onOpenChange: (open: boolean) => void
   onSaved: () => void
@@ -98,7 +99,7 @@ export function CommerceInputDialog({
         const num = Number(raw.replace(/[^\d.-]/g, ''))
         payload[field.key] = num
       }
-      const res = await fetch(`/api/unggahan/${unggahan.id}/commerce`, {
+      const res = await fetch(`${UPLOADED_API}/${unggahan.id}/commerce`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),

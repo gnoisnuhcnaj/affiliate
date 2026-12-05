@@ -17,7 +17,8 @@ import {
   orderedMetricKeys,
 } from '@/lib/metrics-format'
 import { formatDateTime } from '@/lib/format'
-import type { UnggahanData } from './new-unggahan-dialog'
+import { UPLOADED_API } from '@/lib/api-paths'
+import type { UploadedData } from './uploaded-form-dialog'
 
 interface Snapshot {
   id: string
@@ -32,7 +33,7 @@ export function MetricsHistoryDialog({
   open,
   onOpenChange,
 }: {
-  unggahan: UnggahanData | null
+  unggahan: UploadedData | null
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
@@ -43,7 +44,7 @@ export function MetricsHistoryDialog({
     setSnapshots(null)
     setFailed(false)
     try {
-      const res = await fetch(`/api/unggahan/${id}/metrics-history`)
+      const res = await fetch(`${UPLOADED_API}/${id}/metrics-history`)
       if (!res.ok) {
         setFailed(true)
         return

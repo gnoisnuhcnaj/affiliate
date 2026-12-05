@@ -1,4 +1,5 @@
-import { PLATFORM_CHIP_ORDER } from './auto-schedule'
+import { normalizeUsername, PLATFORM_CHIP_ORDER } from './auto-schedule'
+import type { AccountDeviceSlotSummary } from './device-slot-types'
 import type { QueueRowRecord } from './api-auto-schedule'
 import { needsTiktokBackfill, type PublishedUpload } from './queue-build'
 import type { WorkspaceProductRef } from './workspace-library'
@@ -96,6 +97,8 @@ export interface WorkspaceRow {
   chips: WorkspacePlatformChip[]
   /** Availability, including TikTok, carried with the initial server payload. */
   platformAccounts?: Partial<Record<string, boolean>>
+  /** Physical mobile device slot bound to this Content's chosen Akun identity. */
+  deviceSlot?: AccountDeviceSlotSummary | null
   /**
    * The PRIMARY product's identity (position 1, ADR-0008). Carried because the
    * centre pane shows it under the photo — the same fields the preview morph's
@@ -165,6 +168,7 @@ export function buildWorkspaceRows(
    * this platform's own registry.
    */
   platformAccounts: Record<string, Partial<Record<string, boolean>>> = {},
+  deviceSlots: Record<string, AccountDeviceSlotSummary> = {},
 ): WorkspaceRow[] {
   const rowsByContent = new Map<string, GroupableRow[]>()
   for (const row of rows) {
@@ -177,12 +181,14 @@ export function buildWorkspaceRows(
     const own = rowsByContent.get(item.id) ?? []
     const uploads = item.publishedUploads ?? []
     const accounts = platformAccounts[item.id] ?? {}
+    const deviceSlot = item.accountUsername ? deviceSlots[normalizeUsername(item.accountUsername)] ?? null : null
     return {
       contentId: item.id,
       contentCode: item.contentCode,
       picName: item.picName ?? null,
       accountUsername: item.accountUsername ?? null,
       platformAccounts: accounts,
+      ...(deviceSlot ? { deviceSlot } : {}),
       jenis: item.jenis ?? (item.videoFilename ? 'reel' : (item.slideFilenames?.length ?? 0) > 0 ? 'carousel' : 'single_photo'),
       primaryProductName: item.primaryProductName ?? '',
       primaryBrand: item.primaryBrand ?? '',

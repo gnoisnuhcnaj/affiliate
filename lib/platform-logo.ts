@@ -15,6 +15,7 @@ const LOGOS: Record<string, string> = {
   facebook: '/platform/facebook.png',
   shopee: '/platform/shopee.png',
   threads: '/platform/threads.png',
+  instagram: '/platform/instagram.svg',
 }
 
 /**

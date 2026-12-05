@@ -15,10 +15,41 @@ export function normalizeFutureScheduledAt(value: unknown, now = Date.now()): st
   return new Date(instant).toISOString()
 }
 
+export const DEVICE_SCHEDULE_BUFFER_MINUTES = 15
+export const DEVICE_ACCOUNT_BLOCK_MINUTES = 60
+export const PRESET_WIB_SLOTS = [
+  '08:00',
+  '09:00',
+  '10:00',
+  '11:00',
+  '13:00',
+  '14:00',
+  '15:00',
+  '16:00',
+  '18:00',
+  '19:00',
+  '20:00',
+] as const
+
+const ACTIVE_DEVICE_STAGE_STATUSES = new Set(['submitting', 'progress', 'unknown', 'scheduled', 'running'])
+
+function normalizeIdentity(value: string): string {
+  return value.trim().replace(/^@+/, '').toLowerCase()
+}
+
 export interface PublicationCalendarAccount {
   id: string
   username: string
   platform: string
+}
+
+export interface PublicationCalendarDevice {
+  id: string
+  name: string
+  state: string
+  lastSeenAt: string | null
+  bridgeName: string
+  slotNumber: 1 | 2
 }
 
 export interface PublicationCalendarEntry {
@@ -30,9 +61,186 @@ export interface PublicationCalendarEntry {
   thumbnailUrl?: string | null
 }
 
+export interface DeviceCalendarBusyEntry {
+  queueId: string
+  contentId: string
+  contentCode: string | null
+  accountId: string
+  accountUsername: string
+  platform: string
+  scheduledAt: string
+  status: string
+  jobKind?: 'content_upload' | 'tiktok_cart'
+}
+
+export interface DeviceAccountBlock {
+  identityUsername: string
+  startIso: string
+  endIso: string
+  startMs: number
+  endMs: number
+  entries: DeviceCalendarBusyEntry[]
+}
+
 export interface PublicationCalendarResponse {
   account: PublicationCalendarAccount
   entries: PublicationCalendarEntry[]
+  device?: PublicationCalendarDevice
+  deviceBusyEntries?: DeviceCalendarBusyEntry[]
+}
+
+/**
+ * Group active scheduled/in-flight device entries belonging to the same account
+ * identity into 1-hour account session blocks `[startMs, startMs + 60m)`.
+ */
+export function buildDeviceAccountBlocks(
+  entries: readonly DeviceCalendarBusyEntry[],
+): DeviceAccountBlock[] {
+  const active = entries
+    .filter((entry) => ACTIVE_DEVICE_STAGE_STATUSES.has(entry.status) && Number.isFinite(Date.parse(entry.scheduledAt)))
+    .sort((a, b) => Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt))
+
+  const blockDurationMs = DEVICE_ACCOUNT_BLOCK_MINUTES * 60_000
+  const blocks: DeviceAccountBlock[] = []
+
+  for (const entry of active) {
+    const identity = normalizeIdentity(entry.accountUsername)
+    const entryMs = Date.parse(entry.scheduledAt)
+    const existing = blocks.find(
+      (block) =>
+        block.identityUsername === identity &&
+        entryMs >= block.startMs &&
+        entryMs < block.endMs,
+    )
+    if (existing) {
+      existing.entries.push(entry)
+    } else {
+      blocks.push({
+        identityUsername: identity,
+        startIso: new Date(entryMs).toISOString(),
+        endIso: new Date(entryMs + blockDurationMs).toISOString(),
+        startMs: entryMs,
+        endMs: entryMs + blockDurationMs,
+        entries: [entry],
+      })
+    }
+  }
+
+  return blocks
+}
+
+/**
+ * Find the first active scheduled/in-flight entry on the same physical device
+ * that conflicts with `scheduledAtIso`:
+ * - Always enforces `±bufferMinutes` (default 15m) between any two executions on the same HP.
+ * - When `currentUsername` is supplied, also enforces exclusive 1-hour (`60m`) session blocks
+ *   between DIFFERENT account identities so the HP never switches profiles mid-block.
+ */
+export function findConflictingDeviceEntry(
+  scheduledAtIso: string,
+  entries: readonly DeviceCalendarBusyEntry[],
+  currentQueueId?: string,
+  bufferMinutesOrOptions?: number | { bufferMinutes?: number; currentUsername?: string },
+): DeviceCalendarBusyEntry | null {
+  const targetMs = Date.parse(scheduledAtIso)
+  if (!Number.isFinite(targetMs)) return null
+
+  const bufferMinutes =
+    typeof bufferMinutesOrOptions === 'number'
+      ? bufferMinutesOrOptions
+      : (bufferMinutesOrOptions?.bufferMinutes ?? DEVICE_SCHEDULE_BUFFER_MINUTES)
+  const currentIdentity =
+    typeof bufferMinutesOrOptions === 'object' && bufferMinutesOrOptions?.currentUsername
+      ? normalizeIdentity(bufferMinutesOrOptions.currentUsername)
+      : null
+
+  const windowMs = bufferMinutes * 60_000
+  const filtered = entries
+    .filter((entry) => {
+      if (currentQueueId && entry.queueId === currentQueueId) return false
+      if (!ACTIVE_DEVICE_STAGE_STATUSES.has(entry.status)) return false
+      return Number.isFinite(Date.parse(entry.scheduledAt))
+    })
+    .sort((a, b) => Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt))
+
+  for (const entry of filtered) {
+    const entryMs = Date.parse(entry.scheduledAt)
+    if (Math.abs(targetMs - entryMs) < windowMs) return entry
+  }
+
+  if (currentIdentity) {
+    const blockMs = DEVICE_ACCOUNT_BLOCK_MINUTES * 60_000
+    const blocks = buildDeviceAccountBlocks(filtered)
+    for (const block of blocks) {
+      if (block.identityUsername === currentIdentity) continue
+      if (Math.abs(targetMs - block.startMs) < blockMs) {
+        return block.entries[0] ?? null
+      }
+    }
+  }
+
+  return null
+}
+
+/**
+ * Pick the earliest collision-free future WIB timestamp (UTC ISO string) for `identityUsername`
+ * on a physical device.
+ *
+ * - When `requireFullHourBlock` is true (e.g. "Jadwalkan Semua Platform"), finds a clean
+ *   1-hour block where `+0m`, `+15m`, `+30m`, and `+45m` are all free.
+ * - Otherwise prefers an open 15m sub-slot inside `identityUsername`'s own existing 1-hour
+ *   block or the next free hourly boundary between 08:00 and 21:45 WIB.
+ */
+export function findNextAvailableDeviceSlot(
+  entries: readonly DeviceCalendarBusyEntry[],
+  identityUsername: string,
+  options?: {
+    afterMs?: number
+    currentQueueId?: string
+    requireFullHourBlock?: boolean
+    subSlotCount?: number
+  },
+): string {
+  const afterMs = (options?.afterMs ?? Date.now()) + 10 * 60_000
+  const WIB_OFFSET_MS = 7 * 60 * 60_000
+  const stepMs = DEVICE_SCHEDULE_BUFFER_MINUTES * 60_000
+  const subSlots = options?.requireFullHourBlock ? Math.max(1, options.subSlotCount ?? 4) : 1
+
+  // Round up to the next 15-minute boundary in WIB.
+  const firstWibMs = Math.ceil((afterMs + WIB_OFFSET_MS) / stepMs) * stepMs
+
+  for (let offset = 0; offset < 14 * 96; offset += 1) {
+    const wibMs = firstWibMs + offset * stepMs
+    const wibDate = new Date(wibMs)
+    const hour = wibDate.getUTCHours()
+    const minute = wibDate.getUTCMinutes()
+
+    if (hour < 8 || hour >= 22) continue
+    if (options?.requireFullHourBlock && minute !== 0) continue
+
+    const utcMs = wibMs - WIB_OFFSET_MS
+    if (utcMs <= afterMs - 5 * 60_000) continue
+
+    let valid = true
+    for (let i = 0; i < subSlots; i += 1) {
+      const candidateIso = new Date(utcMs + i * stepMs).toISOString()
+      const conflict = findConflictingDeviceEntry(candidateIso, entries, options?.currentQueueId, {
+        currentUsername: identityUsername,
+      })
+      if (conflict) {
+        valid = false
+        break
+      }
+    }
+    if (valid) return new Date(utcMs).toISOString()
+  }
+
+  // Fallback 15 days out at 09:00 WIB if completely saturated.
+  const fallbackDay = new Date(afterMs + 15 * 24 * 60 * 60_000 + WIB_OFFSET_MS)
+  const y = fallbackDay.getUTCFullYear()
+  const m = String(fallbackDay.getUTCMonth() + 1).padStart(2, '0')
+  const d = String(fallbackDay.getUTCDate()).padStart(2, '0')
+  return new Date(`${y}-${m}-${d}T09:00:00+07:00`).toISOString()
 }
 
 /** UTC bounds for a WIB calendar month; end is exclusive. */

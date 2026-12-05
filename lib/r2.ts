@@ -226,6 +226,40 @@ export interface VideoObject {
   contentRange?: string
 }
 
+export interface MediaStreamObject {
+  body: ReadableStream
+  contentType: string
+  contentLength?: number
+  etag?: string
+}
+
+/**
+ * Stream any stored media object (photo or video) directly from S3/R2 without
+ * buffering the whole payload in memory. Returns null when the object is missing.
+ */
+export async function getMediaStream(key: string): Promise<MediaStreamObject | null> {
+  if (!safeMediaObjectKey(key)) return null
+  const { bucket } = storageEnv()
+  if (!bucket) return null
+  let res
+  try {
+    res = await getClient().send(new GetObjectCommand({ Bucket: bucket, Key: key }))
+  } catch (err) {
+    const detail = err as { name?: string; $metadata?: { httpStatusCode?: number } }
+    if (detail.name === 'NoSuchKey' || detail.name === 'NotFound' || detail.$metadata?.httpStatusCode === 404) {
+      return null
+    }
+    throw err
+  }
+  if (!res.Body) return null
+  return {
+    body: res.Body as ReadableStream,
+    contentType: res.ContentType ?? 'application/octet-stream',
+    contentLength: res.ContentLength,
+    etag: res.ETag,
+  }
+}
+
 /**
  * Read a video object as a stream, optionally honoring a Range header so the
  * browser can seek while streaming through the app proxy. Returns null when

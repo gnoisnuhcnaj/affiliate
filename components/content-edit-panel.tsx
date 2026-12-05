@@ -49,20 +49,18 @@ import { formatDateTime } from '@/lib/format'
  * No `Drawer` shell and no open/close state: the tab is the container, so
  * mounting this component IS entering edit mode — the same rule the drawer had.
  */
-export interface ContentEditProduct extends ContentItem {
+export interface ContentEditItem extends ContentItem {
   productName: string
   brand: string
 }
 
-export function ContentEditPanel({
-  product,
-  canEdit,
-  canManage = false,
-  onSaved,
-  onDeleted,
-  tagSuggestions = [],
-}: {
-  product: ContentEditProduct
+/** Legacy alias kept for compatibility with existing callers. */
+export type ContentEditProduct = ContentEditItem
+
+type ContentEditPanelProps = (
+  | { content: ContentEditItem; product?: never }
+  | { product: ContentEditProduct; content?: never }
+) & {
   canEdit: boolean
   canManage?: boolean
   /**
@@ -74,13 +72,24 @@ export function ContentEditPanel({
    */
   onSaved?: () => void
   /** Called after a successful delete, so the Workspace can drop the selection. */
-  onDeleted: (product: ContentEditProduct) => void
+  onDeleted: (content: ContentEditItem) => void
   /**
    * Every tag in use, from `mergeTagSuggestions` (2026-10-07). The picker still
    * accepts anything typed — this is the suggestion list, not a closed set.
    */
   tagSuggestions?: string[]
-}) {
+}
+
+export function ContentEditPanel({
+  content,
+  product,
+  canEdit,
+  canManage = false,
+  onSaved,
+  onDeleted,
+  tagSuggestions = [],
+}: ContentEditPanelProps) {
+  const contentItem = (content ?? product)!
   const router = useRouter()
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -105,14 +114,14 @@ export function ContentEditPanel({
   // effect below for why a "fetched once" ref was the bug).
   const [catalog, setCatalog] = useState<UploadableProduct[]>([])
 
-  const primaryRef = product.products[0]
+  const primaryRef = contentItem.products[0]
 
   // Re-seed whenever the Workspace switches to another Content: the panel stays
   // mounted across selections, so state must follow the prop.
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     setSelectedProducts(
-      product.products.map((ref) => ({
+      contentItem.products.map((ref) => ({
         id: ref.productId ?? '',
         brand: ref.brand,
         name: ref.productName,
@@ -124,12 +133,12 @@ export function ContentEditPanel({
     // Routed through parseCreationMethod because the field is OPTIONAL on the
     // prop type — this normalises undefined to null, so a legacy row still reads
     // as "no change" instead of pre-picking a method nobody chose.
-    setCreationMethod(parseCreationMethod(product.creationMethod))
+    setCreationMethod(parseCreationMethod(contentItem.creationMethod))
     // Tags re-seed with the row (2026-10-07). `?? []` because the prop type is
     // the gallery's, where tags are optional for legacy callers.
-    setTags(product.tagIds ?? [])
-    setCreatorId(product.creatorId ?? '')
-  }, [product])
+    setTags(contentItem.tagIds ?? [])
+    setCreatorId(contentItem.creatorId ?? '')
+  }, [contentItem])
   /* eslint-enable react-hooks/set-state-in-effect */
 
   /**
@@ -195,7 +204,7 @@ export function ContentEditPanel({
     if (primaryRef && !productsFilled) return
     setSaving(true)
     try {
-      const res = await fetch(`/api/contents/${product.id}`, {
+      const res = await fetch(`/api/contents/${contentItem.id}`, {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
@@ -203,13 +212,13 @@ export function ContentEditPanel({
           // Only sent when it actually changed. Omitting the key leaves the
           // stored value alone — so opening a legacy row and saving without
           // touching this control keeps NULL instead of inventing a method.
-          ...(creationMethod !== null && creationMethod !== product.creationMethod
+          ...(creationMethod !== null && creationMethod !== contentItem.creationMethod
             ? { creationMethod }
             : {}),
           // Same "only what changed" rule. `tagsEqual` ignores order and case,
           // so re-adding the same labels in a different order does not write.
-          ...(creatorId !== (product.creatorId ?? '') ? { creatorId } : {}),
-          ...(tags.length !== (product.tagIds ?? []).length || tags.some((id, index) => id !== product.tagIds?.[index]) ? { tagIds: tags } : {}),
+          ...(creatorId !== (contentItem.creatorId ?? '') ? { creatorId } : {}),
+          ...(tags.length !== (contentItem.tagIds ?? []).length || tags.some((id, index) => id !== contentItem.tagIds?.[index]) ? { tagIds: tags } : {}),
         }),
       })
       if (!res.ok) {
@@ -230,14 +239,14 @@ export function ContentEditPanel({
     if (!canManage) return
     setDeleting(true)
     try {
-      const res = await fetch(`/api/contents/${product.id}`, { method: 'DELETE' })
+      const res = await fetch(`/api/contents/${contentItem.id}`, { method: 'DELETE' })
       if (!res.ok) {
         toast.error('Gagal menghapus content')
         return
       }
       toast.success('Content dihapus')
       setConfirmOpen(false)
-      onDeleted(product)
+      onDeleted(contentItem)
     } catch {
       toast.error('Gagal menghapus content')
     } finally {
@@ -320,12 +329,12 @@ export function ContentEditPanel({
           <div className="grid gap-4 sm:grid-cols-2">
             <Field>
               <FieldLabel>Date Register</FieldLabel>
-              <span className="text-sm text-muted-foreground">{formatDateTime(product.uploadedAt)}</span>
+              <span className="text-sm text-muted-foreground">{formatDateTime(contentItem.uploadedAt)}</span>
             </Field>
 
             <Field>
               <FieldLabel>PIC Register</FieldLabel>
-              <span className="text-sm">{product.picName || '—'}</span>
+              <span className="text-sm">{contentItem.picName || '—'}</span>
             </Field>
           </div>
         </FieldGroup>

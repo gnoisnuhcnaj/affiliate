@@ -4,6 +4,7 @@ import { getDbOrThrow } from '@/db'
 import { accounts, contentProducts, contents, productAffiliateLinks, products, teamMembers } from '@/db/schema'
 import { requirePagePermission } from '@/lib/api-auth-middleware'
 import { effectiveProductLinks } from '@/lib/products'
+import { getAccountDeviceSlotMap } from '@/lib/workspaces/device-account-slots'
 
 export const dynamic = 'force-dynamic'
 
@@ -72,12 +73,18 @@ export async function GET(request: Request) {
   try {
     const db = await getDbOrThrow()
     if (scope === 'content') {
-      const [options, accountOptions, members] = await Promise.all([
+      const [options, accountOptions, members, deviceSlots] = await Promise.all([
         listProductOptions(db),
         listAccountOptions(db),
         listActiveMembers(db),
+        getAccountDeviceSlotMap(db),
       ])
-      return NextResponse.json({ options, accounts: accountOptions, members })
+      return NextResponse.json({
+        options,
+        accounts: accountOptions,
+        members,
+        deviceSlots: Object.fromEntries(deviceSlots),
+      })
     }
 
     if (scope === 'products') {

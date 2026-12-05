@@ -1,5 +1,7 @@
 /** Shared client-side API base paths (kept out of UI components). */
 export const ACCOUNTS_API = '/api/accounts'
+/** Canonical dashboard API for `/uploaded` (`/api/unggahan` stays a thin compatibility shim). */
+export const UPLOADED_API = '/api/uploaded'
 export const SETTINGS_CAPTION_API = '/api/settings/caption'
 /** The publication engine's queue routes (ADR-0021) — the Workspace drives them. */
 export const AUTO_SCHEDULE_API = '/api/auto-schedule'
@@ -40,3 +42,19 @@ export const AUTO_SCHEDULE_AUTO_POST_API = `${AUTO_SCHEDULE_API}/auto-post`
 export const AUTO_SCHEDULE_BACKFILL_API = `${AUTO_SCHEDULE_API}/backfill-tiktok`
 /** Rebuilds the queue from current data — needed after the identity changes. */
 export const AUTO_SCHEDULE_REFRESH_API = `${AUTO_SCHEDULE_API}/refresh`
+/** Active failed / uncertain upload stages for dashboard badges, filters, and real-time toasts. */
+export const AUTO_SCHEDULE_FAILURE_ALERTS_API = `${AUTO_SCHEDULE_API}/failure-alerts`
+/** Delayed TikTok shopping cart queue & scheduling API. */
+export const AUTO_SCHEDULE_TIKTOK_CART_API = `${AUTO_SCHEDULE_API}/tiktok-cart`
+/** Schedule all uncompleted Mobile MCP platforms for one Content inside a 1-hour account block. */
+export const AUTO_SCHEDULE_ALL_API = `${AUTO_SCHEDULE_API}/schedule-all`
+/** Automatically reschedule a failed/missed mobile upload or cart job to the next free HP block. */
+export const AUTO_SCHEDULE_SMART_RESCHEDULE_API = `${AUTO_SCHEDULE_API}/smart-reschedule`
+/** Cancel an unclaimed scheduled Mobile MCP upload or delayed TikTok cart job. */
+export const AUTO_SCHEDULE_CANCEL_API = `${AUTO_SCHEDULE_API}/cancel-schedule`
+/** Resolve a `Perlu Cek HP` (unknown) mobile upload or cart job as published or reset. */
+export const AUTO_SCHEDULE_RESOLVE_UNKNOWN_API = `${AUTO_SCHEDULE_API}/resolve-unknown`
+/** Unified upcoming HP schedule and execution history feed for `/content`. */
+export const AUTO_SCHEDULE_MOBILE_TIMELINE_API = `${AUTO_SCHEDULE_API}/mobile-timeline`
+/** Multi-HP 7-day visual grid and weekly batch content planner API for `/content`. */
+export const AUTO_SCHEDULE_WEEKLY_PLANNER_API = `${AUTO_SCHEDULE_API}/weekly-planner`

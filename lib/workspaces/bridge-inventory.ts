@@ -7,6 +7,7 @@ import { accounts, workspaceBridges, workspaceDeviceBindings, workspaceDeviceJob
 import { requireWorkspacePermission } from './access'
 import type { VerifiedWorkspacePrincipal } from './context'
 import type { VerifiedBridgeScope } from './device-jobs'
+import { isMobileMcpPlatform } from '@/lib/device-slot-types'
 import { WorkspaceConflictError, WorkspaceInputError } from './errors'
 const inputSchema = z.array(z.object({ serial: z.string().regex(/^[A-Za-z0-9_.:-]{1,128}$/), name: z.string().trim().min(1).max(100), state: z.enum(['device', 'offline', 'unauthorized']) }).strict()).max(32)
 
@@ -45,7 +46,7 @@ export async function bindWorkspaceAccountDevice(db: DbConnection, principal: Ve
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`device-account:${workspaceId}:${accountId}`}))`)
     const [account] = await tx.select({ id: accounts.id, platform: accounts.platform, status: accounts.status, archivedAt: accounts.archivedAt, provider: accounts.automateTool }).from(accounts).where(and(eq(accounts.id, accountId), eq(accounts.workspaceId, workspaceId)))
     const [target] = await tx.select({ device: workspaceDevices, bridge: workspaceBridges }).from(workspaceDevices).innerJoin(workspaceBridges, and(eq(workspaceBridges.id, workspaceDevices.bridgeId), eq(workspaceBridges.workspaceId, workspaceId))).where(and(eq(workspaceDevices.id, deviceId), eq(workspaceDevices.workspaceId, workspaceId)))
-    if (!account || account.archivedAt || account.status !== 'active' || !['tiktok', 'shopee'].includes(account.platform) || account.provider !== 'mobile-mcp' || !target || target.bridge.revokedAt) throw new WorkspaceConflictError('Akun/device tidak cocok dengan workspace atau belum siap')
+    if (!account || account.archivedAt || account.status !== 'active' || !isMobileMcpPlatform(account.platform) || account.provider !== 'mobile-mcp' || !target || target.bridge.revokedAt) throw new WorkspaceConflictError('Akun/device tidak cocok dengan workspace atau belum siap')
     const active = await tx.select({ id: workspaceDeviceJobs.id }).from(workspaceDeviceJobs).where(and(eq(workspaceDeviceJobs.workspaceId, workspaceId), eq(workspaceDeviceJobs.accountId, accountId), inArray(workspaceDeviceJobs.status, ['queued', 'running', 'unknown'])))
     if (active.length) throw new WorkspaceConflictError('Pemeriksaan akun masih berjalan atau belum pasti')
     const [existing] = await tx.select().from(workspaceDeviceBindings).where(and(eq(workspaceDeviceBindings.workspaceId, workspaceId), eq(workspaceDeviceBindings.accountId, accountId)))

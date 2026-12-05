@@ -39,6 +39,15 @@ export interface OverviewPublicationIssues {
   firstContentId: string | null
 }
 
+export interface OverviewMobileFarm {
+  onlineDevicesCount: number
+  totalDevicesCount: number
+  scheduledUpcomingCount: number
+  completedTodayCount: number
+  issuesTodayCount: number
+  readyToCartCount: number
+}
+
 export interface OverviewData {
   generatedAt: string
   period: OverviewPeriod
@@ -75,6 +84,7 @@ export interface OverviewData {
     lastHeartbeatAt: string | null
     heartbeatRecent: boolean
   }
+  mobileFarm?: OverviewMobileFarm
 }
 
 export interface OverviewMember {

@@ -9,16 +9,21 @@ import {
   contents,
   creatorSpaceSubmissionRevisions,
   creatorSpaceSubmissions,
+  mobileDeviceExecutionLogs,
   postings,
   tasks,
+  tiktokCartJobs,
   unggahanCartProducts,
   unggahanProducts,
   unggahans,
+  workspaceBridges,
+  workspaceDevices,
   SOCIAL_PLATFORMS,
 } from '@/db/schema'
 import { startOfTodayIso } from './day-window'
+import { isDeviceSlotLive } from './device-slot-types'
 import { isAgentOnline } from './heartbeat'
-import { deriveOverviewPermissions, getOverviewPeriod, overviewPeriodDates, type OverviewData, type OverviewMember, type OverviewRange } from './overview'
+import { deriveOverviewPermissions, getOverviewPeriod, overviewPeriodDates, type OverviewData, type OverviewMember, type OverviewMobileFarm, type OverviewRange } from './overview'
 import { getOverviewCoverage } from './overview-coverage-server'
 
 const PLATFORM_LABELS: Record<(typeof SOCIAL_PLATFORMS)[number], string> = {
@@ -182,6 +187,8 @@ async function getPublicationIssues(db: DbConnection) {
     and(eq(autoScheduleQueue.platform, 'threads'), eq(autoScheduleStages.kind, 'main')),
     and(eq(autoScheduleQueue.platform, 'facebook'), inArray(autoScheduleStages.kind, ['main', 'comment'])),
     and(eq(autoScheduleQueue.platform, 'shopee'), eq(autoScheduleStages.kind, 'main')),
+    and(eq(autoScheduleQueue.platform, 'tiktok'), eq(autoScheduleStages.kind, 'main')),
+    and(eq(autoScheduleQueue.platform, 'instagram'), eq(autoScheduleStages.kind, 'main')),
   )
   const targets = db
     .select({
@@ -263,6 +270,93 @@ async function getAgentData(db: DbConnection, now: Date) {
   }
 }
 
+async function getMobileFarmData(db: DbConnection, now: Date): Promise<OverviewMobileFarm> {
+  const todayStart = startOfTodayIso(now)
+  const nowIso = now.toISOString()
+
+  const readyToCartSubquery = db
+    .select({ unggahanId: unggahans.id })
+    .from(unggahans)
+    .innerJoin(accounts, eq(accounts.id, unggahans.socialAccountId))
+    .innerJoin(unggahanProducts, eq(unggahanProducts.unggahanId, unggahans.id))
+    .leftJoin(
+      unggahanCartProducts,
+      and(
+        eq(unggahanCartProducts.unggahanId, unggahanProducts.unggahanId),
+        eq(unggahanCartProducts.productId, unggahanProducts.productId),
+      ),
+    )
+    .where(
+      and(
+        eq(unggahans.platform, 'tiktok'),
+        isNull(accounts.archivedAt),
+        eq(accounts.tiktokCartStatus, 'ready'),
+        or(isNull(unggahans.cartConfirmed), eq(unggahans.cartConfirmed, false)),
+      ),
+    )
+    .groupBy(unggahans.id)
+    .having(sql`count(distinct ${unggahanCartProducts.productId}) < count(distinct ${unggahanProducts.productId})`)
+    .as('ready_tiktok_carts')
+
+  const [deviceRows, upcomingStages, upcomingCarts, todayLogs, readyCartRows] = await Promise.all([
+    db
+      .select({
+        state: workspaceDevices.state,
+        lastSeenAt: workspaceDevices.lastSeenAt,
+      })
+      .from(workspaceDevices)
+      .innerJoin(
+        workspaceBridges,
+        and(
+          eq(workspaceBridges.id, workspaceDevices.bridgeId),
+          eq(workspaceBridges.workspaceId, workspaceDevices.workspaceId),
+        ),
+      )
+      .where(isNull(workspaceBridges.revokedAt)),
+    db
+      .select({ count: sql<number>`count(*)` })
+      .from(autoScheduleStages)
+      .where(
+        and(
+          eq(autoScheduleStages.providerId, 'mobile-mcp'),
+          eq(autoScheduleStages.kind, 'main'),
+          eq(autoScheduleStages.status, 'progress'),
+        ),
+      ),
+    db
+      .select({ count: sql<number>`count(*)` })
+      .from(tiktokCartJobs)
+      .where(eq(tiktokCartJobs.status, 'scheduled')),
+    db
+      .select({
+        completedCount: sql<number>`count(*) filter (where ${mobileDeviceExecutionLogs.outcome} in ('published', 'cart_attached'))`,
+        issuesCount: sql<number>`count(*) filter (where ${mobileDeviceExecutionLogs.outcome} in ('failed', 'uncertain', 'missed'))`,
+      })
+      .from(mobileDeviceExecutionLogs)
+      .where(
+        and(
+          gte(mobileDeviceExecutionLogs.finishedAt, todayStart),
+          lte(mobileDeviceExecutionLogs.finishedAt, nowIso),
+        ),
+      ),
+    db.select({ count: sql<number>`count(*)` }).from(readyToCartSubquery),
+  ])
+
+  const nowMs = now.getTime()
+  const onlineDevicesCount = deviceRows.filter((d) =>
+    isDeviceSlotLive({ deviceState: d.state, deviceLastSeenAt: d.lastSeenAt }, nowMs),
+  ).length
+
+  return {
+    onlineDevicesCount,
+    totalDevicesCount: deviceRows.length,
+    scheduledUpcomingCount: asCount(upcomingStages[0]?.count) + asCount(upcomingCarts[0]?.count),
+    completedTodayCount: asCount(todayLogs[0]?.completedCount),
+    issuesTodayCount: asCount(todayLogs[0]?.issuesCount),
+    readyToCartCount: asCount(readyCartRows[0]?.count),
+  }
+}
+
 export async function getOverviewData(
   db: DbConnection,
   member: OverviewMember,
@@ -271,13 +365,15 @@ export async function getOverviewData(
 ): Promise<OverviewData> {
   const period = getOverviewPeriod(range, now)
   const permissions = deriveOverviewPermissions(member)
-  const [content, uploads, creatorSpace, accountData, agent, coverage] = await Promise.all([
+  const showMobileFarm = permissions.content || permissions.accounts || permissions.uploaded
+  const [content, uploads, creatorSpace, accountData, agent, coverage, mobileFarm] = await Promise.all([
     permissions.content ? getContentData(db, period, now) : Promise.resolve(undefined),
     permissions.uploaded ? getUploadsData(db, period, permissions, now) : Promise.resolve(undefined),
     permissions.creatorSpace ? getCreatorSpaceData(db, permissions.creatorLibrary) : Promise.resolve(undefined),
     permissions.accounts ? getAccountData(db) : Promise.resolve(undefined),
     permissions.autoComment ? getAgentData(db, now) : Promise.resolve(undefined),
     permissions.content && permissions.uploaded ? getOverviewCoverage(db) : Promise.resolve(undefined),
+    showMobileFarm ? getMobileFarmData(db, now) : Promise.resolve(undefined),
   ])
 
   return {
@@ -290,5 +386,6 @@ export async function getOverviewData(
     ...(accountData ? { accounts: accountData } : {}),
     ...(agent ? { agent } : {}),
     ...(coverage ? { coverage } : {}),
+    ...(mobileFarm ? { mobileFarm } : {}),
   }
 }

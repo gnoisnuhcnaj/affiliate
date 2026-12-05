@@ -38,7 +38,7 @@ export async function POST(request: Request) {
     if (!result.ok) {
       // A refused dispatch is a conflict or a precondition, not a server error:
       // the operator can act on the message.
-      const status = /sedang diproses|sudah selesai|sudah berubah/i.test(result.error ?? '') ? 409 : 400
+      const status = /sedang diproses|sudah selesai|sudah berubah|bentrok/i.test(result.error ?? '') ? 409 : 400
       return NextResponse.json({ error: result.error }, { status })
     }
     return NextResponse.json({ ok: true, stage: result.stage, externalId: result.externalId }, { status: 202 })

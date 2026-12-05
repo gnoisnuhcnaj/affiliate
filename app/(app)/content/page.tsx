@@ -5,6 +5,9 @@ import type { DbConnection } from '@/db'
 import { products } from '@/db/schema'
 import { listLibraryItems, nextContentCodeNumber } from '@/lib/api-library'
 import { TagRegistrySheet } from '@/components/tag-registry-sheet'
+import { MobileScheduleTimelineSheet } from '@/components/mobile-schedule-timeline-sheet'
+import { MobileWeeklyPlannerDialog } from '@/components/mobile-weekly-planner-dialog'
+import { TikTokCartScheduleSheet } from '@/components/tiktok-cart-schedule-sheet'
 import { listHumanMembers } from '@/lib/api-team'
 import { requirePageAccess, requireDashboardSession } from '@/lib/page-access'
 import { hasPagePermission } from '@/lib/pages'
@@ -84,7 +87,7 @@ export default async function ContentPage({ searchParams }: { searchParams: Prom
         }}
         canEdit={canEdit}
         canManage={canManage}
-        headerActions={<>{canManage && <TagRegistrySheet />}{canEdit && newContentButton}</>}
+        headerActions={<><MobileWeeklyPlannerDialog canEdit={canEdit} /><MobileScheduleTimelineSheet canEdit={canEdit} /><TikTokCartScheduleSheet canEdit={canEdit} />{canManage && <TagRegistrySheet />}{canEdit && newContentButton}</>}
       />
     </div>
   )

@@ -1,6 +1,7 @@
 import { SidebarProvider } from '@/components/ui/sidebar'
 import { MobileNavigationInset } from '@/components/mobile-navigation'
 import { StaffDiscussionNotifications } from '@/components/discussion-notifications'
+import { MobileUploadFailureNotifications } from '@/components/mobile-upload-failure-notifications'
 import { AppSidebar } from '@/components/app-sidebar'
 import { MotionProvider } from '@/components/motion-provider'
 import { requireDashboardSession } from '@/lib/page-access'
@@ -22,6 +23,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <MotionProvider>
       <StaffDiscussionNotifications />
+      <MobileUploadFailureNotifications />
       <SidebarProvider
         // Permanently the icon rail, and it CANNOT be opened.
         //

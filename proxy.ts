@@ -33,7 +33,7 @@ function isPublic(pathname: string): boolean {
   // Invitation pages are exact public entrypoints, not a broad prefix exemption.
   if (pathname === '/join' || pathname === '/recover') return true
   if (pathname.startsWith('/.well-known/')) return true // Well-known OAuth/OIDC discovery probes must return metadata or clean 404, never redirect to /login.
-  if (['/api/internal-inventory/bridge', '/api/internal-native', '/api/agent-mcp', '/api/agent-mcp/native', '/api/agent-mcp/native/authorize', '/api/agent-mcp/native/token', '/api/agent-mcp/native/revoke', '/api/agent-mcp/native/register', '/api/agent-auth/authorize', '/api/agent-auth/token', '/api/agent-auth/revoke'].includes(pathname)) return true // Independently release-gated OAuth surfaces, not dashboard-cookie routes. Exact paths only: the native browser consent routes under /api/agent-mcp/native/auth stay cookie-gated here and re-verify the session themselves.
+  if (['/api/internal-inventory/bridge', '/api/internal-mobile-upload/media', '/api/internal-mobile-upload/jobs', '/api/internal-native', '/api/agent-mcp', '/api/agent-mcp/native', '/api/agent-mcp/native/authorize', '/api/agent-mcp/native/token', '/api/agent-mcp/native/revoke', '/api/agent-mcp/native/register', '/api/agent-auth/authorize', '/api/agent-auth/token', '/api/agent-auth/revoke'].includes(pathname)) return true // Independently release-gated OAuth surfaces, not dashboard-cookie routes. Exact paths only: the native browser consent routes under /api/agent-mcp/native/auth stay cookie-gated here and re-verify the session themselves.
   if (pathname === '/setup') return true // Exact first-owner page; API has its own operator gate.
   return PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))
 }

@@ -41,7 +41,7 @@ export async function withScopedBridgeTransaction<T>(db: DbConnection, token: st
     const role = await tx.execute(sql`select rolsuper, rolbypassrls from pg_roles where rolname=current_user`)
     const rows = ('rows' in role ? role.rows : role) as Array<{ rolsuper: boolean; rolbypassrls: boolean }>
     if (rows.length !== 1 || rows[0].rolsuper || rows[0].rolbypassrls) throw new WorkspaceAccessError('Role bridge tidak boleh superuser/BYPASSRLS')
-    const owned = await tx.execute(sql`select c.relname from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relname in ('workspace_bridges','workspace_devices','workspace_device_bindings','workspace_device_jobs','workspace_launch_jobs','workspace_mobile_commands','native_mobile_sessions','native_mobile_jobs') and pg_has_role(current_user,c.relowner,'USAGE')`)
+    const owned = await tx.execute(sql`select c.relname from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relname in ('workspace_bridges','workspace_devices','workspace_device_bindings','workspace_device_account_slots','workspace_device_jobs','workspace_launch_jobs','workspace_mobile_commands','native_mobile_sessions','native_mobile_jobs') and pg_has_role(current_user,c.relowner,'USAGE')`)
     if (('rows' in owned ? owned.rows : owned).length) throw new WorkspaceAccessError('Role bridge tidak boleh menjadi pemilik tabel')
     const scope = await resolveScopedBridgeCredential(tx, token)
     if (!scope) throw new WorkspaceAccessError('Credential bridge tidak berlaku')

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import {
+  CalendarClockIcon,
   CheckIcon,
   ChevronDownIcon,
   LoaderCircleIcon,
@@ -10,6 +11,7 @@ import {
   PenLineIcon,
   SendIcon,
   Share2Icon,
+  SmartphoneIcon,
   TriangleAlertIcon,
 } from 'lucide-react'
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion'
@@ -39,6 +41,11 @@ import {
   StepperTrigger,
 } from '@/components/reui/stepper'
 import { PLATFORM_CHIP_ORDER } from '@/lib/auto-schedule'
+import {
+  deviceSlotStatusBadge,
+  isDeviceSlotLive,
+  type AccountDeviceSlotSummary,
+} from '@/lib/device-slot-types'
 import type { PublishedUploadView, SaveOutcome, SourceUpload } from './auto-schedule-types'
 import { cn } from '@/lib/utils'
 import { logoInvertsOnDark, platformLogo } from '@/lib/platform-logo'
@@ -109,6 +116,7 @@ export interface PublicationRowView {
     reasonCode: string
     reason: string
   }
+  deviceSlot?: AccountDeviceSlotSummary | null
 }
 
 
@@ -169,13 +177,16 @@ const CONNECTED_CODES = new Set(['ready', 'comment_unsupported'])
 
 function connectionBadge(reasonCode: string): {
   label: string
-  variant: 'success-light' | 'destructive-light'
+  variant: 'success-light' | 'warning-light' | 'destructive-light'
 } {
   // The source platform is not a TARGET — the engine never posts there, so
   // "Not connected" would describe a link that was never supposed to exist.
   // Naming the actual reason beats implying a connection is missing (2026-09-25).
   if (reasonCode === SOURCE_UNSUPPORTED) {
     return { label: 'Not supported', variant: 'destructive-light' }
+  }
+  if (reasonCode === 'device_offline') {
+    return { label: 'HP Offline', variant: 'warning-light' }
   }
   return CONNECTED_CODES.has(reasonCode)
     ? { label: 'Connected', variant: 'success-light' }
@@ -252,6 +263,19 @@ function stageSubtitle(stage: StageRecord | undefined): ReactNode {
     return formatWibStamp(stage.resultAt)
   }
   if (stage.status === 'failed') {
+    if (stage.failureCode === 'missed_schedule_window') {
+      return (
+        <span className="inline-flex flex-wrap items-center gap-1.5">
+          <Badge variant="warning-light" size="sm">Terlewat</Badge>
+          <span>{stage.failureMessage?.trim() || 'Jadwal terlewat — jadwalkan ulang ke blok kosong'}</span>
+        </span>
+      )
+    }
+    if (stage.providerId === 'mobile-mcp') {
+      return stage.failureMessage?.trim()
+        ? `${stage.failureMessage.trim()} · Coba lagi`
+        : 'Gagal auto, coba lagi'
+    }
     // A failed AUTOMATIC dispatch is retryable from the same menu, so it says
     // so. A failed MANUAL recording is not a retry — the operator has to fix
     // what they typed — and telling them to "try again" would be wrong.
@@ -259,7 +283,12 @@ function stageSubtitle(stage: StageRecord | undefined): ReactNode {
       ? 'Gagal auto, coba lagi'
       : (stage.failureMessage ?? 'Gagal')
   }
-  if (stage.status === 'unknown') return 'Perlu diperiksa'
+  if (stage.status === 'unknown') {
+    if (stage.providerId === 'mobile-mcp') {
+      return stage.failureMessage?.trim() || 'Perlu diperiksa di HP sebelum kirim ulang'
+    }
+    return 'Perlu diperiksa'
+  }
   if (stage.status === 'progress' && stage.scheduledAt) {
     return `Terjadwal · ${formatWibStamp(stage.scheduledAt)} WIB`
   }
@@ -338,6 +367,7 @@ export function AutoScheduleDraftFields({
   canEdit,
   accountUsername,
   accountSaving,
+  deviceSlot,
   onAccountChange,
   onAccountSave,
   onSaveDraft,
@@ -349,6 +379,8 @@ export function AutoScheduleDraftFields({
   accountUsername: string | null
   /** True while the chosen handle is being written. */
   accountSaving: boolean
+  /** Physical mobile device slot bound to the chosen Akun identity, when any. */
+  deviceSlot?: AccountDeviceSlotSummary | null
   /** The pick as typed, not yet committed. */
   onAccountChange: (username: string | null) => void
   /** Commit the pick — this is what persists it and what locks the field. */
@@ -365,6 +397,12 @@ export function AutoScheduleDraftFields({
     expectedRevision: number
   }) => Promise<SaveOutcome>
 }) {
+  const [clockNow, setClockNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = window.setInterval(() => setClockNow(Date.now()), 15_000)
+    return () => window.clearInterval(timer)
+  }, [])
+  const deviceStatus = deviceSlot ? deviceSlotStatusBadge(deviceSlot, clockNow) : null
   const [caption, setCaption] = useState(publication?.caption ?? '')
   const [blocks, setBlocks] = useState<CommentBlock[]>(
     seedCommentBlocks(publication?.commentBlocks, publication?.commentText),
@@ -663,8 +701,52 @@ export function AutoScheduleDraftFields({
           saving={accountSaving}
           disabled={!canEdit}
         />
+        {accountUsername && (
+          <div className="bg-muted/40 border-border flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs">
+            <div className="flex min-w-0 items-center gap-2">
+              <SmartphoneIcon className="text-muted-foreground size-3.5 shrink-0" aria-hidden="true" />
+              {deviceSlot ? (
+                <span className="truncate font-medium">
+                  {deviceSlot.deviceName}
+                  <span className="text-muted-foreground font-normal"> · {deviceSlot.bridgeName}</span>
+                </span>
+              ) : (
+                <span className="text-muted-foreground">
+                  Pasang di Accounts → Koneksi perangkat untuk jadwal mobile
+                </span>
+              )}
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {deviceSlot && deviceStatus ? (
+                <>
+                  <Badge variant="outline" size="sm">Slot {deviceSlot.slotNumber}/2</Badge>
+                  <Badge variant={deviceStatus.variant} size="sm">{deviceStatus.label}</Badge>
+                </>
+              ) : (
+                <Badge variant="secondary" size="sm">Belum terpasang ke HP</Badge>
+              )}
+            </div>
+          </div>
+        )}
         <Field data-invalid={attempted && captionProblem ? true : undefined}>
-          <FieldLabel htmlFor="pub-caption">Caption</FieldLabel>
+          <div className="flex items-center justify-between gap-2">
+            <FieldLabel htmlFor="pub-caption">Caption</FieldLabel>
+            {canEdit && publication?.templateCaption?.trim() && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                disabled={saving}
+                onClick={() => {
+                  setCaption(publication.templateCaption ?? '')
+                  setDirty(true)
+                  focusField('caption')
+                }}
+              >
+                Isi dari Template
+              </Button>
+            )}
+          </div>
           {/* `relative` anchors the save pill to THIS field. The pill is an
               overlay, so it needs a slot to cover that is ALREADY there — the
               spacer below, not empty air. Sizing the container instead would let
@@ -873,6 +955,7 @@ export function AutoSchedulePlatformRows({
   publishedUploads,
   platformAccounts,
   identityChosen,
+  deviceSlot,
   contentId,
   busy,
   canEdit,
@@ -880,9 +963,13 @@ export function AutoSchedulePlatformRows({
   commentReady,
   materialReady,
   onAutoPost,
+  onAutoSource,
   onManual,
   onManualSource,
   onEditCart,
+  onOpenFailureDetail,
+  onScheduleAllPlatforms,
+  onCancelSchedule,
 }: {
   rows: PublicationRowView[]
   /** The Content's TikTok publication, when it has one. */
@@ -904,6 +991,8 @@ export function AutoSchedulePlatformRows({
   platformAccounts?: Record<string, boolean>
   /** Whether a handle has been chosen at all; false reads "Pilih akun dulu". */
   identityChosen?: boolean
+  /** Physical mobile device slot bound to this Content's Akun identity, when any. */
+  deviceSlot?: AccountDeviceSlotSummary | null
   /** The selected Content — a row-less step's button reports itself by name. */
   contentId?: string
   busy: boolean
@@ -923,6 +1012,8 @@ export function AutoSchedulePlatformRows({
    */
   materialReady: boolean
   onAutoPost: (rowId: string) => void
+  /** Schedule TikTok through Mobile MCP (creates/reuses a TikTok queue row on demand). */
+  onAutoSource?: () => void
   onManual: (rowId: string, kind: StageKind) => void
   /**
    * Record the TikTok source publication (2026-09-25).
@@ -941,11 +1032,37 @@ export function AutoSchedulePlatformRows({
    * documents when it reaches for `z-[60]`.
    */
   onEditCart: () => void
+  /** Opens the failure detail & last phone screenshot dialog for a failed/unknown stage. */
+  onOpenFailureDetail?: (row: PublicationRowView, stage: StageRecord) => void
+  /** Schedules all remaining Mobile MCP platforms for this Content into one 1-hour account block. */
+  onScheduleAllPlatforms?: () => void
+  /** Requests cancellation of an unclaimed scheduled Mobile MCP upload. */
+  onCancelSchedule?: (queueId: string) => void
 }) {
   const noteExpansion = useScrollExpandedPlatformIntoView()
+  const [clockNow, setClockNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = window.setInterval(() => setClockNow(Date.now()), 15_000)
+    return () => window.clearInterval(timer)
+  }, [])
   return (
     <div className="flex flex-col gap-1">
-      <h3 className="text-sm font-medium">Platform</h3>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-medium">Platform</h3>
+        {canEdit && deviceSlot && identityChosen && onScheduleAllPlatforms && (
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            disabled={busy}
+            onClick={onScheduleAllPlatforms}
+            title="Jadwalkan semua platform akun ini sekaligus dalam 1 blok sesi 1 jam (jeda 15 menit)"
+          >
+            <CalendarClockIcon className="size-3.5" aria-hidden="true" />
+            Jadwalkan Semua Platform
+          </Button>
+        )}
+      </div>
       <Accordion
           type="single"
           collapsible
@@ -954,6 +1071,23 @@ export function AutoSchedulePlatformRows({
         >
           {PLATFORM_CHIP_ORDER.map((platform) => {
             if (platform === 'tiktok') {
+              const tiktokRow = !sourceUpload ? pickRowForPlatform(rows, 'tiktok') : undefined
+              if (tiktokRow) {
+                return (
+                  <PlatformAccordionRow
+                    key={tiktokRow.id}
+                    row={tiktokRow}
+                    busy={busy}
+                    canEdit={canEdit}
+                    captionReady={captionReady}
+                    commentReady={commentReady}
+                    onAutoPost={onAutoPost}
+                    onManual={() => onManualSource()}
+                    onOpenFailureDetail={onOpenFailureDetail}
+                    onCancelSchedule={onCancelSchedule}
+                  />
+                )
+              }
               return (
                 <TiktokSourceRow
                   key={platform}
@@ -962,6 +1096,10 @@ export function AutoSchedulePlatformRows({
                   busy={busy}
                   identityChosen={identityChosen === true}
                   hasAccount={platformAccounts?.tiktok === true}
+                  captionReady={captionReady}
+                  deviceSlot={deviceSlot}
+                  clockNow={clockNow}
+                  onAutoSource={onAutoSource}
                   onManualSource={onManualSource}
                   onEditCart={onEditCart}
                 />
@@ -981,6 +1119,8 @@ export function AutoSchedulePlatformRows({
                   commentReady={commentReady}
                   onAutoPost={onAutoPost}
                   onManual={onManual}
+                  onOpenFailureDetail={onOpenFailureDetail}
+                  onCancelSchedule={onCancelSchedule}
                 />
               )
             }
@@ -1230,6 +1370,10 @@ function TiktokSourceRow({
   busy,
   identityChosen,
   hasAccount,
+  captionReady,
+  deviceSlot,
+  clockNow,
+  onAutoSource,
   onManualSource,
   onEditCart,
 }: {
@@ -1240,12 +1384,27 @@ function TiktokSourceRow({
   identityChosen?: boolean
   /** A live TikTok Akun carries the chosen handle, not merely a peer-platform account. */
   hasAccount: boolean
+  /** Caption gate for Auto Mobile MCP scheduling (Manual backfill does not require it). */
+  captionReady?: boolean
+  /** Physical mobile device bound to this Content's Akun identity. */
+  deviceSlot?: AccountDeviceSlotSummary | null
+  clockNow?: number
+  /** Schedule TikTok through Mobile MCP on the bound HP. */
+  onAutoSource?: () => void
   /** Record the source publication. Wired to the existing backfill dialog. */
   onManualSource: () => void
   /** Open the cart-only recorder (request 2026-09-30). */
   onEditCart: () => void
+  /** Opens the failure detail & last phone screenshot dialog for a failed/unknown stage. */
+  onOpenFailureDetail?: (row: PublicationRowView, stage: StageRecord) => void
 }) {
   const logo = platformLogo('tiktok')
+  const mobileAutoReady = Boolean(deviceSlot && hasAccount && onAutoSource)
+  const autoReasonCode = mobileAutoReady
+    ? isDeviceSlotLive(deviceSlot, clockNow)
+      ? 'ready'
+      : 'device_offline'
+    : SOURCE_UNSUPPORTED
   /**
    * Dimmed exactly when the row has nothing to offer.
    *
@@ -1490,11 +1649,12 @@ function TiktokSourceRow({
                 {!upload && canEdit && (
                   <PostMenu
                     busy={busy}
-                    autoReasonCode={SOURCE_UNSUPPORTED}
-                    autoDisabled
+                    autoReasonCode={autoReasonCode}
+                    autoDisabled={!mobileAutoReady || !captionReady}
                     triggerDisabled={!identityChosen || !hasAccount}
                     manualDisabled={!identityChosen || !hasAccount}
-                    disabledReason={blockedFor(!identityChosen, hasAccount)}
+                    disabledReason={!identityChosen || !hasAccount ? blockedFor(!identityChosen, hasAccount) : null}
+                    onAuto={mobileAutoReady ? onAutoSource : undefined}
                     onManual={onManualSource}
                   />
                 )}
@@ -1964,6 +2124,8 @@ function PlatformAccordionRow({
   commentReady,
   onAutoPost,
   onManual,
+  onOpenFailureDetail,
+  onCancelSchedule,
 }: {
   row: PublicationRowView
   busy: boolean
@@ -1974,10 +2136,19 @@ function PlatformAccordionRow({
   commentReady: boolean
   onAutoPost: (rowId: string) => void
   onManual: (rowId: string, kind: StageKind) => void
+  onOpenFailureDetail?: (row: PublicationRowView, stage: StageRecord) => void
+  onCancelSchedule?: (queueId: string) => void
 }) {
   const logo = platformLogo(row.platform)
   const hasSchedule = row.stages.some(stage => stage.kind === 'main' && stage.status === 'progress' && stage.scheduledAt)
-  const badge = hasSchedule ? { label: 'Terjadwal', variant: 'info-light' as const } : badgeFor(row.overall.tone)
+  const isMobileUnknown =
+    row.overall.tone === 'unknown' &&
+    row.stages.some((stage) => stage.status === 'unknown' && stage.providerId === 'mobile-mcp')
+  const badge = hasSchedule
+    ? { label: 'Terjadwal', variant: 'info-light' as const }
+    : isMobileUnknown
+      ? { label: 'Perlu cek HP', variant: 'warning-light' as const }
+      : badgeFor(row.overall.tone)
   return (
     <AccordionItem
       value={row.id}
@@ -2017,6 +2188,8 @@ function PlatformAccordionRow({
           commentReady={commentReady}
           onAutoPost={onAutoPost}
           onManual={onManual}
+          onOpenFailureDetail={onOpenFailureDetail}
+          onCancelSchedule={onCancelSchedule}
         />
       </AccordionContent>
     </AccordionItem>
@@ -2031,6 +2204,8 @@ function PlatformBody({
   commentReady,
   onAutoPost,
   onManual,
+  onOpenFailureDetail,
+  onCancelSchedule,
 }: {
   row: PublicationRowView
   busy: boolean
@@ -2041,6 +2216,8 @@ function PlatformBody({
   commentReady: boolean
   onAutoPost: (rowId: string) => void
   onManual: (rowId: string, kind: StageKind) => void
+  onOpenFailureDetail?: (row: PublicationRowView, stage: StageRecord) => void
+  onCancelSchedule?: (queueId: string) => void
 }) {
   // Filter by applicable platform steps; historical comment/cart rows stay in
   // storage without creating a new action on Threads or Shopee.
@@ -2182,28 +2359,60 @@ function PlatformBody({
                           message appears (the duplicate paragraph below the box
                           was removed 2026-09-17). */}
                       <StepperDescription
-                        className={cn('text-xs', failed && 'text-destructive')}
+                        className={cn(
+                          'text-xs',
+                          (failed || stage?.status === 'unknown') && 'text-destructive',
+                        )}
                       >
                         {stageSubtitle(stage)}
                       </StepperDescription>
                     </div>
                   </StepperTrigger>
-                  {/* Beside its own step, not under the box: the action belongs
-                      to the step it acts on. A sibling of `StepperTrigger` and
-                      never a child — that renders a <button>, and nesting one
-                      button inside another is invalid.
-
-                      A finished step with a recorded URL offers no menu at all:
-                      its one action is to LOOK at the result, so the trigger
-                      becomes an `Open` link straight to the URL. `asChild` puts
-                      the anchor inside the Button's slot, so it keeps the exact
-                      button styling without a second style source. Not gated on
-                      `showActions` on purpose — the URL is a read fact, and the
-                      result links below the box were never role-gated either.
-
-                      A completed step WITHOUT a URL keeps the menu: `Manual`
-                      there is the only path to the Perbaiki dialog, and hiding
-                      it would leave such a stage uncorrectable. */}
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {canEdit &&
+                      stage &&
+                      stage.kind === 'main' &&
+                      stage.status === 'progress' &&
+                      stage.providerId === 'mobile-mcp' &&
+                      stage.scheduledAt && (
+                        <>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={busy}
+                            onClick={() => onAutoPost(row.id)}
+                          >
+                            Ubah Jadwal
+                          </Button>
+                          {onCancelSchedule && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              disabled={busy}
+                              onClick={() => onCancelSchedule(row.id)}
+                            >
+                              Batalkan
+                            </Button>
+                          )}
+                        </>
+                      )}
+                    {stage &&
+                      (stage.status === 'failed' || stage.status === 'unknown') &&
+                      onOpenFailureDetail &&
+                      (stage.failureScreenshotKey ||
+                        stage.providerId === 'mobile-mcp' ||
+                        stage.failureMessage) && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => onOpenFailureDetail(row, stage)}
+                        >
+                          {stage.failureScreenshotKey ? 'Lihat screenshot' : 'Detail error'}
+                        </Button>
+                      )}
                   {completed && stage?.resultUrl ? (
                     <Button asChild size="sm" variant="outline">
                       {/* `no-underline` is needed here, not decoration: the
@@ -2253,6 +2462,7 @@ function PlatformBody({
                       disabledReason={blockedReason}
                     />
                   )}
+                  </div>
                   {/* The connector between this step's circle and the next.
                       `bg-border` rather than the primitive's `bg-muted`: the
                       stepper sits in a `bg-muted/60` box, so a `bg-muted` line

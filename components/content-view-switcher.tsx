@@ -1,9 +1,11 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { Search } from 'lucide-react'
+import { Search, TriangleAlertIcon } from 'lucide-react'
+import { Badge } from '@/components/reui/badge'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { MobileNavigationAvatar } from '@/components/mobile-navigation'
+import { useUploadFailureAlerts } from '@/components/mobile-upload-failure-notifications'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -13,6 +15,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { collectIssueContentIds } from '@/lib/mobile-upload-alert-types'
 import { CREATION_METHOD_LABELS, type CreationMethod } from '@/lib/photos'
 import { mergeTagSuggestions } from '@/lib/tags'
 import { ContentAlbumView } from './content-album-view'
@@ -76,6 +79,22 @@ export function ContentViewSwitcher({ contents, products, initialItemId, headerA
   const [methodFilter, setMethodFilter] = useState('all')
   /** 'all' | one tag. Filtering is by EXACT label, case-insensitively. */
   const [tagFilter, setTagFilter] = useState('all')
+  /** 'all' | 'failed' — filters to Contents with failed or uncertain upload stages. */
+  const [statusFilter, setStatusFilter] = useState<'all' | 'failed'>('all')
+  const liveAlerts = useUploadFailureAlerts()
+
+  const issueContentIds = useMemo(
+    () =>
+      liveAlerts.loaded
+        ? new Set(liveAlerts.contentIds)
+        : collectIssueContentIds(workspace.rows),
+    [liveAlerts.loaded, liveAlerts.contentIds, workspace.rows],
+  )
+
+  const failedCount = useMemo(
+    () => contents.filter((item) => issueContentIds.has(item.id)).length,
+    [contents, issueContentIds],
+  )
 
   // Brand facet follows the displayed Brand column: the PRIMARY product only.
   const brandOptions = useMemo(
@@ -159,16 +178,18 @@ export function ContentViewSwitcher({ contents, products, initialItemId, headerA
         const matchTag =
           tagFilter === 'all' ||
           (p.tags ?? []).some((t) => t.toLowerCase() === tagFilter.toLowerCase())
-        return matchSearch && matchBrand && matchPic && matchMethod && matchTag
+        const matchStatus = statusFilter === 'all' || issueContentIds.has(p.id)
+        return matchSearch && matchBrand && matchPic && matchMethod && matchTag && matchStatus
       })
-  }, [contents, products, search, brandFilter, picFilter, methodFilter, tagFilter])
+  }, [contents, products, search, brandFilter, picFilter, methodFilter, tagFilter, statusFilter, issueContentIds])
 
   const hasFilter =
     search.trim() !== '' ||
     brandFilter !== 'all' ||
     picFilter !== 'all' ||
     methodFilter !== 'all' ||
-    tagFilter !== 'all'
+    tagFilter !== 'all' ||
+    statusFilter !== 'all'
 
   const resetFilters = () => {
     setSearch('')
@@ -176,6 +197,7 @@ export function ContentViewSwitcher({ contents, products, initialItemId, headerA
     setPicFilter('all')
     setMethodFilter('all')
     setTagFilter('all')
+    setStatusFilter('all')
   }
 
   return (
@@ -185,7 +207,27 @@ export function ContentViewSwitcher({ contents, products, initialItemId, headerA
       <div className="flex flex-wrap items-center gap-3">
         {title && (
           <div className="flex w-full items-center justify-between gap-3 md:w-auto">
-            <h2 className="shrink-0 text-2xl font-semibold tracking-tight">{title}</h2>
+            <div className="flex items-center gap-2">
+              <h2 className="shrink-0 text-2xl font-semibold tracking-tight">{title}</h2>
+              {failedCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setStatusFilter((current) => (current === 'failed' ? 'all' : 'failed'))}
+                  aria-pressed={statusFilter === 'failed'}
+                  className="inline-flex cursor-pointer items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-full"
+                  title="Filter konten yang gagal unggah atau perlu dicek di HP"
+                >
+                  <Badge
+                    variant={statusFilter === 'failed' ? 'destructive' : 'destructive-light'}
+                    size="sm"
+                    className="gap-1"
+                  >
+                    <TriangleAlertIcon className="size-3" aria-hidden="true" />
+                    {failedCount} Gagal Upload
+                  </Badge>
+                </button>
+              )}
+            </div>
             <MobileNavigationAvatar />
           </div>
         )}
@@ -294,6 +336,15 @@ export function ContentViewSwitcher({ contents, products, initialItemId, headerA
               </SelectContent>
             </Select>
           )}
+          <Select value={statusFilter} onValueChange={(value) => setStatusFilter(value as 'all' | 'failed')}>
+            <SelectTrigger className="w-[164px]">
+              <SelectValue placeholder="Status unggah" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Semua status</SelectItem>
+              <SelectItem value="failed">Gagal / Perlu cek ({failedCount})</SelectItem>
+            </SelectContent>
+          </Select>
           {hasFilter && (
             <Button variant="ghost" onClick={resetFilters}>
               Reset

@@ -57,6 +57,8 @@ export interface PublicationView extends PublicationDraft {
   /** Free text plus the mandatory link block — exactly what will be sent. */
   previewComment: string
   missingProducts: string[]
+  /** Rendered global caption template for 1-click "Isi dari Template" in the editor. */
+  templateCaption?: string
 }
 
 /**
@@ -257,7 +259,11 @@ export function sanitizeCommentBlocks(input: unknown): CommentBlock[] | null {
 
 export async function getPublicationView(db: DbConnection, contentId: string): Promise<PublicationView | null> {
   const draft = await getOrCreatePublication(db, contentId)
-  const links = await listPublicationLinks(db, contentId)
+  const [links, template] = await Promise.all([
+    listPublicationLinks(db, contentId),
+    getCaptionTemplate(db),
+  ])
+  const templateCaption = renderCaption(template, links.map((l) => l.productName), '').replace(/:\s*$/, '').trim()
   return {
     ...draft,
     links,
@@ -267,6 +273,7 @@ export async function getPublicationView(db: DbConnection, contentId: string): P
       draft.commentText,
     ),
     missingProducts: links.filter((l) => l.missing).map((l) => l.productName),
+    templateCaption,
   }
 }
 
