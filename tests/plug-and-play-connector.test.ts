@@ -363,7 +363,7 @@ describe('ADR-0084 — Server-side MCP client session continuity across connecto
       name: 'PnP Owner',
       type: 'human',
       role: 'admin',
-      active: true,
+      status: 'active',
     })
     await db.insert(iamPrincipalMappings).values({
       id: mappingId,
