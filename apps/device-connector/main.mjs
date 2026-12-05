@@ -656,7 +656,7 @@ async function attachAutoUploadToSharedMcp(sharedNative, saved, origin, _workspa
         ),
       prepareDevice: (job, prepSignal) =>
         wakeAndPrepareAndroidDevice(runAdb, job.deviceSerial, {
-          checkStorage: job.jobKind !== 'tiktok_cart',
+          checkStorage: job.jobKind !== 'tiktok_cart' && job.jobKind !== 'mobile_comment',
           signal: prepSignal,
         }),
       captureFallbackScreenshot: (serial) => captureMobileFailureScreenshot(invokeTool, serial),

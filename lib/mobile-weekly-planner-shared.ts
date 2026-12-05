@@ -30,7 +30,7 @@ export interface WeeklyPlannerDevice {
 export interface WeeklyPlannerCellItem {
   id: string
   queueId: string | null
-  jobKind: 'content_upload' | 'tiktok_cart'
+  jobKind: 'content_upload' | 'tiktok_cart' | 'mobile_comment'
   contentId: string
   contentCode: string | null
   platform: string

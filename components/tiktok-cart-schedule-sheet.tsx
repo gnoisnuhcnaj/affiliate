@@ -6,6 +6,7 @@ import { CalendarClockIcon, ExternalLinkIcon, ShoppingBagIcon, SmartphoneIcon, S
 import { toast } from 'sonner'
 import { Badge } from '@/components/reui/badge'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import {
   Sheet,
@@ -19,7 +20,13 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { AUTO_SCHEDULE_TIKTOK_CART_API } from '@/lib/api-paths'
 import { businessDateToday } from '@/lib/day-window'
-import type { PendingTikTokCartItem } from '@/lib/tiktok-cart-scheduling'
+import {
+  DEFAULT_TIKTOK_ORGANIC_MIN_DAYS,
+  DEFAULT_TIKTOK_ORGANIC_MIN_VIEWS,
+  sortPendingTikTokCartForBatch,
+  type BatchScheduleTikTokCartResult,
+  type PendingTikTokCartItem,
+} from '@/lib/tiktok-cart-scheduling-shared'
 import { formatWibStamp } from '@/lib/wib-time'
 
 /**
@@ -38,6 +45,9 @@ export function TikTokCartScheduleSheet({
   const [loading, setLoading] = useState(false)
   const [items, setItems] = useState<PendingTikTokCartItem[]>([])
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [batchBusy, setBatchBusy] = useState(false)
+  const [maturityFilter, setMaturityFilter] = useState<'all' | 'mature' | 'warming'>('all')
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
   const [scheduleDrafts, setScheduleDrafts] = useState<Record<string, { date: string; time: string }>>({})
 
   const load = useCallback(async () => {
@@ -46,7 +56,24 @@ export function TikTokCartScheduleSheet({
       const res = await fetch(AUTO_SCHEDULE_TIKTOK_CART_API, { cache: 'no-store' })
       if (!res.ok) return
       const data = (await res.json()) as { items?: PendingTikTokCartItem[] }
-      setItems(data.items ?? [])
+      const loaded = data.items ?? []
+      setItems(loaded)
+      setSelectedIds((prev) => {
+        if (prev.size === 0) return prev
+        const validIds = new Set(
+          loaded
+            .filter(
+              (item) =>
+                item.tiktokCartStatus === 'ready' &&
+                item.eligibility === 'ready_to_schedule' &&
+                item.activeJob?.status !== 'running' &&
+                item.activeJob?.status !== 'unknown',
+            )
+            .map((item) => item.unggahanId),
+        )
+        const next = new Set([...prev].filter((id) => validIds.has(id)))
+        return next.size === prev.size ? prev : next
+      })
     } catch {
       // Keep last known rows on transient error.
     } finally {
@@ -55,13 +82,103 @@ export function TikTokCartScheduleSheet({
   }, [])
 
   const readyItems = useMemo(
-    () => items.filter((item) => item.tiktokCartStatus === 'ready'),
+    () => sortPendingTikTokCartForBatch(items.filter((item) => item.tiktokCartStatus === 'ready')),
     [items],
   )
   const reviewItems = useMemo(
     () => items.filter((item) => item.tiktokCartStatus !== 'ready'),
     [items],
   )
+  const matureReadyCount = useMemo(
+    () => readyItems.filter((item) => item.organicMaturity === 'mature').length,
+    [readyItems],
+  )
+  const warmingReadyCount = useMemo(
+    () => readyItems.filter((item) => item.organicMaturity === 'warming').length,
+    [readyItems],
+  )
+  const filteredReadyItems = useMemo(() => {
+    if (maturityFilter === 'mature') {
+      return readyItems.filter((item) => item.organicMaturity === 'mature')
+    }
+    if (maturityFilter === 'warming') {
+      return readyItems.filter((item) => item.organicMaturity === 'warming')
+    }
+    return readyItems
+  }, [readyItems, maturityFilter])
+
+  const schedulableMatureIds = useMemo(
+    () =>
+      readyItems
+        .filter(
+          (item) =>
+            item.eligibility === 'ready_to_schedule' &&
+            item.organicMaturity === 'mature' &&
+            item.activeJob?.status !== 'scheduled' &&
+            item.activeJob?.status !== 'running' &&
+            item.activeJob?.status !== 'unknown',
+        )
+        .map((item) => item.unggahanId),
+    [readyItems],
+  )
+
+  const hasAnySchedulable = useMemo(
+    () =>
+      readyItems.some(
+        (item) =>
+          item.eligibility === 'ready_to_schedule' &&
+          item.activeJob?.status !== 'running' &&
+          item.activeJob?.status !== 'unknown',
+      ),
+    [readyItems],
+  )
+
+  const toggleSelect = (unggahanId: string, checked: boolean) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (checked) next.add(unggahanId)
+      else next.delete(unggahanId)
+      return next
+    })
+  }
+
+  const batchSchedule = async () => {
+    const orderedSelection = readyItems
+      .filter((item) => selectedIds.has(item.unggahanId))
+      .map((item) => item.unggahanId)
+    if (orderedSelection.length === 0) return
+
+    setBatchBusy(true)
+    try {
+      const res = await fetch(AUTO_SCHEDULE_TIKTOK_CART_API, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'batch_schedule',
+          unggahanIds: orderedSelection,
+        }),
+      })
+      const data = (await res.json().catch(() => null)) as BatchScheduleTikTokCartResult | null
+      if (!res.ok || !data?.ok) {
+        toast.error(data?.error ?? 'Gagal menjadwalkan batch pasang keranjang')
+        return
+      }
+      const scheduledCount = data.scheduled.length
+      const skippedCount = data.skipped.length
+      toast.success(
+        skippedCount > 0
+          ? `${scheduledCount} video dijadwalkan ke blok kosong HP (${skippedCount} dilewati)`
+          : `${scheduledCount} video dijadwalkan otomatis ke blok kosong HP`,
+      )
+      setSelectedIds(new Set())
+      await load()
+      onChanged?.()
+    } catch {
+      toast.error('Gagal menjadwalkan batch pasang keranjang')
+    } finally {
+      setBatchBusy(false)
+    }
+  }
 
   const schedule = async (item: PendingTikTokCartItem, useSmartSlot: boolean) => {
     setBusyId(item.unggahanId)
@@ -177,165 +294,275 @@ export function TikTokCartScheduleSheet({
                   Belum ada unggahan TikTok dari akun Siap Keranjang yang menunggu dipasang keranjang.
                 </p>
               ) : (
-                readyItems.map((item) => {
-                  const draft = scheduleDrafts[item.unggahanId] ?? {
-                    date: businessDateToday(),
-                    time: '10:00',
-                  }
-                  const isBusy = busyId === item.unggahanId
-                  const hasScheduled = item.activeJob?.status === 'scheduled'
-                  const canScheduleItem =
-                    canEdit && item.eligibility === 'ready_to_schedule' && !isBusy
+                <>
+                  <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/30 p-3">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant={maturityFilter === 'all' ? 'secondary' : 'outline'}
+                        onClick={() => setMaturityFilter('all')}
+                      >
+                        Semua ({readyItems.length})
+                      </Button>
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant={maturityFilter === 'mature' ? 'secondary' : 'outline'}
+                        onClick={() => setMaturityFilter('mature')}
+                      >
+                        Matang Organik ({matureReadyCount})
+                      </Button>
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant={maturityFilter === 'warming' ? 'secondary' : 'outline'}
+                        onClick={() => setMaturityFilter('warming')}
+                      >
+                        Dipanasin ({warmingReadyCount})
+                      </Button>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      Aturan organik: matang setelah H+{DEFAULT_TIKTOK_ORGANIC_MIN_DAYS} atau ≥{' '}
+                      {DEFAULT_TIKTOK_ORGANIC_MIN_VIEWS.toLocaleString('id-ID')} views.
+                    </p>
+                    {canEdit && hasAnySchedulable && (
+                      <div className="flex flex-wrap items-center gap-2 border-t pt-2">
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="outline"
+                          disabled={batchBusy || schedulableMatureIds.length === 0}
+                          onClick={() => setSelectedIds(new Set(schedulableMatureIds))}
+                        >
+                          Pilih Matang Organik ({schedulableMatureIds.length})
+                        </Button>
+                        {selectedIds.size > 0 && (
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="ghost"
+                            disabled={batchBusy}
+                            onClick={() => setSelectedIds(new Set())}
+                          >
+                            Bersihkan
+                          </Button>
+                        )}
+                        <Button
+                          type="button"
+                          size="xs"
+                          disabled={batchBusy || selectedIds.size === 0}
+                          onClick={() => void batchSchedule()}
+                          className="ml-auto gap-1"
+                        >
+                          <SparklesIcon className="size-3.5" aria-hidden="true" />
+                          Jadwalkan Batch ({selectedIds.size})
+                        </Button>
+                      </div>
+                    )}
+                  </div>
 
-                  return (
-                    <div
-                      key={item.unggahanId}
-                      className="flex flex-col gap-2.5 rounded-lg border border-border bg-card p-3"
-                    >
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="text-sm font-semibold">
-                              {item.contentCode ?? item.contentId}
-                            </span>
-                            <span className="text-xs text-muted-foreground">
-                              @{item.accountUsername}
-                            </span>
-                            <Badge variant="outline" size="xs">
-                              H+{item.daysSinceUpload}
-                            </Badge>
+                  {filteredReadyItems.length === 0 ? (
+                    <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+                      Tidak ada video pada filter ini.
+                    </p>
+                  ) : (
+                    filteredReadyItems.map((item) => {
+                      const draft = scheduleDrafts[item.unggahanId] ?? {
+                        date: businessDateToday(),
+                        time: '10:00',
+                      }
+                      const isBusy = busyId === item.unggahanId || batchBusy
+                      const hasScheduled = item.activeJob?.status === 'scheduled'
+                      const canScheduleItem =
+                        canEdit && item.eligibility === 'ready_to_schedule' && !isBusy
+                      const canSelectForBatch =
+                        canEdit &&
+                        item.eligibility === 'ready_to_schedule' &&
+                        item.activeJob?.status !== 'running' &&
+                        item.activeJob?.status !== 'unknown'
+                      const isSelected = selectedIds.has(item.unggahanId)
+
+                      return (
+                        <div
+                          key={item.unggahanId}
+                          className="flex flex-col gap-2.5 rounded-lg border border-border bg-card p-3"
+                        >
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                              {canSelectForBatch && (
+                                <Checkbox
+                                  checked={isSelected}
+                                  disabled={isBusy}
+                                  aria-label={`Pilih ${item.contentCode ?? item.unggahanId}`}
+                                  onCheckedChange={(checked) =>
+                                    toggleSelect(item.unggahanId, checked === true)
+                                  }
+                                  className="mt-0.5"
+                                />
+                              )}
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="text-sm font-semibold">
+                                    {item.contentCode ?? item.contentId}
+                                  </span>
+                                  <span className="text-xs text-muted-foreground">
+                                    @{item.accountUsername}
+                                  </span>
+                                  <Badge variant="outline" size="xs">
+                                    H+{item.daysSinceUpload}
+                                  </Badge>
+                                  {item.views !== null && (
+                                    <Badge variant="secondary" size="xs">
+                                      {item.views.toLocaleString('id-ID')} views
+                                    </Badge>
+                                  )}
+                                  {item.organicMaturity === 'mature' ? (
+                                    <Badge variant="success-light" size="xs">
+                                      {item.organicMaturityReason === 'views_reached'
+                                        ? 'Matang · Views Naik'
+                                        : 'Matang Organik'}
+                                    </Badge>
+                                  ) : (
+                                    <Badge variant="warning-light" size="xs">
+                                      Dipanasin · {item.daysUntilMature}h lagi
+                                    </Badge>
+                                  )}
+                                </div>
+                                <p className="mt-0.5 text-xs text-muted-foreground">
+                                  Produk: {item.products.map((p) => p.name).join(', ')}
+                                </p>
+                              </div>
+                            </div>
+                            {item.linkUpload && (
+                              <a
+                                href={item.linkUpload}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-xs font-medium text-primary underline underline-offset-2"
+                              >
+                                Buka video
+                                <ExternalLinkIcon className="size-3" aria-hidden="true" />
+                              </a>
+                            )}
                           </div>
-                          <p className="mt-0.5 text-xs text-muted-foreground">
-                            Produk: {item.products.map((p) => p.name).join(', ')}
-                          </p>
-                        </div>
-                        {item.linkUpload && (
-                          <a
-                            href={item.linkUpload}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-xs font-medium text-primary underline underline-offset-2"
-                          >
-                            Buka video
-                            <ExternalLinkIcon className="size-3" aria-hidden="true" />
-                          </a>
-                        )}
-                      </div>
 
-                      <div className="flex flex-wrap items-center gap-2 text-xs">
-                        {item.deviceSlot ? (
-                          <span className="inline-flex items-center gap-1 rounded border border-border bg-muted/40 px-2 py-0.5">
-                            <SmartphoneIcon className="size-3 text-muted-foreground" aria-hidden="true" />
-                            {item.deviceSlot.deviceName} · Slot {item.deviceSlot.slotNumber}/2
-                          </span>
-                        ) : (
-                          <Badge variant="destructive-light" size="xs">
-                            Belum terikat ke HP
-                          </Badge>
-                        )}
-                        {item.activeJob && (
-                          <Badge
-                            variant={
-                              item.activeJob.status === 'scheduled'
-                                ? 'info-light'
-                                : item.activeJob.status === 'unknown'
-                                  ? 'warning-light'
-                                  : item.activeJob.status === 'failed' || item.activeJob.status === 'missed'
-                                    ? 'destructive-light'
-                                    : 'secondary'
-                            }
-                            size="xs"
-                          >
-                            {item.activeJob.status === 'scheduled'
-                              ? `Terjadwal · ${formatWibStamp(item.activeJob.scheduledAt)} WIB`
-                              : item.activeJob.status === 'running'
-                                ? 'Sedang dipasang di HP'
-                                : item.activeJob.status === 'unknown'
-                                  ? 'Perlu cek di HP'
-                                  : item.activeJob.status === 'missed'
-                                    ? 'Terlewat'
-                                    : 'Gagal'}
-                          </Badge>
-                        )}
-                      </div>
+                          <div className="flex flex-wrap items-center gap-2 text-xs">
+                            {item.deviceSlot ? (
+                              <span className="inline-flex items-center gap-1 rounded border border-border bg-muted/40 px-2 py-0.5">
+                                <SmartphoneIcon className="size-3 text-muted-foreground" aria-hidden="true" />
+                                {item.deviceSlot.deviceName} · Slot {item.deviceSlot.slotNumber}/2
+                              </span>
+                            ) : (
+                              <Badge variant="destructive-light" size="xs">
+                                Belum terikat ke HP
+                              </Badge>
+                            )}
+                            {item.activeJob && (
+                              <Badge
+                                variant={
+                                  item.activeJob.status === 'scheduled'
+                                    ? 'info-light'
+                                    : item.activeJob.status === 'unknown'
+                                      ? 'warning-light'
+                                      : item.activeJob.status === 'failed' || item.activeJob.status === 'missed'
+                                        ? 'destructive-light'
+                                        : 'secondary'
+                                }
+                                size="xs"
+                              >
+                                {item.activeJob.status === 'scheduled'
+                                  ? `Terjadwal · ${formatWibStamp(item.activeJob.scheduledAt)} WIB`
+                                  : item.activeJob.status === 'running'
+                                    ? 'Sedang dipasang di HP'
+                                    : item.activeJob.status === 'unknown'
+                                      ? 'Perlu cek di HP'
+                                      : item.activeJob.status === 'missed'
+                                        ? 'Terlewat'
+                                        : 'Gagal'}
+                              </Badge>
+                            )}
+                          </div>
 
-                      {item.activeJob?.failureMessage && (
-                        <p className="text-xs text-destructive">{item.activeJob.failureMessage}</p>
-                      )}
+                          {item.activeJob?.failureMessage && (
+                            <p className="text-xs text-destructive">{item.activeJob.failureMessage}</p>
+                          )}
 
-                      {item.eligibility === 'missing_post_url' && (
-                        <p className="text-xs text-muted-foreground">
-                          Isi link video TikTok asli di halaman Uploaded dulu sebelum menjadwalkan pasang keranjang.
-                        </p>
-                      )}
+                          {item.eligibility === 'missing_post_url' && (
+                            <p className="text-xs text-muted-foreground">
+                              Isi link video TikTok asli di halaman Uploaded dulu sebelum menjadwalkan pasang keranjang.
+                            </p>
+                          )}
 
-                      {canEdit && item.eligibility === 'ready_to_schedule' && (
-                        <div className="flex flex-wrap items-center gap-2 border-t pt-2">
-                          <Input
-                            type="date"
-                            value={draft.date}
-                            disabled={isBusy}
-                            aria-label={`Tanggal keranjang ${item.contentCode ?? item.unggahanId}`}
-                            className="h-8 w-36 text-xs"
-                            onChange={(e) =>
-                              setScheduleDrafts((prev) => ({
-                                ...prev,
-                                [item.unggahanId]: { ...draft, date: e.target.value },
-                              }))
-                            }
-                          />
-                          <Input
-                            type="time"
-                            value={draft.time}
-                            disabled={isBusy}
-                            aria-label={`Jam keranjang ${item.contentCode ?? item.unggahanId}`}
-                            className="h-8 w-28 text-xs"
-                            onChange={(e) =>
-                              setScheduleDrafts((prev) => ({
-                                ...prev,
-                                [item.unggahanId]: { ...draft, time: e.target.value },
-                              }))
-                            }
-                          />
-                          <Button
-                            type="button"
-                            size="xs"
-                            variant="outline"
-                            disabled={!canScheduleItem}
-                            onClick={() => void schedule(item, false)}
-                            className="gap-1"
-                          >
-                            <CalendarClockIcon className="size-3.5" aria-hidden="true" />
-                            {hasScheduled ? 'Geser Jam' : 'Jadwalkan'}
-                          </Button>
-                          <Button
-                            type="button"
-                            size="xs"
-                            disabled={!canScheduleItem}
-                            onClick={() => void schedule(item, true)}
-                            className="gap-1"
-                          >
-                            <SparklesIcon className="size-3.5" aria-hidden="true" />
-                            Blok Kosong Otomatis
-                          </Button>
-                          {hasScheduled && item.activeJob && (
-                            <Button
-                              type="button"
-                              size="xs"
-                              variant="ghost"
-                              disabled={isBusy}
-                              onClick={() => void cancelJob(item.activeJob!.id, item.unggahanId)}
-                              className="gap-1 text-destructive"
-                            >
-                              <XIcon className="size-3.5" aria-hidden="true" />
-                              Batalkan
-                            </Button>
+                          {canEdit && item.eligibility === 'ready_to_schedule' && (
+                            <div className="flex flex-wrap items-center gap-2 border-t pt-2">
+                              <Input
+                                type="date"
+                                value={draft.date}
+                                disabled={isBusy}
+                                aria-label={`Tanggal keranjang ${item.contentCode ?? item.unggahanId}`}
+                                className="h-8 w-36 text-xs"
+                                onChange={(e) =>
+                                  setScheduleDrafts((prev) => ({
+                                    ...prev,
+                                    [item.unggahanId]: { ...draft, date: e.target.value },
+                                  }))
+                                }
+                              />
+                              <Input
+                                type="time"
+                                value={draft.time}
+                                disabled={isBusy}
+                                aria-label={`Jam keranjang ${item.contentCode ?? item.unggahanId}`}
+                                className="h-8 w-28 text-xs"
+                                onChange={(e) =>
+                                  setScheduleDrafts((prev) => ({
+                                    ...prev,
+                                    [item.unggahanId]: { ...draft, time: e.target.value },
+                                  }))
+                                }
+                              />
+                              <Button
+                                type="button"
+                                size="xs"
+                                variant="outline"
+                                disabled={!canScheduleItem}
+                                onClick={() => void schedule(item, false)}
+                                className="gap-1"
+                              >
+                                <CalendarClockIcon className="size-3.5" aria-hidden="true" />
+                                {hasScheduled ? 'Geser Jam' : 'Jadwalkan'}
+                              </Button>
+                              <Button
+                                type="button"
+                                size="xs"
+                                disabled={!canScheduleItem}
+                                onClick={() => void schedule(item, true)}
+                                className="gap-1"
+                              >
+                                <SparklesIcon className="size-3.5" aria-hidden="true" />
+                                Blok Kosong Otomatis
+                              </Button>
+                              {hasScheduled && item.activeJob && (
+                                <Button
+                                  type="button"
+                                  size="xs"
+                                  variant="ghost"
+                                  disabled={isBusy}
+                                  onClick={() => void cancelJob(item.activeJob!.id, item.unggahanId)}
+                                  className="gap-1 text-destructive"
+                                >
+                                  <XIcon className="size-3.5" aria-hidden="true" />
+                                  Batalkan
+                                </Button>
+                              )}
+                            </div>
                           )}
                         </div>
-                      )}
-                    </div>
-                  )
-                })
+                      )
+                    })
+                  )}
+                </>
               )}
             </TabsContent>
 

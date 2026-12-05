@@ -118,6 +118,7 @@ async function buildPlannerSnapshot(
     db
       .select({
         stageId: autoScheduleStages.id,
+        stageKind: autoScheduleStages.kind,
         queueId: autoScheduleQueue.id,
         contentId: autoScheduleQueue.contentId,
         contentCode: contents.contentCode,
@@ -136,7 +137,7 @@ async function buildPlannerSnapshot(
       .where(
         and(
           eq(autoScheduleStages.providerId, 'mobile-mcp'),
-          eq(autoScheduleStages.kind, 'main'),
+          inArray(autoScheduleStages.kind, ['main', 'comment']),
           inArray(autoScheduleStages.status, ['submitting', 'progress', 'unknown']),
           isNotNull(autoScheduleStages.scheduledAt),
         ),
@@ -255,7 +256,7 @@ async function buildPlannerSnapshot(
   const addBusyAndBlock = (entry: {
     id: string
     queueId: string | null
-    jobKind: 'content_upload' | 'tiktok_cart'
+    jobKind: 'content_upload' | 'tiktok_cart' | 'mobile_comment'
     contentId: string
     contentCode: string | null
     accountId: string
@@ -318,8 +319,8 @@ async function buildPlannerSnapshot(
     const deviceId = row.deviceId ?? slot?.deviceId ?? ''
     addBusyAndBlock({
       id: row.stageId,
-      queueId: row.queueId,
-      jobKind: 'content_upload',
+      queueId: row.stageKind === 'comment' ? `comment:${row.queueId}` : row.queueId,
+      jobKind: row.stageKind === 'comment' ? 'mobile_comment' : 'content_upload',
       contentId: row.contentId,
       contentCode: row.contentCode,
       accountId: row.accountId,

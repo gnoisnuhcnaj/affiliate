@@ -6,6 +6,7 @@ import {
   pollDueJobsResponseSchema,
   type ClaimedMobileUploadJob,
   type DeviceTelemetryItem,
+  type MobileCommentOutcome,
 } from '../protocol/mobile-upload-jobs'
 import type { StagedJobMedia } from './mobile-media-transfer'
 import type {
@@ -52,6 +53,7 @@ export interface MobileUploadJobsClient {
       failureMessage?: string
       failureScreenshotBase64?: string
       failureScreenshotMimeType?: FailureScreenshotMime
+      commentOutcome?: MobileCommentOutcome
     },
     signal?: AbortSignal,
   ): Promise<{
@@ -301,7 +303,7 @@ export function createMultiDeviceUploadScheduler(options: {
         }
       }
 
-      if (job.jobKind === 'tiktok_cart') {
+      if (job.jobKind === 'tiktok_cart' || job.jobKind === 'mobile_comment') {
         staged = {
           jobId: job.stageId,
           queueId: job.queueId,
@@ -350,6 +352,29 @@ export function createMultiDeviceUploadScheduler(options: {
 
       const result = await options.uploadDriver(job, staged, signal)
       if (result.outcome === 'published') {
+        const commentOutcome: MobileCommentOutcome | undefined = result.commentOutcome
+          ? {
+              status: result.commentOutcome.status,
+              ...(result.commentOutcome.commentUrl
+                ? { commentUrl: result.commentOutcome.commentUrl }
+                : {}),
+              ...(result.commentOutcome.commentedAt
+                ? { commentedAt: result.commentOutcome.commentedAt }
+                : {}),
+              ...(result.commentOutcome.failureCode
+                ? { failureCode: result.commentOutcome.failureCode }
+                : {}),
+              ...(result.commentOutcome.failureMessage
+                ? { failureMessage: result.commentOutcome.failureMessage }
+                : {}),
+              ...(result.commentOutcome.failureScreenshot
+                ? {
+                    failureScreenshotBase64: result.commentOutcome.failureScreenshot.base64,
+                    failureScreenshotMimeType: result.commentOutcome.failureScreenshot.mimeType,
+                  }
+                : {}),
+            }
+          : undefined
         await options.jobsClient.completeJob({
           stageId: job.stageId,
           deviceSerial: job.deviceSerial,
@@ -358,6 +383,7 @@ export function createMultiDeviceUploadScheduler(options: {
           outcome: 'published',
           publishedUrl: result.publishedUrl,
           publishedAt: result.publishedAt,
+          ...(commentOutcome ? { commentOutcome } : {}),
         })
       } else {
         const shot =

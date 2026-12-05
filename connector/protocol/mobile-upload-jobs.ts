@@ -14,7 +14,7 @@ const claimTokenSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/)
 const mobilePlatformSchema = z.enum(['tiktok', 'instagram', 'facebook', 'shopee'])
 
 export const claimedMobileUploadJobSchema = z.strictObject({
-  jobKind: z.enum(['content_upload', 'tiktok_cart']).optional(),
+  jobKind: z.enum(['content_upload', 'tiktok_cart', 'mobile_comment']).optional(),
   stageId: idSchema,
   queueId: idSchema,
   unggahanId: idSchema.nullable().optional(),
@@ -30,6 +30,7 @@ export const claimedMobileUploadJobSchema = z.strictObject({
   expectedUsername: z.string().min(1).max(120),
   platform: mobilePlatformSchema,
   caption: z.string().max(10_000),
+  commentText: z.string().max(10_000).optional(),
   productNames: z.array(z.string().max(250)).max(50),
   scheduledAt: z.string().min(1).max(64),
   claimToken: claimTokenSchema,
@@ -63,6 +64,18 @@ export const checkpointJobRequestSchema = z.strictObject({
   phase: z.enum(['publishing', 'renew']),
 })
 
+export const mobileCommentOutcomeSchema = z.strictObject({
+  status: z.enum(['posted', 'failed', 'uncertain']),
+  commentUrl: z.string().max(2048).optional(),
+  commentedAt: z.string().max(64).optional(),
+  failureCode: z.string().max(100).optional(),
+  failureMessage: z.string().max(500).optional(),
+  failureScreenshotBase64: z.string().min(16).max(7_000_000).optional(),
+  failureScreenshotMimeType: z.enum(['image/png', 'image/jpeg', 'image/webp']).optional(),
+})
+
+export type MobileCommentOutcome = z.infer<typeof mobileCommentOutcomeSchema>
+
 export const completeJobRequestSchema = z.strictObject({
   action: z.literal('complete_job'),
   stageId: idSchema,
@@ -76,6 +89,7 @@ export const completeJobRequestSchema = z.strictObject({
   failureMessage: z.string().max(500).optional(),
   failureScreenshotBase64: z.string().min(16).max(7_000_000).optional(),
   failureScreenshotMimeType: z.enum(['image/png', 'image/jpeg', 'image/webp']).optional(),
+  commentOutcome: mobileCommentOutcomeSchema.optional(),
 })
 
 export const mobileUploadJobRequestSchema = z.discriminatedUnion('action', [

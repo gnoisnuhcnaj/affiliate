@@ -90,11 +90,21 @@ export interface CapturedFailureScreenshot {
   mimeType: FailureScreenshotMime
 }
 
+export interface PlatformSelfCommentOutcome {
+  status: 'posted' | 'failed' | 'uncertain'
+  commentUrl?: string
+  commentedAt?: string
+  failureCode?: string
+  failureMessage?: string
+  failureScreenshot?: CapturedFailureScreenshot
+}
+
 export type PlatformUploadResult =
   | {
       outcome: 'published'
       publishedUrl: string
       publishedAt?: string
+      commentOutcome?: PlatformSelfCommentOutcome
     }
   | {
       outcome: 'failed' | 'uncertain'
@@ -659,6 +669,53 @@ const SHARE_POST_PATTERNS: readonly RegExp[] = [
   /\b(share|bagikan)\b/,
 ]
 
+const COMMENT_BUTTON_PATTERNS: readonly RegExp[] = [
+  /\b(comment|comments|komentar|komentari|beri komentar)\b/,
+  /\b(row_feed_button_comment|comment_button|feed_comment)\b/,
+]
+
+const COMMENT_INPUT_PATTERNS: readonly RegExp[] = [
+  /\b(write a comment|tulis komentar|add a comment|tambahkan komentar|komentari sebagai|comment as|tulis balasan|comment_composer|layout_comment_thread_edittext|comment_edit_text)\b/,
+  /\bedittext\b/,
+]
+
+const COMMENT_SEND_PATTERNS: readonly RegExp[] = [
+  /\b(row_thread_composer_button_send|comment_post_button|send_button|post_comment)\b/,
+  /\b(post|kirim|send|posting|balas|reply)\b/,
+]
+
+const PROFILE_POST_TILE_PATTERNS: readonly RegExp[] = [
+  /\b(clips_grid_item|grid_item|media_item|reel|video|post|photo|foto)\b/,
+]
+
+function findCommentInput(elements: readonly ScreenElement[]): ScreenElement | null {
+  for (const pattern of COMMENT_INPUT_PATTERNS) {
+    const match = elements.find(
+      (element) =>
+        isTappable(element) &&
+        pattern.test(elementHaystack(element)) &&
+        !/\b(send_button|comment_post_button|row_thread_composer_button_send)\b/i.test(
+          element.identifier,
+        ),
+    )
+    if (match) return match
+  }
+  return null
+}
+
+function findCommentSendButton(elements: readonly ScreenElement[]): ScreenElement | null {
+  for (const pattern of COMMENT_SEND_PATTERNS) {
+    const match = elements.find(
+      (element) =>
+        isTappable(element) &&
+        !/edittext/i.test(element.type) &&
+        pattern.test(elementHaystack(element)),
+    )
+    if (match) return match
+  }
+  return null
+}
+
 export interface PlatformScreenDiagnostic {
   elementCount: number
   matchedRoles: {
@@ -674,12 +731,15 @@ export interface PlatformScreenDiagnostic {
     cartEdit: boolean
     cartAddLink: boolean
     cartSave: boolean
+    commentButton: boolean
+    commentInput: boolean
+    commentSend: boolean
   }
 }
 
 /**
  * Pure selector-calibration diagnostic for inspecting a raw `mobile_list_elements_on_screen`
- * payload against every upload & TikTok cart selector role without sending any taps.
+ * payload against every upload, TikTok cart, & self-comment selector role without sending any taps.
  */
 export function diagnosePlatformScreenElements(
   rawText: string,
@@ -701,6 +761,9 @@ export function diagnosePlatformScreenElements(
       cartEdit: Boolean(findElement(elements, EDIT_OR_ADD_LINK_PATTERNS)),
       cartAddLink: Boolean(findElement(elements, ADD_PRODUCT_LINK_PATTERNS)),
       cartSave: Boolean(findElement(elements, CART_SAVE_PATTERNS)),
+      commentButton: Boolean(findElement(elements, COMMENT_BUTTON_PATTERNS)),
+      commentInput: Boolean(findCommentInput(elements)),
+      commentSend: Boolean(findCommentSendButton(elements)),
     },
   }
 }
@@ -936,6 +999,202 @@ export function createDefaultMobileMcpUploadDriver(
     await invokeTool(serial, 'mobile_press_button', { button: 'HOME' }, signal).catch(() => {})
   }
 
+  /**
+   * Post the first self-comment (containing affiliate links) onto a Facebook or Instagram post.
+   * Enforces a strict `commentSendTapped` boundary:
+   * - Any pre-send error returns `{ status: 'failed' }` (safe to retry).
+   * - Any error once Send/Post is tapped returns `{ status: 'uncertain' }` (never double-comments).
+   */
+  async function postSelfCommentOnPost(params: {
+    serial: string
+    platform: 'facebook' | 'instagram'
+    expectedUsername: string
+    targetPostUrl: string
+    commentText: string
+    currentElements: ScreenElement[]
+    reopenUrlFirst: boolean
+    signal?: AbortSignal
+  }): Promise<PlatformSelfCommentOutcome> {
+    let commentSendTapped = false
+    const withCommentScreenshot = async (
+      status: 'failed' | 'uncertain',
+      failureCode: string,
+      failureMessage: string,
+    ): Promise<PlatformSelfCommentOutcome> => {
+      const failureScreenshot = await captureMobileFailureScreenshot(invokeTool, params.serial)
+      return {
+        status,
+        failureCode,
+        failureMessage,
+        ...(failureScreenshot ? { failureScreenshot } : {}),
+      }
+    }
+
+    try {
+      params.signal?.throwIfAborted()
+      await invokeTool(
+        params.serial,
+        'mobile_clipboard',
+        { text: params.commentText },
+        params.signal,
+      ).catch(() => {})
+
+      const fallbackProfileUrl = canonicalProfileUrl(params.platform, params.expectedUsername)
+      const hasDirectPostUrl =
+        /^https?:\/\//i.test(params.targetPostUrl) && params.targetPostUrl !== fallbackProfileUrl
+
+      let elements = params.currentElements
+      if (params.reopenUrlFirst && hasDirectPostUrl) {
+        const opened = await invokeTool(
+          params.serial,
+          'mobile_open_url',
+          { url: params.targetPostUrl },
+          params.signal,
+        )
+        if (!opened.isError) {
+          await stepPause(params.signal)
+          elements = await inspectScreen(params.serial, params.signal)
+        }
+      }
+
+      elements = await dismissBlockingPopupIfNeeded(
+        params.serial,
+        elements,
+        [...COMMENT_INPUT_PATTERNS, ...COMMENT_BUTTON_PATTERNS],
+        params.signal,
+      )
+
+      if (!findCommentInput(elements) && !findElement(elements, COMMENT_BUTTON_PATTERNS) && !hasDirectPostUrl) {
+        const profileTab = findElement(elements, PROFILE_TAB_PATTERNS)
+        if (profileTab) {
+          const tapProfile = await tapElement(params.serial, profileTab, params.signal)
+          if (!tapProfile.isError) {
+            await stepPause(params.signal)
+            elements = await inspectScreen(params.serial, params.signal)
+            const mismatch = detectAccountMismatch(elements, params.expectedUsername)
+            if (mismatch) {
+              return withCommentScreenshot(
+                'failed',
+                'comment_account_mismatch',
+                `Profil aktif @${mismatch} tidak cocok dengan @${params.expectedUsername} saat membuka komentar`,
+              )
+            }
+            const firstPost = findElement(elements, PROFILE_POST_TILE_PATTERNS)
+            if (firstPost) {
+              const tapPost = await tapElement(params.serial, firstPost, params.signal)
+              if (!tapPost.isError) {
+                await stepPause(params.signal)
+                elements = await inspectScreen(params.serial, params.signal)
+              }
+            }
+          }
+        }
+      }
+
+      if (!findCommentInput(elements)) {
+        const commentBtn = findElement(elements, COMMENT_BUTTON_PATTERNS)
+        if (!commentBtn) {
+          return withCommentScreenshot(
+            'failed',
+            'comment_button_not_found',
+            'Tombol komentar tidak ditemukan pada postingan di HP',
+          )
+        }
+        const tapComment = await tapElement(params.serial, commentBtn, params.signal)
+        if (tapComment.isError) {
+          return withCommentScreenshot(
+            'failed',
+            'comment_open_failed',
+            'Gagal membuka kolom komentar pada postingan di HP',
+          )
+        }
+        await stepPause(params.signal)
+        elements = await inspectScreen(params.serial, params.signal)
+        elements = await dismissBlockingPopupIfNeeded(
+          params.serial,
+          elements,
+          COMMENT_INPUT_PATTERNS,
+          params.signal,
+        )
+      }
+
+      const commentInput = findCommentInput(elements)
+      if (!commentInput) {
+        return withCommentScreenshot(
+          'failed',
+          'comment_input_not_found',
+          'Kolom input komentar tidak ditemukan di HP',
+        )
+      }
+      const focusTap = await tapElement(params.serial, commentInput, params.signal)
+      if (focusTap.isError) {
+        return withCommentScreenshot(
+          'failed',
+          'comment_focus_failed',
+          'Gagal memfokuskan kolom komentar di HP',
+        )
+      }
+
+      const typeRes = await invokeTool(
+        params.serial,
+        'mobile_type_keys',
+        { text: params.commentText, submit: false },
+        params.signal,
+      )
+      if (typeRes.isError) {
+        return withCommentScreenshot(
+          'failed',
+          'comment_type_failed',
+          'Gagal mengetik komentar link affiliate di HP',
+        )
+      }
+      await stepPause(params.signal)
+      elements = await inspectScreen(params.serial, params.signal)
+
+      const sendBtn = findCommentSendButton(elements)
+      if (!sendBtn) {
+        return withCommentScreenshot(
+          'failed',
+          'comment_send_not_found',
+          'Tombol kirim komentar tidak ditemukan sebelum komentar dikirim',
+        )
+      }
+
+      commentSendTapped = true
+      const sendTap = await tapElement(params.serial, sendBtn, params.signal)
+      if (sendTap.isError) {
+        return withCommentScreenshot(
+          'uncertain',
+          'comment_outcome_uncertain',
+          'Tombol kirim komentar sudah disentuh namun respons HP belum pasti — cek kolom komentar sebelum kirim ulang',
+        )
+      }
+
+      await stepPause(params.signal)
+      return {
+        status: 'posted',
+        commentUrl: params.targetPostUrl,
+        commentedAt: new Date().toISOString(),
+      }
+    } catch (error) {
+      if (commentSendTapped) {
+        return withCommentScreenshot(
+          'uncertain',
+          'comment_outcome_uncertain',
+          sanitizeErrorMessage(
+            error,
+            'Koneksi terputus setelah tombol kirim komentar disentuh — cek kolom komentar di HP',
+          ),
+        )
+      }
+      return withCommentScreenshot(
+        'failed',
+        'comment_ui_error',
+        sanitizeErrorMessage(error, 'Gagal menjalankan alur komentar otomatis di HP'),
+      )
+    }
+  }
+
   return async (job, staged, signal) => {
     let publishTapped = false
     const withScreenshot = async (
@@ -1114,6 +1373,137 @@ export function createDefaultMobileMcpUploadDriver(
           outcome: 'published',
           publishedUrl: targetUrl,
           publishedAt: new Date().toISOString(),
+        }
+      }
+
+      if (job.jobKind === 'mobile_comment') {
+        if (job.platform !== 'facebook' && job.platform !== 'instagram') {
+          return {
+            outcome: 'failed',
+            failureCode: 'comment_platform_unsupported',
+            failureMessage: `Otomasi komentar HP hanya mendukung Facebook dan Instagram (bukan ${job.platform})`,
+          }
+        }
+        const targetUrl = job.targetPostUrl?.trim()
+        if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) {
+          return {
+            outcome: 'failed',
+            failureCode: 'missing_post_url',
+            failureMessage: 'Link postingan tujuan tidak valid untuk komentar otomatis',
+          }
+        }
+        const commentBody = job.commentText?.trim() ?? ''
+        if (!commentBody) {
+          return {
+            outcome: 'failed',
+            failureCode: 'empty_comment',
+            failureMessage: 'Teks komentar link affiliate kosong',
+          }
+        }
+        const appsResult = await invokeTool(job.deviceSerial, 'mobile_list_apps', {}, signal)
+        if (appsResult.isError) {
+          return withScreenshot(
+            'failed',
+            'list_apps_failed',
+            `Gagal memeriksa aplikasi ${job.platform} pada perangkat HP`,
+          )
+        }
+        const installed = parseInstalledPackages(extractResultText(appsResult))
+        const packageName = PLATFORM_PACKAGE_CANDIDATES[job.platform].find((candidate) =>
+          installed.has(candidate),
+        )
+        if (!packageName) {
+          return withScreenshot(
+            'failed',
+            'app_not_installed',
+            `Aplikasi ${job.platform} belum terpasang di perangkat ${job.deviceName}`,
+          )
+        }
+        const openRes = await invokeTool(
+          job.deviceSerial,
+          'mobile_open_url',
+          { url: targetUrl },
+          signal,
+        )
+        if (openRes.isError) {
+          const fallbackLaunch = await invokeTool(
+            job.deviceSerial,
+            'mobile_launch_app',
+            { packageName },
+            signal,
+          )
+          if (fallbackLaunch.isError) {
+            return withScreenshot(
+              'failed',
+              'app_launch_failed',
+              `Gagal membuka postingan ${job.platform} di HP`,
+            )
+          }
+        }
+        await stepPause(signal)
+
+        let elements = await inspectScreen(job.deviceSerial, signal)
+        elements = await dismissBlockingPopupIfNeeded(
+          job.deviceSerial,
+          elements,
+          [...COMMENT_INPUT_PATTERNS, ...COMMENT_BUTTON_PATTERNS],
+          signal,
+        )
+        if (detectLoginWall(elements, [...COMMENT_INPUT_PATTERNS, ...COMMENT_BUTTON_PATTERNS])) {
+          return withScreenshot(
+            'failed',
+            'login_required',
+            `Aplikasi ${job.platform} belum login untuk akun @${job.expectedUsername}`,
+          )
+        }
+        const commentAccountCheck = await ensureTargetAccountActive(
+          job.deviceSerial,
+          job.expectedUsername,
+          elements,
+          signal,
+        )
+        if (!commentAccountCheck.ok) {
+          return withScreenshot(
+            'failed',
+            'account_switch_failed',
+            `Gagal pindah profil ke @${job.expectedUsername} (masih aktif @${commentAccountCheck.mismatchedHandle}) — pastikan akun sudah login di Slot HP`,
+          )
+        }
+        elements = commentAccountCheck.elements
+        if (commentAccountCheck.switched) {
+          await invokeTool(job.deviceSerial, 'mobile_open_url', { url: targetUrl }, signal)
+          await stepPause(signal)
+          elements = await inspectScreen(job.deviceSerial, signal)
+        }
+
+        const commentResult = await postSelfCommentOnPost({
+          serial: job.deviceSerial,
+          platform: job.platform,
+          expectedUsername: job.expectedUsername,
+          targetPostUrl: targetUrl,
+          commentText: commentBody,
+          currentElements: elements,
+          reopenUrlFirst: false,
+          signal,
+        })
+        await resetToHomeScreen(job.deviceSerial, signal)
+        if (commentResult.status === 'posted') {
+          return {
+            outcome: 'published',
+            publishedUrl: commentResult.commentUrl ?? targetUrl,
+            publishedAt: commentResult.commentedAt ?? new Date().toISOString(),
+          }
+        }
+        return {
+          outcome: commentResult.status === 'uncertain' ? 'uncertain' : 'failed',
+          failureCode:
+            commentResult.failureCode ??
+            (commentResult.status === 'uncertain' ? 'comment_outcome_uncertain' : 'comment_failed'),
+          failureMessage:
+            commentResult.failureMessage ?? 'Gagal mengirim komentar otomatis di HP',
+          ...(commentResult.failureScreenshot
+            ? { failureScreenshot: commentResult.failureScreenshot }
+            : {}),
         }
       }
 
@@ -1361,12 +1751,29 @@ export function createDefaultMobileMcpUploadDriver(
         confirmedBySignal,
         signal,
       )
+
+      let commentOutcome: PlatformSelfCommentOutcome | undefined
+      const bundledComment = job.commentText?.trim() ?? ''
+      if ((job.platform === 'facebook' || job.platform === 'instagram') && bundledComment.length > 0) {
+        commentOutcome = await postSelfCommentOnPost({
+          serial: job.deviceSerial,
+          platform: job.platform,
+          expectedUsername: job.expectedUsername,
+          targetPostUrl: publishedUrl,
+          commentText: bundledComment,
+          currentElements: afterElements,
+          reopenUrlFirst: publishedUrl !== canonicalProfileUrl(job.platform, job.expectedUsername),
+          signal,
+        })
+      }
+
       await resetToHomeScreen(job.deviceSerial, signal)
 
       return {
         outcome: 'published',
         publishedUrl,
         publishedAt: new Date().toISOString(),
+        ...(commentOutcome ? { commentOutcome } : {}),
       }
     } catch (error) {
       if (publishTapped) {

@@ -14,9 +14,11 @@ export async function POST(request: Request) {
 
   const body = (await request.json().catch(() => null)) as {
     queueId?: unknown
+    kind?: unknown
     cartJobId?: unknown
   } | null
   const queueId = typeof body?.queueId === 'string' ? body.queueId.trim() : ''
+  const kind = body?.kind === 'comment' ? 'comment' : body?.kind === 'main' ? 'main' : undefined
   const cartJobId = typeof body?.cartJobId === 'string' ? body.cartJobId.trim() : ''
   if (!queueId && !cartJobId) {
     return NextResponse.json({ error: 'queueId atau cartJobId wajib diisi' }, { status: 400 })
@@ -26,7 +28,7 @@ export async function POST(request: Request) {
     const db = await getDbOrThrow()
     const result = cartJobId
       ? await cancelTikTokCartJob(db, cartJobId)
-      : await cancelMobileScheduledStage(db, { queueId })
+      : await cancelMobileScheduledStage(db, { queueId, kind })
     if (!result.ok) {
       return NextResponse.json({ error: result.error }, { status: result.statusCode ?? 400 })
     }

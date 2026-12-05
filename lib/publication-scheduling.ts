@@ -70,7 +70,7 @@ export interface DeviceCalendarBusyEntry {
   platform: string
   scheduledAt: string
   status: string
-  jobKind?: 'content_upload' | 'tiktok_cart'
+  jobKind?: 'content_upload' | 'tiktok_cart' | 'mobile_comment'
 }
 
 export interface DeviceAccountBlock {

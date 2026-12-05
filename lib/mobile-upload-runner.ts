@@ -1,11 +1,12 @@
 import 'server-only'
 import { createHash, randomBytes } from 'node:crypto'
-import { and, asc, eq, isNotNull, lte, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNotNull, lte, sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { NextResponse } from 'next/server'
 import { getDbOrThrow, type DbConnection } from '@/db'
 import {
   accounts,
+  autoSchedulePublications,
   autoScheduleQueue,
   autoScheduleStages,
   contentProducts,
@@ -27,6 +28,7 @@ import {
   mobileUploadJobRequestSchema,
   type ClaimedMobileUploadJob,
   type DeviceTelemetryItem,
+  type MobileCommentOutcome,
 } from '@/connector/protocol/mobile-upload-jobs'
 import { getQueueRow } from './api-auto-schedule'
 import { createUnggahan, normalizePostUrl, updateUnggahan } from './api-unggahan'
@@ -38,6 +40,7 @@ import { detectPlatformByMarker } from './link-validation'
 import { agentScreenshotObjectKey } from './media-object-key'
 import { authenticateMobileUploadBridge } from './mobile-upload-media'
 import { syncRowStatus } from './publication-dispatch'
+import { composeCommentBlocks, listPublicationLinks } from './publication-draft'
 import {
   buildDeviceAccountBlocks,
   DEVICE_SCHEDULE_BUFFER_MINUTES,
@@ -128,6 +131,27 @@ function parseActiveMobileJob(
   return null
 }
 
+async function resolveSelfCommentForContent(
+  tx: DbConnection,
+  contentId: string,
+  snapshotReply?: string | null,
+): Promise<string> {
+  if (snapshotReply && snapshotReply.trim().length > 0) return snapshotReply.trim()
+  const [[draft], links] = await Promise.all([
+    tx
+      .select({
+        commentText: autoSchedulePublications.commentText,
+        commentBlocks: autoSchedulePublications.commentBlocks,
+      })
+      .from(autoSchedulePublications)
+      .where(eq(autoSchedulePublications.contentId, contentId))
+      .limit(1),
+    listPublicationLinks(tx, contentId),
+  ])
+  if (!draft && links.length === 0) return ''
+  return composeCommentBlocks(draft?.commentBlocks ?? [], links, draft?.commentText ?? '').trim()
+}
+
 async function logMobileDeviceExecution(
   tx: DbConnection,
   entry: {
@@ -135,7 +159,7 @@ async function logMobileDeviceExecution(
     deviceId: string
     deviceName: string
     slotNumber: number | null
-    jobKind: 'content_upload' | 'tiktok_cart'
+    jobKind: 'content_upload' | 'tiktok_cart' | 'mobile_comment'
     targetId: string
     contentId: string | null
     contentCode: string | null
@@ -144,7 +168,7 @@ async function logMobileDeviceExecution(
     scheduledAt: string | null
     startedAt: string | null
     now: number
-    outcome: 'published' | 'cart_attached' | 'failed' | 'uncertain' | 'missed'
+    outcome: 'published' | 'cart_attached' | 'comment_posted' | 'failed' | 'uncertain' | 'missed'
     resultUrl?: string | null
     failureCode?: string | null
     failureMessage?: string | null
@@ -387,7 +411,7 @@ export async function pollDueMobileUploadJobs(
               await tx.insert(publicationAttempts).values({
                 id: nanoid(),
                 queueId: stuckStage.queueId,
-                kind: 'main',
+                kind: stuckStage.kind === 'comment' ? 'comment' : 'main',
                 attemptNumber: stuckStage.attemptNumber,
                 failureCode,
                 failureMessage,
@@ -400,7 +424,7 @@ export async function pollDueMobileUploadJobs(
                   deviceId: freshDevice.id,
                   deviceName: freshDevice.name,
                   slotNumber: stuckStage.submissionSnapshot.deviceSlotNumber ?? null,
-                  jobKind: 'content_upload',
+                  jobKind: stuckStage.kind === 'comment' ? 'mobile_comment' : 'content_upload',
                   targetId: stuckStage.id,
                   contentId: stuckQueue.contentId,
                   contentCode: stuckQueue.contentCode,
@@ -491,12 +515,15 @@ export async function pollDueMobileUploadJobs(
         tx
           .select({
             stageId: autoScheduleStages.id,
+            stageKind: autoScheduleStages.kind,
             queueId: autoScheduleQueue.id,
             contentId: autoScheduleQueue.contentId,
             contentCode: contents.contentCode,
             platform: autoScheduleQueue.platform,
             accountId: autoScheduleQueue.accountId,
             queueCaption: autoScheduleQueue.caption,
+            queuePublishedUrl: autoScheduleQueue.publishedUrl,
+            queueUnggahanId: autoScheduleQueue.unggahanId,
             scheduledAt: autoScheduleStages.scheduledAt,
             attemptNumber: autoScheduleStages.attemptNumber,
             submissionSnapshot: autoScheduleStages.submissionSnapshot,
@@ -512,7 +539,7 @@ export async function pollDueMobileUploadJobs(
             and(
               eq(autoScheduleStages.providerId, 'mobile-mcp'),
               eq(autoScheduleStages.providerAccountId, freshDevice.id),
-              eq(autoScheduleStages.kind, 'main'),
+              inArray(autoScheduleStages.kind, ['main', 'comment']),
               eq(autoScheduleStages.status, 'progress'),
               isNotNull(autoScheduleStages.scheduledAt),
               lte(autoScheduleStages.scheduledAt, nowIso),
@@ -577,6 +604,9 @@ export async function pollDueMobileUploadJobs(
         if (item.kind === 'content_upload') {
           const candidate = item.data
           if (candidate.submissionSnapshot?.execution) continue
+          const isCommentStage = candidate.stageKind === 'comment'
+          const attemptKind = isCommentStage ? 'comment' : 'main'
+          const execJobKind = isCommentStage ? ('mobile_comment' as const) : ('content_upload' as const)
           const identity = normalizeUsername(candidate.username)
           const slot = slotMap.get(identity)
 
@@ -600,7 +630,7 @@ export async function pollDueMobileUploadJobs(
             await tx.insert(publicationAttempts).values({
               id: nanoid(),
               queueId: candidate.queueId,
-              kind: 'main',
+              kind: attemptKind,
               attemptNumber: candidate.attemptNumber,
               failureCode,
               failureMessage,
@@ -630,7 +660,7 @@ export async function pollDueMobileUploadJobs(
             await tx.insert(publicationAttempts).values({
               id: nanoid(),
               queueId: candidate.queueId,
-              kind: 'main',
+              kind: attemptKind,
               attemptNumber: candidate.attemptNumber,
               failureCode,
               failureMessage: missedMessage,
@@ -642,7 +672,7 @@ export async function pollDueMobileUploadJobs(
               deviceId: freshDevice.id,
               deviceName: freshDevice.name,
               slotNumber: slot.slotNumber,
-              jobKind: 'content_upload',
+              jobKind: execJobKind,
               targetId: candidate.stageId,
               contentId: candidate.contentId,
               contentCode: candidate.contentCode,
@@ -657,6 +687,165 @@ export async function pollDueMobileUploadJobs(
             })
             continue
           }
+
+          if (isCommentStage) {
+            const [mainStageRow] = await tx
+              .select({ resultUrl: autoScheduleStages.resultUrl })
+              .from(autoScheduleStages)
+              .where(
+                and(
+                  eq(autoScheduleStages.queueId, candidate.queueId),
+                  eq(autoScheduleStages.kind, 'main'),
+                ),
+              )
+              .limit(1)
+            const [existingUploadRow] = await tx
+              .select({ id: unggahans.id, linkUpload: unggahans.linkUpload })
+              .from(unggahans)
+              .where(
+                and(
+                  eq(unggahans.contentId, candidate.contentId),
+                  eq(unggahans.platform, candidate.platform),
+                ),
+              )
+              .limit(1)
+            const targetPostUrl =
+              mainStageRow?.resultUrl?.trim() ||
+              candidate.queuePublishedUrl?.trim() ||
+              existingUploadRow?.linkUpload?.trim() ||
+              ''
+            const commentBody = await resolveSelfCommentForContent(
+              tx,
+              candidate.contentId,
+              candidate.submissionSnapshot?.reply,
+            )
+
+            if (!/^https?:\/\//i.test(targetPostUrl) || !commentBody) {
+              const failureCode = !commentBody ? 'empty_comment' : 'missing_post_url'
+              const failureMessage = !commentBody
+                ? 'Teks komentar link affiliate kosong — isi materi komentar dulu'
+                : 'Link postingan utama belum tersedia untuk dikomentari'
+              await tx
+                .update(autoScheduleStages)
+                .set({
+                  status: 'failed',
+                  failureCode,
+                  failureMessage,
+                  updatedAt: nowIso,
+                })
+                .where(eq(autoScheduleStages.id, candidate.stageId))
+              await tx.insert(publicationAttempts).values({
+                id: nanoid(),
+                queueId: candidate.queueId,
+                kind: 'comment',
+                attemptNumber: candidate.attemptNumber,
+                failureCode,
+                failureMessage,
+                failedAt: nowIso,
+              })
+              await syncRowStatus(tx, candidate.queueId, candidate.platform)
+              await logMobileDeviceExecution(tx, {
+                workspaceId: scope.workspaceId,
+                deviceId: freshDevice.id,
+                deviceName: freshDevice.name,
+                slotNumber: slot.slotNumber,
+                jobKind: 'mobile_comment',
+                targetId: candidate.stageId,
+                contentId: candidate.contentId,
+                contentCode: candidate.contentCode,
+                platform: candidate.platform,
+                accountUsername: identity,
+                scheduledAt: candidate.scheduledAt,
+                startedAt: null,
+                now,
+                outcome: 'failed',
+                failureCode,
+                failureMessage,
+              })
+              continue
+            }
+
+            const claimToken = randomBytes(32).toString('base64url')
+            const fence = freshDevice.fence + 1
+            const leaseExpiresAt = new Date(now + MOBILE_UPLOAD_LEASE_MS).toISOString()
+            const execution: MobileExecutionState = {
+              state: 'claimed',
+              claimHash: sha256(claimToken),
+              fence,
+              bridgeId: scope.bridgeId,
+              bridgeGeneration: scope.generation,
+              deviceSerial: freshDevice.serial,
+              claimedAt: nowIso,
+              leaseExpiresAt,
+              lastRenewedAt: nowIso,
+            }
+            const nextSnapshot: SubmissionSnapshot = {
+              ...baseSnapshotForStage(candidate.submissionSnapshot, {
+                caption: candidate.queueCaption,
+                deviceId: freshDevice.id,
+                slotNumber: slot.slotNumber,
+                identityUsername: identity,
+              }),
+              reply: commentBody,
+              execution,
+            }
+
+            await tx
+              .update(workspaceDevices)
+              .set({
+                activeJobId: activeJobTag(candidate.stageId),
+                fence,
+                leaseExpiresAt,
+                lastSeenAt: nowIso,
+              })
+              .where(
+                and(
+                  eq(workspaceDevices.id, freshDevice.id),
+                  eq(workspaceDevices.workspaceId, scope.workspaceId),
+                ),
+              )
+            await tx
+              .update(autoScheduleStages)
+              .set({
+                submissionSnapshot: nextSnapshot,
+                updatedAt: nowIso,
+              })
+              .where(eq(autoScheduleStages.id, candidate.stageId))
+
+            return {
+              jobKind: 'mobile_comment',
+              stageId: candidate.stageId,
+              queueId: candidate.queueId,
+              unggahanId: candidate.queueUnggahanId ?? existingUploadRow?.id ?? null,
+              targetPostUrl,
+              contentId: candidate.contentId,
+              contentCode: candidate.contentCode,
+              workspaceId: scope.workspaceId,
+              deviceId: freshDevice.id,
+              deviceName: freshDevice.name,
+              deviceSerial: freshDevice.serial,
+              slotNumber: slot.slotNumber,
+              accountId: candidate.accountId,
+              expectedUsername: identity,
+              platform: candidate.platform,
+              caption: '',
+              commentText: commentBody,
+              productNames: [],
+              scheduledAt: candidate.scheduledAt!,
+              claimToken,
+              fence,
+              leaseExpiresAt,
+            } satisfies ClaimedMobileUploadJob
+          }
+
+          const bundledComment =
+            candidate.platform === 'facebook' || candidate.platform === 'instagram'
+              ? await resolveSelfCommentForContent(
+                  tx,
+                  candidate.contentId,
+                  candidate.submissionSnapshot?.reply,
+                )
+              : ''
 
           const claimToken = randomBytes(32).toString('base64url')
           const fence = freshDevice.fence + 1
@@ -679,6 +868,7 @@ export async function pollDueMobileUploadJobs(
               slotNumber: slot.slotNumber,
               identityUsername: identity,
             }),
+            ...(bundledComment ? { reply: bundledComment } : {}),
             execution,
           }
 
@@ -725,6 +915,7 @@ export async function pollDueMobileUploadJobs(
             expectedUsername: identity,
             platform: candidate.platform,
             caption: nextSnapshot.caption || candidate.queueCaption,
+            ...(bundledComment ? { commentText: bundledComment } : {}),
             productNames: featured.map((entry) => entry.productName),
             scheduledAt: candidate.scheduledAt!,
             claimToken,
@@ -1077,6 +1268,7 @@ export async function completeMobileUploadJob(
     failureMessage?: string
     failureScreenshotBase64?: string
     failureScreenshotMimeType?: 'image/png' | 'image/jpeg' | 'image/webp'
+    commentOutcome?: MobileCommentOutcome
   },
   now = Date.now(),
   storageDeps?: {
@@ -1104,6 +1296,27 @@ export async function completeMobileUploadJob(
         uploadedScreenshotKey = key
       } catch (error) {
         console.warn('Gagal menyimpan screenshot kegagalan HP ke object storage:', error)
+      }
+    }
+  }
+
+  let uploadedCommentScreenshotKey: string | null = null
+  if (
+    input.outcome === 'published' &&
+    input.commentOutcome &&
+    input.commentOutcome.status !== 'posted' &&
+    input.commentOutcome.failureScreenshotBase64
+  ) {
+    const decoded = decodeFailureScreenshot(input.commentOutcome.failureScreenshotBase64)
+    const isReady = storageDeps?.storageReady ?? objectStorageConfigured
+    if (isReady()) {
+      const key = agentScreenshotObjectKey(nanoid(), decoded.ext)
+      const store = storageDeps?.storeScreenshot ?? uploadPhoto
+      try {
+        await store(key, decoded.bytes, decoded.contentType)
+        uploadedCommentScreenshotKey = key
+      } catch (error) {
+        console.warn('Gagal menyimpan screenshot kegagalan komentar HP ke object storage:', error)
       }
     }
   }
@@ -1358,6 +1571,165 @@ export async function completeMobileUploadJob(
           : uploadedScreenshotKey ?? stage.submissionSnapshot?.lastFailureScreenshotKey ?? null,
     }
 
+    if (stage.kind === 'comment') {
+      const [contentMeta] = await tx
+        .select({ contentCode: contents.contentCode })
+        .from(contents)
+        .where(eq(contents.id, row.contentId))
+        .limit(1)
+
+      const existingUnggahanId =
+        row.unggahanId ??
+        (
+          await tx
+            .select({ id: unggahans.id })
+            .from(unggahans)
+            .where(and(eq(unggahans.contentId, row.contentId), eq(unggahans.platform, row.platform)))
+            .limit(1)
+        )[0]?.id ??
+        null
+
+      if (input.outcome === 'published') {
+        const normalizedUrl =
+          normalizePostUrl(input.publishedUrl ?? '') ?? normalizePostUrl(row.publishedUrl ?? '')
+        if (!normalizedUrl) {
+          throw new WorkspaceInputError('URL hasil komentar wajib valid')
+        }
+        const detected = detectPlatformByMarker(normalizedUrl)
+        if (detected !== null && detected !== row.platform) {
+          throw new WorkspaceInputError('URL hasil komentar tidak cocok dengan platform tujuan')
+        }
+        const parsedAt = input.publishedAt ? Date.parse(input.publishedAt) : NaN
+        const commentedAtIso = Number.isFinite(parsedAt) ? new Date(parsedAt).toISOString() : nowIso
+        const postedComment = nextSnapshot.reply?.trim() || null
+
+        if (existingUnggahanId && postedComment) {
+          await tx
+            .update(unggahans)
+            .set({ commentText: postedComment })
+            .where(eq(unggahans.id, existingUnggahanId))
+        }
+
+        await tx
+          .update(autoScheduleStages)
+          .set({
+            status: 'completed',
+            method: 'auto',
+            resultUrl: normalizedUrl,
+            resultAt: commentedAtIso,
+            timePrecision: 'instant',
+            failureCode: null,
+            failureMessage: null,
+            submissionSnapshot: nextSnapshot,
+            updatedAt: nowIso,
+          })
+          .where(eq(autoScheduleStages.id, stage.id))
+
+        await tx
+          .update(workspaceDevices)
+          .set({ activeJobId: null, leaseExpiresAt: null, lastSeenAt: nowIso })
+          .where(
+            and(
+              eq(workspaceDevices.id, freshDevice.id),
+              eq(workspaceDevices.workspaceId, scope.workspaceId),
+            ),
+          )
+
+        await syncRowStatus(tx, row.id, row.platform)
+        await logMobileDeviceExecution(tx, {
+          workspaceId: scope.workspaceId,
+          deviceId: freshDevice.id,
+          deviceName: freshDevice.name,
+          slotNumber: nextSnapshot.deviceSlotNumber ?? null,
+          jobKind: 'mobile_comment',
+          targetId: stage.id,
+          contentId: row.contentId,
+          contentCode: contentMeta?.contentCode ?? null,
+          platform: row.platform,
+          accountUsername: nextSnapshot.identityUsername ?? '',
+          scheduledAt: stage.scheduledAt,
+          startedAt: execution.claimedAt,
+          now,
+          outcome: 'comment_posted',
+          resultUrl: normalizedUrl,
+        })
+        return {
+          ok: true as const,
+          status: 'completed' as const,
+          unggahanId: existingUnggahanId,
+          failureScreenshotKey: null,
+        }
+      }
+
+      const nextStatus = input.outcome === 'uncertain' ? 'unknown' : 'failed'
+      const failureCode =
+        input.failureCode?.trim() ||
+        (input.outcome === 'uncertain' ? 'comment_outcome_uncertain' : 'comment_failed')
+      const failureMessage =
+        input.failureMessage?.trim() ||
+        (input.outcome === 'uncertain'
+          ? 'Hasil komentar otomatis belum pasti — cek kolom komentar di HP sebelum kirim ulang'
+          : 'Gagal mengirim komentar otomatis di HP')
+
+      await tx
+        .update(autoScheduleStages)
+        .set({
+          status: nextStatus,
+          failureCode,
+          failureMessage,
+          submissionSnapshot: nextSnapshot,
+          updatedAt: nowIso,
+        })
+        .where(eq(autoScheduleStages.id, stage.id))
+
+      await tx.insert(publicationAttempts).values({
+        id: nanoid(),
+        queueId: row.id,
+        kind: 'comment',
+        attemptNumber: stage.attemptNumber,
+        failureCode,
+        failureMessage,
+        failedAt: nowIso,
+      })
+
+      await tx
+        .update(workspaceDevices)
+        .set({ activeJobId: null, leaseExpiresAt: null, lastSeenAt: nowIso })
+        .where(
+          and(
+            eq(workspaceDevices.id, freshDevice.id),
+            eq(workspaceDevices.workspaceId, scope.workspaceId),
+          ),
+        )
+
+      await syncRowStatus(tx, row.id, row.platform)
+      await logMobileDeviceExecution(tx, {
+        workspaceId: scope.workspaceId,
+        deviceId: freshDevice.id,
+        deviceName: freshDevice.name,
+        slotNumber: nextSnapshot.deviceSlotNumber ?? null,
+        jobKind: 'mobile_comment',
+        targetId: stage.id,
+        contentId: row.contentId,
+        contentCode: contentMeta?.contentCode ?? null,
+        platform: row.platform,
+        accountUsername: nextSnapshot.identityUsername ?? '',
+        scheduledAt: stage.scheduledAt,
+        startedAt: execution.claimedAt,
+        now,
+        outcome: input.outcome === 'uncertain' ? 'uncertain' : 'failed',
+        failureCode,
+        failureMessage,
+        failureScreenshotKey: nextSnapshot.lastFailureScreenshotKey ?? null,
+      })
+      return {
+        ok: true as const,
+        status: nextStatus,
+        unggahanId: existingUnggahanId,
+        failureScreenshotKey: nextSnapshot.lastFailureScreenshotKey ?? null,
+      }
+    }
+
     if (input.outcome === 'published') {
       const normalizedUrl = normalizePostUrl(input.publishedUrl ?? '')
       if (!normalizedUrl) {
@@ -1447,12 +1819,168 @@ export async function completeMobileUploadJob(
           ),
         )
 
-      await syncRowStatus(tx, row.id, row.platform)
       const [contentMeta] = await tx
         .select({ contentCode: contents.contentCode })
         .from(contents)
         .where(eq(contents.id, row.contentId))
         .limit(1)
+
+      if (input.commentOutcome && (row.platform === 'facebook' || row.platform === 'instagram')) {
+        const postedComment = nextSnapshot.reply?.trim() || null
+        const [existingCommentStage] = await tx
+          .select()
+          .from(autoScheduleStages)
+          .where(
+            and(
+              eq(autoScheduleStages.queueId, row.id),
+              eq(autoScheduleStages.kind, 'comment'),
+            ),
+          )
+          .limit(1)
+
+        if (input.commentOutcome.status === 'posted') {
+          const parsedCommentAt = input.commentOutcome.commentedAt
+            ? Date.parse(input.commentOutcome.commentedAt)
+            : NaN
+          const commentAtIso = Number.isFinite(parsedCommentAt)
+            ? new Date(parsedCommentAt).toISOString()
+            : nowIso
+          const commentUrl =
+            normalizePostUrl(input.commentOutcome.commentUrl ?? '') ?? normalizedUrl
+
+          if (postedComment) {
+            await tx
+              .update(unggahans)
+              .set({ commentText: postedComment })
+              .where(eq(unggahans.id, unggahanId))
+          }
+
+          if (existingCommentStage) {
+            await tx
+              .update(autoScheduleStages)
+              .set({
+                status: 'completed',
+                method: 'auto',
+                providerId: 'mobile-mcp',
+                providerAccountId: freshDevice.id,
+                resultUrl: commentUrl,
+                resultAt: commentAtIso,
+                timePrecision: 'instant',
+                failureCode: null,
+                failureMessage: null,
+                submissionSnapshot: { ...nextSnapshot, execution: null, lastFailureScreenshotKey: null },
+                updatedAt: nowIso,
+              })
+              .where(eq(autoScheduleStages.id, existingCommentStage.id))
+          } else {
+            await tx
+              .insert(autoScheduleStages)
+              .values({
+                id: nanoid(),
+                queueId: row.id,
+                kind: 'comment',
+                status: 'completed',
+                method: 'auto',
+                providerId: 'mobile-mcp',
+                providerAccountId: freshDevice.id,
+                resultUrl: commentUrl,
+                resultAt: commentAtIso,
+                timePrecision: 'instant',
+                attemptNumber: 1,
+                submissionSnapshot: { ...nextSnapshot, execution: null, lastFailureScreenshotKey: null },
+                createdAt: nowIso,
+                updatedAt: nowIso,
+              })
+              .onConflictDoNothing({
+                target: [autoScheduleStages.queueId, autoScheduleStages.kind],
+              })
+          }
+
+          await logMobileDeviceExecution(tx, {
+            workspaceId: scope.workspaceId,
+            deviceId: freshDevice.id,
+            deviceName: freshDevice.name,
+            slotNumber: nextSnapshot.deviceSlotNumber ?? null,
+            jobKind: 'mobile_comment',
+            targetId: existingCommentStage?.id ?? stage.id,
+            contentId: row.contentId,
+            contentCode: contentMeta?.contentCode ?? null,
+            platform: row.platform,
+            accountUsername: nextSnapshot.identityUsername ?? '',
+            scheduledAt: stage.scheduledAt,
+            startedAt: execution.claimedAt,
+            now,
+            outcome: 'comment_posted',
+            resultUrl: commentUrl,
+          })
+        } else {
+          const commentNextStatus =
+            input.commentOutcome.status === 'uncertain' ? 'unknown' : 'failed'
+          const commentFailureCode =
+            input.commentOutcome.failureCode?.trim() ||
+            (commentNextStatus === 'unknown' ? 'comment_outcome_uncertain' : 'comment_failed')
+          const commentFailureMessage =
+            input.commentOutcome.failureMessage?.trim() ||
+            (commentNextStatus === 'unknown'
+              ? 'Status komentar otomatis belum pasti — cek kolom komentar di HP'
+              : 'Gagal mengirim komentar link affiliate otomatis di HP')
+          const nextAttemptNumber = (existingCommentStage?.attemptNumber ?? 0) + 1
+          const commentSnapshot: SubmissionSnapshot = {
+            ...nextSnapshot,
+            execution: null,
+            lastFailureScreenshotKey: uploadedCommentScreenshotKey ?? null,
+          }
+
+          if (existingCommentStage) {
+            await tx
+              .update(autoScheduleStages)
+              .set({
+                status: commentNextStatus,
+                method: 'auto',
+                providerId: 'mobile-mcp',
+                providerAccountId: freshDevice.id,
+                attemptNumber: nextAttemptNumber,
+                failureCode: commentFailureCode,
+                failureMessage: commentFailureMessage,
+                submissionSnapshot: commentSnapshot,
+                updatedAt: nowIso,
+              })
+              .where(eq(autoScheduleStages.id, existingCommentStage.id))
+          }
+
+          await tx.insert(publicationAttempts).values({
+            id: nanoid(),
+            queueId: row.id,
+            kind: 'comment',
+            attemptNumber: nextAttemptNumber,
+            failureCode: commentFailureCode,
+            failureMessage: commentFailureMessage,
+            failedAt: nowIso,
+          })
+
+          await logMobileDeviceExecution(tx, {
+            workspaceId: scope.workspaceId,
+            deviceId: freshDevice.id,
+            deviceName: freshDevice.name,
+            slotNumber: nextSnapshot.deviceSlotNumber ?? null,
+            jobKind: 'mobile_comment',
+            targetId: existingCommentStage?.id ?? stage.id,
+            contentId: row.contentId,
+            contentCode: contentMeta?.contentCode ?? null,
+            platform: row.platform,
+            accountUsername: nextSnapshot.identityUsername ?? '',
+            scheduledAt: stage.scheduledAt,
+            startedAt: execution.claimedAt,
+            now,
+            outcome: input.commentOutcome.status === 'uncertain' ? 'uncertain' : 'failed',
+            failureCode: commentFailureCode,
+            failureMessage: commentFailureMessage,
+            failureScreenshotKey: uploadedCommentScreenshotKey ?? null,
+          })
+        }
+      }
+
+      await syncRowStatus(tx, row.id, row.platform)
       await logMobileDeviceExecution(tx, {
         workspaceId: scope.workspaceId,
         deviceId: freshDevice.id,

@@ -188,7 +188,7 @@ export function Workspace({
   const [recoveryQueueId, setRecoveryQueueId] = useState<string | null>(null)
   const [scheduleTarget, setScheduleTarget] = useState<ScheduleTarget | null>(null)
   const [failureDetailTarget, setFailureDetailTarget] = useState<FailureDetailTarget | null>(null)
-  const [cancelScheduleQueueId, setCancelScheduleQueueId] = useState<string | null>(null)
+  const [cancelScheduleTarget, setCancelScheduleTarget] = useState<{ queueId: string; kind?: StageKind } | null>(null)
   /**
    * The Content whose TikTok publication is being filled in.
    *
@@ -448,8 +448,8 @@ export function Workspace({
   )
 
   const autoPost = useCallback(
-    (rowId: string) => {
-      setScheduleTarget({ queueId: rowId, expectedRevision: publication?.revision })
+    (rowId: string, kind: StageKind = 'main') => {
+      setScheduleTarget({ queueId: rowId, kind, expectedRevision: publication?.revision })
     },
     [publication?.revision],
   )
@@ -517,13 +517,17 @@ export function Workspace({
   }, [selectedId, publication, loadDetail, loadList])
 
   const smartRescheduleStage = useCallback(
-    async (queueId: string) => {
+    async (queueId: string, kind?: StageKind) => {
       setBusy(true)
       try {
         const res = await fetch(AUTO_SCHEDULE_SMART_RESCHEDULE_API, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ queueId, expectedRevision: publication?.revision }),
+          body: JSON.stringify({
+            queueId,
+            ...(kind === 'comment' ? { kind: 'comment' } : {}),
+            expectedRevision: publication?.revision,
+          }),
         })
         const data = (await res.json().catch(() => null)) as {
           scheduledAt?: string
@@ -548,33 +552,39 @@ export function Workspace({
   )
 
   const confirmCancelSchedule = useCallback(async () => {
-    if (!cancelScheduleQueueId) return
-    const targetQueueId = cancelScheduleQueueId
-    setCancelScheduleQueueId(null)
+    if (!cancelScheduleTarget) return
+    const target = cancelScheduleTarget
+    setCancelScheduleTarget(null)
     setBusy(true)
     try {
       const res = await fetch(AUTO_SCHEDULE_CANCEL_API, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ queueId: targetQueueId }),
+        body: JSON.stringify({
+          queueId: target.queueId,
+          ...(target.kind === 'comment' ? { kind: 'comment' } : {}),
+        }),
       })
       const data = (await res.json().catch(() => null)) as { error?: string } | null
       if (!res.ok) {
         toast.error(data?.error ?? 'Gagal membatalkan jadwal upload HP')
         return
       }
-      toast.success('Jadwal upload HP dibatalkan.')
+      toast.success(
+        target.kind === 'comment' ? 'Jadwal komentar HP dibatalkan.' : 'Jadwal upload HP dibatalkan.',
+      )
       await Promise.all([loadDetail(selectedId), loadList()])
     } catch {
       toast.error('Gagal membatalkan jadwal upload HP')
     } finally {
       setBusy(false)
     }
-  }, [cancelScheduleQueueId, selectedId, loadDetail, loadList])
+  }, [cancelScheduleTarget, selectedId, loadDetail, loadList])
 
   const resolveUnknownStage = useCallback(
     async (input: {
       queueId: string
+      stageKind?: StageKind
       resolution: 'published' | 'reset'
       publishedUrl?: string
     }): Promise<boolean> => {
@@ -586,6 +596,7 @@ export function Workspace({
           body: JSON.stringify({
             targetKind: 'stage',
             id: input.queueId,
+            ...(input.stageKind === 'comment' ? { stageKind: 'comment' } : {}),
             resolution: input.resolution,
             ...(input.publishedUrl ? { publishedUrl: input.publishedUrl } : {}),
           }),
@@ -853,7 +864,7 @@ export function Workspace({
                   })
                 }}
                 onScheduleAllPlatforms={() => void scheduleAllPlatforms()}
-                onCancelSchedule={(queueId) => setCancelScheduleQueueId(queueId)}
+                onCancelSchedule={(queueId, kind) => setCancelScheduleTarget({ queueId, kind })}
               />
               <Button
                 type="button"
@@ -913,7 +924,7 @@ export function Workspace({
       />
       {scheduleTarget && (
         <AutoPostScheduleDialog
-          key={scheduleTarget.queueId}
+          key={`${scheduleTarget.queueId}:${scheduleTarget.kind ?? 'main'}`}
           target={scheduleTarget}
           onClose={() => setScheduleTarget(null)}
           onSubmitted={() => { void loadDetail(selectedId); void loadList() }}
@@ -925,20 +936,24 @@ export function Workspace({
           target={failureDetailTarget}
           canEdit={canEdit}
           onClose={() => setFailureDetailTarget(null)}
-          onReschedule={(queueId) => { void autoPost(queueId) }}
-          onSmartReschedule={(queueId) => { void smartRescheduleStage(queueId) }}
+          onReschedule={(queueId, kind) => { void autoPost(queueId, kind) }}
+          onSmartReschedule={(queueId, kind) => { void smartRescheduleStage(queueId, kind) }}
           onResolveUnknown={resolveUnknownStage}
         />
       )}
       <AlertDialog
-        open={cancelScheduleQueueId !== null}
+        open={cancelScheduleTarget !== null}
         onOpenChange={(open) => {
-          if (!open) setCancelScheduleQueueId(null)
+          if (!open) setCancelScheduleTarget(null)
         }}
       >
         <AlertDialogContent className="z-[60]">
           <AlertDialogHeader>
-            <AlertDialogTitle>Batalkan jadwal upload HP?</AlertDialogTitle>
+            <AlertDialogTitle>
+              {cancelScheduleTarget?.kind === 'comment'
+                ? 'Batalkan jadwal komentar HP?'
+                : 'Batalkan jadwal upload HP?'}
+            </AlertDialogTitle>
             <AlertDialogDescription>
               Slot waktu pada HP akan dilepas dan status platform kembali ke Menunggu agar bisa dijadwalkan ulang kapan saja.
             </AlertDialogDescription>

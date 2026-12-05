@@ -48,6 +48,7 @@ function outcomeBadge(outcome: string): {
 } {
   if (outcome === 'published') return { label: 'Terbit', variant: 'success-light' }
   if (outcome === 'cart_attached') return { label: 'Keranjang Terpasang', variant: 'success-light' }
+  if (outcome === 'comment_posted') return { label: 'Komentar Terkirim', variant: 'success-light' }
   if (outcome === 'uncertain') return { label: 'Perlu Cek HP', variant: 'warning-light' }
   if (outcome === 'missed') return { label: 'Terlewat', variant: 'warning-light' }
   return { label: 'Gagal', variant: 'destructive-light' }
@@ -115,7 +116,10 @@ export function MobileScheduleTimelineSheet({
       const payload =
         target.jobKind === 'tiktok_cart'
           ? { cartJobId: target.id }
-          : { queueId: target.queueId }
+          : {
+              queueId: target.queueId,
+              ...(target.jobKind === 'mobile_comment' ? { kind: 'comment' } : {}),
+            }
       const res = await fetch(AUTO_SCHEDULE_CANCEL_API, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -243,7 +247,11 @@ export function MobileScheduleTimelineSheet({
                               variant={item.jobKind === 'tiktok_cart' ? 'secondary' : 'outline'}
                               size="xs"
                             >
-                              {item.jobKind === 'tiktok_cart' ? 'Pasang Keranjang' : 'Upload Konten'}
+                              {item.jobKind === 'tiktok_cart'
+                                ? 'Pasang Keranjang'
+                                : item.jobKind === 'mobile_comment'
+                                  ? 'Komentar Otomatis'
+                                  : 'Upload Konten'}
                             </Badge>
                             {item.status === 'unknown' ? (
                               <Badge variant="warning-light" size="xs">Perlu Cek HP</Badge>
@@ -375,7 +383,13 @@ export function MobileScheduleTimelineSheet({
             <AlertDialogTitle>Batalkan jadwal HP ini?</AlertDialogTitle>
             <AlertDialogDescription>
               {cancelTarget
-                ? `Jadwal ${cancelTarget.jobKind === 'tiktok_cart' ? 'Pasang Keranjang' : 'Upload'} ${cancelTarget.contentCode ?? cancelTarget.contentId} (@${cancelTarget.accountUsername}) di ${cancelTarget.deviceName} akan dibatalkan.`
+                ? `Jadwal ${
+                    cancelTarget.jobKind === 'tiktok_cart'
+                      ? 'Pasang Keranjang'
+                      : cancelTarget.jobKind === 'mobile_comment'
+                        ? 'Komentar Otomatis'
+                        : 'Upload'
+                  } ${cancelTarget.contentCode ?? cancelTarget.contentId} (@${cancelTarget.accountUsername}) di ${cancelTarget.deviceName} akan dibatalkan.`
                 : ''}
             </AlertDialogDescription>
           </AlertDialogHeader>

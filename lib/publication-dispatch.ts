@@ -8,6 +8,7 @@ import {
   autoScheduleStages,
   publicationAttempts,
   bufferConnections,
+  unggahans,
 } from '@/db/schema'
 import type { AutomateToolStageClient } from './automate-tools/types'
 import { someProviderSupportsComment } from './automate-tools/metadata'
@@ -108,20 +109,24 @@ export const COMMENT_AUTOMATION_SUPPORTED: boolean = someProviderSupportsComment
 export function availabilityForRow(row: AvailabilityRow, automateToolConfigured: boolean): AutoAvailability {
   if (usesMobileMcpForRow(row) && row.deviceSlot) {
     const live = isDeviceSlotLive(row.deviceSlot, row.now)
+    const supportedStages = row.platform === 'facebook' ? 'main_and_comment' : 'main'
     if (!live) {
       return {
         ready: true,
-        supportedStages: 'main',
+        supportedStages,
         reasonCode: 'device_offline',
-        reason: `Terjadwal melalui ${row.deviceSlot.deviceName} (Slot ${row.deviceSlot.slotNumber}/2) — HP sedang offline`,
+        reason:
+          row.platform === 'facebook'
+            ? `Terjadwal beserta komentar otomatis melalui ${row.deviceSlot.deviceName} (Slot ${row.deviceSlot.slotNumber}/2) — HP sedang offline`
+            : `Terjadwal melalui ${row.deviceSlot.deviceName} (Slot ${row.deviceSlot.slotNumber}/2) — HP sedang offline`,
       }
     }
     if (row.platform === 'facebook') {
       return {
         ready: true,
-        supportedStages: 'main',
-        reasonCode: 'comment_unsupported',
-        reason: `Siap dijadwalkan via ${row.deviceSlot.deviceName} (Slot ${row.deviceSlot.slotNumber}/2); komentar dicatat manual`,
+        supportedStages: 'main_and_comment',
+        reasonCode: 'ready',
+        reason: `Siap dijadwalkan beserta komentar otomatis via ${row.deviceSlot.deviceName} (Slot ${row.deviceSlot.slotNumber}/2)`,
       }
     }
     return {
@@ -475,6 +480,11 @@ export async function startMobileMcpMain(
 
   await ensureStages(db, queueId, row.platform)
 
+  const selfComment =
+    row.platform === 'facebook' || row.platform === 'instagram'
+      ? composeCommentBlocks(draft.commentBlocks, links, draft.commentText).trim()
+      : ''
+
   const nowIso = deps.nowIso ?? (() => new Date().toISOString())
   const submittedAt = nowIso()
   const attemptToken = nanoid()
@@ -483,6 +493,7 @@ export async function startMobileMcpMain(
     version: 1,
     publicationMode: 'mobile_device',
     caption: draft.caption,
+    ...(selfComment ? { reply: selfComment } : {}),
     mediaKeys,
     mediaUrls: r2Configured() ? mediaKeys.map(photoPublicUrl) : mediaKeys.map(mediaProxyUrl),
     draftRevision: draft.revision,
@@ -541,6 +552,159 @@ export async function startMobileMcpMain(
         and(
           eq(autoScheduleStages.queueId, queueId),
           eq(autoScheduleStages.kind, 'main'),
+          eq(autoScheduleStages.attemptToken, attemptToken),
+          eq(autoScheduleStages.status, 'submitting'),
+        ),
+      )
+
+    await syncRowStatus(tx, queueId, row.platform)
+    return { ok: true, stage: 'progress', externalId }
+  })
+}
+
+/**
+ * Schedule the standalone self-comment stage (`kind = 'comment'`) on a bound physical Android phone
+ * (`mobile-mcp`) for an already-published Facebook or Instagram post.
+ */
+export async function startMobileMcpComment(
+  db: DbConnection,
+  queueId: string,
+  deps: {
+    deviceSlot: AccountDeviceSlotSummary
+    expectedRevision?: number
+    scheduledAt: string
+    nowIso?: () => string
+  },
+): Promise<StartResult> {
+  const scheduledAt = normalizeFutureScheduledAt(deps.scheduledAt)
+  if (!scheduledAt) return { ok: false, error: 'Jadwal wajib berupa waktu ISO masa depan yang valid' }
+  const row = await getQueueRow(db, queueId)
+  if (!row) return { ok: false, error: 'Baris tidak ditemukan' }
+
+  const [account] = await db.select().from(accounts).where(eq(accounts.id, row.accountId)).limit(1)
+  if (!account || account.archivedAt) return { ok: false, error: 'Akun tujuan tidak tersedia atau belum ditautkan' }
+  if (row.platform !== 'facebook' && row.platform !== 'instagram') {
+    return { ok: false, error: `Otomasi komentar HP hanya mendukung Facebook dan Instagram (bukan ${row.platform})` }
+  }
+
+  await ensureStages(db, queueId, row.platform)
+  const mainStage = await getStage(db, queueId, 'main')
+  const [existingUnggahan] = await db
+    .select({ id: unggahans.id, linkUpload: unggahans.linkUpload })
+    .from(unggahans)
+    .where(and(eq(unggahans.contentId, row.contentId), eq(unggahans.platform, row.platform)))
+    .limit(1)
+
+  if (mainStage?.status !== 'completed' && !existingUnggahan) {
+    return { ok: false, error: 'Postingan utama belum selesai — jadwalkan atau selesaikan postingan utama dulu' }
+  }
+  const targetPostUrl =
+    mainStage?.resultUrl?.trim() || row.publishedUrl?.trim() || existingUnggahan?.linkUpload?.trim() || ''
+  if (!/^https?:\/\//i.test(targetPostUrl)) {
+    return { ok: false, error: 'Postingan utama belum memiliki link untuk dikomentari' }
+  }
+
+  const links = await listPublicationLinks(db, row.contentId)
+  const missing = links.filter((l) => l.missing)
+  if (missing.length > 0) {
+    return {
+      ok: false,
+      error: `Link affiliate belum ada untuk: ${missing.map((m) => m.productName).join(', ')}`,
+    }
+  }
+
+  const draft = await readDraft(db, row.contentId, deps.expectedRevision)
+  if (!draft.ok) return { ok: false, error: draft.error }
+  const selfComment = composeCommentBlocks(draft.commentBlocks, links, draft.commentText).trim()
+  if (!selfComment) {
+    return { ok: false, error: 'Isi Komentar terlebih dahulu sebelum menjadwalkan komentar otomatis' }
+  }
+
+  const existingCommentStage = await getStage(db, queueId, 'comment')
+  if (!existingCommentStage) {
+    const nowStamp = new Date().toISOString()
+    await db
+      .insert(autoScheduleStages)
+      .values({
+        id: nanoid(),
+        queueId,
+        kind: 'comment',
+        status: 'pending',
+        createdAt: nowStamp,
+        updatedAt: nowStamp,
+      })
+      .onConflictDoNothing({
+        target: [autoScheduleStages.queueId, autoScheduleStages.kind],
+      })
+  }
+
+  const nowIso = deps.nowIso ?? (() => new Date().toISOString())
+  const submittedAt = nowIso()
+  const attemptToken = nanoid()
+  const externalId = `mobile-mcp-comment:${deps.deviceSlot.deviceId}:${attemptToken}`
+  const snapshot: SubmissionSnapshot = {
+    version: 1,
+    publicationMode: 'mobile_device',
+    caption: draft.caption,
+    reply: selfComment,
+    mediaKeys: [],
+    mediaUrls: [],
+    draftRevision: draft.revision,
+    providerId: 'mobile-mcp',
+    channelId: deps.deviceSlot.deviceId,
+    organizationId: null,
+    deviceId: deps.deviceSlot.deviceId,
+    deviceSlotNumber: deps.deviceSlot.slotNumber,
+    identityUsername: normalizeUsername(account.username),
+  }
+
+  return db.transaction(async (transaction) => {
+    const tx = transaction as DbConnection
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtext(${`mobile-schedule-device:${deps.deviceSlot.deviceId}`}))`,
+    )
+
+    const activeEntries = await listActiveDeviceScheduleEntries(tx, deps.deviceSlot.deviceId)
+    const conflict = findConflictingDeviceEntry(scheduledAt, activeEntries, `comment:${row.id}`, {
+      currentUsername: account.username,
+    })
+    if (conflict) {
+      const wibTime = wibClockFormatter.format(new Date(conflict.scheduledAt))
+      const conflictHandle = conflict.accountUsername.replace(/^@+/, '')
+      const sameAccount = normalizeUsername(conflict.accountUsername) === normalizeUsername(account.username)
+      return {
+        ok: false,
+        error: sameAccount
+          ? `Jadwal bentrok di ${deps.deviceSlot.deviceName} dengan @${conflictHandle} (${conflict.platform} · ${wibTime} WIB) — beri jeda minimal ${DEVICE_SCHEDULE_BUFFER_MINUTES} menit`
+          : `Jadwal bentrok di ${deps.deviceSlot.deviceName} dengan blok 1 jam @${conflictHandle} (${conflict.platform} · ${wibTime} WIB) — pilih jam di luar blok ${DEVICE_ACCOUNT_BLOCK_MINUTES} menit akun tersebut`,
+      }
+    }
+
+    const claim = await claimStage(
+      tx,
+      queueId,
+      'comment',
+      attemptToken,
+      { providerId: 'mobile-mcp', accountId: deps.deviceSlot.deviceId },
+      { at: submittedAt, snapshot },
+      scheduledAt,
+    )
+    if (!claim.ok) return { ok: false, error: 'Tahap komentar ini sedang diproses atau sudah selesai' }
+
+    await tx
+      .update(autoScheduleStages)
+      .set({
+        status: 'progress',
+        method: 'auto',
+        externalId,
+        failureCode: null,
+        failureMessage: null,
+        updatedAt: submittedAt,
+      })
+      .where(
+        and(
+          eq(autoScheduleStages.queueId, queueId),
+          eq(autoScheduleStages.kind, 'comment'),
           eq(autoScheduleStages.attemptToken, attemptToken),
           eq(autoScheduleStages.status, 'submitting'),
         ),

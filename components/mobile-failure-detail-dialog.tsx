@@ -17,7 +17,7 @@ import {
 } from '@/components/ui/dialog'
 import { encodedMediaKey } from '@/lib/media-object-key'
 import { logoInvertsOnDark, platformLogo } from '@/lib/platform-logo'
-import type { StageRecord } from '@/lib/publication-stages'
+import type { StageKind, StageRecord } from '@/lib/publication-stages'
 import { cn } from '@/lib/utils'
 import { formatWibStamp } from '@/lib/wib-time'
 
@@ -46,10 +46,11 @@ export function MobileFailureDetailDialog({
   target: FailureDetailTarget | null
   canEdit: boolean
   onClose: () => void
-  onReschedule?: (queueId: string) => void
-  onSmartReschedule?: (queueId: string) => void
+  onReschedule?: (queueId: string, kind?: StageKind) => void
+  onSmartReschedule?: (queueId: string, kind?: StageKind) => void
   onResolveUnknown?: (input: {
     queueId: string
+    stageKind?: StageKind
     resolution: 'published' | 'reset'
     publishedUrl?: string
   }) => Promise<boolean> | void
@@ -76,6 +77,7 @@ export function MobileFailureDetailDialog({
     try {
       const ok = await onResolveUnknown({
         queueId: target.queueId,
+        stageKind: stage.kind,
         resolution: 'published',
         publishedUrl: trimmed,
       })
@@ -95,6 +97,7 @@ export function MobileFailureDetailDialog({
     try {
       const ok = await onResolveUnknown({
         queueId: target.queueId,
+        stageKind: stage.kind,
         resolution: 'reset',
       })
       if (ok !== false) {
@@ -273,8 +276,10 @@ export function MobileFailureDetailDialog({
               variant="secondary"
               onClick={() => {
                 const id = target.queueId
+                const stageKind = stage.kind
                 onClose()
-                onSmartReschedule(id)
+                if (stageKind === 'comment') onSmartReschedule(id, 'comment')
+                else onSmartReschedule(id)
               }}
             >
               <SparklesIcon className="size-3.5" aria-hidden="true" />
@@ -286,8 +291,10 @@ export function MobileFailureDetailDialog({
               type="button"
               onClick={() => {
                 const id = target.queueId
+                const stageKind = stage.kind
                 onClose()
-                onReschedule(id)
+                if (stageKind === 'comment') onReschedule(id, 'comment')
+                else onReschedule(id)
               }}
             >
               Jadwalkan Ulang

@@ -146,7 +146,7 @@ Penyuntingannya dijaga **revisi**: simpan yang membawa revisi usang ditolak, dan
 _Avoid_: caption per platform, template global (itu aturan pembentukan teks, bukan materi satu Content)
 
 **Komentar Sendiri**:
-Komentar atau balasan pada Postingan Utama milik Akun yang sama, berisi teks tambahan dan Link Affiliate produk; bukan komentar Hermes pada postingan orang lain. Facebook tetap memakai tahap terpisah yang dicatat manual. Threads memakai satu langkah publikasi: pada Auto melalui Buffer, Postingan Utama dan balasan disiapkan serta dikirim bersama sebagai thread baru. Ini bukan kemampuan menambahkan balasan otomatis ke posting lama. Shopee tidak memakainya — produk masuk lewat Keranjang Produk. Histori komentar Threads lama tetap fakta tersendiri; posting lama tanpa balasan tidak dianggap pernah mengirim balasan hanya karena langkahnya kini satu.
+Komentar atau balasan pada Postingan Utama milik Akun yang sama, berisi teks tambahan dan Link Affiliate produk; bukan komentar Hermes pada postingan orang lain. Pada jalur Mobile MCP (HP terhubung), Facebook dan Instagram kini mengotomatiskan pengiriman Komentar Sendiri tepat setelah Postingan Utama terbit (atau dijadwalkan/di-retry terpisah lewat tahap `comment` / job `mobile_comment` tanpa mengulang Postingan Utama, ADR-0085); pada jalur cloud tanpa HP, Facebook tetap memakai tahap terpisah yang dicatat manual. Threads memakai satu langkah publikasi: pada Auto melalui Buffer, Postingan Utama dan balasan disiapkan serta dikirim bersama sebagai thread baru. Ini bukan kemampuan menambahkan balasan otomatis ke posting lama. Shopee tidak memakainya — produk masuk lewat Keranjang Produk. Histori komentar Threads lama tetap fakta tersendiri; posting lama tanpa balasan tidak dianggap pernah mengirim balasan hanya karena langkahnya kini satu.
 _Avoid_: Posting (istilah komentar Hermes), caption, Unggahan kedua
 
 **Postingan Utama**:
@@ -169,7 +169,7 @@ Status review per Akun TikTok di `/accounts` (`accounts.tiktok_cart_status`) yan
 _Avoid_: status koneksi Automate Tools, asumsi semua akun TikTok otomatis punya keranjang
 
 **Antrean Pasang Keranjang TikTok**:
-Antrean terpisah (`tiktok_cart_jobs`, API `/api/auto-schedule/tiktok-cart`, sheet **Antrean Keranjang TikTok** di `/content` dan `/uploaded`) untuk menjadwalkan pemasangan keranjang produk pada unggahan TikTok organik yang sudah tayang (ADR-0080). Satu job mendukung multi-produk se-brand pada satu video, dieksekusi HP terikat melalui alur edit video TikTok, menghormati **Blok Sesi Akun HP (1 Jam)**, dan memperbarui `unggahan_cart_products` serta `unggahans.cart_confirmed` setelah berhasil.
+Antrean terpisah (`tiktok_cart_jobs`, API `/api/auto-schedule/tiktok-cart`, sheet **Antrean Keranjang TikTok** di `/content` dan `/uploaded`) untuk menjadwalkan pemasangan keranjang produk pada unggahan TikTok organik yang sudah tayang (ADR-0080). Dilengkapi indikator **Matang Organik** (`H+3` atau `≥ 1.000 views`) vs **Dipanasin** serta aksi 1-klik **Jadwalkan Batch** (`action: 'batch_schedule'`, ADR-0085). Satu job mendukung multi-produk se-brand pada satu video, dieksekusi HP terikat melalui alur edit video TikTok, menghormati **Blok Sesi Akun HP (1 Jam)**, dan memperbarui `unggahan_cart_products` serta `unggahans.cart_confirmed` setelah berhasil.
 _Avoid_: menggabungkan pasang keranjang TikTok ke upload awal, melonggarkan aturan keranjang wajib Shopee (ADR-0026)
 
 **Antrean Auto Schedule**:

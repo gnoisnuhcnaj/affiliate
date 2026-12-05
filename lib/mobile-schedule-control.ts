@@ -26,7 +26,7 @@ export interface MobileTimelineUpcomingItem {
   id: string
   queueId: string | null
   unggahanId: string | null
-  jobKind: 'content_upload' | 'tiktok_cart'
+  jobKind: 'content_upload' | 'tiktok_cart' | 'mobile_comment'
   contentId: string
   contentCode: string | null
   platform: string
@@ -41,7 +41,7 @@ export interface MobileTimelineUpcomingItem {
 
 export interface MobileTimelineHistoryItem {
   id: string
-  jobKind: 'content_upload' | 'tiktok_cart'
+  jobKind: 'content_upload' | 'tiktok_cart' | 'mobile_comment'
   targetId: string
   contentId: string | null
   contentCode: string | null
@@ -83,7 +83,7 @@ export interface MobileScheduleTimelineResponse {
  */
 export async function cancelMobileScheduledStage(
   db: DbConnection,
-  input: { queueId: string },
+  input: { queueId: string; kind?: 'main' | 'comment' },
   now = Date.now(),
 ): Promise<{ ok: true } | { ok: false; error: string; statusCode?: number }> {
   const queueId = input.queueId.trim()
@@ -96,11 +96,24 @@ export async function cancelMobileScheduledStage(
     const row = await getQueueRow(tx, queueId)
     if (!row) return { ok: false, error: 'Baris antrean tidak ditemukan', statusCode: 404 }
 
-    const [stage] = await tx
+    const stages = await tx
       .select()
       .from(autoScheduleStages)
-      .where(and(eq(autoScheduleStages.queueId, row.id), eq(autoScheduleStages.kind, 'main')))
-      .limit(1)
+      .where(
+        and(
+          eq(autoScheduleStages.queueId, row.id),
+          input.kind
+            ? eq(autoScheduleStages.kind, input.kind)
+            : inArray(autoScheduleStages.kind, ['main', 'comment']),
+        ),
+      )
+
+    const stage = input.kind
+      ? stages[0]
+      : (stages.find((s) => s.kind === 'main' && s.providerId === 'mobile-mcp' && s.status === 'progress') ??
+        stages.find((s) => s.kind === 'comment' && s.providerId === 'mobile-mcp' && s.status === 'progress') ??
+        stages.find((s) => s.kind === 'main') ??
+        stages[0])
 
     if (!stage) return { ok: false, error: 'Stage publikasi tidak ditemukan', statusCode: 404 }
     if (stage.providerId !== 'mobile-mcp' || stage.status !== 'progress') {
@@ -148,6 +161,7 @@ export async function resolveUnknownMobileJob(
   input: {
     targetKind: 'stage' | 'tiktok_cart'
     id: string
+    stageKind?: 'main' | 'comment'
     resolution: 'published' | 'reset'
     publishedUrl?: string
     recordedByMemberId?: string | null
@@ -245,11 +259,23 @@ export async function resolveUnknownMobileJob(
     const row = await getQueueRow(tx, targetId)
     if (!row) return { ok: false, error: 'Baris antrean tidak ditemukan', statusCode: 404 }
 
-    const [stage] = await tx
+    const candidateStages = await tx
       .select()
       .from(autoScheduleStages)
-      .where(and(eq(autoScheduleStages.queueId, row.id), eq(autoScheduleStages.kind, 'main')))
-      .limit(1)
+      .where(
+        and(
+          eq(autoScheduleStages.queueId, row.id),
+          input.stageKind
+            ? eq(autoScheduleStages.kind, input.stageKind)
+            : inArray(autoScheduleStages.kind, ['main', 'comment']),
+        ),
+      )
+    const stage = input.stageKind
+      ? candidateStages[0]
+      : (candidateStages.find((s) => s.kind === 'main' && s.status === 'unknown') ??
+        candidateStages.find((s) => s.kind === 'comment' && s.status === 'unknown') ??
+        candidateStages.find((s) => s.kind === 'main') ??
+        candidateStages[0])
     if (!stage) return { ok: false, error: 'Stage publikasi tidak ditemukan', statusCode: 404 }
     if (stage.status !== 'unknown') {
       return { ok: false, error: 'Stage ini tidak dalam status Perlu Cek HP', statusCode: 409 }
@@ -280,7 +306,9 @@ export async function resolveUnknownMobileJob(
       return { ok: true as const, status: 'pending' as const, unggahanId: null }
     }
 
-    const normalizedUrl = normalizePostUrl(input.publishedUrl ?? '')
+    const normalizedUrl =
+      normalizePostUrl(input.publishedUrl ?? '') ??
+      (stage.kind === 'comment' ? normalizePostUrl(row.publishedUrl ?? '') : null)
     if (!normalizedUrl) {
       return { ok: false, error: 'Tempel link postingan yang valid terlebih dahulu', statusCode: 400 }
     }
@@ -291,6 +319,43 @@ export async function resolveUnknownMobileJob(
         error: `Link tidak sesuai dengan platform ${row.platform}`,
         statusCode: 400,
       }
+    }
+
+    if (stage.kind === 'comment') {
+      const existingUnggahanId =
+        row.unggahanId ??
+        (
+          await tx
+            .select({ id: unggahans.id })
+            .from(unggahans)
+            .where(and(eq(unggahans.contentId, row.contentId), eq(unggahans.platform, row.platform)))
+            .limit(1)
+        )[0]?.id ??
+        null
+      const postedComment = stage.submissionSnapshot?.reply?.trim() || null
+      if (existingUnggahanId && postedComment) {
+        await tx
+          .update(unggahans)
+          .set({ commentText: postedComment })
+          .where(eq(unggahans.id, existingUnggahanId))
+      }
+      await tx
+        .update(autoScheduleStages)
+        .set({
+          status: 'completed',
+          method: 'auto',
+          resultUrl: normalizedUrl,
+          resultAt: nowIso,
+          timePrecision: 'instant',
+          failureCode: null,
+          failureMessage: null,
+          submissionSnapshot: clearedSnapshot,
+          ...(input.recordedByMemberId ? { recordedByMemberId: input.recordedByMemberId } : {}),
+          updatedAt: nowIso,
+        })
+        .where(eq(autoScheduleStages.id, stage.id))
+      await syncRowStatus(tx, row.id, row.platform)
+      return { ok: true as const, status: 'completed' as const, unggahanId: existingUnggahanId }
     }
 
     const postedCaption = stage.submissionSnapshot?.caption || row.caption
@@ -378,6 +443,7 @@ export async function getMobileScheduleTimeline(
     db
       .select({
         stageId: autoScheduleStages.id,
+        stageKind: autoScheduleStages.kind,
         queueId: autoScheduleQueue.id,
         contentId: autoScheduleQueue.contentId,
         contentCode: contents.contentCode,
@@ -395,7 +461,7 @@ export async function getMobileScheduleTimeline(
       .where(
         and(
           eq(autoScheduleStages.providerId, 'mobile-mcp'),
-          eq(autoScheduleStages.kind, 'main'),
+          inArray(autoScheduleStages.kind, ['main', 'comment']),
           inArray(autoScheduleStages.status, ['submitting', 'progress', 'unknown']),
           isNotNull(autoScheduleStages.scheduledAt),
         ),
@@ -457,7 +523,7 @@ export async function getMobileScheduleTimeline(
         id: row.stageId,
         queueId: row.queueId,
         unggahanId: null,
-        jobKind: 'content_upload' as const,
+        jobKind: row.stageKind === 'comment' ? ('mobile_comment' as const) : ('content_upload' as const),
         contentId: row.contentId,
         contentCode: row.contentCode,
         platform: row.platform,
@@ -494,7 +560,12 @@ export async function getMobileScheduleTimeline(
 
   const history: MobileTimelineHistoryItem[] = historyRows.map((row) => ({
     id: row.id,
-    jobKind: row.jobKind === 'tiktok_cart' ? 'tiktok_cart' : 'content_upload',
+    jobKind:
+      row.jobKind === 'tiktok_cart'
+        ? 'tiktok_cart'
+        : row.jobKind === 'mobile_comment'
+          ? 'mobile_comment'
+          : 'content_upload',
     targetId: row.targetId,
     contentId: row.contentId,
     contentCode: row.contentCode,

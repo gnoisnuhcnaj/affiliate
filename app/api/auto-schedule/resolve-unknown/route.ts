@@ -14,12 +14,15 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as {
     targetKind?: unknown
     id?: unknown
+    stageKind?: unknown
     resolution?: unknown
     publishedUrl?: unknown
   } | null
 
   const targetKind = body?.targetKind === 'tiktok_cart' ? 'tiktok_cart' : 'stage'
   const id = typeof body?.id === 'string' ? body.id.trim() : ''
+  const stageKind =
+    body?.stageKind === 'comment' ? 'comment' : body?.stageKind === 'main' ? 'main' : undefined
   const resolution =
     body?.resolution === 'published' || body?.resolution === 'reset' ? body.resolution : null
   const publishedUrl = typeof body?.publishedUrl === 'string' ? body.publishedUrl.trim() : undefined
@@ -33,6 +36,7 @@ export async function POST(request: Request) {
     const result = await resolveUnknownMobileJob(db, {
       targetKind,
       id,
+      stageKind,
       resolution,
       publishedUrl,
       recordedByMemberId: auth.member.id,

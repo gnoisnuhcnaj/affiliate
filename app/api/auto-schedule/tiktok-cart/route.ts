@@ -3,6 +3,7 @@ import { getDbOrThrow } from '@/db'
 import { requirePagePermission } from '@/lib/api-auth-middleware'
 import { hasPagePermission } from '@/lib/pages'
 import {
+  batchScheduleTikTokCartJobs,
   cancelTikTokCartJob,
   listPendingTikTokCartItems,
   scheduleTikTokCartJob,
@@ -41,7 +42,13 @@ export async function POST(request: Request) {
     }
 
     const body = (await request.json().catch(() => null)) as
-      | { action?: unknown; unggahanId?: unknown; scheduledAt?: unknown; jobId?: unknown }
+      | {
+          action?: unknown
+          unggahanId?: unknown
+          unggahanIds?: unknown
+          scheduledAt?: unknown
+          jobId?: unknown
+        }
       | null
     if (!body || typeof body.action !== 'string') {
       return NextResponse.json({ error: 'Payload tidak valid' }, { status: 400 })
@@ -63,6 +70,18 @@ export async function POST(request: Request) {
       const res = await scheduleTikTokCartJob(db, { unggahanId, scheduledAt })
       if (!res.ok) return NextResponse.json({ error: res.error }, { status: res.statusCode ?? 400 })
       return NextResponse.json(res, { status: 202 })
+    }
+
+    if (body.action === 'batch_schedule') {
+      if (!Array.isArray(body.unggahanIds)) {
+        return NextResponse.json({ error: 'unggahanIds harus berupa daftar ID' }, { status: 400 })
+      }
+      const unggahanIds = body.unggahanIds
+        .filter((value): value is string => typeof value === 'string')
+        .map((value) => value.trim())
+        .filter(Boolean)
+      const res = await batchScheduleTikTokCartJobs(db, { unggahanIds })
+      return NextResponse.json(res, { status: res.ok ? 202 : (res.statusCode ?? 400) })
     }
 
     return NextResponse.json({ error: 'Aksi tidak dikenal' }, { status: 400 })

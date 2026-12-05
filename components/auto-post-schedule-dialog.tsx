@@ -27,8 +27,11 @@ import {
   type PublicationCalendarResponse,
 } from '@/lib/publication-scheduling'
 
+import type { StageKind } from '@/lib/publication-stages'
+
 export interface ScheduleTarget {
   queueId: string
+  kind?: StageKind
   expectedRevision?: number
 }
 
@@ -147,7 +150,9 @@ export function AutoPostScheduleDialog({ target, onClose, onSubmitted }: {
       return
     }
     if (data.device) {
-      const conflict = findConflictingDeviceEntry(iso, activeDeviceEntries, target.queueId, {
+      const currentKey =
+        target.kind === 'comment' ? `comment:${target.queueId}` : target.queueId
+      const conflict = findConflictingDeviceEntry(iso, activeDeviceEntries, currentKey, {
         currentUsername: data.account.username,
       })
       if (conflict) {
@@ -194,7 +199,9 @@ export function AutoPostScheduleDialog({ target, onClose, onSubmitted }: {
     <Dialog open onOpenChange={open => { if (!open && !saving) onClose() }}>
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl" showCloseButton={!saving}>
         <DialogHeader>
-          <DialogTitle>Jadwalkan Content</DialogTitle>
+          <DialogTitle>
+            {target.kind === 'comment' ? 'Jadwalkan Komentar Otomatis' : 'Jadwalkan Content'}
+          </DialogTitle>
           <DialogDescription>
             {data ? `${data.account.platform} · @${data.account.username.replace(/^@+/, '')}` : 'Memuat kalender akun tujuan…'}
           </DialogDescription>

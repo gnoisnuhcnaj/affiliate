@@ -8,7 +8,7 @@ import { getProvider } from './automate-tools/registry'
 import { resolveEngineCredential } from './automate-tools/credentials'
 import { ensureLegacyBufferConnection, listBufferConnections, resolveBufferConnection } from './buffer-connections'
 import { toStageClient } from './automate-tools/stage-adapter'
-import { startAutoMain, startMobileMcpMain, usesMobileMcpForRow, type StartResult } from './publication-dispatch'
+import { startAutoMain, startMobileMcpComment, startMobileMcpMain, usesMobileMcpForRow, type StartResult } from './publication-dispatch'
 import { listProviders } from './automate-tools/registry'
 import { matchesAkun } from './account-connection'
 import { reconcileInFlight, type ReconcileOutcome } from './publication-reconcile'
@@ -72,4 +72,32 @@ export async function dispatchQueueMain(db: DbConnection, queueId: string, expec
     client: toStageClient(client), automateToolConfigured: true, expectedRevision, scheduledAt,
     target: { providerId: provider.id, accountId: account.postnifyIntegrationId, organizationId: credential.organizationId, ...(buffer ? { scopeRevision: buffer.revision, connectionId: buffer.id } : {}) },
   })
+}
+
+/** Schedule standalone automated self-comment (`kind = 'comment'`) through a bound Android phone. */
+export async function dispatchQueueComment(
+  db: DbConnection,
+  queueId: string,
+  expectedRevision: number | undefined,
+  scheduledAt: string,
+): Promise<StartResult> {
+  const row = await getQueueRow(db, queueId)
+  if (!row) return { ok: false, error: 'Baris tidak ditemukan' }
+  const [account] = await db.select().from(accounts).where(eq(accounts.id, row.accountId)).limit(1)
+  if (!account || account.archivedAt) return { ok: false, error: 'Akun tujuan tidak tersedia atau belum ditautkan' }
+  const deviceSlots = await getAccountDeviceSlotMap(db)
+  const deviceSlot = deviceSlots.get(normalizeUsername(account.username)) ?? null
+  if (
+    !deviceSlot ||
+    !usesMobileMcpForRow({
+      platform: row.platform,
+      providerId: account.automateTool,
+      integrationId: account.postnifyIntegrationId,
+      connectionStatus: account.postnifyStatus,
+      deviceSlot,
+    })
+  ) {
+    return { ok: false, error: 'Otomasi komentar saat ini hanya tersedia melalui HP terhubung (Mobile MCP)' }
+  }
+  return startMobileMcpComment(db, queueId, { deviceSlot, expectedRevision, scheduledAt })
 }

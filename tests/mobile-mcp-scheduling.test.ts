@@ -154,7 +154,17 @@ describe('Mobile MCP row availability rules', () => {
       { platform: 'facebook', accountId: 'a2', status: 'pending', deviceSlot: liveSlot, now },
       false,
     )
-    expect(facebookLive).toMatchObject({ ready: true, supportedStages: 'main', reasonCode: 'comment_unsupported' })
+    expect(facebookLive).toMatchObject({ ready: true, supportedStages: 'main_and_comment', reasonCode: 'ready' })
+
+    const facebookOffline = availabilityForRow(
+      { platform: 'facebook', accountId: 'a2', status: 'pending', deviceSlot: offlineSlot, now },
+      false,
+    )
+    expect(facebookOffline).toMatchObject({
+      ready: true,
+      supportedStages: 'main_and_comment',
+      reasonCode: 'device_offline',
+    })
 
     const igOffline = availabilityForRow(
       { platform: 'instagram', accountId: 'a3', status: 'pending', deviceSlot: offlineSlot, now },

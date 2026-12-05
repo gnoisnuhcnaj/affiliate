@@ -1,11 +1,11 @@
 import { eq } from 'drizzle-orm'
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
-import { accounts } from '@/db/schema'
+import { accounts, autoScheduleStages } from '@/db/schema'
 import { getQueueRow } from '@/lib/api-auto-schedule'
 import { requirePagePermission } from '@/lib/api-auth-middleware'
 import { normalizeUsername } from '@/lib/auto-schedule'
-import { dispatchQueueMain } from '@/lib/provider-dispatch'
+import { dispatchQueueComment, dispatchQueueMain } from '@/lib/provider-dispatch'
 import { findNextAvailableDeviceSlot } from '@/lib/publication-scheduling'
 import { listActiveDeviceScheduleEntries, scheduleTikTokCartJob } from '@/lib/tiktok-cart-scheduling'
 import { getAccountDeviceSlotMap } from '@/lib/workspaces/device-account-slots'
@@ -21,11 +21,14 @@ export async function POST(request: Request) {
 
   const body = (await request.json().catch(() => null)) as {
     queueId?: unknown
+    kind?: unknown
     expectedRevision?: unknown
     unggahanId?: unknown
   } | null
 
   const queueId = typeof body?.queueId === 'string' ? body.queueId.trim() : ''
+  const requestedKind =
+    body?.kind === 'comment' ? 'comment' : body?.kind === 'main' ? 'main' : undefined
   const unggahanId = typeof body?.unggahanId === 'string' ? body.unggahanId.trim() : ''
   const expectedRevision = typeof body?.expectedRevision === 'number' ? body.expectedRevision : undefined
 
@@ -59,16 +62,32 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Akun tujuan tidak tersedia' }, { status: 400 })
     }
 
+    const stages = await db
+      .select({ kind: autoScheduleStages.kind, status: autoScheduleStages.status })
+      .from(autoScheduleStages)
+      .where(eq(autoScheduleStages.queueId, queueId))
+    const mainStage = stages.find((s) => s.kind === 'main')
+    const commentStage = stages.find((s) => s.kind === 'comment')
+    const effectiveKind =
+      requestedKind ??
+      (mainStage?.status === 'completed' &&
+      (commentStage?.status === 'failed' || commentStage?.status === 'pending')
+        ? 'comment'
+        : 'main')
+
     const deviceSlot = (await getAccountDeviceSlotMap(db)).get(normalizeUsername(account.username)) ?? null
     const nextIso = deviceSlot
       ? findNextAvailableDeviceSlot(
           await listActiveDeviceScheduleEntries(db, deviceSlot.deviceId),
           account.username,
-          { currentQueueId: queueId },
+          { currentQueueId: effectiveKind === 'comment' ? `comment:${queueId}` : queueId },
         )
       : new Date(Date.now() + 15 * 60_000).toISOString()
 
-    const dispatched = await dispatchQueueMain(db, queueId, expectedRevision, nextIso)
+    const dispatched =
+      effectiveKind === 'comment'
+        ? await dispatchQueueComment(db, queueId, expectedRevision, nextIso)
+        : await dispatchQueueMain(db, queueId, expectedRevision, nextIso)
     if (!dispatched.ok) {
       const status = /sedang diproses|sudah selesai|sudah berubah|bentrok/i.test(dispatched.error ?? '') ? 409 : 400
       return NextResponse.json({ error: dispatched.error }, { status })

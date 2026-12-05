@@ -328,8 +328,13 @@ function stageSubtitle(stage: StageRecord | undefined): ReactNode {
  * variant). Activating it is a separate PR that trades the API key for login
  * credentials — until then, promising a working Auto here would be a lie.
  */
-function autoSupportsStage(kind: StageKind): boolean {
-  return kind === 'main'
+function autoSupportsStage(
+  kind: StageKind,
+  supportedStages: PublicationRowView['auto']['supportedStages'] = 'main',
+): boolean {
+  if (kind === 'main') return true
+  if (kind === 'comment') return supportedStages === 'main_and_comment'
+  return false
 }
 
 /**
@@ -1011,7 +1016,7 @@ export function AutoSchedulePlatformRows({
    * Comment step on a platform whose main post was recorded outside the queue.
    */
   materialReady: boolean
-  onAutoPost: (rowId: string) => void
+  onAutoPost: (rowId: string, kind?: StageKind) => void
   /** Schedule TikTok through Mobile MCP (creates/reuses a TikTok queue row on demand). */
   onAutoSource?: () => void
   onManual: (rowId: string, kind: StageKind) => void
@@ -1037,7 +1042,7 @@ export function AutoSchedulePlatformRows({
   /** Schedules all remaining Mobile MCP platforms for this Content into one 1-hour account block. */
   onScheduleAllPlatforms?: () => void
   /** Requests cancellation of an unclaimed scheduled Mobile MCP upload. */
-  onCancelSchedule?: (queueId: string) => void
+  onCancelSchedule?: (queueId: string, kind?: StageKind) => void
 }) {
   const noteExpansion = useScrollExpandedPlatformIntoView()
   const [clockNow, setClockNow] = useState(() => Date.now())
@@ -2134,13 +2139,13 @@ function PlatformAccordionRow({
   captionReady: boolean
   /** The comment stage's gate — it additionally needs a word of its own. */
   commentReady: boolean
-  onAutoPost: (rowId: string) => void
+  onAutoPost: (rowId: string, kind?: StageKind) => void
   onManual: (rowId: string, kind: StageKind) => void
   onOpenFailureDetail?: (row: PublicationRowView, stage: StageRecord) => void
-  onCancelSchedule?: (queueId: string) => void
+  onCancelSchedule?: (queueId: string, kind?: StageKind) => void
 }) {
   const logo = platformLogo(row.platform)
-  const hasSchedule = row.stages.some(stage => stage.kind === 'main' && stage.status === 'progress' && stage.scheduledAt)
+  const hasSchedule = row.stages.some(stage => (stage.kind === 'main' || stage.kind === 'comment') && stage.status === 'progress' && stage.scheduledAt)
   const isMobileUnknown =
     row.overall.tone === 'unknown' &&
     row.stages.some((stage) => stage.status === 'unknown' && stage.providerId === 'mobile-mcp')
@@ -2214,10 +2219,10 @@ function PlatformBody({
   captionReady: boolean
   /** The comment stage's gate — it additionally needs a word of its own. */
   commentReady: boolean
-  onAutoPost: (rowId: string) => void
+  onAutoPost: (rowId: string, kind?: StageKind) => void
   onManual: (rowId: string, kind: StageKind) => void
   onOpenFailureDetail?: (row: PublicationRowView, stage: StageRecord) => void
-  onCancelSchedule?: (queueId: string) => void
+  onCancelSchedule?: (queueId: string, kind?: StageKind) => void
 }) {
   // Filter by applicable platform steps; historical comment/cart rows stay in
   // storage without creating a new action on Threads or Shopee.
@@ -2299,7 +2304,17 @@ function PlatformBody({
                 mainCompleted,
                 isTwoStage: kinds.length > 1 || row.platform === 'threads',
               })
-              const manualDisabled = busy || blockedReason !== null
+              const stageAutoSupported = autoSupportsStage(kind, row.auto.supportedStages)
+              const stageAutoDisabled =
+                kind === 'main'
+                  ? autoDisabled || !stageAutoSupported
+                  : busy ||
+                    !canEdit ||
+                    blockedReason !== null ||
+                    !row.auto.ready ||
+                    !stageAutoSupported ||
+                    !mainCompleted ||
+                    row.overall.tone === 'done'
               return (
                 <StepperItem
                   key={kind}
@@ -2371,7 +2386,7 @@ function PlatformBody({
                   <div className="flex shrink-0 items-center gap-1.5">
                     {canEdit &&
                       stage &&
-                      stage.kind === 'main' &&
+                      (stage.kind === 'main' || stage.kind === 'comment') &&
                       stage.status === 'progress' &&
                       stage.providerId === 'mobile-mcp' &&
                       stage.scheduledAt && (
@@ -2381,7 +2396,7 @@ function PlatformBody({
                             size="sm"
                             variant="outline"
                             disabled={busy}
-                            onClick={() => onAutoPost(row.id)}
+                            onClick={() => onAutoPost(row.id, stage.kind)}
                           >
                             Ubah Jadwal
                           </Button>
@@ -2391,7 +2406,7 @@ function PlatformBody({
                               size="sm"
                               variant="ghost"
                               disabled={busy}
-                              onClick={() => onCancelSchedule(row.id)}
+                              onClick={() => onCancelSchedule(row.id, stage.kind)}
                             >
                               Batalkan
                             </Button>
@@ -2453,11 +2468,11 @@ function PlatformBody({
                       busy={busy}
                       triggerDisabled={row.accountArchived === true || blockedReason !== null}
                       autoReasonCode={
-                        autoSupportsStage(kind) ? row.auto.reasonCode : COMMENT_AUTO_PENDING
+                        stageAutoSupported ? row.auto.reasonCode : COMMENT_AUTO_PENDING
                       }
-                      autoDisabled={autoDisabled || !autoSupportsStage(kind) || (kind === 'comment' && !mainCompleted)}
-                      manualDisabled={manualDisabled}
-                      onAuto={() => onAutoPost(row.id)}
+                      autoDisabled={stageAutoDisabled}
+                      manualDisabled={busy || blockedReason !== null}
+                      onAuto={() => onAutoPost(row.id, kind)}
                       onManual={() => onManual(row.id, kind)}
                       disabledReason={blockedReason}
                     />
