@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import type { DbConnection } from '@/db'
-import { agentAccessTokens, agentTokenFamilies, workspaceDevices, nativeMcpClientSessions } from '@/db/schema'
+import { agentAccessTokens, agentTokenFamilies, workspaceDevices, nativeMcpClientSessions, nativeMobileSessions } from '@/db/schema'
 import { resolveAgentCredential } from '@/lib/agent-auth/runtime'
 import { readDelegatedDevices } from '@/lib/agent-auth/delegations'
 import { AGENT_CONTROL_SCOPE } from '@/lib/agent-auth/contract'
@@ -25,6 +25,61 @@ export type NativeCapabilities = (tx: DbConnection, input: {
   principal: z.infer<typeof principalSchema>
 }, now: number) => Promise<void>
 
+/**
+ * Verifies an active `native_mcp_client_sessions` handle for both direct session bindings
+ * and seamless ADR-0084 Plug-and-Play connector restarts where the initial connector session
+ * shares the exact `(workspaceId, bridgeId, generation, catalogDigest)` with the active one.
+ */
+export async function verifyClientSessionSuccession(
+  tx: DbConnection,
+  input: {
+    clientSessionId: string
+    workspaceId: string
+    delegationId: string
+    identityId: string
+    session: NativeMobileSession
+  },
+  now: number,
+  errorMessage: string,
+): Promise<void> {
+  const [client] = await tx
+    .select()
+    .from(nativeMcpClientSessions)
+    .where(
+      and(
+        eq(nativeMcpClientSessions.id, input.clientSessionId),
+        eq(nativeMcpClientSessions.workspaceId, input.workspaceId),
+        eq(nativeMcpClientSessions.delegationId, input.delegationId),
+        eq(nativeMcpClientSessions.identityId, input.identityId),
+      ),
+    )
+  if (!client || client.revokedAt || !(Date.parse(client.expiresAt) > now)) {
+    throw new NativeAuthError(errorMessage)
+  }
+  if (client.connectorSessionId === input.session.sessionId) return
+  const [initial] = await tx
+    .select({
+      bridgeId: nativeMobileSessions.bridgeId,
+      generation: nativeMobileSessions.generation,
+      catalogDigest: nativeMobileSessions.catalogDigest,
+    })
+    .from(nativeMobileSessions)
+    .where(
+      and(
+        eq(nativeMobileSessions.workspaceId, input.workspaceId),
+        eq(nativeMobileSessions.id, client.connectorSessionId),
+      ),
+    )
+  if (
+    !initial ||
+    initial.bridgeId !== input.session.bridgeId ||
+    initial.generation !== input.session.generation ||
+    initial.catalogDigest !== input.session.catalogDigest
+  ) {
+    throw new NativeAuthError(errorMessage)
+  }
+}
+
 /** Suitable for BOTH enqueue and machine checkpoint/result reads inside scoped transactions.
  * Stored authority contains only a token hash and exact identity binding, never a bearer token.
  */
@@ -39,8 +94,18 @@ export function nativeGrantAuthorizer(origin: string, capabilities: NativeCapabi
       if (!family || family.revokedAt || family.delegationId !== authority.delegationId || !(Date.parse(family.expiresAt) > now)) throw new NativeAuthError('Native user token family revoked or expired')
     }
     if (authority.clientSessionId) {
-      const [client] = await tx.select().from(nativeMcpClientSessions).where(and(eq(nativeMcpClientSessions.id, authority.clientSessionId), eq(nativeMcpClientSessions.workspaceId, workspaceId), eq(nativeMcpClientSessions.connectorSessionId, admission.session.sessionId), eq(nativeMcpClientSessions.delegationId, authority.delegationId), eq(nativeMcpClientSessions.identityId, authority.principal.identityId)))
-      if (!client || client.revokedAt || !(Date.parse(client.expiresAt) > now)) throw new NativeAuthError('Native client session revoked or expired')
+      await verifyClientSessionSuccession(
+        tx,
+        {
+          clientSessionId: authority.clientSessionId,
+          workspaceId,
+          delegationId: authority.delegationId,
+          identityId: authority.principal.identityId,
+          session: admission.session,
+        },
+        now,
+        'Native client session revoked or expired',
+      )
     }
     // This rechecks IAM, page permission, client and grant under the existing grant lock.
     let approved: Awaited<ReturnType<typeof readDelegatedDevices>>
@@ -97,8 +162,18 @@ export async function createNativeUserOperations(input: {
           if (!family || family.revokedAt || family.delegationId !== authority.delegationId || !(Date.parse(family.expiresAt) > now)) throw new NativeAuthError('Native user token family unavailable')
         }
         if (authority.clientSessionId) {
-          const [client] = await tx.select().from(nativeMcpClientSessions).where(and(eq(nativeMcpClientSessions.id, authority.clientSessionId), eq(nativeMcpClientSessions.workspaceId, session.workspaceId), eq(nativeMcpClientSessions.connectorSessionId, session.sessionId), eq(nativeMcpClientSessions.delegationId, authority.delegationId), eq(nativeMcpClientSessions.identityId, context.principal.identityId)))
-          if (!client || client.revokedAt || !(Date.parse(client.expiresAt) > now)) throw new NativeAuthError('Native client session unavailable')
+          await verifyClientSessionSuccession(
+            tx,
+            {
+              clientSessionId: authority.clientSessionId,
+              workspaceId: session.workspaceId,
+              delegationId: authority.delegationId,
+              identityId: context.principal.identityId,
+              session,
+            },
+            now,
+            'Native client session unavailable',
+          )
         }
         let approved: Awaited<ReturnType<typeof readDelegatedDevices>>
         try {

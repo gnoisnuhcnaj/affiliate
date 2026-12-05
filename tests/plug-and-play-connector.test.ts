@@ -3,9 +3,28 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { runInNewContext } from 'node:vm'
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js'
+import { eq } from 'drizzle-orm'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createInventoryCredentialStore } from '@/connector/core/inventory-credential-store'
 import { createSharedNativeMcp, type SharedNativeMcpSource } from '@/connector/core/mobile-platform-uploader'
+import {
+  agentDelegations,
+  iamApplications,
+  iamGrants,
+  iamIdentities,
+  iamMemberships,
+  iamOrganizations,
+  iamPrincipalMappings,
+  nativeMcpClientSessions,
+  nativeMobileSessions,
+  teamMembers,
+  workspaceBridges,
+  workspaceMembers,
+  workspaces,
+} from '@/db/schema'
+import { NativeAuthError, resolveLiveConnectorSession } from '@/lib/agent-mcp/native-client-sessions'
+import { verifyClientSessionSuccession } from '@/lib/agent-mcp/native-user-runtime'
+import { createTestDb } from './helpers/test-db'
 
 const tempRoots: string[] = []
 afterEach(async () => {
@@ -297,5 +316,255 @@ describe('ADR-0084 — Plug-and-Play USB watcher in apps/device-connector/main.m
     expect(h.timers).toHaveLength(0)
     expect(h.exec).not.toHaveBeenCalled()
     expect(h.startNativeControl).not.toHaveBeenCalled()
+  })
+})
+
+describe('ADR-0084 — Server-side MCP client session continuity across connector restarts', () => {
+  it('routes an active mcp-session-id to the fresh connector session after reboot/replug and fails closed on catalog/generation change or client revocation', async () => {
+    const db = await createTestDb()
+    const now = Date.parse('2099-12-05T10:00:00.000Z')
+    const future = new Date(now + 12 * 60 * 60_000).toISOString()
+    const revokedAt = new Date(now - 5_000).toISOString()
+    const catalogDigest = 'a'.repeat(64)
+    const changedDigest = 'b'.repeat(64)
+    const wsId = 'ws-pnp-1'
+    const bridgeId = 'p'.repeat(21)
+    const identityId = 'ident-pnp-1'
+    const mappingId = 'map-pnp-1'
+    const delegationId = 'del-pnp-1'
+    const clientSessionId = 'csess-pnp-1'
+
+    await db.insert(iamOrganizations).values({ id: 'org-pnp-1', name: 'Org PnP' })
+    await db.insert(iamApplications).values({ id: 'app-pnp-1', name: 'App PnP' })
+    await db.insert(iamIdentities).values({
+      id: identityId,
+      issuer: 'https://supabase.example/auth/v1',
+      subject: '11111111-1111-4111-8111-111111111111',
+      realm: 'staff',
+      username: 'pnp_owner',
+      email: 'pnp@example.test',
+      state: 'provisioned',
+      active: true,
+    })
+    await db.insert(iamMemberships).values({
+      organizationId: 'org-pnp-1',
+      identityId,
+      role: 'owner',
+      active: true,
+    })
+    await db.insert(iamGrants).values({
+      organizationId: 'org-pnp-1',
+      applicationId: 'app-pnp-1',
+      identityId,
+      active: true,
+    })
+    await db.insert(teamMembers).values({
+      id: 'staff-pnp-1',
+      name: 'PnP Owner',
+      type: 'human',
+      role: 'admin',
+      active: true,
+    })
+    await db.insert(iamPrincipalMappings).values({
+      id: mappingId,
+      organizationId: 'org-pnp-1',
+      applicationId: 'app-pnp-1',
+      identityId,
+      realm: 'staff',
+      staffId: 'staff-pnp-1',
+      active: true,
+    })
+    await db.insert(workspaces).values({
+      id: wsId,
+      organizationId: 'org-pnp-1',
+      applicationId: 'app-pnp-1',
+      name: 'PnP Workspace',
+      active: true,
+    })
+    await db.insert(workspaceMembers).values({
+      workspaceId: wsId,
+      organizationId: 'org-pnp-1',
+      applicationId: 'app-pnp-1',
+      identityId,
+      mappingId,
+      active: true,
+    })
+    await db.insert(workspaceBridges).values({
+      id: bridgeId,
+      workspaceId: wsId,
+      name: 'PC Kantor PnP',
+      hostId: 'host-pnp-1',
+      generation: 1,
+      credentialHash: 'c'.repeat(64),
+    })
+    await db.insert(agentDelegations).values({
+      id: delegationId,
+      workspaceId: wsId,
+      identityId,
+      mappingId,
+      clientId: 'client-pnp-1',
+      resource: 'https://affiliate.livougroup.com/api/agent-mcp/native',
+      scope: 'devices:control',
+      expiresAt: future,
+    })
+
+    // Session A was active before reboot, then revoked by registerCatalog on connector restart.
+    const [sessionA] = await db
+      .insert(nativeMobileSessions)
+      .values({
+        id: 'nsess-old',
+        workspaceId: wsId,
+        bridgeId,
+        generation: 1,
+        catalogDigest,
+        catalogEncrypted: 'enc-old',
+        expiresAt: future,
+        revokedAt,
+      })
+      .returning()
+
+    // Session B is the fresh live session created by the restarted Plug-and-Play connector.
+    const [sessionB] = await db
+      .insert(nativeMobileSessions)
+      .values({
+        id: 'nsess-new',
+        workspaceId: wsId,
+        bridgeId,
+        generation: 1,
+        catalogDigest,
+        catalogEncrypted: 'enc-new',
+        expiresAt: future,
+      })
+      .returning()
+
+    // MCP client session handle was originally bound to Session A.
+    await db.insert(nativeMcpClientSessions).values({
+      id: clientSessionId,
+      workspaceId: wsId,
+      connectorSessionId: sessionA.id,
+      delegationId,
+      identityId,
+      accessTokenHash: 'd'.repeat(64),
+      handleHash: 'e'.repeat(64),
+      expiresAt: future,
+    })
+
+    // 1. Seamless continuity: revoked Session A resolves to live Session B!
+    const resolved = await resolveLiveConnectorSession(db, sessionA, now)
+    expect(resolved.id).toBe(sessionB.id)
+
+    await expect(
+      verifyClientSessionSuccession(
+        db,
+        {
+          clientSessionId,
+          workspaceId: wsId,
+          delegationId,
+          identityId,
+          session: {
+            workspaceId: wsId,
+            bridgeId,
+            generation: 1,
+            sessionId: sessionB.id,
+            catalogDigest,
+            expiresAt: future,
+          },
+        },
+        now,
+        'Native client session revoked or expired',
+      ),
+    ).resolves.toBeUndefined()
+
+    // 2. Fail closed when catalogDigest changes (different upstream tool schema).
+    await db
+      .update(nativeMobileSessions)
+      .set({ catalogDigest: changedDigest })
+      .where(eq(nativeMobileSessions.id, sessionB.id))
+
+    const resolvedChangedCatalog = await resolveLiveConnectorSession(db, sessionA, now)
+    expect(resolvedChangedCatalog.id).toBe(sessionA.id) // stays on revoked row -> triggers 503
+    await expect(
+      verifyClientSessionSuccession(
+        db,
+        {
+          clientSessionId,
+          workspaceId: wsId,
+          delegationId,
+          identityId,
+          session: {
+            workspaceId: wsId,
+            bridgeId,
+            generation: 1,
+            sessionId: sessionB.id,
+            catalogDigest: changedDigest,
+            expiresAt: future,
+          },
+        },
+        now,
+        'Native client session revoked or expired',
+      ),
+    ).rejects.toThrow(NativeAuthError)
+
+    // 3. Fail closed when bridge generation changes (re-paired bridge).
+    await db
+      .update(nativeMobileSessions)
+      .set({ catalogDigest, generation: 2 })
+      .where(eq(nativeMobileSessions.id, sessionB.id))
+
+    const resolvedChangedGen = await resolveLiveConnectorSession(db, sessionA, now)
+    expect(resolvedChangedGen.id).toBe(sessionA.id)
+    await expect(
+      verifyClientSessionSuccession(
+        db,
+        {
+          clientSessionId,
+          workspaceId: wsId,
+          delegationId,
+          identityId,
+          session: {
+            workspaceId: wsId,
+            bridgeId,
+            generation: 2,
+            sessionId: sessionB.id,
+            catalogDigest,
+            expiresAt: future,
+          },
+        },
+        now,
+        'Native client session revoked or expired',
+      ),
+    ).rejects.toThrow(NativeAuthError)
+
+    // 4. Fail closed when client session itself was terminated/revoked.
+    await db
+      .update(nativeMobileSessions)
+      .set({ generation: 1 })
+      .where(eq(nativeMobileSessions.id, sessionB.id))
+    await db
+      .update(nativeMcpClientSessions)
+      .set({ revokedAt: new Date(now - 1_000).toISOString() })
+      .where(eq(nativeMcpClientSessions.id, clientSessionId))
+
+    await expect(
+      verifyClientSessionSuccession(
+        db,
+        {
+          clientSessionId,
+          workspaceId: wsId,
+          delegationId,
+          identityId,
+          session: {
+            workspaceId: wsId,
+            bridgeId,
+            generation: 1,
+            sessionId: sessionB.id,
+            catalogDigest,
+            expiresAt: future,
+          },
+        },
+        now,
+        'Native client session revoked or expired',
+      ),
+    ).rejects.toThrow(NativeAuthError)
   })
 })

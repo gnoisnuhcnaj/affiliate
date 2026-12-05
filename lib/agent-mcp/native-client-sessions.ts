@@ -27,6 +27,40 @@ export class NativeConnectorUnavailableError extends Error {
   }
 }
 
+/**
+ * Seamless Plug-and-Play bridge session continuity (ADR-0084):
+ * When a paired Windows connector restarts or replugs USB, `registerCatalog` revokes the
+ * previous `native_mobile_sessions` row and inserts a fresh one for the exact same
+ * `(workspaceId, bridgeId, generation, catalogDigest)`. If exactly one unrevoked,
+ * non-expired successor exists, resolve to it so active 12h MCP client sessions survive
+ * reboots/replugs without 503 interruptions. Fails closed if the bridge is offline,
+ * re-paired (`generation` changed), or the 34-tool `catalogDigest` changed.
+ */
+export async function resolveLiveConnectorSession(
+  tx: DbConnection,
+  selected: typeof nativeMobileSessions.$inferSelect,
+  now: number,
+): Promise<typeof nativeMobileSessions.$inferSelect> {
+  if (!selected.revokedAt && Date.parse(selected.expiresAt) > now) {
+    return selected
+  }
+  const liveRows = await tx
+    .select()
+    .from(nativeMobileSessions)
+    .where(
+      and(
+        eq(nativeMobileSessions.workspaceId, selected.workspaceId),
+        eq(nativeMobileSessions.bridgeId, selected.bridgeId),
+        eq(nativeMobileSessions.generation, selected.generation),
+        eq(nativeMobileSessions.catalogDigest, selected.catalogDigest),
+        isNull(nativeMobileSessions.revokedAt),
+        sql`${nativeMobileSessions.expiresAt}::timestamptz > ${new Date(now).toISOString()}::timestamptz`,
+      ),
+    )
+    .limit(2)
+  return liveRows.length === 1 ? liveRows[0] : selected
+}
+
 /** Authenticated server-side MCP session handles. No bearer token or raw session handle is stored. */
 export function createNativeClientSessionStore(db: DbConnection, origin: string) {
   async function authenticated<T>(token: string, run: (tx: DbConnection, context: Awaited<ReturnType<typeof resolveAgentCredential>>, delegationId: string) => Promise<T>, now: number): Promise<T> {
@@ -97,7 +131,8 @@ export function createNativeClientSessionStore(db: DbConnection, origin: string)
         if (!row || row.revokedAt || !(Date.parse(row.expiresAt) > now)) return null
         const [selected] = await tx.select().from(nativeMobileSessions).where(and(eq(nativeMobileSessions.workspaceId, context.workspaceId), eq(nativeMobileSessions.id, row.connectorSessionId)))
         if (!selected) throw new NativeConnectorUnavailableError('Native connector session unavailable')
-        const bound = nativeSessionSchema.parse({ workspaceId: selected.workspaceId, bridgeId: selected.bridgeId, generation: selected.generation, sessionId: selected.id, catalogDigest: selected.catalogDigest, expiresAt: selected.expiresAt })
+        const activeRow = await resolveLiveConnectorSession(tx, selected, now)
+        const bound = nativeSessionSchema.parse({ workspaceId: activeRow.workspaceId, bridgeId: activeRow.bridgeId, generation: activeRow.generation, sessionId: activeRow.id, catalogDigest: activeRow.catalogDigest, expiresAt: activeRow.expiresAt })
         await connector(tx, bound, now)
         await approvedBridge(tx, context.workspaceId, delegationId, bound.bridgeId)
         return { clientSessionId: row.id, connectorSession: bound }

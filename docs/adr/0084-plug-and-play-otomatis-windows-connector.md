@@ -36,6 +36,10 @@ Untuk PC farm HP kantor yang sudah dipasangkan secara privat lewat Windows DPAPI
    - Tombol terpisah `Aktifkan Auto Upload Terjadwal` yang sebelumnya saling eksklusif dihapus dari tray; menu tray internal cukup menampilkan satu toggle terpadu **Aktifkan Kontrol Agent / Matikan Kontrol Agent**.
    - Menekan **Matikan Kontrol Agent** menetapkan `manualPaused = true` dan menghentikan watcher plug-and-play sampai operator menekan **Aktifkan Kontrol Agent** kembali atau melakukan pairing ulang.
 
+4. **Kontinuitas Sesi `mcp-session-id` Lintas Restart Konektor (Sisi Server):**
+   - Saat PC Windows dinyalakan ulang atau kabel USB dicabut-colok, konektor memanggil `registerCatalog` yang mencabut baris `native_mobile_sessions` lama dan membuat baris baru.
+   - `resolveLiveConnectorSession` (`lib/agent-mcp/native-client-sessions.ts`) dan `verifyClientSessionSuccession` (`lib/agent-mcp/native-user-runtime.ts`) meneruskan sesi `mcp-session-id` aktif milik klien MCP (Antigravity/Claude Code/Codex) ke sesi konektor baru **hanya** bila keempat kunci cocok persis: `workspaceId`, `bridgeId`, `generation`, dan `catalogDigest`. Jika konektor benar-benar offline, di-pairing ulang (`generation` berubah), katalog 34 tool berubah (`catalogDigest` berbeda), atau sesi klien telah dicabut (`revokedAt`), server tetap menolak fail-closed.
+
 ## Batas Keamanan & Isolasi Customer
 
 - **Customer build (`--customer`, `CUSTOMER_STATUS_BUILD=true`) tidak berubah sedikit pun:** `nativeControlMode` dikompilasi menjadi `false`, sehingga `schedulePlugAndPlayWatch`, `startNativeControl`, dan `attachAutoUploadToSharedMcp` tidak pernah dijalankan; build customer tetap 100% status-only untuk `https://affiliate.livougroup.com`.
