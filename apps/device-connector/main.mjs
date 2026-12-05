@@ -1,4 +1,4 @@
-import { app, Tray, Menu, dialog, nativeImage, safeStorage, shell } from 'electron'
+import { app, Tray, Menu, dialog, nativeImage, powerSaveBlocker, safeStorage, shell } from 'electron'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { lstat, mkdir, readFile } from 'node:fs/promises'
@@ -16,6 +16,10 @@ import { recoverRead } from '../../connector/core/read-recovery.ts'
 import { createWorkspaceInventoryReporter } from '../../connector/core/workspace-inventory-reporter.ts'
 import { createInventoryCredentialStore } from '../../connector/core/inventory-credential-store.ts'
 import { createWorkspaceInventoryClient } from '../../connector/core/workspace-inventory.ts'
+import { createAdbCommandRunner, createMobileMediaStager, sweepStaleLocalStaging } from '../../connector/core/mobile-media-transfer.ts'
+import { probeAndroidDeviceTelemetry, readAndroidClipboardText, sweepOrphanRemoteUploadDirs, wakeAndPrepareAndroidDevice } from '../../connector/core/mobile-device-health.ts'
+import { captureMobileFailureScreenshot, createDefaultMobileMcpUploadDriver, createSerializedMobileToolTransport, createSharedNativeMcp } from '../../connector/core/mobile-platform-uploader.ts'
+import { createMobileUploadJobsClient, createMultiDeviceUploadScheduler } from '../../connector/core/mobile-upload-scheduler.ts'
 import { cachedAdb, installAdb } from './managed-adb.mjs'
 
 // Replaced at bundle time, not a runtime switch a customer can override.
@@ -24,7 +28,7 @@ const customerStatus = typeof CUSTOMER_STATUS_BUILD !== 'undefined' && CUSTOMER_
 const nativeControlBuild = typeof NATIVE_CONTROL_BUILD !== 'undefined' && NATIVE_CONTROL_BUILD
 const stagingInventoryMode = !customerStatus && process.argv.includes('--workspace-inventory-test')
 const internalInventoryMode = customerStatus || !stagingInventoryMode
-// Native control is never enabled in the customer/status build, auto-resume, or startup.
+// Native control is never enabled in the customer/status build or staging inventory mode.
 const nativeControlMode = !customerStatus && !stagingInventoryMode
 
 const inventoryPairingSchema = z.strictObject({
@@ -39,6 +43,8 @@ const require = createRequire(path.join(app.getAppPath(), 'package.json'))
 let tray, runner, mcp, active, timer, root, adbExecutable, sessionAbort
 let readyForExit = false, stopping = false, operationBusy = false, status = 'Belum berjalan'
 let nativeMcp, nativeRunner, nativeTimer, nativeAbort, nativeStatus
+let autoUploadScheduler, autoUploadMcp, autoUploadTimer, autoUploadAbort, autoUploadPowerBlockerId
+let manualPaused = false, plugAndPlayTimer
 
 function validateOrigin(value) {
   const url = new URL(value)
@@ -262,7 +268,7 @@ async function connectAndPair() {
     const ready = await dialog.showMessageBox({
       type: 'info',
       title: 'Hubungkan HP ke Affiliate',
-      message: '1. Di website: Account → Koneksi perangkat → Buat pairing Windows, lalu unduh berkas pairing.\n2. Colok satu HP Android dengan kabel data. Aktifkan USB debugging dan izinkan PC ini pada HP.\n3. Klik Lanjutkan untuk memeriksa USB dan memilih berkas pairing.',
+      message: '1. Di website: Account → Koneksi perangkat → Buat pairing Windows, lalu unduh berkas pairing.\n2. Colok HP Android dengan kabel data (bisa lebih dari 1 HP sekaligus). Aktifkan USB debugging dan izinkan PC ini pada setiap HP.\n3. Klik Lanjutkan untuk memeriksa USB dan memilih berkas pairing.',
       buttons: ['Lanjutkan', 'Nanti'],
       defaultId: 0,
       cancelId: 1,
@@ -296,13 +302,26 @@ async function reportInventory() {
     const signal = sessionAbort.signal
     const inventory = await mcp.listDevices(async () => signal.throwIfAborted(), signal)
     const online = inventory.filter(device => device.state === 'online')
-    if (online.length !== 1) throw new Error('Hubungkan tepat satu Android fisik yang telah diotorisasi.')
-    const device = online[0]
+    if (online.length === 0) throw new Error('Hubungkan minimal satu Android fisik yang telah diotorisasi.')
+    let device = online[0]
+    if (online.length > 1) {
+      const pick = await dialog.showMessageBox({
+        type: 'question',
+        title: 'Pilih HP utama untuk Pairing PC',
+        message: `Terdeteksi ${online.length} HP Android online di PC ini. Pilih satu HP utama untuk mengikat koneksi Windows ini (semua HP lain tetap boleh tercolok dan otomatis ikut terbaca di scheduler):`,
+        buttons: [...online.map(item => `${item.name} (${item.id})`), 'Batal'],
+        defaultId: 0,
+        cancelId: online.length,
+        noLink: true,
+      })
+      if (pick.response < 0 || pick.response >= online.length) return
+      device = online[pick.response]
+    }
     const consent = await dialog.showMessageBox({
       type: 'question',
       title: 'Hubungkan perangkat Android?',
       message: `Perangkat: ${device.name}\nServer: ${pairing.origin}\n\nKoneksi awal hanya melaporkan identitas dan status perangkat.${internalInventoryMode ? '\n\nKoneksi tersimpan hanya untuk HP ini.' : ''}`,
-      ...(autoAvailable() && { checkboxLabel: 'Sambungkan otomatis saat saya masuk Windows', checkboxChecked: false }),
+      ...(autoAvailable() && { checkboxLabel: 'Sambungkan otomatis saat saya masuk Windows', checkboxChecked: Boolean(nativeControlMode) }),
       buttons: ['Batal', 'Hubungkan'],
       defaultId: 0,
       cancelId: 0,
@@ -312,7 +331,7 @@ async function reportInventory() {
     signal.throwIfAborted()
     const fresh = await mcp.listDevices(async () => signal.throwIfAborted(), signal)
     const present = fresh.filter(item => item.state === 'online')
-    if (present.length !== 1 || present[0].id !== device.id) throw new Error('Perangkat berubah; pairing dibatalkan.')
+    if (!present.some(item => item.id === device.id)) throw new Error('Perangkat berubah; pairing dibatalkan.')
     signal.throwIfAborted()
     const { token } = await client.pair(pairing.code)
     if (internalInventoryMode) {
@@ -325,6 +344,7 @@ async function reportInventory() {
     signal.throwIfAborted()
     await beginInventory(client, token, device.id)
     reporting = true
+    if (nativeControlMode && typeof schedulePlugAndPlayWatch === 'function') schedulePlugAndPlayWatch(250, true)
   } finally { if (!reporting) await stop() }
 }
 
@@ -385,7 +405,13 @@ async function nativeStatusTick() {
     const report = await state.reporter.runOnce(state.signal)
     delay = report.delay
   } catch (error) {
-    if (!stopping && !state.signal.aborted) { status = connectorDiagnostic(error).message; await stop(false) }
+    if (!stopping && !state.signal.aborted) {
+      status = connectorDiagnostic(error).message
+      await stop(false)
+      if (!stopping && !(typeof manualPaused === 'boolean' && manualPaused) && typeof schedulePlugAndPlayWatch === 'function') {
+        schedulePlugAndPlayWatch(5000)
+      }
+    }
     return
   }
   if (nativeStatus === state && !stopping) state.timer = setTimeout(() => { void nativeStatusTick() }, delay)
@@ -398,10 +424,24 @@ async function nativeTick() {
   try {
     const report = await active
     delay = report.delay
-    if (!stopping) { status = report.status === 'acknowledged' ? 'Kontrol agent aktif · perintah selesai' : 'Kontrol agent aktif · menunggu perintah'; updateTray() }
+    if (!stopping) {
+      if (report.status === 'acknowledged') {
+        status = 'Siap otomatis · Kontrol Agent aktif · perintah selesai'
+        updateTray()
+      } else if (!status.includes('mengunggah')) {
+        status = 'Siap otomatis · Kontrol Agent & Auto Upload aktif'
+        updateTray()
+      }
+    }
   } catch (error) {
     // Unknown/aborted native outcomes stop the loop; receipts and the host lock stay for reconciliation.
-    if (!stopping) { status = connectorDiagnostic(error).message; await stop(false) }
+    if (!stopping) {
+      status = connectorDiagnostic(error).message
+      await stop(false)
+      if (!stopping && !(typeof manualPaused === 'boolean' && manualPaused) && typeof schedulePlugAndPlayWatch === 'function') {
+        schedulePlugAndPlayWatch(5000)
+      }
+    }
     return
   } finally { active = undefined }
   if (nativeRunner && !stopping) nativeTimer = setTimeout(() => { void nativeTick() }, delay)
@@ -409,6 +449,7 @@ async function nativeTick() {
 
 async function startNativeControl() {
   if (!nativeControlMode || stopping || nativeRunner || nativeMcp) return
+  if (typeof manualPaused === 'boolean') manualPaused = false
   // Release the status-only reporter before the native transport takes over; pairing is unchanged.
   if (runner) await stop()
   if (active) return
@@ -435,23 +476,14 @@ async function startNativeControl() {
   try {
     await native.connect(signal)
     nativeMcp = native
-    await requireNativeDevice(native, saved.selectedSerial, signal)
-    const consent = await dialog.showMessageBox({
-      type: 'warning',
-      title: 'Aktifkan Kontrol Agent?',
-      message: `Izinkan agent mengontrol perangkat ${saved.selectedSerial} melalui ${origin} (tap, ketik, buka aplikasi, rekam layar, dan file di folder kerja khusus agent)?`,
-      buttons: ['Batal', 'Aktifkan'],
-      defaultId: 0,
-      cancelId: 0,
-      noLink: true,
-    })
-    if (consent.response !== 1) return
+    const sharedNative = typeof createSharedNativeMcp === 'function' ? createSharedNativeMcp(native) : native
+    await requireNativeDevice(sharedNative, saved.selectedSerial, signal)
     signal.throwIfAborted()
     const client = createNativeControlClient({ endpoint: `${origin}/api/internal-native`, credential: saved.token })
     const directory = path.join(root, 'native-control')
     const candidate = createNativeControlRunner({
       client,
-      transport: native,
+      transport: sharedNative,
       selectedSerial: saved.selectedSerial,
       store: new FileCommandStore(path.join(directory, 'command-receipts')),
       lock: createNativeHostLock(directory),
@@ -465,11 +497,15 @@ async function startNativeControl() {
     await candidate.start(signal)
     nativeRunner = candidate
     await startNativeStatusHeartbeat(saved, origin)
+    if (typeof attachAutoUploadToSharedMcp === 'function') {
+      await attachAutoUploadToSharedMcp(sharedNative, saved, origin, workspaceDir, signal).catch(() => {})
+    }
     started = true
-    status = 'Kontrol agent aktif · menunggu perintah'; updateTray()
+    status = 'Siap otomatis · Kontrol Agent & Auto Upload aktif'; updateTray()
     void nativeTick()
   } finally {
     if (!started) {
+      if (typeof stopAutoUploadInternal === 'function') await stopAutoUploadInternal(false).catch(() => {})
       nativeRunner = undefined
       nativeAbort?.abort()
       nativeAbort = undefined
@@ -482,9 +518,181 @@ async function startNativeControl() {
 }
 
 async function stopNativeControl() {
+  manualPaused = true
+  clearTimeout(plugAndPlayTimer)
+  plugAndPlayTimer = undefined
   await stop()
-  status = 'Kontrol agent dimatikan'
+  status = 'Kontrol agent dijeda manual'
   updateTray()
+}
+
+function parseAutoUploadAndroidDevices(result) {
+  if (result.isError) throw new Error('Daftar perangkat Mobile MCP gagal dibaca')
+  const content = result.content
+  if (!Array.isArray(content) || content.length !== 1 || content[0]?.type !== 'text' || typeof content[0].text !== 'string') {
+    throw new Error('Format daftar perangkat Mobile MCP tidak valid')
+  }
+  const listed = z.object({
+    devices: z.array(
+      z.object({
+        id: z.string().min(1).max(128),
+        name: z.string().min(1).max(100).optional(),
+        platform: z.string(),
+        type: z.string(),
+        state: z.string(),
+      }).passthrough(),
+    ).max(64),
+  }).passthrough().parse(JSON.parse(content[0].text))
+  return listed.devices
+    .filter(device => device.platform === 'android' && device.type === 'real')
+    .map(device => ({
+      id: device.id,
+      name: (device.name ?? device.id).trim().slice(0, 100) || device.id,
+      state: device.state === 'online' ? 'online' : 'offline',
+    }))
+}
+
+async function autoUploadTick() {
+  const scheduler = autoUploadScheduler
+  const abort = autoUploadAbort
+  if (!scheduler || !abort || stopping) return
+  try {
+    await scheduler.runTick(abort.signal)
+  } catch (error) {
+    if (!stopping && !abort.signal.aborted) {
+      status = connectorDiagnostic(error).message
+      await stop(false)
+      if (!stopping && !(typeof manualPaused === 'boolean' && manualPaused) && typeof schedulePlugAndPlayWatch === 'function') {
+        schedulePlugAndPlayWatch(5000)
+      }
+    }
+    return
+  }
+  if (autoUploadScheduler === scheduler && !stopping && !abort.signal.aborted) {
+    autoUploadTimer = setTimeout(() => { void autoUploadTick() }, 15_000)
+  }
+}
+
+async function stopAutoUploadInternal(waitForActive = true) {
+  clearTimeout(autoUploadTimer)
+  autoUploadTimer = undefined
+  const scheduler = autoUploadScheduler
+  autoUploadScheduler = undefined
+  scheduler?.stop()
+  autoUploadAbort?.abort()
+  autoUploadAbort = undefined
+  if (waitForActive && scheduler) await scheduler.waitForIdle().catch(() => {})
+  if (
+    autoUploadPowerBlockerId !== undefined &&
+    typeof powerSaveBlocker !== 'undefined' &&
+    typeof powerSaveBlocker?.stop === 'function'
+  ) {
+    try {
+      if (!powerSaveBlocker.isStarted || powerSaveBlocker.isStarted(autoUploadPowerBlockerId)) {
+        powerSaveBlocker.stop(autoUploadPowerBlockerId)
+      }
+    } catch {}
+  }
+  autoUploadPowerBlockerId = undefined
+  const mcpInstance = autoUploadMcp
+  autoUploadMcp = undefined
+  await mcpInstance?.close().catch(() => {})
+}
+
+async function attachAutoUploadToSharedMcp(sharedNative, saved, origin, _workspaceDir, signal) {
+  if (!nativeControlMode || stopping || autoUploadScheduler) return
+  const stagingRoot = path.join(root, 'mobile-upload-staging')
+  await mkdir(stagingRoot, { recursive: true, mode: 0o700 })
+  const stagingStat = await lstat(stagingRoot)
+  if (!stagingStat.isDirectory() || stagingStat.isSymbolicLink()) throw new Error('Folder staging media tidak aman')
+  await sweepStaleLocalStaging(stagingRoot).catch(() => 0)
+
+  const abort = autoUploadAbort = new AbortController()
+  const onParentAbort = () => abort.abort(signal?.reason)
+  if (signal) {
+    if (signal.aborted) abort.abort(signal.reason)
+    else signal.addEventListener('abort', onParentAbort, { once: true })
+  }
+  const uploadSignal = abort.signal
+  // Co-hosted mode shares nativeMcp; stopAutoUploadInternal must never close nativeMcp directly.
+  autoUploadMcp = undefined
+  let started = false
+  try {
+    const invokeTool = createSerializedMobileToolTransport(sharedNative)
+    const listAndroidDevices = async (listSignal) =>
+      parseAutoUploadAndroidDevices(await invokeTool('', 'mobile_list_available_devices', {}, listSignal))
+    const initialDevices = await listAndroidDevices(uploadSignal)
+    const onlineDevices = initialDevices.filter(device => device.state === 'online')
+    uploadSignal.throwIfAborted()
+
+    const runAdb = createAdbCommandRunner(adbExecutable)
+    // Sweep abandoned staging directories from prior unexpected shutdowns across all attached phones.
+    await Promise.all(
+      onlineDevices.map(item => sweepOrphanRemoteUploadDirs(runAdb, item.id, uploadSignal).catch(() => {})),
+    )
+
+    const inventoryClient = createWorkspaceInventoryClient(origin, saved.bridgeId, fetch, 'internal')
+    const jobsClient = createMobileUploadJobsClient({ origin, credential: saved.token, fetch })
+    const mediaStager = createMobileMediaStager({
+      origin,
+      credential: saved.token,
+      stagingRoot,
+      runAdb,
+      fetch,
+    })
+    const uploadDriver = createDefaultMobileMcpUploadDriver(invokeTool, {
+      readDeviceClipboard: (serial, clipSignal) => readAndroidClipboardText(runAdb, serial, clipSignal),
+    })
+    const candidate = createMultiDeviceUploadScheduler({
+      jobsClient,
+      mediaStager,
+      listDevices: listAndroidDevices,
+      uploadDriver,
+      heartbeatDevices: (devices, heartbeatSignal) =>
+        inventoryClient.heartbeatDevices(saved.token, devices, heartbeatSignal),
+      collectDeviceTelemetry: (serials, telemetrySignal) =>
+        Promise.all(
+          serials.map(serial => probeAndroidDeviceTelemetry(runAdb, serial, telemetrySignal)),
+        ),
+      prepareDevice: (job, prepSignal) =>
+        wakeAndPrepareAndroidDevice(runAdb, job.deviceSerial, {
+          checkStorage: job.jobKind !== 'tiktok_cart',
+          signal: prepSignal,
+        }),
+      captureFallbackScreenshot: (serial) => captureMobileFailureScreenshot(invokeTool, serial),
+      onStatusChange: (nextStatus) => {
+        if (!stopping && autoUploadScheduler === candidate && nextStatus.includes('mengunggah')) {
+          status = `Siap otomatis · ${nextStatus}`
+          updateTray()
+        }
+      },
+    })
+    if (typeof powerSaveBlocker !== 'undefined' && typeof powerSaveBlocker?.start === 'function') {
+      autoUploadPowerBlockerId = powerSaveBlocker.start('prevent-app-suspension')
+    }
+    autoUploadScheduler = candidate
+    try {
+      await candidate.runTick(uploadSignal)
+    } catch (error) {
+      if (uploadSignal.aborted) throw error
+    }
+    started = true
+    autoUploadTimer = setTimeout(() => { void autoUploadTick() }, 15_000)
+  } finally {
+    if (!started) {
+      signal?.removeEventListener('abort', onParentAbort)
+      await stopAutoUploadInternal(false)
+    }
+  }
+}
+
+async function startAutoUploadScheduler() {
+  manualPaused = false
+  await startNativeControl()
+}
+
+async function stopAutoUploadScheduler() {
+  await stopNativeControl()
 }
 
 async function tick() {
@@ -502,7 +710,8 @@ async function tick() {
 }
 
 async function stop(waitForActive = true) {
-  stopping = true; sessionAbort?.abort(); clearTimeout(timer); runner?.stop(); runner = undefined
+  stopping = true; clearTimeout(plugAndPlayTimer); plugAndPlayTimer = undefined
+  sessionAbort?.abort(); clearTimeout(timer); runner?.stop(); runner = undefined
   // Native control shares the stop switch: abort polling, close the native transport and the
   // status-only readback. Receipts and an uncertain host lock are deliberately preserved.
   nativeAbort?.abort(); nativeAbort = undefined; clearTimeout(nativeTimer); nativeTimer = undefined
@@ -510,6 +719,7 @@ async function stop(waitForActive = true) {
   const statusState = nativeStatus; nativeStatus = undefined
   if (statusState) { clearTimeout(statusState.timer); await statusState.readback.close().catch(() => {}) }
   await nativeMcp?.close(); nativeMcp = undefined
+  if (typeof stopAutoUploadInternal === 'function') await stopAutoUploadInternal(waitForActive)
   await mcp?.close(); mcp = undefined
   if (waitForActive) await active?.catch(() => {})
   stopping = false; updateTray()
@@ -551,6 +761,96 @@ async function diagnoseAdb() {
   await dialog.showMessageBox({ type: 'info', title: 'Diagnosis USB (tanpa membaca layar)', message })
 }
 
+function schedulePlugAndPlayWatch(delayMs = 5000, clearManualPause = false) {
+  if (!nativeControlMode || stopping) return
+  if (clearManualPause) manualPaused = false
+  if (manualPaused) return
+  clearTimeout(plugAndPlayTimer)
+  plugAndPlayTimer = setTimeout(() => {
+    plugAndPlayTimer = undefined
+    void plugAndPlayWatchTick()
+  }, delayMs)
+}
+
+async function plugAndPlayWatchTick() {
+  if (!nativeControlMode || manualPaused || stopping || nativeRunner || nativeMcp) return
+  if (operationBusy) {
+    schedulePlugAndPlayWatch(5000)
+    return
+  }
+  if (!safeStorage.isEncryptionAvailable()) {
+    status = 'Enkripsi DPAPI Windows tidak tersedia'
+    updateTray()
+    return
+  }
+  const saved = await createInventoryCredentialStore(root, safeStorage).load().catch(() => null)
+  if (!saved) {
+    status = 'Belum ada HP terhubung · klik Hubungkan Perangkat (Pairing)...'
+    updateTray()
+    return
+  }
+  try {
+    await verifySavedAdb(saved, Boolean(saved.autoResumeAdbHash))
+  } catch (error) {
+    status = connectorDiagnostic(error).message
+    updateTray()
+    return
+  }
+  if (autoAvailable() && !saved.autoResumeAdbHash) {
+    await changeAutoResume(true).catch(() => {})
+  }
+  const lockPath = path.join(root, 'native-control', 'native-host.lock')
+  const lockExists = await lstat(lockPath).then(() => true, (err) => err?.code !== 'ENOENT')
+  if (lockExists) {
+    status = 'Kunci sesi sebelumnya tertahan · periksa HP terlebih dahulu'
+    updateTray()
+    return
+  }
+  if (!/^[A-Za-z0-9_.:-]{1,128}$/.test(saved.selectedSerial) || saved.selectedSerial.startsWith('-')) {
+    status = 'Serial perangkat tersimpan tidak valid'
+    updateTray()
+    return
+  }
+  let usbReady = false
+  try {
+    const { stdout } = await exec(saved.adbExecutable, ['-s', saved.selectedSerial, 'get-state'], {
+      shell: false,
+      windowsHide: true,
+      timeout: 4000,
+      maxBuffer: 4096,
+    })
+    usbReady = stdout.trim() === 'device'
+  } catch {
+    usbReady = false
+  }
+  if (manualPaused || stopping || nativeRunner || nativeMcp) return
+  if (!usbReady) {
+    status = 'Siap otomatis · menunggu HP dicolokkan ke USB...'
+    updateTray()
+    schedulePlugAndPlayWatch(5000)
+    return
+  }
+  if (operationBusy) {
+    schedulePlugAndPlayWatch(5000)
+    return
+  }
+  operationBusy = true
+  updateTray()
+  try {
+    await startNativeControl()
+  } catch (error) {
+    await stop(false)
+    status = connectorDiagnostic(error).message
+    const lockAfterError = await lstat(lockPath).then(() => true, (err) => err?.code !== 'ENOENT')
+    if (!lockAfterError && !manualPaused && !stopping) {
+      schedulePlugAndPlayWatch(5000)
+    }
+  } finally {
+    operationBusy = false
+    updateTray()
+  }
+}
+
 function updateTray() {
   if (!tray) return
   const idle = !stopping && !operationBusy
@@ -575,7 +875,7 @@ function updateTray() {
 }
 
 app.on('window-all-closed', () => {})
-app.on('before-quit', event => { if (!readyForExit) { event.preventDefault(); void stop().finally(() => { readyForExit = true; app.quit() }) } })
+app.on('before-quit', event => { if (!readyForExit) { event.preventDefault(); manualPaused = true; void stop().finally(() => { readyForExit = true; app.quit() }) } })
 if (!app.requestSingleInstanceLock()) app.quit()
 else app.whenReady().then(async () => {
   if (process.platform !== 'win32') throw new Error('Connector ini hanya untuk Windows')
@@ -586,7 +886,8 @@ else app.whenReady().then(async () => {
   }
   const icon = nativeImage.createFromBitmap(pixels, { width: 16, height: 16, scaleFactor: 1 })
   tray = new Tray(icon); updateTray()
-  if (autoAvailable() && process.argv.includes('--resume-status')) guarded(() => resumeInventory(true))()
+  if (nativeControlMode) schedulePlugAndPlayWatch(0)
+  else if (autoAvailable() && process.argv.includes('--resume-status')) guarded(() => resumeInventory(true))()
   else if (customerStatus) guarded(async () => {
     if (await createInventoryCredentialStore(root, safeStorage).load()) await resumeInventory()
     else await connectAndPair()

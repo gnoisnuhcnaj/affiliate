@@ -82,5 +82,22 @@ export function createWorkspaceInventoryClient(origin: string, bridgeId: string,
       const devices = selected.map(device => ({ serial, name: z.string().trim().min(1).max(100).parse(device.name), state: deviceState.parse(device.state) === 'online' ? 'device' : 'offline' }))
       await post({ action: 'heartbeat', devices }, ok, token, signal)
     },
+    async heartbeatDevices(token: string, inventory: readonly InventoryDevice[], signal?: AbortSignal) {
+      if (!tokenMatches(token)) throw new Error('Invalid inventory credential')
+      const seen = new Set<string>()
+      const devices: Array<{ serial: string; name: string; state: 'device' | 'offline' }> = []
+      for (const device of inventory) {
+        const serial = serialSchema.parse(device.id)
+        if (seen.has(serial)) continue
+        seen.add(serial)
+        devices.push({
+          serial,
+          name: z.string().trim().min(1).max(100).parse(device.name),
+          state: deviceState.parse(device.state) === 'online' ? 'device' : 'offline',
+        })
+        if (devices.length >= 32) break
+      }
+      await post({ action: 'heartbeat', devices }, ok, token, signal)
+    },
   }
 }
