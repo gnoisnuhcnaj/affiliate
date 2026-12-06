@@ -20,6 +20,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { AUTO_SCHEDULE_TIKTOK_CART_API } from '@/lib/api-paths'
 import { businessDateToday } from '@/lib/day-window'
+import { getBrokenDeviceSlotIssue } from '@/lib/device-slot-types'
 import {
   DEFAULT_TIKTOK_ORGANIC_MIN_DAYS,
   DEFAULT_TIKTOK_ORGANIC_MIN_VIEWS,
@@ -499,10 +500,18 @@ export function TikTokCartScheduleSheet({
 
                           <div className="flex flex-wrap items-center gap-2 text-xs">
                             {item.deviceSlot ? (
-                              <span className="inline-flex items-center gap-1 rounded border border-border bg-muted/40 px-2 py-0.5">
-                                <SmartphoneIcon className="size-3 text-muted-foreground" aria-hidden="true" />
-                                {item.deviceSlot.deviceName} · Slot {item.deviceSlot.slotNumber}/2
-                              </span>
+                              <>
+                                <span className="inline-flex items-center gap-1 rounded border border-border bg-muted/40 px-2 py-0.5">
+                                  <SmartphoneIcon className="size-3 text-muted-foreground" aria-hidden="true" />
+                                  {item.deviceSlot.deviceName} · Slot {item.deviceSlot.slotNumber}/2
+                                </span>
+                                {item.eligibility === 'device_session_issue' && (
+                                  <Badge variant="destructive-light" size="xs">
+                                    {getBrokenDeviceSlotIssue(item.deviceSlot, 'TikTok')?.shortBadge ??
+                                      'Perlu Cek HP'}
+                                  </Badge>
+                                )}
+                              </>
                             ) : (
                               <Badge variant="destructive-light" size="xs">
                                 Belum terikat ke HP
@@ -536,6 +545,13 @@ export function TikTokCartScheduleSheet({
 
                           {item.activeJob?.failureMessage && (
                             <p className="text-xs text-destructive">{item.activeJob.failureMessage}</p>
+                          )}
+
+                          {item.eligibility === 'device_session_issue' && (
+                            <p className="text-xs text-destructive">
+                              {getBrokenDeviceSlotIssue(item.deviceSlot, 'TikTok')?.message ??
+                                'Sesi TikTok di HP bermasalah — cek halaman Accounts → Koneksi perangkat.'}
+                            </p>
                           )}
 
                           {item.eligibility === 'missing_post_url' && (

@@ -16,6 +16,7 @@ import {
 import { normalizeUsername } from './auto-schedule'
 import { cartCountIsComplete } from './cart-status'
 import { BUSINESS_TIMEZONE } from './day-window'
+import { getBrokenDeviceSlotIssue } from './device-slot-types'
 import {
   DEVICE_ACCOUNT_BLOCK_MINUTES,
   findConflictingDeviceEntry,
@@ -247,6 +248,7 @@ export async function listPendingTikTokCartItems(
       platform: 'tiktok',
       username: row.accountUsername,
     })
+    const brokenSlot = getBrokenDeviceSlotIssue(deviceSlot, 'TikTok')
     const hasPostUrl = /^https?:\/\//i.test(row.linkUpload.trim())
     const eligibility: PendingTikTokCartEligibility =
       tiktokCartStatus === 'unreviewed'
@@ -255,9 +257,11 @@ export async function listPendingTikTokCartItems(
           ? 'account_not_ready'
           : !deviceSlot
             ? 'no_device_slot'
-            : !hasPostUrl
-              ? 'missing_post_url'
-              : 'ready_to_schedule'
+            : brokenSlot
+              ? 'device_session_issue'
+              : !hasPostUrl
+                ? 'missing_post_url'
+                : 'ready_to_schedule'
 
     const job = latestJobByUpload.get(row.unggahanId)
     const daysSinceUpload = computeDaysSinceUpload(row.uploadedAt, now)
@@ -373,6 +377,14 @@ export async function scheduleTikTokCartJob(
     return {
       ok: false,
       error: `Akun @${account.username.replace(/^@+/, '')} belum terpasang pada slot HP di Koneksi perangkat`,
+      statusCode: 400,
+    }
+  }
+  const brokenSlot = getBrokenDeviceSlotIssue(deviceSlot, 'TikTok')
+  if (brokenSlot) {
+    return {
+      ok: false,
+      error: brokenSlot.message,
       statusCode: 400,
     }
   }

@@ -9,6 +9,7 @@ export type PendingTikTokCartEligibility =
   | 'account_unreviewed'
   | 'account_not_ready'
   | 'no_device_slot'
+  | 'device_session_issue'
   | 'missing_post_url'
 
 export type TikTokOrganicMaturityStatus = 'mature' | 'warming'

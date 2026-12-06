@@ -11,6 +11,7 @@ import {
 import { ensureQueueRowForPlatform } from './api-auto-schedule'
 import { normalizeUsername } from './auto-schedule'
 import { BUSINESS_TIMEZONE } from './day-window'
+import { getBrokenDeviceSlotIssue } from './device-slot-types'
 import { dispatchQueueMain } from './provider-dispatch'
 import {
   DEVICE_SCHEDULE_BUFFER_MINUTES,
@@ -19,7 +20,7 @@ import {
   normalizeFutureScheduledAt,
 } from './publication-scheduling'
 import { listActiveDeviceScheduleEntries } from './tiktok-cart-scheduling'
-import { getAccountDeviceSlotMap } from './workspaces/device-account-slots'
+import { getAccountDeviceSlotMap, lookupDeviceSlot } from './workspaces/device-account-slots'
 
 export const SCHEDULE_ALL_PLATFORM_ORDER = ['tiktok', 'instagram', 'facebook', 'shopee'] as const
 
@@ -41,6 +42,10 @@ export type ScheduleAllPlatformsResult =
       blockStartAt: string
       deviceName: string
       scheduled: ScheduleAllPlatformItem[]
+      skippedPlatforms?: Array<{
+        platform: (typeof SCHEDULE_ALL_PLATFORM_ORDER)[number]
+        reason: string
+      }>
     }
   | {
       ok: false
@@ -101,11 +106,14 @@ export async function scheduleAllPlatformsForContent(
       .where(and(eq(autoScheduleQueue.contentId, content.id), eq(autoScheduleStages.kind, 'main'))),
   ])
 
-  const availablePlatforms = new Set(
-    allActiveAccounts
-      .filter((acc) => normalizeUsername(acc.username) === identity)
-      .map((acc) => acc.platform),
-  )
+  const accountByPlatform = new Map<string, { id: string; platform: string; username: string }>()
+  for (const acc of allActiveAccounts) {
+    if (normalizeUsername(acc.username) !== identity) continue
+    if (!accountByPlatform.has(acc.platform)) {
+      accountByPlatform.set(acc.platform, acc)
+    }
+  }
+  const availablePlatforms = new Set(accountByPlatform.keys())
   const publishedPlatforms = new Set(existingUploads.map((row) => row.platform))
   const busyPlatforms = new Set(
     existingStages
@@ -113,18 +121,47 @@ export async function scheduleAllPlatformsForContent(
       .map((row) => row.platform),
   )
 
-  const targetPlatforms = SCHEDULE_ALL_PLATFORM_ORDER.filter(
+  const unscheduledPlatforms = SCHEDULE_ALL_PLATFORM_ORDER.filter(
     (platform) =>
       availablePlatforms.has(platform) &&
       !publishedPlatforms.has(platform) &&
       !busyPlatforms.has(platform),
   )
 
-  if (targetPlatforms.length === 0) {
+  if (unscheduledPlatforms.length === 0) {
     return {
       ok: false,
       error: 'Semua platform yang memiliki akun sudah terjadwal atau sudah terbit',
       statusCode: 409,
+    }
+  }
+
+  const targetPlatforms: Array<(typeof SCHEDULE_ALL_PLATFORM_ORDER)[number]> = []
+  const skippedPlatforms: Array<{
+    platform: (typeof SCHEDULE_ALL_PLATFORM_ORDER)[number]
+    reason: string
+  }> = []
+
+  for (const platform of unscheduledPlatforms) {
+    const acc = accountByPlatform.get(platform)
+    const platformSlot = acc
+      ? lookupDeviceSlot(slotMap, { id: acc.id, platform, username: acc.username })
+      : deviceSlot
+    const broken = getBrokenDeviceSlotIssue(platformSlot, platform)
+    if (broken) {
+      skippedPlatforms.push({ platform, reason: broken.message })
+    } else {
+      targetPlatforms.push(platform)
+    }
+  }
+
+  if (targetPlatforms.length === 0) {
+    return {
+      ok: false,
+      error:
+        skippedPlatforms[0]?.reason ??
+        'Semua platform yang tersisa memiliki sesi HP yang bermasalah — periksa halaman Accounts',
+      statusCode: 400,
     }
   }
 
@@ -199,5 +236,6 @@ export async function scheduleAllPlatformsForContent(
     blockStartAt: blockStartIso,
     deviceName: deviceSlot.deviceName,
     scheduled,
+    ...(skippedPlatforms.length > 0 ? { skippedPlatforms } : {}),
   }
 }

@@ -461,6 +461,11 @@ export function MobileWeeklyPlannerDialog({
                                   >
                                     {device.live ? 'Online' : 'Offline'}
                                   </Badge>
+                                  {(device.sessionIssuesCount ?? 0) > 0 && (
+                                    <Badge variant="destructive-light" size="xs">
+                                      {device.sessionIssuesCount} Sesi Bermasalah
+                                    </Badge>
+                                  )}
                                 </div>
                               </div>
                               <div className="mt-1 flex flex-wrap gap-1 text-[11px] font-normal">
@@ -910,6 +915,17 @@ export function MobileWeeklyPlannerDialog({
                                 <Badge variant="success-light" size="xs">
                                   Siap ({candidate.pendingPlatforms.length} platform)
                                 </Badge>
+                                {(candidate.skippedBrokenPlatforms?.length ?? 0) > 0 && (
+                                  <Badge
+                                    variant="warning-light"
+                                    size="xs"
+                                    title={candidate.skippedBrokenPlatforms!
+                                      .map((item) => item.reason)
+                                      .join(' · ')}
+                                  >
+                                    {candidate.skippedBrokenPlatforms!.length} dilewati
+                                  </Badge>
+                                )}
                                 <div className="flex items-center gap-1">
                                   {candidate.pendingPlatforms.map((platform) => {
                                     const logo = platformLogo(platform)

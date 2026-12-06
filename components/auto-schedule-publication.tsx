@@ -188,6 +188,15 @@ function connectionBadge(reasonCode: string): {
   if (reasonCode === 'device_offline') {
     return { label: 'HP Offline', variant: 'warning-light' }
   }
+  if (reasonCode === 'device_logged_out') {
+    return { label: 'Sesi Logout', variant: 'destructive-light' }
+  }
+  if (reasonCode === 'device_app_missing') {
+    return { label: 'App Kosong', variant: 'destructive-light' }
+  }
+  if (reasonCode === 'device_account_mismatch') {
+    return { label: 'Salah Akun', variant: 'warning-light' }
+  }
   return CONNECTED_CODES.has(reasonCode)
     ? { label: 'Connected', variant: 'success-light' }
     : { label: 'Not connected', variant: 'destructive-light' }

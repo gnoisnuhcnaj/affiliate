@@ -21,6 +21,7 @@ import { mediaProxyUrl } from './photos'
 import { getQueueRow } from './api-auto-schedule'
 import { normalizeUsername } from './auto-schedule'
 import {
+  getBrokenDeviceSlotIssue,
   isDeviceSlotLive,
   isMobileMcpPlatform,
   type AccountDeviceSlotSummary,
@@ -53,6 +54,9 @@ export type AutoAvailability = {
   reasonCode:
     | 'ready'
     | 'device_offline'
+    | 'device_logged_out'
+    | 'device_app_missing'
+    | 'device_account_mismatch'
     | 'engine_unconfigured'
     | 'platform_unsupported'
     | 'account_unlinked'
@@ -108,6 +112,15 @@ export const COMMENT_AUTOMATION_SUPPORTED: boolean = someProviderSupportsComment
 
 export function availabilityForRow(row: AvailabilityRow, automateToolConfigured: boolean): AutoAvailability {
   if (usesMobileMcpForRow(row) && row.deviceSlot) {
+    const broken = getBrokenDeviceSlotIssue(row.deviceSlot, row.platform)
+    if (broken) {
+      return {
+        ready: false,
+        supportedStages: 'none',
+        reasonCode: broken.code,
+        reason: broken.message,
+      }
+    }
     const live = isDeviceSlotLive(row.deviceSlot, row.now)
     const supportedStages = row.platform === 'facebook' ? 'main_and_comment' : 'main'
     if (!live) {
@@ -461,6 +474,10 @@ export async function startMobileMcpMain(
   if (!isMobileMcpPlatform(row.platform)) {
     return { ok: false, error: `Platform ${row.platform} belum mendukung penjadwalan Mobile MCP` }
   }
+  const brokenSession = getBrokenDeviceSlotIssue(deps.deviceSlot, row.platform)
+  if (brokenSession) {
+    return { ok: false, error: brokenSession.message }
+  }
 
   const links = await listPublicationLinks(db, row.contentId)
   const missing = links.filter((l) => l.missing)
@@ -585,6 +602,10 @@ export async function startMobileMcpComment(
   if (!account || account.archivedAt) return { ok: false, error: 'Akun tujuan tidak tersedia atau belum ditautkan' }
   if (row.platform !== 'facebook' && row.platform !== 'instagram') {
     return { ok: false, error: `Otomasi komentar HP hanya mendukung Facebook dan Instagram (bukan ${row.platform})` }
+  }
+  const brokenSession = getBrokenDeviceSlotIssue(deps.deviceSlot, row.platform)
+  if (brokenSession) {
+    return { ok: false, error: brokenSession.message }
   }
 
   await ensureStages(db, queueId, row.platform)

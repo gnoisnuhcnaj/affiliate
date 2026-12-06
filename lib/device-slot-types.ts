@@ -50,6 +50,17 @@ export function normalizeDevicePlatformLoginState(value: unknown): DevicePlatfor
 
 export type DeviceAccountHealthLevel = 'safe' | 'attention' | 'offline' | 'unauthorized'
 
+export type BrokenDeviceSessionCode =
+  | 'device_logged_out'
+  | 'device_app_missing'
+  | 'device_account_mismatch'
+
+export interface BrokenDeviceSlotIssue {
+  code: BrokenDeviceSessionCode
+  shortBadge: 'Sesi Logout' | 'App Kosong' | 'Salah Akun'
+  message: string
+}
+
 export interface AccountDeviceHealthResolution {
   level: DeviceAccountHealthLevel
   label: string
@@ -182,6 +193,55 @@ export function resolveAccountDeviceHealth(
         detail: slot.statusMessage ?? 'Jalankan Cek Akun untuk memverifikasi sesi login',
       }
   }
+}
+
+function formatBrokenPlatformLabel(platformLabel?: string): string {
+  const trimmed = platformLabel?.trim()
+  if (!trimmed) return 'aplikasi'
+  const lower = trimmed.toLowerCase()
+  if (lower === 'tiktok') return 'TikTok'
+  if (lower === 'shopee') return 'Shopee'
+  if (lower === 'instagram') return 'Instagram'
+  if (lower === 'facebook') return 'Facebook'
+  return trimmed
+}
+
+/**
+ * Returns a blocking pre-flight issue ONLY when a bound phone slot is confirmed broken
+ * (`logged_out`, `app_missing`, or `mismatch`). Never blocks `verified`, `unchecked`,
+ * `error` (transient check failure), or legacy slots without `sessionStatus`.
+ */
+export function getBrokenDeviceSlotIssue(
+  slot:
+    | Pick<AccountDeviceSlotSummary, 'deviceName' | 'slotNumber' | 'sessionStatus' | 'detectedHandle'>
+    | null
+    | undefined,
+  platformLabel?: string,
+): BrokenDeviceSlotIssue | null {
+  if (!slot || !slot.sessionStatus) return null
+  const label = formatBrokenPlatformLabel(platformLabel)
+  if (slot.sessionStatus === 'logged_out') {
+    return {
+      code: 'device_logged_out',
+      shortBadge: 'Sesi Logout',
+      message: `Sesi ${label} di ${slot.deviceName} sedang logout — login ulang di HP terlebih dahulu`,
+    }
+  }
+  if (slot.sessionStatus === 'app_missing') {
+    return {
+      code: 'device_app_missing',
+      shortBadge: 'App Kosong',
+      message: `Aplikasi ${label} belum terpasang di ${slot.deviceName} — pasang aplikasi di HP terlebih dahulu`,
+    }
+  }
+  if (slot.sessionStatus === 'mismatch') {
+    return {
+      code: 'device_account_mismatch',
+      shortBadge: 'Salah Akun',
+      message: `Akun ${label} aktif di ${slot.deviceName} berbeda${slot.detectedHandle ? ` (terdeteksi ${slot.detectedHandle})` : ''} — sesuaikan akun di HP terlebih dahulu`,
+    }
+  }
+  return null
 }
 
 function normalizeHandleComparisonText(value: string): string {

@@ -93,21 +93,26 @@ export function OverviewDashboard({ data }: { data: OverviewData }) {
       {(agent || accounts || mobileFarm) && <section className="flex flex-col gap-3" aria-labelledby="overview-automation">
         <div className="flex flex-wrap items-center gap-2"><h2 id="overview-automation" className="text-sm font-semibold">Automasi</h2><Badge variant="outline">Saat ini</Badge></div>
         <div className="grid min-w-0 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {mobileFarm && (
-            <OverviewStatCard
-              title="HP Kantor (Mobile MCP)"
-              value={`${formatCount(mobileFarm.onlineDevicesCount)}/${formatCount(mobileFarm.totalDevicesCount)} HP online`}
-              description={`${formatCount(mobileFarm.scheduledUpcomingCount)} jadwal antre, ${formatCount(mobileFarm.completedTodayCount)} selesai hari ini, ${formatCount(mobileFarm.issuesTodayCount)} kendala hari ini.`}
-              href="/accounts"
-              badge={
-                mobileFarm.totalDevicesCount === 0
-                  ? { label: 'Belum terpasang', variant: 'outline' }
-                  : mobileFarm.onlineDevicesCount > 0
-                    ? { label: 'Terhubung', variant: 'success-light' }
-                    : { label: 'HP Offline', variant: 'warning-light' }
-              }
-            />
-          )}
+          {mobileFarm && (() => {
+            const brokenSlots = mobileFarm.brokenAccountSlotsCount ?? 0
+            return (
+              <OverviewStatCard
+                title="HP Kantor (Mobile MCP)"
+                value={`${formatCount(mobileFarm.onlineDevicesCount)}/${formatCount(mobileFarm.totalDevicesCount)} HP online`}
+                description={`${formatCount(mobileFarm.scheduledUpcomingCount)} jadwal antre, ${formatCount(mobileFarm.completedTodayCount)} selesai hari ini, ${formatCount(mobileFarm.issuesTodayCount)} kendala hari ini.${brokenSlots > 0 ? ` ${formatCount(brokenSlots)} sesi akun perlu dicek (logout/salah akun/app kosong).` : ''}`}
+                href="/accounts"
+                badge={
+                  mobileFarm.totalDevicesCount === 0
+                    ? { label: 'Belum terpasang', variant: 'outline' }
+                    : brokenSlots > 0
+                      ? { label: `${formatCount(brokenSlots)} Akun Perlu Cek`, variant: 'destructive-light' }
+                      : mobileFarm.onlineDevicesCount > 0
+                        ? { label: 'Terhubung', variant: 'success-light' }
+                        : { label: 'HP Offline', variant: 'warning-light' }
+                }
+              />
+            )
+          })()}
           {agent && <OverviewStatCard title="Hermes" value={`${formatCount(agent.commentsToday)} komentar hari ini`} description={`${formatCount(agent.pendingTasks)} task menunggu, ${formatCount(agent.failedTasks)} gagal. ${agent.lastHeartbeatAt ? `Heartbeat terakhir ${`${timestampLabel(agent.lastHeartbeatAt)} WIB`}.` : 'Belum ada heartbeat tercatat.'}`} href="/auto-comment" badge={{ label: agent.heartbeatRecent ? 'Heartbeat < 1 jam' : 'Tanpa heartbeat terbaru', variant: agent.heartbeatRecent ? 'success-light' : 'warning-light' }} />}
           {accounts && <OverviewStatCard title="Koneksi Automate Tools" value={formatCount(accounts.connections.disconnectedCount + accounts.connections.wrongAccountCount)} description={`${formatCount(accounts.connections.connectedCount)} connected, ${formatCount(accounts.connections.disconnectedCount)} disconnected, ${formatCount(accounts.connections.wrongAccountCount)} wrong account, ${formatCount(accounts.connections.uncheckedCount)} belum terverifikasi. Berdasarkan pemeriksaan tersimpan, bukan status live.`} href="/accounts" />}
         </div>

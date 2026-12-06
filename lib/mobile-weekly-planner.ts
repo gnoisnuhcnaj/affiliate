@@ -18,7 +18,7 @@ import {
 } from '@/db/schema'
 import { normalizeUsername } from './auto-schedule'
 import { BUSINESS_TIMEZONE, businessDateToday } from './day-window'
-import { DEVICE_ONLINE_WINDOW_MS } from './device-slot-types'
+import { DEVICE_ONLINE_WINDOW_MS, getBrokenDeviceSlotIssue } from './device-slot-types'
 import {
   WEEKLY_PLANNER_PLATFORM_ORDER,
   normalizeWibDateKey,
@@ -121,6 +121,7 @@ async function buildPlannerSnapshot(
         deviceId: devicePlatformAccountSlots.deviceId,
         slotNumber: devicePlatformAccountSlots.slotNumber,
         platform: devicePlatformAccountSlots.platform,
+        sessionStatus: devicePlatformAccountSlots.sessionStatus,
         accountUsername: accounts.username,
       })
       .from(devicePlatformAccountSlots)
@@ -246,12 +247,20 @@ async function buildPlannerSnapshot(
     if (row.slotNumber === 2) entry.slot2 = row.accountUsername
     slotsByDevice.set(row.deviceId, entry)
   }
+  const sessionIssuesByDevice = new Map<string, number>()
   for (const row of platformSlotRows) {
     const entry = slotsByDevice.get(row.deviceId) ?? { slot1: null, slot2: null }
     const handle = normalizeUsername(row.accountUsername)
     if (row.slotNumber === 1 && (!entry.slot1 || row.platform === 'tiktok')) entry.slot1 = handle
     if (row.slotNumber === 2 && (!entry.slot2 || row.platform === 'tiktok')) entry.slot2 = handle
     slotsByDevice.set(row.deviceId, entry)
+    if (
+      row.sessionStatus === 'logged_out' ||
+      row.sessionStatus === 'app_missing' ||
+      row.sessionStatus === 'mismatch'
+    ) {
+      sessionIssuesByDevice.set(row.deviceId, (sessionIssuesByDevice.get(row.deviceId) ?? 0) + 1)
+    }
   }
 
   const devices: WeeklyPlannerDevice[] = deviceRows.map((d) => {
@@ -267,6 +276,7 @@ async function buildPlannerSnapshot(
       screenLocked: d.screenLocked ?? null,
       slot1Username: slots?.slot1 ?? null,
       slot2Username: slots?.slot2 ?? null,
+      sessionIssuesCount: sessionIssuesByDevice.get(d.id) ?? 0,
     }
   })
 
@@ -482,13 +492,25 @@ async function buildPlannerSnapshot(
     const publishedSet = publishedByContent.get(item.id) ?? new Set<string>()
     const busySet = busyPlatformsByContent.get(item.id) ?? new Set<string>()
 
-    const pendingPlatforms = WEEKLY_PLANNER_PLATFORM_ORDER.filter(
+    const rawPendingPlatforms = WEEKLY_PLANNER_PLATFORM_ORDER.filter(
       (p) => availablePlatforms.has(p) && !publishedSet.has(p) && !busySet.has(p),
     )
 
     // Skip items that already finished or scheduled all available platforms on their bound account.
-    if (identity && availablePlatforms.size > 0 && pendingPlatforms.length === 0) {
+    if (identity && availablePlatforms.size > 0 && rawPendingPlatforms.length === 0) {
       continue
+    }
+
+    const pendingPlatforms: WeeklyPlannerPlatform[] = []
+    const skippedBrokenPlatforms: Array<{ platform: WeeklyPlannerPlatform; reason: string }> = []
+    for (const p of rawPendingPlatforms) {
+      const pSlot = identity ? lookupDeviceSlot(slotMap, { platform: p, username: identity }) : null
+      const issue = getBrokenDeviceSlotIssue(pSlot, p)
+      if (issue) {
+        skippedBrokenPlatforms.push({ platform: p, reason: issue.message })
+      } else {
+        pendingPlatforms.push(p)
+      }
     }
 
     let notReadyReason: string | null = null
@@ -502,6 +524,8 @@ async function buildPlannerSnapshot(
       notReadyReason = 'Caption belum diisi'
     } else if (missingLinkCount > 0) {
       notReadyReason = `${missingLinkCount} produk belum punya Link Affiliate`
+    } else if (pendingPlatforms.length === 0 && skippedBrokenPlatforms.length > 0) {
+      notReadyReason = skippedBrokenPlatforms[0]!.reason
     }
 
     candidates.push({
@@ -516,6 +540,7 @@ async function buildPlannerSnapshot(
       captionReady,
       missingLinkCount,
       pendingPlatforms,
+      ...(skippedBrokenPlatforms.length > 0 ? { skippedBrokenPlatforms } : {}),
       ready: notReadyReason === null && pendingPlatforms.length > 0,
       notReadyReason,
     })

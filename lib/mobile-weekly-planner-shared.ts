@@ -25,6 +25,7 @@ export interface WeeklyPlannerDevice {
   screenLocked: boolean | null
   slot1Username: string | null
   slot2Username: string | null
+  sessionIssuesCount?: number
 }
 
 export interface WeeklyPlannerCellItem {
@@ -61,6 +62,7 @@ export interface WeeklyPlannerCandidate {
   captionReady: boolean
   missingLinkCount: number
   pendingPlatforms: WeeklyPlannerPlatform[]
+  skippedBrokenPlatforms?: Array<{ platform: WeeklyPlannerPlatform; reason: string }>
   ready: boolean
   notReadyReason: string | null
 }

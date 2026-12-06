@@ -46,6 +46,8 @@ export interface OverviewMobileFarm {
   completedTodayCount: number
   issuesTodayCount: number
   readyToCartCount: number
+  brokenAccountSlotsCount?: number
+  devicesNeedingAttentionCount?: number
 }
 
 export interface OverviewData {

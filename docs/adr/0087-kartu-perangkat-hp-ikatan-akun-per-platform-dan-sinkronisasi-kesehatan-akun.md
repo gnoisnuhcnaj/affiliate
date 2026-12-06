@@ -32,6 +32,11 @@ Selain itu, tampilan `Accounts → Koneksi perangkat` sebelumnya menumpuk daftar
    - Klik kartu HP membuka **Drawer Detail Teknis** (`Sheet`) berisi telemetri (PC bridge, heartbeat, baterai, sisa storage, kunci layar, cek terakhir), tombol **Cek & Deteksi Akun di HP Ini**, saran tautkan 1-klik bila handle terdeteksi cocok, serta form tautkan/lepas Slot 1 & 2 per platform (dengan `AlertDialog` konfirmasi dan validasi `FieldError`).
    - Daftar koneksi PC Bridge (`Cabut koneksi`) dan `<NativeAgentAccess embedded />` dirapikan di dalam panel lipat (`Collapsible`) di bawah grid HP (otomatis terbuka bila belum ada HP).
 
+5. **Penjaga Dini (*Pre-Flight Gate*) di `/content`, Planner Mingguan, Keranjang TikTok, & Overview (`/`):**
+   - Helper `getBrokenDeviceSlotIssue` (`lib/device-slot-types.ts`) hanya memblokir penjadwalan otomatis bila status sesi terkonfirmasi rusak (`logged_out`, `app_missing`, atau `mismatch`); akun baru yang `unchecked` atau error pengecekan sesaat tetap diizinkan dijadwalkan agar alur kerja tidak tersumbat.
+   - `availabilityForRow`, `startMobileMcpMain`, `startMobileMcpComment`, `scheduleAllPlatformsForContent`, `getMobileWeeklyPlannerData`, dan `scheduleTikTokCartJob` langsung memblokir/melewati platform bermasalah dengan pesan Bahasa Indonesia yang jelas (`Sesi Logout`, `App Kosong`, `Salah Akun`), sementara platform sehat pada HP yang sama tetap bisa dijadwalkan.
+   - Kartu **HP Kantor (Mobile MCP)** pada Overview (`/`) kini menampilkan jumlah sesi akun bermasalah (`brokenAccountSlotsCount` / badge `N Akun Perlu Cek`) agar admin segera tahu sebelum jam tayang tiba.
+
 ## Konsekuensi
 
 - Satu HP kini dapat menghubungkan akun dengan username berbeda-beda antar TikTok, Shopee, Instagram, dan Facebook tanpa bentrok identitas, sekaligus tetap kompatibel penuh dengan jalur slot lintas-platform lama.

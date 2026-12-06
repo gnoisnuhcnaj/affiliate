@@ -9,6 +9,7 @@ import {
   contents,
   creatorSpaceSubmissionRevisions,
   creatorSpaceSubmissions,
+  devicePlatformAccountSlots,
   mobileDeviceExecutionLogs,
   postings,
   tasks,
@@ -298,9 +299,10 @@ async function getMobileFarmData(db: DbConnection, now: Date): Promise<OverviewM
     .having(sql`count(distinct ${unggahanCartProducts.productId}) < count(distinct ${unggahanProducts.productId})`)
     .as('ready_tiktok_carts')
 
-  const [deviceRows, upcomingStages, upcomingCarts, todayLogs, readyCartRows] = await Promise.all([
+  const [deviceRows, upcomingStages, upcomingCarts, todayLogs, readyCartRows, platformSlotRows] = await Promise.all([
     db
       .select({
+        id: workspaceDevices.id,
         state: workspaceDevices.state,
         lastSeenAt: workspaceDevices.lastSeenAt,
       })
@@ -340,12 +342,49 @@ async function getMobileFarmData(db: DbConnection, now: Date): Promise<OverviewM
         ),
       ),
     db.select({ count: sql<number>`count(*)` }).from(readyToCartSubquery),
+    db
+      .select({
+        deviceId: devicePlatformAccountSlots.deviceId,
+        sessionStatus: devicePlatformAccountSlots.sessionStatus,
+      })
+      .from(devicePlatformAccountSlots)
+      .innerJoin(accounts, eq(accounts.id, devicePlatformAccountSlots.accountId))
+      .innerJoin(
+        workspaceDevices,
+        and(
+          eq(workspaceDevices.id, devicePlatformAccountSlots.deviceId),
+          eq(workspaceDevices.workspaceId, devicePlatformAccountSlots.workspaceId),
+        ),
+      )
+      .innerJoin(
+        workspaceBridges,
+        and(
+          eq(workspaceBridges.id, workspaceDevices.bridgeId),
+          eq(workspaceBridges.workspaceId, workspaceDevices.workspaceId),
+        ),
+      )
+      .where(and(isNull(accounts.archivedAt), isNull(workspaceBridges.revokedAt))),
   ])
 
   const nowMs = now.getTime()
-  const onlineDevicesCount = deviceRows.filter((d) =>
-    isDeviceSlotLive({ deviceState: d.state, deviceLastSeenAt: d.lastSeenAt }, nowMs),
-  ).length
+  const brokenStatuses = new Set(['logged_out', 'app_missing', 'mismatch'])
+  const attentionStatuses = new Set(['logged_out', 'app_missing', 'mismatch', 'error'])
+  let brokenAccountSlotsCount = 0
+  const devicesWithSessionAttention = new Set<string>()
+  for (const slot of platformSlotRows) {
+    if (brokenStatuses.has(slot.sessionStatus)) brokenAccountSlotsCount += 1
+    if (attentionStatuses.has(slot.sessionStatus)) devicesWithSessionAttention.add(slot.deviceId)
+  }
+
+  let onlineDevicesCount = 0
+  let devicesNeedingAttentionCount = 0
+  for (const d of deviceRows) {
+    const live = isDeviceSlotLive({ deviceState: d.state, deviceLastSeenAt: d.lastSeenAt }, nowMs)
+    if (live) onlineDevicesCount += 1
+    if (!live || devicesWithSessionAttention.has(d.id)) {
+      devicesNeedingAttentionCount += 1
+    }
+  }
 
   return {
     onlineDevicesCount,
@@ -354,6 +393,8 @@ async function getMobileFarmData(db: DbConnection, now: Date): Promise<OverviewM
     completedTodayCount: asCount(todayLogs[0]?.completedCount),
     issuesTodayCount: asCount(todayLogs[0]?.issuesCount),
     readyToCartCount: asCount(readyCartRows[0]?.count),
+    brokenAccountSlotsCount,
+    devicesNeedingAttentionCount,
   }
 }
 
