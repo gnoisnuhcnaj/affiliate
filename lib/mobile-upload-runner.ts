@@ -11,6 +11,8 @@ import {
   autoScheduleStages,
   contentProducts,
   contents,
+  devicePlatformAccountSlots,
+  devicePlatformStates,
   mobileDeviceExecutionLogs,
   products,
   publicationAttempts,
@@ -27,9 +29,11 @@ import {
   MOBILE_UPLOAD_LEASE_GRACE_MS,
   MOBILE_UPLOAD_LEASE_MS,
   mobileUploadJobRequestSchema,
+  type ClaimedDeviceAccountCheck,
   type ClaimedMetricsSyncItem,
   type ClaimedMobileUploadJob,
   type CompleteMetricsSyncItem,
+  type DevicePlatformCheckResult,
   type DeviceTelemetryItem,
   type MobileCommentOutcome,
 } from '@/connector/protocol/mobile-upload-jobs'
@@ -39,7 +43,14 @@ import { recordSnapshot } from './api-unggahan-metrics'
 import { normalizeUsername } from './auto-schedule'
 import { readAuthJson } from './auth/request-security'
 import type { MobileExecutionState, SubmissionSnapshot } from './buffer-recovery-types'
-import { isMobileMcpPlatform } from './device-slot-types'
+import {
+  DEVICE_ACCOUNT_CHECK_STALE_MS,
+  doesDetectedHandleMatchAccount,
+  isMobileMcpPlatform,
+  lookupDeviceSlot,
+  type DevicePlatformSessionStatus,
+  type MobileMcpPlatform,
+} from './device-slot-types'
 import { detectPlatformByMarker } from './link-validation'
 import { agentScreenshotObjectKey } from './media-object-key'
 import { authenticateMobileUploadBridge } from './mobile-upload-media'
@@ -479,7 +490,12 @@ export async function pollDueMobileUploadJobs(
                 workspaceId: scope.workspaceId,
                 deviceId: freshDevice.id,
                 deviceName: freshDevice.name,
-                slotNumber: slotMap.get(normalizeUsername(stuckCart.username))?.slotNumber ?? null,
+                slotNumber:
+                  lookupDeviceSlot(slotMap, {
+                    id: stuckCart.job.accountId,
+                    platform: 'tiktok',
+                    username: stuckCart.username,
+                  })?.slotNumber ?? null,
                 jobKind: 'tiktok_cart',
                 targetId: stuckCart.job.id,
                 contentId: stuckCart.job.contentId,
@@ -612,7 +628,11 @@ export async function pollDueMobileUploadJobs(
           const attemptKind = isCommentStage ? 'comment' : 'main'
           const execJobKind = isCommentStage ? ('mobile_comment' as const) : ('content_upload' as const)
           const identity = normalizeUsername(candidate.username)
-          const slot = slotMap.get(identity)
+          const slot = lookupDeviceSlot(slotMap, {
+            id: candidate.accountId,
+            platform: candidate.platform,
+            username: candidate.username,
+          })
 
           if (
             candidate.accountArchivedAt !== null ||
@@ -932,7 +952,11 @@ export async function pollDueMobileUploadJobs(
         const cartJob = item.data
         if (cartJob.executionState) continue
         const identity = normalizeUsername(cartJob.username)
-        const slot = slotMap.get(identity)
+        const slot = lookupDeviceSlot(slotMap, {
+          id: cartJob.accountId,
+          platform: 'tiktok',
+          username: cartJob.username,
+        })
 
         if (
           cartJob.accountArchivedAt !== null ||
@@ -1398,7 +1422,12 @@ export async function completeMobileUploadJob(
       }
 
       const slotMap = await getAccountDeviceSlotMap(tx, scope.workspaceId)
-      const slotNumber = slotMap.get(normalizeUsername(cartRow.username))?.slotNumber ?? null
+      const slotNumber =
+        lookupDeviceSlot(slotMap, {
+          id: cartJob.accountId,
+          platform: 'tiktok',
+          username: cartRow.username,
+        })?.slotNumber ?? null
 
       if (input.outcome === 'published') {
         const [marketed, existingCart] = await Promise.all([
@@ -1470,6 +1499,15 @@ export async function completeMobileUploadJob(
           outcome: 'cart_attached',
           resultUrl: input.publishedUrl?.trim() || cartRow.linkUpload,
         })
+        await recordPassiveDeviceAccountHealth(tx, {
+          workspaceId: scope.workspaceId,
+          deviceId: freshDevice.id,
+          accountId: cartJob.accountId,
+          accountUsername: cartRow.username,
+          platform: 'tiktok',
+          outcome: 'published',
+          nowIso,
+        })
 
         return {
           ok: true as const,
@@ -1533,6 +1571,17 @@ export async function completeMobileUploadJob(
         failureCode,
         failureMessage,
         failureScreenshotKey: screenshotKey,
+      })
+      await recordPassiveDeviceAccountHealth(tx, {
+        workspaceId: scope.workspaceId,
+        deviceId: freshDevice.id,
+        accountId: cartJob.accountId,
+        accountUsername: cartRow.username,
+        platform: 'tiktok',
+        outcome: input.outcome,
+        failureCode,
+        failureMessage,
+        nowIso,
       })
 
       return {
@@ -1657,6 +1706,15 @@ export async function completeMobileUploadJob(
           outcome: 'comment_posted',
           resultUrl: normalizedUrl,
         })
+        await recordPassiveDeviceAccountHealth(tx, {
+          workspaceId: scope.workspaceId,
+          deviceId: freshDevice.id,
+          accountId: row.accountId,
+          accountUsername: nextSnapshot.identityUsername ?? '',
+          platform: row.platform,
+          outcome: 'published',
+          nowIso,
+        })
         return {
           ok: true as const,
           status: 'completed' as const,
@@ -1725,6 +1783,17 @@ export async function completeMobileUploadJob(
         failureCode,
         failureMessage,
         failureScreenshotKey: nextSnapshot.lastFailureScreenshotKey ?? null,
+      })
+      await recordPassiveDeviceAccountHealth(tx, {
+        workspaceId: scope.workspaceId,
+        deviceId: freshDevice.id,
+        accountId: row.accountId,
+        accountUsername: nextSnapshot.identityUsername ?? '',
+        platform: row.platform,
+        outcome: input.outcome,
+        failureCode,
+        failureMessage,
+        nowIso,
       })
       return {
         ok: true as const,
@@ -2002,6 +2071,15 @@ export async function completeMobileUploadJob(
         outcome: 'published',
         resultUrl: normalizedUrl,
       })
+      await recordPassiveDeviceAccountHealth(tx, {
+        workspaceId: scope.workspaceId,
+        deviceId: freshDevice.id,
+        accountId: row.accountId,
+        accountUsername: nextSnapshot.identityUsername ?? '',
+        platform: row.platform,
+        outcome: 'published',
+        nowIso,
+      })
       return {
         ok: true as const,
         status: 'completed' as const,
@@ -2076,6 +2154,17 @@ export async function completeMobileUploadJob(
       failureMessage,
       failureScreenshotKey: nextSnapshot.lastFailureScreenshotKey ?? null,
     })
+    await recordPassiveDeviceAccountHealth(tx, {
+      workspaceId: scope.workspaceId,
+      deviceId: freshDevice.id,
+      accountId: row.accountId,
+      accountUsername: nextSnapshot.identityUsername ?? '',
+      platform: row.platform,
+      outcome: input.outcome,
+      failureCode,
+      failureMessage,
+      nowIso,
+    })
     return {
       ok: true as const,
       status: nextStatus,
@@ -2142,7 +2231,7 @@ export async function pollDueMobileMetricsSync(
   const windowEndIso = new Date(now + METRICS_SYNC_UPCOMING_GUARD_FUTURE_MS).toISOString()
   const eligibleIds = eligibleDevices.map((d) => d.id)
 
-  const [upcomingStages, upcomingCarts, slots] = await Promise.all([
+  const [upcomingStages, upcomingCarts, slots, platformSlots] = await Promise.all([
     db
       .select({ deviceId: autoScheduleStages.providerAccountId })
       .from(autoScheduleStages)
@@ -2180,6 +2269,23 @@ export async function pollDueMobileMetricsSync(
           inArray(workspaceDeviceAccountSlots.deviceId, eligibleIds),
         ),
       ),
+    db
+      .select({
+        deviceId: devicePlatformAccountSlots.deviceId,
+        slotNumber: devicePlatformAccountSlots.slotNumber,
+        accountId: devicePlatformAccountSlots.accountId,
+        platform: devicePlatformAccountSlots.platform,
+        username: accounts.username,
+      })
+      .from(devicePlatformAccountSlots)
+      .innerJoin(accounts, eq(accounts.id, devicePlatformAccountSlots.accountId))
+      .where(
+        and(
+          eq(devicePlatformAccountSlots.workspaceId, scope.workspaceId),
+          inArray(devicePlatformAccountSlots.deviceId, eligibleIds),
+          isNull(accounts.archivedAt),
+        ),
+      ),
   ])
 
   const busySoonIds = new Set<string>()
@@ -2198,11 +2304,22 @@ export async function pollDueMobileMetricsSync(
     const num = slot.slotNumber === 2 ? 2 : 1
     slotByIdentity.set(normalized, { deviceId: slot.deviceId, slotNumber: num })
   }
-  if (slotByIdentity.size === 0) return []
+  const slotByAccountId = new Map<string, { deviceId: string; slotNumber: 1 | 2 }>()
+  for (const slot of platformSlots) {
+    if (!deviceById.has(slot.deviceId)) continue
+    const num = slot.slotNumber === 2 ? 2 : 1
+    slotByAccountId.set(slot.accountId, { deviceId: slot.deviceId, slotNumber: num })
+    const normalized = normalizeUsername(slot.username)
+    if (normalized) {
+      slotByIdentity.set(`${slot.platform}:${normalized}`, { deviceId: slot.deviceId, slotNumber: num })
+    }
+  }
+  if (slotByIdentity.size === 0 && slotByAccountId.size === 0) return []
 
   const candidateRows = await db
     .select({
       id: unggahans.id,
+      socialAccountId: unggahans.socialAccountId,
       platform: unggahans.platform,
       linkUpload: unggahans.linkUpload,
       uploadedAt: unggahans.uploadedAt,
@@ -2238,7 +2355,10 @@ export async function pollDueMobileMetricsSync(
     const platform = row.platform === 'tiktok' ? 'tiktok' : row.platform === 'instagram' ? 'instagram' : null
     if (!platform) continue
     const identity = normalizeUsername(row.username)
-    const bound = slotByIdentity.get(identity)
+    const bound =
+      (row.socialAccountId ? slotByAccountId.get(row.socialAccountId) : undefined) ??
+      slotByIdentity.get(`${platform}:${identity}`) ??
+      slotByIdentity.get(identity)
     if (!bound) continue
     const device = deviceById.get(bound.deviceId)
     if (!device) continue
@@ -2344,16 +2464,28 @@ export async function completeMobileMetricsSync(
     throw new WorkspaceNotFoundError('Perangkat HP tidak terdaftar pada bridge ini')
   }
 
-  const slotRows = await db
-    .select({ identityUsername: workspaceDeviceAccountSlots.identityUsername })
-    .from(workspaceDeviceAccountSlots)
-    .where(
-      and(
-        eq(workspaceDeviceAccountSlots.workspaceId, scope.workspaceId),
-        eq(workspaceDeviceAccountSlots.deviceId, device.id),
+  const [slotRows, platformSlotRows] = await Promise.all([
+    db
+      .select({ identityUsername: workspaceDeviceAccountSlots.identityUsername })
+      .from(workspaceDeviceAccountSlots)
+      .where(
+        and(
+          eq(workspaceDeviceAccountSlots.workspaceId, scope.workspaceId),
+          eq(workspaceDeviceAccountSlots.deviceId, device.id),
+        ),
       ),
-    )
+    db
+      .select({ accountId: devicePlatformAccountSlots.accountId })
+      .from(devicePlatformAccountSlots)
+      .where(
+        and(
+          eq(devicePlatformAccountSlots.workspaceId, scope.workspaceId),
+          eq(devicePlatformAccountSlots.deviceId, device.id),
+        ),
+      ),
+  ])
   const boundIdentities = new Set(slotRows.map((row) => normalizeUsername(row.identityUsername)))
+  const boundAccountIds = new Set(platformSlotRows.map((row) => row.accountId))
 
   const ids = [...new Set(input.results.map((r) => r.unggahanId))]
   const existingRows =
@@ -2361,6 +2493,7 @@ export async function completeMobileMetricsSync(
       ? await db
           .select({
             id: unggahans.id,
+            socialAccountId: unggahans.socialAccountId,
             username: accounts.username,
           })
           .from(unggahans)
@@ -2369,7 +2502,11 @@ export async function completeMobileMetricsSync(
       : []
   const allowedIds = new Set(
     existingRows
-      .filter((row) => boundIdentities.has(normalizeUsername(row.username)))
+      .filter(
+        (row) =>
+          (row.socialAccountId && boundAccountIds.has(row.socialAccountId)) ||
+          boundIdentities.has(normalizeUsername(row.username)),
+      )
       .map((row) => row.id),
   )
 
@@ -2401,6 +2538,585 @@ export async function completeMobileMetricsSync(
   }
 
   return { ok: true, updatedCount }
+}
+
+const ACCOUNT_CHECK_PLATFORMS: readonly MobileMcpPlatform[] = [
+  'tiktok',
+  'shopee',
+  'instagram',
+  'facebook',
+]
+const ACCOUNT_CHECK_GUARD_PAST_MS = 5 * 60_000
+const ACCOUNT_CHECK_GUARD_FUTURE_MS = 15 * 60_000
+const ACCOUNT_CHECK_MAX_DEVICES_PER_POLL = 4
+
+/**
+ * Passive account health refresh driven by real upload/cart/comment execution outcomes.
+ * Zero extra screen navigation — updates `device_platform_states` & `device_platform_account_slots`
+ * directly from what the phone just proved during job execution.
+ */
+async function recordPassiveDeviceAccountHealth(
+  tx: DbConnection,
+  input: {
+    workspaceId: string
+    deviceId: string
+    accountId: string
+    accountUsername: string
+    platform: string
+    outcome: 'published' | 'failed' | 'uncertain'
+    failureCode?: string
+    failureMessage?: string
+    nowIso: string
+  },
+): Promise<void> {
+  const normalizedPlatform = input.platform.trim().toLowerCase()
+  if (!isMobileMcpPlatform(normalizedPlatform)) return
+
+  const cleanUsername = normalizeUsername(input.accountUsername)
+  const handle = cleanUsername ? `@${cleanUsername}` : null
+
+  if (input.outcome === 'published') {
+    await tx
+      .insert(devicePlatformStates)
+      .values({
+        workspaceId: input.workspaceId,
+        deviceId: input.deviceId,
+        platform: normalizedPlatform,
+        appInstalled: true,
+        loginState: 'logged_in',
+        activeHandle: handle,
+        statusMessage: 'Terverifikasi saat eksekusi otomatis',
+        checkedAt: input.nowIso,
+        updatedAt: input.nowIso,
+      })
+      .onConflictDoUpdate({
+        target: [
+          devicePlatformStates.workspaceId,
+          devicePlatformStates.deviceId,
+          devicePlatformStates.platform,
+        ],
+        set: {
+          appInstalled: true,
+          loginState: 'logged_in',
+          ...(handle ? { activeHandle: handle } : {}),
+          statusMessage: 'Terverifikasi saat eksekusi otomatis',
+          checkedAt: input.nowIso,
+          updatedAt: input.nowIso,
+        },
+      })
+
+    await tx
+      .update(devicePlatformAccountSlots)
+      .set({
+        sessionStatus: 'verified',
+        ...(handle ? { detectedHandle: handle } : {}),
+        statusMessage: 'Terverifikasi saat eksekusi otomatis',
+        verifiedAt: input.nowIso,
+        updatedAt: input.nowIso,
+      })
+      .where(
+        and(
+          eq(devicePlatformAccountSlots.workspaceId, input.workspaceId),
+          eq(devicePlatformAccountSlots.deviceId, input.deviceId),
+          eq(devicePlatformAccountSlots.accountId, input.accountId),
+        ),
+      )
+    return
+  }
+
+  const code = input.failureCode?.trim().toLowerCase() ?? ''
+  if (code === 'login_required') {
+    const message = input.failureMessage?.trim() || 'Aplikasi meminta login ulang di HP'
+    await tx
+      .insert(devicePlatformStates)
+      .values({
+        workspaceId: input.workspaceId,
+        deviceId: input.deviceId,
+        platform: normalizedPlatform,
+        appInstalled: true,
+        loginState: 'logged_out',
+        activeHandle: null,
+        statusMessage: message,
+        checkedAt: input.nowIso,
+        updatedAt: input.nowIso,
+      })
+      .onConflictDoUpdate({
+        target: [
+          devicePlatformStates.workspaceId,
+          devicePlatformStates.deviceId,
+          devicePlatformStates.platform,
+        ],
+        set: {
+          appInstalled: true,
+          loginState: 'logged_out',
+          activeHandle: null,
+          statusMessage: message,
+          checkedAt: input.nowIso,
+          updatedAt: input.nowIso,
+        },
+      })
+
+    await tx
+      .update(devicePlatformAccountSlots)
+      .set({
+        sessionStatus: 'logged_out',
+        statusMessage: message,
+        updatedAt: input.nowIso,
+      })
+      .where(
+        and(
+          eq(devicePlatformAccountSlots.workspaceId, input.workspaceId),
+          eq(devicePlatformAccountSlots.deviceId, input.deviceId),
+          eq(devicePlatformAccountSlots.platform, normalizedPlatform),
+        ),
+      )
+    return
+  }
+
+  if (code === 'app_not_installed') {
+    const message = input.failureMessage?.trim() || 'Aplikasi belum terpasang di HP'
+    await tx
+      .insert(devicePlatformStates)
+      .values({
+        workspaceId: input.workspaceId,
+        deviceId: input.deviceId,
+        platform: normalizedPlatform,
+        appInstalled: false,
+        loginState: 'app_missing',
+        activeHandle: null,
+        statusMessage: message,
+        checkedAt: input.nowIso,
+        updatedAt: input.nowIso,
+      })
+      .onConflictDoUpdate({
+        target: [
+          devicePlatformStates.workspaceId,
+          devicePlatformStates.deviceId,
+          devicePlatformStates.platform,
+        ],
+        set: {
+          appInstalled: false,
+          loginState: 'app_missing',
+          activeHandle: null,
+          statusMessage: message,
+          checkedAt: input.nowIso,
+          updatedAt: input.nowIso,
+        },
+      })
+
+    await tx
+      .update(devicePlatformAccountSlots)
+      .set({
+        sessionStatus: 'app_missing',
+        statusMessage: message,
+        updatedAt: input.nowIso,
+      })
+      .where(
+        and(
+          eq(devicePlatformAccountSlots.workspaceId, input.workspaceId),
+          eq(devicePlatformAccountSlots.deviceId, input.deviceId),
+          eq(devicePlatformAccountSlots.platform, normalizedPlatform),
+        ),
+      )
+    return
+  }
+
+  if (code === 'account_switch_failed') {
+    const message = input.failureMessage?.trim() || 'Akun aktif di HP tidak cocok dengan slot'
+    await tx
+      .update(devicePlatformAccountSlots)
+      .set({
+        sessionStatus: 'mismatch',
+        statusMessage: message,
+        updatedAt: input.nowIso,
+      })
+      .where(
+        and(
+          eq(devicePlatformAccountSlots.workspaceId, input.workspaceId),
+          eq(devicePlatformAccountSlots.deviceId, input.deviceId),
+          eq(devicePlatformAccountSlots.accountId, input.accountId),
+        ),
+      )
+  }
+}
+
+/**
+ * Selects idle phones on this bridge that are due for either a manual on-demand
+ * account inspection (`accounts_check_queued_at`) or the daily 24-hour background check.
+ */
+export async function pollDueDeviceAccountChecks(
+  db: DbConnection,
+  scope: VerifiedBridgeScope,
+  idleSerials: readonly string[],
+  now = Date.now(),
+): Promise<ClaimedDeviceAccountCheck[]> {
+  const uniqueSerials = [...new Set(idleSerials)]
+  if (uniqueSerials.length === 0) return []
+
+  const [bridge] = await db
+    .select({ generation: workspaceBridges.generation, revokedAt: workspaceBridges.revokedAt })
+    .from(workspaceBridges)
+    .where(
+      and(
+        eq(workspaceBridges.id, scope.bridgeId),
+        eq(workspaceBridges.workspaceId, scope.workspaceId),
+      ),
+    )
+    .limit(1)
+  if (!bridge || bridge.revokedAt || bridge.generation !== scope.generation) {
+    throw new WorkspaceAccessError('Credential bridge tidak lagi berlaku')
+  }
+
+  const deviceRows = await db
+    .select({
+      id: workspaceDevices.id,
+      name: workspaceDevices.name,
+      serial: workspaceDevices.serial,
+      state: workspaceDevices.state,
+      activeJobId: workspaceDevices.activeJobId,
+      batteryPercent: workspaceDevices.batteryPercent,
+      screenLocked: workspaceDevices.screenLocked,
+      accountsCheckQueuedAt: workspaceDevices.accountsCheckQueuedAt,
+      accountsCheckedAt: workspaceDevices.accountsCheckedAt,
+    })
+    .from(workspaceDevices)
+    .where(
+      and(
+        eq(workspaceDevices.workspaceId, scope.workspaceId),
+        eq(workspaceDevices.bridgeId, scope.bridgeId),
+        inArray(workspaceDevices.serial, uniqueSerials),
+      ),
+    )
+
+  const idleOnlineDevices = deviceRows.filter(
+    (d) => d.state === 'device' && d.activeJobId === null && d.screenLocked !== true,
+  )
+  if (idleOnlineDevices.length === 0) return []
+
+  const eligibleIds = idleOnlineDevices.map((d) => d.id)
+  const windowStartIso = new Date(now - ACCOUNT_CHECK_GUARD_PAST_MS).toISOString()
+  const windowEndIso = new Date(now + ACCOUNT_CHECK_GUARD_FUTURE_MS).toISOString()
+
+  const [upcomingStages, upcomingCarts] = await Promise.all([
+    db
+      .select({ deviceId: autoScheduleStages.providerAccountId })
+      .from(autoScheduleStages)
+      .where(
+        and(
+          eq(autoScheduleStages.providerId, 'mobile-mcp'),
+          inArray(autoScheduleStages.providerAccountId, eligibleIds),
+          inArray(autoScheduleStages.status, ['pending', 'scheduled', 'submitting', 'progress']),
+          isNotNull(autoScheduleStages.scheduledAt),
+          gte(autoScheduleStages.scheduledAt, windowStartIso),
+          lte(autoScheduleStages.scheduledAt, windowEndIso),
+        ),
+      ),
+    db
+      .select({ deviceId: tiktokCartJobs.deviceId })
+      .from(tiktokCartJobs)
+      .where(
+        and(
+          inArray(tiktokCartJobs.deviceId, eligibleIds),
+          inArray(tiktokCartJobs.status, ['scheduled', 'submitting']),
+          gte(tiktokCartJobs.scheduledAt, windowStartIso),
+          lte(tiktokCartJobs.scheduledAt, windowEndIso),
+        ),
+      ),
+  ])
+
+  const busySoonIds = new Set<string>()
+  for (const row of upcomingStages) if (row.deviceId) busySoonIds.add(row.deviceId)
+  for (const row of upcomingCarts) busySoonIds.add(row.deviceId)
+
+  const dueChecks: ClaimedDeviceAccountCheck[] = []
+  const manualClaimedIds: string[] = []
+
+  for (const device of idleOnlineDevices) {
+    if (busySoonIds.has(device.id)) continue
+
+    const queuedMs = device.accountsCheckQueuedAt ? Date.parse(device.accountsCheckQueuedAt) : Number.NaN
+    const checkedMs = device.accountsCheckedAt ? Date.parse(device.accountsCheckedAt) : Number.NaN
+
+    const isManualDue =
+      Number.isFinite(queuedMs) && (!Number.isFinite(checkedMs) || queuedMs > checkedMs)
+    const isDailyDue =
+      !isManualDue &&
+      (device.batteryPercent === null || device.batteryPercent >= 20) &&
+      (!Number.isFinite(checkedMs) || now - checkedMs >= DEVICE_ACCOUNT_CHECK_STALE_MS)
+
+    if (!isManualDue && !isDailyDue) continue
+    dueChecks.push({
+      deviceId: device.id,
+      deviceName: device.name,
+      deviceSerial: device.serial,
+      platforms: [...ACCOUNT_CHECK_PLATFORMS],
+      reason: isManualDue ? 'manual' : 'daily',
+    })
+  }
+
+  // Prioritize explicit manual checks before daily background checks.
+  dueChecks.sort((a, b) => {
+    if (a.reason !== b.reason) return a.reason === 'manual' ? -1 : 1
+    return a.deviceName.localeCompare(b.deviceName)
+  })
+
+  const selected = dueChecks.slice(0, ACCOUNT_CHECK_MAX_DEVICES_PER_POLL)
+  for (const check of selected) {
+    if (check.reason === 'manual') manualClaimedIds.push(check.deviceId)
+  }
+
+  if (manualClaimedIds.length > 0) {
+    await db
+      .update(workspaceDevices)
+      .set({ accountsCheckQueuedAt: null })
+      .where(
+        and(
+          eq(workspaceDevices.workspaceId, scope.workspaceId),
+          inArray(workspaceDevices.id, manualClaimedIds),
+        ),
+      )
+  }
+
+  return selected
+}
+
+/**
+ * Persists per-platform login inspection results reported by a phone, updates
+ * bound slot health statuses, and auto-binds Slot 1 when an unbound platform's
+ * detected handle uniquely matches one unbound active `accounts` row.
+ */
+export async function completeDeviceAccountCheck(
+  db: DbConnection,
+  scope: VerifiedBridgeScope,
+  input: {
+    deviceSerial: string
+    results: readonly DevicePlatformCheckResult[]
+  },
+  now = Date.now(),
+): Promise<{ ok: true; updatedPlatforms: number; autoLinkedCount: number }> {
+  const [bridge] = await db
+    .select({ generation: workspaceBridges.generation, revokedAt: workspaceBridges.revokedAt })
+    .from(workspaceBridges)
+    .where(
+      and(
+        eq(workspaceBridges.id, scope.bridgeId),
+        eq(workspaceBridges.workspaceId, scope.workspaceId),
+      ),
+    )
+    .limit(1)
+  if (!bridge || bridge.revokedAt || bridge.generation !== scope.generation) {
+    throw new WorkspaceAccessError('Credential bridge tidak lagi berlaku')
+  }
+
+  const [device] = await db
+    .select({ id: workspaceDevices.id, name: workspaceDevices.name })
+    .from(workspaceDevices)
+    .where(
+      and(
+        eq(workspaceDevices.workspaceId, scope.workspaceId),
+        eq(workspaceDevices.bridgeId, scope.bridgeId),
+        eq(workspaceDevices.serial, input.deviceSerial),
+      ),
+    )
+    .limit(1)
+  if (!device) {
+    throw new WorkspaceNotFoundError('Perangkat HP tidak terdaftar pada bridge ini')
+  }
+
+  const nowIso = new Date(now).toISOString()
+
+  return db.transaction(async (transaction) => {
+    const tx = transaction as DbConnection
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtext(${`device-platform-slots:${scope.workspaceId}:${device.id}`}))`,
+    )
+
+    await tx
+      .update(workspaceDevices)
+      .set({
+        accountsCheckedAt: nowIso,
+        accountsCheckQueuedAt: null,
+        lastSeenAt: nowIso,
+      })
+      .where(
+        and(
+          eq(workspaceDevices.id, device.id),
+          eq(workspaceDevices.workspaceId, scope.workspaceId),
+        ),
+      )
+
+    const [boundSlots, allWorkspaceBoundAccountIds, activeAccounts] = await Promise.all([
+      tx
+        .select({
+          accountId: devicePlatformAccountSlots.accountId,
+          platform: devicePlatformAccountSlots.platform,
+          slotNumber: devicePlatformAccountSlots.slotNumber,
+          sessionStatus: devicePlatformAccountSlots.sessionStatus,
+          username: accounts.username,
+          persona: accounts.persona,
+        })
+        .from(devicePlatformAccountSlots)
+        .innerJoin(accounts, eq(accounts.id, devicePlatformAccountSlots.accountId))
+        .where(
+          and(
+            eq(devicePlatformAccountSlots.workspaceId, scope.workspaceId),
+            eq(devicePlatformAccountSlots.deviceId, device.id),
+            isNull(accounts.archivedAt),
+          ),
+        ),
+      tx
+        .select({ accountId: devicePlatformAccountSlots.accountId })
+        .from(devicePlatformAccountSlots)
+        .where(eq(devicePlatformAccountSlots.workspaceId, scope.workspaceId)),
+      tx
+        .select({
+          id: accounts.id,
+          platform: accounts.platform,
+          username: accounts.username,
+          persona: accounts.persona,
+        })
+        .from(accounts)
+        .where(
+          and(
+            isNull(accounts.archivedAt),
+            eq(accounts.status, 'active'),
+            or(isNull(accounts.workspaceId), eq(accounts.workspaceId, scope.workspaceId)),
+          ),
+        ),
+    ])
+
+    const alreadyBoundAccountIds = new Set(allWorkspaceBoundAccountIds.map((r) => r.accountId))
+    let updatedPlatforms = 0
+    let autoLinkedCount = 0
+
+    for (const entry of input.results) {
+      const activeHandle = entry.activeHandle?.trim() || null
+      const statusMessage = entry.statusMessage?.trim() || null
+
+      await tx
+        .insert(devicePlatformStates)
+        .values({
+          workspaceId: scope.workspaceId,
+          deviceId: device.id,
+          platform: entry.platform,
+          appInstalled: entry.appInstalled,
+          loginState: entry.loginState,
+          activeHandle,
+          statusMessage,
+          checkedAt: nowIso,
+          updatedAt: nowIso,
+        })
+        .onConflictDoUpdate({
+          target: [
+            devicePlatformStates.workspaceId,
+            devicePlatformStates.deviceId,
+            devicePlatformStates.platform,
+          ],
+          set: {
+            appInstalled: entry.appInstalled,
+            loginState: entry.loginState,
+            activeHandle,
+            statusMessage,
+            checkedAt: nowIso,
+            updatedAt: nowIso,
+          },
+        })
+      updatedPlatforms += 1
+
+      const platformSlots = boundSlots.filter((slot) => slot.platform === entry.platform)
+
+      if (platformSlots.length > 0) {
+        for (const slot of platformSlots) {
+          let nextStatus: DevicePlatformSessionStatus = 'unchecked'
+          let nextMessage: string | null = statusMessage
+          let nextVerifiedAt: string | null | undefined
+
+          if (entry.loginState === 'app_missing' || !entry.appInstalled) {
+            nextStatus = 'app_missing'
+            nextMessage = statusMessage ?? 'Aplikasi belum terpasang di HP'
+          } else if (entry.loginState === 'logged_out') {
+            nextStatus = 'logged_out'
+            nextMessage = statusMessage ?? 'Aplikasi meminta login ulang di HP'
+          } else if (entry.loginState === 'check_failed') {
+            nextStatus = 'error'
+            nextMessage = statusMessage ?? 'Pengecekan sesi akun gagal'
+          } else if (entry.loginState === 'logged_in') {
+            if (activeHandle) {
+              if (doesDetectedHandleMatchAccount(activeHandle, slot)) {
+                nextStatus = 'verified'
+                nextMessage = 'Sesi aktif terverifikasi'
+                nextVerifiedAt = nowIso
+              } else if (platformSlots.length === 1 && slot.slotNumber === 1) {
+                nextStatus = 'mismatch'
+                nextMessage = `Akun aktif di HP adalah ${activeHandle}`
+              } else if (slot.sessionStatus === 'verified') {
+                // On a 2-slot phone, the other slot is currently foregrounded; preserve verified status.
+                nextStatus = 'verified'
+                nextMessage = `Sesi terverifikasi (saat ini aktif: ${activeHandle})`
+              } else {
+                nextStatus = 'unchecked'
+                nextMessage = `Akun aktif saat cek terakhir: ${activeHandle}`
+              }
+            } else {
+              nextStatus = 'verified'
+              nextMessage = 'Aplikasi sudah login di HP'
+              nextVerifiedAt = nowIso
+            }
+          }
+
+          await tx
+            .update(devicePlatformAccountSlots)
+            .set({
+              sessionStatus: nextStatus,
+              detectedHandle: activeHandle,
+              statusMessage: nextMessage,
+              ...(nextVerifiedAt !== undefined ? { verifiedAt: nextVerifiedAt } : {}),
+              updatedAt: nowIso,
+            })
+            .where(
+              and(
+                eq(devicePlatformAccountSlots.workspaceId, scope.workspaceId),
+                eq(devicePlatformAccountSlots.accountId, slot.accountId),
+              ),
+            )
+        }
+        continue
+      }
+
+      // Auto-link Slot 1 when this platform has 0 bound slots and detected handle uniquely matches 1 unbound active account.
+      if (entry.loginState === 'logged_in' && activeHandle) {
+        const candidates = activeAccounts.filter(
+          (acc) =>
+            acc.platform.trim().toLowerCase() === entry.platform &&
+            !alreadyBoundAccountIds.has(acc.id) &&
+            doesDetectedHandleMatchAccount(activeHandle, acc),
+        )
+        if (candidates.length === 1) {
+          const matched = candidates[0]
+          await tx
+            .insert(devicePlatformAccountSlots)
+            .values({
+              workspaceId: scope.workspaceId,
+              deviceId: device.id,
+              platform: entry.platform,
+              slotNumber: 1,
+              accountId: matched.id,
+              sessionStatus: 'verified',
+              detectedHandle: activeHandle,
+              statusMessage: 'Tertaut otomatis dari deteksi akun HP',
+              verifiedAt: nowIso,
+              createdAt: nowIso,
+              updatedAt: nowIso,
+            })
+            .onConflictDoNothing()
+          alreadyBoundAccountIds.add(matched.id)
+          autoLinkedCount += 1
+        }
+      }
+    }
+
+    return { ok: true as const, updatedPlatforms, autoLinkedCount }
+  })
 }
 
 /** HTTP handler for `POST /api/internal-mobile-upload/jobs`. */
@@ -2445,6 +3161,14 @@ export async function handleMobileUploadJobsRequest(
     }
     if (payload.action === 'complete_metrics_sync') {
       const result = await completeMobileMetricsSync(db, scope, payload, now)
+      return NextResponse.json(result, { headers: PRIVATE_NO_STORE })
+    }
+    if (payload.action === 'poll_due_account_checks') {
+      const checks = await pollDueDeviceAccountChecks(db, scope, payload.idleSerials, now)
+      return NextResponse.json({ checks }, { headers: PRIVATE_NO_STORE })
+    }
+    if (payload.action === 'complete_account_check') {
+      const result = await completeDeviceAccountCheck(db, scope, payload, now)
       return NextResponse.json(result, { headers: PRIVATE_NO_STORE })
     }
     const result = await completeMobileUploadJob(db, scope, payload, now, {

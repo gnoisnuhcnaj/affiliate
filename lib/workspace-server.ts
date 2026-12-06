@@ -4,7 +4,7 @@ import { ensureStagesForRows, listStages, overallLabel } from './publication-sta
 import { isNull } from 'drizzle-orm'
 import { availabilityForRow } from './publication-dispatch'
 import { computeOverallStatus } from './publication-status'
-import { normalizeUsername, platformAccountAvailability, type AutoSchedulePlatform, type QueueAccount } from './auto-schedule'
+import { platformAccountAvailability, type AutoSchedulePlatform, type QueueAccount } from './auto-schedule'
 import type { AccountDeviceSlotSummary } from './device-slot-types'
 import { automateToolConfigured } from './automate-tools/registry'
 import { listAllLibraryContents } from './workspace-library'
@@ -12,7 +12,7 @@ import { buildWorkspaceRows, type WorkspaceRow } from './workspace-rows'
 import type { QueueRowRecord } from './api-auto-schedule'
 import { accounts } from '@/db/schema'
 import { ensureLegacyBufferConnection, listBufferConnections } from './buffer-connections'
-import { getAccountDeviceSlotMap } from './workspaces/device-account-slots'
+import { getAccountDeviceSlotMap, lookupDeviceSlot } from './workspaces/device-account-slots'
 
 /**
  * Every LIVE Akun, in the shape the identity rules read.
@@ -121,7 +121,11 @@ export async function buildWorkspacePayload(db: DbConnection, { readOnly = false
   const engineIsConfigured = [...configuredByProvider.values()].some(Boolean) || [...bufferConnections.values()].some((connection) => !connection.archivedAt) || deviceSlots.size > 0
   const rows = refreshedQueueRows.map((row) => {
     const rowStages = stagesByQueue.get(row.id) ?? []
-    const rowDeviceSlot = row.accountUsername ? deviceSlots.get(normalizeUsername(row.accountUsername)) ?? null : null
+    const rowDeviceSlot = lookupDeviceSlot(deviceSlots, {
+      id: row.accountId,
+      platform: row.platform,
+      username: row.accountUsername,
+    })
     return {
       ...row,
       ...(rowDeviceSlot ? { deviceSlot: rowDeviceSlot } : {}),

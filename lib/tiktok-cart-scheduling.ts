@@ -23,7 +23,7 @@ import {
   normalizeFutureScheduledAt,
   type DeviceCalendarBusyEntry,
 } from './publication-scheduling'
-import { getAccountDeviceSlotMap } from './workspaces/device-account-slots'
+import { getAccountDeviceSlotMap, lookupDeviceSlot } from './workspaces/device-account-slots'
 import type { TikTokCartStatus } from './api-accounts'
 import {
   evaluateTikTokOrganicMaturity,
@@ -242,7 +242,11 @@ export async function listPendingTikTokCartItems(
     }
 
     const tiktokCartStatus = normalizeCartStatus(row.tiktokCartStatus)
-    const deviceSlot = slotMap.get(normalizeUsername(row.accountUsername)) ?? null
+    const deviceSlot = lookupDeviceSlot(slotMap, {
+      id: row.accountId,
+      platform: 'tiktok',
+      username: row.accountUsername,
+    })
     const hasPostUrl = /^https?:\/\//i.test(row.linkUpload.trim())
     const eligibility: PendingTikTokCartEligibility =
       tiktokCartStatus === 'unreviewed'
@@ -360,7 +364,11 @@ export async function scheduleTikTokCartJob(
     return { ok: false, error: 'Semua produk pada unggahan ini sudah terpasang di keranjang', statusCode: 409 }
   }
 
-  const deviceSlot = (await getAccountDeviceSlotMap(db)).get(normalizeUsername(account.username)) ?? null
+  const deviceSlot = lookupDeviceSlot(await getAccountDeviceSlotMap(db), {
+    id: account.id,
+    platform: 'tiktok',
+    username: account.username,
+  })
   if (!deviceSlot) {
     return {
       ok: false,

@@ -7,8 +7,11 @@ import { canManageDeviceConnections } from '@/lib/pages'
 import { requireWorkspacePermission } from '@/lib/workspaces/access'
 import {
   assignAccountIdentityToDevice,
+  assignPlatformAccountToDevice,
   listWorkspaceDeviceAccountSlots,
+  queueDeviceAccountCheck,
   unassignAccountIdentityFromDevice,
+  unassignPlatformAccountFromDevice,
 } from '@/lib/workspaces/device-account-slots'
 import {
   WorkspaceAccessError,
@@ -35,6 +38,20 @@ const mutationSchema = z.discriminatedUnion('action', [
   z.strictObject({
     action: z.literal('unassign'),
     identityUsername: z.string().trim().min(1).max(120),
+  }),
+  z.strictObject({
+    action: z.literal('assign_platform_account'),
+    deviceId: z.string().trim().min(1).max(100),
+    accountId: z.string().trim().min(1).max(120),
+    slotNumber: z.union([z.literal(1), z.literal(2)]).optional(),
+  }),
+  z.strictObject({
+    action: z.literal('unassign_platform_account'),
+    accountId: z.string().trim().min(1).max(120),
+  }),
+  z.strictObject({
+    action: z.literal('queue_device_check'),
+    deviceId: z.string().trim().min(1).max(100).optional(),
   }),
 ])
 
@@ -98,6 +115,31 @@ export async function handleInternalInventoryDeviceSlots(
         body.identityUsername,
       )
       return Response.json(removed, { headers })
+    }
+
+    if (body?.action === 'assign_platform_account') {
+      const assigned = await assignPlatformAccountToDevice(sessionDb, binding.workspaceId, {
+        deviceId: body.deviceId,
+        accountId: body.accountId,
+        slotNumber: body.slotNumber,
+      })
+      return Response.json(assigned, { headers })
+    }
+
+    if (body?.action === 'unassign_platform_account') {
+      const removed = await unassignPlatformAccountFromDevice(
+        sessionDb,
+        binding.workspaceId,
+        body.accountId,
+      )
+      return Response.json(removed, { headers })
+    }
+
+    if (body?.action === 'queue_device_check') {
+      const queued = await queueDeviceAccountCheck(sessionDb, binding.workspaceId, {
+        deviceId: body.deviceId,
+      })
+      return Response.json(queued, { headers })
     }
 
     const data = await listWorkspaceDeviceAccountSlots(sessionDb, binding.workspaceId)

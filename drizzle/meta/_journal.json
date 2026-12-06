@@ -701,6 +701,13 @@
       "when": 1796405000000,
       "tag": "0099_mobile_cart_and_device_telemetry",
       "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1796500000000,
+      "tag": "0100_device_platform_account_health",
+      "breakpoints": true
     }
   ]
 }

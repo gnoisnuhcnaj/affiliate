@@ -2,19 +2,24 @@ import type { z } from 'zod'
 import {
   MOBILE_UPLOAD_RENEW_INTERVAL_MS,
   checkpointJobResponseSchema,
+  completeAccountCheckResponseSchema,
   completeJobResponseSchema,
   completeMetricsSyncResponseSchema,
+  pollDueAccountChecksResponseSchema,
   pollDueJobsResponseSchema,
   pollDueMetricsSyncResponseSchema,
+  type ClaimedDeviceAccountCheck,
   type ClaimedMetricsSyncItem,
   type ClaimedMobileUploadJob,
   type CompleteMetricsSyncItem,
+  type DevicePlatformCheckResult,
   type DeviceTelemetryItem,
   type MobileCommentOutcome,
 } from '../protocol/mobile-upload-jobs'
 import type { StagedJobMedia } from './mobile-media-transfer'
 import type {
   CapturedFailureScreenshot,
+  DeviceAccountChecker,
   FailureScreenshotMime,
   MobilePlatformMetricsReader,
   MobilePlatformUploadDriver,
@@ -78,6 +83,17 @@ export interface MobileUploadJobsClient {
     },
     signal?: AbortSignal,
   ): Promise<{ ok: true; updatedCount: number }>
+  pollDueAccountChecks?(
+    idleSerials: readonly string[],
+    signal?: AbortSignal,
+  ): Promise<ClaimedDeviceAccountCheck[]>
+  completeAccountCheck?(
+    input: {
+      deviceSerial: string
+      results: readonly DevicePlatformCheckResult[]
+    },
+    signal?: AbortSignal,
+  ): Promise<{ ok: true; updatedPlatforms: number; autoLinkedCount: number }>
 }
 
 export interface MobileMediaStagerLike {
@@ -220,6 +236,23 @@ export function createMobileUploadJobsClient(options: {
         signal,
       )
     },
+    async pollDueAccountChecks(idleSerials, signal) {
+      const unique = [...new Set(idleSerials)]
+      if (unique.length === 0) return []
+      const parsed = await postJson(
+        { action: 'poll_due_account_checks', idleSerials: unique },
+        pollDueAccountChecksResponseSchema,
+        signal,
+      )
+      return parsed.checks
+    },
+    async completeAccountCheck(input, signal) {
+      return postJson(
+        { action: 'complete_account_check', ...input },
+        completeAccountCheckResponseSchema,
+        signal,
+      )
+    },
   }
 }
 
@@ -252,6 +285,8 @@ export function createMultiDeviceUploadScheduler(options: {
   uploadDriver: MobilePlatformUploadDriver
   metricsReader?: MobilePlatformMetricsReader
   metricsSyncIntervalMs?: number
+  accountChecker?: DeviceAccountChecker
+  accountCheckIntervalMs?: number
   now?: () => number
   heartbeatDevices?: (devices: readonly SchedulerDevice[], signal?: AbortSignal) => Promise<void>
   collectDeviceTelemetry?: (
@@ -272,9 +307,11 @@ export function createMultiDeviceUploadScheduler(options: {
 }): MultiDeviceUploadScheduler {
   const renewIntervalMs = options.renewIntervalMs ?? MOBILE_UPLOAD_RENEW_INTERVAL_MS
   const metricsSyncIntervalMs = options.metricsSyncIntervalMs ?? 5 * 60_000
+  const accountCheckIntervalMs = options.accountCheckIntervalMs ?? 30_000
   const clock = options.now ?? Date.now
   const inFlightBySerial = new Map<string, Promise<void>>()
   const lastMetricsPollBySerial = new Map<string, number>()
+  const lastAccountCheckPollBySerial = new Map<string, number>()
   let lastOnlineCount = 0
   let stopped = false
 
@@ -532,6 +569,45 @@ export function createMultiDeviceUploadScheduler(options: {
     }
   }
 
+  async function executeAccountCheck(
+    check: ClaimedDeviceAccountCheck,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    if (!options.accountChecker || !options.jobsClient.completeAccountCheck) return
+    try {
+      if (options.prepareDeviceForMetrics) {
+        const prep = await options.prepareDeviceForMetrics(check.deviceSerial, signal)
+        if (!prep.ok) {
+          await options.jobsClient
+            .completeAccountCheck(
+              {
+                deviceSerial: check.deviceSerial,
+                results: check.platforms.map((platform) => ({
+                  platform,
+                  appInstalled: true,
+                  loginState: 'check_failed',
+                  activeHandle: null,
+                  statusMessage: prep.failureMessage,
+                })),
+              },
+              signal,
+            )
+            .catch(() => {})
+          return
+        }
+      }
+      const results = await options.accountChecker(check, signal)
+      if (results.length > 0) {
+        await options.jobsClient
+          .completeAccountCheck({ deviceSerial: check.deviceSerial, results }, signal)
+          .catch(() => {})
+      }
+    } finally {
+      inFlightBySerial.delete(check.deviceSerial)
+      emitStatus()
+    }
+  }
+
   return {
     async runTick(signal) {
       if (stopped || signal?.aborted) {
@@ -567,6 +643,28 @@ export function createMultiDeviceUploadScheduler(options: {
         startedCount += 1
         const worker = executeClaimedJob(job, signal)
         inFlightBySerial.set(job.deviceSerial, worker)
+      }
+
+      if (options.accountChecker && options.jobsClient.pollDueAccountChecks) {
+        const nowMs = clock()
+        const checkEligibleSerials = idleSerials.filter(
+          (serial) =>
+            !inFlightBySerial.has(serial) &&
+            nowMs - (lastAccountCheckPollBySerial.get(serial) ?? 0) >= accountCheckIntervalMs,
+        )
+        if (checkEligibleSerials.length > 0) {
+          for (const serial of checkEligibleSerials) {
+            lastAccountCheckPollBySerial.set(serial, nowMs)
+          }
+          const dueChecks = await options.jobsClient
+            .pollDueAccountChecks(checkEligibleSerials, signal)
+            .catch(() => [])
+          for (const check of dueChecks) {
+            if (inFlightBySerial.has(check.deviceSerial)) continue
+            const worker = executeAccountCheck(check, signal)
+            inFlightBySerial.set(check.deviceSerial, worker)
+          }
+        }
       }
 
       if (options.metricsReader && options.jobsClient.pollDueMetricsSync) {

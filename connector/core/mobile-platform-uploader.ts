@@ -1,7 +1,9 @@
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js'
 import type {
+  ClaimedDeviceAccountCheck,
   ClaimedMetricsSyncItem,
   ClaimedMobileUploadJob,
+  DevicePlatformCheckResult,
   SyncedPostMetrics,
 } from '../protocol/mobile-upload-jobs'
 import type { StagedJobMedia } from './mobile-media-transfer'
@@ -2356,5 +2358,277 @@ export async function runPlatformDryRunCalibration(
     serial: input.serial,
     checkedAt: new Date().toISOString(),
     platforms: results,
+  }
+}
+
+const GENERIC_PROFILE_LABEL_PATTERN =
+  /^(?:beranda|home|teman|friends|menu|notifikasi|notifications?|video|reels?|marketplace|grup|groups?|buat cerita|tambahkan ke cerita|add to story|edit profil|edit profile|lihat dasbor|see dashboard|buka pengalih profil|open profile switcher|pengalih profil|profile switcher|profil|profile|cari|search|pesan|messenger|postingan|posts?|foto|photos?|tentang|about|pengikut|followers?|mengikuti|following|lainnya|more|bagikan|share|suka|like|komentar|comment|kirim|send|apa yang anda pikirkan\??|what'?s on your mind\??|foto atau video|photo\/video|keluar|log\s*out|pengaturan|settings?|kembali|back|tutup|close|saya|me|you|akun|kotak masuk|inbox|toko|shop|keranjang|cart|chat|live|mall|feed|notifikasi baru|lihat profil anda|view your profile|tambahkan teman|add friend|bantu|help|promosikan|promote|tiktok studio|bagikan profil|share profile|edit)$/i
+
+const FACEBOOK_PROFILE_CONTEXT_PATTERN =
+  /\b(pengalih\s+profil|profile\s+switcher|edit\s+profil|edit\s+profile|tambahkan\s+ke\s+cerita|add\s+to\s+story|lihat\s+dasbor|see\s+dashboard|lihat\s+profil|view\s+your\s+profile|buat\s+postingan|apa\s+yang\s+anda\s+pikirkan)\b/i
+
+function cleanProfileDisplayCandidate(raw: string): string | null {
+  const cleaned = raw.replace(/\s+/g, ' ').trim()
+  if (cleaned.length < 2 || cleaned.length > 60) return null
+  if (/^\d+(?:[.,]\d+)?(?:\s*(?:rb|jt|k|m|b))?$/i.test(cleaned)) return null
+  if (/^@\d{6,}$/.test(cleaned)) return null
+  if (GENERIC_PROFILE_LABEL_PATTERN.test(cleaned)) return null
+  if (/\b(?:pengikut|followers?|mengikuti|following|teman|friends?|suka|likes?|notifikasi|tab\s+\d)\b/i.test(cleaned)) {
+    return null
+  }
+  return cleaned
+}
+
+/**
+ * Extracts the currently active profile handle (`@username`) or Facebook profile
+ * display name (e.g. `Pucitaw Taw`) from a phone accessibility element dump.
+ */
+export function extractActiveProfileHandle(
+  elements: readonly ScreenElement[],
+  platform: ClaimedMobileUploadJob['platform'],
+): string | null {
+  // 1. Prefer explicit @handle on profile/account/switcher/title/TikTok `:id/taw` nodes.
+  const accountScoped = elements.filter(
+    (element) =>
+      /(?:account|profile|username|akun|switch_account|account_name|profile_handle|unique_id|nickname|user_id|handle|:id\/title\b|:id\/taw\b|:id\/teq\b)/i.test(
+        `${element.identifier} ${element.type} ${element.label}`,
+      ) ||
+      (/(?:button|textview)/i.test(element.type) &&
+        STANDALONE_HANDLE_PATTERN.test(element.text.trim()) &&
+        !ANDROID_RESOURCE_REF_PATTERN.test(element.text.trim())),
+  )
+
+  for (const element of accountScoped) {
+    const matches = `${element.text} ${element.label}`.match(/@([a-z0-9._-]{2,60})/gi) ?? []
+    for (const raw of matches) {
+      if (ANDROID_RESOURCE_REF_PATTERN.test(raw)) continue
+      return `@${raw.slice(1)}`
+    }
+  }
+
+  // 2. Fallback for Instagram/Shopee/TikTok profile header when @ prefix is omitted on title/handle node.
+  if (platform === 'instagram' || platform === 'shopee') {
+    for (const element of elements) {
+      if (
+        !/(?:action_bar_title|profile_header|username|account_name|shop_name|user_name)/i.test(
+          `${element.identifier} ${element.label}`,
+        )
+      ) {
+        continue
+      }
+      const candidate = cleanProfileDisplayCandidate(element.text || element.label)
+      if (candidate) {
+        return /^[a-z0-9._-]{2,60}$/i.test(candidate) ? `@${candidate}` : candidate
+      }
+    }
+  }
+
+  // 3. Facebook Indonesia / Global: profile display name (e.g. "Pucitaw Taw") near profile switcher/menu.
+  if (platform === 'facebook') {
+    const hasProfileContext = elements.some((element) =>
+      FACEBOOK_PROFILE_CONTEXT_PATTERN.test(`${element.text} ${element.label}`),
+    )
+    if (hasProfileContext) {
+      const switcherIndex = elements.findIndex((element) =>
+        /\b(pengalih\s+profil|profile\s+switcher)\b/i.test(`${element.text} ${element.label}`),
+      )
+      if (switcherIndex > 0) {
+        // On Samsung S22 Facebook Menu/Profile, the active profile name button sits right before "Buka pengalih profil".
+        for (let i = switcherIndex - 1; i >= Math.max(0, switcherIndex - 4); i -= 1) {
+          const el = elements[i]
+          if (!el) continue
+          const candidate = cleanProfileDisplayCandidate(el.text || el.label)
+          if (candidate && /^[a-z0-9\p{L}][\p{L}\p{N}\s._-]{1,58}$/iu.test(candidate)) {
+            return candidate
+          }
+        }
+      }
+
+      // Secondary check: Facebook profile header button/text near top of screen (before "Tambahkan ke cerita" / "Edit profil").
+      const editIndex = elements.findIndex((element) =>
+        /\b(tambahkan\s+ke\s+cerita|add\s+to\s+story|edit\s+profil|edit\s+profile)\b/i.test(
+          `${element.text} ${element.label}`,
+        ),
+      )
+      if (editIndex > 0) {
+        for (let i = editIndex - 1; i >= Math.max(0, editIndex - 6); i -= 1) {
+          const el = elements[i]
+          if (!el) continue
+          const candidate = cleanProfileDisplayCandidate(el.text || el.label)
+          if (candidate && /^[a-z0-9\p{L}][\p{L}\p{N}\s._-]{1,58}$/iu.test(candidate)) {
+            return candidate
+          }
+        }
+      }
+    }
+  }
+
+  return null
+}
+
+export type DeviceAccountChecker = (
+  check: ClaimedDeviceAccountCheck,
+  signal?: AbortSignal,
+) => Promise<DevicePlatformCheckResult[]>
+
+/**
+ * Strictly read-only per-phone account health inspector:
+ * 1. Calls `mobile_list_apps` once to detect installed vs missing platform apps.
+ * 2. Launches each installed platform app, checks lockscreen/login walls, navigates
+ *    to the Profile tab if needed, and reads the active handle/display name.
+ * 3. Always returns the phone to HOME and never taps publish/post/logout controls.
+ */
+export function createDefaultDeviceAccountChecker(
+  invokeTool: MobileToolInvoker,
+  options?: { stepDelayMs?: number },
+): DeviceAccountChecker {
+  const stepDelayMs = options?.stepDelayMs ?? 1200
+
+  async function pause(signal?: AbortSignal): Promise<void> {
+    if (stepDelayMs <= 0) return
+    await delay(stepDelayMs, signal)
+  }
+
+  async function inspect(serial: string, signal?: AbortSignal): Promise<ScreenElement[]> {
+    const result = await invokeTool(
+      serial,
+      'mobile_list_elements_on_screen',
+      { format: 'json' },
+      signal,
+    )
+    if (result.isError) {
+      throw new Error(extractResultText(result) || 'Gagal membaca elemen layar HP')
+    }
+    return parseScreenElements(extractResultText(result))
+  }
+
+  return async (check, signal) => {
+    signal?.throwIfAborted()
+    const appsRes = await invokeTool(check.deviceSerial, 'mobile_list_apps', {}, signal)
+    if (appsRes.isError) {
+      return check.platforms.map((platform) => ({
+        platform,
+        appInstalled: false,
+        loginState: 'check_failed',
+        activeHandle: null,
+        statusMessage: 'Gagal memeriksa daftar aplikasi di HP',
+      }))
+    }
+
+    const installed = parseInstalledPackages(extractResultText(appsRes))
+    const results: DevicePlatformCheckResult[] = []
+
+    try {
+      for (const platform of check.platforms) {
+        signal?.throwIfAborted()
+        const packageName = PLATFORM_PACKAGE_CANDIDATES[platform].find((candidate) =>
+          installed.has(candidate),
+        )
+        if (!packageName) {
+          results.push({
+            platform,
+            appInstalled: false,
+            loginState: 'app_missing',
+            activeHandle: null,
+            statusMessage: 'Aplikasi belum terpasang di HP',
+          })
+          continue
+        }
+
+        try {
+          const launchRes = await invokeTool(
+            check.deviceSerial,
+            'mobile_launch_app',
+            { packageName },
+            signal,
+          )
+          if (launchRes.isError) {
+            results.push({
+              platform,
+              appInstalled: true,
+              loginState: 'check_failed',
+              activeHandle: null,
+              statusMessage: extractResultText(launchRes) || 'Gagal membuka aplikasi di HP',
+            })
+            continue
+          }
+          await pause(signal)
+
+          let elements = await inspect(check.deviceSerial, signal)
+          if (detectScreenLocked(elements)) {
+            results.push({
+              platform,
+              appInstalled: true,
+              loginState: 'check_failed',
+              activeHandle: null,
+              statusMessage: 'Layar HP terkunci saat pengecekan akun',
+            })
+            continue
+          }
+
+          if (detectLoginWall(elements, CREATE_PATTERNS[platform])) {
+            results.push({
+              platform,
+              appInstalled: true,
+              loginState: 'logged_out',
+              activeHandle: null,
+              statusMessage: 'Aplikasi meminta login ulang di HP',
+            })
+            continue
+          }
+
+          let handle = extractActiveProfileHandle(elements, platform)
+          if (!handle) {
+            const profileTab = findProfileTab(elements)
+            if (profileTab) {
+              const tapArgs = profileTab.ref
+                ? { ref: profileTab.ref }
+                : { x: profileTab.x, y: profileTab.y }
+              await invokeTool(
+                check.deviceSerial,
+                'mobile_click_on_screen_at_coordinates',
+                tapArgs,
+                signal,
+              ).catch(() => {})
+              await pause(signal)
+              elements = await inspect(check.deviceSerial, signal)
+              if (detectLoginWall(elements, CREATE_PATTERNS[platform])) {
+                results.push({
+                  platform,
+                  appInstalled: true,
+                  loginState: 'logged_out',
+                  activeHandle: null,
+                  statusMessage: 'Aplikasi meminta login ulang di HP',
+                })
+                continue
+              }
+              handle = extractActiveProfileHandle(elements, platform)
+            }
+          }
+
+          results.push({
+            platform,
+            appInstalled: true,
+            loginState: 'logged_in',
+            activeHandle: handle,
+            statusMessage: handle ? `Aktif sebagai ${handle}` : 'Aplikasi terhubung dan sudah login',
+          })
+        } catch (error) {
+          results.push({
+            platform,
+            appInstalled: true,
+            loginState: 'check_failed',
+            activeHandle: null,
+            statusMessage: sanitizeErrorMessage(error, 'Gagal mengecek akun aplikasi di HP'),
+          })
+        }
+      }
+    } finally {
+      await invokeTool(check.deviceSerial, 'mobile_press_button', { button: 'HOME' }, signal).catch(
+        () => {},
+      )
+    }
+
+    return results
   }
 }

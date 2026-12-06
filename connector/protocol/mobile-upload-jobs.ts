@@ -136,12 +136,45 @@ export const completeMetricsSyncRequestSchema = z.strictObject({
   results: z.array(completeMetricsSyncItemSchema).min(1).max(20),
 })
 
+export const claimedDeviceAccountCheckSchema = z.strictObject({
+  deviceId: idSchema,
+  deviceName: z.string().min(1).max(120),
+  deviceSerial: serialSchema,
+  platforms: z.array(mobilePlatformSchema).min(1).max(4),
+  reason: z.enum(['manual', 'daily']),
+})
+
+export type ClaimedDeviceAccountCheck = z.infer<typeof claimedDeviceAccountCheckSchema>
+
+export const devicePlatformCheckResultSchema = z.strictObject({
+  platform: mobilePlatformSchema,
+  appInstalled: z.boolean(),
+  loginState: z.enum(['logged_in', 'logged_out', 'app_missing', 'check_failed']),
+  activeHandle: z.string().max(120).nullable().optional(),
+  statusMessage: z.string().max(300).nullable().optional(),
+})
+
+export type DevicePlatformCheckResult = z.infer<typeof devicePlatformCheckResultSchema>
+
+export const pollDueAccountChecksRequestSchema = z.strictObject({
+  action: z.literal('poll_due_account_checks'),
+  idleSerials: z.array(serialSchema).max(32),
+})
+
+export const completeAccountCheckRequestSchema = z.strictObject({
+  action: z.literal('complete_account_check'),
+  deviceSerial: serialSchema,
+  results: z.array(devicePlatformCheckResultSchema).min(1).max(4),
+})
+
 export const mobileUploadJobRequestSchema = z.discriminatedUnion('action', [
   pollDueJobsRequestSchema,
   checkpointJobRequestSchema,
   completeJobRequestSchema,
   pollDueMetricsSyncRequestSchema,
   completeMetricsSyncRequestSchema,
+  pollDueAccountChecksRequestSchema,
+  completeAccountCheckRequestSchema,
 ])
 
 export type MobileUploadJobRequest = z.infer<typeof mobileUploadJobRequestSchema>
@@ -169,4 +202,14 @@ export const pollDueMetricsSyncResponseSchema = z.strictObject({
 export const completeMetricsSyncResponseSchema = z.strictObject({
   ok: z.literal(true),
   updatedCount: z.number().int().min(0),
+})
+
+export const pollDueAccountChecksResponseSchema = z.strictObject({
+  checks: z.array(claimedDeviceAccountCheckSchema).max(16),
+})
+
+export const completeAccountCheckResponseSchema = z.strictObject({
+  ok: z.literal(true),
+  updatedPlatforms: z.number().int().min(0),
+  autoLinkedCount: z.number().int().min(0),
 })

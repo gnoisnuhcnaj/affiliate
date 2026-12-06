@@ -8,7 +8,6 @@ import {
   contents,
   tiktokCartJobs,
 } from '@/db/schema'
-import { normalizeUsername } from './auto-schedule'
 import { mediaKindFor, mediaProxyUrl } from './photos'
 import { usesMobileMcpForRow } from './publication-dispatch'
 import {
@@ -16,7 +15,7 @@ import {
   type DeviceCalendarBusyEntry,
   type PublicationCalendarResponse,
 } from './publication-scheduling'
-import { getAccountDeviceSlotMap } from './workspaces/device-account-slots'
+import { getAccountDeviceSlotMap, lookupDeviceSlot } from './workspaces/device-account-slots'
 
 export type {
   DeviceCalendarBusyEntry,
@@ -55,7 +54,11 @@ export async function getPublicationCalendar(
     .limit(1)
   if (!account) return null
 
-  const deviceSlot = (await getAccountDeviceSlotMap(db)).get(normalizeUsername(account.username)) ?? null
+  const deviceSlot = lookupDeviceSlot(await getAccountDeviceSlotMap(db), {
+    id: account.id,
+    platform: target.platform,
+    username: account.username,
+  })
   const isMobile = Boolean(
     deviceSlot &&
       usesMobileMcpForRow({

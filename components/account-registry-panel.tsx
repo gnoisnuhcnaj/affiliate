@@ -42,6 +42,7 @@ import { DataGridColumnHeader } from '@/components/reui/data-grid/data-grid-colu
 import { DataGridScrollArea } from '@/components/reui/data-grid/data-grid-scroll-area'
 import { DataGridTableVirtual } from '@/components/reui/data-grid/data-grid-table-virtual'
 import type { AccountView, TikTokCartStatus } from '@/lib/api-accounts'
+import { resolveAccountDeviceHealth } from '@/lib/device-slot-types'
 import { MobileNavigationAvatar } from '@/components/mobile-navigation'
 import { useCurrentUser } from '@/hooks/use-current-user'
 import { canManageDeviceConnections, hasPagePermission } from '@/lib/pages'
@@ -616,19 +617,24 @@ function AccountTable({
         cell: ({ row }) => {
           const slot = row.original.deviceSlot
           if (!slot) return <span className="text-muted-foreground">—</span>
+          const health = resolveAccountDeviceHealth(slot)
           return (
-            <Badge variant={slot.deviceState === 'device' ? 'success-light' : 'outline'} className="gap-1">
-              <Smartphone className="size-3" aria-hidden="true" />
+            <Badge
+              variant={health.variant}
+              className="max-w-full gap-1"
+              title={health.detail ? `${health.label} — ${health.detail}` : health.label}
+            >
+              <Smartphone className="size-3 shrink-0" aria-hidden="true" />
               <span className="truncate">
-                {slot.deviceName} · Slot {slot.slotNumber}/2
+                {slot.deviceName} · Slot {slot.slotNumber}/2 · {health.shortLabel}
               </span>
             </Badge>
           )
         },
         accessorFn: (a) => (a.deviceSlot ? `${a.deviceSlot.deviceName} ${a.deviceSlot.slotNumber}` : ''),
         sortFn: 'text',
-        size: 180,
-        minSize: 150,
+        size: 220,
+        minSize: 170,
       },
       {
         accessorKey: 'persona',

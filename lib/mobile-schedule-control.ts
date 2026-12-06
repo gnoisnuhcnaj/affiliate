@@ -17,10 +17,9 @@ import {
 } from '@/db/schema'
 import { getQueueRow } from './api-auto-schedule'
 import { createUnggahan, normalizePostUrl, updateUnggahan } from './api-unggahan'
-import { normalizeUsername } from './auto-schedule'
 import { detectPlatformByMarker } from './link-validation'
 import { syncRowStatus } from './publication-dispatch'
-import { getAccountDeviceSlotMap } from './workspaces/device-account-slots'
+import { getAccountDeviceSlotMap, lookupDeviceSlot } from './workspaces/device-account-slots'
 
 export interface MobileTimelineUpcomingItem {
   id: string
@@ -517,7 +516,7 @@ export async function getMobileScheduleTimeline(
   const upcoming: MobileTimelineUpcomingItem[] = [
     ...stageRows.map((row) => {
       const handle = row.accountUsername.replace(/^@+/, '')
-      const slot = slotMap.get(normalizeUsername(handle))
+      const slot = lookupDeviceSlot(slotMap, { platform: row.platform, username: handle })
       const deviceId = row.deviceId ?? slot?.deviceId ?? ''
       return {
         id: row.stageId,
@@ -538,7 +537,7 @@ export async function getMobileScheduleTimeline(
     }),
     ...cartRows.map((row) => {
       const handle = row.accountUsername.replace(/^@+/, '')
-      const slot = slotMap.get(normalizeUsername(handle))
+      const slot = lookupDeviceSlot(slotMap, { platform: 'tiktok', username: handle })
       return {
         id: row.jobId,
         queueId: null,

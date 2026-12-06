@@ -8,9 +8,8 @@ import { pruneOrphanQueueRows } from './api-auto-schedule'
 import { decryptSecret, encryptSecret } from './crypto'
 import { memberNameMap, picDisplayName } from './pic'
 import { listBufferConnections } from './buffer-connections'
-import { normalizeUsername } from './auto-schedule'
 import type { AccountDeviceSlotSummary } from './device-slot-types'
-import { getAccountDeviceSlotMap } from './workspaces/device-account-slots'
+import { getAccountDeviceSlotMap, lookupDeviceSlot } from './workspaces/device-account-slots'
 
 /**
  * The unified account registry (ADR-0009). All credential handling lives
@@ -225,7 +224,7 @@ export async function listAccounts(db: DbConnection, canSeePii = false): Promise
     ...toView(row, memberNames, canSeePii),
     bufferConnectionId: row.bufferConnectionId,
     bufferOrganizationName: row.bufferConnectionId ? names.get(row.bufferConnectionId) ?? null : null,
-    deviceSlot: slotMap.get(normalizeUsername(row.username)) ?? null,
+    deviceSlot: lookupDeviceSlot(slotMap, { id: row.id, platform: row.platform, username: row.username }),
   }))
 }
 

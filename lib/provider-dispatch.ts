@@ -3,7 +3,6 @@ import { eq } from 'drizzle-orm'
 import type { DbConnection } from '@/db'
 import { accounts } from '@/db/schema'
 import { getQueueRow } from './api-auto-schedule'
-import { normalizeUsername } from './auto-schedule'
 import { getProvider } from './automate-tools/registry'
 import { resolveEngineCredential } from './automate-tools/credentials'
 import { ensureLegacyBufferConnection, listBufferConnections, resolveBufferConnection } from './buffer-connections'
@@ -12,7 +11,7 @@ import { startAutoMain, startMobileMcpComment, startMobileMcpMain, usesMobileMcp
 import { listProviders } from './automate-tools/registry'
 import { matchesAkun } from './account-connection'
 import { reconcileInFlight, type ReconcileOutcome } from './publication-reconcile'
-import { getAccountDeviceSlotMap } from './workspaces/device-account-slots'
+import { getAccountDeviceSlotMap, lookupDeviceSlot } from './workspaces/device-account-slots'
 
 export async function reconcileProviders(db: DbConnection): Promise<ReconcileOutcome[]> {
   const outcomes: ReconcileOutcome[] = []
@@ -42,7 +41,11 @@ export async function dispatchQueueMain(db: DbConnection, queueId: string, expec
   const [account] = await db.select().from(accounts).where(eq(accounts.id, row.accountId)).limit(1)
   if (!account || account.archivedAt) return { ok: false, error: 'Akun tujuan tidak tersedia atau belum ditautkan' }
   const deviceSlots = await getAccountDeviceSlotMap(db)
-  const deviceSlot = deviceSlots.get(normalizeUsername(account.username)) ?? null
+  const deviceSlot = lookupDeviceSlot(deviceSlots, {
+    id: account.id,
+    platform: row.platform,
+    username: account.username,
+  })
   if (
     deviceSlot &&
     usesMobileMcpForRow({
@@ -86,7 +89,11 @@ export async function dispatchQueueComment(
   const [account] = await db.select().from(accounts).where(eq(accounts.id, row.accountId)).limit(1)
   if (!account || account.archivedAt) return { ok: false, error: 'Akun tujuan tidak tersedia atau belum ditautkan' }
   const deviceSlots = await getAccountDeviceSlotMap(db)
-  const deviceSlot = deviceSlots.get(normalizeUsername(account.username)) ?? null
+  const deviceSlot = lookupDeviceSlot(deviceSlots, {
+    id: account.id,
+    platform: row.platform,
+    username: account.username,
+  })
   if (
     !deviceSlot ||
     !usesMobileMcpForRow({

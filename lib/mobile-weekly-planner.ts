@@ -8,6 +8,7 @@ import {
   autoScheduleStages,
   contentProducts,
   contents,
+  devicePlatformAccountSlots,
   productAffiliateLinks,
   tiktokCartJobs,
   unggahans,
@@ -38,7 +39,7 @@ import { PUBLICATION_AFFILIATE_PLATFORM } from './publication-draft'
 import { scheduleAllPlatformsForContent } from './publication-schedule-all'
 import type { DeviceCalendarBusyEntry } from './publication-scheduling'
 import { getCaptionTemplate, renderCaption } from './settings'
-import { getAccountDeviceSlotMap } from './workspaces/device-account-slots'
+import { getAccountDeviceSlotMap, lookupDeviceSlot } from './workspaces/device-account-slots'
 
 export * from './mobile-weekly-planner-shared'
 
@@ -74,6 +75,7 @@ async function buildPlannerSnapshot(
   const [
     deviceRows,
     slotRows,
+    platformSlotRows,
     slotMap,
     stageRows,
     cartRows,
@@ -114,6 +116,17 @@ async function buildPlannerSnapshot(
       })
       .from(workspaceDeviceAccountSlots)
       .orderBy(asc(workspaceDeviceAccountSlots.slotNumber)),
+    db
+      .select({
+        deviceId: devicePlatformAccountSlots.deviceId,
+        slotNumber: devicePlatformAccountSlots.slotNumber,
+        platform: devicePlatformAccountSlots.platform,
+        accountUsername: accounts.username,
+      })
+      .from(devicePlatformAccountSlots)
+      .innerJoin(accounts, eq(accounts.id, devicePlatformAccountSlots.accountId))
+      .where(isNull(accounts.archivedAt))
+      .orderBy(asc(devicePlatformAccountSlots.slotNumber), asc(devicePlatformAccountSlots.platform)),
     getAccountDeviceSlotMap(db),
     db
       .select({
@@ -233,6 +246,13 @@ async function buildPlannerSnapshot(
     if (row.slotNumber === 2) entry.slot2 = row.accountUsername
     slotsByDevice.set(row.deviceId, entry)
   }
+  for (const row of platformSlotRows) {
+    const entry = slotsByDevice.get(row.deviceId) ?? { slot1: null, slot2: null }
+    const handle = normalizeUsername(row.accountUsername)
+    if (row.slotNumber === 1 && (!entry.slot1 || row.platform === 'tiktok')) entry.slot1 = handle
+    if (row.slotNumber === 2 && (!entry.slot2 || row.platform === 'tiktok')) entry.slot2 = handle
+    slotsByDevice.set(row.deviceId, entry)
+  }
 
   const devices: WeeklyPlannerDevice[] = deviceRows.map((d) => {
     const seenMs = d.lastSeenAt ? Date.parse(d.lastSeenAt) : Number.NaN
@@ -315,7 +335,11 @@ async function buildPlannerSnapshot(
 
   for (const row of stageRows) {
     const handle = normalizeUsername(row.accountUsername)
-    const slot = slotMap.get(handle)
+    const slot = lookupDeviceSlot(slotMap, {
+      id: row.accountId,
+      platform: row.platform,
+      username: row.accountUsername,
+    })
     const deviceId = row.deviceId ?? slot?.deviceId ?? ''
     addBusyAndBlock({
       id: row.stageId,
@@ -336,7 +360,11 @@ async function buildPlannerSnapshot(
 
   for (const row of cartRows) {
     const handle = normalizeUsername(row.accountUsername)
-    const slot = slotMap.get(handle)
+    const slot = lookupDeviceSlot(slotMap, {
+      id: row.accountId,
+      platform: 'tiktok',
+      username: row.accountUsername,
+    })
     addBusyAndBlock({
       id: row.jobId,
       queueId: null,

@@ -18,7 +18,7 @@ import { createInventoryCredentialStore } from '../../connector/core/inventory-c
 import { createWorkspaceInventoryClient } from '../../connector/core/workspace-inventory.ts'
 import { createAdbCommandRunner, createMobileMediaStager, sweepStaleLocalStaging } from '../../connector/core/mobile-media-transfer.ts'
 import { probeAndroidDeviceTelemetry, readAndroidClipboardText, sweepOrphanRemoteUploadDirs, wakeAndPrepareAndroidDevice } from '../../connector/core/mobile-device-health.ts'
-import { captureMobileFailureScreenshot, createDefaultMobileMcpUploadDriver, createDefaultMobileMetricsReader, createSerializedMobileToolTransport, createSharedNativeMcp } from '../../connector/core/mobile-platform-uploader.ts'
+import { captureMobileFailureScreenshot, createDefaultDeviceAccountChecker, createDefaultMobileMcpUploadDriver, createDefaultMobileMetricsReader, createSerializedMobileToolTransport, createSharedNativeMcp } from '../../connector/core/mobile-platform-uploader.ts'
 import { createMobileUploadJobsClient, createMultiDeviceUploadScheduler } from '../../connector/core/mobile-upload-scheduler.ts'
 import { checkAndApplyConnectorUpdate } from '../../connector/core/connector-auto-updater.ts'
 import { cachedAdb, installAdb } from './managed-adb.mjs'
@@ -645,12 +645,14 @@ async function attachAutoUploadToSharedMcp(sharedNative, saved, origin, _workspa
       readDeviceClipboard: (serial, clipSignal) => readAndroidClipboardText(runAdb, serial, clipSignal),
     })
     const metricsReader = createDefaultMobileMetricsReader(invokeTool)
+    const accountChecker = createDefaultDeviceAccountChecker(invokeTool)
     const candidate = createMultiDeviceUploadScheduler({
       jobsClient,
       mediaStager,
       listDevices: listAndroidDevices,
       uploadDriver,
       metricsReader,
+      accountChecker,
       heartbeatDevices: (devices, heartbeatSignal) =>
         inventoryClient.heartbeatDevices(saved.token, devices, heartbeatSignal),
       collectDeviceTelemetry: (serials, telemetrySignal) =>

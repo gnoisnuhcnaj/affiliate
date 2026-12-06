@@ -4,11 +4,10 @@ import { getDbOrThrow } from '@/db'
 import { accounts, autoScheduleStages } from '@/db/schema'
 import { getQueueRow } from '@/lib/api-auto-schedule'
 import { requirePagePermission } from '@/lib/api-auth-middleware'
-import { normalizeUsername } from '@/lib/auto-schedule'
 import { dispatchQueueComment, dispatchQueueMain } from '@/lib/provider-dispatch'
 import { findNextAvailableDeviceSlot } from '@/lib/publication-scheduling'
 import { listActiveDeviceScheduleEntries, scheduleTikTokCartJob } from '@/lib/tiktok-cart-scheduling'
-import { getAccountDeviceSlotMap } from '@/lib/workspaces/device-account-slots'
+import { getAccountDeviceSlotMap, lookupDeviceSlot } from '@/lib/workspaces/device-account-slots'
 
 /**
  * POST /api/auto-schedule/smart-reschedule — 1-click auto-reschedule for a failed/missed
@@ -75,7 +74,11 @@ export async function POST(request: Request) {
         ? 'comment'
         : 'main')
 
-    const deviceSlot = (await getAccountDeviceSlotMap(db)).get(normalizeUsername(account.username)) ?? null
+    const deviceSlot = lookupDeviceSlot(await getAccountDeviceSlotMap(db), {
+      id: account.id,
+      platform: row.platform,
+      username: account.username,
+    })
     const nextIso = deviceSlot
       ? findNextAvailableDeviceSlot(
           await listActiveDeviceScheduleEntries(db, deviceSlot.deviceId),

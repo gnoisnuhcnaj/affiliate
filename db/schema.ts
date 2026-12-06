@@ -1495,6 +1495,8 @@ export const workspaceDevices = pgTable('workspace_devices', {
   freeStorageMb: integer('free_storage_mb'),
   screenLocked: boolean('screen_locked'),
   telemetryUpdatedAt: text('telemetry_updated_at'),
+  accountsCheckQueuedAt: text('accounts_check_queued_at'),
+  accountsCheckedAt: text('accounts_checked_at'),
 }, table => [
   uniqueIndex('workspace_devices_scope_unique').on(table.workspaceId, table.id),
   uniqueIndex('workspace_devices_bridge_serial_unique').on(table.bridgeId, table.serial),
@@ -1534,6 +1536,91 @@ export const workspaceDeviceAccountSlots = pgTable('workspace_device_account_slo
   check('workspace_device_account_slots_identity_check', sql`length(btrim(${table.identityUsername})) > 0`),
   pgPolicy('workspace_device_account_slots_scope', { for: 'all', using: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')`, withCheck: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')` }),
 ]).enableRLS()
+
+/**
+ * Latest per-platform app installation and live login inspection state on each physical Android device.
+ * Operational table (no RLS; queries explicitly scope by `workspace_id`, following ADR-0083/0099).
+ */
+export const devicePlatformStates = pgTable(
+  'device_platform_states',
+  {
+    workspaceId: text('workspace_id').notNull(),
+    deviceId: text('device_id').notNull(),
+    /** 'tiktok' | 'instagram' | 'facebook' | 'shopee' */
+    platform: text('platform').notNull(),
+    appInstalled: boolean('app_installed'),
+    /** 'unknown' | 'logged_in' | 'logged_out' | 'app_missing' | 'check_failed' */
+    loginState: text('login_state').notNull().default('unknown'),
+    activeHandle: text('active_handle'),
+    statusMessage: text('status_message'),
+    checkedAt: text('checked_at'),
+    updatedAt: text('updated_at').notNull().$defaultFn(nowIso),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.deviceId, table.platform] }),
+    index('device_platform_states_device_idx').on(table.deviceId),
+    foreignKey({
+      name: 'device_platform_states_device_fk',
+      columns: [table.workspaceId, table.deviceId],
+      foreignColumns: [workspaceDevices.workspaceId, workspaceDevices.id],
+    }),
+    check('device_platform_states_platform_check', sql`${table.platform} in ('tiktok', 'instagram', 'facebook', 'shopee')`),
+    check(
+      'device_platform_states_login_state_check',
+      sql`${table.loginState} in ('unknown', 'logged_in', 'logged_out', 'app_missing', 'check_failed')`,
+    ),
+  ],
+)
+
+/**
+ * Specific per-platform account bindings (Slot 1 or 2) on a physical Android device.
+ * Allows different usernames across TikTok/Shopee/Instagram/Facebook on the same HP.
+ * Operational table (no RLS; queries explicitly scope by `workspace_id`).
+ */
+export const devicePlatformAccountSlots = pgTable(
+  'device_platform_account_slots',
+  {
+    workspaceId: text('workspace_id').notNull(),
+    deviceId: text('device_id').notNull(),
+    /** 'tiktok' | 'instagram' | 'facebook' | 'shopee' */
+    platform: text('platform').notNull(),
+    slotNumber: integer('slot_number').notNull(),
+    accountId: text('account_id')
+      .notNull()
+      .references(() => accounts.id, { onDelete: 'cascade' }),
+    /** 'unchecked' | 'verified' | 'logged_out' | 'mismatch' | 'app_missing' | 'error' */
+    sessionStatus: text('session_status').notNull().default('unchecked'),
+    detectedHandle: text('detected_handle'),
+    statusMessage: text('status_message'),
+    verifiedAt: text('verified_at'),
+    createdAt: text('created_at').notNull().$defaultFn(nowIso),
+    updatedAt: text('updated_at').notNull().$defaultFn(nowIso),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.accountId] }),
+    uniqueIndex('device_platform_account_slots_slot_unique').on(
+      table.workspaceId,
+      table.deviceId,
+      table.platform,
+      table.slotNumber,
+    ),
+    index('device_platform_account_slots_device_idx').on(table.workspaceId, table.deviceId),
+    foreignKey({
+      name: 'device_platform_account_slots_device_fk',
+      columns: [table.workspaceId, table.deviceId],
+      foreignColumns: [workspaceDevices.workspaceId, workspaceDevices.id],
+    }),
+    check(
+      'device_platform_account_slots_platform_check',
+      sql`${table.platform} in ('tiktok', 'instagram', 'facebook', 'shopee')`,
+    ),
+    check('device_platform_account_slots_slot_check', sql`${table.slotNumber} in (1, 2)`),
+    check(
+      'device_platform_account_slots_status_check',
+      sql`${table.sessionStatus} in ('unchecked', 'verified', 'logged_out', 'mismatch', 'app_missing', 'error')`,
+    ),
+  ],
+)
 
 /**
  * Delayed TikTok shopping cart attachment jobs scheduled onto a bound physical Android device.
