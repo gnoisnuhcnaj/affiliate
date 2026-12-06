@@ -1,4 +1,12 @@
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js'
+import {
+  compileRoleOverrideMatchers,
+  compileRoleOverridePatterns,
+  type CalibrationPlatform,
+  type CalibrationRole,
+  type CompiledCalibrationMatcher,
+  type MobileCalibrationConfig,
+} from '../protocol/mobile-calibration'
 import type {
   ClaimedDeviceAccountCheck,
   ClaimedMetricsSyncItem,
@@ -521,6 +529,51 @@ function findElement(elements: readonly ScreenElement[], patterns: readonly RegE
   return null
 }
 
+function matchesCompiledMatcher(element: ScreenElement, matcher: CompiledCalibrationMatcher): boolean {
+  if (matcher.kind === 'exact') {
+    return matcher.regex.test(element.text.trim()) || matcher.regex.test(element.label.trim())
+  }
+  if (matcher.kind === 'id') {
+    return matcher.regex.test(element.identifier) || matcher.regex.test(elementHaystack(element))
+  }
+  return matcher.regex.test(elementHaystack(element))
+}
+
+function findCalibratedElement(
+  elements: readonly ScreenElement[],
+  platform: CalibrationPlatform,
+  role: CalibrationRole,
+  defaultPatterns: readonly RegExp[],
+  calibration?: MobileCalibrationConfig,
+): ScreenElement | null {
+  const overrides = compileRoleOverrideMatchers(calibration, platform, role)
+  for (const matcher of overrides) {
+    const match = elements.find((element) => isTappable(element) && matchesCompiledMatcher(element, matcher))
+    if (match) return match
+  }
+  return findElement(elements, defaultPatterns)
+}
+
+function resolvePlatformPackages(
+  platform: CalibrationPlatform,
+  calibration?: MobileCalibrationConfig,
+): readonly string[] {
+  const overrides = calibration?.platforms?.[platform]?.packageNames ?? []
+  if (overrides.length === 0) return PLATFORM_PACKAGE_CANDIDATES[platform]
+  return [...new Set([...overrides, ...PLATFORM_PACKAGE_CANDIDATES[platform]])]
+}
+
+function resolveRolePatterns(
+  platform: CalibrationPlatform,
+  role: CalibrationRole,
+  defaultPatterns: readonly RegExp[],
+  calibration?: MobileCalibrationConfig,
+): readonly RegExp[] {
+  const overrides = compileRoleOverridePatterns(calibration, platform, role)
+  if (overrides.length === 0) return defaultPatterns
+  return [...overrides, ...defaultPatterns]
+}
+
 function delay(ms: number, signal?: AbortSignal): Promise<void> {
   if (ms <= 0) return Promise.resolve()
   return new Promise((resolve, reject) => {
@@ -727,7 +780,13 @@ const PROFILE_POST_TILE_PATTERNS: readonly RegExp[] = [
 function findCreateButton(
   elements: readonly ScreenElement[],
   platform: ClaimedMobileUploadJob['platform'],
+  calibration?: MobileCalibrationConfig,
 ): ScreenElement | null {
+  const overrides = compileRoleOverrideMatchers(calibration, platform, 'create')
+  for (const matcher of overrides) {
+    const match = elements.find((element) => isTappable(element) && matchesCompiledMatcher(element, matcher))
+    if (match) return match
+  }
   if (platform === 'tiktok') {
     const exactNav = elements.find(
       (element) =>
@@ -744,7 +803,18 @@ function findCreateButton(
   return findElement(filtered, CREATE_PATTERNS[platform]) ?? findElement(elements, CREATE_PATTERNS[platform])
 }
 
-function findProfileTab(elements: readonly ScreenElement[]): ScreenElement | null {
+function findProfileTab(
+  elements: readonly ScreenElement[],
+  platform?: CalibrationPlatform,
+  calibration?: MobileCalibrationConfig,
+): ScreenElement | null {
+  if (platform && calibration) {
+    const overrides = compileRoleOverrideMatchers(calibration, platform, 'profileTab')
+    for (const matcher of overrides) {
+      const match = elements.find((element) => isTappable(element) && matchesCompiledMatcher(element, matcher))
+      if (match) return match
+    }
+  }
   const isOtherUserAvatar = (element: ScreenElement): boolean => {
     if (/\buser_avatar\b/i.test(element.identifier)) return true
     const label = element.label.trim().toLowerCase()
@@ -774,7 +844,25 @@ function findProfilePostTile(elements: readonly ScreenElement[]): ScreenElement 
   return findElement(candidates, PROFILE_POST_TILE_PATTERNS)
 }
 
-function findCommentInput(elements: readonly ScreenElement[]): ScreenElement | null {
+function findCommentInput(
+  elements: readonly ScreenElement[],
+  platform?: CalibrationPlatform,
+  calibration?: MobileCalibrationConfig,
+): ScreenElement | null {
+  if (platform && calibration) {
+    const overrides = compileRoleOverrideMatchers(calibration, platform, 'commentInput')
+    for (const matcher of overrides) {
+      const match = elements.find(
+        (element) =>
+          isTappable(element) &&
+          matchesCompiledMatcher(element, matcher) &&
+          !/\b(send_button|comment_post_button|row_thread_composer_button_send)\b/i.test(
+            element.identifier,
+          ),
+      )
+      if (match) return match
+    }
+  }
   for (const pattern of COMMENT_INPUT_PATTERNS) {
     const match = elements.find(
       (element) =>
@@ -789,7 +877,23 @@ function findCommentInput(elements: readonly ScreenElement[]): ScreenElement | n
   return null
 }
 
-function findCommentSendButton(elements: readonly ScreenElement[]): ScreenElement | null {
+function findCommentSendButton(
+  elements: readonly ScreenElement[],
+  platform?: CalibrationPlatform,
+  calibration?: MobileCalibrationConfig,
+): ScreenElement | null {
+  if (platform && calibration) {
+    const overrides = compileRoleOverrideMatchers(calibration, platform, 'commentSend')
+    for (const matcher of overrides) {
+      const match = elements.find(
+        (element) =>
+          isTappable(element) &&
+          !/edittext/i.test(element.type) &&
+          matchesCompiledMatcher(element, matcher),
+      )
+      if (match) return match
+    }
+  }
   for (const pattern of COMMENT_SEND_PATTERNS) {
     const match = elements.find(
       (element) =>
@@ -830,26 +934,33 @@ export interface PlatformScreenDiagnostic {
 export function diagnosePlatformScreenElements(
   rawText: string,
   platform: ClaimedMobileUploadJob['platform'],
+  calibration?: MobileCalibrationConfig,
 ): PlatformScreenDiagnostic {
   const elements = parseScreenElements(rawText)
   return {
     elementCount: elements.length,
     matchedRoles: {
-      create: Boolean(findCreateButton(elements, platform)),
-      gallery: Boolean(findElement(elements, GALLERY_ENTRY_PATTERNS)),
-      next: Boolean(findElement(elements, NEXT_PATTERNS)),
-      caption: Boolean(findElement(elements, CAPTION_PATTERNS)),
-      publish: Boolean(findElement(elements, PUBLISH_PATTERNS)),
-      profileTab: Boolean(findProfileTab(elements)),
-      accountSwitcher: Boolean(findElement(elements, ACCOUNT_SWITCHER_PATTERNS)),
-      share: Boolean(findElement(elements, SHARE_POST_PATTERNS)),
-      copyLink: Boolean(findElement(elements, COPY_LINK_PATTERNS)),
-      cartEdit: Boolean(findElement(elements, EDIT_OR_ADD_LINK_PATTERNS)),
-      cartAddLink: Boolean(findElement(elements, ADD_PRODUCT_LINK_PATTERNS)),
-      cartSave: Boolean(findElement(elements, CART_SAVE_PATTERNS)),
-      commentButton: Boolean(findElement(elements, COMMENT_BUTTON_PATTERNS)),
-      commentInput: Boolean(findCommentInput(elements)),
-      commentSend: Boolean(findCommentSendButton(elements)),
+      create: Boolean(findCreateButton(elements, platform, calibration)),
+      gallery: Boolean(findCalibratedElement(elements, platform, 'gallery', GALLERY_ENTRY_PATTERNS, calibration)),
+      next: Boolean(findCalibratedElement(elements, platform, 'next', NEXT_PATTERNS, calibration)),
+      caption: Boolean(findCalibratedElement(elements, platform, 'caption', CAPTION_PATTERNS, calibration)),
+      publish: Boolean(findCalibratedElement(elements, platform, 'publish', PUBLISH_PATTERNS, calibration)),
+      profileTab: Boolean(findProfileTab(elements, platform, calibration)),
+      accountSwitcher: Boolean(
+        findCalibratedElement(elements, platform, 'accountSwitcher', ACCOUNT_SWITCHER_PATTERNS, calibration),
+      ),
+      share: Boolean(findCalibratedElement(elements, platform, 'share', SHARE_POST_PATTERNS, calibration)),
+      copyLink: Boolean(findCalibratedElement(elements, platform, 'copyLink', COPY_LINK_PATTERNS, calibration)),
+      cartEdit: Boolean(findCalibratedElement(elements, platform, 'cartEdit', EDIT_OR_ADD_LINK_PATTERNS, calibration)),
+      cartAddLink: Boolean(
+        findCalibratedElement(elements, platform, 'cartAddLink', ADD_PRODUCT_LINK_PATTERNS, calibration),
+      ),
+      cartSave: Boolean(findCalibratedElement(elements, platform, 'cartSave', CART_SAVE_PATTERNS, calibration)),
+      commentButton: Boolean(
+        findCalibratedElement(elements, platform, 'commentButton', COMMENT_BUTTON_PATTERNS, calibration),
+      ),
+      commentInput: Boolean(findCommentInput(elements, platform, calibration)),
+      commentSend: Boolean(findCommentSendButton(elements, platform, calibration)),
     },
   }
 }
@@ -859,6 +970,7 @@ export interface DefaultMobileMcpUploadDriverOptions {
   stepJitterMs?: number
   random?: () => number
   readDeviceClipboard?: (serial: string, signal?: AbortSignal) => Promise<string | null>
+  getCalibration?: () => MobileCalibrationConfig | undefined
 }
 
 /**
@@ -934,14 +1046,25 @@ export function createDefaultMobileMcpUploadDriver(
     elements: ScreenElement[],
     expectedPatterns: readonly RegExp[],
     signal?: AbortSignal,
+    platform?: CalibrationPlatform,
+    calibration?: MobileCalibrationConfig,
   ): Promise<ScreenElement[]> {
     if (findElement(elements, expectedPatterns)) return elements
+    const publishPatterns = platform
+      ? resolveRolePatterns(platform, 'publish', PUBLISH_PATTERNS, calibration)
+      : PUBLISH_PATTERNS
+    const cartSavePatterns = platform
+      ? resolveRolePatterns(platform, 'cartSave', CART_SAVE_PATTERNS, calibration)
+      : CART_SAVE_PATTERNS
+    const popupPatterns = platform
+      ? resolveRolePatterns(platform, 'popupDismiss', POPUP_DISMISS_PATTERNS, calibration)
+      : POPUP_DISMISS_PATTERNS
     const popupButton = elements.find((element) => {
       if (!isTappable(element)) return false
       const haystack = elementHaystack(element)
-      if (PUBLISH_PATTERNS.some((p) => p.test(haystack))) return false
-      if (CART_SAVE_PATTERNS.some((p) => p.test(haystack))) return false
-      return POPUP_DISMISS_PATTERNS.some((p) => p.test(haystack))
+      if (publishPatterns.some((p) => p.test(haystack))) return false
+      if (cartSavePatterns.some((p) => p.test(haystack))) return false
+      return popupPatterns.some((p) => p.test(haystack))
     })
     if (!popupButton) return elements
     const dismissRes = await tapElement(serial, popupButton, signal).catch(() => null)
@@ -955,6 +1078,8 @@ export function createDefaultMobileMcpUploadDriver(
     expectedUsername: string,
     initialElements: ScreenElement[],
     signal?: AbortSignal,
+    platform?: CalibrationPlatform,
+    calibration?: MobileCalibrationConfig,
   ): Promise<
     | { ok: true; elements: ScreenElement[]; switched: boolean }
     | { ok: false; elements: ScreenElement[]; mismatchedHandle: string }
@@ -970,15 +1095,18 @@ export function createDefaultMobileMcpUploadDriver(
     const escapedExpected = expectedClean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     const escapedMismatch = currentMismatch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
+    const switcherPatterns = platform
+      ? resolveRolePatterns(platform, 'accountSwitcher', ACCOUNT_SWITCHER_PATTERNS, calibration)
+      : ACCOUNT_SWITCHER_PATTERNS
     const findSwitcherTrigger = (list: readonly ScreenElement[]) =>
       findElement(list, [
-        ...ACCOUNT_SWITCHER_PATTERNS,
+        ...switcherPatterns,
         new RegExp(`@${escapedMismatch}\\b`),
       ])
 
     let switcherTrigger = findSwitcherTrigger(elements)
     if (!switcherTrigger) {
-      const profileTab = findProfileTab(elements)
+      const profileTab = findProfileTab(elements, platform, calibration)
       if (profileTab) {
         const tapProfile = await tapElement(serial, profileTab, signal)
         if (!tapProfile.isError) {
@@ -1033,14 +1161,15 @@ export function createDefaultMobileMcpUploadDriver(
     afterElements: readonly ScreenElement[],
     confirmedBySignal: boolean,
     signal?: AbortSignal,
+    calibration?: MobileCalibrationConfig,
   ): Promise<string> {
     const directUrl = extractPublishedUrl(afterElements, platform)
     if (directUrl) return directUrl
 
     try {
-      let copyButton = findElement(afterElements, COPY_LINK_PATTERNS)
+      let copyButton = findCalibratedElement(afterElements, platform, 'copyLink', COPY_LINK_PATTERNS, calibration)
       if (!copyButton && confirmedBySignal) {
-        const shareButton = findElement(afterElements, SHARE_POST_PATTERNS)
+        const shareButton = findCalibratedElement(afterElements, platform, 'share', SHARE_POST_PATTERNS, calibration)
         if (shareButton) {
           const shareTap = await tapElement(serial, shareButton, signal)
           if (!shareTap.isError) {
@@ -1048,7 +1177,7 @@ export function createDefaultMobileMcpUploadDriver(
             const shareElements = await inspectScreen(serial, signal)
             const inlineShareUrl = extractPublishedUrl(shareElements, platform)
             if (inlineShareUrl) return inlineShareUrl
-            copyButton = findElement(shareElements, COPY_LINK_PATTERNS)
+            copyButton = findCalibratedElement(shareElements, platform, 'copyLink', COPY_LINK_PATTERNS, calibration)
           }
         }
       }
@@ -1099,6 +1228,7 @@ export function createDefaultMobileMcpUploadDriver(
     commentText: string
     currentElements: ScreenElement[]
     reopenUrlFirst: boolean
+    calibration?: MobileCalibrationConfig
     signal?: AbortSignal
   }): Promise<PlatformSelfCommentOutcome> {
     let commentSendTapped = false
@@ -1143,15 +1273,34 @@ export function createDefaultMobileMcpUploadDriver(
         }
       }
 
+      const commentInputPatterns = resolveRolePatterns(
+        params.platform,
+        'commentInput',
+        COMMENT_INPUT_PATTERNS,
+        params.calibration,
+      )
+      const commentButtonPatterns = resolveRolePatterns(
+        params.platform,
+        'commentButton',
+        COMMENT_BUTTON_PATTERNS,
+        params.calibration,
+      )
+
       elements = await dismissBlockingPopupIfNeeded(
         params.serial,
         elements,
-        [...COMMENT_INPUT_PATTERNS, ...COMMENT_BUTTON_PATTERNS],
+        [...commentInputPatterns, ...commentButtonPatterns],
         params.signal,
+        params.platform,
+        params.calibration,
       )
 
-      if (!findCommentInput(elements) && !findElement(elements, COMMENT_BUTTON_PATTERNS) && !hasDirectPostUrl) {
-        const profileTab = findProfileTab(elements)
+      if (
+        !findCommentInput(elements, params.platform, params.calibration) &&
+        !findCalibratedElement(elements, params.platform, 'commentButton', COMMENT_BUTTON_PATTERNS, params.calibration) &&
+        !hasDirectPostUrl
+      ) {
+        const profileTab = findProfileTab(elements, params.platform, params.calibration)
         if (profileTab) {
           const tapProfile = await tapElement(params.serial, profileTab, params.signal)
           if (!tapProfile.isError) {
@@ -1177,8 +1326,14 @@ export function createDefaultMobileMcpUploadDriver(
         }
       }
 
-      if (!findCommentInput(elements)) {
-        const commentBtn = findElement(elements, COMMENT_BUTTON_PATTERNS)
+      if (!findCommentInput(elements, params.platform, params.calibration)) {
+        const commentBtn = findCalibratedElement(
+          elements,
+          params.platform,
+          'commentButton',
+          COMMENT_BUTTON_PATTERNS,
+          params.calibration,
+        )
         if (!commentBtn) {
           return withCommentScreenshot(
             'failed',
@@ -1199,12 +1354,14 @@ export function createDefaultMobileMcpUploadDriver(
         elements = await dismissBlockingPopupIfNeeded(
           params.serial,
           elements,
-          COMMENT_INPUT_PATTERNS,
+          commentInputPatterns,
           params.signal,
+          params.platform,
+          params.calibration,
         )
       }
 
-      const commentInput = findCommentInput(elements)
+      const commentInput = findCommentInput(elements, params.platform, params.calibration)
       if (!commentInput) {
         return withCommentScreenshot(
           'failed',
@@ -1237,7 +1394,7 @@ export function createDefaultMobileMcpUploadDriver(
       await stepPause(params.signal)
       elements = await inspectScreen(params.serial, params.signal)
 
-      const sendBtn = findCommentSendButton(elements)
+      const sendBtn = findCommentSendButton(elements, params.platform, params.calibration)
       if (!sendBtn) {
         return withCommentScreenshot(
           'failed',
@@ -1282,6 +1439,7 @@ export function createDefaultMobileMcpUploadDriver(
   }
 
   return async (job, staged, signal) => {
+    const calibration = options?.getCalibration?.()
     let publishTapped = false
     const withScreenshot = async (
       outcome: 'failed' | 'uncertain',
@@ -1308,7 +1466,7 @@ export function createDefaultMobileMcpUploadDriver(
           )
         }
         const installed = parseInstalledPackages(extractResultText(appsResult))
-        const packageName = PLATFORM_PACKAGE_CANDIDATES.tiktok.find((candidate) =>
+        const packageName = resolvePlatformPackages('tiktok', calibration).find((candidate) =>
           installed.has(candidate),
         )
         if (!packageName) {
@@ -1349,14 +1507,19 @@ export function createDefaultMobileMcpUploadDriver(
         }
         await stepPause(signal)
 
+        const cartMorePatterns = resolveRolePatterns('tiktok', 'cartMoreMenu', MORE_MENU_PATTERNS, calibration)
+        const cartEditPatterns = resolveRolePatterns('tiktok', 'cartEdit', EDIT_OR_ADD_LINK_PATTERNS, calibration)
+
         let elements = await inspectScreen(job.deviceSerial, signal)
         elements = await dismissBlockingPopupIfNeeded(
           job.deviceSerial,
           elements,
-          [...MORE_MENU_PATTERNS, ...EDIT_OR_ADD_LINK_PATTERNS],
+          [...cartMorePatterns, ...cartEditPatterns],
           signal,
+          'tiktok',
+          calibration,
         )
-        if (detectLoginWall(elements, [...MORE_MENU_PATTERNS, ...EDIT_OR_ADD_LINK_PATTERNS])) {
+        if (detectLoginWall(elements, [...cartMorePatterns, ...cartEditPatterns])) {
           return withScreenshot(
             'failed',
             'login_required',
@@ -1368,6 +1531,8 @@ export function createDefaultMobileMcpUploadDriver(
           job.expectedUsername,
           elements,
           signal,
+          'tiktok',
+          calibration,
         )
         if (!cartAccountCheck.ok) {
           return withScreenshot(
@@ -1383,9 +1548,21 @@ export function createDefaultMobileMcpUploadDriver(
           elements = await inspectScreen(job.deviceSerial, signal)
         }
 
-        let editEntry = findElement(elements, EDIT_OR_ADD_LINK_PATTERNS)
+        let editEntry = findCalibratedElement(
+          elements,
+          'tiktok',
+          'cartEdit',
+          EDIT_OR_ADD_LINK_PATTERNS,
+          calibration,
+        )
         if (!editEntry) {
-          const moreBtn = findElement(elements, MORE_MENU_PATTERNS)
+          const moreBtn = findCalibratedElement(
+            elements,
+            'tiktok',
+            'cartMoreMenu',
+            MORE_MENU_PATTERNS,
+            calibration,
+          )
           if (moreBtn) {
             const tapMore = await tapElement(job.deviceSerial, moreBtn, signal)
             if (tapMore.isError) {
@@ -1393,7 +1570,13 @@ export function createDefaultMobileMcpUploadDriver(
             }
             await stepPause(signal)
             elements = await inspectScreen(job.deviceSerial, signal)
-            editEntry = findElement(elements, EDIT_OR_ADD_LINK_PATTERNS)
+            editEntry = findCalibratedElement(
+              elements,
+              'tiktok',
+              'cartEdit',
+              EDIT_OR_ADD_LINK_PATTERNS,
+              calibration,
+            )
           }
         }
         if (!editEntry) {
@@ -1411,7 +1594,13 @@ export function createDefaultMobileMcpUploadDriver(
         elements = await inspectScreen(job.deviceSerial, signal)
 
         // When Edit Post opens an intermediate form, follow the dedicated "Add product link" entry first.
-        const addProductLinkBtn = findElement(elements, ADD_PRODUCT_LINK_PATTERNS)
+        const addProductLinkBtn = findCalibratedElement(
+          elements,
+          'tiktok',
+          'cartAddLink',
+          ADD_PRODUCT_LINK_PATTERNS,
+          calibration,
+        )
         if (addProductLinkBtn) {
           const tapAddLink = await tapElement(job.deviceSerial, addProductLinkBtn, signal)
           if (tapAddLink.isError) {
@@ -1436,7 +1625,13 @@ export function createDefaultMobileMcpUploadDriver(
           }
         }
 
-        const saveBtn = findElement(elements, CART_SAVE_PATTERNS)
+        const saveBtn = findCalibratedElement(
+          elements,
+          'tiktok',
+          'cartSave',
+          CART_SAVE_PATTERNS,
+          calibration,
+        )
         if (!saveBtn) {
           return withScreenshot(
             'failed',
@@ -1495,7 +1690,7 @@ export function createDefaultMobileMcpUploadDriver(
           )
         }
         const installed = parseInstalledPackages(extractResultText(appsResult))
-        const packageName = PLATFORM_PACKAGE_CANDIDATES[job.platform].find((candidate) =>
+        const packageName = resolvePlatformPackages(job.platform, calibration).find((candidate) =>
           installed.has(candidate),
         )
         if (!packageName) {
@@ -1528,14 +1723,28 @@ export function createDefaultMobileMcpUploadDriver(
         }
         await stepPause(signal)
 
+        const commentInputPatterns = resolveRolePatterns(
+          job.platform,
+          'commentInput',
+          COMMENT_INPUT_PATTERNS,
+          calibration,
+        )
+        const commentButtonPatterns = resolveRolePatterns(
+          job.platform,
+          'commentButton',
+          COMMENT_BUTTON_PATTERNS,
+          calibration,
+        )
         let elements = await inspectScreen(job.deviceSerial, signal)
         elements = await dismissBlockingPopupIfNeeded(
           job.deviceSerial,
           elements,
-          [...COMMENT_INPUT_PATTERNS, ...COMMENT_BUTTON_PATTERNS],
+          [...commentInputPatterns, ...commentButtonPatterns],
           signal,
+          job.platform,
+          calibration,
         )
-        if (detectLoginWall(elements, [...COMMENT_INPUT_PATTERNS, ...COMMENT_BUTTON_PATTERNS])) {
+        if (detectLoginWall(elements, [...commentInputPatterns, ...commentButtonPatterns])) {
           return withScreenshot(
             'failed',
             'login_required',
@@ -1547,6 +1756,8 @@ export function createDefaultMobileMcpUploadDriver(
           job.expectedUsername,
           elements,
           signal,
+          job.platform,
+          calibration,
         )
         if (!commentAccountCheck.ok) {
           return withScreenshot(
@@ -1570,6 +1781,7 @@ export function createDefaultMobileMcpUploadDriver(
           commentText: commentBody,
           currentElements: elements,
           reopenUrlFirst: false,
+          calibration,
           signal,
         })
         await resetToHomeScreen(job.deviceSerial, signal)
@@ -1610,7 +1822,7 @@ export function createDefaultMobileMcpUploadDriver(
         )
       }
       const installed = parseInstalledPackages(extractResultText(appsResult))
-      const packageName = PLATFORM_PACKAGE_CANDIDATES[job.platform].find((candidate) =>
+      const packageName = resolvePlatformPackages(job.platform, calibration).find((candidate) =>
         installed.has(candidate),
       )
       if (!packageName) {
@@ -1650,8 +1862,33 @@ export function createDefaultMobileMcpUploadDriver(
           'Layar HP terkunci atau dalam mode Always-On Display — matikan kunci layar atau aktifkan Tetap Terjaga di Opsi Pengembang',
         )
       }
-      const createPatterns = CREATE_PATTERNS[job.platform]
-      elements = await dismissBlockingPopupIfNeeded(job.deviceSerial, elements, createPatterns, signal)
+      const createPatterns = resolveRolePatterns(
+        job.platform,
+        'create',
+        CREATE_PATTERNS[job.platform],
+        calibration,
+      )
+      const galleryPatterns = resolveRolePatterns(
+        job.platform,
+        'gallery',
+        GALLERY_ENTRY_PATTERNS,
+        calibration,
+      )
+      const nextPatterns = resolveRolePatterns(job.platform, 'next', NEXT_PATTERNS, calibration)
+      const publishPatterns = resolveRolePatterns(
+        job.platform,
+        'publish',
+        PUBLISH_PATTERNS,
+        calibration,
+      )
+      elements = await dismissBlockingPopupIfNeeded(
+        job.deviceSerial,
+        elements,
+        createPatterns,
+        signal,
+        job.platform,
+        calibration,
+      )
       if (detectLoginWall(elements, createPatterns)) {
         return withScreenshot(
           'failed',
@@ -1664,6 +1901,8 @@ export function createDefaultMobileMcpUploadDriver(
         job.expectedUsername,
         elements,
         signal,
+        job.platform,
+        calibration,
       )
       if (!accountCheck.ok) {
         return withScreenshot(
@@ -1677,9 +1916,11 @@ export function createDefaultMobileMcpUploadDriver(
         accountCheck.elements,
         createPatterns,
         signal,
+        job.platform,
+        calibration,
       )
 
-      const createButton = findCreateButton(elements, job.platform)
+      const createButton = findCreateButton(elements, job.platform, calibration)
       if (!createButton) {
         return withScreenshot(
           'failed',
@@ -1708,13 +1949,21 @@ export function createDefaultMobileMcpUploadDriver(
       elements = await dismissBlockingPopupIfNeeded(
         job.deviceSerial,
         elements,
-        [...mediaPatterns, ...GALLERY_ENTRY_PATTERNS, ...PUBLISH_PATTERNS],
+        [...mediaPatterns, ...galleryPatterns, ...publishPatterns],
         signal,
+        job.platform,
+        calibration,
       )
 
       let mediaElement = findElement(elements, mediaPatterns)
       if (!mediaElement) {
-        const galleryEntry = findElement(elements, GALLERY_ENTRY_PATTERNS)
+        const galleryEntry = findCalibratedElement(
+          elements,
+          job.platform,
+          'gallery',
+          GALLERY_ENTRY_PATTERNS,
+          calibration,
+        )
         if (galleryEntry) {
           const galleryTap = await tapElement(job.deviceSerial, galleryEntry, signal)
           if (galleryTap.isError) {
@@ -1747,11 +1996,19 @@ export function createDefaultMobileMcpUploadDriver(
         elements = await dismissBlockingPopupIfNeeded(
           job.deviceSerial,
           elements,
-          [...PUBLISH_PATTERNS, ...NEXT_PATTERNS],
+          [...publishPatterns, ...nextPatterns],
           signal,
+          job.platform,
+          calibration,
         )
-        if (findElement(elements, PUBLISH_PATTERNS)) break
-        const nextButton = findElement(elements, NEXT_PATTERNS)
+        if (findCalibratedElement(elements, job.platform, 'publish', PUBLISH_PATTERNS, calibration)) break
+        const nextButton = findCalibratedElement(
+          elements,
+          job.platform,
+          'next',
+          NEXT_PATTERNS,
+          calibration,
+        )
         if (!nextButton) break
         const nextTap = await tapElement(job.deviceSerial, nextButton, signal)
         if (nextTap.isError) {
@@ -1766,7 +2023,13 @@ export function createDefaultMobileMcpUploadDriver(
       }
 
       if (job.caption.trim().length > 0) {
-        const captionField = findElement(elements, CAPTION_PATTERNS)
+        const captionField = findCalibratedElement(
+          elements,
+          job.platform,
+          'caption',
+          CAPTION_PATTERNS,
+          calibration,
+        )
         if (captionField) {
           const focusTap = await tapElement(job.deviceSerial, captionField, signal)
           if (focusTap.isError) {
@@ -1794,7 +2057,13 @@ export function createDefaultMobileMcpUploadDriver(
         }
       }
 
-      const publishButton = findElement(elements, PUBLISH_PATTERNS)
+      const publishButton = findCalibratedElement(
+        elements,
+        job.platform,
+        'publish',
+        PUBLISH_PATTERNS,
+        calibration,
+      )
       if (!publishButton) {
         return withScreenshot(
           'failed',
@@ -1827,7 +2096,9 @@ export function createDefaultMobileMcpUploadDriver(
       const confirmedBySignal = afterElements.some((element) =>
         SUCCESS_PATTERNS.some((p) => p.test(elementHaystack(element))),
       )
-      const publishStillVisible = Boolean(findElement(afterElements, PUBLISH_PATTERNS))
+      const publishStillVisible = Boolean(
+        findCalibratedElement(afterElements, job.platform, 'publish', PUBLISH_PATTERNS, calibration),
+      )
       if (!confirmedBySignal && publishStillVisible) {
         return withScreenshot(
           'uncertain',
@@ -1843,6 +2114,7 @@ export function createDefaultMobileMcpUploadDriver(
         afterElements,
         confirmedBySignal,
         signal,
+        calibration,
       )
 
       let commentOutcome: PlatformSelfCommentOutcome | undefined
@@ -1856,6 +2128,7 @@ export function createDefaultMobileMcpUploadDriver(
           commentText: bundledComment,
           currentElements: afterElements,
           reopenUrlFirst: publishedUrl !== canonicalProfileUrl(job.platform, job.expectedUsername),
+          calibration,
           signal,
         })
       }
@@ -1966,6 +2239,7 @@ const PROMOTE_BANNER_PATTERN =
 export function extractPostMetricsFromElements(
   elements: readonly ScreenElement[],
   platform: 'tiktok' | 'instagram',
+  calibration?: MobileCalibrationConfig,
 ): SyncedPostMetrics {
   const out: SyncedPostMetrics = {}
   const viewIdPattern =
@@ -1981,15 +2255,33 @@ export function extractPostMetricsFromElements(
       /penayangan|tayangan|views?|plays?|diputar|ditonton/,
     )
 
+  // Zeroth pass: dynamic calibrated viewsMetric overrides take top precedence.
+  const viewOverrides = compileRoleOverrideMatchers(calibration, platform, 'viewsMetric')
+  if (viewOverrides.length > 0) {
+    for (const matcher of viewOverrides) {
+      for (const element of elements) {
+        if (!matchesCompiledMatcher(element, matcher)) continue
+        const count = readCandidate(element)
+        if (count !== null) {
+          out.views = count
+          break
+        }
+      }
+      if (out.views !== undefined) break
+    }
+  }
+
   // First pass: prefer explicit view resource IDs (e.g. TikTok `view_entrance_text`, `tv_play_count`)
   // so promotional/upsell banners appearing higher in the tree never shadow real post views.
-  for (const element of elements) {
-    const id = element.identifier.toLowerCase()
-    if (!viewIdPattern.test(id)) continue
-    const count = readCandidate(element)
-    if (count !== null) {
-      out.views = count
-      break
+  if (out.views === undefined) {
+    for (const element of elements) {
+      const id = element.identifier.toLowerCase()
+      if (!viewIdPattern.test(id)) continue
+      const count = readCandidate(element)
+      if (count !== null) {
+        out.views = count
+        break
+      }
     }
   }
 
@@ -2105,7 +2397,7 @@ export type MobilePlatformMetricsReader = (
  */
 export function createDefaultMobileMetricsReader(
   invokeTool: MobileToolInvoker,
-  options?: { stepDelayMs?: number },
+  options?: { stepDelayMs?: number; getCalibration?: () => MobileCalibrationConfig | undefined },
 ): MobilePlatformMetricsReader {
   const stepDelayMs = options?.stepDelayMs ?? 1200
 
@@ -2128,6 +2420,7 @@ export function createDefaultMobileMetricsReader(
   }
 
   return async (item, signal) => {
+    const calibration = options?.getCalibration?.()
     try {
       signal?.throwIfAborted()
       const appsRes = await invokeTool(item.deviceSerial, 'mobile_list_apps', {}, signal)
@@ -2135,7 +2428,7 @@ export function createDefaultMobileMetricsReader(
         return { ok: false, error: 'Gagal memeriksa aplikasi di HP saat sinkronisasi views' }
       }
       const installed = parseInstalledPackages(extractResultText(appsRes))
-      const packageName = PLATFORM_PACKAGE_CANDIDATES[item.platform].find((candidate) =>
+      const packageName = resolvePlatformPackages(item.platform, calibration).find((candidate) =>
         installed.has(candidate),
       )
       if (!packageName) {
@@ -2154,14 +2447,20 @@ export function createDefaultMobileMetricsReader(
       await pause(signal)
 
       let elements = await inspect(item.deviceSerial, signal)
+      const popupDismissPatterns = resolveRolePatterns(
+        item.platform,
+        'popupDismiss',
+        POPUP_DISMISS_PATTERNS,
+        calibration,
+      )
       const popupDismiss = elements.find((element) => {
         if (!isTappable(element)) return false
         const haystack = elementHaystack(element)
         if (PUBLISH_PATTERNS.some((p) => p.test(haystack))) return false
         if (CART_SAVE_PATTERNS.some((p) => p.test(haystack))) return false
-        return POPUP_DISMISS_PATTERNS.some((p) => p.test(haystack))
+        return popupDismissPatterns.some((p) => p.test(haystack))
       })
-      if (popupDismiss && Object.keys(extractPostMetricsFromElements(elements, item.platform)).length === 0) {
+      if (popupDismiss && Object.keys(extractPostMetricsFromElements(elements, item.platform, calibration)).length === 0) {
         const tapArgs = popupDismiss.ref
           ? { ref: popupDismiss.ref }
           : { x: popupDismiss.x, y: popupDismiss.y }
@@ -2170,7 +2469,7 @@ export function createDefaultMobileMetricsReader(
         elements = await inspect(item.deviceSerial, signal)
       }
 
-      const metrics = extractPostMetricsFromElements(elements, item.platform)
+      const metrics = extractPostMetricsFromElements(elements, item.platform, calibration)
 
       if (item.platform === 'tiktok' && metrics.views === undefined) {
         const cleanHandle = item.expectedUsername.trim().replace(/^@+/, '')
@@ -2241,6 +2540,7 @@ export async function runPlatformDryRunCalibration(
     expectedUsername?: string
     sampleTikTokUrl?: string
     stepDelayMs?: number
+    calibration?: MobileCalibrationConfig
     signal?: AbortSignal
   },
 ): Promise<PlatformDryRunCalibrationReport> {
@@ -2256,7 +2556,7 @@ export async function runPlatformDryRunCalibration(
   for (const platform of platforms) {
     input.signal?.throwIfAborted()
     const installedPackage =
-      PLATFORM_PACKAGE_CANDIDATES[platform].find((candidate) => installed.has(candidate)) ?? null
+      resolvePlatformPackages(platform, input.calibration).find((candidate) => installed.has(candidate)) ?? null
     if (!installedPackage) {
       results.push({
         platform,
@@ -2315,15 +2615,18 @@ export async function runPlatformDryRunCalibration(
 
       const rawText = extractResultText(listRes)
       const elements = parseScreenElements(rawText)
-      const diagnostic = diagnosePlatformScreenElements(rawText, platform)
+      const diagnostic = diagnosePlatformScreenElements(rawText, platform, input.calibration)
       const screenLockedDetected = detectScreenLocked(elements)
-      const loginWallDetected = detectLoginWall(elements, CREATE_PATTERNS[platform])
+      const loginWallDetected = detectLoginWall(
+        elements,
+        resolveRolePatterns(platform, 'create', CREATE_PATTERNS[platform], input.calibration),
+      )
       const mismatchedHandle = input.expectedUsername
         ? detectAccountMismatch(elements, input.expectedUsername)
         : null
       const detectedMetrics =
         platform === 'tiktok' || platform === 'instagram'
-          ? extractPostMetricsFromElements(elements, platform)
+          ? extractPostMetricsFromElements(elements, platform, input.calibration)
           : {}
 
       results.push({
@@ -2386,7 +2689,27 @@ function cleanProfileDisplayCandidate(raw: string): string | null {
 export function extractActiveProfileHandle(
   elements: readonly ScreenElement[],
   platform: ClaimedMobileUploadJob['platform'],
+  calibration?: MobileCalibrationConfig,
 ): string | null {
+  // 0. Prefer explicit calibrated profileHandle overrides when configured.
+  const handleOverrides = compileRoleOverrideMatchers(calibration, platform, 'profileHandle')
+  for (const matcher of handleOverrides) {
+    for (const element of elements) {
+      if (!matchesCompiledMatcher(element, matcher)) continue
+      const atMatches = `${element.text} ${element.label}`.match(/@([a-z0-9._-]{2,60})/gi) ?? []
+      for (const raw of atMatches) {
+        if (!ANDROID_RESOURCE_REF_PATTERN.test(raw)) return `@${raw.slice(1)}`
+      }
+      const candidate = cleanProfileDisplayCandidate(element.text || element.label)
+      if (candidate) {
+        if (platform !== 'facebook' && /^[a-z0-9._-]{2,60}$/i.test(candidate)) {
+          return `@${candidate}`
+        }
+        return candidate
+      }
+    }
+  }
+
   // 1. Prefer explicit @handle on profile/account/switcher/title/TikTok `:id/taw` nodes.
   const accountScoped = elements.filter(
     (element) =>
@@ -2480,7 +2803,7 @@ export type DeviceAccountChecker = (
  */
 export function createDefaultDeviceAccountChecker(
   invokeTool: MobileToolInvoker,
-  options?: { stepDelayMs?: number },
+  options?: { stepDelayMs?: number; getCalibration?: () => MobileCalibrationConfig | undefined },
 ): DeviceAccountChecker {
   const stepDelayMs = options?.stepDelayMs ?? 1200
 
@@ -2504,6 +2827,7 @@ export function createDefaultDeviceAccountChecker(
 
   return async (check, signal) => {
     signal?.throwIfAborted()
+    const calibration = options?.getCalibration?.()
     const appsRes = await invokeTool(check.deviceSerial, 'mobile_list_apps', {}, signal)
     if (appsRes.isError) {
       return check.platforms.map((platform) => ({
@@ -2521,7 +2845,7 @@ export function createDefaultDeviceAccountChecker(
     try {
       for (const platform of check.platforms) {
         signal?.throwIfAborted()
-        const packageName = PLATFORM_PACKAGE_CANDIDATES[platform].find((candidate) =>
+        const packageName = resolvePlatformPackages(platform, calibration).find((candidate) =>
           installed.has(candidate),
         )
         if (!packageName) {
@@ -2566,7 +2890,13 @@ export function createDefaultDeviceAccountChecker(
             continue
           }
 
-          if (detectLoginWall(elements, CREATE_PATTERNS[platform])) {
+          const createPatterns = resolveRolePatterns(
+            platform,
+            'create',
+            CREATE_PATTERNS[platform],
+            calibration,
+          )
+          if (detectLoginWall(elements, createPatterns)) {
             results.push({
               platform,
               appInstalled: true,
@@ -2577,9 +2907,9 @@ export function createDefaultDeviceAccountChecker(
             continue
           }
 
-          let handle = extractActiveProfileHandle(elements, platform)
+          let handle = extractActiveProfileHandle(elements, platform, calibration)
           if (!handle) {
-            const profileTab = findProfileTab(elements)
+            const profileTab = findProfileTab(elements, platform, calibration)
             if (profileTab) {
               const tapArgs = profileTab.ref
                 ? { ref: profileTab.ref }
@@ -2592,7 +2922,7 @@ export function createDefaultDeviceAccountChecker(
               ).catch(() => {})
               await pause(signal)
               elements = await inspect(check.deviceSerial, signal)
-              if (detectLoginWall(elements, CREATE_PATTERNS[platform])) {
+              if (detectLoginWall(elements, createPatterns)) {
                 results.push({
                   platform,
                   appInstalled: true,
@@ -2602,7 +2932,7 @@ export function createDefaultDeviceAccountChecker(
                 })
                 continue
               }
-              handle = extractActiveProfileHandle(elements, platform)
+              handle = extractActiveProfileHandle(elements, platform, calibration)
             }
           }
 

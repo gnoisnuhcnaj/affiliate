@@ -1,9 +1,11 @@
 import 'server-only'
 import { and, eq } from 'drizzle-orm'
+import type { DbConnection } from '@/db'
 import { workspaceDevices } from '@/db/schema'
 import { AGENT_CONTROL_SCOPE } from '@/lib/agent-auth/contract'
 import { withAgentAccessToken } from '@/lib/agent-auth/access-tokens'
 import type { NativeMobileSession } from '@/connector/protocol/native-mobile-session'
+import { createNativeCalibrationMcpTools } from './native-calibration-tools'
 import { createNativeClientSessionStore, NativeAuthError, NativeConnectorUnavailableError } from './native-client-sessions'
 import { handleNativeLifecycle } from './native-lifecycle'
 import { handleNativeUserRequest } from './native-user-http'
@@ -19,9 +21,16 @@ import type { NativeControlRuntime } from './native-control-runtime'
  * (/api/agent-mcp/native), so a control grant is never accepted by the read-only inventory
  * endpoint and a read credential is rejected here by the control-scope check.
  */
-export async function handleNativeControlGateway(request: Request, runtime: NativeControlRuntime): Promise<Response> {
+export async function handleNativeControlGateway(
+  request: Request,
+  runtime: NativeControlRuntime,
+  options?: { appDb?: DbConnection },
+): Promise<Response> {
   const { binding, user } = runtime
   const store = createNativeClientSessionStore(user, binding.origin)
+  const localTools = options?.appDb
+    ? createNativeCalibrationMcpTools({ appDb: options.appDb, workspaceId: binding.workspaceId })
+    : undefined
   const response = await handleNativeLifecycle(request, {
     origin: binding.origin,
     store,
@@ -62,7 +71,10 @@ export async function handleNativeControlGateway(request: Request, runtime: Nati
             if (approved.length !== 1 || !approved[0].online) throw new NativeConnectorUnavailableError('Native delegated device unavailable')
             const [device] = await scoped.select({ serial: workspaceDevices.serial }).from(workspaceDevices).where(and(eq(workspaceDevices.workspaceId, binding.workspaceId), eq(workspaceDevices.id, approved[0].deviceId), eq(workspaceDevices.bridgeId, connector.bridgeId)))
             if (!device) throw new NativeConnectorUnavailableError('Native delegated device unavailable')
-            return `Delegated Android device serial: ${JSON.stringify(device.serial)}. You may call mobile_list_available_devices or pass this device serial directly. Relative file paths resolve inside the connector workspace directory.`
+            const calibrationHint = localTools
+              ? ' To calibrate TikTok/Shopee/Instagram/Facebook UI selectors live without redeploying: inspect recent errors with livou_get_mobile_calibration, read the phone screen with mobile_list_elements_on_screen, dry-run candidate patterns with livou_diagnose_mobile_screen, and save overrides with livou_update_mobile_calibration.'
+              : ''
+            return `Delegated Android device serial: ${JSON.stringify(device.serial)}. You may call mobile_list_available_devices or pass this device serial directly. Relative file paths resolve inside the connector workspace directory.${calibrationHint}`
           }),
         )
       } catch (error) {
@@ -82,6 +94,7 @@ export async function handleNativeControlGateway(request: Request, runtime: Nati
         timeoutMs: 120_000,
         pollMs: 500,
         reviewOperations: false,
+        ...(localTools ? { localTools } : {}),
       })
       return response
     },

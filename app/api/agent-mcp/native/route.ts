@@ -1,3 +1,4 @@
+import { getDbOrThrow } from '@/db'
 import { handleNativeControlGateway } from '@/lib/agent-mcp/native-control-gateway'
 import { withNativeControlRoute } from '@/lib/agent-mcp/native-control-runtime'
 
@@ -8,11 +9,17 @@ import { withNativeControlRoute } from '@/lib/agent-mcp/native-control-runtime'
  * revocation; this route only gates configuration before any pool is opened.
  */
 export async function POST(request: Request) {
-  return withNativeControlRoute(runtime => handleNativeControlGateway(request, runtime))
+  return withNativeControlRoute(async runtime =>
+    handleNativeControlGateway(request, runtime, { appDb: await getDbOrThrow() }),
+  )
 }
 export async function GET(request: Request) {
-  return withNativeControlRoute(runtime => handleNativeControlGateway(request, runtime))
+  return withNativeControlRoute(async runtime =>
+    handleNativeControlGateway(request, runtime, { appDb: await getDbOrThrow() }),
+  )
 }
 export async function DELETE(request: Request) {
-  return withNativeControlRoute(runtime => handleNativeControlGateway(request, runtime))
+  return withNativeControlRoute(async runtime =>
+    handleNativeControlGateway(request, runtime, { appDb: await getDbOrThrow() }),
+  )
 }

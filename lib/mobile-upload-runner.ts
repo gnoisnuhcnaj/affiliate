@@ -53,6 +53,7 @@ import {
 } from './device-slot-types'
 import { detectPlatformByMarker } from './link-validation'
 import { agentScreenshotObjectKey } from './media-object-key'
+import { getMobileCalibrationConfig } from './mobile-calibration-server'
 import { authenticateMobileUploadBridge } from './mobile-upload-media'
 import { syncRowStatus } from './publication-dispatch'
 import { composeCommentBlocks, listPublicationLinks } from './publication-draft'
@@ -3142,30 +3143,33 @@ export async function handleMobileUploadJobsRequest(
     const payload = parsed.data
 
     if (payload.action === 'poll_due_jobs') {
-      const jobs = await pollDueMobileUploadJobs(
-        db,
-        scope,
-        payload.onlineSerials,
-        now,
-        payload.deviceTelemetry,
-      )
-      return NextResponse.json({ jobs }, { headers: PRIVATE_NO_STORE })
+      const [jobs, calibration] = await Promise.all([
+        pollDueMobileUploadJobs(db, scope, payload.onlineSerials, now, payload.deviceTelemetry),
+        getMobileCalibrationConfig(db),
+      ])
+      return NextResponse.json({ jobs, calibration }, { headers: PRIVATE_NO_STORE })
     }
     if (payload.action === 'checkpoint_job') {
       const result = await checkpointMobileUploadJob(db, scope, payload, now)
       return NextResponse.json(result, { headers: PRIVATE_NO_STORE })
     }
     if (payload.action === 'poll_due_metrics_sync') {
-      const items = await pollDueMobileMetricsSync(db, scope, payload.idleSerials, now)
-      return NextResponse.json({ items }, { headers: PRIVATE_NO_STORE })
+      const [items, calibration] = await Promise.all([
+        pollDueMobileMetricsSync(db, scope, payload.idleSerials, now),
+        getMobileCalibrationConfig(db),
+      ])
+      return NextResponse.json({ items, calibration }, { headers: PRIVATE_NO_STORE })
     }
     if (payload.action === 'complete_metrics_sync') {
       const result = await completeMobileMetricsSync(db, scope, payload, now)
       return NextResponse.json(result, { headers: PRIVATE_NO_STORE })
     }
     if (payload.action === 'poll_due_account_checks') {
-      const checks = await pollDueDeviceAccountChecks(db, scope, payload.idleSerials, now)
-      return NextResponse.json({ checks }, { headers: PRIVATE_NO_STORE })
+      const [checks, calibration] = await Promise.all([
+        pollDueDeviceAccountChecks(db, scope, payload.idleSerials, now),
+        getMobileCalibrationConfig(db),
+      ])
+      return NextResponse.json({ checks, calibration }, { headers: PRIVATE_NO_STORE })
     }
     if (payload.action === 'complete_account_check') {
       const result = await completeDeviceAccountCheck(db, scope, payload, now)

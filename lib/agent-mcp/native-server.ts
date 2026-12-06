@@ -1,9 +1,19 @@
 import 'server-only'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
-import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
+import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult, type Tool } from '@modelcontextprotocol/sdk/types.js'
 import { readAuthJson } from '@/lib/auth/request-security'
 import type { AuthorizeNativeMobileCall, NativeMobileCall, NativeMobileMcp } from '@/connector/core/mobile-mcp-native'
+
+export interface NativeLocalToolHandler<Principal> {
+  definitions: readonly Tool[]
+  call(
+    name: string,
+    args: Record<string, unknown>,
+    principal: Principal,
+    signal: AbortSignal,
+  ): Promise<CallToolResult | null>
+}
 
 export interface NativeMobileMcpDependencies<Principal> {
   /** Resolve a fresh authenticated principal; never use a request-supplied workspace. */
@@ -14,6 +24,8 @@ export interface NativeMobileMcpDependencies<Principal> {
   authorize(principal: Principal, call: NativeMobileCall): Promise<void>
   /** Optional durable queue transport scoped to the SDK request ID, never native tool arguments. */
   invocationTransport?(principal: Principal, invocation: { requestId: string | number; signal: AbortSignal }): Pick<NativeMobileMcp, 'callTool'>
+  /** Optional server-side companion tools (e.g. live selector calibration) executed directly after auth. */
+  localTools?: NativeLocalToolHandler<Principal>
 }
 
 /** Internal native-contract adapter only. No public route or customer release gate is opened.
@@ -28,9 +40,25 @@ export async function handleNativeMobileMcp<Principal>(request: Request, depende
   if (!body) return Response.json({ error: 'invalid_request' }, { status: 400, headers })
   const authorize: AuthorizeNativeMobileCall = call => dependencies.authorize(principal, call)
   const server = new Server({ name: 'workspace-native-mobile-transport', version: '0.1.0' }, { capabilities: { tools: {} } })
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: await dependencies.transport.listTools(async () => {}) }))
+  server.setRequestHandler(ListToolsRequestSchema, async () => {
+    const upstream = await dependencies.transport.listTools(async () => {})
+    if (!dependencies.localTools) return { tools: upstream }
+    const upstreamNames = new Set(upstream.map(tool => tool.name))
+    const extras = dependencies.localTools.definitions.filter(tool => !upstreamNames.has(tool.name))
+    return { tools: [...upstream, ...extras] }
+  })
   server.setRequestHandler(CallToolRequestSchema, async (message, extra) => {
     try {
+      const localDef = dependencies.localTools?.definitions.find(tool => tool.name === message.params.name)
+      if (localDef && dependencies.localTools) {
+        const handled = await dependencies.localTools.call(
+          message.params.name,
+          message.params.arguments ?? {},
+          principal,
+          extra.signal,
+        )
+        if (handled) return handled
+      }
       // Native device/path/batch arguments go to the policy unchanged. No app-only wrapper fields.
       const transport = dependencies.invocationTransport?.(principal, { requestId: extra.requestId, signal: extra.signal }) ?? dependencies.transport
       return await transport.callTool(message.params.name, message.params.arguments ?? {}, authorize, extra.signal)

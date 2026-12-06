@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { mobileCalibrationConfigSchema } from './mobile-calibration'
 
 export const MOBILE_UPLOAD_LEASE_MS = 180_000
 export const MOBILE_UPLOAD_LEASE_GRACE_MS = 30_000
@@ -181,6 +182,7 @@ export type MobileUploadJobRequest = z.infer<typeof mobileUploadJobRequestSchema
 
 export const pollDueJobsResponseSchema = z.strictObject({
   jobs: z.array(claimedMobileUploadJobSchema),
+  calibration: mobileCalibrationConfigSchema.optional(),
 })
 
 export const checkpointJobResponseSchema = z.strictObject({
@@ -197,6 +199,7 @@ export const completeJobResponseSchema = z.strictObject({
 
 export const pollDueMetricsSyncResponseSchema = z.strictObject({
   items: z.array(claimedMetricsSyncItemSchema).max(20),
+  calibration: mobileCalibrationConfigSchema.optional(),
 })
 
 export const completeMetricsSyncResponseSchema = z.strictObject({
@@ -206,6 +209,7 @@ export const completeMetricsSyncResponseSchema = z.strictObject({
 
 export const pollDueAccountChecksResponseSchema = z.strictObject({
   checks: z.array(claimedDeviceAccountCheckSchema).max(16),
+  calibration: mobileCalibrationConfigSchema.optional(),
 })
 
 export const completeAccountCheckResponseSchema = z.strictObject({

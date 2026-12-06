@@ -1,4 +1,5 @@
 import type { z } from 'zod'
+import type { MobileCalibrationConfig } from '../protocol/mobile-calibration'
 import {
   MOBILE_UPLOAD_RENEW_INTERVAL_MS,
   checkpointJobResponseSchema,
@@ -161,6 +162,7 @@ export function createMobileUploadJobsClient(options: {
   origin: string
   credential: string
   fetch?: typeof fetch
+  onCalibration?: (config: MobileCalibrationConfig) => void
 }): MobileUploadJobsClient {
   const origin = validateOrigin(options.origin)
   if (!BRIDGE_CREDENTIAL_PATTERN.test(options.credential)) {
@@ -211,6 +213,7 @@ export function createMobileUploadJobsClient(options: {
         payload.deviceTelemetry = [...deviceTelemetry]
       }
       const parsed = await postJson(payload, pollDueJobsResponseSchema, signal)
+      if (parsed.calibration) options.onCalibration?.(parsed.calibration)
       return parsed.jobs
     },
     async checkpointJob(input, signal) {
@@ -227,6 +230,7 @@ export function createMobileUploadJobsClient(options: {
         pollDueMetricsSyncResponseSchema,
         signal,
       )
+      if (parsed.calibration) options.onCalibration?.(parsed.calibration)
       return parsed.items
     },
     async completeMetricsSync(input, signal) {
@@ -244,6 +248,7 @@ export function createMobileUploadJobsClient(options: {
         pollDueAccountChecksResponseSchema,
         signal,
       )
+      if (parsed.calibration) options.onCalibration?.(parsed.calibration)
       return parsed.checks
     },
     async completeAccountCheck(input, signal) {

@@ -1,17 +1,27 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { Check, ChevronDown, Copy, Info } from 'lucide-react'
+import { Check, ChevronDown, Copy, Info, RotateCcw, SlidersHorizontal } from 'lucide-react'
 import { AgentConsentFlow } from '@/components/agent-consent-flow'
 import { AgentGrantFlow } from '@/components/agent-grant-flow'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/motion/tabs'
 import { Alert, AlertDescription } from '@/components/reui/alert'
+import { Badge } from '@/components/reui/badge'
 import {
   CodeBlock,
   CodeBlockCopyButton,
   CodeBlockHeader,
   CodeBlockTitle,
 } from '@/components/reui/code-block/code-block'
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
@@ -19,6 +29,7 @@ import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field
 import { Input } from '@/components/ui/input'
 import { Separator } from '@/components/ui/separator'
 import { Spinner } from '@/components/ui/spinner'
+import type { CalibrationPlatform } from '@/connector/protocol/mobile-calibration'
 import { cn } from '@/lib/utils'
 
 export type NativeAgentAccessProps = {
@@ -31,6 +42,20 @@ export type NativeAgentAccessProps = {
 
 type DiscoveryState = 'loading' | 'ready' | 'unavailable'
 type ClientTab = 'claude-code' | 'antigravity' | 'codex'
+
+type CalibrationStatusState = {
+  version: number
+  updatedAt: string | null
+  customizedPlatforms: CalibrationPlatform[]
+  totalPatterns: number
+}
+
+const CALIBRATION_PLATFORM_LABELS: Record<CalibrationPlatform, string> = {
+  tiktok: 'TikTok',
+  instagram: 'Instagram',
+  facebook: 'Facebook',
+  shopee: 'Shopee',
+}
 
 const CLIENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,100}$/
 
@@ -77,7 +102,78 @@ export function NativeAgentAccess({
   const [saving, setSaving] = useState(false)
   const [registered, setRegistered] = useState(false)
   const [registerError, setRegisterError] = useState('')
+  const [calibrationStatus, setCalibrationStatus] = useState<CalibrationStatusState | null>(null)
+  const [resetDialogOpen, setResetDialogOpen] = useState(false)
+  const [resettingCalibration, setResettingCalibration] = useState(false)
+  const [resetError, setResetError] = useState('')
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    const loadCalibration = async () => {
+      try {
+        const res = await fetch('/api/internal-inventory/mobile-calibration', { cache: 'no-store' })
+        if (!res.ok) return
+        const data = (await res.json()) as {
+          version?: unknown
+          updatedAt?: unknown
+          summary?: { customizedPlatforms?: unknown; totalPatterns?: unknown }
+        }
+        if (
+          typeof data.version !== 'number' ||
+          !data.summary ||
+          !Array.isArray(data.summary.customizedPlatforms) ||
+          typeof data.summary.totalPatterns !== 'number'
+        ) {
+          return
+        }
+        if (!cancelled) {
+          setCalibrationStatus({
+            version: data.version,
+            updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : null,
+            customizedPlatforms: data.summary.customizedPlatforms as CalibrationPlatform[],
+            totalPatterns: data.summary.totalPatterns,
+          })
+        }
+      } catch {
+        // Ignore unavailable calibration summary on minimal fixtures.
+      }
+    }
+    void loadCalibration()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const resetCalibration = async () => {
+    if (resettingCalibration) return
+    setResettingCalibration(true)
+    setResetError('')
+    try {
+      const res = await fetch('/api/internal-inventory/mobile-calibration', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'reset', platform: 'all' }),
+      })
+      if (!res.ok) throw new Error('Reset gagal')
+      const data = (await res.json()) as {
+        version: number
+        updatedAt: string | null
+        summary: { customizedPlatforms: CalibrationPlatform[]; totalPatterns: number }
+      }
+      setCalibrationStatus({
+        version: data.version,
+        updatedAt: data.updatedAt,
+        customizedPlatforms: data.summary.customizedPlatforms,
+        totalPatterns: data.summary.totalPatterns,
+      })
+      setResetDialogOpen(false)
+    } catch {
+      setResetError('Reset kalibrasi belum berhasil. Coba lagi.')
+    } finally {
+      setResettingCalibration(false)
+    }
+  }
 
   useEffect(() => {
     return () => {
@@ -287,6 +383,87 @@ export function NativeAgentAccess({
           <Separator />
 
           <AgentGrantFlow endpoint={resolvedEndpoint} />
+
+          <Separator />
+
+          <div className="flex min-w-0 flex-col gap-2.5 rounded-lg border bg-muted/20 p-3">
+            <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <SlidersHorizontal aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+                <span className="text-sm font-medium text-foreground">
+                  Kalibrasi layar otomatis (tanpa redeploy)
+                </span>
+              </div>
+              {calibrationStatus && calibrationStatus.totalPatterns > 0 ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Badge variant="primary-light" size="sm">
+                    v{calibrationStatus.version} · {calibrationStatus.totalPatterns} aturan aktif
+                  </Badge>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    className="text-muted-foreground hover:text-destructive"
+                    onClick={() => {
+                      setResetError('')
+                      setResetDialogOpen(true)
+                    }}
+                  >
+                    <RotateCcw aria-hidden="true" className="size-3.5" />
+                    Reset ke bawaan
+                  </Button>
+                </div>
+              ) : (
+                <Badge variant="outline" size="sm">
+                  Bawaan standar
+                </Badge>
+              )}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Agent yang terhubung ke URL Remote MCP di atas dapat langsung membaca layar HP, menguji tombol baru,
+              dan menyimpan kalibrasi langsung ke server tanpa perlu deploy ulang.
+            </p>
+            {calibrationStatus && calibrationStatus.customizedPlatforms.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {calibrationStatus.customizedPlatforms.map(platform => (
+                  <Badge key={platform} variant="secondary" size="sm">
+                    {CALIBRATION_PLATFORM_LABELS[platform]} dikalibrasi
+                  </Badge>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <AlertDialog
+            open={resetDialogOpen}
+            onOpenChange={open => {
+              if (!open && !resettingCalibration) {
+                setResetDialogOpen(false)
+                setResetError('')
+              }
+            }}
+          >
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Reset kalibrasi layar ke bawaan?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  Semua aturan tombol kustom dari Agent akan dihapus dan seluruh HP kantor kembali memakai
+                  kamus selector bawaan aplikasi.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              {resetError && <FieldError>{resetError}</FieldError>}
+              <AlertDialogFooter>
+                <AlertDialogCancel disabled={resettingCalibration}>Batal</AlertDialogCancel>
+                <Button
+                  variant="destructive"
+                  disabled={resettingCalibration}
+                  onClick={() => void resetCalibration()}
+                >
+                  {resettingCalibration ? 'Mereset…' : 'Reset ke bawaan'}
+                </Button>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
 
           <Separator />
 

@@ -633,7 +633,16 @@ async function attachAutoUploadToSharedMcp(sharedNative, saved, origin, _workspa
     )
 
     const inventoryClient = createWorkspaceInventoryClient(origin, saved.bridgeId, fetch, 'internal')
-    const jobsClient = createMobileUploadJobsClient({ origin, credential: saved.token, fetch })
+    let latestMobileCalibration = undefined
+    const getCalibration = () => latestMobileCalibration
+    const jobsClient = createMobileUploadJobsClient({
+      origin,
+      credential: saved.token,
+      fetch,
+      onCalibration: (nextCalibration) => {
+        latestMobileCalibration = nextCalibration
+      },
+    })
     const mediaStager = createMobileMediaStager({
       origin,
       credential: saved.token,
@@ -643,9 +652,10 @@ async function attachAutoUploadToSharedMcp(sharedNative, saved, origin, _workspa
     })
     const uploadDriver = createDefaultMobileMcpUploadDriver(invokeTool, {
       readDeviceClipboard: (serial, clipSignal) => readAndroidClipboardText(runAdb, serial, clipSignal),
+      getCalibration,
     })
-    const metricsReader = createDefaultMobileMetricsReader(invokeTool)
-    const accountChecker = createDefaultDeviceAccountChecker(invokeTool)
+    const metricsReader = createDefaultMobileMetricsReader(invokeTool, { getCalibration })
+    const accountChecker = createDefaultDeviceAccountChecker(invokeTool, { getCalibration })
     const candidate = createMultiDeviceUploadScheduler({
       jobsClient,
       mediaStager,
@@ -858,6 +868,41 @@ async function checkConnectorUpdateManual() {
   await runConnectorAutoUpdate(true)
 }
 
+let lastAdbRecoveryAt = 0
+
+function isWedgedAdbError(error) {
+  if (!error || typeof error !== 'object') return false
+  const parts = [
+    typeof error.message === 'string' ? error.message : '',
+    typeof error.stderr === 'string' ? error.stderr : '',
+    typeof error.stdout === 'string' ? error.stdout : '',
+    typeof error.code === 'string' ? error.code : '',
+  ].join(' ')
+  return /(?:protocol fault|connection reset|cannot connect to daemon|daemon not running|ETIMEDOUT|killed)/i.test(parts)
+}
+
+/**
+ * Self-heals a wedged local ADB daemon on tcp:5037 (e.g. after sleep or emulator port collision).
+ * Runs strictly while idle (no active upload jobs or native host lock) with a 60s cooldown.
+ */
+async function recoverWedgedAdbServer(adbPath, error) {
+  if (!adbPath || !isWedgedAdbError(error)) return false
+  if (nativeRunner || nativeMcp || (autoUploadScheduler?.activeSerials().length ?? 0) > 0) return false
+  const now = Date.now()
+  if (now - lastAdbRecoveryAt < 60_000) return false
+  const lockPath = path.join(root, 'native-control', 'native-host.lock')
+  const lockExists = await lstat(lockPath).then(() => true, (err) => err?.code !== 'ENOENT')
+  if (lockExists) return false
+  lastAdbRecoveryAt = now
+  try {
+    await exec(adbPath, ['kill-server'], { shell: false, windowsHide: true, timeout: 6000, maxBuffer: 8192 }).catch(() => {})
+    await exec(adbPath, ['start-server'], { shell: false, windowsHide: true, timeout: 8000, maxBuffer: 8192 })
+    return true
+  } catch {
+    return false
+  }
+}
+
 async function diagnoseAdb() {
   if (!adbExecutable && internalInventoryMode && safeStorage.isEncryptionAvailable()) {
     const saved = await createInventoryCredentialStore(root, safeStorage).load().catch(() => null)
@@ -871,7 +916,14 @@ async function diagnoseAdb() {
   }
   let message
   try {
-    const { stdout } = await exec(adbExecutable, ['devices', '-l'], { shell: false, windowsHide: true, timeout: 8000, maxBuffer: 65536 })
+    let stdout
+    try {
+      ({ stdout } = await exec(adbExecutable, ['devices', '-l'], { shell: false, windowsHide: true, timeout: 8000, maxBuffer: 65536 }))
+    } catch (firstError) {
+      const recovered = await recoverWedgedAdbServer(adbExecutable, firstError)
+      if (!recovered) throw firstError
+      ({ stdout } = await exec(adbExecutable, ['devices', '-l'], { shell: false, windowsHide: true, timeout: 8000, maxBuffer: 65536 }))
+    }
     const counts = summarizeAdbInventory(stdout)
     message = `ADB: ${counts.online} device siap, ${counts.unauthorized} menunggu izin USB, ${counts.offline} offline.\nDaftar kosong bukan bukti HP siap. Jika ADB siap tetapi inventory web kosong, hentikan lalu periksa sesi MCP; jangan ulangi job yang belum pasti.`
   } catch {
@@ -939,8 +991,22 @@ async function plugAndPlayWatchTick() {
       maxBuffer: 4096,
     })
     usbReady = stdout.trim() === 'device'
-  } catch {
+  } catch (adbError) {
     usbReady = false
+    const recovered = await recoverWedgedAdbServer(saved.adbExecutable, adbError)
+    if (recovered) {
+      try {
+        const { stdout } = await exec(saved.adbExecutable, ['-s', saved.selectedSerial, 'get-state'], {
+          shell: false,
+          windowsHide: true,
+          timeout: 4000,
+          maxBuffer: 4096,
+        })
+        usbReady = stdout.trim() === 'device'
+      } catch {
+        usbReady = false
+      }
+    }
   }
   if (manualPaused || stopping || nativeRunner || nativeMcp) return
   if (!usbReady) {

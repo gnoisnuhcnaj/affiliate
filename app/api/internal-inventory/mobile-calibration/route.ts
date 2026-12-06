@@ -1,0 +1,81 @@
+import { NextResponse } from 'next/server'
+import { z } from 'zod'
+import { getDbOrThrow } from '@/db'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
+import { readAuthJson, sameOriginMutation } from '@/lib/auth/request-security'
+import { CALIBRATION_PLATFORM_SCHEMA, CALIBRATION_ROLE_SCHEMA } from '@/connector/protocol/mobile-calibration'
+import {
+  getMobileCalibrationOverview,
+  resetMobileCalibrationPlatform,
+} from '@/lib/mobile-calibration-server'
+
+export const dynamic = 'force-dynamic'
+
+const HEADERS = { 'Cache-Control': 'private, no-store', Vary: 'Cookie' } as const
+
+const postSchema = z.strictObject({
+  action: z.literal('reset'),
+  platform: z.union([CALIBRATION_PLATFORM_SCHEMA, z.literal('all')]),
+  role: CALIBRATION_ROLE_SCHEMA.optional(),
+})
+
+export async function GET() {
+  const gate = await requirePagePermission('/accounts', 'view')
+  if (!gate.ok) return gate.response
+  try {
+    const db = await getDbOrThrow()
+    const overview = await getMobileCalibrationOverview(db)
+    return NextResponse.json(
+      {
+        version: overview.calibration.version,
+        updatedAt: overview.calibration.updatedAt ?? null,
+        summary: overview.summary,
+        platforms: overview.calibration.platforms,
+      },
+      { headers: HEADERS },
+    )
+  } catch {
+    return NextResponse.json(
+      { error: 'Status kalibrasi layar sementara tidak tersedia' },
+      { status: 503, headers: HEADERS },
+    )
+  }
+}
+
+export async function POST(request: Request) {
+  if (!sameOriginMutation(request)) {
+    return NextResponse.json({ error: 'Origin ditolak' }, { status: 403, headers: HEADERS })
+  }
+  const gate = await requirePagePermission('/accounts', 'manage')
+  if (!gate.ok) return gate.response
+  try {
+    const raw = await readAuthJson(request, 8192)
+    const parsed = postSchema.safeParse(raw)
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: 'Permintaan reset kalibrasi tidak valid' },
+        { status: 400, headers: HEADERS },
+      )
+    }
+    const db = await getDbOrThrow()
+    const result = await resetMobileCalibrationPlatform(db, {
+      platform: parsed.data.platform,
+      ...(parsed.data.role ? { role: parsed.data.role } : {}),
+    })
+    return NextResponse.json(
+      {
+        ok: true,
+        version: result.calibration.version,
+        updatedAt: result.calibration.updatedAt ?? null,
+        summary: result.summary,
+        platforms: result.calibration.platforms,
+      },
+      { headers: HEADERS },
+    )
+  } catch {
+    return NextResponse.json(
+      { error: 'Gagal mereset kalibrasi layar ke bawaan' },
+      { status: 500, headers: HEADERS },
+    )
+  }
+}
