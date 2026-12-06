@@ -1,6 +1,23 @@
 import { expect, it } from 'vitest'
 import { createHash } from 'node:crypto'
-import { AGENT_CONTROL_DEFAULT_TTL_MS, AGENT_CONTROL_SCOPE, AGENT_CONTROL_TTL_MS, AGENT_READ_SCOPE, agentAllowedResources, agentControlResource, agentResource, agentResourceForScope, parseAgentAuthorization, validateAgentRedirect, verifyAgentPkce } from '@/lib/agent-auth/contract'
+import {
+  AGENT_CONTROL_DEFAULT_TTL_MS,
+  AGENT_CONTROL_SCOPE,
+  AGENT_CONTROL_TTL_MS,
+  AGENT_NEVER_EXPIRES_AT,
+  AGENT_READ_SCOPE,
+  AGENT_SESSION_DURATIONS,
+  agentAllowedResources,
+  agentControlResource,
+  agentResource,
+  agentResourceForScope,
+  isNeverExpiringAgentTimestamp,
+  isValidAgentDelegationExpiry,
+  parseAgentAuthorization,
+  resolveAgentDurationExpiresAt,
+  validateAgentRedirect,
+  verifyAgentPkce,
+} from '@/lib/agent-auth/contract'
 
 const verifier = 'synthetic-verifier-'.repeat(4)
 const challenge = createHash('sha256').update(verifier).digest('base64url')
@@ -15,9 +32,24 @@ it('binds authorization to the canonical resource and M1 read-only scope', () =>
   for (const override of [{ resource: 'https://other.test/api/agent-mcp' }, { scope: 'devices:control' }, { scope: 'devices:read evidence:read' }, { code_challenge_method: 'plain' }, { response_type: 'token' }, { tenantId: 'other' }]) expect(() => parseAgentAuthorization({ ...input, ...override }, 'https://example.test')).toThrow()
   for (const origin of ['http://example.test', 'https://user:secret@example.test', 'https://example.test/path', 'https://example.test?x=1']) expect(() => agentResource(origin)).toThrow()
 })
-it('gives native control its own audience and 24h max / 12h default TTL without widening the read resource', () => {
-  expect(AGENT_CONTROL_TTL_MS).toBe(24 * 60 * 60_000)
-  expect(AGENT_CONTROL_DEFAULT_TTL_MS).toBe(12 * 60 * 60_000)
+it('gives native control its own audience and 90d bounded max / 30d default TTL plus explicit never-expiring sentinel without widening the read resource', () => {
+  expect(AGENT_CONTROL_TTL_MS).toBe(90 * 24 * 60 * 60_000)
+  expect(AGENT_CONTROL_DEFAULT_TTL_MS).toBe(30 * 24 * 60 * 60_000)
+  expect(AGENT_SESSION_DURATIONS.map(option => option.value)).toEqual(['24h', '7d', '14d', '30d', '90d', 'never'])
+  const baseNow = Date.UTC(2026, 11, 6, 5, 0, 0)
+  expect(resolveAgentDurationExpiresAt('24h', baseNow)).toBe(new Date(baseNow + 24 * 60 * 60_000).toISOString())
+  expect(resolveAgentDurationExpiresAt('7d', baseNow)).toBe(new Date(baseNow + 7 * 24 * 60 * 60_000).toISOString())
+  expect(resolveAgentDurationExpiresAt('14d', baseNow)).toBe(new Date(baseNow + 14 * 24 * 60 * 60_000).toISOString())
+  expect(resolveAgentDurationExpiresAt('30d', baseNow)).toBe(new Date(baseNow + 30 * 24 * 60 * 60_000).toISOString())
+  expect(resolveAgentDurationExpiresAt('90d', baseNow)).toBe(new Date(baseNow + 90 * 24 * 60 * 60_000).toISOString())
+  expect(resolveAgentDurationExpiresAt('never', baseNow)).toBe(AGENT_NEVER_EXPIRES_AT)
+  expect(isNeverExpiringAgentTimestamp(AGENT_NEVER_EXPIRES_AT)).toBe(true)
+  expect(isNeverExpiringAgentTimestamp(new Date(baseNow + 90 * 24 * 60 * 60_000).toISOString())).toBe(false)
+  expect(isValidAgentDelegationExpiry(AGENT_NEVER_EXPIRES_AT, baseNow, AGENT_CONTROL_TTL_MS)).toBe(true)
+  expect(isValidAgentDelegationExpiry(new Date(baseNow + AGENT_CONTROL_TTL_MS).toISOString(), baseNow, AGENT_CONTROL_TTL_MS)).toBe(true)
+  expect(isValidAgentDelegationExpiry(new Date(baseNow + AGENT_CONTROL_TTL_MS + 1000).toISOString(), baseNow, AGENT_CONTROL_TTL_MS)).toBe(false)
+  expect(isValidAgentDelegationExpiry('2050-01-01T00:00:00.000Z', baseNow, AGENT_CONTROL_TTL_MS)).toBe(false)
+  expect(isValidAgentDelegationExpiry(new Date(baseNow).toISOString(), baseNow, AGENT_CONTROL_TTL_MS)).toBe(false)
   expect(agentControlResource('https://example.test')).toBe('https://example.test/api/agent-mcp/native')
   expect(agentResourceForScope('https://example.test', AGENT_READ_SCOPE)).toBe('https://example.test/api/agent-mcp')
   expect(agentResourceForScope('https://example.test', AGENT_CONTROL_SCOPE)).toBe('https://example.test/api/agent-mcp/native')

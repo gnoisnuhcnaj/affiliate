@@ -115,6 +115,7 @@ Indeks seluruh keputusan arsitektur **Affiliate LivouGroup** (`ADR-0001` sampai 
 | [ADR-0085](0085-indikator-matang-organik-batch-keranjang-tiktok-dan-komentar-otomatis-hp.md) | Indikator Matang Organik, Batch Jadwal Keranjang TikTok, & Otomasi Komentar Sendiri FB/IG via HP | Diterima |
 | [ADR-0086](0086-jalur-cepat-creator-space-sinkronisasi-views-hp-auto-update-connector-dan-dry-run.md) | Jalur cepat Creator Space ke Siap Jadwal, Auto-Sync Views HP, Auto-Update Windows Connector, & Dry-Run Kalibrasi | Diterima |
 | [ADR-0087](0087-kartu-perangkat-hp-ikatan-akun-per-platform-dan-sinkronisasi-kesehatan-akun.md) | Kartu Perangkat HP, Ikatan Akun Spesifik per Platform, & Sinkronisasi Kesehatan Akun Hibrida | Diterima |
+| [ADR-0088](0088-opsi-durasi-sesi-oauth-agent-hingga-tanpa-batas-waktu.md) | Opsi Durasi Sesi OAuth Agent hingga Tanpa Batas Waktu (`24 jam`–`90 hari` & `Tidak kedaluwarsa`) | Diterima |
 
 ## 7. Infrastruktur & Lingkungan
 

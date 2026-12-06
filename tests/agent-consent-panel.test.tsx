@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { AgentConsentPanel, type AgentConsentView } from '@/components/agent-consent-panel'
+import { AGENT_NEVER_EXPIRES_AT } from '@/lib/agent-auth/durations'
 
 // happy-dom cancels native Web Animations with rejected promises on cleanup.
 vi.mock('motion/react', async (original) => {
@@ -46,46 +47,76 @@ describe('AgentConsentPanel', () => {
     expect(onDecision).not.toHaveBeenCalled()
   })
 
-  it('approves only selected workspace device IDs with the read-only scope visible and no duration pills', async () => {
+  it('approves only selected workspace device IDs with read-only scope and default 30 hari duration', async () => {
     const onDecision = vi.fn().mockResolvedValue(undefined)
+    const now = Date.now()
     render(<AgentConsentPanel view={view} onDecision={onDecision} />)
 
     expect(screen.getByText('devices:read')).toBeTruthy()
     expect(screen.getByText('Hanya membaca status perangkat. Tidak dapat mengontrol HP.')).toBeTruthy()
-    expect(screen.queryByRole('tab', { name: '12 jam' })).toBeNull()
+    expect(screen.getByRole('combobox', { name: 'Durasi sesi' }).textContent).toContain('30 hari')
     fireEvent.click(screen.getByRole('checkbox', { name: 'Android Test' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Izinkan perangkat terpilih' }))
-
-    await waitFor(() => expect(onDecision).toHaveBeenCalledWith({ decision: 'approved', deviceIds: ['device-b'] }))
-    expect(await screen.findByRole('status')).toBeTruthy()
-  })
-
-  it('allows selecting a single control device and passes expiresAt for the chosen duration pill', async () => {
-    const onDecision = vi.fn().mockResolvedValue(undefined)
-    const now = Date.now()
-    render(<AgentConsentPanel view={{ ...view, scope: 'devices:control' }} onDecision={onDecision} />)
-
-    expect(screen.getByText('Izinkan agent mengontrol satu HP pilihan. Akses dapat dicabut kapan saja.')).toBeTruthy()
-    for (const label of ['1 jam', '8 jam', '12 jam', '24 jam']) {
-      expect(screen.getByRole('tab', { name: label })).toBeTruthy()
-    }
-    // Single-device selection: checking second replaces first.
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Android Office' }))
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Android Test' }))
-    fireEvent.click(screen.getByRole('tab', { name: '24 jam' }))
     fireEvent.click(screen.getByRole('button', { name: 'Izinkan perangkat terpilih' }))
 
     await waitFor(() => expect(onDecision).toHaveBeenCalledOnce())
     const decision = onDecision.mock.calls[0][0] as { decision: string; deviceIds: string[]; expiresAt?: string }
     expect(decision.decision).toBe('approved')
     expect(decision.deviceIds).toEqual(['device-b'])
-    expect(decision.expiresAt).toBeTruthy()
-    const deltaHours = (Date.parse(decision.expiresAt!) - now) / (60 * 60_000)
-    expect(deltaHours).toBeGreaterThan(23.9)
-    expect(deltaHours).toBeLessThan(24.1)
+    const deltaDays = (Date.parse(decision.expiresAt!) - now) / (24 * 60 * 60_000)
+    expect(deltaDays).toBeGreaterThan(29.9)
+    expect(deltaDays).toBeLessThan(30.1)
+    expect(await screen.findByRole('status')).toBeTruthy()
   })
 
-  it('validates single-device control requirement and defaults duration to 12 jam for native control', async () => {
+  it('lists all 6 OAuth session durations and passes 24 jam or never-expiring sentinel on approval', async () => {
+    const onDecision = vi.fn().mockResolvedValue(undefined)
+    const now = Date.now()
+    const { unmount } = render(<AgentConsentPanel view={{ ...view, scope: 'devices:control' }} onDecision={onDecision} />)
+
+    expect(screen.getByText('Izinkan agent mengontrol satu HP pilihan. Akses dapat dicabut kapan saja.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('combobox', { name: 'Durasi sesi' }))
+    for (const label of [
+      '24 jam',
+      '1 minggu',
+      '2 minggu',
+      '30 hari',
+      '90 hari',
+      'Tidak kedaluwarsa (sampai dicabut)',
+    ]) {
+      expect(screen.getByRole('option', { name: label })).toBeTruthy()
+    }
+    fireEvent.click(screen.getByRole('option', { name: '24 jam' }))
+
+    // Single-device selection: checking second replaces first.
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Android Office' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Android Test' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Izinkan perangkat terpilih' }))
+
+    await waitFor(() => expect(onDecision).toHaveBeenCalledOnce())
+    const bounded = onDecision.mock.calls[0][0] as { decision: string; deviceIds: string[]; expiresAt?: string }
+    expect(bounded.decision).toBe('approved')
+    expect(bounded.deviceIds).toEqual(['device-b'])
+    const deltaHours = (Date.parse(bounded.expiresAt!) - now) / (60 * 60_000)
+    expect(deltaHours).toBeGreaterThan(23.9)
+    expect(deltaHours).toBeLessThan(24.1)
+
+    unmount()
+    const onNever = vi.fn().mockResolvedValue(undefined)
+    render(<AgentConsentPanel view={{ ...view, scope: 'devices:control' }} controlKind="native" onDecision={onNever} />)
+    fireEvent.click(screen.getByRole('combobox', { name: 'Durasi sesi' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Tidak kedaluwarsa (sampai dicabut)' }))
+    expect(screen.getByText('Sesi tetap aktif tanpa batas waktu sampai Anda mencabutnya di menu Akses Agent.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Android Office' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Izinkan perangkat terpilih' }))
+
+    await waitFor(() => expect(onNever).toHaveBeenCalledWith({
+      decision: 'approved',
+      deviceIds: ['device-a'],
+      expiresAt: AGENT_NEVER_EXPIRES_AT,
+    }))
+  })
+
+  it('validates single-device control requirement and defaults duration to 30 hari for native control', async () => {
     const onDecision = vi.fn().mockResolvedValue(undefined)
     const now = Date.now()
     render(<AgentConsentPanel view={{ ...view, scope: 'devices:control' }} controlKind="native" onDecision={onDecision} />)
@@ -99,9 +130,9 @@ describe('AgentConsentPanel', () => {
     await waitFor(() => expect(onDecision).toHaveBeenCalledOnce())
     const decision = onDecision.mock.calls[0][0] as { decision: string; deviceIds: string[]; expiresAt?: string }
     expect(decision.deviceIds).toEqual(['device-a'])
-    const deltaHours = (Date.parse(decision.expiresAt!) - now) / (60 * 60_000)
-    expect(deltaHours).toBeGreaterThan(11.9)
-    expect(deltaHours).toBeLessThan(12.1)
+    const deltaDays = (Date.parse(decision.expiresAt!) - now) / (24 * 60 * 60_000)
+    expect(deltaDays).toBeGreaterThan(29.9)
+    expect(deltaDays).toBeLessThan(30.1)
   })
 
   it('sends a denial without device IDs and shows no token or authorization URL', async () => {

@@ -6,6 +6,7 @@ import { Badge } from '@/components/reui/badge'
 import { IconTile } from '@/components/reui/icon-tile'
 import { Button } from '@/components/ui/button'
 import { FieldError } from '@/components/ui/field'
+import { isNeverExpiringAgentTimestamp } from '@/lib/agent-auth/durations'
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -94,7 +95,10 @@ export function AgentGrantList({
                       </Badge>
                     </div>
                     <p className="break-words text-xs text-muted-foreground">
-                      {deviceLabel} · Berlaku sampai {formatExpiry(grant.expiresAt)}
+                      {deviceLabel} ·{' '}
+                      {isNeverExpiringAgentTimestamp(grant.expiresAt)
+                        ? 'Tanpa batas waktu (sampai dicabut)'
+                        : `Berlaku sampai ${formatExpiry(grant.expiresAt)}`}
                     </p>
                   </div>
                 </div>

@@ -2,12 +2,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { AgentGrantList, type AgentGrantRow } from '@/components/agent-grant-list'
+import { AGENT_NEVER_EXPIRES_AT } from '@/lib/agent-auth/durations'
 
 afterEach(cleanup)
 
 const grants: AgentGrantRow[] = [
   { id: 'grant-a', clientName: 'Workspace Reader', workspaceName: 'Ruang Utama', deviceNames: ['Android Kantor', 'Android Uji'], scope: 'devices:read', expiresAt: '2026-12-17T12:00:00.000Z' },
   { id: 'grant-b', clientName: 'Control Client', workspaceName: 'Ruang Cadangan', deviceNames: [], scope: 'devices:control', expiresAt: '2026-12-18T12:00:00.000Z' },
+  { id: 'grant-c', clientName: 'Antigravity Mobile', workspaceName: 'Ruang Utama', deviceNames: ['S22 milik Abang'], scope: 'devices:control', expiresAt: AGENT_NEVER_EXPIRES_AT },
 ]
 
 describe('AgentGrantList', () => {
@@ -18,8 +20,10 @@ describe('AgentGrantList', () => {
     expect(screen.getByText('Workspace Reader')).toBeTruthy()
     expect(screen.getByText(/Android Kantor, Android Uji/)).toBeTruthy()
     expect(screen.getByText('Baca status')).toBeTruthy()
-    expect(screen.getByText('Kontrol HP')).toBeTruthy()
+    expect(screen.getAllByText('Kontrol HP')).toHaveLength(2)
     expect(screen.getByText(/Tidak ada perangkat/)).toBeTruthy()
+    expect(screen.getByText('S22 milik Abang · Tanpa batas waktu (sampai dicabut)')).toBeTruthy()
+    expect(screen.queryByText(/9999/)).toBeNull()
     rerender(<AgentGrantList grants={[]} onRevoke={onRevoke} />)
     expect(screen.getByText('Belum ada sesi agent aktif.')).toBeTruthy()
   })

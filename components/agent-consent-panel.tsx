@@ -4,11 +4,24 @@ import { useId, useState, type FormEvent } from 'react'
 import { Smartphone } from 'lucide-react'
 import { Badge } from '@/components/reui/badge'
 import { IconTile } from '@/components/reui/icon-tile'
-import { Tabs, TabsList, TabsTrigger } from '@/components/motion/tabs'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet } from '@/components/ui/field'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import {
+  AGENT_SESSION_DURATIONS,
+  DEFAULT_AGENT_SESSION_DURATION,
+  isAgentSessionDurationValue,
+  resolveAgentDurationExpiresAt,
+  type AgentSessionDurationValue,
+} from '@/lib/agent-auth/durations'
 import { cn } from '@/lib/utils'
 
 export type AgentConsentView = {
@@ -22,15 +35,6 @@ export type AgentConsentView = {
 export type AgentConsentDecision =
   | { decision: 'denied' }
   | { decision: 'approved'; deviceIds: string[]; expiresAt?: string }
-
-const CONTROL_DURATIONS = [
-  { value: '1', hours: 1, label: '1 jam' },
-  { value: '8', hours: 8, label: '8 jam' },
-  { value: '12', hours: 12, label: '12 jam' },
-  { value: '24', hours: 24, label: '24 jam' },
-] as const
-
-type ControlDurationValue = (typeof CONTROL_DURATIONS)[number]['value']
 
 export function AgentConsentPanel({
   view,
@@ -46,7 +50,7 @@ export function AgentConsentPanel({
 
   const id = useId()
   const [selectedDeviceIds, setSelectedDeviceIds] = useState<string[]>([])
-  const [duration, setDuration] = useState<ControlDurationValue>('12')
+  const [duration, setDuration] = useState<AgentSessionDurationValue>(DEFAULT_AGENT_SESSION_DURATION)
   const [attempted, setAttempted] = useState(false)
   const [saving, setSaving] = useState(false)
   const [completed, setCompleted] = useState(false)
@@ -80,16 +84,11 @@ export function AgentConsentPanel({
     const deviceIds = view.devices
       .filter(device => allowedDeviceIds.has(device.id) && selectedDeviceIds.includes(device.id))
       .map(device => device.id)
-    if (control) {
-      const selectedDuration = CONTROL_DURATIONS.find(option => option.value === duration) ?? CONTROL_DURATIONS[2]
-      await decide({
-        decision: 'approved',
-        deviceIds,
-        expiresAt: new Date(Date.now() + selectedDuration.hours * 60 * 60_000).toISOString(),
-      })
-      return
-    }
-    await decide({ decision: 'approved', deviceIds })
+    await decide({
+      decision: 'approved',
+      deviceIds,
+      expiresAt: resolveAgentDurationExpiresAt(duration),
+    })
   }
 
   const setDeviceSelected = (deviceId: string, checked: boolean) => {
@@ -179,28 +178,34 @@ export function AgentConsentPanel({
                 )}
               </FieldSet>
 
-              {control && (
-                <Field>
-                  <FieldLabel>Durasi sesi</FieldLabel>
-                  <Tabs
-                    value={duration}
-                    variant="pill"
-                    onValueChange={next => {
-                      if (next === '1' || next === '8' || next === '12' || next === '24') {
-                        setDuration(next)
-                      }
-                    }}
-                  >
-                    <TabsList aria-label="Durasi sesi" className="border border-border bg-muted/50">
-                      {CONTROL_DURATIONS.map(option => (
-                        <TabsTrigger key={option.value} value={option.value} disabled={saving}>
-                          {option.label}
-                        </TabsTrigger>
-                      ))}
-                    </TabsList>
-                  </Tabs>
-                </Field>
-              )}
+              <Field>
+                <FieldLabel htmlFor={`${id}-duration`}>Durasi sesi</FieldLabel>
+                <Select
+                  value={duration}
+                  onValueChange={next => {
+                    if (isAgentSessionDurationValue(next)) {
+                      setDuration(next)
+                    }
+                  }}
+                  disabled={saving}
+                >
+                  <SelectTrigger id={`${id}-duration`} aria-label="Durasi sesi" className="w-full">
+                    <SelectValue placeholder="Pilih durasi sesi" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {AGENT_SESSION_DURATIONS.map(option => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <FieldDescription>
+                  {duration === 'never'
+                    ? 'Sesi tetap aktif tanpa batas waktu sampai Anda mencabutnya di menu Akses Agent.'
+                    : 'Token akses berputar otomatis tiap 15 menit; izin tetap dapat dicabut kapan saja.'}
+                </FieldDescription>
+              </Field>
 
               <p className="text-xs text-muted-foreground">Permintaan berlaku sampai {expiryLabel}</p>
 

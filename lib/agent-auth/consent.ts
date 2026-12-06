@@ -8,7 +8,7 @@ import { agentClients, agentConsentRequests } from '@/db/schema'
 import { encryptSecret, decryptSecret } from '@/lib/crypto'
 import { requireWorkspacePermission } from '@/lib/workspaces/access'
 import type { VerifiedWorkspacePrincipal } from '@/lib/workspaces/context'
-import { AGENT_CODE_TTL_MS, AGENT_CONTROL_DEFAULT_TTL_MS, AGENT_CONTROL_SCOPE, AGENT_CONTROL_TTL_MS, AGENT_FAMILY_TTL_MS, AGENT_READ_SCOPE, parseAgentAuthorization, validateAgentRedirect, type AgentScopeAllowance } from './contract'
+import { AGENT_CODE_TTL_MS, AGENT_CONTROL_DEFAULT_TTL_MS, AGENT_CONTROL_SCOPE, AGENT_CONTROL_TTL_MS, AGENT_FAMILY_TTL_MS, AGENT_READ_SCOPE, isValidAgentDelegationExpiry, parseAgentAuthorization, validateAgentRedirect, type AgentScopeAllowance } from './contract'
 import { createAgentDelegation } from './delegations'
 import { issueAgentAuthorizationCode } from './authorization-codes'
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
@@ -63,10 +63,9 @@ export async function decideAgentConsent(db: DbConnection, principal: VerifiedWo
     if (value.decision === 'denied') return { decision: 'denied' as const, redirectUri: params.redirect_uri, state: params.state, error: 'access_denied' }
     const isControl = params.scope === AGENT_CONTROL_SCOPE
     const maxTtl = isControl ? AGENT_CONTROL_TTL_MS : AGENT_FAMILY_TTL_MS
-    const defaultTtl = isControl ? AGENT_CONTROL_DEFAULT_TTL_MS : AGENT_FAMILY_TTL_MS
+    const defaultTtl = AGENT_CONTROL_DEFAULT_TTL_MS
     const expiresAt = value.expiresAt ?? new Date(now + defaultTtl).toISOString()
-    const expiryMs = Date.parse(expiresAt)
-    if (!Number.isFinite(expiryMs) || expiryMs <= now || expiryMs > now + maxTtl) throw new Error('Invalid delegation expiry')
+    if (!isValidAgentDelegationExpiry(expiresAt, now, maxTtl)) throw new Error('Invalid delegation expiry')
     const delegation = await createAgentDelegation(tx, principal, workspaceId, origin, { clientId: client.id, deviceIds: value.deviceIds, scope: params.scope, expiresAt }, now, allowedScope)
     const result = await issueAgentAuthorizationCode(tx, principal, workspaceId, delegation.id, origin, client, params, now, allowedScope)
     return { decision: 'approved' as const, delegationId: delegation.id, ...result }

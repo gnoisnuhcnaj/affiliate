@@ -6,7 +6,7 @@ import type { DbConnection } from '@/db'
 import { nativeMcpClientSessions, nativeMobileSessions, agentDelegations, workspaceBridges, workspaceDevices, agentDelegationDevices } from '@/db/schema'
 import { resolveAgentCredential } from '@/lib/agent-auth/runtime'
 import { withAgentAccessToken } from '@/lib/agent-auth/access-tokens'
-import { AGENT_CONTROL_SCOPE, AGENT_CONTROL_TTL_MS } from '@/lib/agent-auth/contract'
+import { AGENT_CONTROL_SCOPE } from '@/lib/agent-auth/contract'
 import { withWorkspaceTransaction } from '@/lib/workspaces/transaction'
 import { nativeSessionSchema, assertNativeSession, type NativeMobileSession } from '@/connector/protocol/native-mobile-session'
 
@@ -119,7 +119,7 @@ export function createNativeClientSessionStore(db: DbConnection, origin: string)
         const [budget] = await tx.select({ count: sql<number>`count(*)::int` }).from(nativeMcpClientSessions).where(and(eq(nativeMcpClientSessions.workspaceId, context.workspaceId), eq(nativeMcpClientSessions.delegationId, delegationId), isNull(nativeMcpClientSessions.revokedAt), gt(nativeMcpClientSessions.expiresAt, new Date(now).toISOString())))
         if (budget.count >= 8) throw new NativeConnectorUnavailableError('Native client session budget exceeded')
         const handle = `nmcp_${randomBytes(32).toString('base64url')}`
-        const expiresAt = new Date(Math.min(now + AGENT_CONTROL_TTL_MS, Date.parse(grant.expiresAt), Date.parse(supplied.expiresAt))).toISOString()
+        const expiresAt = grant.expiresAt
         const [record] = await tx.insert(nativeMcpClientSessions).values({ id: nanoid(), workspaceId: context.workspaceId, connectorSessionId: supplied.sessionId, delegationId, identityId: context.principal.identityId, accessTokenHash: hash(token), handleHash: hash(handle), expiresAt }).returning()
         return { handle, clientSessionId: record.id, connectorSession: supplied }
       }, now)

@@ -6,7 +6,7 @@ import type { DbConnection } from '@/db'
 import { agentAccessTokens, agentDelegations, agentRefreshTokens, agentTokenFamilies } from '@/db/schema'
 import type { VerifiedWorkspacePrincipal } from '@/lib/workspaces/context'
 import { readDelegatedDevices } from './delegations'
-import { AGENT_ACCESS_TTL_MS, AGENT_FAMILY_TTL_MS, AGENT_READ_SCOPE, agentScopeAllowed, agentScopeSchema, type AgentScopeAllowance } from './contract'
+import { AGENT_ACCESS_TTL_MS, AGENT_READ_SCOPE, agentScopeAllowed, agentScopeSchema, type AgentScopeAllowance } from './contract'
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 async function mint(db: DbConnection, workspaceId: string, family: { id: string; delegationId: string; expiresAt: string }, now: number, storedScope: string) {
   const issuedScope = agentScopeSchema.parse(storedScope)
@@ -25,7 +25,7 @@ export async function createAgentTokenFamily(db: DbConnection, principal: Verifi
     await readDelegatedDevices(tx, principal, workspaceId, delegationId, origin, now, allowedScope)
     const [grant] = await tx.select().from(agentDelegations).where(and(eq(agentDelegations.workspaceId, workspaceId), eq(agentDelegations.id, delegationId)))
     if (!grant || !agentScopeAllowed(allowedScope, grant.scope)) throw new Error('Delegation unavailable')
-    const family = { id: nanoid(), delegationId, expiresAt: new Date(Math.min(now + AGENT_FAMILY_TTL_MS, Date.parse(grant.expiresAt))).toISOString() }
+    const family = { id: nanoid(), delegationId, expiresAt: grant.expiresAt }
     await tx.insert(agentTokenFamilies).values({ ...family, workspaceId })
     return mint(tx, workspaceId, family, now, grant.scope)
   })

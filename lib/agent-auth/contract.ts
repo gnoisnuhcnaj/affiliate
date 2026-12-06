@@ -1,15 +1,40 @@
 import 'server-only'
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
+import {
+  AGENT_DEFAULT_TTL_MS,
+  AGENT_MAX_BOUNDED_TTL_MS,
+  AGENT_NEVER_EXPIRES_AT,
+  AGENT_SESSION_DURATIONS,
+  DEFAULT_AGENT_SESSION_DURATION,
+  isAgentSessionDurationValue,
+  isNeverExpiringAgentTimestamp,
+  isValidAgentDelegationExpiry,
+  resolveAgentDurationExpiresAt,
+  type AgentSessionDurationValue,
+} from './durations'
+
+export {
+  AGENT_DEFAULT_TTL_MS,
+  AGENT_MAX_BOUNDED_TTL_MS,
+  AGENT_NEVER_EXPIRES_AT,
+  AGENT_SESSION_DURATIONS,
+  DEFAULT_AGENT_SESSION_DURATION,
+  isAgentSessionDurationValue,
+  isNeverExpiringAgentTimestamp,
+  isValidAgentDelegationExpiry,
+  resolveAgentDurationExpiresAt,
+  type AgentSessionDurationValue,
+}
 
 export const AGENT_READ_SCOPE = 'devices:read'
 export const AGENT_CONTROL_SCOPE = 'devices:control'
-export const AGENT_CONTROL_TTL_MS = 24 * 60 * 60_000
-export const AGENT_CONTROL_DEFAULT_TTL_MS = 12 * 60 * 60_000
+export const AGENT_CONTROL_TTL_MS = AGENT_MAX_BOUNDED_TTL_MS
+export const AGENT_CONTROL_DEFAULT_TTL_MS = AGENT_DEFAULT_TTL_MS
 export const agentScopeSchema = z.enum([AGENT_READ_SCOPE, AGENT_CONTROL_SCOPE])
 export const AGENT_CODE_TTL_MS = 5 * 60_000
 export const AGENT_ACCESS_TTL_MS = 15 * 60_000
-export const AGENT_FAMILY_TTL_MS = 30 * 24 * 60 * 60_000
+export const AGENT_FAMILY_TTL_MS = AGENT_MAX_BOUNDED_TTL_MS
 
 /** A caller may permit exactly one scope (unchanged default) or an explicit reviewed set.
  * Arrays never widen a stored grant: the stored delegation scope must be a member.

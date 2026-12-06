@@ -7,8 +7,8 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { createTestDb } from './helpers/test-db'
 import { iamOrganizations, iamApplications, iamIdentities, iamMemberships, iamGrants, iamPrincipalMappings, teamMembers, workspaces, workspaceMembers, workspaceBridges, workspaceDevices, agentDelegationDevices, agentDelegations, agentAccessTokens, agentAuthorizationCodes } from '@/db/schema'
-import { issueDelegatedAccessToken, readDevicesWithAccessToken } from '@/lib/agent-auth/access-tokens'
-import { AGENT_CONTROL_DEFAULT_TTL_MS, AGENT_CONTROL_SCOPE, AGENT_CONTROL_TTL_MS, agentControlResource } from '@/lib/agent-auth/contract'
+import { issueDelegatedAccessToken, readDevicesWithAccessToken, withAgentAccessToken } from '@/lib/agent-auth/access-tokens'
+import { AGENT_ACCESS_TTL_MS, AGENT_CONTROL_DEFAULT_TTL_MS, AGENT_CONTROL_SCOPE, AGENT_CONTROL_TTL_MS, AGENT_NEVER_EXPIRES_AT, agentControlResource } from '@/lib/agent-auth/contract'
 import { createAgentDelegation, readDelegatedDevices, revokeAgentDelegation } from '@/lib/agent-auth/delegations'
 afterEach(() => vi.unstubAllEnvs())
 it('persists only approved same-workspace devices and rechecks grants/revocation on reads', async () => {
@@ -94,7 +94,7 @@ it('persists only approved same-workspace devices and rechecks grants/revocation
   expect(pruned.expiredConsents).toBeGreaterThan(0)
   expect(pruned.expiredCodes).toBeGreaterThan(0)
 
-  // Control delegations support up to 24h TTL (12h default when expiresAt is omitted) and strictly 1 device.
+  // Control delegations support 30d default, bounded up to 90d, and explicit never-expiring sentinel with strictly 1 device.
   const controlAuth = { ...authorization, resource: agentControlResource('https://example.test'), scope: AGENT_CONTROL_SCOPE }
   const defaultControlConsent = await beginAgentConsent(db, principal, 'workspace-a', 'https://example.test', controlAuth, now, AGENT_CONTROL_SCOPE)
   const defaultControlDecision = await decideAgentConsent(db, principal, 'workspace-a', 'https://example.test', { id: defaultControlConsent.id, confirmation: defaultControlConsent.confirmation, decision: 'approved', deviceIds: ['device-a'] }, now, AGENT_CONTROL_SCOPE)
@@ -102,13 +102,35 @@ it('persists only approved same-workspace devices and rechecks grants/revocation
   const [defaultControlGrant] = await db.select().from(agentDelegations).where(eq(agentDelegations.id, defaultControlDecision.delegationId))
   expect(defaultControlGrant.expiresAt).toBe(new Date(now + AGENT_CONTROL_DEFAULT_TTL_MS).toISOString())
 
-  const fullDayConsent = await beginAgentConsent(db, principal, 'workspace-a', 'https://example.test', controlAuth, now, AGENT_CONTROL_SCOPE)
-  const fullDayExpiry = new Date(now + AGENT_CONTROL_TTL_MS).toISOString()
-  const fullDayDecision = await decideAgentConsent(db, principal, 'workspace-a', 'https://example.test', { id: fullDayConsent.id, confirmation: fullDayConsent.confirmation, decision: 'approved', deviceIds: ['device-a'], expiresAt: fullDayExpiry }, now, AGENT_CONTROL_SCOPE)
-  if (fullDayDecision.decision !== 'approved') throw new Error('Expected 24h control approval')
-  const [fullDayGrant] = await db.select().from(agentDelegations).where(eq(agentDelegations.id, fullDayDecision.delegationId))
-  expect(fullDayGrant.expiresAt).toBe(fullDayExpiry)
+  const ninetyDayConsent = await beginAgentConsent(db, principal, 'workspace-a', 'https://example.test', controlAuth, now, AGENT_CONTROL_SCOPE)
+  const ninetyDayExpiry = new Date(now + AGENT_CONTROL_TTL_MS).toISOString()
+  const ninetyDayDecision = await decideAgentConsent(db, principal, 'workspace-a', 'https://example.test', { id: ninetyDayConsent.id, confirmation: ninetyDayConsent.confirmation, decision: 'approved', deviceIds: ['device-a'], expiresAt: ninetyDayExpiry }, now, AGENT_CONTROL_SCOPE)
+  if (ninetyDayDecision.decision !== 'approved') throw new Error('Expected 90d control approval')
+  const [ninetyDayGrant] = await db.select().from(agentDelegations).where(eq(agentDelegations.id, ninetyDayDecision.delegationId))
+  expect(ninetyDayGrant.expiresAt).toBe(ninetyDayExpiry)
 
   const overLimitConsent = await beginAgentConsent(db, principal, 'workspace-a', 'https://example.test', controlAuth, now, AGENT_CONTROL_SCOPE)
   await expect(decideAgentConsent(db, principal, 'workspace-a', 'https://example.test', { id: overLimitConsent.id, confirmation: overLimitConsent.confirmation, decision: 'approved', deviceIds: ['device-a'], expiresAt: new Date(now + AGENT_CONTROL_TTL_MS + 1000).toISOString() }, now, AGENT_CONTROL_SCOPE)).rejects.toThrow(/expiry/)
+
+  const arbitraryFarConsent = await beginAgentConsent(db, principal, 'workspace-a', 'https://example.test', controlAuth, now, AGENT_CONTROL_SCOPE)
+  await expect(decideAgentConsent(db, principal, 'workspace-a', 'https://example.test', { id: arbitraryFarConsent.id, confirmation: arbitraryFarConsent.confirmation, decision: 'approved', deviceIds: ['device-a'], expiresAt: '2050-01-01T00:00:00.000Z' }, now, AGENT_CONTROL_SCOPE)).rejects.toThrow(/expiry/)
+
+  // Explicit never-expiring delegation keeps 15m short-lived access tokens while refresh rotation survives across years until revoked.
+  const neverConsent = await beginAgentConsent(db, principal, 'workspace-a', 'https://example.test', controlAuth, now, AGENT_CONTROL_SCOPE)
+  const neverDecision = await decideAgentConsent(db, principal, 'workspace-a', 'https://example.test', { id: neverConsent.id, confirmation: neverConsent.confirmation, decision: 'approved', deviceIds: ['device-a'], expiresAt: AGENT_NEVER_EXPIRES_AT }, now, AGENT_CONTROL_SCOPE)
+  if (neverDecision.decision !== 'approved') throw new Error('Expected never-expiring control approval')
+  const [neverGrant] = await db.select().from(agentDelegations).where(eq(agentDelegations.id, neverDecision.delegationId))
+  expect(neverGrant.expiresAt).toBe(AGENT_NEVER_EXPIRES_AT)
+
+  const neverTokens = await createAgentTokenFamily(db, principal, 'workspace-a', neverGrant.id, 'https://example.test', now, AGENT_CONTROL_SCOPE)
+  expect(neverTokens.expiresAt).toBe(new Date(now + AGENT_ACCESS_TTL_MS).toISOString())
+
+  const oneYearLater = now + 365 * 24 * 60 * 60_000
+  const rotatedYearLater = await rotateAgentRefreshToken(db, principal, 'workspace-a', registered.id, neverTokens.refreshToken, 'https://example.test', oneYearLater, AGENT_CONTROL_SCOPE)
+  expect(rotatedYearLater.expiresAt).toBe(new Date(oneYearLater + AGENT_ACCESS_TTL_MS).toISOString())
+  await expect(withAgentAccessToken(db, principal, 'workspace-a', rotatedYearLater.accessToken, 'https://example.test', oneYearLater, AGENT_CONTROL_SCOPE, async (_tx, _id, devices) => devices)).resolves.toHaveLength(1)
+
+  await revokeAgentDelegation(db, principal, 'workspace-a', neverGrant.id, oneYearLater)
+  await expect(rotateAgentRefreshToken(db, principal, 'workspace-a', registered.id, rotatedYearLater.refreshToken, 'https://example.test', oneYearLater + 1000, AGENT_CONTROL_SCOPE)).rejects.toThrow()
+  await expect(withAgentAccessToken(db, principal, 'workspace-a', rotatedYearLater.accessToken, 'https://example.test', oneYearLater + 1000, AGENT_CONTROL_SCOPE, async (_tx, _id, devices) => devices)).rejects.toThrow()
 })

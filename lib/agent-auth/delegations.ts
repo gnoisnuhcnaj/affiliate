@@ -6,17 +6,16 @@ import type { DbConnection } from '@/db'
 import { agentDelegations, agentDelegationDevices, agentClients, workspaceDevices, workspaceBridges } from '@/db/schema'
 import { requireWorkspacePermission } from '@/lib/workspaces/access'
 import type { VerifiedWorkspacePrincipal } from '@/lib/workspaces/context'
-import { AGENT_CONTROL_SCOPE, AGENT_CONTROL_TTL_MS, AGENT_FAMILY_TTL_MS, AGENT_READ_SCOPE, agentResourceForScope, agentScopeAllowed, agentScopeSchema, type AgentScopeAllowance } from './contract'
+import { AGENT_CONTROL_SCOPE, AGENT_CONTROL_TTL_MS, AGENT_FAMILY_TTL_MS, AGENT_READ_SCOPE, agentResourceForScope, agentScopeAllowed, agentScopeSchema, isValidAgentDelegationExpiry, type AgentScopeAllowance } from './contract'
 
 const consentSchema = z.object({ clientId: z.string().regex(/^[A-Za-z0-9_-]{1,100}$/), deviceIds: z.array(z.string().regex(/^[A-Za-z0-9_-]{1,100}$/)).min(1).max(32), expiresAt: z.iso.datetime(), scope: agentScopeSchema.default(AGENT_READ_SCOPE) }).strict()
 /** Internal consent persistence only. Caller must separately verify the registered OAuth client and one-use browser consent. */
 export async function createAgentDelegation(db: DbConnection, principal: VerifiedWorkspacePrincipal, workspaceId: string, configuredOrigin: string, input: unknown, now = Date.now(), allowedScope: AgentScopeAllowance = AGENT_READ_SCOPE) {
   const value = consentSchema.parse(input)
   if (!agentScopeAllowed(allowedScope, value.scope)) throw new Error('Delegation scope unavailable')
-  const expiry = Date.parse(value.expiresAt)
   const control = value.scope === AGENT_CONTROL_SCOPE
   const maxTtl = control ? AGENT_CONTROL_TTL_MS : AGENT_FAMILY_TTL_MS
-  if (expiry <= now || expiry > now + maxTtl || (control && value.deviceIds.length !== 1) || new Set(value.deviceIds).size !== value.deviceIds.length) throw new Error('Invalid delegation expiry/devices')
+  if (!isValidAgentDelegationExpiry(value.expiresAt, now, maxTtl) || (control && value.deviceIds.length !== 1) || new Set(value.deviceIds).size !== value.deviceIds.length) throw new Error('Invalid delegation expiry/devices')
   return db.transaction(async transaction => {
     const tx = transaction as DbConnection
     const context = await requireWorkspacePermission(tx, principal, workspaceId, '/accounts', control ? 'manage' : 'view')
