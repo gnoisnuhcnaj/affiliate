@@ -123,14 +123,13 @@ afterEach(() => {
   resolveSubmit = undefined
 })
 
-it('places New Content beside the Creator name and leaves the mobile title row for the avatar', () => {
+it('places + New Content beside the Liquid Glass filter bar and exposes the active Creator identity in the header', () => {
   vi.stubGlobal('fetch', fetchMock)
   const { container } = render(<MotionConfig reducedMotion="always"><CreatorSpacePortal name="Creator A" /></MotionConfig>)
   const button = screen.getByRole('button', { name: '+ New Content' })
-  expect(button.parentElement?.querySelector('[aria-label="Creator aktif"]')?.textContent).toBe('Creator A')
-  expect(button.className).toContain('md:absolute')
-  expect(container.querySelector('header button')).toBeNull()
-  expect(container.querySelector('header [data-slot="avatar"]')?.getAttribute('aria-label')).toBe('Creator A')
+  expect(screen.getByRole('group', { name: 'Filter kiriman' })).toBeTruthy()
+  expect(button.parentElement?.querySelector('[role="group"][aria-label="Filter kiriman"]')).not.toBeNull()
+  expect(container.querySelector('header [aria-label="Creator aktif"]')?.textContent).toBe('Creator A')
   expect(container.firstElementChild?.className).toContain('gap-4')
 })
 

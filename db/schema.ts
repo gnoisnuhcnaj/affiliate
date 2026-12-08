@@ -277,6 +277,7 @@ export const creatorSpaceDiscussionMessages = pgTable('freelance_discussion_mess
   authorName: text('author_name').notNull(),
   requestId: text('request_id').notNull(),
   body: text('body').notNull(),
+  attachment: jsonb('attachment').$type<import('@/lib/creator-space-types').DiscussionFrameAttachment | null>(),
   createdAt: text('created_at').notNull().$defaultFn(nowIso),
 }, (table) => [
   uniqueIndex('freelance_message_request_unique').on(table.submissionId, table.authorKey, table.requestId),

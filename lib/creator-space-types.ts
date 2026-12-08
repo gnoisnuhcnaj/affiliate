@@ -71,19 +71,116 @@ export function formatDiscussionTime(iso: string): string {
   return `${day}, ${time}`
 }
 
+export interface DiscussionStrokePoint {
+  x: number
+  y: number
+}
+
+export interface DiscussionStroke {
+  id: string
+  color: string
+  width?: number
+  points: DiscussionStrokePoint[]
+}
+
+export interface DiscussionTextAnnotation {
+  id: string
+  x: number
+  y: number
+  text: string
+  color: string
+  bold: boolean
+  transparentBg: boolean
+}
+
+export interface DiscussionFrameAttachment {
+  format: 'creator-space-attachment-v1'
+  revisionSequence: number
+  slideIndex?: number
+  timestampLabel?: string
+  mediaKind?: 'photo' | 'video' | 'drive'
+  mediaUrl?: string
+  sourceUrl?: string
+  brand?: string
+  strokes: DiscussionStroke[]
+  texts: DiscussionTextAnnotation[]
+}
+
+export function parseDiscussionFrameAttachment(value: unknown): DiscussionFrameAttachment | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const raw = value as Record<string, unknown>
+  if (raw.format !== 'creator-space-attachment-v1') return null
+  if (typeof raw.revisionSequence !== 'number' || !Number.isInteger(raw.revisionSequence) || raw.revisionSequence < 1 || raw.revisionSequence > 9999) return null
+  if (raw.slideIndex !== undefined && (typeof raw.slideIndex !== 'number' || !Number.isInteger(raw.slideIndex) || raw.slideIndex < 0 || raw.slideIndex > 50)) return null
+  if (raw.timestampLabel !== undefined && (typeof raw.timestampLabel !== 'string' || raw.timestampLabel.length > 40)) return null
+  if (raw.mediaKind !== undefined && raw.mediaKind !== 'photo' && raw.mediaKind !== 'video' && raw.mediaKind !== 'drive') return null
+  if (raw.mediaUrl !== undefined) {
+    if (typeof raw.mediaUrl !== 'string' || raw.mediaUrl.length > 2048) return null
+    const safeRelative = raw.mediaUrl.startsWith('/api/creator-space/')
+    const safeDrive = raw.mediaUrl.startsWith('https://drive.google.com/')
+    if (!safeRelative && !safeDrive) return null
+  }
+  if (raw.sourceUrl !== undefined) {
+    if (typeof raw.sourceUrl !== 'string' || raw.sourceUrl.length > 2048 || !raw.sourceUrl.startsWith('https://drive.google.com/')) return null
+  }
+  if (raw.brand !== undefined && (typeof raw.brand !== 'string' || raw.brand.length > 120)) return null
+  if (!Array.isArray(raw.strokes) || raw.strokes.length > 80 || !Array.isArray(raw.texts) || raw.texts.length > 40) return null
+
+  const hexColor = /^#[0-9a-fA-F]{3,8}$/
+  const strokes: DiscussionStroke[] = []
+  for (const entry of raw.strokes) {
+    if (!entry || typeof entry !== 'object') return null
+    const s = entry as Record<string, unknown>
+    if (typeof s.id !== 'string' || !s.id || s.id.length > 80 || typeof s.color !== 'string' || !hexColor.test(s.color)) return null
+    if (s.width !== undefined && (typeof s.width !== 'number' || !Number.isFinite(s.width) || s.width < 0.2 || s.width > 12)) return null
+    if (!Array.isArray(s.points) || s.points.length < 1 || s.points.length > 800) return null
+    const points: DiscussionStrokePoint[] = []
+    for (const pt of s.points) {
+      if (!pt || typeof pt !== 'object') return null
+      const p = pt as Record<string, unknown>
+      if (typeof p.x !== 'number' || typeof p.y !== 'number' || !Number.isFinite(p.x) || !Number.isFinite(p.y) || p.x < -5 || p.x > 105 || p.y < -5 || p.y > 185) return null
+      points.push({ x: Math.round(p.x * 100) / 100, y: Math.round(p.y * 100) / 100 })
+    }
+    strokes.push({ id: s.id, color: s.color, ...(s.width !== undefined ? { width: s.width } : {}), points })
+  }
+
+  const texts: DiscussionTextAnnotation[] = []
+  for (const entry of raw.texts) {
+    if (!entry || typeof entry !== 'object') return null
+    const t = entry as Record<string, unknown>
+    if (typeof t.id !== 'string' || !t.id || t.id.length > 80 || typeof t.text !== 'string' || !t.text.trim() || t.text.length > 200) return null
+    if (typeof t.color !== 'string' || !hexColor.test(t.color) || typeof t.bold !== 'boolean' || typeof t.transparentBg !== 'boolean') return null
+    if (typeof t.x !== 'number' || typeof t.y !== 'number' || !Number.isFinite(t.x) || !Number.isFinite(t.y) || t.x < -5 || t.x > 105 || t.y < -5 || t.y > 185) return null
+    texts.push({ id: t.id, x: Math.round(t.x * 100) / 100, y: Math.round(t.y * 100) / 100, text: t.text.trim(), color: t.color, bold: t.bold, transparentBg: t.transparentBg })
+  }
+
+  return {
+    format: 'creator-space-attachment-v1',
+    revisionSequence: raw.revisionSequence,
+    ...(raw.slideIndex !== undefined ? { slideIndex: raw.slideIndex } : {}),
+    ...(raw.timestampLabel !== undefined ? { timestampLabel: raw.timestampLabel } : {}),
+    ...(raw.mediaKind !== undefined ? { mediaKind: raw.mediaKind } : {}),
+    ...(raw.mediaUrl !== undefined ? { mediaUrl: raw.mediaUrl } : {}),
+    ...(raw.sourceUrl !== undefined ? { sourceUrl: raw.sourceUrl } : {}),
+    ...(raw.brand !== undefined ? { brand: raw.brand } : {}),
+    strokes,
+    texts,
+  }
+}
+
 export interface DiscussionFollower { kind: 'staff' | 'creator'; id: string; name: string }
 export interface DiscussionUnreadAuthor extends DiscussionFollower { count: number; firstUnreadRevisionId: string }
 export interface DiscussionNotification { messageId: string; submissionId: string; revisionId: string; sequence: number; submissionCode: string; authorName: string; body: string; createdAt: string }
 export interface DiscussionReply { id: string; body: string; authorName: string }
 export type DiscussionStatusEvent = { status: 'need_review'; kind: 'submitted' | 'revised' } | { status: 'approved' | 'rejected'; reason: string | null }
-export interface DiscussionMessage { statusEvent?: DiscussionStatusEvent | null; ordinal?: number; reviewEventId: string | null; isOwn: boolean; replyTo: DiscussionReply | null; id: string; body: string; authorName: string; authorKind: string; createdAt: string; sourceRevisionId: string; sequence: number }
+export interface DiscussionMessage { statusEvent?: DiscussionStatusEvent | null; attachment?: DiscussionFrameAttachment | null; ordinal?: number; reviewEventId: string | null; isOwn: boolean; replyTo: DiscussionReply | null; id: string; body: string; authorName: string; authorKind: string; createdAt: string; sourceRevisionId: string; sequence: number }
 export function drivePreviewUrl(value: string): string { return canonicalDriveFileUrl(value).replace(/\/view$/, '/preview') }
 
 export const CREATOR_SPACE_STATUS_LABELS = { need_review: 'Review', approved: 'Approve', rejected: 'Revise' } as const
 export type CreatorSpaceStatus = keyof typeof CREATOR_SPACE_STATUS_LABELS
-export function creatorSpacePaymentLabel(row: { status: string; paidAt: string | null }): 'Ready To Pay' | 'PAID' | null {
+export function creatorSpacePaymentLabel(row: { status: string; paidAt: string | null }): 'Ready To Pay' | 'Paid' | null {
   if (row.status !== 'approved') return null
-  return row.paidAt ? 'PAID' : 'Ready To Pay'
+  return row.paidAt ? 'Paid' : 'Ready To Pay'
 }
 export interface CreatorSpaceSubmissionView { followers?: DiscussionFollower[]; unreadDiscussionAuthors?: DiscussionUnreadAuthor[]; unreadDiscussionCount?: number; firstUnreadRevisionId?: string | null; paidAt: string | null; paidByName: string | null; id: string; submissionCode: string; creatorProfileId: string; creatorName: string; creatorId: string; title: string; brand: string; completedOn: string | null; status: CreatorSpaceStatus; revision: number; latestSequence: number; driveUrl: string; mediaLinks?: string[]; mediaFormat?: CreatorSpaceMediaFormat; linkedContentId: string | null; createdAt: string; updatedAt: string }
 export function canonicalDriveFileUrl(value: unknown): string {

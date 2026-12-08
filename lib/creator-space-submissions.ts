@@ -10,7 +10,7 @@ import { discussionFollowers, ensureStaffFollower } from './discussion-followers
 import { businessDateToday } from './day-window'
 import { unreadDiscussionCounts, type DiscussionViewer, type UnreadDiscussion } from './discussion-unread'
 import { canonicalDriveSourceUrl, driveFolderId } from './drive-folder'
-import { creatorSpaceMediaFormat, creatorSpaceMediaLinks, displayCreatorSpaceCode, formatSubmissionCode, parseCreatorSpaceMediaSnapshot, type CreatorSpaceMediaSnapshot, type CreatorSpaceStatus, type CreatorSpaceSubmissionView } from './creator-space-types'
+import { creatorSpaceMediaFormat, creatorSpaceMediaLinks, displayCreatorSpaceCode, formatSubmissionCode, parseCreatorSpaceMediaSnapshot, parseDiscussionFrameAttachment, type CreatorSpaceMediaSnapshot, type CreatorSpaceStatus, type CreatorSpaceSubmissionView, type DiscussionFrameAttachment } from './creator-space-types'
 
 function completedDate(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`)) || new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) !== value || value > businessDateToday()) throw new Error('Tanggal selesai harus tanggal valid, bukan masa depan')
@@ -156,10 +156,12 @@ export async function reviseSubmission(db: DbConnection, id: string, ownerId: st
     await tx.update(creatorSpaceSubmissions).set({ brand, latestSequence: sequence, revision: row.revision + 1, status: 'need_review', updatedAt: new Date().toISOString() }).where(eq(creatorSpaceSubmissions.id, id))
   })
 }
-export async function reviewSubmission(db: DbConnection, id: string, input: { expectedRevision: number; decision: 'approved' | 'rejected'; reason: string; reviewerId: string | null; reviewerName: string; requestId?: string }) {
+export async function reviewSubmission(db: DbConnection, id: string, input: { expectedRevision: number; decision: 'approved' | 'rejected'; reason: string; reviewerId: string | null; reviewerName: string; requestId?: string; attachment?: DiscussionFrameAttachment | null }) {
   if (!['approved', 'rejected'].includes(input.decision)) throw new Error('Keputusan tidak valid')
   const reason = input.reason.trim()
-  if ((input.decision === 'rejected' && !reason) || reason.length > 2000) throw new Error('Alasan Reject wajib diisi, maksimal 2000 karakter')
+  const attachment = input.attachment === undefined || input.attachment === null ? null : parseDiscussionFrameAttachment(input.attachment)
+  if (input.attachment != null && !attachment) throw new Error('Lampiran frame tidak valid')
+  if ((input.decision === 'rejected' && !reason && !attachment) || reason.length > 2000) throw new Error('Alasan Reject wajib diisi, maksimal 2000 karakter')
   if (input.requestId !== undefined && (!/^[A-Za-z0-9_-]{8,100}$/.test(input.requestId) || reason.length > 1980)) throw new Error('Request review tidak valid atau catatan melebihi 1980 karakter')
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`freelance:${id}`}))`)
@@ -171,7 +173,7 @@ export async function reviewSubmission(db: DbConnection, id: string, input: { ex
       const [previous] = await tx.select().from(creatorSpaceDiscussionMessages).where(and(eq(creatorSpaceDiscussionMessages.submissionId, id), eq(creatorSpaceDiscussionMessages.authorKey, `staff:${actor.id}`), eq(creatorSpaceDiscussionMessages.requestId, input.requestId))).limit(1)
       if (previous) {
         const [event] = previous.reviewEventId ? await tx.select().from(creatorSpaceReviewEvents).where(eq(creatorSpaceReviewEvents.id, previous.reviewEventId)).limit(1) : []
-        if (!event || event.expectedRevision !== input.expectedRevision || event.decision !== input.decision || (event.reason ?? '') !== reason) throw new Error('Request review sudah dipakai')
+        if (!event || event.expectedRevision !== input.expectedRevision || event.decision !== input.decision || (event.reason ?? '') !== reason || JSON.stringify(parseDiscussionFrameAttachment(previous.attachment)) !== JSON.stringify(attachment)) throw new Error('Request review sudah dipakai')
         return
       }
     }
@@ -182,7 +184,7 @@ export async function reviewSubmission(db: DbConnection, id: string, input: { ex
     if (input.reviewerId) await ensureStaffFollower(tx, id, input.reviewerId)
     const eventId = nanoid(), occurredAt = new Date().toISOString()
     await tx.insert(creatorSpaceReviewEvents).values({ id: eventId, submissionId: id, revisionId: revision.id, decision: input.decision, reason: reason || null, reviewerId: input.reviewerId, reviewerName, occurredAt, expectedRevision: input.expectedRevision })
-    if (input.requestId && input.reviewerId) await tx.insert(creatorSpaceDiscussionMessages).values({ id: nanoid(), submissionId: id, sourceRevisionId: revision.id, reviewEventId: eventId, authorKind: 'staff', staffId: input.reviewerId, authorKey: `staff:${input.reviewerId}`, authorName: reviewerName, requestId: input.requestId, body: `${input.decision === 'approved' ? 'Approve' : 'Need Revise'}${reason ? `\n${reason}` : ''}`, createdAt: occurredAt })
+    if (input.requestId && input.reviewerId) await tx.insert(creatorSpaceDiscussionMessages).values({ id: nanoid(), submissionId: id, sourceRevisionId: revision.id, reviewEventId: eventId, authorKind: 'staff', staffId: input.reviewerId, authorKey: `staff:${input.reviewerId}`, authorName: reviewerName, requestId: input.requestId, body: `${input.decision === 'approved' ? 'Approve' : 'Need Revise'}${reason ? `\n${reason}` : ''}`, attachment, createdAt: occurredAt })
     await tx.update(creatorSpaceSubmissions).set({ status: input.decision, revision: row.revision + 1, updatedAt: new Date().toISOString() }).where(eq(creatorSpaceSubmissions.id, id))
   })
 }

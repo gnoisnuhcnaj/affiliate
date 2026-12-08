@@ -31,7 +31,7 @@ export function CreatorSpaceHistoryTimeline({ history }: { history: CreatorSpace
       at: review.occurredAt,
     })),
     ...(history.submission.paidAt ? [{
-      id: 'payment', user: history.submission.paidByName || 'Staff', action: 'menandai pembayaran', target: 'PAID',
+      id: 'payment', user: history.submission.paidByName || 'Staff', action: 'menandai pembayaran', target: 'Paid',
       at: history.submission.paidAt,
     }] : []),
   ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))

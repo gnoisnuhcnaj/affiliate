@@ -19,7 +19,7 @@ export const CREATOR_SPACE_VIEW_FILTER_LABELS: Record<CreatorSpaceViewFilter, st
   rejected: 'Revise',
   approved: 'Approve',
   ready_to_pay: 'Ready To Pay',
-  paid: 'PAID',
+  paid: 'Paid',
   add_to_library: 'Add to Library',
 }
 
@@ -32,7 +32,7 @@ export function matchesCreatorSpaceViewFilter(
     return row.status === filter
   }
   if (filter === 'ready_to_pay') return creatorSpacePaymentLabel(row) === 'Ready To Pay'
-  if (filter === 'paid') return creatorSpacePaymentLabel(row) === 'PAID'
+  if (filter === 'paid') return creatorSpacePaymentLabel(row) === 'Paid'
   return row.status === 'approved' && row.linkedContentId === null
 }
 

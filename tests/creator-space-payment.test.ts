@@ -10,7 +10,7 @@ describe('manual freelance payment', () => {
     expect(creatorSpacePaymentLabel({ status: 'need_review', paidAt: null })).toBeNull()
     expect(creatorSpacePaymentLabel({ status: 'rejected', paidAt: null })).toBeNull()
     expect(creatorSpacePaymentLabel({ status: 'approved', paidAt: null })).toBe('Ready To Pay')
-    expect(creatorSpacePaymentLabel({ status: 'approved', paidAt: '2026-10-17T00:00:00Z' })).toBe('PAID')
+    expect(creatorSpacePaymentLabel({ status: 'approved', paidAt: '2026-10-17T00:00:00Z' })).toBe('Paid')
   })
   it('requires approved work and active reviewers, then records payment once', async () => {
     const db = await createTestDb()

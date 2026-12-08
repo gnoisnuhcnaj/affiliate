@@ -10,6 +10,7 @@ import { requirePageAccess } from '@/lib/page-access'
 import { getDbOrThrow } from '@/db'
 import { products, teamMembers } from '@/db/schema'
 import { CreatorSpacePortal } from '@/components/creator-space-portal'
+import { CreatorPortalShell } from '@/components/creator-portal-shell'
 import { CreatorSpaceReviewPanel } from '@/components/creator-space-review-panel'
 import { parseCreatorSpaceOverviewFilter } from '@/lib/creator-space-view-filters'
 import AppLayout from '@/app/(app)/layout'
@@ -20,14 +21,15 @@ export default async function CreatorSpacePage({ searchParams }: { searchParams:
   const preview = process.env.NODE_ENV === 'development' && query.preview === '1'
   // A valid portal session always stays owner-scoped, even in staff dev mode.
   const creator = await requireCreatorPortal()
+  const jar = await cookies()
   if (creator.ok) {
+    const defaultSidebarOpen = jar.get('sidebar_state')?.value !== 'false'
     if (preview) {
       const { CreatorSpaceDevelopmentPreview } = await import('@/components/creator-space-development-preview')
-      return <main className="w-full p-4 md:p-6"><CreatorSpaceDevelopmentPreview /></main>
+      return <CreatorPortalShell name={creator.identity.name} defaultOpen={defaultSidebarOpen}><CreatorSpaceDevelopmentPreview /></CreatorPortalShell>
     }
-    return <main className="w-full p-4 md:p-6"><CreatorSpacePortal name={creator.identity.name} preferenceUserId={`creator:${creator.identity.id}`} /></main>
+    return <CreatorPortalShell name={creator.identity.name} defaultOpen={defaultSidebarOpen}><CreatorSpacePortal name={creator.identity.name} preferenceUserId={`creator:${creator.identity.id}`} /></CreatorPortalShell>
   }
-  const jar = await cookies()
   if (jar.get(CREATOR_PORTAL_COOKIE) && (!sessionSecret() || !jar.get('dash_session'))) redirect('/creator-space/login')
   const staff = await requirePagePermission('/creator-space', 'view')
   if (!staff.ok) redirect('/creator-space/login')

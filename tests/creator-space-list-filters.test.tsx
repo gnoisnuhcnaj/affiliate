@@ -49,7 +49,7 @@ describe('Creator Space filter controls', () => {
       expect(screen.queryByRole('button', { name: 'Semua status' })).toBeNull()
       expect(screen.queryByRole('button', { name: 'Add to Library' }) !== null).toBe(mode === 'staff')
       expect(screen.getByRole('button', { name: 'Ready To Pay' })).toBeTruthy()
-      expect(screen.getByRole('button', { name: 'PAID' })).toBeTruthy()
+      expect(screen.getByRole('button', { name: 'Paid' })).toBeTruthy()
       expect(html.container.querySelector('[data-slot="input-group"]')?.className).toContain('w-[clamp(5rem,20%,13rem)]')
       expect(screen.getByRole('radio', { name: 'Tampilan Tabel' })).toBeTruthy()
       expect(screen.getByRole('radio', { name: 'Tampilan Kanban' })).toBeTruthy()

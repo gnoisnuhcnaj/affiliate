@@ -708,6 +708,13 @@
       "when": 1796500000000,
       "tag": "0100_device_platform_account_health",
       "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1796697796973,
+      "tag": "0101_discussion_frame_attachment",
+      "breakpoints": true
     }
   ]
 }

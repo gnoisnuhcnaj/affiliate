@@ -2,6 +2,7 @@ import 'server-only'
 import { NextResponse } from 'next/server'
 import type { DbConnection } from '@/db'
 import { sameOriginMutation } from './auth/request-security'
+import { parseDiscussionFrameAttachment } from './creator-space-types'
 import { listDiscussionMessages, postDiscussionMessage, type DiscussionAuthor } from './creator-space-discussion'
 export async function discussionGet(request: Request, db: DbConnection, id: string, ownerId?: string, viewer?: { kind: DiscussionAuthor['kind']; id: string }) {
   const params = new URL(request.url).searchParams
@@ -14,8 +15,9 @@ export async function discussionGet(request: Request, db: DbConnection, id: stri
 }
 export async function discussionPost(request: Request, db: DbConnection, id: string, author: DiscussionAuthor) {
   if (!sameOriginMutation(request)) return NextResponse.json({ error: 'Origin ditolak' }, { status: 403 })
-  const body: { body?: unknown; revisionId?: unknown; requestId?: unknown; replyToMessageId?: unknown } | null = await request.json().catch(() => null)
-  if (!body || Object.keys(body).some((key) => !['body', 'revisionId', 'requestId', 'replyToMessageId'].includes(key)) || typeof body.body !== 'string' || typeof body.revisionId !== 'string' || typeof body.requestId !== 'string' || (body.replyToMessageId != null && (typeof body.replyToMessageId !== 'string' || !/^[A-Za-z0-9_-]{1,200}$/.test(body.replyToMessageId)))) return NextResponse.json({ error: 'Pesan/versi tidak valid' }, { status: 400 })
-  try { return NextResponse.json(await postDiscussionMessage(db, id, { body: body.body, revisionId: body.revisionId, requestId: body.requestId, replyToMessageId: typeof body.replyToMessageId === 'string' ? body.replyToMessageId : null }, author), { status: 201 }) }
+  const body: { body?: unknown; revisionId?: unknown; requestId?: unknown; replyToMessageId?: unknown; attachment?: unknown } | null = await request.json().catch(() => null)
+  const parsedAttachment = body?.attachment === undefined || body?.attachment === null ? null : parseDiscussionFrameAttachment(body.attachment)
+  if (!body || Object.keys(body).some((key) => !['body', 'revisionId', 'requestId', 'replyToMessageId', 'attachment'].includes(key)) || typeof body.body !== 'string' || typeof body.revisionId !== 'string' || typeof body.requestId !== 'string' || (body.replyToMessageId != null && (typeof body.replyToMessageId !== 'string' || !/^[A-Za-z0-9_-]{1,200}$/.test(body.replyToMessageId))) || (body.attachment != null && !parsedAttachment)) return NextResponse.json({ error: 'Pesan/versi tidak valid' }, { status: 400 })
+  try { return NextResponse.json(await postDiscussionMessage(db, id, { body: body.body, revisionId: body.revisionId, requestId: body.requestId, replyToMessageId: typeof body.replyToMessageId === 'string' ? body.replyToMessageId : null, attachment: parsedAttachment }, author), { status: 201 }) }
   catch { return NextResponse.json({ error: 'Pesan gagal disimpan; periksa akses, isi, dan versi kiriman' }, { status: 409 }) }
 }

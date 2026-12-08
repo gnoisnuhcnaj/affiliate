@@ -24,7 +24,7 @@ export interface PageGroup {
 
 export const PAGE_GROUPS: PageGroup[] = [
   {
-    label: 'Operasi',
+    label: 'Workspace',
     pages: [
       { key: '/content', label: 'Content' },
       { key: '/brand-product', label: 'Brand Product' },
@@ -38,14 +38,14 @@ export const PAGE_GROUPS: PageGroup[] = [
     ],
   },
   {
-    label: 'Automasi',
+    label: 'Automation',
     pages: [
       { key: '/auto-comment', label: 'Auto Comment' },
       { key: '/hunting', label: 'Viral Hunting' },
     ],
   },
   {
-    label: 'Sistem',
+    label: 'System',
     pages: [
       { key: '/accounts', label: 'Account' },
       { key: '/team', label: 'Team' },

@@ -25,7 +25,7 @@ describe('Creator Space history timeline', () => {
     expect(html).not.toContain('Perbaiki pencahayaan')
     expect(html).not.toContain('drive.google.com')
     expect(html).toContain('dateTime="2026-10-21T10:00:00Z"')
-    expect(html).toContain('PAID')
+    expect(html).toContain('Paid')
   })
 
   it('includes persisted subscriptions and Library milestones in time order', () => {
@@ -39,6 +39,6 @@ describe('Creator Space history timeline', () => {
   it('renders an empty history without inventing payment events', () => {
     const html = renderToStaticMarkup(<CreatorSpaceHistoryTimeline history={{ submission: { paidAt: null, paidByName: null }, revisions: [], reviews: [] }} />)
     expect(html).toContain('Belum ada riwayat kiriman.')
-    expect(html).not.toContain('PAID')
+    expect(html).not.toContain('Paid')
   })
 })

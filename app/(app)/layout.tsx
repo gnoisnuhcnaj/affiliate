@@ -5,6 +5,7 @@ import { MobileUploadFailureNotifications } from '@/components/mobile-upload-fai
 import { AppSidebar } from '@/components/app-sidebar'
 import { MotionProvider } from '@/components/motion-provider'
 import { requireDashboardSession } from '@/lib/page-access'
+import { cookies } from 'next/headers'
 import { connection } from 'next/server'
 
 /**
@@ -20,28 +21,18 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // Authentication needs runtime secrets; never evaluate it during prerendering.
   await connection()
   await requireDashboardSession()
+  const cookieStore = await cookies()
+  const defaultSidebarOpen = cookieStore.get('sidebar_state')?.value !== 'false'
   return (
     <MotionProvider>
       <StaffDiscussionNotifications />
       <MobileUploadFailureNotifications />
       <SidebarProvider
-        // Permanently the icon rail, and it CANNOT be opened.
-        //
-        // The full sidebar was tried for navigation clarity and rejected: the
-        // Workspace needs the width, and the labels cost more than they earn. The
-        // rail keeps every destination one click away, with the name on hover.
-        //
-        // `open` (controlled) rather than `defaultOpen`, because the point is
-        // that nothing may widen it — a toggle would let one click take the
-        // Workspace's width back, and the cookie would then remember that for a
-        // week. The header trigger and Cmd/Ctrl+B are removed to match; leaving
-        // either would be a control that silently does nothing.
-        open={false}
+        defaultOpen={defaultSidebarOpen}
         className="overflow-x-clip"
         style={
           {
-            // dashboard-01 ships 72 (288px); our flat nav is tighter at 56 (224px)
-            '--sidebar-width': 'calc(var(--spacing) * 56)',
+            '--sidebar-width': '16rem',
           } as React.CSSProperties
         }
       >
