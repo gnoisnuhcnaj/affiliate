@@ -24,8 +24,23 @@ function PreviewFrame({ src, title, miniature }: { src: string; title: string; m
         allow="fullscreen"
         allowFullScreen
         onLoad={() => setState('loaded')}
-        style={miniature ? { width: 384, height: 672, transform: 'scale(0.3333333333)', transformOrigin: 'top left' } : undefined}
-        className="absolute inset-0 h-full w-full rounded-lg border-0"
+        style={
+          miniature
+            ? {
+                left: '50%',
+                top: '50%',
+                width: 384,
+                height: 672,
+                transform: 'translate(-50%, -50%) scale(0.3333333333)',
+                transformOrigin: 'center center',
+              }
+            : undefined
+        }
+        className={
+          miniature
+            ? 'absolute rounded-lg border-0'
+            : 'absolute inset-0 h-full w-full rounded-lg border-0'
+        }
       />
       {state !== 'loaded' && (
         miniature ? (

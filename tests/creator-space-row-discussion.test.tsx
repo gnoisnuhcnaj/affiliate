@@ -273,6 +273,7 @@ describe('Creator Space Liquid Glass row selection and unread discussion', () =>
     const dialog = screen.getByRole('dialog', {
       name: `Diskusi ${row.submissionCode}`,
     })
+    expect(dialog.parentElement?.parentElement).toBe(document.body)
     expect(dialog.contains(backBtn)).toBe(false)
 
     // Inside the white sheet dialog, there must be NO duplicate submission code or version button in the drawer header

@@ -6,7 +6,9 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
 } from 'react'
+import { createPortal } from 'react-dom'
 import {
   ArrowUpRightIcon,
   CheckIcon,
@@ -56,6 +58,11 @@ import {
 } from './creator-space-liquid-discussion'
 
 type SortField = 'code' | 'creator' | 'brand' | 'submitted' | 'completed'
+
+function renderBodyPortal(node: ReactNode) {
+  if (typeof document === 'undefined') return node
+  return createPortal(node, document.body)
+}
 
 function formatIdDate(isoOrDate: string | null, includeYear = true): string {
   if (!isoOrDate) return '—'
@@ -1116,46 +1123,50 @@ export function CreatorSpaceLiquidHub({
             </div>
           )}
 
-          {/* Mobile Outside-Discussion Full 9:16 Preview (positioned below Creator Space header!) */}
-          {selectedRow && mobileFullPreview && !discussionOpen && (
-            <div className="fixed inset-x-0 top-[64px] bottom-0 z-40 flex items-center justify-center p-3">
-              <div
-                aria-hidden="true"
-                onClick={() => setMobileFullPreview(false)}
-                className="absolute inset-0 bg-slate-950/35 backdrop-blur-[2px]"
-              />
-              <div className="relative z-10 aspect-[9/16] h-full max-h-[calc(100dvh-88px)] max-w-[92vw]">
-                <CreatorSpaceLiquidStage
-                  submission={selectedRow}
-                  revisions={detail?.revisions ?? []}
-                  activeRevision={activeRevision}
-                  detailLoading={detailLoading}
-                  detailError={detailError}
-                  onRetryDetail={() => void loadDetail(selectedRow)}
-                  allowAnnotate={false}
-                  discussionOpen={false}
-                  unreadCount={getSubmissionUnreadCount(selectedRow)}
-                  variant="mobile-full"
-                  onSelectRevision={setActiveRevisionId}
-                  onOpenDiscussion={() => {
-                    setMobileFullPreview(false)
-                    setDiscussionOpen(true)
-                  }}
-                  onCloseStage={() => setMobileFullPreview(false)}
-                  onAttachFrameToChat={(att) => {
-                    setPendingFrameAttachment(att)
-                    setMobileFullPreview(false)
-                    setDiscussionOpen(true)
-                  }}
+          {/* Mobile Outside-Discussion Full 9:16 Preview (portaled to `document.body` to escape `@container/main` containing block!) */}
+          {selectedRow &&
+            mobileFullPreview &&
+            !discussionOpen &&
+            renderBodyPortal(
+              <div className="fixed inset-x-0 top-[64px] bottom-0 z-50 flex items-center justify-center p-3">
+                <div
+                  aria-hidden="true"
+                  onClick={() => setMobileFullPreview(false)}
+                  className="absolute inset-0 bg-slate-950/35 backdrop-blur-[2px]"
                 />
-              </div>
-            </div>
-          )}
+                <div className="relative z-10 aspect-[9/16] h-full max-h-[calc(100dvh-88px)] max-w-[92vw]">
+                  <CreatorSpaceLiquidStage
+                    submission={selectedRow}
+                    revisions={detail?.revisions ?? []}
+                    activeRevision={activeRevision}
+                    detailLoading={detailLoading}
+                    detailError={detailError}
+                    onRetryDetail={() => void loadDetail(selectedRow)}
+                    allowAnnotate={false}
+                    discussionOpen={false}
+                    unreadCount={getSubmissionUnreadCount(selectedRow)}
+                    variant="mobile-full"
+                    onSelectRevision={setActiveRevisionId}
+                    onOpenDiscussion={() => {
+                      setMobileFullPreview(false)
+                      setDiscussionOpen(true)
+                    }}
+                    onCloseStage={() => setMobileFullPreview(false)}
+                    onAttachFrameToChat={(att) => {
+                      setPendingFrameAttachment(att)
+                      setMobileFullPreview(false)
+                      setDiscussionOpen(true)
+                    }}
+                  />
+                </div>
+              </div>,
+            )}
 
-          {/* Mobile Full-Viewport Clean White Liquid Glass Discussion Stage + Docked 9:16 Mini-Player + Bottom Sheet (1:1 with `UnifiedLiquidDrawer` prototype) */}
+          {/* Mobile Full-Viewport Clean White Liquid Glass Discussion Stage (portaled to `document.body` to escape `@container/main` `contain: layout`!) */}
           {selectedRow &&
             discussionOpen &&
-            (() => {
+            renderBodyPortal(
+              (() => {
               const activeMedia = activeRevision?.media?.[0] ?? null
               const activeDriveUrl =
                 activeRevision?.driveUrl ?? selectedRow.driveUrl
@@ -1380,7 +1391,8 @@ export function CreatorSpaceLiquidHub({
                   )}
                 </div>
               )
-            })()}
+            })(),
+            )}
         </div>
       ) : (
         /* ===================================================================
@@ -1862,57 +1874,58 @@ export function CreatorSpaceLiquidHub({
       )}
 
       {/* Floating Root-Level `⋮` Row Action Menu (`Edit` for Creator + `Riwayat` for all) */}
-      {rowActionMenu && (
-        <div
-          ref={rowActionMenuRef}
-          role="menu"
-          aria-label="Menu aksi kiriman"
-          style={{
-            top: `${rowActionMenu.top}px`,
-            right: `${rowActionMenu.right}px`,
-            transformOrigin: 'top right',
-          }}
-          className="cs-msg-live fixed z-50 flex w-44 flex-col gap-0.5 rounded-2xl border border-black/[0.08] bg-white/96 p-1.5 shadow-[0_18px_44px_rgba(15,23,42,0.14)] backdrop-blur-2xl"
-        >
-          {mode === 'creator' && onEdit && (
+      {rowActionMenu &&
+        renderBodyPortal(
+          <div
+            ref={rowActionMenuRef}
+            role="menu"
+            aria-label="Menu aksi kiriman"
+            style={{
+              top: `${rowActionMenu.top}px`,
+              right: `${rowActionMenu.right}px`,
+              transformOrigin: 'top right',
+            }}
+            className="cs-msg-live fixed z-50 flex w-44 flex-col gap-0.5 rounded-2xl border border-black/[0.08] bg-white/96 p-1.5 shadow-[0_18px_44px_rgba(15,23,42,0.14)] backdrop-blur-2xl"
+          >
+            {mode === 'creator' && onEdit && (
+              <button
+                type="button"
+                role="menuitem"
+                disabled={rowActionMenu.row.status === 'approved'}
+                aria-disabled={rowActionMenu.row.status === 'approved'}
+                onClick={() => {
+                  if (rowActionMenu.row.status === 'approved') return
+                  const target = rowActionMenu.row
+                  setRowActionMenu(null)
+                  onEdit(target)
+                }}
+                className={cn(
+                  'cs-pressable flex items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[12.5px] font-semibold',
+                  rowActionMenu.row.status === 'approved'
+                    ? 'cursor-not-allowed text-zinc-300'
+                    : 'text-zinc-800 hover:bg-zinc-900/[0.05] hover:text-zinc-950',
+                )}
+              >
+                <PencilIcon className="size-3.5 shrink-0 text-zinc-400" />
+                <span>Edit</span>
+              </button>
+            )}
+
             <button
               type="button"
               role="menuitem"
-              disabled={rowActionMenu.row.status === 'approved'}
-              aria-disabled={rowActionMenu.row.status === 'approved'}
               onClick={() => {
-                if (rowActionMenu.row.status === 'approved') return
-                const target = rowActionMenu.row
+                const id = rowActionMenu.row.id
                 setRowActionMenu(null)
-                onEdit(target)
+                onHistory(id)
               }}
-              className={cn(
-                'cs-pressable flex items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[12.5px] font-semibold',
-                rowActionMenu.row.status === 'approved'
-                  ? 'cursor-not-allowed text-zinc-300'
-                  : 'text-zinc-800 hover:bg-zinc-900/[0.05] hover:text-zinc-950',
-              )}
+              className="cs-pressable flex items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[12.5px] font-semibold text-zinc-800 hover:bg-zinc-900/[0.05] hover:text-zinc-950"
             >
-              <PencilIcon className="size-3.5 shrink-0 text-zinc-400" />
-              <span>Edit</span>
+              <HistoryIcon className="size-3.5 shrink-0 text-zinc-500" />
+              <span>Riwayat</span>
             </button>
-          )}
-
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              const id = rowActionMenu.row.id
-              setRowActionMenu(null)
-              onHistory(id)
-            }}
-            className="cs-pressable flex items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[12.5px] font-semibold text-zinc-800 hover:bg-zinc-900/[0.05] hover:text-zinc-950"
-          >
-            <HistoryIcon className="size-3.5 shrink-0 text-zinc-500" />
-            <span>Riwayat</span>
-          </button>
-        </div>
-      )}
+          </div>,
+        )}
     </div>
   )
 }
