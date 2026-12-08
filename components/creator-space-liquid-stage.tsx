@@ -1351,12 +1351,12 @@ export function CreatorSpaceLiquidStage({
 
         {/* TOP BAR:
             - Mobile (`variant === 'mobile-full'`): Matches prototype `UnifiedLiquidDrawer` — always shows `[Code]` (+ read-only `[V#]` badge when inside Discussion), and ONLY `[Minimize]` on right (when no unsent annotations).
-            - Desktop (`variant === 'desktop'`): Shows `[Code]` (when Discussion closed) + interactive `LiquidVersionPill` + External Drive Link + Close. */}
+            - Desktop (`variant === 'desktop'`): Shows `[Code]` (when Discussion closed) + interactive `LiquidVersionPill` + Close. */}
         <div
           data-player-control
-          className="pointer-events-auto relative z-30 flex items-center justify-between gap-2 p-3.5"
+          className="pointer-events-none relative z-30 flex items-center justify-between gap-2 p-3"
         >
-          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+          <div className="pointer-events-auto flex min-w-0 flex-1 items-center gap-1.5">
             {(variant === 'mobile-full' || !discussionOpen) && (
               <span className="inline-flex h-7 shrink-0 items-center rounded-full border border-white/60 bg-white/85 px-2.5 font-mono text-[11px] leading-none font-bold text-zinc-950 shadow-2xs backdrop-blur-md">
                 {submission.submissionCode}
@@ -1384,20 +1384,7 @@ export function CreatorSpaceLiquidStage({
             )}
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
-            {variant !== 'mobile-full' && externalDriveHref && (
-              <a
-                href={externalDriveHref}
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label="Buka di Google Drive"
-                title="Buka di Google Drive"
-                onClick={(e) => e.stopPropagation()}
-                className="cs-pressable flex size-7.5 items-center justify-center rounded-full border border-white/25 bg-slate-950/60 text-white shadow-xs backdrop-blur-md hover:bg-slate-950/85"
-              >
-                <ExternalLinkIcon className="size-3.5" />
-              </a>
-            )}
+          <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
             {(variant !== 'mobile-full' ||
               (annotationCount === 0 &&
                 toolMode === 'none' &&
@@ -1410,12 +1397,12 @@ export function CreatorSpaceLiquidStage({
                 title={
                   variant === 'mobile-full' ? 'Perkecil player' : 'Tutup preview'
                 }
-                className="cs-pressable flex size-7.5 shrink-0 items-center justify-center rounded-full border border-white/25 bg-slate-950/60 text-white shadow-xs backdrop-blur-md hover:bg-slate-950/85"
+                className="cs-pressable flex size-10 shrink-0 items-center justify-center rounded-xl border border-white/20 bg-slate-950/92 text-white shadow-sm backdrop-blur-md hover:bg-slate-900"
               >
                 {variant === 'mobile-full' ? (
-                  <Minimize2Icon className="size-3.5" />
+                  <Minimize2Icon className="size-4" />
                 ) : (
-                  <XIcon className="size-3.5" />
+                  <XIcon className="size-4" />
                 )}
               </button>
             )}
@@ -1471,10 +1458,10 @@ export function CreatorSpaceLiquidStage({
             - When `discussionOpen && !allowAnnotate`: `Arsip versi` badge on left */}
         <div
           data-player-control
-          className="pointer-events-auto relative z-30 flex w-full items-end justify-between gap-2 px-3.5 pb-4"
+          className="pointer-events-none relative z-30 flex w-full items-end justify-between gap-2 px-3.5 pb-4"
         >
           {canAnnotate ? (
-            <div className="flex flex-col items-start gap-2">
+            <div className="pointer-events-auto flex flex-col items-start gap-2">
               {annotationCount > 0 && (
                 <button
                   type="button"
@@ -1531,16 +1518,18 @@ export function CreatorSpaceLiquidStage({
               </div>
             </div>
           ) : discussionOpen && activeRevision ? (
-            <span className="rounded-full border border-white/25 bg-slate-950/55 px-2.5 py-1 text-[10.5px] font-medium text-white/90 backdrop-blur-md">
+            <span className="pointer-events-auto rounded-full border border-white/25 bg-slate-950/55 px-2.5 py-1 text-[10.5px] font-medium text-white/90 backdrop-blur-md">
               V{activeRevision.sequence} · Arsip versi
             </span>
           ) : variant === 'mobile-full' && !discussionOpen ? (
-            <LiquidVersionPill
-              revisions={revisions}
-              activeRevisionId={activeRevision?.id ?? ''}
-              onSelect={onSelectRevision}
-              variant="preview"
-            />
+            <div className="pointer-events-auto min-w-0">
+              <LiquidVersionPill
+                revisions={revisions}
+                activeRevisionId={activeRevision?.id ?? ''}
+                onSelect={onSelectRevision}
+                variant="preview"
+              />
+            </div>
           ) : (
             <span aria-hidden="true" />
           )}
@@ -1549,7 +1538,7 @@ export function CreatorSpaceLiquidStage({
             <button
               type="button"
               onClick={onOpenDiscussion}
-              className="cs-pressable relative inline-flex h-8.5 items-center gap-1.5 rounded-full border border-white/90 bg-white px-3.5 text-[12px] font-semibold text-slate-950 shadow-md hover:bg-slate-50"
+              className="cs-pressable pointer-events-auto relative inline-flex h-8.5 items-center gap-1.5 rounded-full border border-white/90 bg-white px-3.5 text-[12px] font-semibold text-slate-950 shadow-md hover:bg-slate-50"
             >
               <MessageCircleIcon className="size-3.5 stroke-[2.2]" />
               <span>Diskusi</span>
@@ -1563,7 +1552,7 @@ export function CreatorSpaceLiquidStage({
             <button
               type="button"
               onClick={handleSendToChat}
-              className="cs-pressable inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-white/90 bg-white px-3 text-[11.5px] font-semibold whitespace-nowrap text-slate-950 shadow-md hover:bg-slate-50"
+              className="cs-pressable pointer-events-auto inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-white/90 bg-white px-3 text-[11.5px] font-semibold whitespace-nowrap text-slate-950 shadow-md hover:bg-slate-50"
             >
               <span>{annotationCount > 0 ? 'Lampirkan' : 'Tangkap Frame'}</span>
               {annotationCount > 0 && (

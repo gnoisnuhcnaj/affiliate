@@ -7,6 +7,9 @@ it('scales the full player viewport without replacing the iframe when minimized'
   const props = { src: 'about:blank', sourceUrl: 'https://drive.google.com/file/d/DEMO_MEDIA/view', title: 'Media preview' }
   const { rerender } = render(<DrivePreview {...props} />)
   const frame = screen.getByTitle('Media preview') as HTMLIFrameElement
+  expect(frame.getAttribute('sandbox')).toBeNull()
+  expect(frame.getAttribute('allow')).toContain('autoplay')
+  expect(frame.getAttribute('referrerpolicy')).toBe('strict-origin-when-cross-origin')
   rerender(<DrivePreview {...props} miniature />)
   expect(screen.getByTitle('Media preview')).toBe(frame)
   expect(frame.style.width).toBe('384px')

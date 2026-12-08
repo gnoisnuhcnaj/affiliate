@@ -19,9 +19,8 @@ function PreviewFrame({ src, title, miniature }: { src: string; title: string; m
         title={title}
         src={src}
         loading="lazy"
-        referrerPolicy="no-referrer"
-        sandbox="allow-scripts allow-same-origin allow-presentation"
-        allow="fullscreen"
+        referrerPolicy="strict-origin-when-cross-origin"
+        allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
         allowFullScreen
         onLoad={() => setState('loaded')}
         style={
@@ -42,6 +41,13 @@ function PreviewFrame({ src, title, miniature }: { src: string; title: string; m
             : 'absolute inset-0 h-full w-full rounded-lg border-0'
         }
       />
+      {!miniature && (
+        <div
+          aria-hidden="true"
+          onClick={(e) => e.stopPropagation()}
+          className="pointer-events-auto absolute top-3 right-3 z-10 size-10 rounded-xl bg-slate-950/92"
+        />
+      )}
       {state !== 'loaded' && (
         miniature ? (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-slate-900/70">
