@@ -47,7 +47,6 @@ import { notifyCreatorSpaceUnreadSync } from './creator-space-sidebar-inbox'
 import {
   DiscussionAttachmentLightbox,
   DiscussionFrameAttachmentCard,
-  LiquidVersionPill,
   type CreatorSpaceRevisionDetail,
 } from './creator-space-liquid-stage'
 
@@ -1223,40 +1222,17 @@ export function CreatorSpaceLiquidDiscussion({
   return (
     <>
       <div className="relative flex h-full w-full flex-col overflow-hidden text-zinc-900">
-        {/* HEADER: Mobile Curved Drag Handle + Version Pill OR Desktop Clean Header */}
+        {/* HEADER: Mobile Dead-Center Curved Drag Handle ONLY (info lives in white stage header above drawer!) OR Desktop Clean Header */}
         {mobile ? (
-          <div className="relative z-20 flex shrink-0 flex-col border-b border-black/[0.05] px-4 pb-2">
+          <div className="relative z-20 flex shrink-0 items-center justify-center px-4 pt-2.5 pb-1">
             {dragHandlers && (
-              <div className="mx-auto w-24">
+              <div className="w-24">
                 <CurvedChevronHandle
                   flattened={dragHandlers.isDragging}
                   handlers={dragHandlers}
                 />
               </div>
             )}
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-2">
-                <span className="truncate text-[15px] font-bold tracking-[-0.02em] text-zinc-950">
-                  {submission.submissionCode}
-                </span>
-                <span
-                  className={cn(
-                    'inline-flex h-[19px] shrink-0 items-center rounded-full border px-2 text-[10.5px] leading-none font-semibold',
-                    liquidStatusBadgeTone(submission.status),
-                  )}
-                >
-                  {compactLiquidStatusLabel(submission.status)}
-                </span>
-              </div>
-              {detail && onSelectRevision && (
-                <LiquidVersionPill
-                  revisions={detail.revisions}
-                  activeRevisionId={revision?.id ?? ''}
-                  onSelect={onSelectRevision}
-                  variant="drawer"
-                />
-              )}
-            </div>
           </div>
         ) : (
           <header className="relative z-20 flex shrink-0 items-center justify-between gap-2 border-b border-black/[0.06] px-4 py-3.5">
@@ -1770,7 +1746,7 @@ export function CreatorSpaceLiquidDiscussion({
         {isLatestRevision && canSend && (
           <div
             ref={composerRootRef}
-            className="pointer-events-none absolute inset-x-0 bottom-0 z-30 flex flex-col px-3.5 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+            className="pointer-events-none absolute inset-x-0 bottom-0 z-30 flex flex-col bg-linear-to-t from-white via-white/85 to-transparent px-3.5 pt-4 pb-[max(0.85rem,env(safe-area-inset-bottom))]"
           >
             {quickOpen && (
               <div

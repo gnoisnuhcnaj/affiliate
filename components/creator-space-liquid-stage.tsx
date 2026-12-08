@@ -1349,23 +1349,34 @@ export function CreatorSpaceLiquidStage({
             </div>
           )}
 
-        {/* TOP BAR: Submission Code (when Discussion closed) + Version Pill + Carousel Badge + External Drive Link + Close */}
+        {/* TOP BAR:
+            - Mobile (`variant === 'mobile-full'`): Matches prototype `UnifiedLiquidDrawer` — always shows `[Code]` (+ read-only `[V#]` badge when inside Discussion), and ONLY `[Minimize]` on right (when no unsent annotations).
+            - Desktop (`variant === 'desktop'`): Shows `[Code]` (when Discussion closed) + interactive `LiquidVersionPill` + External Drive Link + Close. */}
         <div
           data-player-control
           className="pointer-events-auto relative z-30 flex items-center justify-between gap-2 p-3.5"
         >
           <div className="flex min-w-0 flex-1 items-center gap-1.5">
-            {!discussionOpen && (
+            {(variant === 'mobile-full' || !discussionOpen) && (
               <span className="inline-flex h-7 shrink-0 items-center rounded-full border border-white/60 bg-white/85 px-2.5 font-mono text-[11px] leading-none font-bold text-zinc-950 shadow-2xs backdrop-blur-md">
                 {submission.submissionCode}
               </span>
             )}
-            <LiquidVersionPill
-              revisions={revisions}
-              activeRevisionId={activeRevision?.id ?? ''}
-              onSelect={onSelectRevision}
-              variant="preview"
-            />
+            {variant === 'mobile-full' ? (
+              discussionOpen &&
+              activeRevision && (
+                <span className="inline-flex h-7 shrink-0 items-center rounded-full border border-white/60 bg-white/85 px-2.5 text-[11px] leading-none font-bold text-zinc-950 shadow-2xs backdrop-blur-md">
+                  V{activeRevision.sequence}
+                </span>
+              )
+            ) : (
+              <LiquidVersionPill
+                revisions={revisions}
+                activeRevisionId={activeRevision?.id ?? ''}
+                onSelect={onSelectRevision}
+                variant="preview"
+              />
+            )}
             {currentMedia?.changed && (
               <span className="hidden shrink-0 rounded-full border border-amber-300/40 bg-amber-400/90 px-2 py-0.5 text-[10px] font-bold text-zinc-950 shadow-2xs sm:inline-flex">
                 Hasil revisi
@@ -1374,7 +1385,7 @@ export function CreatorSpaceLiquidStage({
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
-            {externalDriveHref && (
+            {variant !== 'mobile-full' && externalDriveHref && (
               <a
                 href={externalDriveHref}
                 target="_blank"
@@ -1387,20 +1398,27 @@ export function CreatorSpaceLiquidStage({
                 <ExternalLinkIcon className="size-3.5" />
               </a>
             )}
-            <button
-              type="button"
-              data-player-control
-              onClick={onCloseStage}
-              aria-label="Tutup preview"
-              title="Tutup preview"
-              className="cs-pressable flex size-7.5 shrink-0 items-center justify-center rounded-full border border-white/25 bg-slate-950/60 text-white shadow-xs backdrop-blur-md hover:bg-slate-950/85"
-            >
-              {variant === 'mobile-full' ? (
-                <Minimize2Icon className="size-3.5" />
-              ) : (
-                <XIcon className="size-3.5" />
-              )}
-            </button>
+            {(variant !== 'mobile-full' ||
+              (annotationCount === 0 &&
+                toolMode === 'none' &&
+                !isTextActive)) && (
+              <button
+                type="button"
+                data-player-control
+                onClick={onCloseStage}
+                aria-label="Tutup preview"
+                title={
+                  variant === 'mobile-full' ? 'Perkecil player' : 'Tutup preview'
+                }
+                className="cs-pressable flex size-7.5 shrink-0 items-center justify-center rounded-full border border-white/25 bg-slate-950/60 text-white shadow-xs backdrop-blur-md hover:bg-slate-950/85"
+              >
+                {variant === 'mobile-full' ? (
+                  <Minimize2Icon className="size-3.5" />
+                ) : (
+                  <XIcon className="size-3.5" />
+                )}
+              </button>
+            )}
           </div>
         </div>
 
@@ -1516,6 +1534,13 @@ export function CreatorSpaceLiquidStage({
             <span className="rounded-full border border-white/25 bg-slate-950/55 px-2.5 py-1 text-[10.5px] font-medium text-white/90 backdrop-blur-md">
               V{activeRevision.sequence} · Arsip versi
             </span>
+          ) : variant === 'mobile-full' && !discussionOpen ? (
+            <LiquidVersionPill
+              revisions={revisions}
+              activeRevisionId={activeRevision?.id ?? ''}
+              onSelect={onSelectRevision}
+              variant="preview"
+            />
           ) : (
             <span aria-hidden="true" />
           )}

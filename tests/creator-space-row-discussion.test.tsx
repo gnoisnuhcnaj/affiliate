@@ -5,8 +5,27 @@ import type { CreatorSpaceSubmissionView } from '@/lib/creator-space-types'
 import { CreatorSpacePortal } from '@/components/creator-space-portal'
 import { CreatorSpaceReviewPanel } from '@/components/creator-space-review-panel'
 
+let mockIsMobile = false
 vi.mock('next/navigation', () => ({ useRouter: () => ({ replace: vi.fn() }) }))
-vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => false }))
+vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => mockIsMobile }))
+vi.mock('@/hooks/use-current-user', () => ({
+  useCurrentUser: () => ({
+    user: {
+      id: 'staff-1',
+      role: 'admin',
+      accountLevel: 'user',
+      pagePermissions: { '/creator-space': 'edit' },
+    },
+    loading: false,
+  }),
+}))
+vi.mock('@/components/drive-preview', () => ({
+  DrivePreview: ({ miniature }: { miniature?: boolean }) => (
+    <div
+      data-testid={miniature ? 'drive-preview-miniature' : 'drive-preview-full'}
+    />
+  ),
+}))
 vi.mock('@/hooks/use-discussion-target', () => ({ useDiscussionTarget: () => undefined }))
 vi.mock('@/hooks/use-creator-space-events', () => ({ useCreatorSpaceEvents: () => ({ connection: 'live', update: 0 }) }))
 vi.mock('@/components/creator-space-theme.module.css', () => ({ default: { space: 'creator-space-test-theme' } }))
@@ -126,6 +145,7 @@ function renderPanel(mode: 'creator' | 'staff', submission = row) {
 }
 
 afterEach(() => {
+  mockIsMobile = false
   cleanup()
   vi.unstubAllGlobals()
   vi.clearAllMocks()
@@ -228,4 +248,67 @@ describe('Creator Space Liquid Glass row selection and unread discussion', () =>
       expect(messageRevisionCalls).toHaveLength(0)
     },
   )
+
+  it('renders clean white mobile discussion stage header above the sheet, keeps drawer top handle-only, and preserves draft across preview toggle', async () => {
+    mockIsMobile = true
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        disconnect() {}
+        unobserve() {}
+      },
+    )
+    renderPanel('staff')
+
+    const openBtn = await screen.findByRole('button', {
+      name: `Langsung buka diskusi ${row.submissionCode}`,
+    })
+    fireEvent.click(openBtn)
+
+    // Back button, submission info, and version selector live in the white top stage header OUTSIDE the dialog sheet
+    const backBtn = await screen.findByRole('button', {
+      name: 'Kembali ke daftar konten',
+    })
+    const dialog = screen.getByRole('dialog', {
+      name: `Diskusi ${row.submissionCode}`,
+    })
+    expect(dialog.contains(backBtn)).toBe(false)
+
+    // Inside the white sheet dialog, there must be NO duplicate submission code or version button in the drawer header
+    expect(dialog.textContent).not.toContain(row.submissionCode)
+    const v2Btn = await screen.findByRole('button', { name: 'V2' })
+    expect(dialog.contains(v2Btn)).toBe(false)
+
+    // Docked 9:16 mini-player renders real miniature DrivePreview above the sheet
+    const miniPlayer = screen.getByRole('button', {
+      name: 'Perbesar preview dan anotasi frame',
+    })
+    expect(
+      miniPlayer.querySelector('[data-testid="drive-preview-miniature"]'),
+    ).not.toBeNull()
+
+    // Switch to latest V2 so composer is active, type a draft, expand full preview, and verify draft is preserved
+    fireEvent.click(v2Btn)
+    const input = (await screen.findByRole('textbox', {
+      name: 'Pesan diskusi · v2',
+    })) as HTMLTextAreaElement
+    fireEvent.change(input, { target: { value: 'Catatan revisi aman' } })
+
+    fireEvent.click(miniPlayer)
+    fireEvent.click(screen.getByRole('button', { name: 'Tutup preview' }))
+    expect(
+      (
+        screen.getByRole('textbox', {
+          name: 'Pesan diskusi · v2',
+        }) as HTMLTextAreaElement
+      ).value,
+    ).toBe('Catatan revisi aman')
+
+    // Tapping Back closes the mobile discussion stage cleanly
+    fireEvent.click(backBtn)
+    expect(
+      screen.queryByRole('dialog', { name: `Diskusi ${row.submissionCode}` }),
+    ).toBeNull()
+  })
 })

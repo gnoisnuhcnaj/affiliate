@@ -11,10 +11,10 @@ import {
   ArrowUpRightIcon,
   CheckIcon,
   ChevronDownIcon,
+  ChevronLeftIcon,
   ChevronsUpDownIcon,
   ClapperboardIcon,
   HistoryIcon,
-  Maximize2Icon,
   MessageCircleIcon,
   MoreVerticalIcon,
   PencilIcon,
@@ -44,6 +44,7 @@ import { getSubmissionUnreadCount } from './creator-space-sidebar-inbox'
 import { DrivePreview } from './drive-preview'
 import {
   CreatorSpaceLiquidStage,
+  LiquidVersionPill,
   type CreatorSpaceRevisionDetail,
 } from './creator-space-liquid-stage'
 import {
@@ -71,6 +72,33 @@ function formatIdDate(isoOrDate: string | null, includeYear = true): string {
   } catch {
     return isoOrDate
   }
+}
+
+function SafeMobileTitlePill() {
+  let sidebarCtx: ReturnType<typeof useSidebar> | null = null
+  try {
+    // eslint-disable-next-line react-hooks/rules-of-hooks
+    sidebarCtx = useSidebar()
+  } catch {
+    sidebarCtx = null
+  }
+  if (!sidebarCtx) {
+    return (
+      <span className="cs-liquid-pill inline-flex h-9 items-center rounded-full px-4 text-[16px] font-bold tracking-[-0.02em] text-zinc-950">
+        Creator Space
+      </span>
+    )
+  }
+  return (
+    <button
+      type="button"
+      aria-expanded={sidebarCtx.openMobile}
+      onClick={() => sidebarCtx?.setOpenMobile(true)}
+      className="cs-liquid-pill cs-pressable inline-flex h-9 items-center rounded-full px-3.5 text-[16px] leading-none font-bold tracking-[-0.025em] whitespace-nowrap text-zinc-950"
+    >
+      Creator Space
+    </button>
+  )
 }
 
 function SafeMobileSidebarAvatar({ fallbackName }: { fallbackName?: string }) {
@@ -220,17 +248,27 @@ export function CreatorSpaceLiquidHub({
   const mobileSheetRef = useRef<HTMLDivElement>(null)
   const detailReqVersionRef = useRef(0)
 
+  const closeMobileDiscussion = useCallback(() => {
+    setMobileFullPreview(false)
+    setMobileExpandedId(null)
+    setDiscussionOpen(false)
+  }, [])
+
   const mobileSheetDrag = useLiquidSheetDrag({
     sheetRef: mobileSheetRef,
-    onDismiss: () => {
-      setDiscussionOpen(false)
-      setMobileFullPreview(false)
-    },
-    onTapHandle: () => {
-      setDiscussionOpen(false)
-      setMobileFullPreview(false)
-    },
+    onDismiss: closeMobileDiscussion,
+    onTapHandle: closeMobileDiscussion,
   })
+
+  // Lock background document scroll on mobile while full-screen Discussion or Preview is open
+  useEffect(() => {
+    if (!isMobile || (!discussionOpen && !mobileFullPreview)) return
+    const prevOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.body.style.overflow = prevOverflow
+    }
+  }, [discussionOpen, isMobile, mobileFullPreview])
 
   // Listen to custom event when Sidebar Unread Inbox item without revisionId is clicked
   useEffect(() => {
@@ -732,9 +770,7 @@ export function CreatorSpaceLiquidHub({
       <header className="relative z-20 flex shrink-0 items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           {isMobile ? (
-            <span className="cs-liquid-pill inline-flex h-9 items-center rounded-full px-4 text-[16px] font-bold tracking-[-0.02em] text-zinc-950">
-              Creator Space
-            </span>
+            <SafeMobileTitlePill />
           ) : (
             <h1 className="text-[21px] leading-none font-bold tracking-[-0.025em] text-zinc-950">
               Creator Space
@@ -1025,7 +1061,7 @@ export function CreatorSpaceLiquidHub({
                             </div>
                           </div>
 
-                          {/* Right Clean 9:16 Mini Preview Thumbnail */}
+                          {/* Right Clean 9:16 Mini Preview Thumbnail (no top-right expand icon, matching prototype `SwipeableCardPreview`) */}
                           <button
                             type="button"
                             aria-label={`Perbesar preview ${row.submissionCode}`}
@@ -1034,7 +1070,7 @@ export function CreatorSpaceLiquidHub({
                               onSelectedIdChange(row.id)
                               setMobileFullPreview(true)
                             }}
-                            className="cs-pressable relative flex aspect-[9/16] w-[96px] shrink-0 flex-col justify-between overflow-hidden rounded-[18px] border border-white/80 bg-slate-900 p-2 text-left shadow-md sm:w-[108px]"
+                            className="cs-pressable relative flex aspect-[9/16] w-[96px] shrink-0 flex-col justify-end overflow-hidden rounded-[20px] border border-white/80 bg-slate-900 p-2 text-left shadow-md sm:w-[108px]"
                           >
                             {selectedRow?.id === row.id &&
                             activeRevision?.media?.[0]?.kind === 'photo' ? (
@@ -1042,10 +1078,19 @@ export function CreatorSpaceLiquidHub({
                               <img
                                 src={activeRevision.media[0].url}
                                 alt={row.submissionCode}
-                                className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-90"
+                                className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-92"
+                              />
+                            ) : selectedRow?.id === row.id &&
+                              activeRevision?.media?.[0]?.kind === 'video' ? (
+                              <video
+                                src={activeRevision.media[0].url}
+                                muted
+                                playsInline
+                                preload="metadata"
+                                className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-92"
                               />
                             ) : miniDriveSrc ? (
-                              <div className="pointer-events-none absolute inset-0 overflow-hidden opacity-88">
+                              <div className="pointer-events-none absolute inset-0 overflow-hidden opacity-90">
                                 <DrivePreview
                                   src={miniDriveSrc}
                                   sourceUrl={row.driveUrl}
@@ -1058,10 +1103,7 @@ export function CreatorSpaceLiquidHub({
                                 <ClapperboardIcon className="size-6 text-white/75" />
                               </div>
                             )}
-                            <span className="relative z-10 ml-auto flex size-6 items-center justify-center rounded-full bg-slate-950/60 text-white backdrop-blur-md">
-                              <Maximize2Icon className="size-3" />
-                            </span>
-                            <span className="relative z-10 mx-auto rounded-full border border-white/60 bg-white/88 px-2 py-0.5 text-[10px] font-bold text-zinc-950 shadow-2xs backdrop-blur-md">
+                            <span className="cs-liquid-preview-pill relative z-10 mx-auto inline-flex h-[22px] items-center rounded-full px-2.5 text-[10.5px] font-semibold tracking-tight text-slate-900">
                               V{row.latestSequence}
                             </span>
                           </button>
@@ -1110,75 +1152,183 @@ export function CreatorSpaceLiquidHub({
             </div>
           )}
 
-          {/* Mobile Bottom-Sheet Discussion Drawer + Floating Mini/Expanded Preview */}
-          {selectedRow && discussionOpen && (
-            <div className="fixed inset-0 z-50 flex flex-col justify-end">
-              <div
-                aria-hidden="true"
-                onClick={() => {
-                  if (mobileFullPreview) setMobileFullPreview(false)
-                  else setDiscussionOpen(false)
-                }}
-                className="absolute inset-0 bg-slate-950/38 backdrop-blur-[2px]"
-              />
+          {/* Mobile Full-Viewport Clean White Liquid Glass Discussion Stage + Docked 9:16 Mini-Player + Bottom Sheet (1:1 with `UnifiedLiquidDrawer` prototype) */}
+          {selectedRow &&
+            discussionOpen &&
+            (() => {
+              const activeMedia = activeRevision?.media?.[0] ?? null
+              const activeDriveUrl =
+                activeRevision?.driveUrl ?? selectedRow.driveUrl
+              let activeMiniDriveSrc: string | null = null
+              try {
+                activeMiniDriveSrc = drivePreviewUrl(activeDriveUrl)
+              } catch {
+                activeMiniDriveSrc = null
+              }
 
-              {mobileFullPreview ? (
-                <div className="relative z-20 mx-auto my-auto aspect-[9/16] h-[86dvh] max-w-[94vw]">
-                  <CreatorSpaceLiquidStage
-                    submission={selectedRow}
-                    revisions={detail?.revisions ?? []}
-                    activeRevision={activeRevision}
-                    detailLoading={detailLoading}
-                    detailError={detailError}
-                    onRetryDetail={() => void loadDetail(selectedRow)}
-                    allowAnnotate={
-                      !!activeRevision &&
-                      activeRevision.sequence === selectedRow.latestSequence
-                    }
-                    discussionOpen={true}
-                    unreadCount={getSubmissionUnreadCount(selectedRow)}
-                    variant="mobile-full"
-                    onSelectRevision={setActiveRevisionId}
-                    onOpenDiscussion={() => setMobileFullPreview(false)}
-                    onCloseStage={() => setMobileFullPreview(false)}
-                    onAttachFrameToChat={(att) => {
-                      setPendingFrameAttachment(att)
-                      setMobileFullPreview(false)
+              return (
+                <div
+                  style={{
+                    colorScheme: 'light',
+                    background:
+                      'radial-gradient(circle at 14% 12%, #ffffff 0%, transparent 48%), radial-gradient(circle at 88% 24%, rgba(214, 226, 244, 0.72) 0%, transparent 52%), radial-gradient(circle at 22% 62%, rgba(232, 226, 246, 0.52) 0%, transparent 54%), linear-gradient(168deg, #f9fafc 0%, #f0f3f8 52%, #e9edf4 100%)',
+                  }}
+                  className="cs-liquid-surface fixed inset-0 z-50 overflow-hidden text-zinc-950"
+                >
+                  {/* Clean-White Pearlescent Caustics (matching `UnifiedLiquidDrawer` stage) */}
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-[6%] -left-14 h-64 w-76 -rotate-12 rounded-full opacity-95 blur-2xl"
+                    style={{
+                      background:
+                        'radial-gradient(circle, rgba(255, 255, 255, 1) 0%, rgba(255, 255, 255, 0) 72%)',
                     }}
                   />
-                </div>
-              ) : (
-                <>
-                  {/* Docked Mini Preview Card above the Drawer */}
-                  <div className="relative z-20 mb-2 flex justify-end px-4">
-                    <button
-                      type="button"
-                      aria-label="Perbesar preview dan anotasi frame"
-                      onClick={() => setMobileFullPreview(true)}
-                      className="cs-pressable relative flex h-28 w-17 flex-col justify-between overflow-hidden rounded-2xl border border-white/85 bg-slate-900 p-1.5 shadow-xl"
-                    >
-                      <span className="ml-auto flex size-5 items-center justify-center rounded-full bg-slate-950/60 text-white">
-                        <Maximize2Icon className="size-2.5" />
-                      </span>
-                      <span className="mx-auto rounded-full bg-white/90 px-1.5 py-0 text-[9px] font-bold text-zinc-950">
-                        V{activeRevision?.sequence ?? selectedRow.latestSequence}
-                      </span>
-                    </button>
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-[26%] -right-14 h-68 w-68 rotate-12 rounded-full opacity-85 blur-2xl"
+                    style={{
+                      background:
+                        'radial-gradient(circle, rgba(199, 216, 242, 0.62) 0%, rgba(255, 255, 255, 0) 72%)',
+                    }}
+                  />
+
+                  {/* TOP-LEFT DISCUSSION HEADER ABOVE DRAWER:
+                      - `[‹]` Back button + Submission Code + Status Badge + `Creator · Brand`
+                      - `LiquidVersionPill` (`V1 V2…`) aligned flush with bottom of docked 9:16 mini-player */}
+                  <div className="absolute inset-x-0 top-[calc(env(safe-area-inset-top,0px)+14px)] z-25 flex h-[138.5px] flex-col justify-between pr-[106px] pl-4">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <button
+                        type="button"
+                        aria-label="Kembali ke daftar konten"
+                        onClick={closeMobileDiscussion}
+                        className="cs-liquid-pill cs-pressable inline-flex size-8.5 shrink-0 items-center justify-center rounded-full text-zinc-700 hover:text-zinc-950"
+                      >
+                        <ChevronLeftIcon className="size-4 stroke-[2.4]" />
+                      </button>
+
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <p className="whitespace-nowrap text-[16.5px] leading-tight font-bold tracking-[-0.025em] tabular-nums text-zinc-950">
+                            {selectedRow.submissionCode}
+                          </p>
+                          <span
+                            className={cn(
+                              'inline-flex h-[19px] shrink-0 items-center rounded-full border px-2 text-[11px] leading-none font-semibold',
+                              liquidStatusBadgeTone(selectedRow.status),
+                            )}
+                          >
+                            {compactLiquidStatusLabel(selectedRow.status)}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 truncate text-[12.5px] leading-tight font-medium text-zinc-500">
+                          {mode === 'staff'
+                            ? `${selectedRow.creatorName} · ${selectedRow.brand}`
+                            : selectedRow.brand}
+                        </p>
+                      </div>
+                    </div>
+
+                    {detail && detail.revisions.length > 0 ? (
+                      <LiquidVersionPill
+                        revisions={detail.revisions}
+                        activeRevisionId={activeRevision?.id ?? ''}
+                        onSelect={setActiveRevisionId}
+                        variant="drawer"
+                      />
+                    ) : (
+                      <div className="cs-liquid-pill flex h-8 w-fit items-center rounded-full p-1">
+                        <span className="inline-flex h-6 min-w-8 items-center justify-center rounded-full bg-[#141416] px-2.5 text-[11.5px] font-semibold text-white shadow-2xs">
+                          V{selectedRow.latestSequence}
+                        </span>
+                      </div>
+                    )}
                   </div>
 
+                  {/* TOP-RIGHT DOCKED 9:16 MINI-PLAYER (`78 × 138.5px`, live preview, tap or pull down to expand) */}
+                  <button
+                    type="button"
+                    aria-label="Perbesar preview dan anotasi frame"
+                    onClick={() => setMobileFullPreview(true)}
+                    onPointerDown={(e) => {
+                      const startY = e.clientY
+                      const onMove = (ev: PointerEvent) => {
+                        if (ev.clientY - startY > 24) {
+                          window.removeEventListener('pointermove', onMove)
+                          setMobileFullPreview(true)
+                        }
+                      }
+                      const onEnd = () => {
+                        window.removeEventListener('pointermove', onMove)
+                        window.removeEventListener('pointerup', onEnd)
+                        window.removeEventListener('pointercancel', onEnd)
+                      }
+                      window.addEventListener('pointermove', onMove)
+                      window.addEventListener('pointerup', onEnd)
+                      window.addEventListener('pointercancel', onEnd)
+                    }}
+                    style={{
+                      boxShadow:
+                        '0 18px 38px rgba(15, 23, 42, 0.18), inset 0 0 0 1.5px rgba(255, 255, 255, 0.95)',
+                    }}
+                    className={cn(
+                      'cs-pressable absolute top-[calc(env(safe-area-inset-top,0px)+14px)] right-4 z-30 h-[138.5px] w-[78px] touch-none overflow-hidden rounded-[18px] border border-white/95 bg-slate-900 select-none',
+                      mobileFullPreview && 'pointer-events-none opacity-0',
+                    )}
+                  >
+                    {activeMedia?.kind === 'photo' ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={activeMedia.url}
+                        alt={selectedRow.submissionCode}
+                        className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+                      />
+                    ) : activeMedia?.kind === 'video' ? (
+                      <video
+                        src={activeMedia.url}
+                        muted
+                        playsInline
+                        preload="metadata"
+                        className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+                      />
+                    ) : activeMiniDriveSrc ? (
+                      <div className="pointer-events-none absolute inset-0 overflow-hidden">
+                        <DrivePreview
+                          src={activeMiniDriveSrc}
+                          sourceUrl={activeDriveUrl}
+                          title={selectedRow.submissionCode}
+                          miniature
+                        />
+                      </div>
+                    ) : (
+                      <div className="absolute inset-0 flex items-center justify-center bg-linear-to-b from-slate-800 to-slate-950">
+                        <ClapperboardIcon className="size-5 text-white/75" />
+                      </div>
+                    )}
+                  </button>
+
+                  {/* DRAGGABLE PURE-WHITE LIQUID SHEET DRAWER (Kept mounted even while `mobileFullPreview` is expanded so draft & scroll never reset!) */}
                   <div
                     ref={mobileSheetRef}
                     role="dialog"
-                    aria-modal="true"
+                    aria-modal={!mobileFullPreview}
                     aria-label={`Diskusi ${selectedRow.submissionCode}`}
-                    className="cs-liquid-sheet relative z-20 flex h-[74dvh] w-full flex-col overflow-hidden rounded-t-[34px]"
+                    style={{
+                      background:
+                        'linear-gradient(180deg, rgba(255, 255, 255, 0.94) 0%, rgba(252, 252, 253, 0.98) 54%, #ffffff 100%)',
+                      backdropFilter: 'blur(32px) saturate(180%)',
+                      WebkitBackdropFilter: 'blur(32px) saturate(180%)',
+                      boxShadow:
+                        'inset 0 1px 0 rgba(255, 255, 255, 1), 0 -14px 36px rgba(0, 0, 0, 0.06)',
+                    }}
+                    className="absolute inset-x-0 top-[calc(env(safe-area-inset-top,0px)+168px)] bottom-0 z-20 flex flex-col overflow-hidden rounded-t-[34px] border-t border-black/[0.06] text-zinc-900"
                   >
                     <CreatorSpaceLiquidDiscussion
                       mode={mode}
                       submission={selectedRow}
                       detail={detail}
                       revision={activeRevision}
-                      active={discussionOpen && !mobileFullPreview}
+                      active={discussionOpen}
                       mobile={true}
                       realtimeVersion={realtimeVersion}
                       externalPendingAttachment={pendingFrameAttachment}
@@ -1186,16 +1336,51 @@ export function CreatorSpaceLiquidHub({
                         setPendingFrameAttachment(null)
                       }
                       onSelectRevision={setActiveRevisionId}
-                      onClose={() => setDiscussionOpen(false)}
+                      onClose={closeMobileDiscussion}
                       onDiscussionRead={onDiscussionRead}
                       onSubmissionMutated={onSubmissionMutated}
                       dragHandlers={mobileSheetDrag}
                     />
                   </div>
-                </>
-              )}
-            </div>
-          )}
+
+                  {/* EXPANDED FULL 9:16 ANNOTATABLE PREVIEW OVERLAY (when mini-player is tapped/pulled down) */}
+                  {mobileFullPreview && (
+                    <div className="absolute inset-0 z-40 flex items-center justify-center p-4">
+                      <div
+                        aria-hidden="true"
+                        onClick={() => setMobileFullPreview(false)}
+                        className="absolute inset-0 bg-slate-950/52 backdrop-blur-[2px]"
+                      />
+                      <div className="cs-msg-live relative z-10 aspect-[9/16] h-full max-h-[min(624px,calc(100dvh-36px))] max-w-[calc(100vw-32px)]">
+                        <CreatorSpaceLiquidStage
+                          submission={selectedRow}
+                          revisions={detail?.revisions ?? []}
+                          activeRevision={activeRevision}
+                          detailLoading={detailLoading}
+                          detailError={detailError}
+                          onRetryDetail={() => void loadDetail(selectedRow)}
+                          allowAnnotate={
+                            !!activeRevision &&
+                            activeRevision.sequence ===
+                              selectedRow.latestSequence
+                          }
+                          discussionOpen={true}
+                          unreadCount={getSubmissionUnreadCount(selectedRow)}
+                          variant="mobile-full"
+                          onSelectRevision={setActiveRevisionId}
+                          onOpenDiscussion={() => setMobileFullPreview(false)}
+                          onCloseStage={() => setMobileFullPreview(false)}
+                          onAttachFrameToChat={(att) => {
+                            setPendingFrameAttachment(att)
+                            setMobileFullPreview(false)
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )
+            })()}
         </div>
       ) : (
         /* ===================================================================
