@@ -664,7 +664,7 @@ export function CreatorSpaceLiquidDiscussion({
   )
 
   useEffect(() => {
-    if (!revision) return
+    if (!active || !revision) return
     const controller = new AbortController()
     void loadMessages(undefined, controller.signal)
     const onFocus = () => void loadMessages(undefined, controller.signal)
@@ -673,7 +673,7 @@ export function CreatorSpaceLiquidDiscussion({
       controller.abort()
       window.removeEventListener('focus', onFocus)
     }
-  }, [loadMessages, realtimeVersion, revision, submission.revision])
+  }, [active, loadMessages, realtimeVersion, revision, submission.revision])
 
   useLayoutEffect(() => {
     const viewport = timelineRef.current

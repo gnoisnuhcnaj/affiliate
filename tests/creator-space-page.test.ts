@@ -41,4 +41,20 @@ describe('unified Creator Space page', () => {
     await expect(Page({ searchParams: Promise.resolve({}) })).rejects.toThrow('redirect:/creator-space/login')
     expect(mocks.staff).not.toHaveBeenCalled()
   })
+  it('prioritizes an explicit active staff session cookie over a leftover creator cookie', async () => {
+    vi.stubEnv('SESSION_SECRET', 'test-session-secret-with-at-least-32-chars')
+    try {
+      mocks.cookie.mockImplementation((name: string) =>
+        name === 'dash_session' ? { value: 'staff-token' } : name === 'freelance_session' ? { value: 'leftover-creator' } : undefined
+      )
+      mocks.freelancer.mockResolvedValue({ ok: true, identity: { id: 'c1', name: 'Leftover Creator' } })
+      mocks.staff.mockResolvedValue({ ok: true, role: 'editor', member: { id: 'staff-demo', role: 'viewer', pagePermissions: { '/creator-space': 'view' } } })
+      await Page({ searchParams: Promise.resolve({}) })
+      expect(mocks.staff).toHaveBeenCalledWith('/creator-space', 'view')
+      expect(mocks.freelancer).not.toHaveBeenCalled()
+      expect(mocks.db).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
 })

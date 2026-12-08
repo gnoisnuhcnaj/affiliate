@@ -202,8 +202,11 @@ export function CreatorSpaceLiquidHub({
     right: false,
   })
 
-  // Active Submission Detail (`revisions` & `reviews`)
-  const [detail, setDetail] = useState<CreatorSpaceSubmissionDetail | null>(null)
+  // Active Submission Detail (`revisions` & `reviews`) scoped strictly to its owning `submissionId`
+  const [detailEntry, setDetailEntry] = useState<{
+    submissionId: string
+    data: CreatorSpaceSubmissionDetail
+  } | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailError, setDetailError] = useState('')
   const [activeRevisionId, setActiveRevisionId] = useState('')
@@ -320,6 +323,14 @@ export function CreatorSpaceLiquidHub({
     setLastSubmission(selectedRow)
   }
   const panelSubmission = selectedRow ?? lastSubmission
+  const detail =
+    selectedRow && detailEntry?.submissionId === selectedRow.id
+      ? detailEntry.data
+      : null
+  const panelDetail =
+    panelSubmission && detailEntry?.submissionId === panelSubmission.id
+      ? detailEntry.data
+      : null
 
   // Fetch `detail` (`revisions` + `reviews`) whenever `selectedRow` or `realtimeVersion` updates
   const loadDetail = useCallback(
@@ -331,7 +342,7 @@ export function CreatorSpaceLiquidHub({
         if (!res.ok) throw new Error('failed')
         const value: CreatorSpaceSubmissionDetail = await res.json()
         if (signal?.aborted || reqVersion !== detailReqVersionRef.current) return
-        setDetail(value)
+        setDetailEntry({ submissionId: target.id, data: value })
         setActiveRevisionId((prev) =>
           value.revisions.some((item) => item.id === prev)
             ? prev
@@ -353,7 +364,6 @@ export function CreatorSpaceLiquidHub({
 
   useEffect(() => {
     if (!selectedRow) {
-      setDetail(null)
       setDetailError('')
       setDetailLoading(false)
       return
@@ -393,6 +403,14 @@ export function CreatorSpaceLiquidHub({
       detail?.revisions.at(-1) ??
       null,
     [activeRevisionId, detail],
+  )
+
+  const panelRevision: CreatorSpaceRevisionDetail | null = useMemo(
+    () =>
+      panelDetail?.revisions.find((r) => r.id === activeRevisionId) ??
+      panelDetail?.revisions.at(-1) ??
+      null,
+    [activeRevisionId, panelDetail],
   )
 
   const openDiscussionForRow = useCallback(
@@ -688,7 +706,7 @@ export function CreatorSpaceLiquidHub({
         background:
           'radial-gradient(circle at 14% 12%, #ffffff 0%, transparent 48%), radial-gradient(circle at 88% 24%, rgba(214, 226, 244, 0.72) 0%, transparent 52%), radial-gradient(circle at 22% 62%, rgba(232, 226, 246, 0.52) 0%, transparent 54%), linear-gradient(168deg, #f9fafc 0%, #f0f3f8 52%, #e9edf4 100%)',
       }}
-      className="cs-liquid-surface relative flex min-h-[calc(100dvh-2.25rem)] w-full flex-col gap-3.5 overflow-hidden rounded-[26px] border border-white/80 p-4 text-zinc-950 shadow-[0_14px_40px_-12px_rgba(15,23,42,0.10)] md:h-[calc(100dvh-3rem)] md:min-h-[600px] md:p-5"
+      className="cs-liquid-surface relative -mx-1.5 flex min-h-[calc(100dvh-2.25rem)] w-[calc(100%+0.75rem)] flex-col gap-3 overflow-hidden rounded-[24px] border border-white/80 px-3 py-3 text-zinc-950 shadow-[0_14px_40px_-12px_rgba(15,23,42,0.10)] sm:mx-0 sm:w-full sm:gap-3.5 sm:rounded-[26px] sm:p-4 md:h-[calc(100dvh-3rem)] md:min-h-[600px] md:p-5"
     >
       <SidebarAutoCollapseWatcher active={!isMobile && threePanelActive} />
 
@@ -787,17 +805,17 @@ export function CreatorSpaceLiquidHub({
                       if (nextExpanded) onSelectedIdChange(row.id)
                     }}
                     className={cn(
-                      'relative overflow-hidden rounded-[26px] transition-all duration-300 select-none',
+                      'relative overflow-hidden rounded-[24px] transition-all duration-300 select-none',
                       expanded
-                        ? 'cs-liquid-card-expanded p-4'
-                        : 'cs-liquid-card cs-pressable cursor-pointer px-4 py-3',
+                        ? 'cs-liquid-card-expanded p-3.5'
+                        : 'cs-liquid-card cs-pressable cursor-pointer px-3.5 py-3',
                     )}
                   >
                     {!expanded ? (
-                      <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center justify-between gap-2.5">
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2">
-                            <span className="truncate text-[14.5px] font-bold tracking-[-0.015em] tabular-nums text-zinc-950">
+                            <span className="whitespace-nowrap text-[14px] font-bold tracking-[-0.015em] tabular-nums text-zinc-950">
                               {row.submissionCode}
                             </span>
                             <span
@@ -833,86 +851,102 @@ export function CreatorSpaceLiquidHub({
                         </button>
                       </div>
                     ) : (
-                      <div className="flex items-stretch justify-between gap-3.5">
-                        <div className="flex min-w-0 flex-1 flex-col justify-between">
-                          <div>
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="min-w-0">
-                                <p className="truncate text-[17px] leading-tight font-bold tracking-[-0.02em] tabular-nums text-zinc-950">
-                                  {row.submissionCode}
-                                </p>
-                                {mode === 'staff' && (
-                                  <p className="mt-0.5 truncate text-[12.5px] font-medium text-zinc-500">
-                                    {row.creatorName}
-                                  </p>
-                                )}
-                              </div>
+                      <div className="flex flex-col gap-2.5">
+                        {/* Full-Width Header Row: Kode Konten + Status Pill + Three-Dots Menu (never truncated on 360px screens!) */}
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <p className="whitespace-nowrap text-[15.5px] leading-tight font-bold tracking-[-0.02em] tabular-nums text-zinc-950">
+                              {row.submissionCode}
+                            </p>
+                            <span
+                              className={cn(
+                                'inline-flex h-[20px] shrink-0 items-center rounded-full border px-2 text-[10.5px] leading-none font-semibold',
+                                liquidStatusBadgeTone(row.status),
+                              )}
+                            >
+                              {statusShort}
+                            </span>
+                          </div>
 
-                              <button
-                                type="button"
-                                data-row-action-trigger="true"
-                                aria-label={`Aksi ${row.submissionCode}`}
-                                onClick={(e) => {
-                                  e.stopPropagation()
-                                  const rect =
-                                    e.currentTarget.getBoundingClientRect()
-                                  setRowActionMenu((prev) =>
-                                    prev?.row.id === row.id
-                                      ? null
-                                      : {
-                                          row,
-                                          top: Math.min(
-                                            window.innerHeight - 110,
-                                            rect.bottom + 6,
-                                          ),
-                                          right: Math.max(
-                                            12,
-                                            window.innerWidth - rect.right,
-                                          ),
-                                        },
-                                  )
-                                }}
-                                className="cs-pressable -mt-0.5 -mr-1 flex size-7 shrink-0 items-center justify-center rounded-full text-zinc-400 hover:bg-black/[0.05] hover:text-zinc-900"
-                              >
-                                <MoreVerticalIcon className="size-4" />
-                              </button>
-                            </div>
+                          <button
+                            type="button"
+                            data-row-action-trigger="true"
+                            aria-label={`Aksi ${row.submissionCode}`}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              const rect =
+                                e.currentTarget.getBoundingClientRect()
+                              setRowActionMenu((prev) =>
+                                prev?.row.id === row.id
+                                  ? null
+                                  : {
+                                      row,
+                                      top: Math.min(
+                                        window.innerHeight - 110,
+                                        rect.bottom + 6,
+                                      ),
+                                      right: Math.max(
+                                        12,
+                                        window.innerWidth - rect.right,
+                                      ),
+                                    },
+                              )
+                            }}
+                            className="cs-pressable -mr-1 flex size-7 shrink-0 items-center justify-center rounded-full text-zinc-400 hover:bg-black/[0.05] hover:text-zinc-900"
+                          >
+                            <MoreVerticalIcon className="size-4" />
+                          </button>
+                        </div>
 
-                            <dl className="mt-3 flex flex-col gap-1.5 text-[12px]">
-                              <div className="flex items-center justify-between gap-2">
-                                <dt className="text-zinc-400">Status</dt>
-                                <dd>
-                                  <span
-                                    className={cn(
-                                      'inline-flex h-[20px] items-center rounded-full border px-2 text-[10.5px] leading-none font-semibold',
-                                      liquidStatusBadgeTone(row.status),
-                                    )}
+                        {/* Two-Column Body: Left Metadata & Actions + Right Clean 9:16 Preview Thumbnail */}
+                        <div className="flex items-stretch justify-between gap-3">
+                          <div className="flex min-w-0 flex-1 flex-col justify-between">
+                            <dl className="flex flex-col gap-1.5 text-[12px]">
+                              {mode === 'staff' && (
+                                <div className="flex items-center justify-between gap-2">
+                                  <dt className="shrink-0 text-zinc-400">
+                                    Creator
+                                  </dt>
+                                  <dd
+                                    title={row.creatorName}
+                                    className="min-w-0 truncate text-right font-semibold text-zinc-900"
                                   >
-                                    {statusShort}
-                                  </span>
-                                </dd>
-                              </div>
+                                    {row.creatorName}
+                                  </dd>
+                                </div>
+                              )}
                               <div className="flex items-center justify-between gap-2">
-                                <dt className="text-zinc-400">Brand</dt>
-                                <dd className="truncate font-semibold text-zinc-800">
+                                <dt className="shrink-0 text-zinc-400">
+                                  Brand
+                                </dt>
+                                <dd
+                                  title={row.brand}
+                                  className="min-w-0 truncate text-right font-semibold text-zinc-800"
+                                >
                                   {row.brand}
                                 </dd>
                               </div>
                               <div className="flex items-center justify-between gap-2">
-                                <dt className="text-zinc-400">Submit</dt>
-                                <dd className="font-medium text-zinc-700">
+                                <dt className="shrink-0 text-zinc-400">
+                                  Submit
+                                </dt>
+                                <dd className="shrink-0 font-medium text-zinc-700">
                                   {formatIdDate(row.createdAt)}
                                 </dd>
                               </div>
                               <div className="flex items-center justify-between gap-2">
-                                <dt className="text-zinc-400">Selesai</dt>
-                                <dd className="font-medium text-zinc-600">
+                                <dt className="shrink-0 text-zinc-400">
+                                  Selesai
+                                </dt>
+                                <dd className="shrink-0 font-medium text-zinc-600">
                                   {formatIdDate(row.completedOn)}
                                 </dd>
                               </div>
                               <div className="flex items-center justify-between gap-2">
-                                <dt className="text-zinc-400">Payment</dt>
-                                <dd>
+                                <dt className="shrink-0 text-zinc-400">
+                                  Payment
+                                </dt>
+                                <dd className="shrink-0">
                                   {paymentTag === 'Ready To Pay' &&
                                   mode === 'staff' &&
                                   onPayment ? (
@@ -944,86 +978,94 @@ export function CreatorSpaceLiquidHub({
                                 </dd>
                               </div>
                             </dl>
-                          </div>
 
-                          <div className="mt-3.5 flex flex-wrap items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                openDiscussionForRow(row)
-                              }}
-                              className="cs-liquid-pill cs-pressable relative inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px] font-semibold text-zinc-900"
-                            >
-                              <MessageCircleIcon className="size-3.5 stroke-[2]" />
-                              <span>Diskusi</span>
-                              {unread > 0 && (
-                                <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] leading-none font-bold text-white">
-                                  {unread}
-                                </span>
-                              )}
-                            </button>
+                            <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  openDiscussionForRow(row)
+                                }}
+                                className="cs-liquid-pill cs-pressable relative inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px] font-semibold text-zinc-900"
+                              >
+                                <MessageCircleIcon className="size-3.5 stroke-[2]" />
+                                <span>Diskusi</span>
+                                {unread > 0 && (
+                                  <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] leading-none font-bold text-white">
+                                    {unread}
+                                  </span>
+                                )}
+                              </button>
 
-                            {mode === 'staff' &&
-                              row.status === 'approved' &&
-                              (row.linkedContentId ? (
-                                <a
-                                  href={`/content?item=${row.linkedContentId}`}
-                                  onClick={(e) => e.stopPropagation()}
-                                  className="cs-liquid-pill cs-pressable inline-flex h-8 items-center gap-1 rounded-full px-3 text-[11.5px] font-semibold text-emerald-700"
-                                >
-                                  <span>Buka Content</span>
-                                  <ArrowUpRightIcon className="size-3.5" />
-                                </a>
-                              ) : (
-                                onRegister && (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation()
-                                      onRegister(row)
-                                    }}
-                                    className="cs-liquid-pill cs-pressable inline-flex h-8 items-center gap-1 rounded-full px-3 text-[11.5px] font-semibold text-zinc-800"
+                              {mode === 'staff' &&
+                                row.status === 'approved' &&
+                                (row.linkedContentId ? (
+                                  <a
+                                    href={`/content?item=${row.linkedContentId}`}
+                                    onClick={(e) => e.stopPropagation()}
+                                    className="cs-liquid-pill cs-pressable inline-flex h-8 items-center gap-1 rounded-full px-2.5 text-[11px] font-semibold text-emerald-700"
                                   >
-                                    <span>Add to Library</span>
-                                  </button>
-                                )
-                              ))}
+                                    <span>Buka Content</span>
+                                    <ArrowUpRightIcon className="size-3" />
+                                  </a>
+                                ) : (
+                                  onRegister && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation()
+                                        onRegister(row)
+                                      }}
+                                      className="cs-liquid-pill cs-pressable inline-flex h-8 items-center gap-1 rounded-full px-2.5 text-[11px] font-semibold text-zinc-800"
+                                    >
+                                      <span>Add to Library</span>
+                                    </button>
+                                  )
+                                ))}
+                            </div>
                           </div>
-                        </div>
 
-                        {/* Right Mini 9:16 Preview Card */}
-                        <button
-                          type="button"
-                          aria-label={`Perbesar preview ${row.submissionCode}`}
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            onSelectedIdChange(row.id)
-                            setMobileFullPreview(true)
-                          }}
-                          className="cs-pressable relative flex w-[124px] shrink-0 flex-col justify-between overflow-hidden rounded-[20px] border border-white/80 bg-slate-900 p-2 text-left shadow-md"
-                        >
-                          {miniDriveSrc ? (
-                            <div className="pointer-events-none absolute inset-0 overflow-hidden opacity-85">
-                              <DrivePreview
-                                src={miniDriveSrc}
-                                sourceUrl={row.driveUrl}
-                                title={row.submissionCode}
-                                miniature
+                          {/* Right Clean 9:16 Mini Preview Thumbnail */}
+                          <button
+                            type="button"
+                            aria-label={`Perbesar preview ${row.submissionCode}`}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              onSelectedIdChange(row.id)
+                              setMobileFullPreview(true)
+                            }}
+                            className="cs-pressable relative flex aspect-[9/16] w-[96px] shrink-0 flex-col justify-between overflow-hidden rounded-[18px] border border-white/80 bg-slate-900 p-2 text-left shadow-md sm:w-[108px]"
+                          >
+                            {selectedRow?.id === row.id &&
+                            activeRevision?.media?.[0]?.kind === 'photo' ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={activeRevision.media[0].url}
+                                alt={row.submissionCode}
+                                className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-90"
                               />
-                            </div>
-                          ) : (
-                            <div className="absolute inset-0 flex items-center justify-center bg-linear-to-b from-sky-200 to-slate-800">
-                              <ClapperboardIcon className="size-7 text-white/80" />
-                            </div>
-                          )}
-                          <span className="relative z-10 ml-auto flex size-6 items-center justify-center rounded-full bg-slate-950/55 text-white backdrop-blur-md">
-                            <Maximize2Icon className="size-3" />
-                          </span>
-                          <span className="relative z-10 mx-auto rounded-full border border-white/60 bg-white/85 px-2.5 py-0.5 text-[10.5px] font-bold text-zinc-950 shadow-2xs backdrop-blur-md">
-                            V{row.latestSequence}
-                          </span>
-                        </button>
+                            ) : miniDriveSrc ? (
+                              <div className="pointer-events-none absolute inset-0 overflow-hidden opacity-88">
+                                <DrivePreview
+                                  src={miniDriveSrc}
+                                  sourceUrl={row.driveUrl}
+                                  title={row.submissionCode}
+                                  miniature
+                                />
+                              </div>
+                            ) : (
+                              <div className="absolute inset-0 flex items-center justify-center bg-linear-to-b from-slate-800 to-slate-950">
+                                <ClapperboardIcon className="size-6 text-white/75" />
+                              </div>
+                            )}
+                            <span className="relative z-10 ml-auto flex size-6 items-center justify-center rounded-full bg-slate-950/60 text-white backdrop-blur-md">
+                              <Maximize2Icon className="size-3" />
+                            </span>
+                            <span className="relative z-10 mx-auto rounded-full border border-white/60 bg-white/88 px-2 py-0.5 text-[10px] font-bold text-zinc-950 shadow-2xs backdrop-blur-md">
+                              V{row.latestSequence}
+                            </span>
+                          </button>
+                        </div>
                       </div>
                     )}
                   </div>
@@ -1614,8 +1656,8 @@ export function CreatorSpaceLiquidHub({
                 <CreatorSpaceLiquidDiscussion
                   mode={mode}
                   submission={panelSubmission}
-                  detail={detail}
-                  revision={activeRevision}
+                  detail={panelDetail}
+                  revision={panelRevision}
                   active={threePanelActive}
                   mobile={false}
                   realtimeVersion={realtimeVersion}

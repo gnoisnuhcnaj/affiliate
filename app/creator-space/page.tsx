@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation'
 import { cookies } from 'next/headers'
 import { CREATOR_PORTAL_COOKIE } from '@/lib/creator-portal-session'
+import { SESSION_COOKIE } from '@/lib/dashboard-auth'
 import { sessionSecret } from '@/lib/session-config'
 import { and, eq } from 'drizzle-orm'
 import { requireCreatorPortal } from '@/lib/creator-portal-auth'
@@ -19,20 +20,36 @@ export const dynamic = 'force-dynamic'
 export default async function CreatorSpacePage({ searchParams }: { searchParams: Promise<{ preview?: string | string[]; filter?: string | string[] }> }) {
   const query = await searchParams
   const preview = process.env.NODE_ENV === 'development' && query.preview === '1'
-  // A valid portal session always stays owner-scoped, even in staff dev mode.
-  const creator = await requireCreatorPortal()
   const jar = await cookies()
-  if (creator.ok) {
-    const defaultSidebarOpen = jar.get('sidebar_state')?.value !== 'false'
-    if (preview) {
-      const { CreatorSpaceDevelopmentPreview } = await import('@/components/creator-space-development-preview')
-      return <CreatorPortalShell name={creator.identity.name} defaultOpen={defaultSidebarOpen}><CreatorSpaceDevelopmentPreview /></CreatorPortalShell>
+  const hasExplicitStaffCookie = Boolean(jar.get(SESSION_COOKIE)?.value)
+  if (!hasExplicitStaffCookie) {
+    // A valid portal session always stays owner-scoped, even in staff dev mode.
+    const creator = await requireCreatorPortal()
+    if (creator.ok) {
+      const defaultSidebarOpen = jar.get('sidebar_state')?.value !== 'false'
+      if (preview) {
+        const { CreatorSpaceDevelopmentPreview } = await import('@/components/creator-space-development-preview')
+        return <CreatorPortalShell name={creator.identity.name} defaultOpen={defaultSidebarOpen}><CreatorSpaceDevelopmentPreview /></CreatorPortalShell>
+      }
+      return <CreatorPortalShell name={creator.identity.name} defaultOpen={defaultSidebarOpen}><CreatorSpacePortal name={creator.identity.name} preferenceUserId={`creator:${creator.identity.id}`} /></CreatorPortalShell>
     }
-    return <CreatorPortalShell name={creator.identity.name} defaultOpen={defaultSidebarOpen}><CreatorSpacePortal name={creator.identity.name} preferenceUserId={`creator:${creator.identity.id}`} /></CreatorPortalShell>
   }
-  if (jar.get(CREATOR_PORTAL_COOKIE) && (!sessionSecret() || !jar.get('dash_session'))) redirect('/creator-space/login')
+  if (jar.get(CREATOR_PORTAL_COOKIE) && (!sessionSecret() || !hasExplicitStaffCookie)) redirect('/creator-space/login')
   const staff = await requirePagePermission('/creator-space', 'view')
-  if (!staff.ok) redirect('/creator-space/login')
+  if (!staff.ok) {
+    if (hasExplicitStaffCookie) {
+      const creator = await requireCreatorPortal()
+      if (creator.ok) {
+        const defaultSidebarOpen = jar.get('sidebar_state')?.value !== 'false'
+        if (preview) {
+          const { CreatorSpaceDevelopmentPreview } = await import('@/components/creator-space-development-preview')
+          return <CreatorPortalShell name={creator.identity.name} defaultOpen={defaultSidebarOpen}><CreatorSpaceDevelopmentPreview /></CreatorPortalShell>
+        }
+        return <CreatorPortalShell name={creator.identity.name} defaultOpen={defaultSidebarOpen}><CreatorSpacePortal name={creator.identity.name} preferenceUserId={`creator:${creator.identity.id}`} /></CreatorPortalShell>
+      }
+    }
+    redirect('/creator-space/login')
+  }
   await requirePageAccess('/creator-space')
   if (preview) {
     const { CreatorSpaceDevelopmentPreview } = await import('@/components/creator-space-development-preview')

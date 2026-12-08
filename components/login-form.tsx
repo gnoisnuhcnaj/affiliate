@@ -77,10 +77,10 @@ export function LoginForm({ authEnabled, initialRealm = null }: { authEnabled: b
       setAuthenticated(true)
       const target = realm === 'creator' ? '/creator-space' :
         data?.next && data.next.startsWith('/') && !data.next.startsWith('//') ? data.next : '/'
-      if (realm === 'staff') clearCurrentUserCache()
+      clearCurrentUserCache()
       redirectTimer.current = setTimeout(() => {
         router.replace(target)
-        if (realm === 'creator') router.refresh()
+        router.refresh()
       }, 3000)
     } catch { setError('Login gagal — coba lagi') }
     finally {

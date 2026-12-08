@@ -42,6 +42,7 @@ export function NavUser() {
       if (!response.ok) { toast.error('Gagal logout'); return }
       clearCurrentUserCache()
       router.replace('/login')
+      router.refresh()
     } catch {
       toast.error('Gagal logout')
     } finally {

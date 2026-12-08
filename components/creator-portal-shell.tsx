@@ -19,6 +19,7 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
+import { clearCurrentUserCache } from '@/hooks/use-current-user'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import {
   DropdownMenu,
@@ -88,7 +89,9 @@ function CreatorNavUser({ name }: { name: string }) {
         toast.error('Gagal logout')
         return
       }
+      clearCurrentUserCache()
       router.replace('/creator-space/login')
+      router.refresh()
     } catch {
       toast.error('Gagal logout')
     } finally {
