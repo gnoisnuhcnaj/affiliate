@@ -124,6 +124,14 @@ function renderPanel(mode: 'creator' | 'staff', submission = row) {
             brand: submission.brand,
             completedOn: null,
             createdAt: submission.createdAt,
+            media: [
+              {
+                name: 'Video V2',
+                kind: 'video',
+                url: 'https://drive.google.com/file/d/abcdefgh/preview',
+                sourceUrl: submission.driveUrl,
+              },
+            ],
           },
         ],
         reviews: [],
@@ -289,8 +297,12 @@ describe('Creator Space Liquid Glass row selection and unread discussion', () =>
       miniPlayer.querySelector('[data-testid="drive-preview-miniature"]'),
     ).not.toBeNull()
 
-    // Switch to latest V2 so composer is active, type a draft, expand full preview, and verify draft is preserved
+    // Switch to latest V2 (with Drive-backed `media[0].sourceUrl`) so composer is active & verify miniature DrivePreview still renders (not `<video src=".../preview">`)
     fireEvent.click(v2Btn)
+    expect(
+      miniPlayer.querySelector('[data-testid="drive-preview-miniature"]'),
+    ).not.toBeNull()
+    expect(miniPlayer.querySelector('video')).toBeNull()
     const input = (await screen.findByRole('textbox', {
       name: 'Pesan diskusi · v2',
     })) as HTMLTextAreaElement

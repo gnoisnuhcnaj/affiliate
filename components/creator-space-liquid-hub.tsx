@@ -1079,37 +1079,53 @@ export function CreatorSpaceLiquidHub({
                             }}
                             className="cs-pressable relative flex aspect-[9/16] w-[96px] shrink-0 flex-col justify-end overflow-hidden rounded-[20px] border border-white/80 bg-slate-900 p-2 text-left shadow-md sm:w-[108px]"
                           >
-                            {selectedRow?.id === row.id &&
-                            activeRevision?.media?.[0]?.kind === 'photo' ? (
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img
-                                src={activeRevision.media[0].url}
-                                alt={row.submissionCode}
-                                className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-92"
-                              />
-                            ) : selectedRow?.id === row.id &&
-                              activeRevision?.media?.[0]?.kind === 'video' ? (
-                              <video
-                                src={activeRevision.media[0].url}
-                                muted
-                                playsInline
-                                preload="metadata"
-                                className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-92"
-                              />
-                            ) : miniDriveSrc ? (
-                              <div className="pointer-events-none absolute inset-0 overflow-hidden opacity-90">
-                                <DrivePreview
-                                  src={miniDriveSrc}
-                                  sourceUrl={row.driveUrl}
-                                  title={row.submissionCode}
-                                  miniature
-                                />
-                              </div>
-                            ) : (
-                              <div className="absolute inset-0 flex items-center justify-center bg-linear-to-b from-slate-800 to-slate-950">
-                                <ClapperboardIcon className="size-6 text-white/75" />
-                              </div>
-                            )}
+                            {(() => {
+                              const cardMedia =
+                                selectedRow?.id === row.id
+                                  ? (activeRevision?.media?.[0] ?? null)
+                                  : null
+                              const cardDriveEmbedSrc = cardMedia?.sourceUrl
+                                ? cardMedia.url
+                                : miniDriveSrc
+                              const cardDriveSourceUrl =
+                                cardMedia?.sourceUrl ?? row.driveUrl
+
+                              if (cardMedia && !cardMedia.sourceUrl) {
+                                return cardMedia.kind === 'photo' ? (
+                                  // eslint-disable-next-line @next/next/no-img-element
+                                  <img
+                                    src={cardMedia.url}
+                                    alt={row.submissionCode}
+                                    className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-92"
+                                  />
+                                ) : (
+                                  <video
+                                    src={cardMedia.url}
+                                    muted
+                                    playsInline
+                                    preload="metadata"
+                                    className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-92"
+                                  />
+                                )
+                              }
+                              if (cardDriveEmbedSrc) {
+                                return (
+                                  <div className="pointer-events-none absolute inset-0 overflow-hidden opacity-90">
+                                    <DrivePreview
+                                      src={cardDriveEmbedSrc}
+                                      sourceUrl={cardDriveSourceUrl}
+                                      title={row.submissionCode}
+                                      miniature
+                                    />
+                                  </div>
+                                )
+                              }
+                              return (
+                                <div className="absolute inset-0 flex items-center justify-center bg-linear-to-b from-slate-800 to-slate-950">
+                                  <ClapperboardIcon className="size-6 text-white/75" />
+                                </div>
+                              )
+                            })()}
                             <span className="cs-liquid-preview-pill relative z-10 mx-auto inline-flex h-[22px] items-center rounded-full px-2.5 text-[10.5px] font-semibold tracking-tight text-slate-900">
                               V{row.latestSequence}
                             </span>
@@ -1287,26 +1303,32 @@ export function CreatorSpaceLiquidHub({
                       mobileFullPreview && 'pointer-events-none opacity-0',
                     )}
                   >
-                    {activeMedia?.kind === 'photo' ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={activeMedia.url}
-                        alt={selectedRow.submissionCode}
-                        className="pointer-events-none absolute inset-0 h-full w-full object-cover"
-                      />
-                    ) : activeMedia?.kind === 'video' ? (
-                      <video
-                        src={activeMedia.url}
-                        muted
-                        playsInline
-                        preload="metadata"
-                        className="pointer-events-none absolute inset-0 h-full w-full object-cover"
-                      />
-                    ) : activeMiniDriveSrc ? (
+                    {activeMedia && !activeMedia.sourceUrl ? (
+                      activeMedia.kind === 'photo' ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={activeMedia.url}
+                          alt={selectedRow.submissionCode}
+                          className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+                        />
+                      ) : (
+                        <video
+                          src={activeMedia.url}
+                          muted
+                          playsInline
+                          preload="metadata"
+                          className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+                        />
+                      )
+                    ) : (activeMedia?.sourceUrl ? activeMedia.url : activeMiniDriveSrc) ? (
                       <div className="pointer-events-none absolute inset-0 overflow-hidden">
                         <DrivePreview
-                          src={activeMiniDriveSrc}
-                          sourceUrl={activeDriveUrl}
+                          src={
+                            (activeMedia?.sourceUrl
+                              ? activeMedia.url
+                              : activeMiniDriveSrc)!
+                          }
+                          sourceUrl={activeMedia?.sourceUrl ?? activeDriveUrl}
                           title={selectedRow.submissionCode}
                           miniature
                         />
