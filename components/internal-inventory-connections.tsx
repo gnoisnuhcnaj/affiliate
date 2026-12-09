@@ -3,44 +3,18 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
   AlertCircle,
-  Check,
-  ChevronDown,
   ChevronRight,
+  Copy,
   Download,
   Info,
-  Monitor,
-  MoreVertical,
   RefreshCw,
   Smartphone,
-  Trash2,
 } from 'lucide-react'
 import { toast } from 'sonner'
-import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/reui/alert'
-import { Badge } from '@/components/reui/badge'
-import { IconTile } from '@/components/reui/icon-tile'
-import {
-  Stepper,
-  StepperContent,
-  StepperIndicator,
-  StepperItem,
-  StepperNav,
-  StepperPanel,
-  StepperSeparator,
-  StepperTitle,
-  StepperTrigger,
-} from '@/components/reui/stepper'
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+import { NewActionButton } from '@/components/new-action-button'
+import { Alert, AlertAction, AlertDescription } from '@/components/reui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import {
   Dialog,
   DialogContent,
@@ -48,20 +22,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
+import type { PlatformCalibrationOverrides } from '@/connector/protocol/mobile-calibration'
 import { useCurrentUser } from '@/hooks/use-current-user'
 import {
-  MAX_ACCOUNTS_PER_DEVICE,
+  getBrokenDeviceSlotIssue,
   isDeviceSlotLive,
-  resolveAccountDeviceHealth,
   type AssignablePlatformAccountView,
   type DeviceAccountSlotView,
   type DeviceCheckMetaView,
@@ -71,18 +39,28 @@ import {
   type MobileMcpPlatform,
   type WorkspaceDeviceAccountSlotsResponse,
 } from '@/lib/device-slot-types'
-import { logoInvertsOnDark, platformLogo } from '@/lib/platform-logo'
 import { cn } from '@/lib/utils'
 import {
+  ComputerOsTile,
+  ConnectedSyncText,
+  PhoneBrandTile,
+  PlatformLogoMark,
+  copyWithToast,
+  formatRelativeSyncedLabel,
+  getPhoneBrand,
+  showSyncedPhaseNow,
+} from './accounts-shared-ui'
+import {
+  ComputerDetailSheet,
   DEVICE_CARD_PLATFORMS,
   DEVICE_PLATFORM_LABELS,
   DeviceDetailSheet,
+  doesPlatformNeedCalibration,
   formatPlatformAccountName,
   formatWibTimestamp,
   type DeviceDetailTarget,
 } from './device-detail-sheet'
 import { InternalInventorySetup } from './internal-inventory-setup'
-import { NativeAgentAccess } from './native-agent-access'
 
 type Device = {
   id: string
@@ -108,194 +86,43 @@ type Pairing = {
 
 type ErrorKind = 'none' | 'unavailable' | 'forbidden' | 'other'
 
-type ConnectionStatus = {
-  label: 'Terhubung' | 'Menunggu pairing' | 'Offline' | 'Dicabut'
-  variant: 'success-light' | 'warning-light' | 'outline' | 'destructive-light'
+export interface ClientInventoryPrefs {
+  computerAliases: Record<string, string>
+  deviceAliases: Record<string, string>
+  hiddenDeviceIds: string[]
+  connectorOptions: Record<string, { agentControlEnabled: boolean; autoAdbHeal: boolean }>
 }
 
-type OverallDeviceHealth = {
-  bucket: 'safe' | 'attention'
-  label: string
-  variant: 'success-light' | 'warning-light' | 'destructive-light' | 'info-light' | 'outline'
+const EMPTY_PREFS: ClientInventoryPrefs = {
+  computerAliases: {},
+  deviceAliases: {},
+  hiddenDeviceIds: [],
+  connectorOptions: {},
 }
 
 const endpoint = '/api/internal-inventory/connections'
 const slotsEndpoint = '/api/internal-inventory/device-slots'
+const prefsEndpoint = '/api/internal-inventory/preferences'
+const calibrationEndpoint = '/api/internal-inventory/mobile-calibration'
 
 const recent = (value: string | null, now: number) =>
-  !!value && now - Date.parse(value) >= 0 && now - Date.parse(value) < 30_000
+  !!value && now - Date.parse(value) >= -5_000 && now - Date.parse(value) < 45_000
 
-function getConnectionStatus(connection: Connection, now: number): ConnectionStatus {
-  if (connection.revokedAt) {
-    return { label: 'Dicabut', variant: 'destructive-light' }
-  }
-  if (connection.paired) {
-    return recent(connection.lastSeenAt, now)
-      ? { label: 'Terhubung', variant: 'success-light' }
-      : { label: 'Offline', variant: 'outline' }
-  }
-  if (connection.pairingExpiresAt && Date.parse(connection.pairingExpiresAt) > now) {
-    return { label: 'Menunggu pairing', variant: 'warning-light' }
-  }
-  return { label: 'Offline', variant: 'outline' }
+export interface InternalInventoryConnectionsProps {
+  initialSelectedDeviceId?: string | null
+  onClearInitialDevice?: () => void
+  onDeviceAliasesChange?: (aliases: Record<string, string>) => void
 }
 
 /**
- * Computes the outside-card overall health status for one physical HP.
- * Keeps the card immediately scannable (`Aman · Terhubung`, `Perlu Cek`, `Terputus`).
+ * Tab `Devices` — Wadah Grup workstation containers per Windows Computer with nested Mobile Phone cards,
+ * right-side Sheet panels for both Computer and Mobile Phone, and 1-step Computer pairing dialog.
  */
-function resolveDeviceCardStatus(input: {
-  device: Device
-  bridgeRevoked: boolean
-  platformSlots: DevicePlatformAccountSlotView[]
-  legacySlots: DeviceAccountSlotView[]
-  now: number
-}): OverallDeviceHealth {
-  const { device, bridgeRevoked, platformSlots, legacySlots, now } = input
-  if (bridgeRevoked) {
-    return { bucket: 'attention', label: 'Dicabut', variant: 'destructive-light' }
-  }
-  if (device.state === 'unauthorized') {
-    return { bucket: 'attention', label: 'Izin USB', variant: 'destructive-light' }
-  }
-  const live = isDeviceSlotLive(
-    { deviceState: device.state, deviceLastSeenAt: device.lastSeenAt },
-    now,
-  )
-  if (!live) {
-    return { bucket: 'attention', label: 'Terputus', variant: 'warning-light' }
-  }
-
-  if (platformSlots.length > 0) {
-    const hasSevere = platformSlots.some(
-      (s) => s.sessionStatus === 'logged_out' || s.sessionStatus === 'app_missing',
-    )
-    if (hasSevere) {
-      return { bucket: 'attention', label: 'Perlu Cek', variant: 'destructive-light' }
-    }
-    const hasWarning = platformSlots.some(
-      (s) => s.sessionStatus === 'mismatch' || s.sessionStatus === 'error',
-    )
-    if (hasWarning) {
-      return { bucket: 'attention', label: 'Perlu Cek', variant: 'warning-light' }
-    }
-    const hasVerified = platformSlots.some((s) => s.sessionStatus === 'verified')
-    if (hasVerified) {
-      return { bucket: 'safe', label: 'Aman · Terhubung', variant: 'success-light' }
-    }
-    return { bucket: 'attention', label: 'Belum Dicek', variant: 'info-light' }
-  }
-
-  if (legacySlots.length > 0) {
-    return { bucket: 'attention', label: 'Belum Dicek', variant: 'info-light' }
-  }
-
-  return { bucket: 'attention', label: 'Belum Diatur', variant: 'outline' }
-}
-
-function getPlatformRowSummary(input: {
-  platform: MobileMcpPlatform
-  device: Device
-  bridgeId: string
-  bridgeName: string
-  platformSlots: DevicePlatformAccountSlotView[]
-  legacySlots: DeviceAccountSlotView[]
-  state?: DevicePlatformStateView
-  now: number
-}): {
-  primaryText: string
-  extraCount: number
-  isMuted: boolean
-  miniLabel: string
-  miniVariant: 'success-light' | 'warning-light' | 'destructive-light' | 'info-light' | 'outline'
-} {
-  const { platform, device, bridgeId, bridgeName, platformSlots, legacySlots, state, now } = input
-  const forPlatform = platformSlots.filter((slot) => slot.platform === platform)
-  if (forPlatform.length > 0) {
-    const primary = forPlatform.find((s) => s.slotNumber === 1) ?? forPlatform[0]
-    const health = resolveAccountDeviceHealth(
-      {
-        deviceId: device.id,
-        deviceName: device.name,
-        deviceState: device.state,
-        deviceLastSeenAt: device.lastSeenAt,
-        bridgeId,
-        bridgeName,
-        slotNumber: primary.slotNumber,
-        sessionStatus: primary.sessionStatus,
-        detectedHandle: primary.detectedHandle,
-        statusMessage: primary.statusMessage,
-        verifiedAt: primary.verifiedAt,
-      },
-      now,
-    )
-    return {
-      primaryText: formatPlatformAccountName(primary.accountUsername, platform),
-      extraCount: Math.max(0, forPlatform.length - 1),
-      isMuted: false,
-      miniLabel: health.shortLabel,
-      miniVariant: health.variant,
-    }
-  }
-
-  // Fallback for legacy cross-platform slots when platform-specific slots are not yet present.
-  const legacyForPlatform = legacySlots.filter((s) => s.platforms.includes(platform))
-  if (legacyForPlatform.length > 0) {
-    const primary = legacyForPlatform[0]
-    const live = isDeviceSlotLive(
-      { deviceState: device.state, deviceLastSeenAt: device.lastSeenAt },
-      now,
-    )
-    return {
-      primaryText: `@${primary.identityUsername}`,
-      extraCount: Math.max(0, legacyForPlatform.length - 1),
-      isMuted: false,
-      miniLabel: live ? 'Belum Dicek' : 'Terputus',
-      miniVariant: live ? 'info-light' : 'warning-light',
-    }
-  }
-
-  if (state?.loginState === 'app_missing' || state?.appInstalled === false) {
-    return {
-      primaryText: 'Belum dipasang',
-      extraCount: 0,
-      isMuted: true,
-      miniLabel: 'App Kosong',
-      miniVariant: 'outline',
-    }
-  }
-
-  if (state?.loginState === 'logged_out') {
-    return {
-      primaryText: 'Belum login',
-      extraCount: 0,
-      isMuted: true,
-      miniLabel: 'Logout',
-      miniVariant: 'destructive-light',
-    }
-  }
-
-  if (state?.loginState === 'logged_in' && state.activeHandle) {
-    return {
-      primaryText: state.activeHandle,
-      extraCount: 0,
-      isMuted: true,
-      miniLabel: 'Terdeteksi',
-      miniVariant: 'info-light',
-    }
-  }
-
-  return {
-    primaryText: 'Belum diatur',
-    extraCount: 0,
-    isMuted: true,
-    miniLabel: 'Kosong',
-    miniVariant: 'outline',
-  }
-}
-
-/** Browser management for paired Android phones (Card-per-HP grid), per-platform account slots, and Windows PC bridges. */
-export function InternalInventoryConnections() {
+export function InternalInventoryConnections({
+  initialSelectedDeviceId,
+  onClearInitialDevice,
+  onDeviceAliasesChange,
+}: InternalInventoryConnectionsProps = {}) {
   const { user } = useCurrentUser()
   const [connections, setConnections] = useState<Connection[]>([])
   const [slotsByDevice, setSlotsByDevice] = useState<Record<string, DeviceAccountSlotView[]>>({})
@@ -312,11 +139,14 @@ export function InternalInventoryConnections() {
   const [deviceCheckMetaByDevice, setDeviceCheckMetaByDevice] = useState<
     Record<string, DeviceCheckMetaView>
   >({})
-  const [maxSlotsPerDevice, setMaxSlotsPerDevice] = useState(MAX_ACCOUNTS_PER_DEVICE)
+  const [calibrationPlatforms, setCalibrationPlatforms] = useState<
+    Partial<Record<MobileMcpPlatform, PlatformCalibrationOverrides>>
+  >({})
+  const [prefs, setPrefs] = useState<ClientInventoryPrefs>(EMPTY_PREFS)
   const [installerVersion, setInstallerVersion] = useState<string | null>(null)
   const [now, setNow] = useState(0)
+
   const [dialogOpen, setDialogOpen] = useState(false)
-  const [step, setStep] = useState(1)
   const [pairing, setPairing] = useState<Pairing | null>(null)
   const [name, setName] = useState('')
   const [attempted, setAttempted] = useState(false)
@@ -326,10 +156,10 @@ export function InternalInventoryConnections() {
   const [loadError, setLoadError] = useState('')
   const [dialogError, setDialogError] = useState('')
   const [revokeError, setRevokeError] = useState('')
-  const [revoking, setRevoking] = useState<Connection | null>(null)
+
+  const [selectedComputerId, setSelectedComputerId] = useState<string | null>(null)
   const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null)
   const [checkingTarget, setCheckingTarget] = useState<string | null>(null)
-  const [bridgeSectionOpen, setBridgeSectionOpen] = useState<boolean | null>(null)
 
   const clearSlotState = () => {
     setSlotsByDevice({})
@@ -342,15 +172,18 @@ export function InternalInventoryConnections() {
 
   const load = useCallback(async () => {
     try {
-      const [response, slotsResponse] = await Promise.all([
+      const [response, slotsResponse, prefsResponse, calResponse] = await Promise.all([
         fetch(endpoint, { cache: 'no-store' }),
         fetch(slotsEndpoint, { cache: 'no-store' }).catch(() => null),
+        fetch(prefsEndpoint, { cache: 'no-store' }).catch(() => null),
+        fetch(calibrationEndpoint, { cache: 'no-store' }).catch(() => null),
       ])
+
       if (!response.ok) {
         setConnections([])
         clearSlotState()
         setPairing(null)
-        setRevoking(null)
+        setSelectedComputerId(null)
         setSelectedDeviceId(null)
         setDialogOpen(false)
         if (response.status === 503) {
@@ -367,11 +200,13 @@ export function InternalInventoryConnections() {
         }
         return
       }
+
       const data = (await response.json()) as {
         connections: Connection[]
         installerVersion?: string
       }
       if (!Array.isArray(data.connections)) throw new Error()
+
       if (slotsResponse?.ok) {
         const slotData = (await slotsResponse.json().catch(() => null)) as
           | Partial<WorkspaceDeviceAccountSlotsResponse>
@@ -397,22 +232,49 @@ export function InternalInventoryConnections() {
               ? slotData.platformSlotsByDevice
               : {},
           )
-          setPlatformAccounts(Array.isArray(slotData.platformAccounts) ? slotData.platformAccounts : [])
+          setPlatformAccounts(
+            Array.isArray(slotData.platformAccounts) ? slotData.platformAccounts : [],
+          )
           setDeviceCheckMetaByDevice(
             slotData.deviceCheckMetaByDevice &&
               typeof slotData.deviceCheckMetaByDevice === 'object'
               ? slotData.deviceCheckMetaByDevice
               : {},
           )
-          if (typeof slotData.maxSlotsPerDevice === 'number') {
-            setMaxSlotsPerDevice(slotData.maxSlotsPerDevice)
-          }
         } else {
           clearSlotState()
         }
       } else {
         clearSlotState()
       }
+
+      if (prefsResponse?.ok) {
+        const prefJson = (await prefsResponse.json().catch(() => null)) as {
+          prefs?: Partial<ClientInventoryPrefs>
+        } | null
+        if (prefJson?.prefs && typeof prefJson.prefs === 'object') {
+          const nextPrefs: ClientInventoryPrefs = {
+            computerAliases: prefJson.prefs.computerAliases ?? {},
+            deviceAliases: prefJson.prefs.deviceAliases ?? {},
+            hiddenDeviceIds: Array.isArray(prefJson.prefs.hiddenDeviceIds)
+              ? prefJson.prefs.hiddenDeviceIds
+              : [],
+            connectorOptions: prefJson.prefs.connectorOptions ?? {},
+          }
+          setPrefs(nextPrefs)
+          onDeviceAliasesChange?.(nextPrefs.deviceAliases)
+        }
+      }
+
+      if (calResponse?.ok) {
+        const calJson = (await calResponse.json().catch(() => null)) as {
+          platforms?: Partial<Record<MobileMcpPlatform, PlatformCalibrationOverrides>>
+        } | null
+        if (calJson?.platforms && typeof calJson.platforms === 'object') {
+          setCalibrationPlatforms(calJson.platforms)
+        }
+      }
+
       setInstallerVersion(data.installerVersion ?? null)
       setConnections(data.connections)
       setNow(Date.now())
@@ -422,14 +284,14 @@ export function InternalInventoryConnections() {
       setConnections([])
       clearSlotState()
       setPairing(null)
-      setRevoking(null)
+      setSelectedComputerId(null)
       setSelectedDeviceId(null)
       setErrorKind('other')
       setLoadError('Status koneksi belum dapat dimuat. Periksa sesi dan coba lagi.')
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [onDeviceAliasesChange])
 
   useEffect(() => {
     const refresh = () => {
@@ -444,8 +306,93 @@ export function InternalInventoryConnections() {
     }
   }, [load])
 
+  useEffect(() => {
+    if (!initialSelectedDeviceId || loading) return
+    const timer = setTimeout(() => {
+      setSelectedComputerId(null)
+      setSelectedDeviceId(initialSelectedDeviceId)
+      onClearInitialDevice?.()
+    }, 0)
+    return () => clearTimeout(timer)
+  }, [initialSelectedDeviceId, loading, onClearInitialDevice])
+
+  const persistPrefMutation = async (body: Record<string, unknown>) => {
+    try {
+      const res = await fetch(prefsEndpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      if (!res.ok) return
+      const json = (await res.json().catch(() => null)) as {
+        prefs?: ClientInventoryPrefs
+      } | null
+      if (json?.prefs) {
+        setPrefs(json.prefs)
+        onDeviceAliasesChange?.(json.prefs.deviceAliases)
+      }
+    } catch {
+      // Keep optimistic state if preferences endpoint is not mocked in unit tests.
+    }
+  }
+
+  const renameComputer = (bridgeId: string, nextName: string) => {
+    setPrefs((prev) => ({
+      ...prev,
+      computerAliases: { ...prev.computerAliases, [bridgeId]: nextName },
+    }))
+    toast.success(`Nama Computer diubah menjadi "${nextName}".`)
+    void persistPrefMutation({ action: 'rename_computer', bridgeId, name: nextName })
+  }
+
+  const renameDevice = (deviceId: string, nextName: string) => {
+    setPrefs((prev) => {
+      const nextAliases = { ...prev.deviceAliases, [deviceId]: nextName }
+      onDeviceAliasesChange?.(nextAliases)
+      return { ...prev, deviceAliases: nextAliases }
+    })
+    toast.success(`Nama Mobile Phone diubah menjadi "${nextName}".`)
+    void persistPrefMutation({ action: 'rename_device', deviceId, name: nextName })
+  }
+
+  const hideDevice = (deviceId: string) => {
+    setPrefs((prev) => ({
+      ...prev,
+      hiddenDeviceIds: [...new Set([...prev.hiddenDeviceIds, deviceId])],
+    }))
+    toast.success('Mobile Phone diputuskan dari daftar aktif.')
+    void persistPrefMutation({ action: 'hide_device', deviceId, hidden: true })
+  }
+
+  const toggleConnectorOption = (
+    bridgeId: string,
+    patch: { agentControlEnabled?: boolean; autoAdbHeal?: boolean },
+  ) => {
+    setPrefs((prev) => {
+      const existing = prev.connectorOptions[bridgeId] ?? {
+        agentControlEnabled: true,
+        autoAdbHeal: true,
+      }
+      return {
+        ...prev,
+        connectorOptions: {
+          ...prev.connectorOptions,
+          [bridgeId]: {
+            agentControlEnabled: patch.agentControlEnabled ?? existing.agentControlEnabled,
+            autoAdbHeal: patch.autoAdbHeal ?? existing.autoAdbHeal,
+          },
+        },
+      }
+    })
+    toast.success('Pengaturan Connector diperbarui.')
+    void persistPrefMutation({
+      action: 'set_connector_option',
+      bridgeId,
+      ...patch,
+    })
+  }
+
   const openPairDialog = () => {
-    setStep(1)
     setPairing(null)
     setName('')
     setAttempted(false)
@@ -465,9 +412,13 @@ export function InternalInventoryConnections() {
         body: JSON.stringify({ action: 'create', name: name.trim() }),
       })
       if (!response.ok) throw new Error()
-      setPairing((await response.json()) as Pairing)
+      const created = (await response.json()) as Pairing
+      setPairing(created)
       setName('')
       setAttempted(false)
+      if (created.pairing?.code && typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        void navigator.clipboard.writeText(created.pairing.code).catch(() => {})
+      }
       await load()
     } catch {
       setDialogError('Pairing belum dapat dibuat. Muat ulang status sebelum mencoba lagi.')
@@ -476,22 +427,23 @@ export function InternalInventoryConnections() {
     }
   }
 
-  const revoke = async () => {
-    if (!revoking) return
+  const revokeComputer = async (bridgeId: string): Promise<boolean> => {
     setBusy(true)
     setRevokeError('')
     try {
       const response = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'revoke', bridgeId: revoking.id }),
+        body: JSON.stringify({ action: 'revoke', bridgeId }),
       })
       if (!response.ok) throw new Error()
-      if (pairing?.pairing.bridgeId === revoking.id) setPairing(null)
-      setRevoking(null)
+      if (pairing?.pairing.bridgeId === bridgeId) setPairing(null)
+      toast.success('Koneksi Computer dicabut.')
       await load()
+      return true
     } catch {
       setRevokeError('Pencabutan belum terkonfirmasi. Muat ulang status sebelum mencoba kembali.')
+      return false
     } finally {
       setBusy(false)
     }
@@ -501,6 +453,14 @@ export function InternalInventoryConnections() {
     const key = deviceId ?? 'all'
     setCheckingTarget(key)
     try {
+      const activeConnectionsList = connections.filter((c) => !c.revokedAt)
+      const hasAnyDevice = activeConnectionsList.some((c) => c.devices.length > 0)
+      if (!deviceId && !hasAnyDevice) {
+        await load()
+        showSyncedPhaseNow()
+        return
+      }
+
       const response = await fetch(slotsEndpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -514,26 +474,28 @@ export function InternalInventoryConnections() {
         queuedDeviceIds?: string[]
       } | null
       if (!response.ok) {
-        toast.error(payload?.error ?? 'Gagal mengantrekan pengecekan akun HP.')
+        toast.error(payload?.error ?? 'Gagal mengantrekan pengecekan perangkat.')
+        await load()
         return
       }
       const count = payload?.queuedDeviceIds?.length ?? (deviceId ? 1 : 0)
       toast.success(
         deviceId
-          ? 'Pengecekan akun HP masuk antrean (~30 detik saat HP idle).'
+          ? 'Pengecekan sesi akun Mobile Phone masuk antrean.'
           : count > 0
-            ? `Pengecekan akun masuk antrean untuk ${count} HP.`
-            : 'Tidak ada HP aktif untuk dicek.',
+            ? `Pengecekan koneksi masuk antrean untuk ${count} Mobile Phone.`
+            : 'Status Computer & Mobile Phone diperbarui.',
       )
       await load()
+      showSyncedPhaseNow()
     } catch {
-      toast.error('Gagal mengantrekan pengecekan akun HP. Coba lagi.')
+      toast.error('Gagal memeriksa koneksi perangkat. Coba lagi.')
     } finally {
       setCheckingTarget(null)
     }
   }
 
-  const download = () => {
+  const downloadPairingFile = () => {
     if (!pairing || Date.parse(pairing.expiresAt) <= Date.now()) {
       setDialogError('Kode pairing kedaluwarsa. Buat koneksi baru.')
       return
@@ -582,588 +544,636 @@ export function InternalInventoryConnections() {
     )
   }
 
-  const allDevices: DeviceDetailTarget[] = []
-  for (const connection of connections) {
-    for (const device of connection.devices) {
-      allDevices.push({
-        device,
-        bridgeId: connection.id,
-        bridgeName: connection.name,
-        bridgeRevoked: Boolean(connection.revokedAt),
+  const hiddenSet = new Set(prefs.hiddenDeviceIds)
+  const activeConnections = connections.filter((c) => !c.revokedAt)
+
+  const allTargets: DeviceDetailTarget[] = []
+  for (const conn of activeConnections) {
+    const bridgeDisplayName = prefs.computerAliases[conn.id]?.trim() || conn.name
+    for (const dev of conn.devices) {
+      if (hiddenSet.has(dev.id)) continue
+      allTargets.push({
+        device: dev,
+        displayName: prefs.deviceAliases[dev.id]?.trim() || dev.name,
+        bridgeId: conn.id,
+        bridgeName: bridgeDisplayName,
+        bridgeRevoked: Boolean(conn.revokedAt),
       })
     }
   }
 
-  const deviceCards = allDevices.map((entry) => {
-    const platformSlots = platformSlotsByDevice[entry.device.id] ?? []
-    const legacySlots = slotsByDevice[entry.device.id] ?? []
-    const platformStates = platformStatesByDevice[entry.device.id] ?? []
-    const checkMeta = deviceCheckMetaByDevice[entry.device.id]
-    const overall = resolveDeviceCardStatus({
-      device: entry.device,
-      bridgeRevoked: entry.bridgeRevoked,
-      platformSlots,
-      legacySlots,
-      now,
-    })
-    return {
-      entry,
-      platformSlots,
-      legacySlots,
-      platformStates,
-      checkMeta,
-      overall,
-    }
-  })
-
-  const activeDeviceCards = deviceCards.filter((card) => !card.entry.bridgeRevoked)
-  const safeCount = activeDeviceCards.filter((card) => card.overall.bucket === 'safe').length
-  const attentionCount = activeDeviceCards.length - safeCount
-
-  const selectedCard =
+  const selectedDeviceTarget =
     selectedDeviceId !== null
-      ? deviceCards.find((card) => card.entry.device.id === selectedDeviceId) ?? null
+      ? allTargets.find((t) => t.device.id === selectedDeviceId) ?? null
       : null
 
-  const effectiveBridgeOpen =
-    bridgeSectionOpen !== null ? bridgeSectionOpen : activeDeviceCards.length === 0
+  const selectedConnection =
+    selectedComputerId !== null
+      ? activeConnections.find((c) => c.id === selectedComputerId) ?? null
+      : null
+
+  const selectedComputerDetail = selectedConnection
+    ? {
+        id: selectedConnection.id,
+        rawName: selectedConnection.name,
+        displayName: prefs.computerAliases[selectedConnection.id]?.trim() || selectedConnection.name,
+        online: selectedConnection.paired && recent(selectedConnection.lastSeenAt, now),
+        lastSeenAt: selectedConnection.lastSeenAt,
+        agentControlEnabled:
+          prefs.connectorOptions[selectedConnection.id]?.agentControlEnabled ?? true,
+        autoAdbHeal: prefs.connectorOptions[selectedConnection.id]?.autoAdbHeal ?? true,
+      }
+    : null
+
+  const selectedComputerDevices = selectedConnection
+    ? selectedConnection.devices
+        .filter((d) => !hiddenSet.has(d.id))
+        .map((d) => ({
+          id: d.id,
+          rawName: d.name,
+          displayName: prefs.deviceAliases[d.id]?.trim() || d.name,
+          online: isDeviceSlotLive({ deviceState: d.state, deviceLastSeenAt: d.lastSeenAt }, now),
+          lastSyncedIso: deviceCheckMetaByDevice[d.id]?.accountsCheckedAt ?? d.lastSeenAt,
+        }))
+    : []
 
   const invalidName = attempted && (!name.trim() || name.trim().length > 100)
 
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <div className="flex flex-col gap-3 rounded-xl border bg-card p-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="flex min-w-0 flex-col gap-1">
-            <h2 className="text-base font-semibold tracking-tight text-foreground">
-              Perangkat HP &amp; Akun Terhubung
-            </h2>
-            <p className="text-sm text-muted-foreground">
-              Klik kartu HP untuk melihat status teknis, menautkan akun per platform, atau
-              memverifikasi sesi login.
-            </p>
-          </div>
-          {!loading && (
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                size="icon-sm"
-                variant="ghost"
-                disabled={busy}
-                aria-label="Muat ulang koneksi"
-                onClick={() => void load()}
-              >
-                <RefreshCw aria-hidden="true" />
-              </Button>
-              {activeDeviceCards.length > 0 && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={busy || checkingTarget !== null}
-                  onClick={() => void queueAccountCheck()}
-                >
-                  <RefreshCw
-                    className={cn(checkingTarget === 'all' && 'animate-spin')}
-                    aria-hidden="true"
-                  />
-                  {checkingTarget === 'all' ? 'Mengantrekan…' : 'Cek Semua HP'}
-                </Button>
-              )}
-              <Button type="button" size="sm" disabled={busy} onClick={openPairDialog}>
-                + Hubungkan PC
-              </Button>
-            </div>
-          )}
-        </div>
+    <div className="flex min-w-0 flex-col gap-6">
+      {/* Top right action row (NO "Tampilkan HP offline" checkbox!) */}
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={busy || checkingTarget !== null}
+          onClick={() => void queueAccountCheck()}
+        >
+          <RefreshCw
+            className={cn(checkingTarget === 'all' && 'animate-spin')}
+            aria-hidden="true"
+          />
+          {checkingTarget === 'all' ? 'Memeriksa…' : 'Periksa Koneksi'}
+        </Button>
 
-        {!loading && activeDeviceCards.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
-            <Badge variant="secondary" size="sm" className="tabular-nums">
-              Total {activeDeviceCards.length} HP
-            </Badge>
-            <Badge variant="success-light" size="sm" className="tabular-nums">
-              {safeCount} Aman
-            </Badge>
-            <Badge
-              variant={attentionCount > 0 ? 'warning-light' : 'outline'}
-              size="sm"
-              className="tabular-nums"
-            >
-              {attentionCount} Perlu Perhatian
-            </Badge>
-          </div>
-        )}
+        <NewActionButton size="sm" disabled={busy} onClick={openPairDialog}>
+          + Hubungkan Computer
+        </NewActionButton>
       </div>
 
       {loading ? (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-busy="true">
-          <Skeleton className="h-56 w-full rounded-xl" />
-          <Skeleton className="h-56 w-full rounded-xl" />
-          <Skeleton className="h-56 w-full rounded-xl" />
+        <div className="flex flex-col gap-6" aria-busy="true">
+          <Skeleton className="h-64 w-full rounded-2xl" />
+          <Skeleton className="h-64 w-full rounded-2xl" />
         </div>
-      ) : activeDeviceCards.length === 0 ? (
-        <Card className="min-w-0">
-          <CardContent className="flex flex-col items-center justify-center gap-2 py-8 text-center">
-            <IconTile aria-hidden="true" size="sm" variant="outline" className="text-muted-foreground">
-              <Smartphone />
-            </IconTile>
-            <p className="text-sm font-medium text-foreground">
-              {connections.length === 0
-                ? 'Belum ada komputer yang dipasangkan.'
-                : 'Belum ada HP Android yang terdeteksi.'}
-            </p>
-            <p className="max-w-md text-xs text-muted-foreground">
-              {connections.length === 0
-                ? 'Hubungkan PC Windows terlebih dahulu, lalu colokkan HP Android lewat kabel data USB.'
-                : 'Colokkan HP Android dengan USB Debugging aktif ke PC yang sudah terhubung.'}
-            </p>
-          </CardContent>
-        </Card>
+      ) : activeConnections.length === 0 ? (
+        <div className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed bg-card/50 py-10 text-center">
+          <Smartphone className="size-5 text-muted-foreground" aria-hidden="true" />
+          <p className="text-sm leading-5 font-medium text-foreground">
+            Belum ada Computer yang terhubung.
+          </p>
+          <p className="max-w-md text-xs leading-4 text-muted-foreground">
+            Klik &ldquo;+ Hubungkan Computer&rdquo; di kanan atas untuk memasang Windows Connector,
+            lalu colokkan Mobile Phone lewat kabel USB.
+          </p>
+        </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {activeDeviceCards.map(
-            ({ entry, platformSlots, legacySlots, platformStates, checkMeta, overall }) => {
-              const { device, bridgeId, bridgeName } = entry
-              const stateByPlatform = new Map<MobileMcpPlatform, DevicePlatformStateView>(
-                platformStates.map((s) => [s.platform, s]),
-              )
-              const queuedMs = checkMeta?.accountsCheckQueuedAt
-                ? Date.parse(checkMeta.accountsCheckQueuedAt)
-                : Number.NaN
-              const checkedMs = checkMeta?.accountsCheckedAt
-                ? Date.parse(checkMeta.accountsCheckedAt)
-                : Number.NaN
-              const isQueued =
-                Number.isFinite(queuedMs) && (!Number.isFinite(checkedMs) || queuedMs > checkedMs)
+        <div className="flex flex-col gap-6">
+          {activeConnections.map((connection) => {
+            const computerDisplayName =
+              prefs.computerAliases[connection.id]?.trim() || connection.name
+            const computerOnline = connection.paired && recent(connection.lastSeenAt, now)
 
-              const openDetail = () => setSelectedDeviceId(device.id)
+            const visibleDevices = connection.devices
+              .filter((d) => !hiddenSet.has(d.id))
+              .sort((a, b) => {
+                const aLive = isDeviceSlotLive(
+                  { deviceState: a.state, deviceLastSeenAt: a.lastSeenAt },
+                  now,
+                )
+                const bLive = isDeviceSlotLive(
+                  { deviceState: b.state, deviceLastSeenAt: b.lastSeenAt },
+                  now,
+                )
+                return Number(bLive) - Number(aLive)
+              })
 
-              return (
-                <Card
-                  key={device.id}
-                  role="button"
-                  tabIndex={0}
-                  aria-label={`Detail perangkat ${device.name}`}
-                  onClick={openDetail}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter' || event.key === ' ') {
-                      event.preventDefault()
-                      openDetail()
-                    }
+            return (
+              <section
+                key={connection.id}
+                className="overflow-hidden rounded-2xl border bg-muted/15"
+              >
+                {/* Parent Computer Header Strip */}
+                <button
+                  type="button"
+                  aria-label={`Pengaturan Computer ${computerDisplayName}`}
+                  onClick={() => {
+                    setSelectedDeviceId(null)
+                    setRevokeError('')
+                    setSelectedComputerId(connection.id)
                   }}
-                  className="group min-w-0 cursor-pointer gap-0 py-0 transition-colors hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="group flex w-full flex-wrap items-center justify-between gap-3 border-b bg-card px-5 py-4 text-left transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-muted/25 active:scale-[0.995]"
                 >
-                  <CardHeader className="flex flex-row items-start justify-between gap-3 px-4 pt-4 pb-3">
-                    <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                      <IconTile
-                        aria-hidden="true"
-                        size="sm"
-                        variant={overall.bucket === 'safe' ? 'soft' : 'outline'}
-                        className={
-                          overall.bucket === 'safe' ? 'text-success' : 'text-muted-foreground'
-                        }
-                      >
-                        <Smartphone />
-                      </IconTile>
-                      <div className="flex min-w-0 flex-col">
-                        <CardTitle className="truncate text-sm font-semibold text-foreground">
-                          {device.name}
-                        </CardTitle>
-                        <CardDescription className="truncate text-xs">
-                          via {bridgeName}
-                        </CardDescription>
+                  <div className="flex min-w-0 items-center gap-3">
+                    <ComputerOsTile os="windows" online={computerOnline} size="sm" />
+                    <div className="flex min-w-0 flex-col gap-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="truncate text-base leading-5 font-semibold tracking-tight text-foreground">
+                          {computerDisplayName}
+                        </span>
+                        <span
+                          aria-hidden="true"
+                          className="size-1 shrink-0 rounded-full bg-muted-foreground/40"
+                        />
+                        {computerOnline ? (
+                          <ConnectedSyncText
+                            syncLabel={formatRelativeSyncedLabel(connection.lastSeenAt, now)}
+                            isSyncing={checkingTarget === 'all'}
+                            align="start"
+                          />
+                        ) : (
+                          <span className="text-xs leading-4 font-medium text-destructive">
+                            Not connected
+                          </span>
+                        )}
                       </div>
+                      <span className="truncate text-xs leading-4 text-muted-foreground">
+                        Computer
+                      </span>
                     </div>
-                    <Badge variant={overall.variant} size="sm" className="shrink-0">
-                      {overall.label}
-                    </Badge>
-                  </CardHeader>
-
-                  <CardContent className="flex flex-col gap-1.5 px-4 pb-3">
-                    {DEVICE_CARD_PLATFORMS.map((platform) => {
-                      const logo = platformLogo(platform)
-                      const rowSummary = getPlatformRowSummary({
-                        platform,
-                        device,
-                        bridgeId,
-                        bridgeName,
-                        platformSlots,
-                        legacySlots,
-                        state: stateByPlatform.get(platform),
-                        now,
-                      })
-                      return (
-                        <div
-                          key={platform}
-                          className="flex min-w-0 items-center justify-between gap-2 rounded-md bg-muted/35 px-2.5 py-1.5"
-                        >
-                          <div className="flex min-w-0 flex-1 items-center gap-2">
-                            {logo && (
-                              /* eslint-disable-next-line @next/next/no-img-element */
-                              <img
-                                src={logo}
-                                alt=""
-                                width={16}
-                                height={16}
-                                className={cn(
-                                  'size-4 shrink-0 object-contain',
-                                  logoInvertsOnDark(platform) && 'dark:invert',
-                                )}
-                              />
-                            )}
-                            <span className="w-16 shrink-0 text-xs text-muted-foreground">
-                              {DEVICE_PLATFORM_LABELS[platform]}
-                            </span>
-                            <span
-                              className={cn(
-                                'truncate text-xs',
-                                rowSummary.isMuted
-                                  ? 'text-muted-foreground'
-                                  : 'font-medium text-foreground',
-                              )}
-                            >
-                              {rowSummary.primaryText}
-                            </span>
-                            {rowSummary.extraCount > 0 && (
-                              <Badge variant="secondary" size="xs" className="shrink-0 tabular-nums">
-                                +{rowSummary.extraCount}
-                              </Badge>
-                            )}
-                          </div>
-                          <Badge variant={rowSummary.miniVariant} size="xs" className="shrink-0">
-                            {rowSummary.miniLabel}
-                          </Badge>
-                        </div>
-                      )
-                    })}
-                  </CardContent>
-
-                  <div className="flex items-center justify-between gap-2 border-t border-border/60 px-4 py-2.5 text-xs text-muted-foreground">
-                    <span className="truncate tabular-nums">
-                      {isQueued
-                        ? 'Menunggu cek akun…'
-                        : checkMeta?.accountsCheckedAt
-                          ? `Dicek ${formatWibTimestamp(checkMeta.accountsCheckedAt)}`
-                          : 'Belum pernah dicek'}
-                    </span>
-                    <span className="flex shrink-0 items-center gap-0.5 font-medium text-foreground/80 group-hover:text-primary">
-                      Lihat detail
-                      <ChevronRight
-                        className="size-3.5 transition-transform group-hover:translate-x-0.5"
-                        aria-hidden="true"
-                      />
-                    </span>
                   </div>
-                </Card>
-              )
-            },
-          )}
+
+                  <span className="inline-flex shrink-0 items-center gap-1 text-xs leading-4 font-medium text-muted-foreground transition-colors duration-150 group-hover:text-foreground">
+                    Pengaturan
+                    <ChevronRight
+                      className="size-4 transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] [@media(hover:hover)_and_(pointer:fine)]:group-hover:translate-x-1"
+                      aria-hidden="true"
+                    />
+                  </span>
+                </button>
+
+                {/* Child Mobile Phones inside this Computer container */}
+                <div className="p-4">
+                  {visibleDevices.length === 0 ? (
+                    <div className="flex items-center justify-center gap-2 rounded-xl border border-dashed bg-card/50 py-6 text-xs leading-4 text-muted-foreground">
+                      <Smartphone className="size-4" aria-hidden="true" />
+                      <span>Belum ada Mobile Phone terhubung di Computer ini.</span>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,496px),1fr))] gap-4">
+                      {visibleDevices.map((device) => {
+                        const deviceDisplayName =
+                          prefs.deviceAliases[device.id]?.trim() || device.name
+                        const isLive = isDeviceSlotLive(
+                          { deviceState: device.state, deviceLastSeenAt: device.lastSeenAt },
+                          now,
+                        )
+                        const platformSlots = platformSlotsByDevice[device.id] ?? []
+                        const legacySlots = slotsByDevice[device.id] ?? []
+                        const platformStates = platformStatesByDevice[device.id] ?? []
+                        const checkMeta = deviceCheckMetaByDevice[device.id]
+                        const syncLabel = formatRelativeSyncedLabel(
+                          checkMeta?.accountsCheckedAt ?? device.lastSeenAt,
+                          now,
+                        )
+                        const isSyncingDevice =
+                          checkingTarget === 'all' || checkingTarget === device.id
+
+                        return (
+                          <MobilePhoneCard
+                            key={device.id}
+                            device={device}
+                            displayName={deviceDisplayName}
+                            online={isLive}
+                            syncLabel={syncLabel}
+                            isSyncing={isSyncingDevice}
+                            platformSlots={platformSlots}
+                            legacySlots={legacySlots}
+                            platformStates={platformStates}
+                            onSelect={() => {
+                              setSelectedComputerId(null)
+                              setSelectedDeviceId(device.id)
+                            }}
+                          />
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+              </section>
+            )
+          })}
         </div>
       )}
 
-      {!loading && !loadError && (
-        <Collapsible open={effectiveBridgeOpen} onOpenChange={setBridgeSectionOpen}>
-          <Card className="min-w-0 gap-0 py-0">
-            <CollapsibleTrigger asChild>
-              <button
-                type="button"
-                className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/30"
-              >
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <Monitor className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                  <span className="text-sm font-medium text-foreground">
-                    Koneksi PC Bridge &amp; Akses Agent
-                  </span>
-                  <Badge variant="outline" size="xs" className="tabular-nums">
-                    {connections.length} PC
-                  </Badge>
-                </div>
-                <ChevronDown
-                  className={cn(
-                    'size-4 shrink-0 text-muted-foreground transition-transform',
-                    effectiveBridgeOpen && 'rotate-180',
-                  )}
-                  aria-hidden="true"
-                />
-              </button>
-            </CollapsibleTrigger>
-
-            <CollapsibleContent>
-              <div className="flex flex-col gap-4 border-t border-border/60 p-4">
-                {connections.length === 0 ? (
-                  <p className="py-2 text-center text-sm text-muted-foreground">
-                    Belum ada PC Windows yang terpasang. Klik &ldquo;+ Hubungkan PC&rdquo; di atas.
-                  </p>
-                ) : (
-                  <div className="flex flex-col gap-2.5">
-                    {connections.map((connection) => {
-                      const status = getConnectionStatus(connection, now)
-                      const openRevoke = () => {
-                        setRevokeError('')
-                        setRevoking(connection)
-                      }
-                      return (
-                        <div
-                          key={connection.id}
-                          className="flex min-w-0 items-center justify-between gap-3 rounded-lg border bg-muted/20 p-3"
-                        >
-                          <div className="flex min-w-0 flex-1 items-center gap-3">
-                            <IconTile
-                              aria-hidden="true"
-                              size="sm"
-                              variant={status.variant === 'success-light' ? 'soft' : 'outline'}
-                              className={
-                                status.variant === 'success-light'
-                                  ? 'text-success'
-                                  : 'text-muted-foreground'
-                              }
-                            >
-                              <Monitor />
-                            </IconTile>
-                            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                              <div className="flex min-w-0 flex-wrap items-center gap-2">
-                                <span className="truncate text-sm font-medium text-foreground">
-                                  {connection.name}
-                                </span>
-                                <Badge variant={status.variant} size="sm">
-                                  {status.label}
-                                </Badge>
-                                <Badge variant="outline" size="xs" className="tabular-nums">
-                                  {connection.devices.length} HP
-                                </Badge>
-                              </div>
-                              <p className="truncate text-xs text-muted-foreground">
-                                {connection.lastSeenAt
-                                  ? `Terakhir aktif ${formatWibTimestamp(connection.lastSeenAt)}`
-                                  : 'Belum terhubung'}
-                              </p>
-                            </div>
-                          </div>
-
-                          {!connection.revokedAt && (
-                            <DropdownMenu>
-                              <DropdownMenuTrigger asChild>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon-sm"
-                                  disabled={busy}
-                                  className="shrink-0"
-                                  aria-label={`Aksi koneksi ${connection.name}`}
-                                >
-                                  <MoreVertical aria-hidden="true" />
-                                </Button>
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent align="end">
-                                <DropdownMenuItem
-                                  variant="destructive"
-                                  onClick={openRevoke}
-                                  onSelect={openRevoke}
-                                >
-                                  <Trash2 aria-hidden="true" />
-                                  Cabut koneksi
-                                </DropdownMenuItem>
-                              </DropdownMenuContent>
-                            </DropdownMenu>
-                          )}
-                        </div>
-                      )
-                    })}
-                  </div>
-                )}
-
-                <NativeAgentAccess embedded />
-              </div>
-            </CollapsibleContent>
-          </Card>
-        </Collapsible>
-      )}
-
-      <DeviceDetailSheet
-        open={selectedCard !== null}
+      {/* Right-Side Computer Sheet */}
+      <ComputerDetailSheet
+        open={selectedComputerDetail !== null}
         onOpenChange={(nextOpen) => {
-          if (!nextOpen) setSelectedDeviceId(null)
-        }}
-        target={selectedCard?.entry ?? null}
-        now={now}
-        health={selectedCard ? deviceHealthByDevice[selectedCard.entry.device.id] : undefined}
-        checkMeta={selectedCard?.checkMeta}
-        platformStates={selectedCard?.platformStates ?? []}
-        platformSlots={selectedCard?.platformSlots ?? []}
-        platformAccounts={platformAccounts}
-        maxSlotsPerDevice={maxSlotsPerDevice}
-        checking={
-          selectedCard !== null && checkingTarget === selectedCard.entry.device.id
-        }
-        onQueueCheck={(deviceId) => queueAccountCheck(deviceId)}
-        onRefresh={load}
-      />
-
-      <Dialog
-        open={dialogOpen}
-        onOpenChange={(open) => {
-          if (!busy) setDialogOpen(open)
-        }}
-      >
-        <DialogContent className="min-w-0 sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Hubungkan PC Windows</DialogTitle>
-            <DialogDescription>
-              Pasang connector di komputer Windows, lalu buat berkas pairing sekali pakai.
-            </DialogDescription>
-          </DialogHeader>
-
-          <Stepper
-            value={step}
-            onValueChange={setStep}
-            orientation="horizontal"
-            indicators={{ completed: <Check className="size-3.5" aria-hidden="true" /> }}
-            className="flex min-w-0 flex-col gap-4"
-          >
-            <StepperNav className="gap-2">
-              <StepperItem step={1} completed={step > 1} className="min-w-0 flex-1">
-                <StepperTrigger type="button" className="gap-2">
-                  <StepperIndicator>1</StepperIndicator>
-                  <StepperTitle className="truncate">Pasang Connector</StepperTitle>
-                </StepperTrigger>
-                <StepperSeparator className="mx-2" />
-              </StepperItem>
-              <StepperItem step={2} completed={!!pairing} className="min-w-0">
-                <StepperTrigger type="button" className="gap-2">
-                  <StepperIndicator>2</StepperIndicator>
-                  <StepperTitle className="truncate">Buat Pairing</StepperTitle>
-                </StepperTrigger>
-              </StepperItem>
-            </StepperNav>
-
-            <StepperPanel className="min-w-0">
-              <StepperContent value={1} className="flex min-w-0 flex-col gap-4">
-                <p className="text-sm text-muted-foreground">
-                  {installerVersion
-                    ? `Windows 64-bit · versi ${installerVersion}. Unduh dan instal sekali di komputer yang akan disambungkan.`
-                    : 'Installer Windows belum tersedia. Jika connector sudah terpasang, lanjutkan ke langkah pairing.'}
-                </p>
-                {installerVersion && (
-                  <Button
-                    variant="outline"
-                    asChild
-                    className="h-auto min-h-9 w-full whitespace-normal text-center"
-                  >
-                    <a href={`${endpoint}?download=windows`}>
-                      <Download aria-hidden="true" />
-                      Unduh Affiliate Phone Connector untuk Windows (.exe)
-                    </a>
-                  </Button>
-                )}
-                <div className="flex justify-end">
-                  <Button type="button" onClick={() => setStep(2)}>
-                    Lanjut ke pairing
-                  </Button>
-                </div>
-              </StepperContent>
-
-              <StepperContent value={2} className="flex min-w-0 flex-col gap-4">
-                <form
-                  noValidate
-                  onSubmit={(event) => {
-                    event.preventDefault()
-                    void create()
-                  }}
-                >
-                  <FieldGroup className="gap-4">
-                    <Field data-invalid={invalidName || undefined}>
-                      <FieldLabel htmlFor="inventory-connection-name">Nama komputer</FieldLabel>
-                      <Input
-                        id="inventory-connection-name"
-                        value={name}
-                        onChange={(event) => setName(event.target.value)}
-                        aria-invalid={invalidName || undefined}
-                        disabled={busy}
-                        placeholder="Contoh: PC Studio 1"
-                      />
-                      {invalidName && (
-                        <FieldError>Isi nama komputer, maksimal 100 karakter.</FieldError>
-                      )}
-                    </Field>
-
-                    {dialogError && <FieldError>{dialogError}</FieldError>}
-
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        disabled={busy}
-                        onClick={() => setStep(1)}
-                      >
-                        Kembali
-                      </Button>
-                      <Button type="submit" disabled={busy}>
-                        {busy ? 'Membuat…' : 'Buat pairing Windows'}
-                      </Button>
-                    </div>
-                  </FieldGroup>
-                </form>
-
-                {pairing && (
-                  <Alert variant="success" className="min-w-0">
-                    <Check aria-hidden="true" />
-                    <AlertTitle>Berkas pairing siap diunduh</AlertTitle>
-                    <AlertDescription className="flex min-w-0 flex-col gap-2">
-                      <span>
-                        Berlaku sampai {formatWibTimestamp(pairing.expiresAt)}. Buka Affiliate Phone
-                        Connector di Windows lalu pilih berkas ini.
-                      </span>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={busy}
-                        onClick={download}
-                      >
-                        <Download aria-hidden="true" />
-                        Unduh pairing internal
-                      </Button>
-                    </AlertDescription>
-                  </Alert>
-                )}
-              </StepperContent>
-            </StepperPanel>
-          </Stepper>
-        </DialogContent>
-      </Dialog>
-
-      <AlertDialog
-        open={!!revoking}
-        onOpenChange={(open) => {
-          if (!busy && !open) {
-            setRevoking(null)
+          if (!nextOpen) {
+            setSelectedComputerId(null)
             setRevokeError('')
           }
         }}
+        computer={selectedComputerDetail}
+        devices={selectedComputerDevices}
+        checkingAll={checkingTarget === 'all'}
+        revokingBusy={busy}
+        revokeError={revokeError}
+        onQueueCheckAll={() => void queueAccountCheck()}
+        onSelectDevice={(deviceId) => {
+          setSelectedComputerId(null)
+          setSelectedDeviceId(deviceId)
+        }}
+        onRenameComputer={renameComputer}
+        onToggleConnectorOption={toggleConnectorOption}
+        onRevokeComputer={revokeComputer}
+      />
+
+      {/* Right-Side Mobile Phone Sheet */}
+      <DeviceDetailSheet
+        open={selectedDeviceTarget !== null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setSelectedDeviceId(null)
+        }}
+        target={selectedDeviceTarget}
+        now={now}
+        health={selectedDeviceTarget ? deviceHealthByDevice[selectedDeviceTarget.device.id] : undefined}
+        checkMeta={
+          selectedDeviceTarget ? deviceCheckMetaByDevice[selectedDeviceTarget.device.id] : undefined
+        }
+        platformStates={
+          selectedDeviceTarget ? (platformStatesByDevice[selectedDeviceTarget.device.id] ?? []) : []
+        }
+        platformSlots={
+          selectedDeviceTarget ? (platformSlotsByDevice[selectedDeviceTarget.device.id] ?? []) : []
+        }
+        platformAccounts={platformAccounts}
+        calibrationPlatforms={calibrationPlatforms}
+        checking={
+          selectedDeviceTarget !== null &&
+          (checkingTarget === 'all' || checkingTarget === selectedDeviceTarget.device.id)
+        }
+        onQueueCheck={(deviceId) => queueAccountCheck(deviceId)}
+        onRefresh={load}
+        onRenameDevice={renameDevice}
+        onHideDevice={hideDevice}
+      />
+
+      {/* Single-step + Hubungkan Computer Pairing Dialog */}
+      <Dialog
+        open={dialogOpen}
+        onOpenChange={(nextOpen) => {
+          if (!busy) {
+            setDialogOpen(nextOpen)
+            if (!nextOpen) {
+              setAttempted(false)
+              setDialogError('')
+            }
+          }
+        }}
       >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Cabut koneksi Windows?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Credential dan kode pairing {revoking?.name} tidak berlaku lagi dan perangkatnya tidak
-              dapat diakses agent.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          {revokeError && <FieldError>{revokeError}</FieldError>}
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={busy}>Batal</AlertDialogCancel>
-            <Button
-              type="button"
-              variant="destructive"
-              disabled={busy}
-              onClick={() => void revoke()}
+        <DialogContent className="min-w-0 p-6 sm:max-w-md">
+          <div className="flex flex-col gap-5">
+            <DialogHeader className="gap-1 text-left">
+              <DialogTitle className="text-lg leading-7 font-semibold tracking-tight">
+                Hubungkan Computer
+              </DialogTitle>
+              <DialogDescription className="text-sm leading-5">
+                Buat kode pairing untuk ditempel di aplikasi Windows Connector. Semua Mobile Phone
+                yang dicolok lewat USB otomatis masuk ke kelompok Computer ini.
+              </DialogDescription>
+            </DialogHeader>
+
+            <form
+              noValidate
+              onSubmit={(event) => {
+                event.preventDefault()
+                void create()
+              }}
+              className="flex flex-col gap-3"
             >
-              {busy ? 'Mencabut…' : 'Cabut koneksi'}
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+              <FieldGroup>
+                <Field data-invalid={invalidName || undefined} className="gap-2">
+                  <FieldLabel htmlFor="inventory-connection-name">Nama Computer</FieldLabel>
+                  <Input
+                    id="inventory-connection-name"
+                    value={name}
+                    onChange={(event) => setName(event.target.value)}
+                    aria-invalid={invalidName || undefined}
+                    disabled={busy}
+                    placeholder="Contoh: Studio 1"
+                  />
+                  {invalidName && (
+                    <FieldError>Isi nama Computer, maksimal 100 karakter.</FieldError>
+                  )}
+                </Field>
+              </FieldGroup>
+
+              {dialogError && <FieldError>{dialogError}</FieldError>}
+
+              <Button type="submit" disabled={busy} className="w-full">
+                {busy ? 'Membuat…' : 'Buat & Salin Kode Pairing'}
+              </Button>
+            </form>
+
+            {pairing && (
+              <div className="flex flex-col gap-3 rounded-xl border border-success/30 bg-success/5 p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 flex-col gap-0">
+                    <span className="text-xs leading-4 text-muted-foreground">
+                      Berlaku sampai {formatWibTimestamp(pairing.expiresAt)}
+                    </span>
+                    <span className="truncate font-mono text-sm leading-5 font-semibold tracking-wider text-foreground">
+                      {pairing.pairing.code}
+                    </span>
+                  </div>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    onClick={() => copyWithToast(pairing.pairing.code, 'Kode pairing')}
+                  >
+                    <Copy aria-hidden="true" />
+                    Salin
+                  </Button>
+                </div>
+
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={downloadPairingFile}
+                  className="w-full"
+                >
+                  <Download aria-hidden="true" />
+                  Unduh Berkas Pairing (.json)
+                </Button>
+              </div>
+            )}
+
+            <div className="flex flex-col gap-2 border-t border-border/60 pt-4">
+              <span className="text-xs leading-4 text-muted-foreground">
+                Belum memasang aplikasi penghubung di Windows?
+              </span>
+              {installerVersion ? (
+                <Button variant="outline" asChild className="w-full justify-center gap-2">
+                  <a href={`${endpoint}?download=windows`}>
+                    <Download className="size-4" aria-hidden="true" />
+                    Unduh Installer Windows (.exe)
+                  </a>
+                </Button>
+              ) : (
+                <p className="text-xs leading-4 text-muted-foreground">
+                  Installer Windows sedang disiapkan di server rilis.
+                </p>
+              )}
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
+  )
+}
+
+function resolveComboPillDisplay(input: {
+  platform: MobileMcpPlatform
+  comboNum: 1 | 2
+  deviceDisplayName: string
+  online: boolean
+  platformSlots: readonly DevicePlatformAccountSlotView[]
+  legacySlots: readonly DeviceAccountSlotView[]
+}): {
+  handle: string | null
+  connected: boolean
+} {
+  const { platform, comboNum, deviceDisplayName, online, platformSlots, legacySlots } = input
+  const occupant = platformSlots.find(
+    (slot) => slot.platform === platform && slot.slotNumber === comboNum,
+  )
+  if (occupant) {
+    const broken = getBrokenDeviceSlotIssue(
+      {
+        deviceName: deviceDisplayName,
+        slotNumber: comboNum,
+        sessionStatus: occupant.sessionStatus,
+        detectedHandle: occupant.detectedHandle,
+      },
+      platform,
+    )
+    return {
+      handle: formatPlatformAccountName(occupant.accountUsername, platform),
+      connected: online && broken === null,
+    }
+  }
+
+  const legacyOccupant = legacySlots.find(
+    (slot) => slot.slotNumber === comboNum && slot.platforms.includes(platform),
+  )
+  if (legacyOccupant) {
+    return {
+      handle: formatPlatformAccountName(legacyOccupant.identityUsername, platform),
+      connected: online,
+    }
+  }
+
+  return {
+    handle: null,
+    connected: false,
+  }
+}
+
+function MobilePhoneCard({
+  device,
+  displayName,
+  online,
+  syncLabel,
+  isSyncing,
+  platformSlots,
+  legacySlots,
+  platformStates,
+  onSelect,
+}: {
+  device: Device
+  displayName: string
+  online: boolean
+  syncLabel: string
+  isSyncing: boolean
+  platformSlots: readonly DevicePlatformAccountSlotView[]
+  legacySlots: readonly DeviceAccountSlotView[]
+  platformStates: readonly DevicePlatformStateView[]
+  onSelect: () => void
+}) {
+  return (
+    <Card
+      role="button"
+      tabIndex={0}
+      aria-label={`Detail perangkat ${displayName}`}
+      onClick={onSelect}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          onSelect()
+        }
+      }}
+      className={cn(
+        'group min-w-0 cursor-pointer gap-0 bg-card py-0 transition-[border-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:border-primary/40 active:scale-[0.985] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+        !online && 'opacity-75',
+      )}
+    >
+      <CardHeader className="flex flex-row items-start justify-between gap-3 px-4 pt-4 pb-3">
+        <div className="flex min-w-0 flex-1 items-center gap-3">
+          <PhoneBrandTile
+            brand={getPhoneBrand(`${device.name} ${displayName}`)}
+            online={online}
+            size="sm"
+          />
+          <div className="flex min-w-0 flex-col gap-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <CardTitle className="truncate text-sm leading-5 font-semibold text-foreground">
+                {displayName}
+              </CardTitle>
+              <span
+                aria-hidden="true"
+                className="size-1 shrink-0 rounded-full bg-muted-foreground/40"
+              />
+              {online ? (
+                <ConnectedSyncText
+                  syncLabel={syncLabel}
+                  isSyncing={isSyncing && online}
+                  align="start"
+                />
+              ) : (
+                <span className="text-xs leading-4 font-medium text-destructive">
+                  Not connected
+                </span>
+              )}
+            </div>
+            <CardDescription className="truncate text-xs leading-4">Mobile Phone</CardDescription>
+          </div>
+        </div>
+      </CardHeader>
+
+      <CardContent className="flex flex-col gap-2 px-4 pb-4">
+        <div className="hidden px-1 sm:grid sm:grid-cols-[176px_minmax(0,1fr)_minmax(0,1fr)] sm:items-center sm:gap-2">
+          <span />
+          <span className="px-3 text-xs leading-4 font-medium text-muted-foreground">Combo 1</span>
+          <span className="px-3 text-xs leading-4 font-medium text-muted-foreground">Combo 2</span>
+        </div>
+
+        {DEVICE_CARD_PLATFORMS.map((platform, idx) => {
+          const combo1 = resolveComboPillDisplay({
+            platform,
+            comboNum: 1,
+            deviceDisplayName: displayName,
+            online,
+            platformSlots,
+            legacySlots,
+          })
+          const combo2 = resolveComboPillDisplay({
+            platform,
+            comboNum: 2,
+            deviceDisplayName: displayName,
+            online,
+            platformSlots,
+            legacySlots,
+          })
+          const platformHasError = doesPlatformNeedCalibration(
+            platform,
+            platformStates,
+            platformSlots,
+          )
+
+          return (
+            <div
+              key={platform}
+              data-platform-row={platform}
+              className="grid grid-cols-1 gap-2 sm:grid-cols-[176px_minmax(0,1fr)_minmax(0,1fr)]"
+            >
+              {/* Pill 1: Platform logo + name + Calibrated / Error */}
+              <div
+                className={cn(
+                  'flex min-h-9 min-w-0 items-center gap-2 rounded-full border bg-muted/35 px-3 py-2',
+                  online && platformHasError ? 'border-destructive/60' : 'border-border/60',
+                )}
+              >
+                <PlatformLogoMark platform={platform} size="sm" className="rounded-full" />
+                <span className="truncate text-xs leading-4 font-medium text-foreground">
+                  {DEVICE_PLATFORM_LABELS[platform]}
+                </span>
+                {online && (
+                  <span
+                    className={cn(
+                      'ml-auto shrink-0 text-xs leading-4 font-medium',
+                      platformHasError ? 'text-destructive' : 'text-success',
+                    )}
+                  >
+                    {platformHasError ? 'Error' : 'Calibrated'}
+                  </span>
+                )}
+              </div>
+
+              {/* Pill 2: Combo 1 */}
+              <div className="flex min-h-9 min-w-0 items-center justify-between gap-2 rounded-full border border-border/60 bg-muted/35 px-3 py-2">
+                <span className="shrink-0 text-xs leading-4 font-medium text-muted-foreground/70 sm:hidden">
+                  Combo 1
+                </span>
+                {combo1.handle && (
+                  <span className="min-w-0 truncate text-xs leading-4 text-muted-foreground">
+                    {combo1.handle}
+                  </span>
+                )}
+                {!online ? (
+                  <span className="ml-auto shrink-0 text-xs leading-4 text-muted-foreground">
+                    —
+                  </span>
+                ) : combo1.connected ? (
+                  <ConnectedSyncText
+                    syncLabel={syncLabel}
+                    isSyncing={isSyncing && online}
+                    stagger={idx}
+                    className="ml-auto"
+                  />
+                ) : (
+                  <span className="ml-auto shrink-0 text-xs leading-4 font-medium text-destructive">
+                    Not connected
+                  </span>
+                )}
+              </div>
+
+              {/* Pill 3: Combo 2 */}
+              <div className="flex min-h-9 min-w-0 items-center justify-between gap-2 rounded-full border border-border/60 bg-muted/35 px-3 py-2">
+                <span className="shrink-0 text-xs leading-4 font-medium text-muted-foreground/70 sm:hidden">
+                  Combo 2
+                </span>
+                {combo2.handle && (
+                  <span className="min-w-0 truncate text-xs leading-4 text-muted-foreground">
+                    {combo2.handle}
+                  </span>
+                )}
+                {!online ? (
+                  <span className="ml-auto shrink-0 text-xs leading-4 text-muted-foreground">
+                    —
+                  </span>
+                ) : combo2.connected ? (
+                  <ConnectedSyncText
+                    syncLabel={syncLabel}
+                    isSyncing={isSyncing && online}
+                    stagger={idx + 1}
+                    className="ml-auto"
+                  />
+                ) : (
+                  <span className="ml-auto shrink-0 text-xs leading-4 font-medium text-destructive">
+                    Not connected
+                  </span>
+                )}
+              </div>
+            </div>
+          )
+        })}
+      </CardContent>
+    </Card>
   )
 }

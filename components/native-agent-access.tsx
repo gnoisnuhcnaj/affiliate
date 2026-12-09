@@ -109,6 +109,7 @@ export function NativeAgentAccess({
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
+    if (!embedded) return
     let cancelled = false
     const loadCalibration = async () => {
       try {
@@ -143,7 +144,7 @@ export function NativeAgentAccess({
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [embedded])
 
   const resetCalibration = async () => {
     if (resettingCalibration) return

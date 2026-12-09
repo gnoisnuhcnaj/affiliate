@@ -8,7 +8,58 @@ import type {
 } from '@/lib/device-slot-types'
 
 vi.mock('@/hooks/use-current-user', () => ({ useCurrentUser: () => ({ user: { accountLevel: 'admin' } }) }))
-vi.mock('@/components/native-agent-access', () => ({ NativeAgentAccess: () => null }))
+
+// happy-dom cancels native Web Animations with rejected promises on cleanup.
+vi.mock('motion/react', async (original) => {
+  const React = await import('react')
+  const actual = await original<typeof import('motion/react')>()
+  const cache = new Map<
+    string,
+    React.ForwardRefExoticComponent<Record<string, unknown> & React.RefAttributes<unknown>>
+  >()
+  const motion = new Proxy(
+    {},
+    {
+      get: (_target, tag: string) => {
+        if (!cache.has(tag)) {
+          cache.set(
+            tag,
+            React.forwardRef(function MotionTestElement(props: Record<string, unknown>, ref) {
+              const clean = Object.fromEntries(
+                Object.entries(props).filter(
+                  ([key]) =>
+                    ![
+                      'initial',
+                      'animate',
+                      'exit',
+                      'transition',
+                      'layout',
+                      'layoutRoot',
+                      'layoutId',
+                      'layoutScroll',
+                      'variants',
+                      'custom',
+                      'whileHover',
+                      'whileTap',
+                      'onAnimationComplete',
+                    ].includes(key),
+                ),
+              )
+              return React.createElement(tag, { ...clean, ref })
+            }),
+          )
+        }
+        return cache.get(tag)
+      },
+    },
+  )
+  return {
+    ...actual,
+    motion,
+    AnimatePresence: ({ children }: { children: React.ReactNode }) => children,
+    useReducedMotion: () => true,
+  }
+})
 
 afterEach(() => {
   cleanup()
@@ -18,7 +69,7 @@ afterEach(() => {
 const bridgeId = 'a'.repeat(21)
 const row = {
   id: bridgeId,
-  name: 'Office PC',
+  name: 'Kantor Utama',
   paired: true,
   pairingExpiresAt: null,
   lastSeenAt: new Date().toISOString(),
@@ -26,7 +77,7 @@ const row = {
   devices: [{ id: 'device', name: 'Office Android', state: 'device', lastSeenAt: new Date().toISOString() }],
 }
 
-it('opens 2-step pairing dialog, validates empty name on click, and sends only the entered name', async () => {
+it('opens 1-step Hubungkan Computer pairing dialog, validates empty name on click, and sends only the entered name', async () => {
   const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) =>
     Response.json(
       init?.method === 'POST'
@@ -36,24 +87,23 @@ it('opens 2-step pairing dialog, validates empty name on click, and sends only t
   )
   vi.stubGlobal('fetch', fetcher)
   render(<InternalInventoryConnections />)
-  await screen.findByText('Belum ada komputer yang dipasangkan.')
+  await screen.findByText('Belum ada Computer yang terhubung.')
 
-  fireEvent.click(screen.getByRole('button', { name: '+ Hubungkan PC' }))
-  expect(await screen.findByText('Unduh Affiliate Phone Connector untuk Windows (.exe)')).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: 'Lanjut ke pairing' }))
+  fireEvent.click(screen.getByRole('button', { name: '+ Hubungkan Computer' }))
+  expect(await screen.findByText('Unduh Installer Windows (.exe)')).toBeTruthy()
 
-  const create = await screen.findByRole('button', { name: 'Buat pairing Windows' })
+  const create = await screen.findByRole('button', { name: 'Buat & Salin Kode Pairing' })
   expect(create.hasAttribute('disabled')).toBe(false)
   fireEvent.click(create)
-  expect(screen.getByText('Isi nama komputer, maksimal 100 karakter.')).toBeTruthy()
+  expect(screen.getByText('Isi nama Computer, maksimal 100 karakter.')).toBeTruthy()
   expect(fetcher.mock.calls.every(([, init]) => !init?.method)).toBe(true)
 
-  fireEvent.change(screen.getByLabelText('Nama komputer'), { target: { value: 'Office PC' } })
+  fireEvent.change(screen.getByLabelText('Nama Computer'), { target: { value: 'Kantor Utama' } })
   fireEvent.click(create)
-  await screen.findByRole('button', { name: 'Unduh pairing internal' })
+  await screen.findByRole('button', { name: 'Unduh Berkas Pairing (.json)' })
   expect(fetcher).toHaveBeenCalledWith(
     '/api/internal-inventory/connections',
-    expect.objectContaining({ body: JSON.stringify({ action: 'create', name: 'Office PC' }) }),
+    expect.objectContaining({ body: JSON.stringify({ action: 'create', name: 'Kantor Utama' }) }),
   )
 })
 
@@ -61,14 +111,15 @@ it('distinguishes an unavailable workspace (503) from an empty or offline device
   vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 503 })))
   render(<InternalInventoryConnections />)
   await screen.findByText('Koneksi perangkat belum tersedia untuk workspace ini.')
-  expect(screen.queryByRole('button', { name: '+ Hubungkan PC' })).toBeNull()
-  expect(screen.queryByText('Belum ada komputer yang dipasangkan.')).toBeNull()
+  expect(screen.queryByRole('button', { name: '+ Hubungkan Computer' })).toBeNull()
+  expect(screen.queryByText('Belum ada Computer yang terhubung.')).toBeNull()
 })
 
-it('revokes via Collapsible PC Bridge -> DropdownMenu -> AlertDialog confirmation and refetches status after success', async () => {
+it('revokes via Computer Sheet -> Putuskan -> AlertDialog confirmation and refetches status after success', async () => {
   let revoked = false
-  const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
-    if (init?.method === 'POST') {
+  const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    if (url === '/api/internal-inventory/connections' && init?.method === 'POST') {
       revoked = true
       return Response.json({ revoked: true })
     }
@@ -78,45 +129,50 @@ it('revokes via Collapsible PC Bridge -> DropdownMenu -> AlertDialog confirmatio
   render(<InternalInventoryConnections />)
   await screen.findByText('Office Android')
 
-  // Expand PC Bridge section to access bridge status and revoke action.
-  fireEvent.click(screen.getByRole('button', { name: /Koneksi PC Bridge/ }))
-  await screen.findByText('Terhubung')
+  // Open Computer Sheet -> click Putuskan -> cancel in AlertDialog.
+  fireEvent.click(screen.getByRole('button', { name: 'Pengaturan Computer Kantor Utama' }))
+  const sheet = await screen.findByRole('dialog')
+  fireEvent.click(within(sheet).getByRole('button', { name: 'Putuskan' }))
 
-  // Open DropdownMenu -> Cabut koneksi -> cancel in AlertDialog.
-  fireEvent.pointerDown(screen.getByRole('button', { name: 'Aksi koneksi Office PC' }), { button: 0, ctrlKey: false, pointerType: 'mouse' })
-  fireEvent.click(await screen.findByRole('menuitem', { name: 'Cabut koneksi' }))
   const dialog1 = await screen.findByRole('alertdialog')
-  expect(within(dialog1).getByText('Cabut koneksi Windows?')).toBeTruthy()
+  expect(within(dialog1).getByText('Cabut koneksi Kantor Utama?')).toBeTruthy()
   fireEvent.click(within(dialog1).getByRole('button', { name: 'Batal' }))
   expect(revoked).toBe(false)
   await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
 
-  // Reopen DropdownMenu -> Cabut koneksi -> confirm revoke.
-  fireEvent.pointerDown(screen.getByRole('button', { name: 'Aksi koneksi Office PC' }), { button: 0, ctrlKey: false, pointerType: 'mouse' })
-  fireEvent.click(await screen.findByRole('menuitem', { name: 'Cabut koneksi' }))
+  // Click Putuskan again -> confirm Cabut koneksi.
+  fireEvent.click(within(sheet).getByRole('button', { name: 'Putuskan' }))
   const dialog2 = await screen.findByRole('alertdialog')
   fireEvent.click(within(dialog2).getByRole('button', { name: 'Cabut koneksi' }))
 
-  await screen.findByText('Dicabut')
-  expect(screen.getByText('Belum ada HP Android yang terdeteksi.')).toBeTruthy()
+  await screen.findByText('Belum ada Computer yang terhubung.')
   expect(fetcher).toHaveBeenCalledWith(
     '/api/internal-inventory/connections',
     expect.objectContaining({ body: JSON.stringify({ action: 'revoke', bridgeId }) }),
   )
   await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
-  expect(screen.queryByText('Terhubung')).toBeNull()
 })
 
 it('hides previously loaded status when a later refresh is denied', async () => {
-  const fetcher = vi.fn(async () => Response.json({ connections: [row] }))
+  let denied = false
+  const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    if (url === '/api/internal-inventory/device-slots' && init?.method === 'POST') {
+      return Response.json({ ok: true, queuedDeviceIds: ['device'] })
+    }
+    if (denied && url === '/api/internal-inventory/connections') {
+      return new Response(null, { status: 403 })
+    }
+    return Response.json({ connections: [row] })
+  })
   vi.stubGlobal('fetch', fetcher)
   render(<InternalInventoryConnections />)
   await screen.findByText('Office Android')
-  fetcher.mockResolvedValue(new Response(null, { status: 403 }))
-  fireEvent.click(screen.getByRole('button', { name: 'Muat ulang koneksi' }))
+  denied = true
+  fireEvent.click(screen.getByRole('button', { name: 'Periksa Koneksi' }))
   await screen.findByText(/Status koneksi belum dapat dimuat/)
   expect(screen.queryByText('Office Android')).toBeNull()
-  expect(screen.queryByRole('button', { name: 'Aksi koneksi Office PC' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Pengaturan Computer Kantor Utama' })).toBeNull()
 })
 
 it('does not call stale inventory online and shows load failures without fabricating connection success', async () => {
@@ -133,12 +189,9 @@ it('does not call stale inventory online and shows load failures without fabrica
     ),
   )
   const view = render(<InternalInventoryConnections />)
-  await screen.findByText('Terputus')
-  expect(screen.queryByText('Aman · Terhubung')).toBeNull()
-
-  fireEvent.click(screen.getByRole('button', { name: /Koneksi PC Bridge/ }))
-  await screen.findByText('Offline')
-  expect(screen.queryByText('Terhubung')).toBeNull()
+  const notConnectedItems = await screen.findAllByText('Not connected')
+  expect(notConnectedItems.length).toBeGreaterThanOrEqual(2)
+  expect(screen.queryByText('Connected')).toBeNull()
   view.unmount()
 
   vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 403 })))
@@ -147,7 +200,7 @@ it('does not call stale inventory online and shows load failures without fabrica
   expect(screen.queryByText('Office Android')).toBeNull()
 })
 
-it('opens DeviceDetailSheet, validates & assigns a platform account slot, and unassigns via AlertDialog', async () => {
+it('opens DeviceDetailSheet, assigns a Combo 2 platform account via DropdownMenu, and unassigns via AlertDialog', async () => {
   if (!Element.prototype.hasPointerCapture) {
     Element.prototype.hasPointerCapture = () => false
   }
@@ -162,7 +215,7 @@ it('opens DeviceDetailSheet, validates & assigns a platform account slot, and un
       deviceState: 'device',
       deviceLastSeenAt: row.devices[0].lastSeenAt,
       bridgeId,
-      bridgeName: 'Office PC',
+      bridgeName: 'Kantor Utama',
       bridgeRevoked: false,
       platform: 'tiktok',
       slotNumber: 1,
@@ -218,7 +271,7 @@ it('opens DeviceDetailSheet, validates & assigns a platform account slot, and un
             deviceState: 'device',
             deviceLastSeenAt: row.devices[0].lastSeenAt,
             bridgeId,
-            bridgeName: 'Office PC',
+            bridgeName: 'Kantor Utama',
             bridgeRevoked: false,
             platform: 'tiktok',
             slotNumber: parsed.slotNumber ?? 2,
@@ -264,34 +317,25 @@ it('opens DeviceDetailSheet, validates & assigns a platform account slot, and un
 
   render(<InternalInventoryConnections />)
   await screen.findByText('@sliceoflivou')
-  expect(screen.getByText('Aman · Terhubung')).toBeTruthy()
 
-  // Open DeviceDetailSheet by clicking the HP card.
+  // Open DeviceDetailSheet by clicking the Mobile Phone card.
   fireEvent.click(screen.getByRole('button', { name: 'Detail perangkat Office Android' }))
   const sheet = await screen.findByRole('dialog')
 
-  // Validate required selection when submitting empty TikTok Slot 2.
-  const saveBtn = within(sheet).getByRole('button', { name: 'Simpan TikTok Slot 2' })
-  expect(saveBtn.hasAttribute('disabled')).toBe(false)
-  fireEvent.click(saveBtn)
-  expect(await within(sheet).findByText('Pilih akun TikTok untuk Slot 2 terlebih dahulu.')).toBeTruthy()
-
-  // Select @xyz in TikTok Slot 2 and submit.
-  fireEvent.click(within(sheet).getByRole('combobox', { name: 'Pilih akun TikTok Slot 2' }))
-  fireEvent.click(await screen.findByRole('option', { name: /@xyz/ }))
-  fireEvent.click(saveBtn)
+  // Select @xyz in TikTok Combo 2 via DropdownMenu.
+  const combo2Btn = within(sheet).getByRole('button', {
+    name: 'Pilih akun TikTok untuk Combo 2',
+  })
+  fireEvent.pointerDown(combo2Btn, { button: 0, ctrlKey: false, pointerType: 'mouse' })
+  fireEvent.click(await screen.findByRole('menuitemradio', { name: /@xyz/ }))
 
   await within(sheet).findByText('@xyz')
 
-  // Unassign @xyz via AlertDialog.
-  fireEvent.click(within(sheet).getByRole('button', { name: 'Lepas @xyz (TikTok) dari Office Android' }))
+  // Unassign @xyz via DropdownMenu -> AlertDialog.
+  fireEvent.pointerDown(combo2Btn, { button: 0, ctrlKey: false, pointerType: 'mouse' })
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Lepas tautan akun' }))
   const alertDialog = await screen.findByRole('alertdialog')
   fireEvent.click(within(alertDialog).getByRole('button', { name: 'Lepas akun' }))
 
-  await waitFor(() =>
-    expect(
-      within(sheet).queryByRole('button', { name: 'Lepas @xyz (TikTok) dari Office Android' }),
-    ).toBeNull(),
-  )
-  expect(within(sheet).getByRole('button', { name: 'Simpan TikTok Slot 2' })).toBeTruthy()
+  await waitFor(() => expect(within(sheet).queryByText('@xyz')).toBeNull())
 })

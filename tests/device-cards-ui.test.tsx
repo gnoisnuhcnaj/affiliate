@@ -11,7 +11,58 @@ import type {
 vi.mock('@/hooks/use-current-user', () => ({
   useCurrentUser: () => ({ user: { accountLevel: 'admin' } }),
 }))
-vi.mock('@/components/native-agent-access', () => ({ NativeAgentAccess: () => null }))
+
+// happy-dom cancels native Web Animations with rejected promises on cleanup.
+vi.mock('motion/react', async (original) => {
+  const React = await import('react')
+  const actual = await original<typeof import('motion/react')>()
+  const cache = new Map<
+    string,
+    React.ForwardRefExoticComponent<Record<string, unknown> & React.RefAttributes<unknown>>
+  >()
+  const motion = new Proxy(
+    {},
+    {
+      get: (_target, tag: string) => {
+        if (!cache.has(tag)) {
+          cache.set(
+            tag,
+            React.forwardRef(function MotionTestElement(props: Record<string, unknown>, ref) {
+              const clean = Object.fromEntries(
+                Object.entries(props).filter(
+                  ([key]) =>
+                    ![
+                      'initial',
+                      'animate',
+                      'exit',
+                      'transition',
+                      'layout',
+                      'layoutRoot',
+                      'layoutId',
+                      'layoutScroll',
+                      'variants',
+                      'custom',
+                      'whileHover',
+                      'whileTap',
+                      'onAnimationComplete',
+                    ].includes(key),
+                ),
+              )
+              return React.createElement(tag, { ...clean, ref })
+            }),
+          )
+        }
+        return cache.get(tag)
+      },
+    },
+  )
+  return {
+    ...actual,
+    motion,
+    AnimatePresence: ({ children }: { children: React.ReactNode }) => children,
+    useReducedMotion: () => true,
+  }
+})
 
 afterEach(() => {
   cleanup()
@@ -20,8 +71,8 @@ afterEach(() => {
 
 const bridgeId = 'b'.repeat(21)
 
-describe('InternalInventoryConnections Card-per-HP & DeviceDetailSheet UI', () => {
-  it('renders HP summary counters, Card-per-HP grid, opens technical Sheet Drawer, validates/assigns/unassigns platform slots, and queues manual check', async () => {
+describe('InternalInventoryConnections Wadah Grup & DeviceDetailSheet UI', () => {
+  it('renders Wadah Grup Computer container with online/offline Mobile Phone cards, opens Sheet without battery %, assigns/unassigns Combo accounts, and queues manual check', async () => {
     if (!Element.prototype.hasPointerCapture) {
       Element.prototype.hasPointerCapture = () => false
     }
@@ -35,7 +86,7 @@ describe('InternalInventoryConnections Card-per-HP & DeviceDetailSheet UI', () =
     const connections = [
       {
         id: bridgeId,
-        name: 'pc kantor galaxy',
+        name: 'Kantor Galaxy',
         paired: true,
         pairingExpiresAt: null,
         lastSeenAt: liveIso,
@@ -55,7 +106,7 @@ describe('InternalInventoryConnections Card-per-HP & DeviceDetailSheet UI', () =
         deviceState: 'device',
         deviceLastSeenAt: liveIso,
         bridgeId,
-        bridgeName: 'pc kantor galaxy',
+        bridgeName: 'Kantor Galaxy',
         bridgeRevoked: false,
         platform: 'tiktok',
         slotNumber: 1,
@@ -95,10 +146,10 @@ describe('InternalInventoryConnections Card-per-HP & DeviceDetailSheet UI', () =
       {
         deviceId: 'dev-s22',
         platform: 'shopee',
-        appInstalled: false,
-        loginState: 'app_missing',
+        appInstalled: true,
+        loginState: 'check_failed',
         activeHandle: null,
-        statusMessage: 'Aplikasi belum terpasang di HP',
+        statusMessage: 'Tombol tab profil berubah pasca update aplikasi',
         checkedAt: liveIso,
         updatedAt: liveIso,
       },
@@ -111,7 +162,7 @@ describe('InternalInventoryConnections Card-per-HP & DeviceDetailSheet UI', () =
         deviceState: 'device',
         deviceLastSeenAt: liveIso,
         bridgeId,
-        bridgeName: 'pc kantor galaxy',
+        bridgeName: 'Kantor Galaxy',
         bridgeRevoked: false,
         platform: 'tiktok',
         slotNumber: 1,
@@ -166,7 +217,7 @@ describe('InternalInventoryConnections Card-per-HP & DeviceDetailSheet UI', () =
               deviceState: 'device',
               deviceLastSeenAt: liveIso,
               bridgeId,
-              bridgeName: 'pc kantor galaxy',
+              bridgeName: 'Kantor Galaxy',
               bridgeRevoked: false,
               platform: 'facebook',
               slotNumber: 1,
@@ -235,36 +286,35 @@ describe('InternalInventoryConnections Card-per-HP & DeviceDetailSheet UI', () =
 
     render(<InternalInventoryConnections />)
 
-    // Top summary counters & 3 HP cards visible outside.
-    await screen.findByText('Total 3 HP')
-    expect(screen.getByText('1 Aman')).toBeTruthy()
-    expect(screen.getByText('2 Perlu Perhatian')).toBeTruthy()
+    // Wadah Grup Computer header & all 3 phones (including offline Redmi without any offline checkbox) are visible.
+    await screen.findByText('Kantor Galaxy')
+    expect(screen.queryByText(/Tampilkan HP offline/i)).toBeNull()
     expect(screen.getByText('S22 milik Abang')).toBeTruthy()
     expect(screen.getByText('A54 Studio')).toBeTruthy()
     expect(screen.getByText('Redmi Cadangan')).toBeTruthy()
-    expect(screen.getByText('Aman · Terhubung')).toBeTruthy()
-    expect(screen.getByText('Perlu Cek')).toBeTruthy()
-    expect(screen.getByText('Terputus')).toBeTruthy()
 
-    // PC bridge section is collapsed by default when HPs exist.
-    expect(screen.queryByRole('button', { name: 'Aksi koneksi pc kantor galaxy' })).toBeNull()
+    // Front card shows Calibrated on healthy platforms and Error on Shopee where check_failed occurred.
+    expect(screen.getAllByText('Calibrated').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Error').length).toBeGreaterThan(0)
 
-    // Click S22 card -> opens DeviceDetailSheet Drawer.
+    // Click S22 card -> opens Mobile Phone Sheet without battery percentage.
     fireEvent.click(screen.getByRole('button', { name: 'Detail perangkat S22 milik Abang' }))
     const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByText('84%')).toBeTruthy()
+    expect(within(dialog).queryByText('84%')).toBeNull()
     expect(within(dialog).getByText('24.0 GB')).toBeTruthy()
     expect(within(dialog).getByText('Siap (Terbuka)')).toBeTruthy()
 
-    // Empty slot validation: clicking "Simpan Slot" without selecting shows FieldError (never disabled).
-    const tiktokSlot2Submit = within(dialog).getByRole('button', { name: 'Simpan TikTok Slot 2' })
-    expect(tiktokSlot2Submit.hasAttribute('disabled')).toBe(false)
-    fireEvent.click(tiktokSlot2Submit)
-    expect(await within(dialog).findByText('Pilih akun TikTok untuk Slot 2 terlebih dahulu.')).toBeTruthy()
+    // Error platform in Kalibrasi shows Perlu kalibrasi + Agent-only calibration button (no manual calibration, no "Normal").
+    expect(within(dialog).getByText('Perlu kalibrasi')).toBeTruthy()
+    expect(within(dialog).getByRole('button', { name: /Kalibrasi via Agent/ })).toBeTruthy()
+    expect(within(dialog).queryByText('Normal')).toBeNull()
 
-    // 1-click auto-link suggestion for detected Facebook "Pucitaw Taw".
-    const autoLinkBtn = within(dialog).getByRole('button', { name: /Tautkan Pucitaw Taw/ })
-    fireEvent.click(autoLinkBtn)
+    // Bind Facebook "Pucitaw Taw" into Combo 1 via the Combo 1 DropdownMenu picker.
+    const fbCombo1Btn = within(dialog).getByRole('button', {
+      name: 'Pilih akun Facebook untuk Combo 1',
+    })
+    fireEvent.pointerDown(fbCombo1Btn, { button: 0, ctrlKey: false, pointerType: 'mouse' })
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: /Pucitaw Taw/ }))
     await waitFor(() =>
       expect(postActions).toContainEqual({
         action: 'assign_platform_account',
@@ -274,13 +324,14 @@ describe('InternalInventoryConnections Card-per-HP & DeviceDetailSheet UI', () =
       }),
     )
 
-    // Unassign TikTok @claryna.a via AlertDialog (never window.confirm).
-    const unassignBtn = await within(dialog).findByRole('button', {
-      name: 'Lepas @claryna.a (TikTok) dari S22 milik Abang',
+    // Unassign TikTok @claryna.a from Combo 1 via DropdownMenu -> AlertDialog confirmation.
+    const ttCombo1Btn = within(dialog).getByRole('button', {
+      name: 'Pilih akun TikTok untuk Combo 1',
     })
-    fireEvent.click(unassignBtn)
+    fireEvent.pointerDown(ttCombo1Btn, { button: 0, ctrlKey: false, pointerType: 'mouse' })
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Lepas tautan akun' }))
     const alertDialog = await screen.findByRole('alertdialog')
-    expect(within(alertDialog).getByText('Lepas akun dari HP?')).toBeTruthy()
+    expect(within(alertDialog).getByText('Lepas akun dari Mobile Phone?')).toBeTruthy()
     fireEvent.click(within(alertDialog).getByRole('button', { name: 'Lepas akun' }))
     await waitFor(() =>
       expect(postActions).toContainEqual({
@@ -289,8 +340,8 @@ describe('InternalInventoryConnections Card-per-HP & DeviceDetailSheet UI', () =
       }),
     )
 
-    // Queue manual check from inside Drawer.
-    fireEvent.click(within(dialog).getByRole('button', { name: /Cek & Deteksi Akun di HP Ini/ }))
+    // Queue manual check from Combo 1 "Cek Ulang" button inside Sheet.
+    fireEvent.click(within(dialog).getByRole('button', { name: /Cek Ulang/ }))
     await waitFor(() =>
       expect(postActions).toContainEqual({
         action: 'queue_device_check',
