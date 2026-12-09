@@ -5,7 +5,7 @@ import type { DbConnection } from '@/db'
 import { memberToView } from './api-team'
 import { hasPagePermission } from './pages'
 import type { DiscussionUnreadAuthor } from './creator-space-types'
-import { appSettings, creators, creatorSpaceDiscussionMessages as messages, creatorSpaceDiscussionReads as reads, creatorSpaceSubmissionRevisions as revisions, creatorSpaceSubmissions as submissions, creatorPortalProfiles, teamMembers } from '@/db/schema'
+import { appSettings, creators, creatorSpaceDiscussionFollowers as followers, creatorSpaceDiscussionMessages as messages, creatorSpaceDiscussionReads as reads, creatorSpaceSubmissionRevisions as revisions, creatorSpaceSubmissions as submissions, creatorPortalProfiles, teamMembers } from '@/db/schema'
 
 export interface DiscussionViewer { kind: 'staff' | 'creator'; id: string }
 export interface UnreadDiscussion { unreadDiscussionCount: number; firstUnreadRevisionId: string | null; unreadDiscussionAuthors: DiscussionUnreadAuthor[] }
@@ -22,12 +22,61 @@ export async function unreadDiscussionCounts(db: DbConnection, submissionIds: st
   const result = new Map<string, UnreadDiscussion>()
   if (!submissionIds.length) return result
   const start = await baseline(db), key = discussionPrincipalKey(viewer.kind, viewer.id)
-  const rows = await db.select({ submissionId: messages.submissionId, revisionId: messages.sourceRevisionId, authorKind: messages.authorKind, staffId: messages.staffId, creatorProfileId: messages.creatorProfileId, authorName: messages.authorName, count: sql<number>`count(*)::integer`, firstOrdinal: sql<number>`min(${messages.ordinal})` }).from(messages)
+  const lastStaff = db
+    .select({
+      submissionId: messages.submissionId,
+      maxOrdinal: sql<number>`max(${messages.ordinal})`.as('max_staff_ordinal'),
+    })
+    .from(messages)
+    .where(and(inArray(messages.submissionId, submissionIds), eq(messages.authorKind, 'staff')))
+    .groupBy(messages.submissionId)
+    .as('last_staff')
+
+  const baseQuery = db
+    .select({
+      submissionId: messages.submissionId,
+      revisionId: messages.sourceRevisionId,
+      authorKind: messages.authorKind,
+      staffId: messages.staffId,
+      creatorProfileId: messages.creatorProfileId,
+      authorName: messages.authorName,
+      count: sql<number>`count(*)::integer`,
+      firstOrdinal: sql<number>`min(${messages.ordinal})`,
+    })
+    .from(messages)
     .innerJoin(submissions, eq(submissions.id, messages.submissionId))
     .leftJoin(reads, and(eq(reads.revisionId, messages.sourceRevisionId), eq(reads.viewerKey, key)))
-    .where(and(inArray(messages.submissionId, submissionIds), ne(messages.authorKey, key), gt(messages.ordinal, start), sql`${messages.ordinal} > coalesce(${reads.lastReadOrdinal}, 0)`, ...(viewer.kind === 'creator' ? [eq(submissions.creatorProfileId, viewer.id)] : [])))
-    .groupBy(messages.submissionId, messages.sourceRevisionId, messages.authorKind, messages.staffId, messages.creatorProfileId, messages.authorName)
-    .orderBy(asc(sql`min(${messages.ordinal})`))
+
+  const rows = viewer.kind === 'staff'
+    ? await baseQuery
+        .leftJoin(followers, and(eq(followers.submissionId, messages.submissionId), eq(followers.staffId, viewer.id)))
+        .leftJoin(lastStaff, eq(lastStaff.submissionId, messages.submissionId))
+        .where(and(
+          inArray(messages.submissionId, submissionIds),
+          ne(messages.authorKey, key),
+          gt(messages.ordinal, start),
+          sql`${messages.ordinal} > coalesce(${reads.lastReadOrdinal}, 0)`,
+          sql`(
+            (${followers.staffId} is not null and ${messages.ordinal} > ${followers.afterOrdinal})
+            or (
+              ${followers.staffId} is null
+              and ${messages.authorKind} = 'freelancer'
+              and ${messages.ordinal} > coalesce(${lastStaff.maxOrdinal}, 0)
+            )
+          )`,
+        ))
+        .groupBy(messages.submissionId, messages.sourceRevisionId, messages.authorKind, messages.staffId, messages.creatorProfileId, messages.authorName)
+        .orderBy(asc(sql`min(${messages.ordinal})`))
+    : await baseQuery
+        .where(and(
+          inArray(messages.submissionId, submissionIds),
+          ne(messages.authorKey, key),
+          gt(messages.ordinal, start),
+          sql`${messages.ordinal} > coalesce(${reads.lastReadOrdinal}, 0)`,
+          eq(submissions.creatorProfileId, viewer.id),
+        ))
+        .groupBy(messages.submissionId, messages.sourceRevisionId, messages.authorKind, messages.staffId, messages.creatorProfileId, messages.authorName)
+        .orderBy(asc(sql`min(${messages.ordinal})`))
   for (const row of rows) {
     const current = result.get(row.submissionId) ?? { unreadDiscussionCount: 0, firstUnreadRevisionId: row.revisionId, unreadDiscussionAuthors: [] }
     const kind = canonicalDiscussionKind(row.authorKind)
