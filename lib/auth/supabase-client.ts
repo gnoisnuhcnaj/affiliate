@@ -139,9 +139,19 @@ export function createAuthProvider(config: SupabaseRuntimeConfig, transport: typ
     async user(accessToken: string) {
       try {
         const { data, error } = await client().auth.getUser(accessToken)
-        if (error || !data.user) throw new AuthProviderError('unavailable')
+        if (error) {
+          const rejected = error.code !== 'provider_unavailable' && (
+            error.status === 401 || error.status === 403 ||
+            ['bad_jwt', 'session_not_found', 'user_not_found', 'user_banned', 'invalid_credentials', 'no_authorization'].includes(error.code ?? '')
+          )
+          throw new AuthProviderError(rejected ? 'invalid_credentials' : 'unavailable')
+        }
+        if (!data.user) throw new AuthProviderError('unavailable')
         return { subject: data.user.id }
-      } catch { throw new AuthProviderError('unavailable') }
+      } catch (error) {
+        if (error instanceof AuthProviderError) throw error
+        throw new AuthProviderError('unavailable')
+      }
     },
     async logout(accessToken: string) {
       try {

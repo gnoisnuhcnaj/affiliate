@@ -546,13 +546,15 @@ export function CreatorSpaceLiquidDiscussion({
     submission.id,
   ])
 
+  const revisionId = revision?.id ?? null
+
   const loadMessages = useCallback(
     async (older?: string, signal?: AbortSignal) => {
-      if (!revision) return
+      if (!revisionId) return
       const version = ++messageRequestVersionRef.current
       try {
         const response = await fetch(
-          `${base}/${submission.id}/messages?revisionId=${encodeURIComponent(revision.id)}${older ? `&cursor=${encodeURIComponent(older)}` : ''}`,
+          `${base}/${submission.id}/messages?revisionId=${encodeURIComponent(revisionId)}${older ? `&cursor=${encodeURIComponent(older)}` : ''}`,
           { signal },
         )
         if (!response.ok) throw new Error('failed')
@@ -577,7 +579,7 @@ export function CreatorSpaceLiquidDiscussion({
           while (next && !visited.has(next)) {
             visited.add(next)
             const prevRes = await fetch(
-              `${base}/${submission.id}/messages?revisionId=${encodeURIComponent(revision.id)}&cursor=${encodeURIComponent(next)}`,
+              `${base}/${submission.id}/messages?revisionId=${encodeURIComponent(revisionId)}&cursor=${encodeURIComponent(next)}`,
               { signal },
             )
             if (!prevRes.ok) throw new Error('failed')
@@ -654,16 +656,16 @@ export function CreatorSpaceLiquidDiscussion({
         ) {
           toast.error(
             'Diskusi tidak dapat dibaca. Coba buka ulang Diskusi.',
-            { id: `discussion-load:${submission.id}:${revision.id}` },
+            { id: `discussion-load:${submission.id}:${revisionId}` },
           )
         }
       }
     },
-    [base, revision, submission.id],
+    [base, revisionId, submission.id],
   )
 
   useEffect(() => {
-    if (!active || !revision) return
+    if (!active || !revisionId) return
     const controller = new AbortController()
     void loadMessages(undefined, controller.signal)
     const onFocus = () => void loadMessages(undefined, controller.signal)
@@ -672,7 +674,7 @@ export function CreatorSpaceLiquidDiscussion({
       controller.abort()
       window.removeEventListener('focus', onFocus)
     }
-  }, [active, loadMessages, realtimeVersion, revision, submission.revision])
+  }, [active, loadMessages, realtimeVersion, revisionId, submission.revision])
 
   useLayoutEffect(() => {
     const viewport = timelineRef.current
@@ -706,7 +708,7 @@ export function CreatorSpaceLiquidDiscussion({
     const newest = messages.at(-1)
     if (
       !viewport ||
-      !revision ||
+      !revisionId ||
       !newest ||
       jumping ||
       acknowledgedMessageRef.current === newest.id
@@ -756,17 +758,25 @@ export function CreatorSpaceLiquidDiscussion({
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
-                revisionId: revision.id,
+                revisionId,
                 throughMessageId: newest.id,
               }),
               signal: controller.signal,
             },
           )
           if (res.ok && !controller.signal.aborted) {
+            const result: { advanced?: boolean } | null = await res
+              .json()
+              .catch(() => null)
             acknowledged = true
             acknowledgedMessageRef.current = newest.id
-            readCallbackRef.current?.()
-            notifyCreatorSpaceUnreadSync()
+            if (result?.advanced !== false) {
+              if (readCallbackRef.current) {
+                readCallbackRef.current()
+              } else {
+                notifyCreatorSpaceUnreadSync()
+              }
+            }
           }
         } catch {
           /* retry on next visibility/scroll event */
@@ -793,7 +803,7 @@ export function CreatorSpaceLiquidDiscussion({
       window.removeEventListener('scroll', check, true)
       document.removeEventListener('visibilitychange', check)
     }
-  }, [active, base, jumping, messages, revision, submission.id])
+  }, [active, base, jumping, messages, revisionId, submission.id])
 
   // Quote Jump (`jumpToMessage`)
   const revealMessage = useCallback((id: string, behavior: ScrollBehavior) => {

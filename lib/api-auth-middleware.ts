@@ -38,6 +38,21 @@ function unauthorized(): NextResponse {
   return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 }
 
+function providerUnavailable(): NextResponse {
+  return NextResponse.json({ error: 'Layanan autentikasi tidak tersedia' }, { status: 503 })
+}
+
+async function resolveStaffOrUnavailable(
+  db: NonNullable<Awaited<ReturnType<typeof getDbOrThrow>>>,
+  token: string | undefined,
+): Promise<{ ok: true; member: Awaited<ReturnType<typeof resolveStaffToken>> } | { ok: false; response: NextResponse }> {
+  try {
+    return { ok: true, member: await resolveStaffToken(db, token) }
+  } catch {
+    return { ok: false, response: providerUnavailable() }
+  }
+}
+
 function forbidden(): NextResponse {
   return NextResponse.json({ error: 'Akses ditolak — peran Anda tidak mencukupi' }, { status: 403 })
 }
@@ -53,7 +68,9 @@ export async function requireRoleWithToken(
   token: string | undefined,
   db: NonNullable<Awaited<ReturnType<typeof getDbOrThrow>>>,
 ): Promise<RoleGate> {
-  const member = await resolveStaffToken(db, token).catch(() => null)
+  const resolved = await resolveStaffOrUnavailable(db, token)
+  if (!resolved.ok) return resolved
+  const member = resolved.member
   if (!member) return { ok: false, response: unauthorized() }
   if (ROLE_RANK[member.role] < ROLE_RANK[minimum]) return { ok: false, response: forbidden() }
   return { ok: true, member, role: member.role }
@@ -103,7 +120,9 @@ export async function requirePagePermission(page: string, minimum: PagePermissio
   }
   const token = (await cookies()).get(SESSION_COOKIE)?.value
   const db = await getDbOrThrow()
-  const member = await resolveStaffToken(db, token).catch(() => null)
+  const resolved = await resolveStaffOrUnavailable(db, token)
+  if (!resolved.ok) return resolved
+  const member = resolved.member
   if (!member) return { ok: false, response: unauthorized() }
   if (!hasPagePermission(member, page, minimum)) return { ok: false, response: forbidden() }
   return { ok: true, member, role: member.role }
@@ -116,7 +135,9 @@ export async function requirePagePermissionWithToken(
   token: string | undefined,
   db: NonNullable<Awaited<ReturnType<typeof getDbOrThrow>>>,
 ): Promise<RoleGate> {
-  const member = await resolveStaffToken(db, token).catch(() => null)
+  const resolved = await resolveStaffOrUnavailable(db, token)
+  if (!resolved.ok) return resolved
+  const member = resolved.member
   if (!member) return { ok: false, response: unauthorized() }
   if (!hasPagePermission(member, page, minimum)) return { ok: false, response: forbidden() }
   return { ok: true, member, role: member.role }
@@ -131,7 +152,9 @@ export async function requireFounder(): Promise<RoleGate> {
   }
   const token = (await cookies()).get(SESSION_COOKIE)?.value
   const db = await getDbOrThrow()
-  const member = await resolveStaffToken(db, token).catch(() => null)
+  const resolved = await resolveStaffOrUnavailable(db, token)
+  if (!resolved.ok) return resolved
+  const member = resolved.member
   if (!member) return { ok: false, response: unauthorized() }
   try {
     const config = readAuthRuntimeConfig(process.env)
@@ -148,7 +171,9 @@ export async function requireFounderWithToken(
   token: string | undefined,
   db: NonNullable<Awaited<ReturnType<typeof getDbOrThrow>>>,
 ): Promise<RoleGate> {
-  const member = await resolveStaffToken(db, token).catch(() => null)
+  const resolved = await resolveStaffOrUnavailable(db, token)
+  if (!resolved.ok) return resolved
+  const member = resolved.member
   if (!member) return { ok: false, response: unauthorized() }
   try {
     const config = readAuthRuntimeConfig(process.env)
@@ -175,7 +200,9 @@ export async function resolveSessionMember(): Promise<{
   }
   const token = (await cookies()).get(SESSION_COOKIE)?.value
   const db = await getDbOrThrow()
-  const member = await resolveStaffToken(db, token).catch(() => null)
+  const resolved = await resolveStaffOrUnavailable(db, token)
+  if (!resolved.ok) return { member: null, response: resolved.response }
+  const member = resolved.member
   if (!member) return { member: null, response: unauthorized() }
   return { member, response: null }
 }

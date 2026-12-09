@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createTestDb } from './helpers/test-db'
 import { eq } from 'drizzle-orm'
-import { requireRoleWithToken } from '@/lib/api-auth-middleware'
+import { requirePagePermissionWithToken, requireRoleWithToken } from '@/lib/api-auth-middleware'
+import { AuthProviderError } from '@/lib/auth/supabase-client'
 import { readOpaqueSession } from '@/lib/auth/session-store'
 import { iamApplications, iamGrants, iamIdentities, iamMemberships, iamOrganizations, iamPrincipalMappings, teamMembers } from '@/db/schema'
 import { loginStaff, loginCreator } from '@/lib/auth/login-service'
@@ -93,5 +94,35 @@ describe('runtime plus database integration with MOCKED provider', () => {
     expect(await loginStaff(db, 'editor', 'synthetic-password')).toEqual({ status: 'invalid_credentials' })
     mocks.password.mockRejectedValueOnce(new Error('provider outage'))
     expect(await loginStaff(db, 'editor', 'synthetic-password')).toEqual({ status: 'unavailable' })
+  })
+
+  it('coalesces concurrent session resolutions into one provider lookup and returns 503 instead of 401 on transient provider outage', async () => {
+    const result = await loginStaff(db, 'editor', 'synthetic-password')
+    if (result.status !== 'authenticated') throw new Error('Expected authenticated')
+    mocks.user.mockClear()
+
+    let releaseUser: (() => void) | undefined
+    mocks.user.mockImplementationOnce(
+      () => new Promise<{ subject: string }>((resolve) => { releaseUser = () => resolve({ subject }) }),
+    )
+    const concurrent = Promise.all(
+      Array.from({ length: 8 }, () => requirePagePermissionWithToken('/creator-space', 'view', result.token, db)),
+    )
+    await vi.waitFor(() => expect(releaseUser).toBeDefined())
+    releaseUser?.()
+    const gates = await concurrent
+    expect(gates.every((g) => g.ok)).toBe(true)
+    expect(mocks.user).toHaveBeenCalledOnce()
+
+    // Transient provider outage returns 503 (never 401 auto-logout), while invalid_credentials returns 401
+    mocks.user.mockRejectedValueOnce(new AuthProviderError('unavailable'))
+    const outageGate = await requirePagePermissionWithToken('/creator-space', 'view', result.token, db)
+    expect(outageGate.ok).toBe(false)
+    if (!outageGate.ok) expect(outageGate.response.status).toBe(503)
+
+    mocks.user.mockRejectedValueOnce(new AuthProviderError('invalid_credentials'))
+    const rejectedGate = await requirePagePermissionWithToken('/creator-space', 'view', result.token, db)
+    expect(rejectedGate.ok).toBe(false)
+    if (!rejectedGate.ok) expect(rejectedGate.response.status).toBe(401)
   })
 })

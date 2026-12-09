@@ -22,9 +22,15 @@ export async function creatorSpaceStream(request: Request, mode: 'staff' | 'crea
       return identity ? { ownerId: identity.id } : null
     }
     const gate = await requirePagePermissionWithToken('/creator-space', 'view', token, db)
+    if (!gate.ok && gate.response.status >= 500) throw new Error('auth_unavailable')
     return gate.ok ? { ownerId: null, staffId: gate.member.id } : null
   }
-  const principal = await authorize()
+  let principal: { ownerId: string | null; staffId?: string } | null
+  try {
+    principal = await authorize()
+  } catch {
+    return NextResponse.json({ error: 'Layanan autentikasi tidak tersedia' }, { status: 503 })
+  }
   if (!principal) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
   let stop: (() => void) | undefined
   let heartbeat: ReturnType<typeof setInterval> | undefined

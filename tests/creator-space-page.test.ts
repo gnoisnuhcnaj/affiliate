@@ -57,4 +57,34 @@ describe('unified Creator Space page', () => {
       vi.unstubAllEnvs()
     }
   })
+
+  it('keeps an authenticated staff member without Creator Space permission signed in via page access fallback instead of redirecting to Creator login', async () => {
+    vi.stubEnv('SESSION_SECRET', 'test-session-secret-with-at-least-32-chars')
+    try {
+      mocks.cookie.mockImplementation((name: string) =>
+        name === 'dash_session' ? { value: 'staff-token' } : undefined
+      )
+      mocks.freelancer.mockResolvedValue({ ok: false, response: new Response(null, { status: 401 }) })
+      mocks.staff.mockResolvedValue({ ok: false, response: new Response(null, { status: 403 }) })
+      mocks.access.mockImplementation(async () => { throw new Error('redirect:/content') })
+      await expect(Page({ searchParams: Promise.resolve({}) })).rejects.toThrow('redirect:/content')
+      expect(mocks.access).toHaveBeenCalledWith('/creator-space')
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('redirects an expired staff-only cookie to staff login instead of creator login', async () => {
+    vi.stubEnv('SESSION_SECRET', 'test-session-secret-with-at-least-32-chars')
+    try {
+      mocks.cookie.mockImplementation((name: string) =>
+        name === 'dash_session' ? { value: 'expired-staff-token' } : undefined
+      )
+      mocks.freelancer.mockResolvedValue({ ok: false, response: new Response(null, { status: 401 }) })
+      mocks.staff.mockResolvedValue({ ok: false, response: new Response(null, { status: 401 }) })
+      await expect(Page({ searchParams: Promise.resolve({}) })).rejects.toThrow('redirect:/login?next=/creator-space')
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
 })

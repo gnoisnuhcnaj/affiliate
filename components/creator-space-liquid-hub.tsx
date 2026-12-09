@@ -377,17 +377,20 @@ export function CreatorSpaceLiquidHub({
       ? detailEntry.data
       : null
 
-  // Fetch `detail` (`revisions` + `reviews`) whenever `selectedRow` or `realtimeVersion` updates
+  // Fetch `detail` (`revisions` + `reviews`) whenever `selectedRow` ID/revision or `realtimeVersion` updates
+  const selectedSubmissionId = selectedRow?.id ?? null
+  const selectedSubmissionRevision = selectedRow?.revision ?? null
+
   const loadDetail = useCallback(
-    async (target: CreatorSpaceSubmissionView, signal?: AbortSignal) => {
+    async (submissionId: string, signal?: AbortSignal) => {
       const reqVersion = ++detailReqVersionRef.current
       setDetailLoading(true)
       try {
-        const res = await fetch(`${base}/${target.id}`, { signal })
+        const res = await fetch(`${base}/${submissionId}`, { signal })
         if (!res.ok) throw new Error('failed')
         const value: CreatorSpaceSubmissionDetail = await res.json()
         if (signal?.aborted || reqVersion !== detailReqVersionRef.current) return
-        setDetailEntry({ submissionId: target.id, data: value })
+        setDetailEntry({ submissionId, data: value })
         setActiveRevisionId((prev) =>
           value.revisions.some((item) => item.id === prev)
             ? prev
@@ -408,20 +411,19 @@ export function CreatorSpaceLiquidHub({
   )
 
   useEffect(() => {
-    if (!selectedRow) {
+    if (!selectedSubmissionId) {
       setDetailError('')
       setDetailLoading(false)
       return
     }
     const controller = new AbortController()
-    void loadDetail(selectedRow, controller.signal)
+    void loadDetail(selectedSubmissionId, controller.signal)
     return () => controller.abort()
   }, [
     loadDetail,
     realtimeVersion,
-    selectedRow,
-    selectedRow?.id,
-    selectedRow?.revision,
+    selectedSubmissionId,
+    selectedSubmissionRevision,
   ])
 
   // Apply target revision from `discussionRequest` once detail loads
@@ -1157,7 +1159,7 @@ export function CreatorSpaceLiquidHub({
                     activeRevision={activeRevision}
                     detailLoading={detailLoading}
                     detailError={detailError}
-                    onRetryDetail={() => void loadDetail(selectedRow)}
+                    onRetryDetail={() => void loadDetail(selectedRow.id)}
                     allowAnnotate={false}
                     discussionOpen={false}
                     unreadCount={getSubmissionUnreadCount(selectedRow)}
@@ -1391,7 +1393,7 @@ export function CreatorSpaceLiquidHub({
                           activeRevision={activeRevision}
                           detailLoading={detailLoading}
                           detailError={detailError}
-                          onRetryDetail={() => void loadDetail(selectedRow)}
+                          onRetryDetail={() => void loadDetail(selectedRow.id)}
                           allowAnnotate={
                             !!activeRevision &&
                             activeRevision.sequence ===
@@ -1802,7 +1804,7 @@ export function CreatorSpaceLiquidHub({
               activeRevision={activeRevision}
               detailLoading={detailLoading}
               detailError={detailError}
-              onRetryDetail={() => void loadDetail(selectedRow)}
+              onRetryDetail={() => void loadDetail(selectedRow.id)}
               allowAnnotate={
                 !!activeRevision &&
                 activeRevision.sequence === selectedRow.latestSequence

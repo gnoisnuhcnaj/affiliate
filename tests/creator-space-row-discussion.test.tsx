@@ -324,4 +324,78 @@ describe('Creator Space Liquid Glass row selection and unread discussion', () =>
       screen.queryByRole('dialog', { name: `Diskusi ${row.submissionCode}` }),
     ).toBeNull()
   })
+
+  it('does not trigger redundant list/detail/messages reload storms when opening an already-read discussion', async () => {
+    const alreadyRead: CreatorSpaceSubmissionView = {
+      ...row,
+      unreadDiscussionCount: 0,
+      firstUnreadRevisionId: null,
+      unreadDiscussionAuthors: [],
+    }
+    const calls: string[] = []
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      calls.push(url)
+      if (url.includes('/api/creator-space/review?offset=')) {
+        return response({ submissions: [alreadyRead] })
+      }
+      if (url.includes('/messages/read')) {
+        return response({ advanced: false })
+      }
+      if (url.includes('/messages')) {
+        return response({
+          messages: [
+            {
+              id: 'msg-1',
+              ordinal: 1,
+              sequence: 2,
+              authorKind: 'creator',
+              authorName: 'Creator A',
+              body: 'Halo tim',
+              createdAt: '2026-10-25T01:00:00.000Z',
+              isOwn: false,
+              replyTo: null,
+            },
+          ],
+          nextCursor: null,
+        })
+      }
+      if (url.endsWith(`/api/creator-space/review/${alreadyRead.id}`)) {
+        return response({
+          submission: alreadyRead,
+          revisions: [
+            {
+              id: 'latest-revision',
+              sequence: 2,
+              driveUrl: alreadyRead.driveUrl,
+              title: alreadyRead.title,
+              brand: alreadyRead.brand,
+              completedOn: null,
+              createdAt: alreadyRead.createdAt,
+            },
+          ],
+          reviews: [],
+        })
+      }
+      throw new Error(`Unexpected request: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    render(<CreatorSpaceReviewPanel canRegister={false} products={[]} members={[]} />)
+
+    const discussBtn = await screen.findByRole('button', {
+      name: `Buka diskusi ${alreadyRead.submissionCode}`,
+    })
+    calls.length = 0
+    fireEvent.click(discussBtn)
+
+    await screen.findByText('Halo tim')
+    await new Promise((r) => setTimeout(r, 380))
+
+    const detailCalls = calls.filter((u) => u.endsWith(`/api/creator-space/review/${alreadyRead.id}`))
+    const messageCalls = calls.filter((u) => u.includes('/messages?'))
+    const listReloadCalls = calls.filter((u) => u.includes('/api/creator-space/review?offset='))
+    expect(detailCalls).toHaveLength(1)
+    expect(messageCalls).toHaveLength(1)
+    expect(listReloadCalls).toHaveLength(0)
+  })
 })

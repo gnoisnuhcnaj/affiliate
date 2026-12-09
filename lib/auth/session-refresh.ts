@@ -17,7 +17,9 @@ export async function refreshOpaqueSession(db: DbConnection, token: string | und
   if (!session) return null
   if (Date.parse(session.row.accessExpiresAt) > Date.now() + 30_000) return session
   const waitForOwner = async () => {
-    for (let attempt = 0; attempt < 50; attempt++) {
+    // Must exceed provider TIMEOUT_MS (10s) so concurrent requests do not fail
+    // closed with 401 while a slow but valid token refresh exchange succeeds.
+    for (let attempt = 0; attempt < 150; attempt++) {
       const current = await readOpaqueSession(db, token, scope)
       if (!current) return null
       if (!current.row.refreshLease && Date.parse(current.row.accessExpiresAt) > Date.now() + 30_000) return current

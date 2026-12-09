@@ -7,7 +7,7 @@ import { normalizeUsername } from '@/lib/staff-auth'
 import { parseSessionToken } from '@/lib/dashboard-auth'
 import { readAuthRuntimeConfig } from './runtime-config'
 import { createAuthProvider, AuthProviderError } from './supabase-client'
-import { createOpaqueSession, isOpaqueSessionToken, readOpaqueSession, revokeOpaqueSession } from './session-store'
+import { createOpaqueSession, hashSessionToken, isOpaqueSessionToken, readOpaqueSession, revokeOpaqueSession } from './session-store'
 import { refreshOpaqueSession } from './session-refresh'
 import { resolveStaffApplicationAccess } from './identity-store'
 import type { AuthRealm } from './provider'
@@ -21,19 +21,41 @@ export async function hasPrincipalEnrollment(db: DbConnection, realm: AuthRealm,
     .where(and(eq(column, principalId), eq(iamPrincipalMappings.realm, realm))).limit(1)).length > 0
 }
 
+const inFlightProviderSessions = new WeakMap<object, Map<string, Promise<Awaited<ReturnType<typeof readOpaqueSession>>>>>()
+
 export async function resolveProviderSession(db: DbConnection, token: string | undefined, realm: AuthRealm) {
   if (!isOpaqueSessionToken(token)) return null
   const config = readAuthRuntimeConfig(process.env)
   if (config.provider !== 'supabase') return null
-  const provider = createAuthProvider(config)
-  const session = await refreshOpaqueSession(db, token, { ...config, realm }, provider.refresh)
-  if (!session) return null
-  // getUser confirms provider identity, not immediate upstream session revocation.
-  // Local revocation/grants are authoritative; remote logout bounds are documented.
-  const user = await provider.user(session.envelope.accessToken)
-  if (user.subject !== session.subject) return null
-  // Re-read local revocation/grants after the network round trip too.
-  return readOpaqueSession(db, token, { ...config, realm })
+  const key = `${realm}:${hashSessionToken(token)}`
+  let bucket = inFlightProviderSessions.get(db)
+  if (!bucket) {
+    bucket = new Map()
+    inFlightProviderSessions.set(db, bucket)
+  }
+  const existing = bucket.get(key)
+  if (existing) return existing
+
+  const run = (async () => {
+    const provider = createAuthProvider(config)
+    const session = await refreshOpaqueSession(db, token, { ...config, realm }, provider.refresh)
+    if (!session) return null
+    // getUser confirms provider identity, not immediate upstream session revocation.
+    // Local revocation/grants are authoritative; remote logout bounds are documented.
+    try {
+      const user = await provider.user(session.envelope.accessToken)
+      if (user.subject !== session.subject) return null
+    } catch (error) {
+      if (error instanceof AuthProviderError && error.kind === 'invalid_credentials') return null
+      throw error
+    }
+    // Re-read local revocation/grants after the network round trip too.
+    return readOpaqueSession(db, token, { ...config, realm })
+  })().finally(() => {
+    if (bucket?.get(key) === run) bucket.delete(key)
+  })
+  bucket.set(key, run)
+  return run
 }
 
 export async function resolveStaffToken(db: DbConnection, token: string | undefined) {

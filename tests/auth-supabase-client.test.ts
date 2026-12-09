@@ -232,4 +232,12 @@ describe('official SDK server-only provider transport', () => {
     await expect(createAuthProvider(config, transport).refresh('synthetic-refresh')).rejects.toMatchObject({ kind: 'unavailable' })
     expect(transport).toHaveBeenCalledOnce()
   })
+
+  it('distinguishes rejected access tokens (invalid_credentials) from transient provider unavailability on user lookup', async () => {
+    const rejectedTransport = vi.fn().mockResolvedValue(Response.json({ error_code: 'bad_jwt', msg: 'invalid JWT' }, { status: 401 }))
+    await expect(createAuthProvider(config, rejectedTransport).user('expired-access')).rejects.toMatchObject({ kind: 'invalid_credentials' })
+
+    const outageTransport = vi.fn().mockResolvedValue(new Response('gateway timeout', { status: 503 }))
+    await expect(createAuthProvider(config, outageTransport).user('valid-access')).rejects.toMatchObject({ kind: 'unavailable' })
+  })
 })

@@ -47,6 +47,12 @@ export default async function CreatorSpacePage({ searchParams }: { searchParams:
         }
         return <CreatorPortalShell name={creator.identity.name} defaultOpen={defaultSidebarOpen}><CreatorSpacePortal name={creator.identity.name} preferenceUserId={`creator:${creator.identity.id}`} /></CreatorPortalShell>
       }
+      if (staff.response?.status === 403) {
+        await requirePageAccess('/creator-space')
+      }
+      if (!jar.get(CREATOR_PORTAL_COOKIE)) {
+        redirect('/login?next=/creator-space')
+      }
     }
     redirect('/creator-space/login')
   }

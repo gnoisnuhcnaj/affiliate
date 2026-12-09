@@ -14,7 +14,7 @@ import { sameOriginMutation } from './auth/request-security'
 
 export async function creatorPortalIdentity(db: DbConnection, token: string | undefined) {
   if (isOpaqueSessionToken(token)) {
-    const provider = await resolveProviderSession(db, token, 'creator').catch(() => null)
+    const provider = await resolveProviderSession(db, token, 'creator')
     if (!provider) return null
     const [row] = await db.select({ profile: creatorPortalProfiles, name: creators.name }).from(creatorPortalProfiles)
       .innerJoin(creators, eq(creators.id, creatorPortalProfiles.creatorId)).where(eq(creatorPortalProfiles.id, provider.principalId)).limit(1)
@@ -33,10 +33,14 @@ export async function authenticateCreatorPortal(db: DbConnection, username: stri
 }
 export async function requireCreatorPortal() {
   if (!sessionSecret()) return { ok: false as const, response: NextResponse.json({ error: 'Login Creator Space belum dikonfigurasi di server' }, { status: 503 }) }
-  const db = await getDbOrThrow()
-  const identity = await creatorPortalIdentity(db, (await cookies()).get(CREATOR_PORTAL_COOKIE)?.value)
-  if (!identity) return { ok: false as const, response: NextResponse.json({ error: 'unauthorized' }, { status: 401 }) }
-  return { ok: true as const, identity, db }
+  try {
+    const db = await getDbOrThrow()
+    const identity = await creatorPortalIdentity(db, (await cookies()).get(CREATOR_PORTAL_COOKIE)?.value)
+    if (!identity) return { ok: false as const, response: NextResponse.json({ error: 'unauthorized' }, { status: 401 }) }
+    return { ok: true as const, identity, db }
+  } catch {
+    return { ok: false as const, response: NextResponse.json({ error: 'Layanan autentikasi tidak tersedia' }, { status: 503 }) }
+  }
 }
 export function checkCreatorPortalOrigin(request: Request): NextResponse | null {
   if (!sameOriginMutation(request)) return NextResponse.json({ error: 'Origin ditolak' }, { status: 403 })
