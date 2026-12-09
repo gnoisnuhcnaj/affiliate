@@ -126,3 +126,4 @@ Indeks seluruh keputusan arsitektur **Affiliate LivouGroup** (`ADR-0001` sampai 
 | [ADR-0014](0014-pemisahan-lingkungan-dev-produksi.md) | Pemisahan lingkungan development dan produksi | Diterima |
 | [ADR-0015](0015-deploy-docker-compose-di-openship.md) | Deploy memakai Docker Compose di openship | Digantikan oleh ADR-0016 |
 | [ADR-0016](0016-database-supabase-hanya-postgres.md) | Database produksi: Supabase (hanya Postgres-nya) | Diterima |
+| [ADR-0091](0091-version-skew-protection-dan-auto-update-rilis-client.md) | Version skew protection Next.js (`deploymentId`) dan pembaruan rilis client otomatis yang aman | Diterima |

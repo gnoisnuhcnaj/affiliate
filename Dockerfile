@@ -16,12 +16,16 @@ RUN pnpm install --frozen-lockfile
 
 # --- build ----------------------------------------------------------------
 FROM base AS build
+ARG NEXT_DEPLOYMENT_ID=""
+ENV NEXT_DEPLOYMENT_ID=${NEXT_DEPLOYMENT_ID}
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN node scripts/build-connector-release-bundle.mjs && pnpm build
 
 # --- runtime --------------------------------------------------------------
 FROM base AS runtime
+ARG NEXT_DEPLOYMENT_ID=""
+ENV NEXT_DEPLOYMENT_ID=${NEXT_DEPLOYMENT_ID}
 RUN apk add --no-cache ffmpeg
 ENV NODE_ENV=production
 

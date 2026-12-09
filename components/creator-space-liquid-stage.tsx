@@ -1043,6 +1043,15 @@ export function CreatorSpaceLiquidStage({
     >
       <div
         ref={frameRef}
+        data-prevent-auto-reload={
+          strokes.length > 0 ||
+          texts.length > 0 ||
+          activeStroke !== null ||
+          toolMode !== 'none' ||
+          editingTextId !== null
+            ? 'true'
+            : undefined
+        }
         style={{
           boxShadow:
             '0 26px 60px -12px rgba(15, 23, 42, 0.24), inset 0 0 0 1.5px rgba(255, 255, 255, 0.85)',

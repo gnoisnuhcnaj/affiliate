@@ -2,6 +2,8 @@ import type { Metadata } from 'next'
 import localFont from 'next/font/local'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { DeploymentVersionWatcher } from '@/components/deployment-version-watcher'
+import { currentServerDeploymentId } from '@/lib/deployment-version'
 import { ThemeProvider } from './providers'
 import './globals.css'
 
@@ -49,6 +51,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <TooltipProvider delayDuration={400} disableHoverableContent>
             {children}
           </TooltipProvider>
+          <DeploymentVersionWatcher initialDeploymentId={currentServerDeploymentId()} />
           <Toaster />
         </ThemeProvider>
       </body>

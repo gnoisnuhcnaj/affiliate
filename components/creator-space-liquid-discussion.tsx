@@ -1771,6 +1771,15 @@ export function CreatorSpaceLiquidDiscussion({
         {isLatestRevision && canSend && (
           <div
             ref={composerRootRef}
+            data-prevent-auto-reload={
+              draft.trim().length > 0 ||
+              replyTarget !== null ||
+              pendingAttachment !== null ||
+              actionMode !== null ||
+              sending
+                ? 'true'
+                : undefined
+            }
             className="pointer-events-none absolute inset-x-0 bottom-0 z-30 flex flex-col bg-linear-to-t from-white via-white/85 to-transparent px-3.5 pt-4 pb-[max(0.85rem,env(safe-area-inset-bottom))]"
           >
             {quickOpen && (
