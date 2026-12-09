@@ -76,7 +76,7 @@ import { businessDateToday } from '@/lib/day-window'
 import { formatWibRecorded } from '@/lib/wib-time'
 import { toAccountOptions } from '@/lib/account-options'
 import { productIsCarted } from '@/lib/cart-status'
-import { MobileNavigationAvatar } from '@/components/mobile-navigation'
+import { MobileNavigationTitle } from '@/components/mobile-navigation'
 import { useCurrentUser } from '@/hooks/use-current-user'
 import { hasPagePermission } from '@/lib/pages'
 import { usePersistentColumnSizing } from '@/hooks/use-persistent-column-sizing'
@@ -1135,9 +1135,8 @@ export function UploadedPanel({ initialCartIncomplete = false }: { initialCartIn
           group rather than replacing it, and a selection can never push the
           New Upload button off the row. */}
       <div className="flex flex-wrap items-center gap-3">
-        <div className="flex w-full items-center justify-between gap-3 md:w-auto">
-          <h2 className="shrink-0 text-2xl font-semibold tracking-tight">Uploaded</h2>
-          <MobileNavigationAvatar />
+        <div className="flex w-full items-center gap-1.5 md:w-auto">
+          <h2 className="shrink-0 text-2xl font-semibold tracking-tight"><MobileNavigationTitle>Uploaded</MobileNavigationTitle></h2>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Select value={platformFilter} onValueChange={(value) => { if (cartIncompleteFilter) setCartIncompleteFilter(false); setPlatformFilter(value) }}>

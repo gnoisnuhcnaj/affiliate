@@ -104,6 +104,8 @@ export interface DiscussionFrameAttachment {
   brand?: string
   strokes: DiscussionStroke[]
   texts: DiscussionTextAnnotation[]
+  /** Response-only: authorized route to the stored base-frame snapshot (never parsed from clients). */
+  snapshotUrl?: string
 }
 
 export function parseDiscussionFrameAttachment(value: unknown): DiscussionFrameAttachment | null {

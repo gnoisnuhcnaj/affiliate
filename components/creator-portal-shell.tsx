@@ -186,8 +186,8 @@ function CreatorSidebar({ name }: { name: string }) {
       variant="inset"
       collapsible="icon"
       mobileReveal
-      mobileSide="right"
-      mobileClassName="data-[side=right]:w-[min(18rem,80vw)] max-w-[80vw] overscroll-contain pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] motion-reduce:animate-none"
+      mobileSide="left"
+      mobileClassName="max-w-[80vw] overscroll-contain pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] motion-reduce:animate-none"
     >
       <SidebarHeader>
         <div className="flex items-center justify-between gap-1 px-1 py-0.5 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0">

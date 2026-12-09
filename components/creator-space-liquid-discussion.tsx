@@ -128,13 +128,21 @@ export function LiquidBubbleAvatar({
   )
 }
 
+const SHORT_WIB_DATE_FMT = new Intl.DateTimeFormat('id-ID', {
+  timeZone: 'Asia/Jakarta',
+  day: '2-digit',
+  month: 'short',
+})
+const shortDateCache = new Map<string, string>()
+
 function shortDateFromIso(iso: string): string {
+  const cached = shortDateCache.get(iso)
+  if (cached !== undefined) return cached
   try {
-    return new Intl.DateTimeFormat('id-ID', {
-      timeZone: 'Asia/Jakarta',
-      day: '2-digit',
-      month: 'short',
-    }).format(new Date(iso))
+    const formatted = SHORT_WIB_DATE_FMT.format(new Date(iso))
+    if (shortDateCache.size > 600) shortDateCache.clear()
+    shortDateCache.set(iso, formatted)
+    return formatted
   } catch {
     return discussionDate(iso)
   }
@@ -202,6 +210,7 @@ export function useLiquidSheetDrag({
   const [isDragging, setIsDragging] = useState(false)
   const pointerIdRef = useRef<number | null>(null)
   const startYRef = useRef(0)
+  const sheetHeightRef = useRef(520)
   const movedRef = useRef(false)
   const samplesRef = useRef<{ y: number; t: number }[]>([])
 
@@ -210,6 +219,7 @@ export function useLiquidSheetDrag({
     if (event.button !== 0) return
     pointerIdRef.current = event.pointerId
     startYRef.current = event.clientY
+    sheetHeightRef.current = sheetRef.current?.offsetHeight || 520
     movedRef.current = false
     samplesRef.current = [{ y: event.clientY, t: performance.now() }]
     try {
@@ -217,7 +227,7 @@ export function useLiquidSheetDrag({
     } catch {
       /* ignore synthetic pointer */
     }
-  }, [])
+  }, [sheetRef])
 
   const onPointerMove = useCallback(
     (event: ReactPointerEvent<HTMLElement>) => {
@@ -240,12 +250,11 @@ export function useLiquidSheetDrag({
 
       const el = sheetRef.current
       if (!el) return
-      const height = el.offsetHeight || 520
       const visualOffset =
-        delta < 0 ? -rubberband(Math.abs(delta), height, 0.42) : delta
+        delta < 0 ? -rubberband(Math.abs(delta), sheetHeightRef.current, 0.42) : delta
 
       el.style.transition = 'none'
-      el.style.transform = `translateY(${visualOffset}px)`
+      el.style.transform = `translate3d(0, ${visualOffset}px, 0)`
     },
     [sheetRef],
   )
@@ -286,7 +295,7 @@ export function useLiquidSheetDrag({
 
       if (el) {
         el.style.transition = 'transform 440ms cubic-bezier(0.32, 0.72, 0, 1)'
-        el.style.transform = 'translateY(0px)'
+        el.style.transform = 'translate3d(0, 0px, 0)'
       }
     },
     [onDismiss, onTapHandle, sheetRef],
@@ -1285,7 +1294,12 @@ export function CreatorSpaceLiquidDiscussion({
           </header>
         )}
 
-        {/* SCROLLABLE TIMELINE */}
+        {/* SCROLLABLE TIMELINE (static top gradient replaces costly full-container CSS mask-image) */}
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 z-10 h-3 bg-linear-to-b from-white/95 to-transparent"
+          />
         <div
           ref={timelineRef}
           onScroll={() => {
@@ -1492,7 +1506,7 @@ export function CreatorSpaceLiquidDiscussion({
                             'relative max-w-[80%] rounded-[20px] border px-3.5 py-2 text-[13.5px] leading-[1.42]',
                             statusTone
                               ? cn('w-full', statusTone.bubble)
-                              : 'border-white/75 bg-slate-900/[0.06] text-zinc-900 shadow-[inset_0_1px_0.5px_rgba(255,255,255,0.9)] backdrop-blur-md',
+                              : 'border-black/[0.05] bg-[#f1f3f7] text-zinc-900 shadow-[inset_0_1px_0.5px_rgba(255,255,255,0.9)]',
                             !isFirstInGroup && 'rounded-tr-[7px]',
                             !isLastInGroup && 'rounded-br-[7px]',
                             item.messageId &&
@@ -1618,7 +1632,7 @@ export function CreatorSpaceLiquidDiscussion({
                             'relative max-w-full rounded-[20px] border px-3.5 py-2 text-[13.5px] leading-[1.42]',
                             statusTone
                               ? cn('w-full', statusTone.bubble)
-                              : 'border-white/85 bg-white/75 text-zinc-900 shadow-[inset_0_1.5px_1px_rgba(255,255,255,1),0_6px_16px_-4px_rgba(15,23,42,0.06)] backdrop-blur-md',
+                              : 'border-black/[0.06] bg-white text-zinc-900 shadow-[0_4px_12px_-4px_rgba(15,23,42,0.06)]',
                             !isFirstInGroup && 'rounded-tl-[7px]',
                             !isLastInGroup && 'rounded-bl-[7px]',
                             item.messageId &&
@@ -1731,6 +1745,7 @@ export function CreatorSpaceLiquidDiscussion({
             </div>
           )}
         </div>
+        </div>
 
         {/* FLOATING `Pesan baru ↓` PILL */}
         {hasNewMessages && (
@@ -1839,6 +1854,9 @@ export function CreatorSpaceLiquidDiscussion({
                               {pendingAnnotationsCount > 0
                                 ? `${pendingAnnotationsCount} tanda pada frame`
                                 : 'Tangkapan frame siap dikirim'}
+                              {pendingAttachment.mediaKind === 'drive'
+                                ? ' · dasar: cover Google Drive'
+                                : ''}
                             </p>
                           </div>
                         </div>

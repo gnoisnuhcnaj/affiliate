@@ -52,22 +52,13 @@
   }
 }
 
+/* Avoid full-container `-webkit-mask-image` on scrolling viewports: on iOS Safari
+   and Android Chrome, alpha-masking an overflow-y scroll container disables fast
+   GPU tile scrolling. Top/bottom edge fades are rendered via lightweight static
+   gradient overlays instead. */
 .cs-scroll-mask {
   overscroll-behavior: contain;
-  -webkit-mask-image: linear-gradient(
-    to bottom,
-    transparent 0px,
-    #000 20px,
-    #000 calc(100% - 20px),
-    transparent 100%
-  );
-  mask-image: linear-gradient(
-    to bottom,
-    transparent 0px,
-    #000 20px,
-    #000 calc(100% - 20px),
-    transparent 100%
-  );
+  -webkit-overflow-scrolling: touch;
 }
 
 @keyframes csQuoteFlash {
@@ -125,16 +116,18 @@
   }
 }
 
+/* Performance: backdrop-filter is reserved for the few surfaces that float over
+   moving content (composer, controls over video). Repeated list cards, pills
+   and opaque sheets sit on a static gradient, where blur is visually identical
+   to an opaque gradient but costs a GPU pass per element on every repaint. */
 @layer components {
   .cs-liquid-pill {
     background: linear-gradient(
       155deg,
-      rgba(255, 255, 255, 0.82) 0%,
-      rgba(255, 255, 255, 0.54) 52%,
-      rgba(255, 255, 255, 0.74) 100%
+      rgba(255, 255, 255, 0.9) 0%,
+      rgba(255, 255, 255, 0.7) 52%,
+      rgba(255, 255, 255, 0.84) 100%
     );
-    -webkit-backdrop-filter: blur(26px) saturate(190%);
-    backdrop-filter: blur(26px) saturate(190%);
     border: 1px solid rgba(255, 255, 255, 0.88);
     box-shadow:
       inset 0 1.5px 1px rgba(255, 255, 255, 1),
@@ -147,12 +140,10 @@
   .cs-liquid-card {
     background: linear-gradient(
       148deg,
-      rgba(255, 255, 255, 0.78) 0%,
-      rgba(255, 255, 255, 0.50) 50%,
-      rgba(255, 255, 255, 0.70) 100%
+      rgba(255, 255, 255, 0.86) 0%,
+      rgba(255, 255, 255, 0.66) 50%,
+      rgba(255, 255, 255, 0.8) 100%
     );
-    -webkit-backdrop-filter: blur(28px) saturate(195%);
-    backdrop-filter: blur(28px) saturate(195%);
     border: 1px solid rgba(255, 255, 255, 0.86);
     box-shadow:
       inset 0 1.5px 1px rgba(255, 255, 255, 1),
@@ -174,12 +165,10 @@
   .cs-liquid-card-expanded {
     background: linear-gradient(
       152deg,
-      rgba(255, 255, 255, 0.86) 0%,
-      rgba(255, 255, 255, 0.58) 48%,
-      rgba(255, 255, 255, 0.78) 100%
+      rgba(255, 255, 255, 0.92) 0%,
+      rgba(255, 255, 255, 0.74) 48%,
+      rgba(255, 255, 255, 0.86) 100%
     );
-    -webkit-backdrop-filter: blur(34px) saturate(200%);
-    backdrop-filter: blur(34px) saturate(200%);
     border: 1px solid rgba(255, 255, 255, 0.92);
     box-shadow:
       inset 0 2px 1.5px rgba(255, 255, 255, 1),
@@ -192,12 +181,10 @@
   .cs-liquid-sheet {
     background: linear-gradient(
       180deg,
-      rgba(255, 255, 255, 0.84) 0%,
-      rgba(249, 251, 254, 0.90) 48%,
-      rgba(255, 255, 255, 0.96) 100%
+      rgba(255, 255, 255, 0.97) 0%,
+      rgba(249, 251, 254, 0.98) 48%,
+      #ffffff 100%
     ) !important;
-    -webkit-backdrop-filter: blur(42px) saturate(200%) !important;
-    backdrop-filter: blur(42px) saturate(200%) !important;
     border-top: 1px solid rgba(255, 255, 255, 0.95);
     box-shadow:
       inset 0 2px 1.5px rgba(255, 255, 255, 1),
@@ -211,8 +198,8 @@
       rgba(255, 255, 255, 0.88) 0%,
       rgba(255, 255, 255, 0.68) 100%
     );
-    -webkit-backdrop-filter: blur(32px) saturate(200%);
-    backdrop-filter: blur(32px) saturate(200%);
+    -webkit-backdrop-filter: blur(14px) saturate(180%);
+    backdrop-filter: blur(14px) saturate(180%);
     border: 1px solid rgba(255, 255, 255, 0.94);
     box-shadow:
       inset 0 1.5px 1px rgba(255, 255, 255, 1),
@@ -228,8 +215,8 @@
       rgba(255, 255, 255, 0.44) 55%,
       rgba(255, 255, 255, 0.60) 100%
     );
-    -webkit-backdrop-filter: blur(22px) saturate(185%);
-    backdrop-filter: blur(22px) saturate(185%);
+    -webkit-backdrop-filter: blur(12px) saturate(180%);
+    backdrop-filter: blur(12px) saturate(180%);
     border: 1px solid rgba(255, 255, 255, 0.80);
     box-shadow:
       inset 0 1px 0.5px rgba(255, 255, 255, 0.96),

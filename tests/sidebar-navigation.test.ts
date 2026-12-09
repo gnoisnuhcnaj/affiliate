@@ -4,8 +4,8 @@ import { PAGE_GROUPS, ALL_PAGE_KEYS, canAccessPage } from '@/lib/pages'
 
 const source = readFileSync(new URL('../components/app-sidebar.tsx', import.meta.url), 'utf8')
 describe('four sidebar sections', () => {
-  it('opens mobile navigation on the right without moving the desktop rail', () => {
-    expect(source).toContain('mobileSide="right"')
+  it('opens mobile navigation on the left without moving the desktop rail', () => {
+    expect(source).toContain('mobileSide="left"')
     expect(source).not.toContain('<Sidebar side="right"')
     expect(source).not.toContain('aria-label="Tutup navigasi"')
     expect(source).toContain('mobileReveal')

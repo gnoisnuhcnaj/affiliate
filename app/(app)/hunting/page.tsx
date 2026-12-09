@@ -1,5 +1,5 @@
 import { desc } from 'drizzle-orm'
-import { MobileNavigationAvatar } from '@/components/mobile-navigation'
+import { MobileNavigationTitle } from '@/components/mobile-navigation'
 import { requirePageAccess } from '@/lib/page-access'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
@@ -54,14 +54,13 @@ export default async function HuntingPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex items-start gap-1.5">
         <div>
-          <h2 className="text-2xl font-semibold tracking-tight">Viral Hunting</h2>
+          <h2 className="text-2xl font-semibold tracking-tight"><MobileNavigationTitle>Viral Hunting</MobileNavigationTitle></h2>
           <p className="text-sm text-muted-foreground">
             Postingan ramai yang ditemukan agent, diurutkan dari engagement tertinggi.
           </p>
         </div>
-        <MobileNavigationAvatar />
       </div>
 
       <Card>

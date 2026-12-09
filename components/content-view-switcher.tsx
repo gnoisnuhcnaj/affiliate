@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react'
 import { Search, TriangleAlertIcon } from 'lucide-react'
 import { Badge } from '@/components/reui/badge'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { MobileNavigationAvatar } from '@/components/mobile-navigation'
+import { MobileNavigationTitle } from '@/components/mobile-navigation'
 import { useUploadFailureAlerts } from '@/components/mobile-upload-failure-notifications'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -208,7 +208,7 @@ export function ContentViewSwitcher({ contents, products, initialItemId, headerA
         {title && (
           <div className="flex w-full items-center justify-between gap-3 md:w-auto">
             <div className="flex items-center gap-2">
-              <h2 className="shrink-0 text-2xl font-semibold tracking-tight">{title}</h2>
+              <h2 className="shrink-0 text-2xl font-semibold tracking-tight"><MobileNavigationTitle>{title}</MobileNavigationTitle></h2>
               {failedCount > 0 && (
                 <button
                   type="button"
@@ -228,7 +228,6 @@ export function ContentViewSwitcher({ contents, products, initialItemId, headerA
                 </button>
               )}
             </div>
-            <MobileNavigationAvatar />
           </div>
         )}
         {/* Icons only: the labels cost width the Workspace needs, and the two

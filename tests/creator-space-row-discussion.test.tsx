@@ -289,19 +289,21 @@ describe('Creator Space Liquid Glass row selection and unread discussion', () =>
     const v2Btn = await screen.findByRole('button', { name: 'V2' })
     expect(dialog.contains(v2Btn)).toBe(false)
 
-    // Docked 9:16 mini-player renders real miniature DrivePreview above the sheet
+    // Docked 9:16 mini-player renders a lightweight Drive thumbnail <img> (never a heavy iframe or <video>)
     const miniPlayer = screen.getByRole('button', {
       name: 'Perbesar preview dan anotasi frame',
     })
-    expect(
-      miniPlayer.querySelector('[data-testid="drive-preview-miniature"]'),
-    ).not.toBeNull()
+    const miniThumb = miniPlayer.querySelector('img[data-drive-miniature="true"]')
+    expect(miniThumb).not.toBeNull()
+    expect(miniThumb?.getAttribute('src')).toContain('drive.google.com/thumbnail?id=abcdefgh')
+    expect(miniPlayer.querySelector('iframe')).toBeNull()
 
-    // Switch to latest V2 (with Drive-backed `media[0].sourceUrl`) so composer is active & verify miniature DrivePreview still renders (not `<video src=".../preview">`)
+    // Switch to latest V2 (with Drive-backed `media[0].sourceUrl`) so composer is active & verify lightweight thumbnail still renders (no iframe, no `<video src=".../preview">`)
     fireEvent.click(v2Btn)
     expect(
-      miniPlayer.querySelector('[data-testid="drive-preview-miniature"]'),
+      miniPlayer.querySelector('img[data-drive-miniature="true"]'),
     ).not.toBeNull()
+    expect(miniPlayer.querySelector('iframe')).toBeNull()
     expect(miniPlayer.querySelector('video')).toBeNull()
     const input = (await screen.findByRole('textbox', {
       name: 'Pesan diskusi · v2',
@@ -397,5 +399,82 @@ describe('Creator Space Liquid Glass row selection and unread discussion', () =>
     expect(detailCalls).toHaveLength(1)
     expect(messageCalls).toHaveLength(1)
     expect(listReloadCalls).toHaveLength(0)
+  })
+
+  it('caps initial mobile card DOM batch to 40 items and caches submission detail across card switches', async () => {
+    mockIsMobile = true
+    const manyRows: CreatorSpaceSubmissionView[] = Array.from(
+      { length: 95 },
+      (_, idx) => ({
+        ...row,
+        id: `sub-${idx + 1}`,
+        submissionCode: `CR-001-${String(idx + 1).padStart(4, '0')}`,
+        createdAt: `2026-10-${String((idx % 28) + 1).padStart(2, '0')}T00:00:00.000Z`,
+        unreadDiscussionCount: 0,
+        firstUnreadRevisionId: null,
+        unreadDiscussionAuthors: [],
+      }),
+    )
+
+    let detailFetchesForFirst = 0
+    const firstSorted = [...manyRows].sort((a, b) =>
+      b.createdAt.localeCompare(a.createdAt) ||
+      b.submissionCode.localeCompare(a.submissionCode, 'id', { numeric: true }),
+    )[0]
+    const secondSorted = [...manyRows].sort((a, b) =>
+      b.createdAt.localeCompare(a.createdAt) ||
+      b.submissionCode.localeCompare(a.submissionCode, 'id', { numeric: true }),
+    )[1]
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.includes('/api/creator-space/review?offset=')) {
+          return response({ submissions: manyRows })
+        }
+        if (url.endsWith(`/api/creator-space/review/${firstSorted.id}`)) {
+          detailFetchesForFirst += 1
+        }
+        const matchId = /\/api\/creator-space\/review\/([^/?]+)$/.exec(url)?.[1]
+        if (matchId) {
+          return response({
+            revisions: [
+              {
+                id: `${matchId}-r1`,
+                sequence: 1,
+                driveUrl: row.driveUrl,
+                submittedAt: row.createdAt,
+              },
+            ],
+            reviews: [],
+          })
+        }
+        return response({ messages: [], nextCursor: null })
+      }),
+    )
+
+    const { container } = render(
+      <CreatorSpaceReviewPanel canRegister={false} products={[]} members={[]} />,
+    )
+
+    await screen.findByText(firstSorted.submissionCode)
+    const renderedCards = container.querySelectorAll('div[aria-expanded]')
+    expect(renderedCards.length).toBe(40)
+
+    // Expand first card -> fetches detail once & uses lightweight <img> thumbnail (never iframe)
+    fireEvent.click(renderedCards[0])
+    await waitFor(() => expect(detailFetchesForFirst).toBe(1))
+    expect(
+      renderedCards[0].querySelector('img[data-drive-miniature="true"]'),
+    ).not.toBeNull()
+    expect(renderedCards[0].querySelector('iframe')).toBeNull()
+
+    // Switch to second card, then switch back to first card -> served from in-memory cache (0 extra fetches)
+    fireEvent.click(renderedCards[1])
+    await screen.findByLabelText(`Perbesar preview ${secondSorted.submissionCode}`)
+    fireEvent.click(renderedCards[0])
+    await screen.findByLabelText(`Perbesar preview ${firstSorted.submissionCode}`)
+    expect(detailFetchesForFirst).toBe(1)
   })
 })

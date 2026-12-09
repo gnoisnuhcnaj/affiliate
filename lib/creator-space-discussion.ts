@@ -7,10 +7,11 @@ import type { DbConnection } from '@/db'
 import { memberToView } from './api-team'
 import { hasPagePermission } from './pages'
 import { parseDiscussionFrameAttachment, type DiscussionFrameAttachment, type DiscussionStatusEvent } from './creator-space-types'
+import { discussionFrameRoute, storedFrameSnapshotKey, withFrameSnapshotKey } from './discussion-frame-snapshot'
 import { creators, creatorSpaceReviewEvents, creatorSpaceDiscussionMessages, creatorSpaceSubmissionRevisions, creatorSpaceSubmissions, creatorPortalProfiles, teamMembers } from '@/db/schema'
 
 export type DiscussionAuthor = { kind: 'staff' | 'creator'; id: string; name: string }
-export async function postDiscussionMessage(db: DbConnection, submissionId: string, input: { revisionId: string; body: string; requestId: string; replyToMessageId?: string | null; attachment?: DiscussionFrameAttachment | null }, author: DiscussionAuthor) {
+export async function postDiscussionMessage(db: DbConnection, submissionId: string, input: { revisionId: string; body: string; requestId: string; replyToMessageId?: string | null; attachment?: DiscussionFrameAttachment | null; snapshotKey?: string | null }, author: DiscussionAuthor): Promise<{ id: string; storedSnapshotKey: string | null }> {
   const body = input.body.trim()
   const replyToMessageId = input.replyToMessageId ?? null
   const attachment = input.attachment === undefined || input.attachment === null ? null : parseDiscussionFrameAttachment(input.attachment)
@@ -38,11 +39,12 @@ export async function postDiscussionMessage(db: DbConnection, submissionId: stri
     }
     const authorKey = discussionPrincipalKey(author.kind, author.id)
     const [previous] = await tx.select().from(creatorSpaceDiscussionMessages).where(and(eq(creatorSpaceDiscussionMessages.submissionId, submissionId), eq(creatorSpaceDiscussionMessages.authorKey, authorKey), eq(creatorSpaceDiscussionMessages.requestId, input.requestId))).limit(1)
-    if (previous) { if (previous.body !== body || previous.sourceRevisionId !== revision.id || previous.replyToMessageId !== replyToMessageId || JSON.stringify(parseDiscussionFrameAttachment(previous.attachment)) !== JSON.stringify(attachment)) throw new Error('Request pesan sudah dipakai'); return { id: previous.id } }
+    if (previous) { if (previous.body !== body || previous.sourceRevisionId !== revision.id || previous.replyToMessageId !== replyToMessageId || JSON.stringify(parseDiscussionFrameAttachment(previous.attachment)) !== JSON.stringify(attachment)) throw new Error('Request pesan sudah dipakai'); return { id: previous.id, storedSnapshotKey: storedFrameSnapshotKey(previous.attachment) } }
     if (author.kind === 'staff') await ensureStaffFollower(tx, submissionId, author.id)
     const id = nanoid()
-    await tx.insert(creatorSpaceDiscussionMessages).values({ id, submissionId, sourceRevisionId: revision.id, authorKind: storedDiscussionKind(author.kind), staffId: author.kind === 'staff' ? author.id : null, creatorProfileId: author.kind === 'creator' ? author.id : null, authorKey, authorName: name, requestId: input.requestId, body, replyToMessageId, attachment })
-    return { id }
+    const storedAttachment = withFrameSnapshotKey(attachment, input.snapshotKey)
+    await tx.insert(creatorSpaceDiscussionMessages).values({ id, submissionId, sourceRevisionId: revision.id, authorKind: storedDiscussionKind(author.kind), staffId: author.kind === 'staff' ? author.id : null, creatorProfileId: author.kind === 'creator' ? author.id : null, authorKey, authorName: name, requestId: input.requestId, body, replyToMessageId, attachment: storedAttachment })
+    return { id, storedSnapshotKey: storedFrameSnapshotKey(storedAttachment) }
   })
 }
 export async function listDiscussionMessages(db: DbConnection, submissionId: string, input: { ownerId?: string; cursor?: string; revisionId?: string; viewer?: { kind: DiscussionAuthor['kind']; id: string } } = {}) {
@@ -62,7 +64,11 @@ export async function listDiscussionMessages(db: DbConnection, submissionId: str
   const messages = page.reverse().map(({ replyToMessageId, authorKey, submissionEvent, decision, reason, attachment, ...row }) => {
     const statusEvent: DiscussionStatusEvent | null = submissionEvent === 'submitted' || submissionEvent === 'revised' ? { status: 'need_review', kind: submissionEvent } : decision === 'approved' || decision === 'rejected' ? { status: decision, reason } : null
     const parent = replyToMessageId ? byId.get(replyToMessageId) : undefined
-    return { ...row, attachment: parseDiscussionFrameAttachment(attachment), authorKind: canonicalDiscussionKind(row.authorKind), statusEvent, isOwn: !!input.viewer && authorKey === discussionPrincipalKey(input.viewer.kind, input.viewer.id), replyTo: parent?.revisionId === row.sourceRevisionId ? { id: parent.id, body: parent.body || (parent.attachment ? 'Lampiran frame' : ''), authorName: parent.authorName } : null }
+    const parsedAttachment = parseDiscussionFrameAttachment(attachment)
+    const frameAttachment = parsedAttachment && storedFrameSnapshotKey(attachment)
+      ? { ...parsedAttachment, snapshotUrl: discussionFrameRoute(input.ownerId ? 'creator' : 'staff', submissionId, row.id) }
+      : parsedAttachment
+    return { ...row, attachment: frameAttachment, authorKind: canonicalDiscussionKind(row.authorKind), statusEvent, isOwn: !!input.viewer && authorKey === discussionPrincipalKey(input.viewer.kind, input.viewer.id), replyTo: parent?.revisionId === row.sourceRevisionId ? { id: parent.id, body: parent.body || (parent.attachment ? 'Lampiran frame' : ''), authorName: parent.authorName } : null }
   })
   return { messages, nextCursor: rows.length > 50 && oldest ? Buffer.from(JSON.stringify({ ordinal: oldest.ordinal })).toString('base64url') : null }
 }

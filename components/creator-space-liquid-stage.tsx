@@ -9,6 +9,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react'
 import Image from 'next/image'
+import { createPortal } from 'react-dom'
 import {
   ArrowUpIcon,
   BoldIcon,
@@ -147,6 +148,43 @@ export function textTagColors(color: string, transparentBg: boolean): CSSPropert
   }
 }
 
+/** Extracts a Google Drive file id from `/file/d/<id>/…` or `?id=<id>` URLs. */
+export function driveFileIdFromUrl(value: string | undefined | null): string | null {
+  if (!value) return null
+  try {
+    const url = new URL(value)
+    if (url.protocol !== 'https:' || url.hostname !== 'drive.google.com') return null
+    const fromPath = /\/file\/d\/([\w-]{10,})/.exec(url.pathname)?.[1]
+    const id = fromPath ?? url.searchParams.get('id')
+    return id && /^[\w-]{10,}$/.test(id) ? id : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Public Drive thumbnail for a file shared via link. A cross-origin Drive
+ * iframe cannot be read as pixels, so this is the base image for frame
+ * attachments of Drive-backed media (video poster frame or the photo itself).
+ */
+export function driveThumbnailUrl(fileId: string, width = 1000): string {
+  return `https://drive.google.com/thumbnail?id=${encodeURIComponent(fileId)}&sz=w${width}`
+}
+
+function attachmentBaseImageUrl(attachment: DiscussionFrameAttachment): string | null {
+  // Stored snapshot (object storage via an authorized app route) wins: it
+  // survives the creator deleting or unsharing the Drive file.
+  if (attachment.snapshotUrl?.startsWith('/api/creator-space/')) return attachment.snapshotUrl
+  if (attachment.mediaKind === 'photo' && attachment.mediaUrl) return attachment.mediaUrl
+  if (attachment.mediaKind !== 'drive') return null
+  if (attachment.mediaUrl?.startsWith('https://drive.google.com/thumbnail')) {
+    return attachment.mediaUrl
+  }
+  // Older attachments stored only the Drive source link; derive the thumbnail.
+  const fileId = driveFileIdFromUrl(attachment.sourceUrl)
+  return fileId ? driveThumbnailUrl(fileId) : null
+}
+
 function formatMediaTimestamp(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return '0:00'
   const whole = Math.floor(seconds)
@@ -266,6 +304,9 @@ export function DiscussionFrameAttachmentCard({
 }) {
   const isSmall = size === 'tray'
   const isLarge = size === 'lightbox'
+  const baseImageUrl = attachmentBaseImageUrl(attachment)
+  const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null)
+  const showBaseImage = baseImageUrl !== null && failedImageUrl !== baseImageUrl
 
   const content = (
     <div
@@ -279,14 +320,16 @@ export function DiscussionFrameAttachmentCard({
       )}
     >
       {/* Underlying Media Thumbnail / Frame */}
-      {attachment.mediaKind === 'photo' && attachment.mediaUrl ? (
+      {showBaseImage ? (
         <Image
-          src={attachment.mediaUrl}
+          src={baseImageUrl}
           alt={attachment.brand ?? 'Frame lampiran'}
           fill
           unoptimized
+          referrerPolicy="no-referrer"
           sizes={isLarge ? '380px' : '160px'}
           className="object-contain"
+          onError={() => setFailedImageUrl(baseImageUrl)}
         />
       ) : attachment.mediaKind === 'video' && attachment.mediaUrl ? (
         <video
@@ -431,14 +474,16 @@ export function DiscussionAttachmentLightbox({
     return () => window.removeEventListener('keydown', onKey)
   }, [attachment, onClose])
 
-  if (!attachment) return null
+  if (!attachment || typeof document === 'undefined') return null
 
-  return (
+  // Portal to <body>: transformed ancestors (desktop discussion panel, mobile
+  // drag sheet) would otherwise become the containing block of `fixed`.
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
       aria-label={`Lampiran frame V${attachment.revisionSequence}`}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 z-[60] flex items-center justify-center p-4"
     >
       <div
         aria-hidden="true"
@@ -475,7 +520,8 @@ export function DiscussionAttachmentLightbox({
         </div>
         <DiscussionFrameAttachmentCard attachment={attachment} size="lightbox" />
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 
@@ -763,11 +809,25 @@ export function CreatorSpaceLiquidStage({
     const mediaKind: 'photo' | 'video' | 'drive' = isDriveEmbed
       ? 'drive'
       : currentMedia.kind
-    const mediaUrl =
-      !isDriveEmbed && currentMedia ? currentMedia.url : undefined
-    const timestampLabel =
+    const videoTime =
       mediaKind === 'video' && videoElRef.current
-        ? formatMediaTimestamp(videoElRef.current.currentTime)
+        ? videoElRef.current.currentTime
+        : null
+    const driveFileId = isDriveEmbed
+      ? driveFileIdFromUrl(currentMedia?.sourceUrl ?? externalDriveHref)
+      : null
+    const mediaUrl = isDriveEmbed
+      ? driveFileId
+        ? driveThumbnailUrl(driveFileId)
+        : undefined
+      : currentMedia
+        ? videoTime !== null && Number.isFinite(videoTime) && videoTime > 0
+          ? `${currentMedia.url}#t=${videoTime.toFixed(2)}`
+          : currentMedia.url
+        : undefined
+    const timestampLabel =
+      videoTime !== null
+        ? formatMediaTimestamp(videoTime)
         : mediaList.length > 1
           ? `Slide ${slideIndex + 1}`
           : 'Frame'

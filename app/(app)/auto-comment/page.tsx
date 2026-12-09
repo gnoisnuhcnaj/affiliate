@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { MobileNavigationAvatar } from '@/components/mobile-navigation'
+import { MobileNavigationTitle } from '@/components/mobile-navigation'
 import { desc, eq, gte } from 'drizzle-orm'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -155,12 +155,11 @@ export default async function TrackerPage({
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex items-start gap-1.5">
         <div>
-          <h2 className="text-2xl font-semibold tracking-tight">Auto Comment</h2>
+          <h2 className="text-2xl font-semibold tracking-tight"><MobileNavigationTitle>Auto Comment</MobileNavigationTitle></h2>
           <p className="text-sm text-muted-foreground">Riwayat komentar affiliate yang disebarkan agent ke postingan viral.</p>
         </div>
-        <MobileNavigationAvatar />
       </div>
 
       <div className="flex flex-col gap-2">

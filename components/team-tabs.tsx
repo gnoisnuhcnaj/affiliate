@@ -5,16 +5,15 @@ import { TeamPanel } from './team-panel'
 import { CreatorPortalManagementPanel } from './creator-portal-management-panel'
 import { useCurrentUser } from '@/hooks/use-current-user'
 import { hasPagePermission } from '@/lib/pages'
-import { MobileNavigationAvatar } from '@/components/mobile-navigation'
+import { MobileNavigationTitle } from '@/components/mobile-navigation'
 
 export function TeamTabs() {
   const { user } = useCurrentUser()
   const canView = !!user && hasPagePermission(user, '/team', 'view')
   return (
     <Tabs defaultValue="staff" className="flex flex-col gap-4">
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="text-2xl font-semibold tracking-tight">Team</h2>
-        <MobileNavigationAvatar />
+      <div className="flex items-center gap-1.5">
+        <h2 className="text-2xl font-semibold tracking-tight"><MobileNavigationTitle>Team</MobileNavigationTitle></h2>
       </div>
       <TabsList variant="line">
         <TabsTrigger value="staff">Staff</TabsTrigger>

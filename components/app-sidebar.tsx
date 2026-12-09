@@ -116,7 +116,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   })).filter((group) => group.items.length > 0)
 
   return (
-    <Sidebar collapsible="icon" mobileReveal mobileSide="right" mobileClassName="data-[side=right]:w-[min(18rem,80vw)] max-w-[80vw] overscroll-contain pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] motion-reduce:animate-none" {...props}>
+    <Sidebar collapsible="icon" mobileReveal mobileSide="left" mobileClassName="max-w-[80vw] overscroll-contain pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] motion-reduce:animate-none" {...props}>
       <SidebarHeader>
         <SidebarBrand />
       </SidebarHeader>

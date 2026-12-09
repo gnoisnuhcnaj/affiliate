@@ -9,7 +9,7 @@ import {
   TabsList as MotionTabsList,
   TabsTrigger as MotionTabsTrigger,
 } from '@/components/motion/tabs'
-import { MobileNavigationAvatar } from '@/components/mobile-navigation'
+import { MobileNavigationTitle } from '@/components/mobile-navigation'
 import { NewActionButton } from '@/components/new-action-button'
 import {
   DataGrid,
@@ -243,9 +243,8 @@ export function AccountRegistryPanel() {
       }}
       className="flex flex-col gap-4"
     >
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="text-2xl leading-8 font-semibold tracking-tight">Account</h2>
-        <MobileNavigationAvatar />
+      <div className="flex items-center gap-1.5">
+        <h2 className="text-2xl leading-8 font-semibold tracking-tight"><MobileNavigationTitle>Account</MobileNavigationTitle></h2>
       </div>
 
       <TabsList variant="line">

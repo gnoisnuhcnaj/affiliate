@@ -10,6 +10,7 @@ import { discussionFollowers, ensureStaffFollower } from './discussion-followers
 import { businessDateToday } from './day-window'
 import { unreadDiscussionCounts, type DiscussionViewer, type UnreadDiscussion } from './discussion-unread'
 import { canonicalDriveSourceUrl, driveFolderId } from './drive-folder'
+import { storedFrameSnapshotKey, withFrameSnapshotKey } from './discussion-frame-snapshot'
 import { creatorSpaceMediaFormat, creatorSpaceMediaLinks, displayCreatorSpaceCode, formatSubmissionCode, parseCreatorSpaceMediaSnapshot, parseDiscussionFrameAttachment, type CreatorSpaceMediaSnapshot, type CreatorSpaceStatus, type CreatorSpaceSubmissionView, type DiscussionFrameAttachment } from './creator-space-types'
 
 function completedDate(value: string) {
@@ -156,7 +157,7 @@ export async function reviseSubmission(db: DbConnection, id: string, ownerId: st
     await tx.update(creatorSpaceSubmissions).set({ brand, latestSequence: sequence, revision: row.revision + 1, status: 'need_review', updatedAt: new Date().toISOString() }).where(eq(creatorSpaceSubmissions.id, id))
   })
 }
-export async function reviewSubmission(db: DbConnection, id: string, input: { expectedRevision: number; decision: 'approved' | 'rejected'; reason: string; reviewerId: string | null; reviewerName: string; requestId?: string; attachment?: DiscussionFrameAttachment | null }) {
+export async function reviewSubmission(db: DbConnection, id: string, input: { expectedRevision: number; decision: 'approved' | 'rejected'; reason: string; reviewerId: string | null; reviewerName: string; requestId?: string; attachment?: DiscussionFrameAttachment | null; snapshotKey?: string | null }): Promise<{ storedSnapshotKey: string | null }> {
   if (!['approved', 'rejected'].includes(input.decision)) throw new Error('Keputusan tidak valid')
   const reason = input.reason.trim()
   const attachment = input.attachment === undefined || input.attachment === null ? null : parseDiscussionFrameAttachment(input.attachment)
@@ -174,7 +175,7 @@ export async function reviewSubmission(db: DbConnection, id: string, input: { ex
       if (previous) {
         const [event] = previous.reviewEventId ? await tx.select().from(creatorSpaceReviewEvents).where(eq(creatorSpaceReviewEvents.id, previous.reviewEventId)).limit(1) : []
         if (!event || event.expectedRevision !== input.expectedRevision || event.decision !== input.decision || (event.reason ?? '') !== reason || JSON.stringify(parseDiscussionFrameAttachment(previous.attachment)) !== JSON.stringify(attachment)) throw new Error('Request review sudah dipakai')
-        return
+        return { storedSnapshotKey: storedFrameSnapshotKey(previous.attachment) }
       }
     }
     const [row] = await tx.select().from(creatorSpaceSubmissions).where(eq(creatorSpaceSubmissions.id, id)).limit(1)
@@ -183,9 +184,11 @@ export async function reviewSubmission(db: DbConnection, id: string, input: { ex
     if (!revision) throw new Error('Versi kiriman tidak ditemukan')
     if (input.reviewerId) await ensureStaffFollower(tx, id, input.reviewerId)
     const eventId = nanoid(), occurredAt = new Date().toISOString()
+    const storedAttachment = withFrameSnapshotKey(attachment, input.snapshotKey)
     await tx.insert(creatorSpaceReviewEvents).values({ id: eventId, submissionId: id, revisionId: revision.id, decision: input.decision, reason: reason || null, reviewerId: input.reviewerId, reviewerName, occurredAt, expectedRevision: input.expectedRevision })
-    if (input.requestId && input.reviewerId) await tx.insert(creatorSpaceDiscussionMessages).values({ id: nanoid(), submissionId: id, sourceRevisionId: revision.id, reviewEventId: eventId, authorKind: 'staff', staffId: input.reviewerId, authorKey: `staff:${input.reviewerId}`, authorName: reviewerName, requestId: input.requestId, body: `${input.decision === 'approved' ? 'Approve' : 'Need Revise'}${reason ? `\n${reason}` : ''}`, attachment, createdAt: occurredAt })
+    if (input.requestId && input.reviewerId) await tx.insert(creatorSpaceDiscussionMessages).values({ id: nanoid(), submissionId: id, sourceRevisionId: revision.id, reviewEventId: eventId, authorKind: 'staff', staffId: input.reviewerId, authorKey: `staff:${input.reviewerId}`, authorName: reviewerName, requestId: input.requestId, body: `${input.decision === 'approved' ? 'Approve' : 'Need Revise'}${reason ? `\n${reason}` : ''}`, attachment: storedAttachment, createdAt: occurredAt })
     await tx.update(creatorSpaceSubmissions).set({ status: input.decision, revision: row.revision + 1, updatedAt: new Date().toISOString() }).where(eq(creatorSpaceSubmissions.id, id))
+    return { storedSnapshotKey: input.requestId && input.reviewerId ? storedFrameSnapshotKey(storedAttachment) : null }
   })
 }
 export async function listSubmissions(db: DbConnection, input: { ownerId?: string; limit?: number; offset?: number; viewer?: DiscussionViewer } = {}): Promise<CreatorSpaceSubmissionView[]> {

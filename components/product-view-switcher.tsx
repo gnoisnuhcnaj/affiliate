@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react'
 import { Search } from 'lucide-react'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { MobileNavigationAvatar } from '@/components/mobile-navigation'
+import { MobileNavigationTitle } from '@/components/mobile-navigation'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -134,9 +134,8 @@ export default function ProductViewSwitcher({
           screen reader. */}
       <div className="flex flex-wrap items-center gap-3">
         {title && (
-          <div className="flex w-full items-center justify-between gap-3 md:w-auto">
-            <h2 className="shrink-0 text-2xl font-semibold tracking-tight">{title}</h2>
-            <MobileNavigationAvatar />
+          <div className="flex w-full items-center gap-1.5 md:w-auto">
+            <h2 className="shrink-0 text-2xl font-semibold tracking-tight"><MobileNavigationTitle>{title}</MobileNavigationTitle></h2>
           </div>
         )}
         <TabsList className="grid w-[88px] shrink-0 grid-cols-2">

@@ -196,17 +196,18 @@ function Sidebar({
   }
 
   if (isMobile && mobileReveal) {
+    const revealSide = mobileSide ?? side
     return (
-      <Drawer open={openMobile} direction="right" onOpenChange={(open) => {
+      <Drawer open={openMobile} direction={revealSide} onOpenChange={(open) => {
         setMobileDragProgress(null)
         setOpenMobile(open)
       }} onDrag={(_event, progress) => setMobileDragProgress(Math.max(0, Math.min(1, progress)))} onRelease={() => setMobileDragProgress(null)}>
         <DrawerContent
           data-sidebar="sidebar" data-slot="sidebar" data-mobile="true"
           overlayClassName="bg-transparent backdrop-blur-none supports-backdrop-filter:backdrop-blur-none"
-          className={cn("data-[vaul-drawer-direction=right]:w-[min(18rem,80vw)] data-[vaul-drawer-direction=right]:rounded-none data-[vaul-drawer-direction=right]:border-0 bg-sidebar p-0 text-sidebar-foreground", mobileClassName)}
+          className={cn("data-[vaul-drawer-direction=left]:w-[min(18rem,80vw)] data-[vaul-drawer-direction=left]:rounded-none data-[vaul-drawer-direction=left]:border-0 data-[vaul-drawer-direction=right]:w-[min(18rem,80vw)] data-[vaul-drawer-direction=right]:rounded-none data-[vaul-drawer-direction=right]:border-0 bg-sidebar p-0 text-sidebar-foreground", mobileClassName)}
         >
-          <DrawerHeader className="sr-only"><DrawerTitle>Navigasi</DrawerTitle><DrawerDescription>Geser ke kanan untuk menutup navigasi.</DrawerDescription></DrawerHeader>
+          <DrawerHeader className="sr-only"><DrawerTitle>Navigasi</DrawerTitle><DrawerDescription>{revealSide === "left" ? "Geser ke kiri untuk menutup navigasi." : "Geser ke kanan untuk menutup navigasi."}</DrawerDescription></DrawerHeader>
           <div className="flex h-full w-full flex-col">{children}</div>
         </DrawerContent>
       </Drawer>
