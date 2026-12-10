@@ -1507,7 +1507,7 @@ export function CreatorSpaceLiquidStage({
           )}
 
         {/* TOP BAR:
-            - Mobile (`variant === 'mobile-full'`): Matches prototype `UnifiedLiquidDrawer` — always shows `[Code]` (+ read-only `[V#]` badge when inside Discussion), and ONLY `[Minimize]` on right (when no unsent annotations).
+            - Mobile (`variant === 'mobile-full'`): Always shows `[Code]` + version pill at top-left (`LiquidVersionPill` when Discussion closed, read-only `[V#]` badge when inside Discussion), and `[Minimize]` on top-right (when no unsent annotations).
             - Desktop (`variant === 'desktop'`): Shows `[Code]` (when Discussion closed) + interactive `LiquidVersionPill` + Close. */}
         <div
           data-player-control
@@ -1519,20 +1519,25 @@ export function CreatorSpaceLiquidStage({
                 {submission.submissionCode}
               </span>
             )}
-            {variant === 'mobile-full' ? (
-              discussionOpen &&
+            {variant === 'mobile-full' && discussionOpen ? (
               activeRevision && (
                 <span className="inline-flex h-7 shrink-0 items-center rounded-full border border-white/60 bg-white/85 px-2.5 text-[11px] leading-none font-bold text-zinc-950 shadow-2xs backdrop-blur-md">
                   V{activeRevision.sequence}
                 </span>
               )
-            ) : (
+            ) : revisions.length > 0 ? (
               <LiquidVersionPill
                 revisions={revisions}
                 activeRevisionId={activeRevision?.id ?? ''}
                 onSelect={onSelectRevision}
                 variant="preview"
               />
+            ) : (
+              <span className="cs-liquid-preview-pill inline-flex h-8 shrink-0 items-center rounded-full p-1">
+                <span className="inline-flex h-6 min-w-8 items-center justify-center rounded-full bg-[#141416] px-2.5 text-[11.5px] font-semibold tracking-tight text-white shadow-2xs">
+                  V{activeRevision?.sequence ?? submission.latestSequence}
+                </span>
+              </span>
             )}
             {currentMedia?.changed && (
               <span className="hidden shrink-0 rounded-full border border-amber-300/40 bg-amber-400/90 px-2 py-0.5 text-[10px] font-bold text-zinc-950 shadow-2xs sm:inline-flex">
@@ -1678,28 +1683,6 @@ export function CreatorSpaceLiquidStage({
             <span className="pointer-events-auto rounded-full border border-white/25 bg-slate-950/55 px-2.5 py-1 text-[10.5px] font-medium text-white/90 backdrop-blur-md">
               V{activeRevision.sequence} · Arsip versi
             </span>
-          ) : variant === 'mobile-full' && !discussionOpen ? (
-            <div className="pointer-events-auto flex min-w-0 items-center gap-1.5">
-              {validExternalDriveHref && (
-                <a
-                  href={validExternalDriveHref}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label="Buka di Google Drive"
-                  title="Buka di Google Drive"
-                  className="cs-pressable inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-white/25 bg-slate-950/60 px-2.5 text-[11.5px] font-semibold text-white shadow-md backdrop-blur-xl hover:bg-slate-950/80"
-                >
-                  <span>Drive</span>
-                  <ExternalLinkIcon className="size-3.5" />
-                </a>
-              )}
-              <LiquidVersionPill
-                revisions={revisions}
-                activeRevisionId={activeRevision?.id ?? ''}
-                onSelect={onSelectRevision}
-                variant="preview"
-              />
-            </div>
           ) : validExternalDriveHref ? (
             <a
               href={validExternalDriveHref}
@@ -1707,7 +1690,12 @@ export function CreatorSpaceLiquidStage({
               rel="noopener noreferrer"
               aria-label="Buka di Google Drive"
               title="Buka di Google Drive"
-              className="cs-pressable pointer-events-auto inline-flex h-8.5 items-center gap-1.5 rounded-full border border-white/25 bg-slate-950/60 px-3 text-[12px] font-semibold text-white shadow-md backdrop-blur-xl hover:bg-slate-950/80"
+              className={cn(
+                'cs-pressable pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-slate-950/60 font-semibold text-white shadow-md backdrop-blur-xl hover:bg-slate-950/80',
+                variant === 'mobile-full'
+                  ? 'h-8 px-2.5 text-[11.5px]'
+                  : 'h-8.5 px-3 text-[12px]',
+              )}
             >
               <span>Drive</span>
               <ExternalLinkIcon className="size-3.5" />

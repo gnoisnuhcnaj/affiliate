@@ -14,12 +14,13 @@ import {
   CheckCircle2Icon,
   ClockIcon,
   CornerUpLeftIcon,
-  ImagePlusIcon,
+  ImageIcon,
   Link2Icon,
   LoaderCircleIcon,
   PlusIcon,
   RotateCcwIcon,
   Trash2Icon,
+  UploadIcon,
   XIcon,
 } from 'lucide-react'
 import { useReducedMotion } from 'motion/react'
@@ -70,19 +71,6 @@ export interface CreatorSpaceSubmissionDetail {
 }
 
 type ComposerActionMode = 'approve' | 'revisi' | 'review' | null
-
-const STAFF_QUICK_REPLIES = [
-  'Hook 3 detik pertama sudah kuat dan engaging.',
-  'Pencahayaan & framing produk sudah sesuai brief brand.',
-  'Mohon pastikan teks CTA tidak tertutup area caption TikTok bawah.',
-  'Tolong perjelas close-up tekstur produk minimal 2 detik.',
-] as const
-
-const CREATOR_QUICK_REPLIES = [
-  'Siap kak, segera aku revisi dan upload versi terbarunya ya!',
-  'Versi terbaru sudah aku sesuaikan sesuai catatan review ya kak.',
-  'Kak, untuk bagian akhir apakah pakai CTA keranjang kuning?',
-] as const
 
 export const DISCUSSION_GALLERY_MAX_PHOTO_BYTES = 10 * 1024 * 1024
 export const DISCUSSION_GALLERY_MAX_VIDEO_BYTES = 100 * 1024 * 1024
@@ -1188,15 +1176,16 @@ export function CreatorSpaceLiquidDiscussion({
 
   const hasTopTray =
     actionMode !== 'review' &&
-    (uploadingMedia !== null ||
+    (actionMode === 'approve' ||
+      actionMode === 'revisi' ||
+      uploadingMedia !== null ||
       pendingAttachment !== null ||
       replyTarget !== null)
-  const composerExpanded =
-    composerFocused ||
-    draft.length > 0 ||
+  const composerMultiline =
     hasTopTray ||
-    actionMode !== null ||
-    quickOpen
+    actionMode === 'review' ||
+    draft.includes('\n') ||
+    draft.length > 44
 
   const canSubmit =
     !sending &&
@@ -1560,8 +1549,6 @@ export function CreatorSpaceLiquidDiscussion({
         )
     : []
 
-  const quickReplies =
-    mode === 'staff' ? STAFF_QUICK_REPLIES : CREATOR_QUICK_REPLIES
   const pendingAnnotationsCount = pendingAttachment
     ? pendingAttachment.strokes.length + pendingAttachment.texts.length
     : 0
@@ -2121,9 +2108,9 @@ export function CreatorSpaceLiquidDiscussion({
             {quickOpen && (
               <div
                 role="menu"
-                aria-label="Menu lampiran dan balasan cepat"
+                aria-label="Menu aksi dan lampiran diskusi"
                 style={{ transformOrigin: 'bottom left' }}
-                className="cs-liquid-popover cs-msg-live pointer-events-auto mb-2 flex w-full max-w-[330px] flex-col gap-0.5 rounded-2xl border border-black/[0.08] bg-white/96 p-1.5 shadow-[0_18px_40px_rgba(0,0,0,0.10)] backdrop-blur-xl"
+                className="cs-liquid-plus-menu cs-msg-live pointer-events-auto mb-2.5 flex w-[248px] max-w-[calc(100vw-2rem)] flex-col gap-0.5 rounded-[26px] p-2"
               >
                 <button
                   type="button"
@@ -2133,49 +2120,101 @@ export function CreatorSpaceLiquidDiscussion({
                     setQuickOpen(false)
                     mediaInputRef.current?.click()
                   }}
-                  className="cs-pressable flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-zinc-100 disabled:pointer-events-none disabled:opacity-50"
+                  className="cs-pressable flex items-center gap-3.5 rounded-2xl px-3.5 py-2.5 text-left text-[14px] font-medium text-zinc-900 transition-colors hover:bg-black/[0.05] disabled:pointer-events-none disabled:opacity-50"
                 >
-                  <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
-                    <ImagePlusIcon className="size-4" />
-                  </span>
-                  <span className="flex min-w-0 flex-col">
-                    <span className="truncate text-xs font-semibold text-zinc-900">
-                      Foto / Video dari Galeri
-                    </span>
-                    <span className="truncate text-[10.5px] text-zinc-500">
-                      Maks 10 MB foto · 100 MB video
-                    </span>
-                  </span>
+                  <ImageIcon className="size-[19px] shrink-0 stroke-[1.85] text-zinc-600" />
+                  <span className="truncate">Galeri Foto & Video</span>
                 </button>
-                <div
-                  aria-hidden="true"
-                  className="mx-2 my-1 h-px bg-black/[0.06]"
-                />
-                <span className="px-2.5 pt-0.5 pb-0.5 text-[10px] font-semibold tracking-wider text-zinc-400 uppercase">
-                  Template Cepat
-                </span>
-                {quickReplies.map((tpl) => (
+
+                {canReviewerDecide && (
+                  <>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={sending}
+                      onClick={() => {
+                        setQuickOpen(false)
+                        setActionMode((curr) =>
+                          curr === 'approve' ? null : 'approve',
+                        )
+                        setComposerFocused(true)
+                        requestAnimationFrame(() =>
+                          textareaRef.current?.focus({ preventScroll: true }),
+                        )
+                      }}
+                      className={cn(
+                        'cs-pressable flex items-center gap-3.5 rounded-2xl px-3.5 py-2.5 text-left text-[14px] font-medium transition-colors hover:bg-black/[0.05] disabled:pointer-events-none disabled:opacity-50',
+                        actionMode === 'approve'
+                          ? 'bg-emerald-500/12 font-semibold text-emerald-700'
+                          : 'text-zinc-900',
+                      )}
+                    >
+                      <CheckCircle2Icon className="size-[19px] shrink-0 stroke-[1.85] text-emerald-600" />
+                      <span className="truncate">Approve</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={sending}
+                      onClick={() => {
+                        setQuickOpen(false)
+                        setActionMode((curr) =>
+                          curr === 'revisi' ? null : 'revisi',
+                        )
+                        setComposerFocused(true)
+                        requestAnimationFrame(() =>
+                          textareaRef.current?.focus({ preventScroll: true }),
+                        )
+                      }}
+                      className={cn(
+                        'cs-pressable flex items-center gap-3.5 rounded-2xl px-3.5 py-2.5 text-left text-[14px] font-medium transition-colors hover:bg-black/[0.05] disabled:pointer-events-none disabled:opacity-50',
+                        actionMode === 'revisi'
+                          ? 'bg-rose-500/12 font-semibold text-rose-600'
+                          : 'text-zinc-900',
+                      )}
+                    >
+                      <RotateCcwIcon className="size-[19px] shrink-0 stroke-[1.85] text-rose-500" />
+                      <span className="truncate">
+                        Ajukan Revisi V{nextRevisionSeq}
+                      </span>
+                    </button>
+                  </>
+                )}
+
+                {canCreatorSubmitReviewLink && (
                   <button
-                    key={tpl}
                     type="button"
                     role="menuitem"
+                    disabled={sending}
                     onClick={() => {
-                      setDraft((curr) => (curr ? `${curr} ${tpl}` : tpl))
                       setQuickOpen(false)
+                      setLinkAttempted(false)
+                      setRevisionLinks(
+                        submission.mediaLinks ?? [submission.driveUrl],
+                      )
+                      setActionMode('review')
                       setComposerFocused(true)
-                      textareaRef.current?.focus({ preventScroll: true })
+                      requestAnimationFrame(() =>
+                        firstLinkInputRef.current?.focus({
+                          preventScroll: true,
+                        }),
+                      )
                     }}
-                    className="cs-pressable rounded-xl px-2.5 py-2 text-left text-xs leading-snug text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950"
+                    className="cs-pressable flex items-center gap-3.5 rounded-2xl px-3.5 py-2.5 text-left text-[14px] font-medium text-zinc-900 transition-colors hover:bg-black/[0.05] disabled:pointer-events-none disabled:opacity-50"
                   >
-                    {tpl}
+                    <UploadIcon className="size-[19px] shrink-0 stroke-[1.85] text-blue-600" />
+                    <span className="truncate">
+                      Submit Hasil Revisi V{nextRevisionSeq}
+                    </span>
                   </button>
-                ))}
+                )}
               </div>
             )}
 
             <div
               onClick={() => {
-                if (!composerExpanded) {
+                if (!composerFocused) {
                   setComposerFocused(true)
                   if (actionMode === 'review') {
                     firstLinkInputRef.current?.focus({ preventScroll: true })
@@ -2185,28 +2224,66 @@ export function CreatorSpaceLiquidDiscussion({
                 }
               }}
               style={{
-                borderRadius: composerExpanded ? '24px' : '999px',
+                borderRadius: composerMultiline ? '24px' : '999px',
                 transition:
-                  'border-radius 280ms cubic-bezier(0.32, 0.72, 0, 1), box-shadow 220ms ease, background-color 220ms ease',
+                  'border-radius 240ms cubic-bezier(0.32, 0.72, 0, 1), box-shadow 220ms ease, background-color 220ms ease',
               }}
               className={cn(
-                'cs-liquid-composer pointer-events-auto relative flex w-full flex-col overflow-hidden px-3.5',
-                composerExpanded ? 'py-2.5' : 'py-2',
+                'cs-liquid-composer pointer-events-auto relative flex w-full flex-col overflow-hidden px-3',
+                composerMultiline ? 'py-2.5' : 'py-1.5',
               )}
             >
-              {/* Top Tray (Pending Frame Attachment or Quoted Reply) */}
+              {/* Top Tray (Selected Action Chip, Pending Frame/Gallery Attachment, or Quoted Reply) */}
               <div
                 aria-hidden={!hasTopTray}
                 style={{
                   gridTemplateRows: hasTopTray ? '1fr' : '0fr',
                   opacity: hasTopTray ? 1 : 0,
                   transition:
-                    'grid-template-rows 260ms cubic-bezier(0.32, 0.72, 0, 1), opacity 180ms ease',
+                    'grid-template-rows 240ms cubic-bezier(0.32, 0.72, 0, 1), opacity 180ms ease',
                 }}
                 className="grid"
               >
                 <div className="min-h-0 overflow-hidden">
                   <div className="mb-2 flex flex-col gap-1.5">
+                    {(actionMode === 'approve' || actionMode === 'revisi') && (
+                      <div
+                        className={cn(
+                          'flex items-center justify-between gap-2 rounded-2xl border px-3 py-1.5 text-xs font-semibold',
+                          actionMode === 'approve'
+                            ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-700'
+                            : 'border-rose-500/25 bg-rose-500/10 text-rose-600',
+                        )}
+                      >
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          {actionMode === 'approve' ? (
+                            <CheckCircle2Icon className="size-3.5 shrink-0 stroke-[2.2]" />
+                          ) : (
+                            <RotateCcwIcon className="size-3.5 shrink-0 stroke-[2.2]" />
+                          )}
+                          <span className="truncate">
+                            {actionMode === 'approve'
+                              ? 'Approve Konten'
+                              : `Ajukan Revisi V${nextRevisionSeq}`}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          aria-label={
+                            actionMode === 'approve'
+                              ? 'Batalkan mode Approve'
+                              : `Batalkan mode Ajukan Revisi V${nextRevisionSeq}`
+                          }
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            setActionMode(null)
+                          }}
+                          className="cs-pressable flex size-5.5 shrink-0 items-center justify-center rounded-full opacity-75 hover:bg-black/[0.06] hover:opacity-100"
+                        >
+                          <XIcon className="size-3.5" />
+                        </button>
+                      </div>
+                    )}
                     {uploadingMedia && (
                       <div className="flex items-center justify-between gap-2.5 rounded-2xl border border-black/[0.06] bg-zinc-50 px-2.5 py-2">
                         <div className="flex min-w-0 flex-1 items-center gap-2.5">
@@ -2362,12 +2439,12 @@ export function CreatorSpaceLiquidDiscussion({
                 </div>
               </div>
 
-              {/* Row 1: Textarea OR Creator Inline Revision Link Fields */}
+              {/* Single-Row Chat Bar OR Creator Inline Revision Link Fields */}
               {actionMode === 'review' ? (
-                <div className="flex flex-col gap-2 pt-0.5 pb-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[12px] font-semibold text-blue-600">
-                      Submit Link Baru · V{nextRevisionSeq}
+                <div className="flex flex-col gap-2 pt-0.5 pb-0.5">
+                  <div className="flex items-center justify-between gap-2 px-0.5">
+                    <span className="text-[12.5px] font-semibold text-blue-600">
+                      Submit Hasil Revisi V{nextRevisionSeq}
                     </span>
                     <button
                       type="button"
@@ -2473,45 +2550,75 @@ export function CreatorSpaceLiquidDiscussion({
                       </p>
                     )}
 
-                  <button
-                    type="button"
-                    disabled={sending}
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      setRevisionLinks((prev) => [...prev, ''])
-                    }}
-                    className="cs-pressable inline-flex w-fit items-center gap-1 rounded-lg px-1.5 py-0.5 text-[11.5px] font-semibold text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900"
-                  >
-                    <PlusIcon className="size-3.5" />
-                    <span>Tambah slide link</span>
-                  </button>
-                </div>
-              ) : (
-                <div className="flex items-center gap-2">
-                  <div
-                    style={{
-                      width: composerExpanded ? '0px' : '24px',
-                      opacity: composerExpanded ? 0 : 1,
-                      marginRight: composerExpanded ? '-8px' : '0px',
-                      transition:
-                        'width 220ms cubic-bezier(0.32, 0.72, 0, 1), opacity 150ms ease, margin-right 220ms cubic-bezier(0.32, 0.72, 0, 1)',
-                    }}
-                    className="flex shrink-0 items-center overflow-hidden"
-                  >
+                  <div className="flex items-center justify-between gap-2 pt-0.5">
                     <button
                       type="button"
-                      tabIndex={composerExpanded ? -1 : 0}
-                      aria-label="Lampiran dan template balasan cepat"
+                      disabled={sending}
                       onClick={(e) => {
                         e.stopPropagation()
-                        setComposerFocused(true)
-                        setQuickOpen(true)
+                        setRevisionLinks((prev) => [...prev, ''])
                       }}
-                      className="cs-pressable flex size-6 items-center justify-center text-zinc-500 hover:text-zinc-950"
+                      className="cs-pressable inline-flex w-fit items-center gap-1 rounded-lg px-1.5 py-1 text-[11.5px] font-semibold text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900"
                     >
-                      <PlusIcon className="size-5 stroke-[1.8]" />
+                      <PlusIcon className="size-3.5" />
+                      <span>Tambah slide link</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={sending}
+                      aria-label={
+                        sending
+                          ? 'Mengirim link revisi'
+                          : `Submit Hasil Revisi V${nextRevisionSeq}`
+                      }
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        void handleSubmit()
+                      }}
+                      className={cn(
+                        'cs-pressable inline-flex h-7.5 shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors',
+                        canSubmit
+                          ? 'bg-blue-600 text-white shadow-2xs'
+                          : 'bg-blue-600/85 text-white',
+                      )}
+                    >
+                      {sending ? (
+                        <LoaderCircleIcon className="size-3.5 animate-spin" />
+                      ) : (
+                        <>
+                          <span>Kirim V{nextRevisionSeq}</span>
+                          <ArrowUpIcon className="size-3.5 stroke-[2.4]" />
+                        </>
+                      )}
                     </button>
                   </div>
+                </div>
+              ) : (
+                <div className="flex items-end gap-2">
+                  <button
+                    type="button"
+                    aria-label="Menu aksi dan lampiran diskusi"
+                    aria-haspopup="menu"
+                    aria-expanded={quickOpen}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      setQuickOpen((prev) => !prev)
+                    }}
+                    className={cn(
+                      'cs-pressable flex size-7.5 shrink-0 items-center justify-center rounded-full transition-colors',
+                      quickOpen
+                        ? 'bg-zinc-900/10 text-zinc-950'
+                        : 'text-zinc-500 hover:bg-black/[0.05] hover:text-zinc-950',
+                    )}
+                  >
+                    <PlusIcon
+                      className={cn(
+                        'size-5 stroke-[1.95] transition-transform duration-200',
+                        quickOpen && 'rotate-45',
+                      )}
+                    />
+                  </button>
 
                   <textarea
                     ref={textareaRef}
@@ -2535,259 +2642,54 @@ export function CreatorSpaceLiquidDiscussion({
                       actionMode === 'approve'
                         ? 'Catatan approve (opsional)...'
                         : actionMode === 'revisi'
-                          ? 'Jelaskan bagian yang perlu direvisi...'
-                          : canReviewerDecide
-                            ? 'Tulis pesan atau catatan review...'
-                            : 'Tulis pesan...'
+                          ? `Tulis catatan revisi V${nextRevisionSeq}...`
+                          : 'Tulis pesan...'
                     }
-                    className="cs-composer-input max-h-[104px] min-h-[24px] flex-1 resize-none bg-transparent py-0.5 text-[14px] leading-[22px] text-zinc-950 outline-none placeholder:text-zinc-400"
+                    className="cs-composer-input max-h-[104px] min-h-[28px] flex-1 resize-none bg-transparent py-[3px] text-[14px] leading-[22px] text-zinc-950 outline-none placeholder:text-zinc-400"
                   />
 
-                  <div
-                    style={{
-                      width: composerExpanded ? '0px' : '24px',
-                      opacity: composerExpanded ? 0 : 1,
-                      marginLeft: composerExpanded ? '-8px' : '0px',
-                      transition:
-                        'width 220ms cubic-bezier(0.32, 0.72, 0, 1), opacity 150ms ease, margin-left 220ms cubic-bezier(0.32, 0.72, 0, 1)',
+                  <button
+                    type="button"
+                    disabled={sending}
+                    aria-label={
+                      sending
+                        ? 'Mengirim pesan'
+                        : actionMode === 'approve'
+                          ? 'Kirim Approve'
+                          : actionMode === 'revisi'
+                            ? `Kirim Revisi V${nextRevisionSeq}`
+                            : 'Kirim pesan'
+                    }
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      if (canSubmit) {
+                        void handleSubmit()
+                      } else if (actionMode === 'revisi') {
+                        void handleSubmit()
+                      } else {
+                        setComposerFocused(true)
+                        textareaRef.current?.focus({ preventScroll: true })
+                      }
                     }}
-                    className="flex shrink-0 items-center justify-end overflow-hidden"
+                    className={cn(
+                      'cs-pressable flex size-7.5 shrink-0 items-center justify-center rounded-full transition-colors duration-200',
+                      canSubmit
+                        ? actionMode === 'approve'
+                          ? 'bg-emerald-600 text-white shadow-2xs'
+                          : actionMode === 'revisi'
+                            ? 'bg-rose-500 text-white shadow-2xs'
+                            : 'bg-[#141416] text-white shadow-2xs'
+                        : 'text-zinc-400',
+                    )}
                   >
-                    <button
-                      type="button"
-                      tabIndex={composerExpanded ? -1 : 0}
-                      aria-label="Kirim pesan"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        if (canSubmit) void handleSubmit()
-                        else {
-                          setComposerFocused(true)
-                          textareaRef.current?.focus({ preventScroll: true })
-                        }
-                      }}
-                      className={cn(
-                        'cs-pressable flex size-6 items-center justify-center transition-colors',
-                        canSubmit ? 'text-zinc-950' : 'text-zinc-400',
-                      )}
-                    >
-                      <ArrowUpIcon className="size-5 stroke-[2]" />
-                    </button>
-                  </div>
+                    {sending ? (
+                      <LoaderCircleIcon className="size-4 animate-spin" />
+                    ) : (
+                      <ArrowUpIcon className="size-4.5 stroke-[2.2]" />
+                    )}
+                  </button>
                 </div>
               )}
-
-              {/* Row 2: Morphing Action Toolbar (`+`, `Approve`/`Revisi`/`Review` or turn hint, and `↑`) */}
-              <div
-                aria-hidden={!composerExpanded}
-                style={{
-                  gridTemplateRows: composerExpanded ? '1fr' : '0fr',
-                  opacity: composerExpanded ? 1 : 0,
-                  transition:
-                    'grid-template-rows 260ms cubic-bezier(0.32, 0.72, 0, 1), opacity 190ms ease',
-                }}
-                className="grid"
-              >
-                <div className="min-h-0 overflow-hidden">
-                  <div className="mt-2 flex items-center justify-between gap-2 pt-1">
-                    <div className="flex min-w-0 items-center gap-1">
-                      {actionMode !== 'review' && (
-                        <button
-                          type="button"
-                          tabIndex={composerExpanded ? 0 : -1}
-                          aria-label="Lampiran dan template balasan cepat"
-                          aria-expanded={quickOpen}
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            setQuickOpen((prev) => !prev)
-                          }}
-                          className={cn(
-                            'cs-pressable flex size-7 shrink-0 items-center justify-center rounded-full transition-colors',
-                            quickOpen
-                              ? 'bg-zinc-900/10 text-zinc-950'
-                              : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-950',
-                          )}
-                        >
-                          <PlusIcon
-                            className={cn(
-                              'size-5 stroke-[1.9] transition-transform duration-200',
-                              quickOpen && 'rotate-45',
-                            )}
-                          />
-                        </button>
-                      )}
-
-                      {actionMode !== 'review' && (
-                        <span
-                          aria-hidden="true"
-                          className="mx-0.5 h-3.5 w-px shrink-0 bg-black/10"
-                        />
-                      )}
-
-                      {canReviewerDecide ? (
-                        <div
-                          data-slot="discussion-actions"
-                          className="flex items-center gap-1 overflow-x-auto"
-                        >
-                          <button
-                            type="button"
-                            disabled={sending}
-                            tabIndex={composerExpanded ? 0 : -1}
-                            aria-pressed={actionMode === 'approve'}
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              setActionMode((curr) =>
-                                curr === 'approve' ? null : 'approve',
-                              )
-                              textareaRef.current?.focus({ preventScroll: true })
-                            }}
-                            className={cn(
-                              'cs-pressable inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold whitespace-nowrap',
-                              actionMode === 'approve'
-                                ? 'bg-emerald-600 text-white shadow-2xs'
-                                : 'bg-transparent text-emerald-600 hover:bg-emerald-50',
-                            )}
-                          >
-                            <CheckCircle2Icon className="size-3.5" />
-                            Approve
-                          </button>
-
-                          <button
-                            type="button"
-                            disabled={sending}
-                            tabIndex={composerExpanded ? 0 : -1}
-                            aria-pressed={actionMode === 'revisi'}
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              setActionMode((curr) =>
-                                curr === 'revisi' ? null : 'revisi',
-                              )
-                              textareaRef.current?.focus({ preventScroll: true })
-                            }}
-                            className={cn(
-                              'cs-pressable inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold whitespace-nowrap',
-                              actionMode === 'revisi'
-                                ? 'bg-rose-500 text-white shadow-2xs'
-                                : 'bg-transparent text-rose-500 hover:bg-rose-50',
-                            )}
-                          >
-                            <RotateCcwIcon className="size-3.5" />
-                            Revisi
-                          </button>
-                        </div>
-                      ) : canCreatorSubmitReviewLink ? (
-                        <div
-                          data-slot="discussion-actions"
-                          className="flex items-center gap-1 overflow-x-auto"
-                        >
-                          <button
-                            type="button"
-                            disabled={sending}
-                            tabIndex={composerExpanded ? 0 : -1}
-                            aria-pressed={actionMode === 'review'}
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              setQuickOpen(false)
-                              setLinkAttempted(false)
-                              setRevisionLinks(
-                                submission.mediaLinks ?? [submission.driveUrl],
-                              )
-                              setActionMode((curr) => {
-                                const next = curr === 'review' ? null : 'review'
-                                requestAnimationFrame(() => {
-                                  if (next === 'review') {
-                                    firstLinkInputRef.current?.focus({
-                                      preventScroll: true,
-                                    })
-                                  } else {
-                                    textareaRef.current?.focus({
-                                      preventScroll: true,
-                                    })
-                                  }
-                                })
-                                return next
-                              })
-                            }}
-                            className={cn(
-                              'cs-pressable inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold whitespace-nowrap',
-                              actionMode === 'review'
-                                ? 'bg-blue-600 text-white shadow-2xs'
-                                : 'bg-transparent text-blue-600 hover:bg-blue-50',
-                            )}
-                          >
-                            <ClockIcon className="size-3.5" />
-                            Review
-                          </button>
-                        </div>
-                      ) : submission.status === 'rejected' ? (
-                        <span className="inline-flex min-w-0 items-center gap-1.5 truncate pl-1.5 text-[11.5px] font-medium text-zinc-400">
-                          <RotateCcwIcon className="size-3 shrink-0 text-rose-400" />
-                          <span className="truncate">
-                            Menunggu link revisi creator…
-                          </span>
-                        </span>
-                      ) : submission.status === 'need_review' ? (
-                        <span className="inline-flex min-w-0 items-center gap-1.5 truncate pl-1.5 text-[11.5px] font-medium text-zinc-400">
-                          <ClockIcon className="size-3 shrink-0 text-blue-500/80" />
-                          <span className="truncate">
-                            Menunggu review tim brand…
-                          </span>
-                        </span>
-                      ) : (
-                        <span className="inline-flex min-w-0 items-center gap-1.5 truncate pl-1.5 text-[11.5px] font-medium text-zinc-400">
-                          <CheckCircle2Icon className="size-3 shrink-0 text-emerald-500/85" />
-                          <span className="truncate">Konten sudah disetujui</span>
-                        </span>
-                      )}
-                    </div>
-
-                    <button
-                      type="button"
-                      disabled={sending}
-                      tabIndex={composerExpanded ? 0 : -1}
-                      aria-label={
-                        sending
-                          ? 'Mengirim pesan'
-                          : actionMode === 'review'
-                            ? 'Submit link revisi'
-                            : 'Kirim pesan'
-                      }
-                      onClick={(e) => {
-                        if (!composerExpanded) return
-                        e.stopPropagation()
-                        void handleSubmit()
-                      }}
-                      className={cn(
-                        'cs-pressable flex size-7 shrink-0 items-center justify-center rounded-full transition-colors duration-200',
-                        composerExpanded
-                          ? 'pointer-events-auto'
-                          : 'pointer-events-none',
-                        canSubmit
-                          ? actionMode === 'approve'
-                            ? 'bg-emerald-600 text-white'
-                            : actionMode === 'revisi'
-                              ? 'bg-rose-500 text-white'
-                              : actionMode === 'review'
-                                ? 'bg-blue-600 text-white'
-                                : 'bg-[#141416] text-white'
-                          : composerExpanded
-                            ? 'text-zinc-300'
-                            : 'text-zinc-400',
-                      )}
-                    >
-                      {sending ? (
-                        <LoaderCircleIcon className="size-4 animate-spin" />
-                      ) : (
-                        <ArrowUpIcon
-                          className={cn(
-                            'size-4.5 transition-all duration-200',
-                            composerExpanded ? 'stroke-[2.3]' : 'stroke-[2]',
-                          )}
-                        />
-                      )}
-                    </button>
-                  </div>
-                </div>
-              </div>
             </div>
           </div>
         )}

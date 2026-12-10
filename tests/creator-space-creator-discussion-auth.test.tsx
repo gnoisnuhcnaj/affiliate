@@ -122,12 +122,13 @@ describe('Creator discussion drawer auth isolation', () => {
     expect(calledUrls.some((url) => url.includes('/api/auth/identity'))).toBe(false)
     expect(routerReplace).not.toHaveBeenCalled()
 
-    // Creator can also open the `+` attachment menu cleanly
+    // Creator can also open the `+` attachment & revision menu cleanly
     const plusButton = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Lampiran dan template balasan cepat"]',
+      'button[aria-label="Menu aksi dan lampiran diskusi"]',
     )
     expect(plusButton).toBeTruthy()
     fireEvent.click(plusButton!)
-    expect(getByText('Foto / Video dari Galeri')).toBeTruthy()
+    expect(getByText('Galeri Foto & Video')).toBeTruthy()
+    expect(getByText('Submit Hasil Revisi V2')).toBeTruthy()
   })
 })

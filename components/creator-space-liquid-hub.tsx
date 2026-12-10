@@ -829,6 +829,7 @@ export function CreatorSpaceLiquidHub({
       }
       onSelectedIdChange(row.id)
       setMobileExpandedId(row.id)
+      setMobileFullPreview(false)
       if (targetRev) setActiveRevisionId(targetRev)
       setDiscussionOpen(true)
     },
