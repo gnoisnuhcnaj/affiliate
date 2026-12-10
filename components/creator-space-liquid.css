@@ -121,14 +121,19 @@
    and opaque sheets sit on a static gradient, where blur is visually identical
    to an opaque gradient but costs a GPU pass per element on every repaint. */
 @layer components {
+  .cs-liquid-surface {
+    color-scheme: light;
+    background: linear-gradient(180deg, #f6f8fc 0%, #eff2f8 56%, #eaeef5 100%);
+  }
+
   .cs-liquid-pill {
     background: linear-gradient(
       155deg,
-      rgba(255, 255, 255, 0.9) 0%,
-      rgba(255, 255, 255, 0.7) 52%,
-      rgba(255, 255, 255, 0.84) 100%
+      rgba(255, 255, 255, 0.94) 0%,
+      rgba(255, 255, 255, 0.78) 52%,
+      rgba(255, 255, 255, 0.9) 100%
     );
-    border: 1px solid rgba(255, 255, 255, 0.88);
+    border: 1px solid rgba(255, 255, 255, 0.9);
     box-shadow:
       inset 0 1.5px 1px rgba(255, 255, 255, 1),
       inset 0 -1px 1.5px rgba(15, 23, 42, 0.03),
@@ -140,11 +145,11 @@
   .cs-liquid-card {
     background: linear-gradient(
       148deg,
-      rgba(255, 255, 255, 0.86) 0%,
-      rgba(255, 255, 255, 0.66) 50%,
-      rgba(255, 255, 255, 0.8) 100%
+      rgba(255, 255, 255, 0.88) 0%,
+      rgba(255, 255, 255, 0.7) 50%,
+      rgba(255, 255, 255, 0.82) 100%
     );
-    border: 1px solid rgba(255, 255, 255, 0.86);
+    border: 1px solid rgba(255, 255, 255, 0.88);
     box-shadow:
       inset 0 1.5px 1px rgba(255, 255, 255, 1),
       inset 0 -1px 2px rgba(15, 23, 42, 0.03),
@@ -156,18 +161,18 @@
   .cs-liquid-card:hover {
     background: linear-gradient(
       148deg,
-      rgba(255, 255, 255, 0.88) 0%,
-      rgba(255, 255, 255, 0.62) 50%,
-      rgba(255, 255, 255, 0.80) 100%
+      rgba(255, 255, 255, 0.92) 0%,
+      rgba(255, 255, 255, 0.72) 50%,
+      rgba(255, 255, 255, 0.86) 100%
     );
   }
 
   .cs-liquid-card-expanded {
     background: linear-gradient(
       152deg,
-      rgba(255, 255, 255, 0.92) 0%,
-      rgba(255, 255, 255, 0.74) 48%,
-      rgba(255, 255, 255, 0.86) 100%
+      rgba(255, 255, 255, 0.94) 0%,
+      rgba(255, 255, 255, 0.78) 48%,
+      rgba(255, 255, 255, 0.88) 100%
     );
     border: 1px solid rgba(255, 255, 255, 0.92);
     box-shadow:
@@ -178,18 +183,31 @@
       0 4px 12px -2px rgba(15, 23, 42, 0.04);
   }
 
+  .cs-liquid-row-selected {
+    background: linear-gradient(
+      135deg,
+      rgba(219, 234, 254, 0.88) 0%,
+      rgba(239, 246, 255, 0.92) 50%,
+      rgba(224, 231, 255, 0.84) 100%
+    );
+    box-shadow:
+      inset 0 1.5px 1px rgba(255, 255, 255, 1),
+      0 0 0 1.75px rgba(59, 130, 246, 0.55),
+      0 10px 24px -6px rgba(37, 99, 235, 0.16);
+  }
+
   .cs-liquid-sheet {
     background: linear-gradient(
       180deg,
       rgba(255, 255, 255, 0.97) 0%,
-      rgba(249, 251, 254, 0.98) 48%,
+      rgba(252, 252, 253, 0.99) 54%,
       #ffffff 100%
     ) !important;
     border-top: 1px solid rgba(255, 255, 255, 0.95);
     box-shadow:
-      inset 0 2px 1.5px rgba(255, 255, 255, 1),
+      inset 0 1px 0 rgba(255, 255, 255, 1),
       0 0 0 0.5px rgba(15, 23, 42, 0.06),
-      0 -18px 48px rgba(15, 23, 42, 0.12) !important;
+      0 -14px 36px rgba(15, 23, 42, 0.08) !important;
   }
 
   .cs-liquid-composer {
@@ -222,4 +240,281 @@
       inset 0 1px 0.5px rgba(255, 255, 255, 0.96),
       0 6px 16px rgba(15, 23, 42, 0.14);
   }
+
+  .cs-bubble-avatar {
+    background: linear-gradient(135deg, #d8eeff 0%, #e0e7ff 52%, #ede9fe 100%);
+  }
+
+  .cs-chat-bubble-peer {
+    background: #ffffff;
+    border-color: rgba(0, 0, 0, 0.06);
+    color: #18181b;
+    box-shadow: 0 4px 12px -4px rgba(15, 23, 42, 0.06);
+  }
+
+  .cs-chat-bubble-own {
+    background: #f1f3f7;
+    border-color: rgba(0, 0, 0, 0.05);
+    color: #18181b;
+    box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.9);
+  }
+}
+
+/* ============================================================================
+   DARK MODE OBSIDIAN PALETTE (synced with `next-themes` `.dark` on `<html>`)
+   Preserves 100% of the light-mode layout, controls, and button positions.
+   ============================================================================ */
+.dark .cs-liquid-surface {
+  color-scheme: dark;
+  background:
+    radial-gradient(640px 260px at 26% 0%, rgba(99, 102, 241, 0.09), transparent 100%),
+    #0d0e13 !important;
+  border-color: rgba(255, 255, 255, 0.07) !important;
+  box-shadow: none !important;
+  --color-white: #111217;
+  --color-black: #ffffff;
+  --color-zinc-50: #181920;
+  --color-zinc-100: #1f2028;
+  --color-zinc-200: #2a2c35;
+  --color-zinc-300: #4b4d58;
+  --color-zinc-400: #7c7e8a;
+  --color-zinc-500: #9ca0ab;
+  --color-zinc-600: #c4c6cf;
+  --color-zinc-700: #d6d8df;
+  --color-zinc-800: #e6e7ec;
+  --color-zinc-900: #f4f4f6;
+  --color-zinc-950: #fafafa;
+  --color-slate-50: #171920;
+  --color-slate-100: #1e212a;
+  --color-slate-200: #292d38;
+  --color-slate-300: #454b59;
+  --color-slate-400: #7f8798;
+  --color-slate-500: #9aa2b2;
+  --color-slate-600: #c2c8d4;
+  --color-slate-700: #d5dae3;
+  --color-slate-800: #e5e9f0;
+  --color-slate-900: #f2f5f9;
+  --color-slate-950: #f8fafc;
+  --color-emerald-50: #0d261f;
+  --color-emerald-100: #113227;
+  --color-emerald-200: #194737;
+  --color-emerald-300: #6ee7b7;
+  --color-emerald-700: #6ee7b7;
+  --color-emerald-800: #a7f3d0;
+  --color-emerald-900: #d1fae5;
+  --color-rose-50: #2a1218;
+  --color-rose-100: #37161e;
+  --color-rose-200: #55212e;
+  --color-rose-300: #fda4af;
+  --color-rose-700: #fda4af;
+  --color-rose-800: #fecdd3;
+  --color-rose-900: #ffe4e6;
+  --color-blue-50: #0e1c2f;
+  --color-blue-100: #132642;
+  --color-blue-200: #1c3963;
+  --color-blue-300: #7dd3fc;
+  --color-blue-700: #7dd3fc;
+  --color-blue-800: #bae6fd;
+  --color-blue-900: #e0f2fe;
+  --color-sky-50: #0d202e;
+  --color-sky-100: #10293b;
+  --color-sky-200: #173e59;
+  --color-sky-300: #7dd3fc;
+  --color-sky-700: #7dd3fc;
+  --color-sky-800: #bae6fd;
+  --color-sky-900: #e0f2fe;
+  --color-amber-50: #281f0f;
+  --color-amber-100: #362912;
+  --color-amber-200: #544019;
+  --color-amber-300: #fcd34d;
+  --color-amber-700: #fcd34d;
+  --color-amber-800: #fde68a;
+  --color-amber-900: #fef3c7;
+  --color-indigo-50: #171932;
+  --color-indigo-100: #1e2044;
+  --color-indigo-200: #2b2f68;
+  --color-indigo-300: #a5b4fc;
+  --color-indigo-700: #a5b4fc;
+  --color-indigo-800: #c7d2fe;
+  --color-indigo-900: #e0e7ff;
+  --color-violet-50: #1d1633;
+  --color-violet-100: #251b43;
+  --color-violet-200: #382866;
+  --color-violet-300: #c4b5fd;
+  --color-violet-700: #c4b5fd;
+  --color-violet-800: #ddd6fe;
+  --color-violet-900: #ede9fe;
+}
+
+/* 9:16 media players, frame thumbnails, and saturated status badges keep true white/black tokens */
+.dark .cs-liquid-surface :is(
+  .cs-media-stage,
+  [class*="from-emerald-600"],
+  [class*="from-rose-600"],
+  [class*="from-blue-600"],
+  [class*="bg-emerald-5"],
+  [class*="bg-emerald-6"],
+  [class*="bg-rose-5"],
+  [class*="bg-rose-6"],
+  [class*="bg-blue-5"],
+  [class*="bg-blue-6"],
+  [class*="bg-sky-5"],
+  [class*="bg-sky-6"],
+  [class*="bg-red-5"],
+  [class*="bg-red-6"]
+) {
+  --color-white: #ffffff;
+  --color-black: #000000;
+  --color-zinc-50: #fafafa;
+  --color-zinc-100: #f4f4f5;
+  --color-zinc-200: #e4e4e7;
+  --color-zinc-300: #d4d4d8;
+  --color-zinc-400: #a1a1aa;
+  --color-zinc-500: #71717a;
+  --color-zinc-600: #52525b;
+  --color-zinc-700: #3f3f46;
+  --color-zinc-800: #27272a;
+  --color-zinc-900: #18181b;
+  --color-zinc-950: #09090b;
+  --color-slate-50: #f8fafc;
+  --color-slate-100: #f1f5f9;
+  --color-slate-200: #e2e8f0;
+  --color-slate-300: #cbd5e1;
+  --color-slate-400: #94a3b8;
+  --color-slate-500: #64748b;
+  --color-slate-600: #475569;
+  --color-slate-700: #334155;
+  --color-slate-800: #1e293b;
+  --color-slate-900: #0f172a;
+  --color-slate-950: #020617;
+  --color-emerald-100: #d1fae5;
+  --color-rose-100: #ffe4e6;
+  --color-blue-100: #dbeafe;
+}
+
+.dark .cs-liquid-surface .bg-\[\#141416\] {
+  background-color: #ffffff !important;
+  color: #09090b !important;
+}
+
+.dark .cs-liquid-surface .cs-media-stage .bg-\[\#141416\] {
+  background-color: #141416 !important;
+  color: #ffffff !important;
+}
+
+.dark .cs-liquid-surface .cs-row-sheen {
+  display: none !important;
+}
+
+.dark .cs-liquid-surface .cs-liquid-card {
+  background: rgba(255, 255, 255, 0.025) !important;
+  border: 1px solid rgba(255, 255, 255, 0.055) !important;
+  box-shadow: none !important;
+}
+
+.dark .cs-liquid-surface .cs-liquid-card:hover {
+  background: rgba(255, 255, 255, 0.05) !important;
+}
+
+.dark .cs-liquid-surface .cs-liquid-card-expanded {
+  background: rgba(255, 255, 255, 0.055) !important;
+  border: 1px solid rgba(255, 255, 255, 0.10) !important;
+  box-shadow: none !important;
+}
+
+.dark .cs-liquid-surface .cs-liquid-pill {
+  background: rgba(255, 255, 255, 0.04) !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  box-shadow: none !important;
+}
+
+.dark .cs-liquid-surface .cs-liquid-row-selected {
+  background: rgba(56, 189, 248, 0.08) !important;
+  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.35) !important;
+}
+
+.dark .cs-liquid-surface .cs-liquid-sheet {
+  background: #111217 !important;
+  border-color: rgba(255, 255, 255, 0.08) !important;
+  box-shadow: 0 -14px 36px rgba(0, 0, 0, 0.45) !important;
+}
+
+.dark .cs-liquid-surface .cs-liquid-composer {
+  background: rgba(255, 255, 255, 0.06) !important;
+  border: 1px solid rgba(255, 255, 255, 0.10) !important;
+  box-shadow: 0 12px 32px -8px rgba(0, 0, 0, 0.6) !important;
+}
+
+.dark .cs-liquid-popover {
+  background: rgba(22, 24, 32, 0.97) !important;
+  border-color: rgba(255, 255, 255, 0.10) !important;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55) !important;
+}
+
+.dark .cs-liquid-surface .cs-bubble-avatar {
+  background: linear-gradient(
+    135deg,
+    rgba(129, 140, 248, 0.28) 0%,
+    rgba(56, 189, 248, 0.18) 100%
+  ) !important;
+  border-color: rgba(255, 255, 255, 0.10) !important;
+  color: #e0e7ff !important;
+  box-shadow: none !important;
+}
+
+.dark .cs-liquid-surface .cs-chat-bubble-peer {
+  background: rgba(255, 255, 255, 0.05) !important;
+  border-color: rgba(255, 255, 255, 0.07) !important;
+  color: #f4f4f5 !important;
+  box-shadow: none !important;
+}
+
+.dark .cs-liquid-surface .cs-chat-bubble-own {
+  background: rgba(255, 255, 255, 0.12) !important;
+  border-color: rgba(255, 255, 255, 0.10) !important;
+  color: #fafafa !important;
+  box-shadow: none !important;
+}
+
+/* Matte status bubbles in dark mode (review / revise / approve) */
+.dark .cs-liquid-surface [class*="from-blue-600"][class*="to-blue-500"] {
+  background: rgba(2, 132, 199, 0.80) !important;
+  border-color: rgba(56, 189, 248, 0.22) !important;
+  box-shadow: none !important;
+}
+
+.dark .cs-liquid-surface [class*="from-rose-600"][class*="to-rose-500"] {
+  background: rgba(225, 29, 72, 0.82) !important;
+  border-color: rgba(251, 113, 133, 0.22) !important;
+  box-shadow: none !important;
+}
+
+.dark .cs-liquid-surface [class*="from-emerald-600"][class*="to-emerald-500"] {
+  background: rgba(5, 150, 105, 0.84) !important;
+  border-color: rgba(52, 211, 153, 0.22) !important;
+  box-shadow: none !important;
+}
+
+.dark .cs-liquid-surface :is(.text-blue-600, .text-blue-500\/80) {
+  color: #7dd3fc;
+}
+
+.dark .cs-liquid-surface :is(.text-emerald-600, .text-emerald-500, .text-emerald-500\/85) {
+  color: #6ee7b7;
+}
+
+.dark .cs-liquid-surface :is(.text-rose-600, .text-rose-500) {
+  color: #fda4af;
+}
+
+.dark .cs-liquid-surface :is(.text-sky-600, .text-sky-700) {
+  color: #7dd3fc;
+}
+
+.dark .cs-liquid-surface .text-indigo-600 {
+  color: #a5b4fc;
+}
+
+.dark .cs-liquid-surface .cs-scroll-mask {
+  color-scheme: dark;
 }

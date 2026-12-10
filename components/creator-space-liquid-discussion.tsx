@@ -114,12 +114,8 @@ export function LiquidBubbleAvatar({
   return (
     <span
       aria-hidden="true"
-      style={{
-        background:
-          'linear-gradient(135deg, #d8eeff 0%, #e0e7ff 52%, #ede9fe 100%)',
-      }}
       className={cn(
-        'inline-flex shrink-0 items-center justify-center rounded-full border border-white/85 font-bold tracking-tight text-[#234779] shadow-2xs select-none',
+        'cs-bubble-avatar inline-flex shrink-0 items-center justify-center rounded-full border border-white/85 font-bold tracking-tight text-[#234779] shadow-2xs select-none',
         size === 'sm' ? 'size-6 text-[9.5px]' : 'size-7.5 text-[10.5px]',
       )}
     >
@@ -1294,12 +1290,8 @@ export function CreatorSpaceLiquidDiscussion({
           </header>
         )}
 
-        {/* SCROLLABLE TIMELINE (static top gradient replaces costly full-container CSS mask-image) */}
+        {/* SCROLLABLE TIMELINE (crisp top boundary, no translucent fade blur) */}
         <div className="relative flex min-h-0 flex-1 flex-col">
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-0 z-10 h-3 bg-linear-to-b from-white/95 to-transparent"
-          />
         <div
           ref={timelineRef}
           onScroll={() => {
@@ -1506,7 +1498,7 @@ export function CreatorSpaceLiquidDiscussion({
                             'relative max-w-[80%] rounded-[20px] border px-3.5 py-2 text-[13.5px] leading-[1.42]',
                             statusTone
                               ? cn('w-full', statusTone.bubble)
-                              : 'border-black/[0.05] bg-[#f1f3f7] text-zinc-900 shadow-[inset_0_1px_0.5px_rgba(255,255,255,0.9)]',
+                              : 'cs-chat-bubble-own',
                             !isFirstInGroup && 'rounded-tr-[7px]',
                             !isLastInGroup && 'rounded-br-[7px]',
                             item.messageId &&
@@ -1632,7 +1624,7 @@ export function CreatorSpaceLiquidDiscussion({
                             'relative max-w-full rounded-[20px] border px-3.5 py-2 text-[13.5px] leading-[1.42]',
                             statusTone
                               ? cn('w-full', statusTone.bubble)
-                              : 'border-black/[0.06] bg-white text-zinc-900 shadow-[0_4px_12px_-4px_rgba(15,23,42,0.06)]',
+                              : 'cs-chat-bubble-peer',
                             !isFirstInGroup && 'rounded-tl-[7px]',
                             !isLastInGroup && 'rounded-bl-[7px]',
                             item.messageId &&
@@ -1787,7 +1779,7 @@ export function CreatorSpaceLiquidDiscussion({
                 role="menu"
                 aria-label="Template balasan cepat"
                 style={{ transformOrigin: 'bottom left' }}
-                className="cs-msg-live pointer-events-auto mb-2 flex w-full max-w-[330px] flex-col gap-0.5 rounded-2xl border border-black/[0.08] bg-white/96 p-1.5 shadow-[0_18px_40px_rgba(0,0,0,0.10)] backdrop-blur-xl"
+                className="cs-liquid-popover cs-msg-live pointer-events-auto mb-2 flex w-full max-w-[330px] flex-col gap-0.5 rounded-2xl border border-black/[0.08] bg-white/96 p-1.5 shadow-[0_18px_40px_rgba(0,0,0,0.10)] backdrop-blur-xl"
               >
                 <span className="px-2.5 pt-1 pb-0.5 text-[10px] font-semibold tracking-wider text-zinc-400 uppercase">
                   Template Cepat

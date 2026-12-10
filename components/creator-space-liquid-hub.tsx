@@ -1093,7 +1093,7 @@ export function CreatorSpaceLiquidHub({
               role="listbox"
               aria-label="Pilih nama creator"
               style={{ transformOrigin: 'top right' }}
-              className="cs-msg-live absolute top-[calc(100%+6px)] right-0 z-50 flex max-h-64 w-52 flex-col gap-0.5 overflow-y-auto rounded-2xl border border-black/[0.08] bg-white/96 p-1.5 shadow-[0_18px_44px_rgba(0,0,0,0.10)] backdrop-blur-2xl"
+              className="cs-liquid-popover cs-msg-live absolute top-[calc(100%+6px)] right-0 z-50 flex max-h-64 w-52 flex-col gap-0.5 overflow-y-auto rounded-2xl border border-black/[0.08] bg-white/96 p-1.5 shadow-[0_18px_44px_rgba(0,0,0,0.10)] backdrop-blur-2xl"
             >
               <button
                 type="button"
@@ -1163,32 +1163,9 @@ export function CreatorSpaceLiquidHub({
 
   return (
     <div
-      style={{
-        colorScheme: 'light',
-        background:
-          'radial-gradient(circle at 14% 12%, #ffffff 0%, transparent 48%), radial-gradient(circle at 88% 24%, rgba(214, 226, 244, 0.72) 0%, transparent 52%), radial-gradient(circle at 22% 62%, rgba(232, 226, 246, 0.52) 0%, transparent 54%), linear-gradient(168deg, #f9fafc 0%, #f0f3f8 52%, #e9edf4 100%)',
-      }}
-      className="cs-liquid-surface relative -mx-4 -my-4 flex min-h-dvh w-[calc(100%+2rem)] flex-col gap-3 overflow-hidden rounded-none px-3 pt-[calc(env(safe-area-inset-top,0px)+0.75rem)] pb-3 text-zinc-950 sm:mx-0 sm:my-0 sm:min-h-[calc(100dvh-2.25rem)] sm:w-full sm:gap-3.5 sm:rounded-[26px] sm:border sm:border-white/80 sm:p-4 sm:shadow-[0_14px_40px_-12px_rgba(15,23,42,0.10)] md:h-[calc(100dvh-3rem)] md:min-h-[600px] md:p-5"
+      className="cs-liquid-surface relative -mx-4 -my-4 flex min-h-dvh w-[calc(100%+2rem)] flex-col gap-3 overflow-hidden rounded-none px-4 pt-[max(1rem,calc(env(safe-area-inset-top,0px)+0.75rem))] pb-3 text-zinc-950 sm:mx-0 sm:my-0 sm:min-h-[calc(100dvh-2.25rem)] sm:w-full sm:gap-3.5 sm:rounded-[26px] sm:border sm:border-white/80 sm:p-4 sm:shadow-[0_14px_40px_-12px_rgba(15,23,42,0.10)] md:h-[calc(100dvh-3rem)] md:min-h-[600px] md:p-5"
     >
       <SidebarAutoCollapseWatcher active={!isMobile && threePanelActive} />
-
-      {/* Subtle Pearlescent Caustic Glows (pure radial gradients; no `filter: blur`, which is costly to repaint) */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute top-[6%] left-[4%] h-72 w-96 -rotate-12 rounded-full opacity-90"
-        style={{
-          background:
-            'radial-gradient(closest-side, rgba(255, 255, 255, 1) 0%, rgba(255, 255, 255, 0) 100%)',
-        }}
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute right-[18%] bottom-[8%] h-80 w-80 rotate-12 rounded-full opacity-80"
-        style={{
-          background:
-            'radial-gradient(closest-side, rgba(199, 216, 242, 0.62) 0%, rgba(255, 255, 255, 0) 100%)',
-        }}
-      />
 
       {/* ROW 1: Top Header */}
       <header className="relative z-20 flex shrink-0 items-center justify-between gap-3">
@@ -1331,31 +1308,8 @@ export function CreatorSpaceLiquidHub({
 
               return (
                 <div
-                  style={{
-                    colorScheme: 'light',
-                    background:
-                      'radial-gradient(circle at 14% 12%, #ffffff 0%, transparent 48%), radial-gradient(circle at 88% 24%, rgba(214, 226, 244, 0.72) 0%, transparent 52%), radial-gradient(circle at 22% 62%, rgba(232, 226, 246, 0.52) 0%, transparent 54%), linear-gradient(168deg, #f9fafc 0%, #f0f3f8 52%, #e9edf4 100%)',
-                  }}
                   className="cs-liquid-surface fixed inset-0 z-50 overflow-hidden text-zinc-950"
                 >
-                  {/* Clean-White Pearlescent Caustics (pure radial gradients, no GPU blur filter) */}
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute top-[6%] -left-14 h-64 w-76 -rotate-12 rounded-full opacity-95"
-                    style={{
-                      background:
-                        'radial-gradient(closest-side, rgba(255, 255, 255, 1) 0%, rgba(255, 255, 255, 0) 100%)',
-                    }}
-                  />
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute top-[26%] -right-14 h-68 w-68 rotate-12 rounded-full opacity-85"
-                    style={{
-                      background:
-                        'radial-gradient(closest-side, rgba(199, 216, 242, 0.62) 0%, rgba(255, 255, 255, 0) 100%)',
-                    }}
-                  />
-
                   {/* TOP-LEFT DISCUSSION HEADER ABOVE DRAWER:
                       - `[‹]` Back button + Submission Code + Status Badge + `Creator · Brand`
                       - `LiquidVersionPill` (`V1 V2…`) aligned flush with bottom of docked 9:16 mini-player */}
@@ -1435,7 +1389,7 @@ export function CreatorSpaceLiquidHub({
                         '0 18px 38px rgba(15, 23, 42, 0.18), inset 0 0 0 1.5px rgba(255, 255, 255, 0.95)',
                     }}
                     className={cn(
-                      'cs-pressable absolute top-[calc(env(safe-area-inset-top,0px)+14px)] right-4 z-30 h-[138.5px] w-[78px] touch-none overflow-hidden rounded-[18px] border border-white/95 bg-slate-900 select-none',
+                      'cs-media-stage cs-pressable absolute top-[calc(env(safe-area-inset-top,0px)+14px)] right-4 z-30 h-[138.5px] w-[78px] touch-none overflow-hidden rounded-[18px] border border-white/95 bg-slate-900 select-none',
                       mobileFullPreview && 'pointer-events-none opacity-0',
                     )}
                   >
@@ -1474,13 +1428,7 @@ export function CreatorSpaceLiquidHub({
                     role="dialog"
                     aria-modal={!mobileFullPreview}
                     aria-label={`Diskusi ${selectedRow.submissionCode}`}
-                    style={{
-                      background:
-                        'linear-gradient(180deg, rgba(255, 255, 255, 0.97) 0%, rgba(252, 252, 253, 0.99) 54%, #ffffff 100%)',
-                      boxShadow:
-                        'inset 0 1px 0 rgba(255, 255, 255, 1), 0 -14px 36px rgba(0, 0, 0, 0.06)',
-                    }}
-                    className="absolute inset-x-0 top-[calc(env(safe-area-inset-top,0px)+168px)] bottom-0 z-20 flex flex-col overflow-hidden rounded-t-[34px] border-t border-black/[0.06] text-zinc-900 will-change-transform"
+                    className="cs-liquid-sheet absolute inset-x-0 top-[calc(env(safe-area-inset-top,0px)+168px)] bottom-0 z-20 flex flex-col overflow-hidden rounded-t-[34px] border-t border-black/[0.06] text-zinc-900 will-change-transform"
                   >
                     <CreatorSpaceLiquidDiscussion
                       mode={mode}
@@ -1695,20 +1643,10 @@ export function CreatorSpaceLiquidHub({
                                 handleDesktopRowClick(row)
                               }
                             }}
-                            style={
-                              isSelected
-                                ? {
-                                    background:
-                                      'linear-gradient(135deg, rgba(219, 234, 254, 0.88) 0%, rgba(239, 246, 255, 0.92) 50%, rgba(224, 231, 255, 0.84) 100%)',
-                                    boxShadow:
-                                      'inset 0 1.5px 1px rgba(255, 255, 255, 1), 0 0 0 1.75px rgba(59, 130, 246, 0.55), 0 10px 24px -6px rgba(37, 99, 235, 0.16)',
-                                  }
-                                : undefined
-                            }
                             className={cn(
                               'cs-pressable relative grid h-[56px] w-full shrink-0 cursor-pointer items-center gap-3.5 overflow-hidden rounded-[22px] pr-2.5 pl-3.5 transition-[background-color,box-shadow] duration-150 select-none [contain-intrinsic-size:auto_56px] [content-visibility:auto] focus-visible:ring-2 focus-visible:ring-blue-500/40 focus-visible:outline-none',
                               gridColsClass,
-                              !isSelected && 'cs-liquid-card',
+                              isSelected ? 'cs-liquid-row-selected' : 'cs-liquid-card',
                             )}
                           >
                             {/* Specular Meniscus Highlight */}
@@ -1719,7 +1657,7 @@ export function CreatorSpaceLiquidHub({
                                   ? 'linear-gradient(125deg, rgba(255,255,255,0.62) 0%, rgba(255,255,255,0.08) 42%, rgba(255,255,255,0.38) 100%)'
                                   : 'linear-gradient(128deg, rgba(255,255,255,0.82) 0%, rgba(255,255,255,0.06) 34%, rgba(186,204,230,0.12) 60%, rgba(255,255,255,0.62) 100%)',
                               }}
-                              className="pointer-events-none absolute inset-0 z-0 rounded-[inherit]"
+                              className="cs-row-sheen pointer-events-none absolute inset-0 z-0 rounded-[inherit]"
                             />
 
                             {/* Left Active Indicator Bar */}
@@ -1998,10 +1936,6 @@ export function CreatorSpaceLiquidHub({
                   : 'Panel diskusi'
               }
               style={{
-                background:
-                  'linear-gradient(180deg, rgba(255, 255, 255, 0.97) 0%, rgba(252, 252, 253, 0.99) 54%, #ffffff 100%)',
-                boxShadow:
-                  'inset 0 1px 0 rgba(255, 255, 255, 1), 0 18px 44px -10px rgba(15, 23, 42, 0.10)',
                 transform: threePanelActive
                   ? 'translate3d(0, 0, 0)'
                   : 'translate3d(32px, 0, 0)',
@@ -2045,7 +1979,7 @@ export function CreatorSpaceLiquidHub({
               right: `${rowActionMenu.right}px`,
               transformOrigin: 'top right',
             }}
-            className="cs-msg-live fixed z-50 flex w-44 flex-col gap-0.5 rounded-2xl border border-black/[0.08] bg-white/96 p-1.5 shadow-[0_18px_44px_rgba(15,23,42,0.14)] backdrop-blur-2xl"
+            className="cs-liquid-popover cs-msg-live fixed z-50 flex w-44 flex-col gap-0.5 rounded-2xl border border-black/[0.08] bg-white/96 p-1.5 shadow-[0_18px_44px_rgba(15,23,42,0.14)] backdrop-blur-2xl"
           >
             {mode === 'creator' && onEdit && (
               <button
@@ -2062,8 +1996,8 @@ export function CreatorSpaceLiquidHub({
                 className={cn(
                   'cs-pressable flex items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[12.5px] font-semibold',
                   rowActionMenu.row.status === 'approved'
-                    ? 'cursor-not-allowed text-zinc-300'
-                    : 'text-zinc-800 hover:bg-zinc-900/[0.05] hover:text-zinc-950',
+                    ? 'cursor-not-allowed text-zinc-300 dark:text-zinc-600'
+                    : 'text-zinc-800 hover:bg-zinc-900/[0.05] hover:text-zinc-950 dark:text-zinc-100 dark:hover:bg-white/[0.07] dark:hover:text-white',
                 )}
               >
                 <PencilIcon className="size-3.5 shrink-0 text-zinc-400" />
@@ -2079,7 +2013,7 @@ export function CreatorSpaceLiquidHub({
                 setRowActionMenu(null)
                 onHistory(id)
               }}
-              className="cs-pressable flex items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[12.5px] font-semibold text-zinc-800 hover:bg-zinc-900/[0.05] hover:text-zinc-950"
+              className="cs-pressable flex items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[12.5px] font-semibold text-zinc-800 hover:bg-zinc-900/[0.05] hover:text-zinc-950 dark:text-zinc-100 dark:hover:bg-white/[0.07] dark:hover:text-white"
             >
               <HistoryIcon className="size-3.5 shrink-0 text-zinc-500" />
               <span>Riwayat</span>

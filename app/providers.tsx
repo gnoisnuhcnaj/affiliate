@@ -1,7 +1,8 @@
 "use client"
 
-import { type ComponentPropsWithoutRef } from "react"
-import { ThemeProvider as NextThemesProvider } from "next-themes"
+import { useEffect, type ComponentPropsWithoutRef } from "react"
+import { usePathname } from "next/navigation"
+import { ThemeProvider as NextThemesProvider, useTheme } from "next-themes"
 
 // next-themes must wrap children from the FIRST render. Gating it behind a
 // `mounted` flag makes its inline theme <script> mount client-side, which
@@ -25,12 +26,51 @@ import { ThemeProvider as NextThemesProvider } from "next-themes"
 // If this error ever returns, look for a NEW mismatch; do not chase the script
 // tag itself, and do not upgrade next-themes for it (0.4.6 is latest, and even
 // 1.0.0-beta.0 still renders the script the same way).
+function ThemeColorMetaSync() {
+  const { resolvedTheme } = useTheme()
+  const pathname = usePathname()
+
+  useEffect(() => {
+    if (!resolvedTheme) return
+    const isCreatorSpace =
+      pathname === "/creator-space" ||
+      pathname?.startsWith("/creator-space/") ||
+      pathname === "/freelance" ||
+      pathname?.startsWith("/freelance/") ||
+      pathname === "/freelance-review"
+    const color =
+      resolvedTheme === "dark"
+        ? isCreatorSpace
+          ? "#0d0e13"
+          : "#09090b"
+        : isCreatorSpace
+          ? "#f6f8fc"
+          : "#ffffff"
+
+    const metas = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')
+    if (metas.length === 0) {
+      const meta = document.createElement("meta")
+      meta.name = "theme-color"
+      meta.content = color
+      document.head.appendChild(meta)
+    } else {
+      metas.forEach((meta) => {
+        meta.removeAttribute("media")
+        meta.content = color
+      })
+    }
+  }, [pathname, resolvedTheme])
+
+  return null
+}
+
 export function ThemeProvider({
   children,
   ...props
 }: ComponentPropsWithoutRef<typeof NextThemesProvider>) {
   return (
     <NextThemesProvider attribute="class" defaultTheme="system" enableSystem {...props}>
+      <ThemeColorMetaSync />
       {children}
     </NextThemesProvider>
   )

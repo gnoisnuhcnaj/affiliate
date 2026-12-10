@@ -2,6 +2,7 @@ import { cookies } from 'next/headers'
 import Link from 'next/link'
 import { AgentGrantFlow } from '@/components/agent-grant-flow'
 import { AgentWorkspaceConsent } from '@/components/agent-workspace-consent'
+import { MobileNavigationTitle } from '@/components/mobile-navigation'
 import { Button } from '@/components/ui/button'
 import { getDbOrThrow } from '@/db'
 import { getInternalInventoryRuntime } from '@/lib/agent-auth/internal-inventory-runtime'
@@ -31,7 +32,7 @@ export default async function AgentAccessPage() {
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="font-heading text-lg font-medium">Akses Agent</h1>
+        <h1 className="font-heading text-lg font-medium"><MobileNavigationTitle>Akses Agent</MobileNavigationTitle></h1>
         <div className="flex flex-wrap items-center gap-2">
           {choices.length > 0 && nativeControlConfigured() && (
             <Button asChild variant="outline" size="sm">

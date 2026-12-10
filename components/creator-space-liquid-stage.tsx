@@ -311,7 +311,7 @@ export function DiscussionFrameAttachmentCard({
   const content = (
     <div
       className={cn(
-        'relative overflow-hidden select-none',
+        'cs-media-stage relative overflow-hidden select-none',
         isSmall
           ? 'h-13 w-9 shrink-0 rounded-lg border border-black/10 bg-slate-900 shadow-2xs'
           : isLarge
@@ -1057,7 +1057,7 @@ export function CreatorSpaceLiquidStage({
             '0 26px 60px -12px rgba(15, 23, 42, 0.24), inset 0 0 0 1.5px rgba(255, 255, 255, 0.85)',
         }}
         className={cn(
-          'relative flex h-full w-full flex-col justify-between overflow-hidden bg-slate-950 select-none',
+          'cs-media-stage relative flex h-full w-full flex-col justify-between overflow-hidden bg-slate-950 select-none',
           variant === 'desktop' ? 'rounded-[30px]' : 'rounded-[28px]',
         )}
       >
