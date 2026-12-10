@@ -67,7 +67,7 @@ describe('Drive frame attachments', () => {
     expect(document.body.querySelector('[role="dialog"]')).toBeTruthy()
   })
 
-  it('renders a bottom-left Google Drive link on the preview stage in both preview and discussion states', () => {
+  it('renders a bottom-left Google Drive link only when discussion is closed, and hides it when discussion is open', () => {
     const driveUrl = `https://drive.google.com/file/d/${FILE_ID}/view`
     const submission: CreatorSpaceSubmissionView = {
       id: 'sub-1',
@@ -137,6 +137,6 @@ describe('Drive frame attachments', () => {
     )
 
     const openLink = container.querySelector<HTMLAnchorElement>('a[aria-label="Buka di Google Drive"]')
-    expect(openLink?.getAttribute('href')).toBe(driveUrl)
+    expect(openLink).toBeNull()
   })
 })

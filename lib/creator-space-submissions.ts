@@ -1,13 +1,13 @@
 import 'server-only'
 import { discussionPrincipalKey, storedDiscussionKind } from './creator-space-storage'
-import { and, asc, desc, eq, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
 import { memberToView } from './api-team'
 import { hasPagePermission } from './pages'
 import { creators, creatorPortalProfiles, creatorSpaceReviewEvents, creatorSpaceSubmissionRevisions, creatorSpaceSubmissions, creatorSpaceDiscussionMessages, creatorSpaceDiscussionFollowers, creatorSpaceImportAttempts, stagedMediaUploads, teamMembers, products } from '@/db/schema'
 import { discussionFollowers, ensureStaffFollower } from './discussion-followers'
-import { businessDateToday } from './day-window'
+import { businessDateToday, businessDayKey } from './day-window'
 import { unreadDiscussionCounts, type DiscussionViewer, type UnreadDiscussion } from './discussion-unread'
 import { canonicalDriveSourceUrl, driveFolderId } from './drive-folder'
 import { storedFrameSnapshotKey, withFrameSnapshotKey } from './discussion-frame-snapshot'
@@ -187,18 +187,33 @@ export async function reviewSubmission(db: DbConnection, id: string, input: { ex
     const storedAttachment = withFrameSnapshotKey(attachment, input.snapshotKey)
     await tx.insert(creatorSpaceReviewEvents).values({ id: eventId, submissionId: id, revisionId: revision.id, decision: input.decision, reason: reason || null, reviewerId: input.reviewerId, reviewerName, occurredAt, expectedRevision: input.expectedRevision })
     if (input.requestId && input.reviewerId) await tx.insert(creatorSpaceDiscussionMessages).values({ id: nanoid(), submissionId: id, sourceRevisionId: revision.id, reviewEventId: eventId, authorKind: 'staff', staffId: input.reviewerId, authorKey: `staff:${input.reviewerId}`, authorName: reviewerName, requestId: input.requestId, body: `${input.decision === 'approved' ? 'Approve' : 'Need Revise'}${reason ? `\n${reason}` : ''}`, attachment: storedAttachment, createdAt: occurredAt })
-    await tx.update(creatorSpaceSubmissions).set({ status: input.decision, revision: row.revision + 1, updatedAt: new Date().toISOString() }).where(eq(creatorSpaceSubmissions.id, id))
+    await tx.update(creatorSpaceSubmissions).set({ status: input.decision, completedOn: input.decision === 'approved' ? businessDayKey(occurredAt) : null, revision: row.revision + 1, updatedAt: occurredAt }).where(eq(creatorSpaceSubmissions.id, id))
     return { storedSnapshotKey: input.requestId && input.reviewerId ? storedFrameSnapshotKey(storedAttachment) : null }
   })
 }
 export async function listSubmissions(db: DbConnection, input: { ownerId?: string; limit?: number; offset?: number; viewer?: DiscussionViewer } = {}): Promise<CreatorSpaceSubmissionView[]> {
   const rows = await db.select({ submission: creatorSpaceSubmissions, name: creators.name, driveUrl: creatorSpaceSubmissionRevisions.driveUrl, mediaSnapshot: creatorSpaceSubmissionRevisions.mediaSnapshot }).from(creatorSpaceSubmissions).innerJoin(creators, eq(creators.id, creatorSpaceSubmissions.creatorId)).innerJoin(creatorSpaceSubmissionRevisions, and(eq(creatorSpaceSubmissionRevisions.submissionId, creatorSpaceSubmissions.id), eq(creatorSpaceSubmissionRevisions.sequence, creatorSpaceSubmissions.latestSequence))).where(input.ownerId ? eq(creatorSpaceSubmissions.creatorProfileId, input.ownerId) : undefined).orderBy(desc(creatorSpaceSubmissions.updatedAt)).limit(Math.max(1, Math.min(input.limit ?? 100, 100))).offset(Math.max(0, input.offset ?? 0))
-  const unread = input.viewer ? await unreadDiscussionCounts(db, rows.map((row) => row.submission.id), input.viewer) : new Map<string, UnreadDiscussion>()
-  const followers = await discussionFollowers(db, rows.map(row => row.submission.id))
+  const approvedIds = rows.filter((row) => row.submission.status === 'approved').map((row) => row.submission.id)
+  const [unread, followers, approvalEvents] = await Promise.all([
+    input.viewer ? unreadDiscussionCounts(db, rows.map((row) => row.submission.id), input.viewer) : Promise.resolve(new Map<string, UnreadDiscussion>()),
+    discussionFollowers(db, rows.map((row) => row.submission.id)),
+    approvedIds.length > 0
+      ? db.select({ submissionId: creatorSpaceReviewEvents.submissionId, occurredAt: creatorSpaceReviewEvents.occurredAt }).from(creatorSpaceReviewEvents).where(and(inArray(creatorSpaceReviewEvents.submissionId, approvedIds), eq(creatorSpaceReviewEvents.decision, 'approved'))).orderBy(desc(creatorSpaceReviewEvents.occurredAt))
+      : Promise.resolve([]),
+  ])
+  const approvedDateById = new Map<string, string>()
+  for (const event of approvalEvents) {
+    if (!approvedDateById.has(event.submissionId)) {
+      approvedDateById.set(event.submissionId, businessDayKey(event.occurredAt))
+    }
+  }
   return rows.map((row) => {
     const snapshot = parseCreatorSpaceMediaSnapshot(row.mediaSnapshot)
     const mediaFormat = snapshot ? creatorSpaceMediaFormat(snapshot.media) : null
-    return { ...row.submission, submissionCode: displayCreatorSpaceCode(row.submission.submissionCode), followers: followers.get(row.submission.id) ?? [], status: row.submission.status as CreatorSpaceStatus, creatorName: row.name, driveUrl: row.driveUrl, ...(snapshot && mediaFormat ? { mediaLinks: creatorSpaceMediaLinks(snapshot.media), mediaFormat } : {}), ...(input.viewer ? unread.get(row.submission.id) ?? { unreadDiscussionCount: 0, firstUnreadRevisionId: null, unreadDiscussionAuthors: [] } : {}) }
+    const completedOn = row.submission.status === 'approved'
+      ? (approvedDateById.get(row.submission.id) ?? row.submission.completedOn ?? businessDayKey(row.submission.updatedAt))
+      : null
+    return { ...row.submission, completedOn, submissionCode: displayCreatorSpaceCode(row.submission.submissionCode), followers: followers.get(row.submission.id) ?? [], status: row.submission.status as CreatorSpaceStatus, creatorName: row.name, driveUrl: row.driveUrl, ...(snapshot && mediaFormat ? { mediaLinks: creatorSpaceMediaLinks(snapshot.media), mediaFormat } : {}), ...(input.viewer ? unread.get(row.submission.id) ?? { unreadDiscussionCount: 0, firstUnreadRevisionId: null, unreadDiscussionAuthors: [] } : {}) }
   })
 }
 export async function submissionHistory(db: DbConnection, id: string, ownerId?: string) {
@@ -208,5 +223,9 @@ export async function submissionHistory(db: DbConnection, id: string, ownerId?: 
   const reviews = await db.select({ messageId: creatorSpaceDiscussionMessages.id, id: creatorSpaceReviewEvents.id, revisionId: creatorSpaceReviewEvents.revisionId, decision: creatorSpaceReviewEvents.decision, reason: creatorSpaceReviewEvents.reason, reviewerName: creatorSpaceReviewEvents.reviewerName, occurredAt: creatorSpaceReviewEvents.occurredAt }).from(creatorSpaceReviewEvents).leftJoin(creatorSpaceDiscussionMessages, eq(creatorSpaceDiscussionMessages.reviewEventId, creatorSpaceReviewEvents.id)).where(eq(creatorSpaceReviewEvents.submissionId, id)).orderBy(asc(creatorSpaceReviewEvents.occurredAt))
   const subscriptions = await db.select({ staffId: creatorSpaceDiscussionFollowers.staffId, name: teamMembers.name, occurredAt: creatorSpaceDiscussionFollowers.createdAt }).from(creatorSpaceDiscussionFollowers).innerJoin(teamMembers, eq(teamMembers.id, creatorSpaceDiscussionFollowers.staffId)).where(eq(creatorSpaceDiscussionFollowers.submissionId, id)).orderBy(asc(creatorSpaceDiscussionFollowers.createdAt))
   const library = submission.linkedContentId ? await db.select({ contentId: creatorSpaceImportAttempts.contentId, occurredAt: creatorSpaceImportAttempts.updatedAt }).from(creatorSpaceImportAttempts).where(and(eq(creatorSpaceImportAttempts.submissionId, id), eq(creatorSpaceImportAttempts.contentId, submission.linkedContentId), eq(creatorSpaceImportAttempts.status, 'completed'))).orderBy(asc(creatorSpaceImportAttempts.updatedAt)).limit(1) : []
-  return { submission: { ...submission, submissionCode: displayCreatorSpaceCode(submission.submissionCode) }, revisions, reviews, subscriptions, library }
+  const latestApproved = [...reviews].reverse().find((review) => review.decision === 'approved')
+  const completedOn = submission.status === 'approved'
+    ? (latestApproved ? businessDayKey(latestApproved.occurredAt) : (submission.completedOn ?? businessDayKey(submission.updatedAt)))
+    : null
+  return { submission: { ...submission, completedOn, submissionCode: displayCreatorSpaceCode(submission.submissionCode) }, revisions, reviews, subscriptions, library }
 }

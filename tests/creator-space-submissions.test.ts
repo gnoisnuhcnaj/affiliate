@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { createTestDb } from './helpers/test-db'
-import { creators, products, creatorPortalProfiles, creatorSpaceSubmissionRevisions, creatorSpaceSubmissions } from '@/db/schema'
+import { creators, products, creatorPortalProfiles, creatorSpaceReviewEvents, creatorSpaceSubmissionRevisions, creatorSpaceSubmissions } from '@/db/schema'
 import { createSubmission, reviseSubmission, reviewSubmission, submissionHistory, listSubmissions, hasDuplicateDriveFile, DuplicateDriveFileError } from '@/lib/creator-space-submissions'
 
 describe('freelancer submission lifecycle', () => {
@@ -78,5 +78,56 @@ describe('freelancer submission lifecycle', () => {
     expect(history.reviews).toHaveLength(2)
     expect(history.reviews.some((review) => review.reason === 'Perbaiki warna')).toBe(true)
     expect(history.submission.status).toBe('approved')
+    expect(history.submission.completedOn).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+  })
+
+  it('sets Tanggal Selesai (completedOn) strictly from the WIB approval date, including historical approved rows', async () => {
+    const db = await createTestDb()
+    await db.insert(creators).values({ id: 'creator', name: 'Creator', nameKey: 'creator', employmentStatus: 'freelance', dateJoin: '2026-10-01' })
+    await db.insert(creatorPortalProfiles).values({ id: 'a', creatorId: 'creator', username: 'freelancer', passwordHash: 'synthetic' })
+    await db.insert(products).values({ id: 'p', name: 'Product', brand: 'Brand', photoFilename: 'p.jpg', shopeeLink: 'https://example.com', picName: 'PIC' })
+
+    const item = await createSubmission(db, 'a', {
+      brand: 'Brand',
+      driveUrl: 'https://drive.google.com/file/d/FILE_APPROVAL_DATE_01/view',
+    })
+
+    // Unapproved (`need_review` and `rejected`) submissions have null Tanggal Selesai.
+    expect((await listSubmissions(db))[0]?.completedOn).toBeNull()
+    await reviewSubmission(db, item.id, {
+      expectedRevision: 1,
+      decision: 'rejected',
+      reason: 'Revisi hook',
+      reviewerId: null,
+      reviewerName: 'Admin',
+    })
+    expect((await listSubmissions(db))[0]?.completedOn).toBeNull()
+
+    await reviseSubmission(db, item.id, 'a', {
+      expectedRevision: 2,
+      driveUrl: 'https://drive.google.com/file/d/FILE_APPROVAL_DATE_02/view',
+    })
+    await reviewSubmission(db, item.id, {
+      expectedRevision: 3,
+      decision: 'approved',
+      reason: '',
+      reviewerId: null,
+      reviewerName: 'Admin',
+    })
+
+    // Simulate a historical approved row whose `completed_on` column was NULL in DB
+    // and whose approval occurred at 18:30 UTC on Dec 3 (= 01:30 WIB on Dec 4).
+    await db
+      .update(creatorSpaceSubmissions)
+      .set({ completedOn: null })
+      .where(eq(creatorSpaceSubmissions.id, item.id))
+    await db
+      .update(creatorSpaceReviewEvents)
+      .set({ occurredAt: '2026-12-03T18:30:00.000Z' })
+      .where(eq(creatorSpaceReviewEvents.submissionId, item.id))
+
+    const listed = await listSubmissions(db)
+    expect(listed[0]?.completedOn).toBe('2026-12-04')
+    expect((await submissionHistory(db, item.id)).submission.completedOn).toBe('2026-12-04')
   })
 })
