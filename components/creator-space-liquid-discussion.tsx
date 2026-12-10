@@ -491,7 +491,7 @@ export function CreatorSpaceLiquidDiscussion({
   onSubmissionMutated: () => void
   dragHandlers?: SheetDragHandlers
 }) {
-  const { user } = useCurrentUser()
+  const { user } = useCurrentUser({ enabled: mode === 'staff' })
   const reduceMotion = useReducedMotion()
   const base =
     mode === 'staff'

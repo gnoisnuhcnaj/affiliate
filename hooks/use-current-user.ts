@@ -105,22 +105,25 @@ async function load(router: ReturnType<typeof useRouter>): Promise<void> {
 
 /**
  * The logged-in staff member (ADR-0010). Null when logged out, auth disabled
- * (dev), or the request failed. `loading` is false once the shared request has
- * settled, so consumers can tell "no user" apart from "not fetched yet".
+ * (dev), `enabled: false` (e.g. Creator portal realm), or the request failed.
+ * `loading` is false once the shared request has settled, so consumers can tell
+ * "no user" apart from "not fetched yet".
  */
-export function useCurrentUser(): { user: CurrentUser | null; loading: boolean } {
+export function useCurrentUser(options?: { enabled?: boolean }): { user: CurrentUser | null; loading: boolean } {
+  const enabled = options?.enabled ?? true
   const router = useRouter()
   const { user, loaded } = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot)
   const started = useRef(false)
 
   useEffect(() => {
-    if (loaded || started.current) return
+    if (!enabled || loaded || started.current) return
     started.current = true
     inFlight ??= load(router).finally(() => {
       inFlight = null
     })
-  }, [loaded, router])
+  }, [enabled, loaded, router])
 
+  if (!enabled) return { user: null, loading: false }
   return { user, loading: !loaded }
 }
 

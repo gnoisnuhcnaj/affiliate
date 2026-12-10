@@ -144,7 +144,7 @@ function SelectedWorkspace({ selected, mode, discussionOpen, onDiscussionChange,
 
 function DiscussionRoom({ selected, base, revision, detail, onReview, onRevise, realtimeVersion, onDiscussionRead, active = true }: { active?: boolean; onDiscussionRead?: () => void; realtimeVersion: number; onRevise?: (row: CreatorSpaceSubmissionView) => void; onReview?: ReviewAction; selected: CreatorSpaceSubmissionView; base: string; revision: Detail['revisions'][number]; detail: Detail }) {
   const isMobile = useIsMobile()
-  const { user } = useCurrentUser()
+  const { user } = useCurrentUser({ enabled: base.includes('/review') })
   const canSend = !base.includes('/review') || (!!user && hasPagePermission(user, '/creator-space', 'edit'))
   const [messages, setMessages] = useState<DiscussionMessage[]>([]), [cursor, setCursor] = useState<string | null>(null)
   const [text, setText] = useState(''), [attempted, setAttempted] = useState(false), [sending, setSending] = useState(false)
