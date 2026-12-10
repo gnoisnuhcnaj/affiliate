@@ -1163,7 +1163,7 @@ export function CreatorSpaceLiquidHub({
 
   return (
     <div
-      className="cs-liquid-surface relative -mx-4 -my-4 flex min-h-dvh w-[calc(100%+2rem)] flex-col gap-3 overflow-hidden rounded-none px-4 pt-[max(1rem,calc(env(safe-area-inset-top,0px)+0.75rem))] pb-3 text-zinc-950 sm:mx-0 sm:my-0 sm:min-h-[calc(100dvh-2.25rem)] sm:w-full sm:gap-3.5 sm:rounded-[26px] sm:border sm:border-white/80 sm:p-4 sm:shadow-[0_14px_40px_-12px_rgba(15,23,42,0.10)] md:h-[calc(100dvh-3rem)] md:min-h-[600px] md:p-5"
+      className="cs-liquid-surface relative flex min-h-dvh w-full flex-col gap-3 overflow-hidden rounded-none px-4 pt-[max(1rem,calc(env(safe-area-inset-top,0px)+0.75rem))] pb-3 text-zinc-950 sm:gap-3.5 sm:p-4 md:h-dvh md:min-h-[600px] md:border-l md:border-black/[0.06] md:p-5 dark:md:border-white/[0.07]"
     >
       <SidebarAutoCollapseWatcher active={!isMobile && threePanelActive} />
 

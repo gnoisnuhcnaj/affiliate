@@ -2,12 +2,13 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, render } from '@testing-library/react'
 import {
+  CreatorSpaceLiquidStage,
   DiscussionAttachmentLightbox,
   DiscussionFrameAttachmentCard,
   driveFileIdFromUrl,
   driveThumbnailUrl,
 } from '@/components/creator-space-liquid-stage'
-import type { DiscussionFrameAttachment } from '@/lib/creator-space-types'
+import type { CreatorSpaceSubmissionView, DiscussionFrameAttachment } from '@/lib/creator-space-types'
 
 afterEach(() => cleanup())
 
@@ -64,5 +65,78 @@ describe('Drive frame attachments', () => {
     )
     expect(container.querySelector('[role="dialog"]')).toBeNull()
     expect(document.body.querySelector('[role="dialog"]')).toBeTruthy()
+  })
+
+  it('renders a bottom-left Google Drive link on the preview stage in both preview and discussion states', () => {
+    const driveUrl = `https://drive.google.com/file/d/${FILE_ID}/view`
+    const submission: CreatorSpaceSubmissionView = {
+      id: 'sub-1',
+      submissionCode: 'CR-010-0020',
+      creatorProfileId: 'cp-1',
+      creatorName: 'Deborah Lovine',
+      brand: 'Livou',
+      title: 'CR-010-0020',
+      driveUrl,
+      status: 'rejected',
+      latestSequence: 1,
+      revision: 1,
+      createdAt: '2026-12-10T00:00:00.000Z',
+      updatedAt: '2026-12-10T00:00:00.000Z',
+      completedOn: null,
+      paidAt: null,
+      paidByName: null,
+      creatorId: 'c-1',
+      linkedContentId: null,
+      followers: [],
+    }
+    const revision = {
+      id: 'rev-1',
+      sequence: 1,
+      driveUrl,
+      submittedAt: '2026-12-10T00:00:00.000Z',
+    }
+
+    const { container, rerender } = render(
+      <CreatorSpaceLiquidStage
+        submission={submission}
+        revisions={[revision]}
+        activeRevision={revision}
+        detailLoading={false}
+        detailError=""
+        onRetryDetail={() => {}}
+        allowAnnotate={true}
+        discussionOpen={false}
+        unreadCount={0}
+        onSelectRevision={() => {}}
+        onOpenDiscussion={() => {}}
+        onCloseStage={() => {}}
+        onAttachFrameToChat={() => {}}
+      />,
+    )
+
+    const closedLink = container.querySelector<HTMLAnchorElement>('a[aria-label="Buka di Google Drive"]')
+    expect(closedLink?.getAttribute('href')).toBe(driveUrl)
+    expect(closedLink?.getAttribute('target')).toBe('_blank')
+
+    rerender(
+      <CreatorSpaceLiquidStage
+        submission={submission}
+        revisions={[revision]}
+        activeRevision={revision}
+        detailLoading={false}
+        detailError=""
+        onRetryDetail={() => {}}
+        allowAnnotate={true}
+        discussionOpen={true}
+        unreadCount={0}
+        onSelectRevision={() => {}}
+        onOpenDiscussion={() => {}}
+        onCloseStage={() => {}}
+        onAttachFrameToChat={() => {}}
+      />,
+    )
+
+    const openLink = container.querySelector<HTMLAnchorElement>('a[aria-label="Buka di Google Drive"]')
+    expect(openLink?.getAttribute('href')).toBe(driveUrl)
   })
 })

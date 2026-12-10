@@ -704,6 +704,10 @@ export function CreatorSpaceLiquidStage({
   }
   const externalDriveHref =
     currentMedia?.sourceUrl ?? activeRevision?.driveUrl ?? submission.driveUrl
+  const validExternalDriveHref =
+    externalDriveHref && /^https:\/\//i.test(externalDriveHref)
+      ? externalDriveHref
+      : null
 
   const finalizeEmptyTexts = (keepId: string | null) => {
     setTexts((prev) =>
@@ -1522,9 +1526,9 @@ export function CreatorSpaceLiquidStage({
         )}
 
         {/* BOTTOM BAR:
-            - When `!discussionOpen`: NO pencil & NO text buttons; ONLY `[💬 Diskusi]` on right!
-            - When `discussionOpen && allowAnnotate`: `[Undo]` + `[✏️]` + `[T]` on left, `[Tangkap Frame ↑]` on right!
-            - When `discussionOpen && !allowAnnotate`: `Arsip versi` badge on left */}
+            - When `!discussionOpen`: `[Drive ↗]` on left, `[💬 Diskusi]` on right!
+            - When `discussionOpen && allowAnnotate`: `[Undo]` + `[↗]` + `[✏️]` + `[T]` on left, `[Tangkap Frame ↑]` on right!
+            - When `discussionOpen && !allowAnnotate`: `[↗]` + `Arsip versi` badge on left */}
         <div
           data-player-control
           className="pointer-events-none relative z-30 flex w-full items-end justify-between gap-2 px-3.5 pb-4"
@@ -1544,6 +1548,19 @@ export function CreatorSpaceLiquidStage({
               )}
 
               <div className="flex items-center gap-1.5">
+                {validExternalDriveHref && (
+                  <a
+                    href={validExternalDriveHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="Buka di Google Drive"
+                    title="Buka di Google Drive"
+                    className="cs-pressable flex size-8 items-center justify-center rounded-full border border-white/25 bg-slate-950/60 text-white shadow-md backdrop-blur-xl hover:bg-slate-950/80"
+                  >
+                    <ExternalLinkIcon className="size-3.5" />
+                  </a>
+                )}
+
                 <button
                   type="button"
                   aria-label={
@@ -1587,11 +1604,38 @@ export function CreatorSpaceLiquidStage({
               </div>
             </div>
           ) : discussionOpen && activeRevision ? (
-            <span className="pointer-events-auto rounded-full border border-white/25 bg-slate-950/55 px-2.5 py-1 text-[10.5px] font-medium text-white/90 backdrop-blur-md">
-              V{activeRevision.sequence} · Arsip versi
-            </span>
+            <div className="pointer-events-auto flex items-center gap-1.5">
+              {validExternalDriveHref && (
+                <a
+                  href={validExternalDriveHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Buka di Google Drive"
+                  title="Buka di Google Drive"
+                  className="cs-pressable flex size-8 items-center justify-center rounded-full border border-white/25 bg-slate-950/60 text-white shadow-md backdrop-blur-xl hover:bg-slate-950/80"
+                >
+                  <ExternalLinkIcon className="size-3.5" />
+                </a>
+              )}
+              <span className="rounded-full border border-white/25 bg-slate-950/55 px-2.5 py-1 text-[10.5px] font-medium text-white/90 backdrop-blur-md">
+                V{activeRevision.sequence} · Arsip versi
+              </span>
+            </div>
           ) : variant === 'mobile-full' && !discussionOpen ? (
-            <div className="pointer-events-auto min-w-0">
+            <div className="pointer-events-auto flex min-w-0 items-center gap-1.5">
+              {validExternalDriveHref && (
+                <a
+                  href={validExternalDriveHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Buka di Google Drive"
+                  title="Buka di Google Drive"
+                  className="cs-pressable inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-white/25 bg-slate-950/60 px-2.5 text-[11.5px] font-semibold text-white shadow-md backdrop-blur-xl hover:bg-slate-950/80"
+                >
+                  <span>Drive</span>
+                  <ExternalLinkIcon className="size-3.5" />
+                </a>
+              )}
               <LiquidVersionPill
                 revisions={revisions}
                 activeRevisionId={activeRevision?.id ?? ''}
@@ -1599,6 +1643,18 @@ export function CreatorSpaceLiquidStage({
                 variant="preview"
               />
             </div>
+          ) : validExternalDriveHref ? (
+            <a
+              href={validExternalDriveHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Buka di Google Drive"
+              title="Buka di Google Drive"
+              className="cs-pressable pointer-events-auto inline-flex h-8.5 items-center gap-1.5 rounded-full border border-white/25 bg-slate-950/60 px-3 text-[12px] font-semibold text-white shadow-md backdrop-blur-xl hover:bg-slate-950/80"
+            >
+              <span>Drive</span>
+              <ExternalLinkIcon className="size-3.5" />
+            </a>
           ) : (
             <span aria-hidden="true" />
           )}

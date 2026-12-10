@@ -35,7 +35,7 @@ export function MobileNavigationInset({ children }: { children: React.ReactNode 
         transform: progress > 0 ? `translateX(calc(min(18rem, 80vw) * ${progress}))` : undefined,
         transitionDuration: mobileDragProgress === null || mobileDragProgress === undefined ? undefined : '0ms',
       }}
-      className="relative z-10 origin-right transition-[transform,border-radius] duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] data-[mobile-navigation-open=true]:rounded-l-3xl motion-reduce:transition-none"
+      className="relative z-10 origin-right transition-[transform,border-radius] duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] data-[mobile-navigation-open=true]:rounded-l-3xl has-[.cs-liquid-surface]:md:!m-0 has-[.cs-liquid-surface]:md:!rounded-none has-[.cs-liquid-surface]:md:!shadow-none motion-reduce:transition-none"
     >
       {children}
     </SidebarInset>

@@ -349,7 +349,7 @@ export function CreatorPortalShell({
       <MobileNavigationInset>
         <div className="flex flex-1 flex-col">
           <div className="@container/main flex flex-1 flex-col">
-            <div className="flex flex-col gap-4 px-4 py-4 md:gap-6 md:py-5 lg:px-5">
+            <div className="flex flex-col gap-4 px-4 py-4 has-[.cs-liquid-surface]:p-0 md:gap-6 md:py-5 lg:px-5">
               {children}
             </div>
           </div>
