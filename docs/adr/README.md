@@ -71,6 +71,7 @@ Indeks seluruh keputusan arsitektur **Affiliate LivouGroup** (`ADR-0001` sampai 
 | [ADR-0063](0063-edit-versi-terbaru-kiriman-creator.md) | Edit versi terbaru kiriman Creator | Diterima |
 | [ADR-0065](0065-carousel-folder-drive-dengan-snapshot-media.md) | Carousel folder Drive dengan snapshot media | Diterima (kompatibilitas historis; form baru ADR-0066) |
 | [ADR-0066](0066-format-pills-dan-link-per-slide-creator.md) | Format pills dan link per slide Creator | Diterima |
+| [ADR-0092](0092-lampiran-foto-dan-video-galeri-di-diskusi-creator-space.md) | Lampiran foto dan video galeri di diskusi Creator Space ke object storage privat | Diterima |
 
 ## 5. Registry Akun, Tim, Autentikasi, & IAM
 

@@ -14,6 +14,7 @@ import {
   CheckCircle2Icon,
   ClockIcon,
   CornerUpLeftIcon,
+  ImagePlusIcon,
   Link2Icon,
   LoaderCircleIcon,
   PlusIcon,
@@ -33,8 +34,10 @@ import {
 } from '@/lib/creator-space-media-links'
 import { useCreatorLinkValidation } from '@/hooks/use-creator-link-validation'
 import {
+  discussionAttachmentShortLabel,
   discussionClock,
   discussionDate,
+  isGalleryDiscussionAttachment,
   type CreatorSpaceStatus,
   type CreatorSpaceSubmissionView,
   type DiscussionFrameAttachment,
@@ -42,6 +45,7 @@ import {
   type DiscussionReply,
   type DiscussionStatusEvent,
 } from '@/lib/creator-space-types'
+import { uploadVideoMultipart } from './video-upload-client'
 import { CreatorSpaceSwipeReply } from './creator-space-swipe-reply'
 import { notifyCreatorSpaceUnreadSync } from './creator-space-sidebar-inbox'
 import {
@@ -79,6 +83,109 @@ const CREATOR_QUICK_REPLIES = [
   'Versi terbaru sudah aku sesuaikan sesuai catatan review ya kak.',
   'Kak, untuk bagian akhir apakah pakai CTA keranjang kuning?',
 ] as const
+
+export const DISCUSSION_GALLERY_MAX_PHOTO_BYTES = 10 * 1024 * 1024
+export const DISCUSSION_GALLERY_MAX_VIDEO_BYTES = 100 * 1024 * 1024
+
+const GALLERY_MIME_BY_EXTENSION: Record<string, string> = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+  mp4: 'video/mp4',
+  mov: 'video/quicktime',
+  webm: 'video/webm',
+}
+
+export function resolveDiscussionGalleryFile(
+  file: File,
+):
+  | { ok: true; kind: 'photo' | 'video'; normalizedFile: File }
+  | { ok: false; error: string } {
+  const rawMime = file.type.trim().toLowerCase()
+  const ext = file.name.split('.').pop()?.trim().toLowerCase() ?? ''
+  const mime = rawMime || GALLERY_MIME_BY_EXTENSION[ext] || ''
+
+  if (mime === 'image/jpeg' || mime === 'image/png' || mime === 'image/webp') {
+    if (file.size <= 0) return { ok: false, error: 'File foto kosong.' }
+    if (file.size > DISCUSSION_GALLERY_MAX_PHOTO_BYTES) {
+      return { ok: false, error: 'Ukuran foto maksimal 10 MB.' }
+    }
+    const normalizedFile =
+      file.type === mime ? file : new File([file], file.name, { type: mime })
+    return { ok: true, kind: 'photo', normalizedFile }
+  }
+
+  if (
+    mime === 'video/mp4' ||
+    mime === 'video/quicktime' ||
+    mime === 'video/webm'
+  ) {
+    if (file.size <= 0) return { ok: false, error: 'File video kosong.' }
+    if (file.size > DISCUSSION_GALLERY_MAX_VIDEO_BYTES) {
+      return { ok: false, error: 'Ukuran video maksimal 100 MB.' }
+    }
+    const normalizedFile =
+      file.type === mime ? file : new File([file], file.name, { type: mime })
+    return { ok: true, kind: 'video', normalizedFile }
+  }
+
+  return {
+    ok: false,
+    error:
+      'Format belum didukung. Gunakan foto (JPG, PNG, WebP) atau video (MP4, MOV, WebM).',
+  }
+}
+
+function uploadDiscussionPhotoWithProgress(
+  file: File,
+  endpoint: string,
+  onProgress: (percent: number) => void,
+  signal: AbortSignal,
+): Promise<{ key: string; mediaKind: 'photo' }> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new DOMException('Upload dibatalkan', 'AbortError'))
+      return
+    }
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', endpoint)
+    const onAbort = () => xhr.abort()
+    signal.addEventListener('abort', onAbort, { once: true })
+
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) {
+        onProgress(Math.min(99, Math.round((event.loaded / event.total) * 100)))
+      }
+    }
+    xhr.onload = () => {
+      signal.removeEventListener('abort', onAbort)
+      let payload: { key?: string; mediaKind?: 'photo'; error?: string } = {}
+      try {
+        payload = JSON.parse(xhr.responseText || '{}') as typeof payload
+      } catch {
+        /* ignore non-json error bodies */
+      }
+      if (xhr.status >= 200 && xhr.status < 300 && payload.key) {
+        resolve({ key: payload.key, mediaKind: 'photo' })
+        return
+      }
+      reject(new Error(payload.error ?? `Gagal mengunggah foto (${xhr.status})`))
+    }
+    xhr.onerror = () => {
+      signal.removeEventListener('abort', onAbort)
+      reject(new Error('Koneksi terputus saat mengunggah foto'))
+    }
+    xhr.onabort = () => {
+      signal.removeEventListener('abort', onAbort)
+      reject(new DOMException('Upload dibatalkan', 'AbortError'))
+    }
+
+    const form = new FormData()
+    form.append('file', file)
+    xhr.send(form)
+  })
+}
 
 export function compactLiquidStatusLabel(status: CreatorSpaceStatus): string {
   if (status === 'approved') return 'approve'
@@ -425,6 +532,17 @@ export function CreatorSpaceLiquidDiscussion({
   const [replyTarget, setReplyTarget] = useState<DiscussionReply | null>(null)
   const [pendingAttachment, setPendingAttachment] =
     useState<DiscussionFrameAttachment | null>(null)
+  const [uploadingMedia, setUploadingMedia] = useState<{
+    name: string
+    kind: 'photo' | 'video'
+    progress: number
+    previewUrl: string
+  } | null>(null)
+  const [pendingMediaPreview, setPendingMediaPreview] = useState<{
+    key: string
+    url: string
+    fileName: string
+  } | null>(null)
   const [quickOpen, setQuickOpen] = useState(false)
   const [sending, setSending] = useState(false)
   const [composerHeightPx, setComposerHeightPx] = useState(76)
@@ -438,6 +556,15 @@ export function CreatorSpaceLiquidDiscussion({
   const prevComposerHeightRef = useRef(76)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const firstLinkInputRef = useRef<HTMLInputElement>(null)
+  const mediaInputRef = useRef<HTMLInputElement>(null)
+  const uploadAbortRef = useRef<AbortController | null>(null)
+  const pendingUploadedMetaRef = useRef<{
+    key: string
+    submissionId: string
+    url: string
+  } | null>(null)
+  const activeObjectUrlsRef = useRef<Set<string>>(new Set())
+  const activeSubmissionIdRef = useRef(submission.id)
 
   const mountedRef = useRef(true)
   const messagesLoadedRef = useRef(false)
@@ -460,22 +587,88 @@ export function CreatorSpaceLiquidDiscussion({
   } | null>(null)
 
   useEffect(() => {
-    mountedRef.current = true
-    return () => {
-      mountedRef.current = false
+    activeSubmissionIdRef.current = submission.id
+  }, [submission.id])
+
+  const revokeTrackedObjectUrl = useCallback((url: string | null | undefined) => {
+    if (!url) return
+    if (activeObjectUrlsRef.current.has(url)) {
+      activeObjectUrlsRef.current.delete(url)
+      URL.revokeObjectURL(url)
     }
   }, [])
+
+  const discardStagedUploadKey = useCallback(
+    (key: string | null | undefined, targetSubmissionId: string) => {
+      if (!key) return
+      void fetch(`${base}/${targetSubmissionId}/uploads?action=discard`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key }),
+      }).catch(() => {})
+    },
+    [base],
+  )
+
+  const clearPendingUploadedMedia = useCallback(
+    (shouldDiscardServer: boolean) => {
+      const prev = pendingUploadedMetaRef.current
+      pendingUploadedMetaRef.current = null
+      if (prev) {
+        if (shouldDiscardServer) {
+          discardStagedUploadKey(prev.key, prev.submissionId)
+        }
+        revokeTrackedObjectUrl(prev.url)
+      }
+      setPendingMediaPreview(null)
+    },
+    [discardStagedUploadKey, revokeTrackedObjectUrl],
+  )
+
+  const cancelInFlightUpload = useCallback(() => {
+    uploadAbortRef.current?.abort()
+    uploadAbortRef.current = null
+    setUploadingMedia((curr) => {
+      if (curr) revokeTrackedObjectUrl(curr.previewUrl)
+      return null
+    })
+  }, [revokeTrackedObjectUrl])
+
+  useEffect(() => {
+    mountedRef.current = true
+    const trackedUrls = activeObjectUrlsRef.current
+    return () => {
+      mountedRef.current = false
+      uploadAbortRef.current?.abort()
+      const unsent = pendingUploadedMetaRef.current
+      pendingUploadedMetaRef.current = null
+      if (unsent) {
+        discardStagedUploadKey(unsent.key, unsent.submissionId)
+      }
+      for (const url of trackedUrls) {
+        URL.revokeObjectURL(url)
+      }
+      trackedUrls.clear()
+    }
+  }, [discardStagedUploadKey])
 
   // Receive frame attachment captured from the 9:16 Video/Media Stage
   useEffect(() => {
     if (!externalPendingAttachment) return
+    cancelInFlightUpload()
+    clearPendingUploadedMedia(true)
     setPendingAttachment(externalPendingAttachment)
     setComposerFocused(true)
     onConsumeExternalAttachment?.()
     requestAnimationFrame(() =>
       textareaRef.current?.focus({ preventScroll: true }),
     )
-  }, [externalPendingAttachment, onConsumeExternalAttachment])
+  }, [
+    cancelInFlightUpload,
+    clearPendingUploadedMedia,
+    externalPendingAttachment,
+    onConsumeExternalAttachment,
+  ])
 
   // Reset per-revision message window when switching submission or revision
   useEffect(() => {
@@ -486,8 +679,15 @@ export function CreatorSpaceLiquidDiscussion({
     knownMessagesRef.current = new Set()
     acknowledgedMessageRef.current = null
     setReplyTarget(null)
+    cancelInFlightUpload()
+    clearPendingUploadedMedia(true)
     setPendingAttachment(null)
-  }, [submission.id, revision?.id])
+  }, [
+    cancelInFlightUpload,
+    clearPendingUploadedMedia,
+    revision?.id,
+    submission.id,
+  ])
 
   // Reset action mode when switching submission
   useEffect(() => {
@@ -502,10 +702,12 @@ export function CreatorSpaceLiquidDiscussion({
       setQuickOpen(false)
       setActionMode(null)
       setReplyTarget(null)
+      cancelInFlightUpload()
+      clearPendingUploadedMedia(true)
       setPendingAttachment(null)
       textareaRef.current?.blur()
     }
-  }, [isLatestRevision])
+  }, [cancelInFlightUpload, clearPendingUploadedMedia, isLatestRevision])
 
   useEffect(() => {
     if (
@@ -529,7 +731,11 @@ export function CreatorSpaceLiquidDiscussion({
         revisionId?: string
       }
       if (
-        (draft.trim() || replyTarget || pendingAttachment || sending) &&
+        (draft.trim() ||
+          replyTarget ||
+          pendingAttachment ||
+          uploadingMedia ||
+          sending) &&
         (target.submissionId !== submission.id ||
           (target.revisionId && target.revisionId !== revision?.id))
       ) {
@@ -549,6 +755,7 @@ export function CreatorSpaceLiquidDiscussion({
     revision?.id,
     sending,
     submission.id,
+    uploadingMedia,
   ])
 
   const revisionId = revision?.id ?? null
@@ -981,7 +1188,9 @@ export function CreatorSpaceLiquidDiscussion({
 
   const hasTopTray =
     actionMode !== 'review' &&
-    (pendingAttachment !== null || replyTarget !== null)
+    (uploadingMedia !== null ||
+      pendingAttachment !== null ||
+      replyTarget !== null)
   const composerExpanded =
     composerFocused ||
     draft.length > 0 ||
@@ -991,6 +1200,7 @@ export function CreatorSpaceLiquidDiscussion({
 
   const canSubmit =
     !sending &&
+    uploadingMedia === null &&
     (actionMode === 'approve' ||
       (actionMode === 'review' && allRevisionLinksReady) ||
       (actionMode === 'revisi' &&
@@ -998,21 +1208,141 @@ export function CreatorSpaceLiquidDiscussion({
       (actionMode === null &&
         (draft.trim().length > 0 || pendingAttachment !== null)))
 
+  const handleGalleryFileSelected = async (
+    event: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file || !revision || !canSend) return
+
+    const check = resolveDiscussionGalleryFile(file)
+    if (!check.ok) {
+      toast.error(check.error)
+      return
+    }
+
+    cancelInFlightUpload()
+    clearPendingUploadedMedia(true)
+    setPendingAttachment(null)
+    setQuickOpen(false)
+    setComposerFocused(true)
+
+    const targetSubmissionId = submission.id
+    const targetSequence = revision.sequence
+    const previewUrl = URL.createObjectURL(check.normalizedFile)
+    activeObjectUrlsRef.current.add(previewUrl)
+
+    const controller = new AbortController()
+    uploadAbortRef.current = controller
+    setUploadingMedia({
+      name: file.name,
+      kind: check.kind,
+      progress: 0,
+      previewUrl,
+    })
+
+    const updateProgress = (percent: number) => {
+      if (!mountedRef.current || controller.signal.aborted) return
+      setUploadingMedia((curr) =>
+        curr ? { ...curr, progress: Math.max(curr.progress, percent) } : null,
+      )
+    }
+
+    try {
+      let uploadedKey: string
+      if (check.kind === 'photo') {
+        const res = await uploadDiscussionPhotoWithProgress(
+          check.normalizedFile,
+          `${base}/${targetSubmissionId}/uploads`,
+          updateProgress,
+          controller.signal,
+        )
+        uploadedKey = res.key
+      } else {
+        uploadedKey = await uploadVideoMultipart(
+          check.normalizedFile,
+          {
+            initiate: `${base}/${targetSubmissionId}/uploads?action=initiate`,
+            complete: `${base}/${targetSubmissionId}/uploads?action=complete`,
+            abort: `${base}/${targetSubmissionId}/uploads?action=abort`,
+          },
+          updateProgress,
+          undefined,
+          controller.signal,
+        )
+      }
+
+      if (
+        !mountedRef.current ||
+        controller.signal.aborted ||
+        activeSubmissionIdRef.current !== targetSubmissionId
+      ) {
+        discardStagedUploadKey(uploadedKey, targetSubmissionId)
+        revokeTrackedObjectUrl(previewUrl)
+        return
+      }
+
+      uploadAbortRef.current = null
+      setUploadingMedia(null)
+      pendingUploadedMetaRef.current = {
+        key: uploadedKey,
+        submissionId: targetSubmissionId,
+        url: previewUrl,
+      }
+      setPendingMediaPreview({
+        key: uploadedKey,
+        url: previewUrl,
+        fileName: file.name,
+      })
+      setPendingAttachment({
+        format: 'creator-space-attachment-v1',
+        revisionSequence: targetSequence,
+        mediaKind: check.kind,
+        uploadedMediaKey: uploadedKey,
+        attachmentOrigin: 'gallery',
+        strokes: [],
+        texts: [],
+      })
+      requestAnimationFrame(() =>
+        textareaRef.current?.focus({ preventScroll: true }),
+      )
+    } catch (err) {
+      revokeTrackedObjectUrl(previewUrl)
+      if (uploadAbortRef.current === controller) {
+        uploadAbortRef.current = null
+      }
+      if (mountedRef.current) {
+        setUploadingMedia(null)
+        const isAbort =
+          controller.signal.aborted ||
+          (err instanceof DOMException && err.name === 'AbortError')
+        if (!isAbort) {
+          toast.error(
+            err instanceof Error ? err.message : 'Gagal mengunggah file media',
+          )
+        }
+      }
+    }
+  }
+
   const handleSubmit = async () => {
-    if (!canSend || sendInFlightRef.current || !revision) return
+    if (!canSend || sendInFlightRef.current || uploadingMedia || !revision) return
     const text = draft.trim()
 
     // 1. STAFF INLINE APPROVE OR REVISI (`PATCH /api/creator-space/review/[id]`)
     if (actionMode === 'approve' || actionMode === 'revisi') {
       const decision = actionMode === 'approve' ? 'approved' : 'rejected'
       if (decision === 'rejected' && !text && !pendingAttachment) {
-        toast.info('Tulis alasan revisi atau lampirkan coretan frame terlebih dahulu.')
+        toast.info('Tulis alasan revisi atau lampirkan media/coretan terlebih dahulu.')
         textareaRef.current?.focus()
         return
       }
       const reason =
         decision === 'rejected'
-          ? text || 'Mohon cek catatan revisi pada area frame terlampir.'
+          ? text ||
+            (isGalleryDiscussionAttachment(pendingAttachment)
+              ? 'Mohon cek lampiran referensi revisi berikut.'
+              : 'Mohon cek catatan revisi pada area frame terlampir.')
           : text
       if (reason.length > 1980) {
         toast.error('Catatan review maksimal 1980 karakter.')
@@ -1049,6 +1379,7 @@ export function CreatorSpaceLiquidDiscussion({
         }
         if (!mountedRef.current) return
         stickToBottomRef.current = true
+        clearPendingUploadedMedia(false)
         setDraft('')
         setActionMode(null)
         setReplyTarget(null)
@@ -1159,6 +1490,7 @@ export function CreatorSpaceLiquidDiscussion({
       }
       if (!mountedRef.current) return
       stickToBottomRef.current = true
+      clearPendingUploadedMedia(false)
       setDraft('')
       setReplyTarget(null)
       setPendingAttachment(null)
@@ -1441,7 +1773,10 @@ export function CreatorSpaceLiquidDiscussion({
                 setReplyTarget({
                   id: item.messageId,
                   authorName: item.authorName,
-                  body: displayBody || 'Lampiran frame',
+                  body:
+                    displayBody ||
+                    discussionAttachmentShortLabel(item.attachment) ||
+                    'Lampiran frame',
                 })
                 setComposerFocused(true)
                 requestAnimationFrame(() =>
@@ -1767,6 +2102,7 @@ export function CreatorSpaceLiquidDiscussion({
               draft.trim().length > 0 ||
               replyTarget !== null ||
               pendingAttachment !== null ||
+              uploadingMedia !== null ||
               actionMode !== null ||
               sending
                 ? 'true'
@@ -1774,14 +2110,48 @@ export function CreatorSpaceLiquidDiscussion({
             }
             className="pointer-events-none absolute inset-x-0 bottom-0 z-30 flex flex-col bg-linear-to-t from-white via-white/85 to-transparent px-3.5 pt-4 pb-[max(0.85rem,env(safe-area-inset-bottom))]"
           >
+            <input
+              ref={mediaInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm,.mov"
+              onChange={(e) => void handleGalleryFileSelected(e)}
+              className="hidden"
+              aria-label="Pilih foto atau video dari galeri"
+            />
             {quickOpen && (
               <div
                 role="menu"
-                aria-label="Template balasan cepat"
+                aria-label="Menu lampiran dan balasan cepat"
                 style={{ transformOrigin: 'bottom left' }}
                 className="cs-liquid-popover cs-msg-live pointer-events-auto mb-2 flex w-full max-w-[330px] flex-col gap-0.5 rounded-2xl border border-black/[0.08] bg-white/96 p-1.5 shadow-[0_18px_40px_rgba(0,0,0,0.10)] backdrop-blur-xl"
               >
-                <span className="px-2.5 pt-1 pb-0.5 text-[10px] font-semibold tracking-wider text-zinc-400 uppercase">
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={uploadingMedia !== null || sending}
+                  onClick={() => {
+                    setQuickOpen(false)
+                    mediaInputRef.current?.click()
+                  }}
+                  className="cs-pressable flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-zinc-100 disabled:pointer-events-none disabled:opacity-50"
+                >
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
+                    <ImagePlusIcon className="size-4" />
+                  </span>
+                  <span className="flex min-w-0 flex-col">
+                    <span className="truncate text-xs font-semibold text-zinc-900">
+                      Foto / Video dari Galeri
+                    </span>
+                    <span className="truncate text-[10.5px] text-zinc-500">
+                      Maks 10 MB foto · 100 MB video
+                    </span>
+                  </span>
+                </button>
+                <div
+                  aria-hidden="true"
+                  className="mx-2 my-1 h-px bg-black/[0.06]"
+                />
+                <span className="px-2.5 pt-0.5 pb-0.5 text-[10px] font-semibold tracking-wider text-zinc-400 uppercase">
                   Template Cepat
                 </span>
                 {quickReplies.map((tpl) => (
@@ -1837,35 +2207,125 @@ export function CreatorSpaceLiquidDiscussion({
               >
                 <div className="min-h-0 overflow-hidden">
                   <div className="mb-2 flex flex-col gap-1.5">
+                    {uploadingMedia && (
+                      <div className="flex items-center justify-between gap-2.5 rounded-2xl border border-black/[0.06] bg-zinc-50 px-2.5 py-2">
+                        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                          <div className="cs-media-stage relative h-11 w-9 shrink-0 overflow-hidden rounded-lg border border-black/10 bg-slate-900">
+                            {uploadingMedia.kind === 'photo' ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={uploadingMedia.previewUrl}
+                                alt=""
+                                className="h-full w-full object-cover"
+                              />
+                            ) : (
+                              <video
+                                src={uploadingMedia.previewUrl}
+                                muted
+                                playsInline
+                                preload="metadata"
+                                className="h-full w-full object-cover"
+                              />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="truncate text-xs font-semibold text-zinc-900">
+                                Mengunggah{' '}
+                                {uploadingMedia.kind === 'video'
+                                  ? 'video'
+                                  : 'foto'}
+                                …
+                              </p>
+                              <span className="shrink-0 text-[11px] font-semibold text-indigo-600 tabular-nums">
+                                {uploadingMedia.progress}%
+                              </span>
+                            </div>
+                            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-zinc-200/80">
+                              <div
+                                style={{
+                                  width: `${Math.max(5, uploadingMedia.progress)}%`,
+                                }}
+                                className="h-full rounded-full bg-indigo-600 transition-[width] duration-150"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          aria-label="Batalkan upload media"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            cancelInFlightUpload()
+                          }}
+                          className="cs-pressable flex size-6 shrink-0 items-center justify-center rounded-full text-zinc-400 hover:bg-zinc-200/70 hover:text-zinc-900"
+                        >
+                          <XIcon className="size-3.5" />
+                        </button>
+                      </div>
+                    )}
+
                     {pendingAttachment && (
                       <div className="flex items-center justify-between gap-2.5 rounded-2xl border border-black/[0.06] bg-zinc-50 px-2.5 py-1.5">
                         <div className="flex min-w-0 items-center gap-2.5">
                           <DiscussionFrameAttachmentCard
                             attachment={pendingAttachment}
+                            previewOverrideUrl={
+                              pendingAttachment.uploadedMediaKey &&
+                              pendingMediaPreview?.key ===
+                                pendingAttachment.uploadedMediaKey
+                                ? pendingMediaPreview.url
+                                : null
+                            }
                             size="tray"
                           />
                           <div className="min-w-0">
-                            <p className="truncate text-xs font-semibold text-zinc-900">
-                              Frame V{pendingAttachment.revisionSequence}
-                              {pendingAttachment.timestampLabel
-                                ? ` · ${pendingAttachment.timestampLabel}`
-                                : ''}
-                            </p>
-                            <p className="truncate text-[11px] text-zinc-500">
-                              {pendingAnnotationsCount > 0
-                                ? `${pendingAnnotationsCount} tanda pada frame`
-                                : 'Tangkapan frame siap dikirim'}
-                              {pendingAttachment.mediaKind === 'drive'
-                                ? ' · dasar: cover Google Drive'
-                                : ''}
-                            </p>
+                            {isGalleryDiscussionAttachment(pendingAttachment) ? (
+                              <>
+                                <p className="truncate text-xs font-semibold text-zinc-900">
+                                  {pendingAttachment.mediaKind === 'video'
+                                    ? 'Video siap dikirim'
+                                    : 'Foto siap dikirim'}
+                                </p>
+                                <p className="truncate text-[11px] text-zinc-500">
+                                  {pendingMediaPreview?.fileName ||
+                                    (pendingAttachment.mediaKind === 'video'
+                                      ? 'Lampiran video galeri'
+                                      : 'Lampiran foto galeri')}
+                                </p>
+                              </>
+                            ) : (
+                              <>
+                                <p className="truncate text-xs font-semibold text-zinc-900">
+                                  Frame V{pendingAttachment.revisionSequence}
+                                  {pendingAttachment.timestampLabel
+                                    ? ` · ${pendingAttachment.timestampLabel}`
+                                    : ''}
+                                </p>
+                                <p className="truncate text-[11px] text-zinc-500">
+                                  {pendingAnnotationsCount > 0
+                                    ? `${pendingAnnotationsCount} tanda pada frame`
+                                    : 'Tangkapan frame siap dikirim'}
+                                  {pendingAttachment.mediaKind === 'drive'
+                                    ? ' · dasar: cover Google Drive'
+                                    : ''}
+                                </p>
+                              </>
+                            )}
                           </div>
                         </div>
                         <button
                           type="button"
-                          aria-label="Hapus lampiran frame"
+                          aria-label={
+                            isGalleryDiscussionAttachment(pendingAttachment)
+                              ? 'Hapus lampiran media'
+                              : 'Hapus lampiran frame'
+                          }
                           onClick={(e) => {
                             e.stopPropagation()
+                            if (pendingAttachment.uploadedMediaKey) {
+                              clearPendingUploadedMedia(true)
+                            }
                             setPendingAttachment(null)
                           }}
                           className="cs-pressable flex size-6 shrink-0 items-center justify-center rounded-full text-zinc-400 hover:bg-zinc-200/70 hover:text-zinc-900"
@@ -2041,7 +2501,7 @@ export function CreatorSpaceLiquidDiscussion({
                     <button
                       type="button"
                       tabIndex={composerExpanded ? -1 : 0}
-                      aria-label="Template balasan cepat"
+                      aria-label="Lampiran dan template balasan cepat"
                       onClick={(e) => {
                         e.stopPropagation()
                         setComposerFocused(true)
@@ -2134,7 +2594,7 @@ export function CreatorSpaceLiquidDiscussion({
                         <button
                           type="button"
                           tabIndex={composerExpanded ? 0 : -1}
-                          aria-label="Template balasan cepat"
+                          aria-label="Lampiran dan template balasan cepat"
                           aria-expanded={quickOpen}
                           onClick={(e) => {
                             e.stopPropagation()

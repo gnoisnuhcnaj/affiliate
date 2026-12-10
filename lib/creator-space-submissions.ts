@@ -11,6 +11,7 @@ import { businessDateToday, businessDayKey } from './day-window'
 import { unreadDiscussionCounts, type DiscussionViewer, type UnreadDiscussion } from './discussion-unread'
 import { canonicalDriveSourceUrl, driveFolderId } from './drive-folder'
 import { storedFrameSnapshotKey, withFrameSnapshotKey } from './discussion-frame-snapshot'
+import { claimDiscussionUploadedMedia } from './discussion-media-upload'
 import { creatorSpaceMediaFormat, creatorSpaceMediaLinks, displayCreatorSpaceCode, formatSubmissionCode, parseCreatorSpaceMediaSnapshot, parseDiscussionFrameAttachment, type CreatorSpaceMediaSnapshot, type CreatorSpaceStatus, type CreatorSpaceSubmissionView, type DiscussionFrameAttachment } from './creator-space-types'
 
 function completedDate(value: string) {
@@ -182,11 +183,17 @@ export async function reviewSubmission(db: DbConnection, id: string, input: { ex
     if (!row || row.revision !== input.expectedRevision || row.status !== 'need_review') throw new Error('Kiriman sudah berubah atau sudah direview')
     const [revision] = await tx.select().from(creatorSpaceSubmissionRevisions).where(and(eq(creatorSpaceSubmissionRevisions.submissionId, id), eq(creatorSpaceSubmissionRevisions.sequence, row.latestSequence)))
     if (!revision) throw new Error('Versi kiriman tidak ditemukan')
+    if (attachment?.uploadedMediaKey && (!input.requestId || !input.reviewerId)) {
+      throw new Error('Lampiran media memerlukan sesi chat reviewer')
+    }
     if (input.reviewerId) await ensureStaffFollower(tx, id, input.reviewerId)
-    const eventId = nanoid(), occurredAt = new Date().toISOString()
+    const eventId = nanoid(), messageId = nanoid(), occurredAt = new Date().toISOString()
+    if (input.requestId && input.reviewerId) {
+      await claimDiscussionUploadedMedia(tx, { attachment, submissionId: id, authorKey: `staff:${input.reviewerId}`, operationId: messageId })
+    }
     const storedAttachment = withFrameSnapshotKey(attachment, input.snapshotKey)
     await tx.insert(creatorSpaceReviewEvents).values({ id: eventId, submissionId: id, revisionId: revision.id, decision: input.decision, reason: reason || null, reviewerId: input.reviewerId, reviewerName, occurredAt, expectedRevision: input.expectedRevision })
-    if (input.requestId && input.reviewerId) await tx.insert(creatorSpaceDiscussionMessages).values({ id: nanoid(), submissionId: id, sourceRevisionId: revision.id, reviewEventId: eventId, authorKind: 'staff', staffId: input.reviewerId, authorKey: `staff:${input.reviewerId}`, authorName: reviewerName, requestId: input.requestId, body: `${input.decision === 'approved' ? 'Approve' : 'Need Revise'}${reason ? `\n${reason}` : ''}`, attachment: storedAttachment, createdAt: occurredAt })
+    if (input.requestId && input.reviewerId) await tx.insert(creatorSpaceDiscussionMessages).values({ id: messageId, submissionId: id, sourceRevisionId: revision.id, reviewEventId: eventId, authorKind: 'staff', staffId: input.reviewerId, authorKey: `staff:${input.reviewerId}`, authorName: reviewerName, requestId: input.requestId, body: `${input.decision === 'approved' ? 'Approve' : 'Need Revise'}${reason ? `\n${reason}` : ''}`, attachment: storedAttachment, createdAt: occurredAt })
     await tx.update(creatorSpaceSubmissions).set({ status: input.decision, completedOn: input.decision === 'approved' ? businessDayKey(occurredAt) : null, revision: row.revision + 1, updatedAt: occurredAt }).where(eq(creatorSpaceSubmissions.id, id))
     return { storedSnapshotKey: input.requestId && input.reviewerId ? storedFrameSnapshotKey(storedAttachment) : null }
   })

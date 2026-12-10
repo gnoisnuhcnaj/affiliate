@@ -5,7 +5,7 @@ import type { DbConnection } from '@/db'
 import { creators, creatorSpaceDiscussionFollowers as followers, creatorSpaceDiscussionMessages as messages, creatorSpaceSubmissions as submissions, creatorSpaceSubmissionRevisions as revisions, teamMembers } from '@/db/schema'
 import { hasPagePermission } from './pages'
 import { memberToView } from './api-team'
-import { displayCreatorSpaceCode, type DiscussionFollower, type DiscussionNotification } from './creator-space-types'
+import { discussionAttachmentShortLabel, displayCreatorSpaceCode, parseDiscussionFrameAttachment, type DiscussionFollower, type DiscussionNotification } from './creator-space-types'
 import type { DiscussionViewer } from './discussion-unread'
 
 type Transaction = Parameters<Parameters<DbConnection['transaction']>[0]>[0]
@@ -35,5 +35,5 @@ export async function discussionNotifications(db: DbConnection, messageIds: stri
     if (!staff || staff.type !== 'human' || staff.status !== 'active' || !hasPagePermission(memberToView(staff), '/creator-space', 'view')) return []
   }
   const subscriptions = viewer.kind === 'staff' && rows.length ? await db.select().from(followers).where(and(eq(followers.staffId, viewer.id), inArray(followers.submissionId, rows.map(row => row.submission.id)))) : []
-  return rows.filter(row => viewer.kind === 'creator' || subscriptions.some(f => f.submissionId === row.submission.id && row.message.ordinal > f.afterOrdinal)).map(row => ({ messageId: row.message.id, submissionId: row.submission.id, revisionId: row.message.sourceRevisionId, sequence: row.sequence, submissionCode: displayCreatorSpaceCode(row.submission.submissionCode), authorName: row.message.authorName, body: (row.message.body || (row.message.attachment ? 'Lampiran frame' : '')).slice(0, 240), createdAt: row.message.createdAt }))
+  return rows.filter(row => viewer.kind === 'creator' || subscriptions.some(f => f.submissionId === row.submission.id && row.message.ordinal > f.afterOrdinal)).map(row => ({ messageId: row.message.id, submissionId: row.submission.id, revisionId: row.message.sourceRevisionId, sequence: row.sequence, submissionCode: displayCreatorSpaceCode(row.submission.submissionCode), authorName: row.message.authorName, body: (row.message.body || discussionAttachmentShortLabel(parseDiscussionFrameAttachment(row.message.attachment)) || (row.message.attachment ? 'Lampiran frame' : '')).slice(0, 240), createdAt: row.message.createdAt }))
 }

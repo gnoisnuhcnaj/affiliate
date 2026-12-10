@@ -161,6 +161,13 @@ export async function deletePhoto(key: string): Promise<void> {
   await getClient().send(new DeleteObjectCommand({ Bucket: bucket, Key: key }))
 }
 
+/** Delete a private storage object without requiring S3_PUBLIC_URL. */
+export async function deleteStorageObject(key: string): Promise<void> {
+  const { bucket } = storageEnv()
+  if (!bucket || !objectStorageConfigured()) return
+  await getClient().send(new DeleteObjectCommand({ Bucket: bucket, Key: key }))
+}
+
 export function photoPublicUrl(filename: string): string {
   const { publicUrl } = storageEnv()
   if (!publicUrl) throw new Error('S3_PUBLIC_URL belum dikonfigurasi')
@@ -272,7 +279,10 @@ export async function getVideoStream(key: string, rangeHeader?: string | null): 
   try {
     res = await getClient().send(new GetObjectCommand({ Bucket: bucket, Key: key, Range: rangeHeader ?? undefined }))
   } catch (err) {
-    if ((err as { name?: string }).name === 'NoSuchKey') return null
+    const detail = err as { name?: string; $metadata?: { httpStatusCode?: number } }
+    if (detail.name === 'NoSuchKey' || detail.name === 'NotFound' || detail.$metadata?.httpStatusCode === 404) {
+      return null
+    }
     throw err
   }
   if (!res.Body) return null

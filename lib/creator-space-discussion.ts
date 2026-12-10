@@ -6,8 +6,9 @@ import { ensureStaffFollower } from './discussion-followers'
 import type { DbConnection } from '@/db'
 import { memberToView } from './api-team'
 import { hasPagePermission } from './pages'
-import { parseDiscussionFrameAttachment, type DiscussionFrameAttachment, type DiscussionStatusEvent } from './creator-space-types'
-import { discussionFrameRoute, storedFrameSnapshotKey, withFrameSnapshotKey } from './discussion-frame-snapshot'
+import { discussionAttachmentShortLabel, parseDiscussionFrameAttachment, type DiscussionFrameAttachment, type DiscussionStatusEvent } from './creator-space-types'
+import { storedFrameSnapshotKey, withFrameSnapshotKey } from './discussion-frame-snapshot'
+import { claimDiscussionUploadedMedia, toPublicDiscussionAttachment } from './discussion-media-upload'
 import { creators, creatorSpaceReviewEvents, creatorSpaceDiscussionMessages, creatorSpaceSubmissionRevisions, creatorSpaceSubmissions, creatorPortalProfiles, teamMembers } from '@/db/schema'
 
 export type DiscussionAuthor = { kind: 'staff' | 'creator'; id: string; name: string }
@@ -42,6 +43,7 @@ export async function postDiscussionMessage(db: DbConnection, submissionId: stri
     if (previous) { if (previous.body !== body || previous.sourceRevisionId !== revision.id || previous.replyToMessageId !== replyToMessageId || JSON.stringify(parseDiscussionFrameAttachment(previous.attachment)) !== JSON.stringify(attachment)) throw new Error('Request pesan sudah dipakai'); return { id: previous.id, storedSnapshotKey: storedFrameSnapshotKey(previous.attachment) } }
     if (author.kind === 'staff') await ensureStaffFollower(tx, submissionId, author.id)
     const id = nanoid()
+    await claimDiscussionUploadedMedia(tx, { attachment, submissionId, authorKey, operationId: id })
     const storedAttachment = withFrameSnapshotKey(attachment, input.snapshotKey)
     await tx.insert(creatorSpaceDiscussionMessages).values({ id, submissionId, sourceRevisionId: revision.id, authorKind: storedDiscussionKind(author.kind), staffId: author.kind === 'staff' ? author.id : null, creatorProfileId: author.kind === 'creator' ? author.id : null, authorKey, authorName: name, requestId: input.requestId, body, replyToMessageId, attachment: storedAttachment })
     return { id, storedSnapshotKey: storedFrameSnapshotKey(storedAttachment) }
@@ -64,11 +66,10 @@ export async function listDiscussionMessages(db: DbConnection, submissionId: str
   const messages = page.reverse().map(({ replyToMessageId, authorKey, submissionEvent, decision, reason, attachment, ...row }) => {
     const statusEvent: DiscussionStatusEvent | null = submissionEvent === 'submitted' || submissionEvent === 'revised' ? { status: 'need_review', kind: submissionEvent } : decision === 'approved' || decision === 'rejected' ? { status: decision, reason } : null
     const parent = replyToMessageId ? byId.get(replyToMessageId) : undefined
-    const parsedAttachment = parseDiscussionFrameAttachment(attachment)
-    const frameAttachment = parsedAttachment && storedFrameSnapshotKey(attachment)
-      ? { ...parsedAttachment, snapshotUrl: discussionFrameRoute(input.ownerId ? 'creator' : 'staff', submissionId, row.id) }
-      : parsedAttachment
-    return { ...row, attachment: frameAttachment, authorKind: canonicalDiscussionKind(row.authorKind), statusEvent, isOwn: !!input.viewer && authorKey === discussionPrincipalKey(input.viewer.kind, input.viewer.id), replyTo: parent?.revisionId === row.sourceRevisionId ? { id: parent.id, body: parent.body || (parent.attachment ? 'Lampiran frame' : ''), authorName: parent.authorName } : null }
+    const mode = input.ownerId ? 'creator' : 'staff'
+    const publicAttachment = toPublicDiscussionAttachment(attachment, mode, submissionId, row.id)
+    const parentAttachment = parent?.attachment ? parseDiscussionFrameAttachment(parent.attachment) : null
+    return { ...row, attachment: publicAttachment, authorKind: canonicalDiscussionKind(row.authorKind), statusEvent, isOwn: !!input.viewer && authorKey === discussionPrincipalKey(input.viewer.kind, input.viewer.id), replyTo: parent?.revisionId === row.sourceRevisionId ? { id: parent.id, body: parent.body || discussionAttachmentShortLabel(parentAttachment) || (parent.attachment ? 'Lampiran frame' : ''), authorName: parent.authorName } : null }
   })
   return { messages, nextCursor: rows.length > 50 && oldest ? Buffer.from(JSON.stringify({ ordinal: oldest.ordinal })).toString('base64url') : null }
 }

@@ -93,6 +93,17 @@ export interface DiscussionTextAnnotation {
   transparentBg: boolean
 }
 
+export const SAFE_DISCUSSION_MEDIA_KEY = /^discussion\/media\/[A-Za-z0-9_-]{12,64}\.(jpg|png|webp|mp4|mov|webm)$/
+
+export function safeDiscussionMediaKey(key: unknown): key is string {
+  return typeof key === 'string' && SAFE_DISCUSSION_MEDIA_KEY.test(key)
+}
+
+export function discussionMediaKindFromKey(key: string): 'photo' | 'video' | null {
+  if (!safeDiscussionMediaKey(key)) return null
+  return /\.(jpg|png|webp)$/.test(key) ? 'photo' : 'video'
+}
+
 export interface DiscussionFrameAttachment {
   format: 'creator-space-attachment-v1'
   revisionSequence: number
@@ -102,10 +113,35 @@ export interface DiscussionFrameAttachment {
   mediaUrl?: string
   sourceUrl?: string
   brand?: string
+  /** Request/DB-only: staged object key for gallery uploads; stripped from public DTOs. */
+  uploadedMediaKey?: string
+  /** Distinguishes a gallery upload from an annotated stage frame capture. */
+  attachmentOrigin?: 'frame' | 'gallery'
   strokes: DiscussionStroke[]
   texts: DiscussionTextAnnotation[]
   /** Response-only: authorized route to the stored base-frame snapshot (never parsed from clients). */
   snapshotUrl?: string
+}
+
+export function isGalleryDiscussionAttachment(
+  attachment: Pick<DiscussionFrameAttachment, 'attachmentOrigin' | 'uploadedMediaKey' | 'mediaUrl'> | null | undefined,
+): boolean {
+  if (!attachment) return false
+  return (
+    attachment.attachmentOrigin === 'gallery' ||
+    Boolean(attachment.uploadedMediaKey) ||
+    Boolean(attachment.mediaUrl?.endsWith('/media'))
+  )
+}
+
+export function discussionAttachmentShortLabel(
+  attachment: Pick<DiscussionFrameAttachment, 'attachmentOrigin' | 'uploadedMediaKey' | 'mediaUrl' | 'mediaKind'> | null | undefined,
+): string {
+  if (!attachment) return ''
+  if (isGalleryDiscussionAttachment(attachment)) {
+    return attachment.mediaKind === 'video' ? 'Lampiran video' : 'Lampiran foto'
+  }
+  return 'Lampiran frame'
 }
 
 export function parseDiscussionFrameAttachment(value: unknown): DiscussionFrameAttachment | null {
@@ -116,6 +152,24 @@ export function parseDiscussionFrameAttachment(value: unknown): DiscussionFrameA
   if (raw.slideIndex !== undefined && (typeof raw.slideIndex !== 'number' || !Number.isInteger(raw.slideIndex) || raw.slideIndex < 0 || raw.slideIndex > 50)) return null
   if (raw.timestampLabel !== undefined && (typeof raw.timestampLabel !== 'string' || raw.timestampLabel.length > 40)) return null
   if (raw.mediaKind !== undefined && raw.mediaKind !== 'photo' && raw.mediaKind !== 'video' && raw.mediaKind !== 'drive') return null
+  if (raw.attachmentOrigin !== undefined && raw.attachmentOrigin !== 'frame' && raw.attachmentOrigin !== 'gallery') return null
+
+  let uploadedMediaKey: string | undefined
+  let normalizedMediaKind: 'photo' | 'video' | 'drive' | undefined = raw.mediaKind
+  let normalizedOrigin: 'frame' | 'gallery' | undefined = raw.attachmentOrigin
+
+  if (raw.uploadedMediaKey !== undefined) {
+    if (!safeDiscussionMediaKey(raw.uploadedMediaKey)) return null
+    const keyKind = discussionMediaKindFromKey(raw.uploadedMediaKey)
+    if (!keyKind) return null
+    if (raw.mediaKind !== undefined && raw.mediaKind !== keyKind) return null
+    if (raw.attachmentOrigin === 'frame') return null
+    if (raw.mediaUrl !== undefined || raw.sourceUrl !== undefined) return null
+    uploadedMediaKey = raw.uploadedMediaKey
+    normalizedMediaKind = keyKind
+    normalizedOrigin = 'gallery'
+  }
+
   if (raw.mediaUrl !== undefined) {
     if (typeof raw.mediaUrl !== 'string' || raw.mediaUrl.length > 2048) return null
     const safeRelative = raw.mediaUrl.startsWith('/api/creator-space/')
@@ -161,10 +215,12 @@ export function parseDiscussionFrameAttachment(value: unknown): DiscussionFrameA
     revisionSequence: raw.revisionSequence,
     ...(raw.slideIndex !== undefined ? { slideIndex: raw.slideIndex } : {}),
     ...(raw.timestampLabel !== undefined ? { timestampLabel: raw.timestampLabel } : {}),
-    ...(raw.mediaKind !== undefined ? { mediaKind: raw.mediaKind } : {}),
+    ...(normalizedMediaKind !== undefined ? { mediaKind: normalizedMediaKind } : {}),
     ...(raw.mediaUrl !== undefined ? { mediaUrl: raw.mediaUrl } : {}),
     ...(raw.sourceUrl !== undefined ? { sourceUrl: raw.sourceUrl } : {}),
     ...(raw.brand !== undefined ? { brand: raw.brand } : {}),
+    ...(uploadedMediaKey !== undefined ? { uploadedMediaKey } : {}),
+    ...(normalizedOrigin !== undefined ? { attachmentOrigin: normalizedOrigin } : {}),
     strokes,
     texts,
   }

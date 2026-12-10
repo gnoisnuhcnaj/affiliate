@@ -1,0 +1,23 @@
+import { NextResponse } from 'next/server'
+import { getDbOrThrow } from '@/db'
+import { requirePagePermission } from '@/lib/api-auth-middleware'
+import { sessionSecret } from '@/lib/session-config'
+import { handleDiscussionUploadRequest } from '@/lib/discussion-media-upload'
+
+export const dynamic = 'force-dynamic'
+
+export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const gate = await requirePagePermission('/creator-space', 'edit')
+  if (!gate.ok) return gate.response
+  if (!sessionSecret()) {
+    return NextResponse.json(
+      { error: 'Dev Mode tidak bisa mengunggah media diskusi. Aktifkan SESSION_SECRET, lalu login sebagai staff admin/editor terdaftar.' },
+      { status: 403 },
+    )
+  }
+  const { id } = await params
+  return handleDiscussionUploadRequest(request, await getDbOrThrow(), id, {
+    kind: 'staff',
+    id: gate.member.id,
+  })
+}

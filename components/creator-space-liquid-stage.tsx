@@ -20,6 +20,7 @@ import {
   MessageCircleIcon,
   Minimize2Icon,
   PencilIcon,
+  PlayIcon,
   SquareDashedIcon,
   Trash2Icon,
   TypeIcon,
@@ -32,6 +33,7 @@ import { DrivePreview } from './drive-preview'
 import type { CreatorSpacePreviewMedia } from './creator-space-media-preview'
 import {
   drivePreviewUrl,
+  isGalleryDiscussionAttachment,
   type CreatorSpaceSubmissionView,
   type DiscussionFrameAttachment,
   type DiscussionStroke,
@@ -296,49 +298,129 @@ export function LiquidVersionPill({
 export function DiscussionFrameAttachmentCard({
   attachment,
   size = 'bubble',
+  previewOverrideUrl = null,
   onOpen,
 }: {
   attachment: DiscussionFrameAttachment
   size?: 'tray' | 'bubble' | 'lightbox'
+  previewOverrideUrl?: string | null
   onOpen?: () => void
 }) {
   const isSmall = size === 'tray'
   const isLarge = size === 'lightbox'
-  const baseImageUrl = attachmentBaseImageUrl(attachment)
+  const isGallery = isGalleryDiscussionAttachment(attachment)
+  const hasAnnotations = attachment.strokes.length > 0 || attachment.texts.length > 0
+  const effectiveVideoUrl =
+    attachment.mediaKind === 'video'
+      ? (previewOverrideUrl ?? attachment.mediaUrl ?? null)
+      : null
+  const baseImageUrl =
+    attachment.mediaKind === 'photo' && previewOverrideUrl
+      ? previewOverrideUrl
+      : attachmentBaseImageUrl(attachment)
   const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null)
   const showBaseImage = baseImageUrl !== null && failedImageUrl !== baseImageUrl
+
+  if (isLarge && isGallery && !hasAnnotations) {
+    if (attachment.mediaKind === 'video' && effectiveVideoUrl) {
+      return (
+        <div className="cs-media-stage relative overflow-hidden rounded-[24px] border border-white/25 bg-slate-950 shadow-2xl">
+          <video
+            src={effectiveVideoUrl}
+            controls
+            autoPlay
+            playsInline
+            preload="metadata"
+            className="max-h-[78dvh] max-w-[min(90vw,560px)] object-contain"
+          />
+        </div>
+      )
+    }
+    if (showBaseImage) {
+      return (
+        <div className="cs-media-stage relative overflow-hidden rounded-[24px] border border-white/25 bg-slate-950 shadow-2xl">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={baseImageUrl}
+            alt={attachment.brand ?? 'Lampiran foto'}
+            referrerPolicy="no-referrer"
+            onError={() => setFailedImageUrl(baseImageUrl)}
+            className="max-h-[78dvh] max-w-[min(90vw,560px)] object-contain select-none"
+          />
+        </div>
+      )
+    }
+  }
+
+  const badgeText = isGallery
+    ? attachment.mediaKind === 'video'
+      ? 'Video'
+      : 'Foto'
+    : attachment.timestampLabel ||
+      (attachment.slideIndex !== undefined
+        ? `Slide ${attachment.slideIndex + 1}`
+        : 'Frame')
 
   const content = (
     <div
       className={cn(
         'cs-media-stage relative overflow-hidden select-none',
         isSmall
-          ? 'h-13 w-9 shrink-0 rounded-lg border border-black/10 bg-slate-900 shadow-2xs'
+          ? 'h-12 w-10 shrink-0 rounded-lg border border-black/10 bg-slate-900 shadow-2xs'
           : isLarge
             ? 'aspect-[9/16] max-h-[78dvh] w-[min(86vw,380px)] rounded-[28px] border border-white/30 bg-slate-950 shadow-2xl'
-            : 'aspect-[9/16] w-[144px] rounded-2xl border border-black/10 bg-slate-900 shadow-xs',
+            : isGallery
+              ? 'aspect-[3/4] w-[156px] rounded-2xl border border-black/10 bg-slate-900 shadow-xs'
+              : 'aspect-[9/16] w-[144px] rounded-2xl border border-black/10 bg-slate-900 shadow-xs',
       )}
     >
       {/* Underlying Media Thumbnail / Frame */}
       {showBaseImage ? (
         <Image
           src={baseImageUrl}
-          alt={attachment.brand ?? 'Frame lampiran'}
+          alt={
+            attachment.brand ??
+            (isGallery ? 'Lampiran foto' : 'Frame lampiran')
+          }
           fill
           unoptimized
           referrerPolicy="no-referrer"
           sizes={isLarge ? '380px' : '160px'}
-          className="object-contain"
+          className={cn(isGallery && !isLarge ? 'object-cover' : 'object-contain')}
           onError={() => setFailedImageUrl(baseImageUrl)}
         />
-      ) : attachment.mediaKind === 'video' && attachment.mediaUrl ? (
-        <video
-          src={attachment.mediaUrl}
-          muted
-          playsInline
-          preload="metadata"
-          className="h-full w-full object-contain"
-        />
+      ) : attachment.mediaKind === 'video' && effectiveVideoUrl ? (
+        <>
+          <video
+            src={effectiveVideoUrl}
+            controls={isLarge}
+            autoPlay={isLarge}
+            muted={!isLarge}
+            playsInline
+            preload="metadata"
+            className={cn(
+              'h-full w-full',
+              isSmall ? 'object-cover' : 'object-contain',
+            )}
+          />
+          {!isLarge && (
+            <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-black/15">
+              <span
+                className={cn(
+                  'flex items-center justify-center rounded-full border border-white/30 bg-slate-950/65 text-white shadow-md backdrop-blur-md',
+                  isSmall ? 'size-5' : 'size-9',
+                )}
+              >
+                <PlayIcon
+                  className={cn(
+                    'translate-x-[0.5px] fill-current',
+                    isSmall ? 'size-2.5' : 'size-4',
+                  )}
+                />
+              </span>
+            </div>
+          )}
+        </>
       ) : (
         <div
           style={{
@@ -425,21 +507,19 @@ export function DiscussionFrameAttachmentCard({
         )
       })}
 
-      {!isSmall && (
+      {!isSmall && !(isLarge && attachment.mediaKind === 'video') && (
         <div className="pointer-events-none absolute inset-x-1.5 bottom-1.5 z-20 flex items-center justify-between rounded-lg bg-slate-950/68 px-2 py-0.5 text-[9.5px] font-semibold text-white backdrop-blur-md">
           <span>V{attachment.revisionSequence}</span>
-          <span>
-            {attachment.timestampLabel ||
-              (attachment.slideIndex !== undefined
-                ? `Slide ${attachment.slideIndex + 1}`
-                : 'Frame')}
-          </span>
+          <span>{badgeText}</span>
         </div>
       )}
     </div>
   )
 
   if (onOpen && size === 'bubble') {
+    const openLabel = isGallery
+      ? `Buka ${attachment.mediaKind === 'video' ? 'lampiran video' : 'lampiran foto'} V${attachment.revisionSequence}`
+      : `Perbesar lampiran frame V${attachment.revisionSequence}`
     return (
       <button
         type="button"
@@ -447,7 +527,7 @@ export function DiscussionFrameAttachmentCard({
           e.stopPropagation()
           onOpen()
         }}
-        aria-label={`Perbesar lampiran frame V${attachment.revisionSequence}`}
+        aria-label={openLabel}
         className="cs-pressable block rounded-2xl text-left focus-visible:ring-2 focus-visible:ring-blue-500/50 focus-visible:outline-none"
       >
         {content}
@@ -476,13 +556,18 @@ export function DiscussionAttachmentLightbox({
 
   if (!attachment || typeof document === 'undefined') return null
 
+  const isGallery = isGalleryDiscussionAttachment(attachment)
+  const titleLabel = isGallery
+    ? `${attachment.mediaKind === 'video' ? 'Lampiran Video' : 'Lampiran Foto'} · V${attachment.revisionSequence}`
+    : `Lampiran Frame · V${attachment.revisionSequence}${attachment.timestampLabel ? ` · ${attachment.timestampLabel}` : ''}`
+
   // Portal to <body>: transformed ancestors (desktop discussion panel, mobile
   // drag sheet) would otherwise become the containing block of `fixed`.
   return createPortal(
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={`Lampiran frame V${attachment.revisionSequence}`}
+      aria-label={titleLabel}
       className="fixed inset-0 z-[60] flex items-center justify-center p-4"
     >
       <div
@@ -493,8 +578,7 @@ export function DiscussionAttachmentLightbox({
       <div className="cs-msg-live relative z-10 flex flex-col items-center gap-3">
         <div className="flex w-full items-center justify-between gap-2 px-1">
           <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold text-white backdrop-blur-md">
-            Lampiran Frame · V{attachment.revisionSequence}
-            {attachment.timestampLabel ? ` · ${attachment.timestampLabel}` : ''}
+            {titleLabel}
           </span>
           <div className="flex items-center gap-1.5">
             {attachment.sourceUrl && (

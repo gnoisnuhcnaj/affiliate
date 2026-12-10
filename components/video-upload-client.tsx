@@ -10,14 +10,26 @@ export interface VideoUploadEndpoints {
 }
 
 /** PUT one part straight to the bucket, reporting incremental bytes. */
-function putPart(url: string, chunk: Blob, onLoaded: (loaded: number) => void): Promise<string> {
+function putPart(
+  url: string,
+  chunk: Blob,
+  onLoaded: (loaded: number) => void,
+  signal?: AbortSignal,
+): Promise<string> {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException('Upload dibatalkan', 'AbortError'))
+      return
+    }
     const xhr = new XMLHttpRequest()
     xhr.open('PUT', url)
+    const onAbort = () => xhr.abort()
+    signal?.addEventListener('abort', onAbort, { once: true })
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable) onLoaded(e.loaded)
     }
     xhr.onload = () => {
+      signal?.removeEventListener('abort', onAbort)
       if (xhr.status < 200 || xhr.status >= 300) {
         reject(new Error(`Upload bagian video gagal (${xhr.status})`))
         return
@@ -30,7 +42,14 @@ function putPart(url: string, chunk: Blob, onLoaded: (loaded: number) => void): 
       }
       resolve(etag.replace(/"/g, ''))
     }
-    xhr.onerror = () => reject(new Error('Koneksi terputus saat upload video'))
+    xhr.onerror = () => {
+      signal?.removeEventListener('abort', onAbort)
+      reject(new Error('Koneksi terputus saat upload video'))
+    }
+    xhr.onabort = () => {
+      signal?.removeEventListener('abort', onAbort)
+      reject(new DOMException('Upload dibatalkan', 'AbortError'))
+    }
     xhr.send(chunk)
   })
 }
@@ -45,6 +64,7 @@ export async function uploadVideoMultipart(
   endpoints: VideoUploadEndpoints,
   onProgress?: (percent: number) => void,
   onStage?: (stage: 'preparing' | 'uploading' | 'confirming', bytes?: { loadedBytes: number; totalBytes: number }) => void,
+  signal?: AbortSignal,
 ): Promise<string> {
   if (file.size > MAX_VIDEO_BYTES) throw new Error('Ukuran video maksimal 500MB')
 
@@ -53,6 +73,7 @@ export async function uploadVideoMultipart(
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ size: file.size, contentType: file.type }),
+    signal,
   })
   const initData = await initRes.json()
   if (!initRes.ok) throw new Error(initData.error ?? 'Gagal memulai upload video')
@@ -64,10 +85,15 @@ export async function uploadVideoMultipart(
     const completed: Array<{ partNumber: number; etag: string }> = []
     for (let i = 0; i < parts.length; i++) {
       const part = parts[i]
-      const etag = await putPart(urls[i], file.slice(part.start, part.end), (loaded) => {
-        onProgress?.(Math.min(99, Math.round(((doneBytes + loaded) / file.size) * 100)))
-        onStage?.('uploading', { loadedBytes: Math.min(file.size, doneBytes + loaded), totalBytes: file.size })
-      })
+      const etag = await putPart(
+        urls[i],
+        file.slice(part.start, part.end),
+        (loaded) => {
+          onProgress?.(Math.min(99, Math.round(((doneBytes + loaded) / file.size) * 100)))
+          onStage?.('uploading', { loadedBytes: Math.min(file.size, doneBytes + loaded), totalBytes: file.size })
+        },
+        signal,
+      )
       doneBytes += part.end - part.start
       completed.push({ partNumber: part.partNumber, etag })
     }
@@ -76,6 +102,7 @@ export async function uploadVideoMultipart(
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ key, uploadId, parts: completed }),
+      signal,
     })
     if (!completeRes.ok) throw new Error('Gagal menyelesaikan upload video')
     return key
