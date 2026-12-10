@@ -43,12 +43,17 @@ describe('mobile title navigation', () => {
     expect(main.style.transform).not.toContain('-1 *')
     expect(main.style.transitionDuration).toBe('0ms')
   })
-  it('moves the page only when mobile navigation is open', () => {
+  it('moves the page only when mobile navigation is open and applies the curved panel boundary', () => {
     sidebar.openMobile = true
     const { container, rerender } = render(<MobileNavigationInset>Page</MobileNavigationInset>)
-    expect(container.querySelector('main')?.getAttribute('data-mobile-navigation-open')).toBe('true')
+    const main = container.querySelector('main')!
+    expect(main.getAttribute('data-mobile-navigation-open')).toBe('true')
+    expect(main.style.borderTopLeftRadius).toBe('34px')
+    expect(main.style.borderBottomLeftRadius).toBe('34px')
+    expect(main.style.marginTop).toBe('8px')
     sidebar.isMobile = false
     rerender(<MobileNavigationInset>Page</MobileNavigationInset>)
     expect(container.querySelector('main')?.getAttribute('data-mobile-navigation-open')).toBe('false')
+    expect(container.querySelector('main')?.style.borderTopLeftRadius).toBe('')
   })
 })

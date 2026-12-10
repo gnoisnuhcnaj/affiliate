@@ -2,8 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
-import { ChevronDown, MessageCircle } from 'lucide-react'
-import { cn } from '@/lib/utils'
+import { MessageCircle } from 'lucide-react'
 import { useCreatorSpaceEvents } from '@/hooks/use-creator-space-events'
 import { DISCUSSION_OPEN_EVENT } from './discussion-notifications'
 import type { CreatorSpaceSubmissionView } from '@/lib/creator-space-types'
@@ -80,16 +79,14 @@ export function useCreatorSpaceUnreadInbox(mode: 'staff' | 'creator', enabled: b
 export function CreatorSpaceSidebarUnreadSection({
   mode,
   unreadRows,
-  totalUnreadCount,
   expanded,
-  onToggleExpanded,
   onNavigate,
 }: {
   mode: 'staff' | 'creator'
   unreadRows: CreatorSpaceSubmissionView[]
-  totalUnreadCount: number
+  totalUnreadCount?: number
   expanded: boolean
-  onToggleExpanded: () => void
+  onToggleExpanded?: () => void
   onNavigate?: () => void
 }) {
   const router = useRouter()
@@ -123,58 +120,42 @@ export function CreatorSpaceSidebarUnreadSection({
     router.push(`/creator-space${query}`)
   }
 
+  if (!expanded || unreadRows.length === 0) return null
+
   return (
     <div className="group-data-[collapsible=icon]:hidden">
-      {expanded && unreadRows.length > 0 && (
-        <div className="mt-0.5 flex flex-col gap-0.5 px-1.5 pb-1.5">
-          {unreadRows.map((row) => {
-            const count = getSubmissionUnreadCount(row)
-            return (
-              <button
-                key={row.id}
-                type="button"
-                aria-label={`Buka diskusi ${row.submissionCode} (${count} pesan belum dibaca)`}
-                onClick={() => handleOpenUnread(row)}
-                className="group/unread flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-[12px] leading-tight font-semibold text-sidebar-foreground">
-                    {row.submissionCode}
+      <div className="mx-3 mb-2.5 flex flex-col divide-y divide-slate-900/[0.07] overflow-hidden rounded-2xl border border-slate-900/[0.075] bg-slate-900/[0.03] dark:divide-white/[0.075] dark:border-white/[0.075] dark:bg-white/[0.03]">
+        {unreadRows.map((row) => {
+          const count = getSubmissionUnreadCount(row)
+          return (
+            <button
+              key={row.id}
+              type="button"
+              aria-label={`Buka diskusi ${row.submissionCode} (${count} pesan belum dibaca)`}
+              onClick={() => handleOpenUnread(row)}
+              className="group/unread flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left transition-colors hover:bg-slate-900/[0.04] active:scale-[0.99] dark:hover:bg-white/[0.04]"
+            >
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[12.5px] leading-tight font-semibold text-zinc-900 dark:text-zinc-50">
+                  {row.submissionCode}
+                </p>
+                {mode === 'staff' && (
+                  <p className="mt-0.5 truncate text-[11px] leading-tight text-slate-500 dark:text-[#8e929f]">
+                    {row.creatorName}
                   </p>
-                  {mode === 'staff' && (
-                    <p className="mt-0.5 truncate text-[10.5px] leading-tight text-sidebar-foreground/60">
-                      {row.creatorName}
-                    </p>
-                  )}
-                </div>
+                )}
+              </div>
 
-                <span className="relative flex size-7 shrink-0 items-center justify-center text-sidebar-foreground/60 transition-colors group-hover/unread:text-sidebar-foreground">
-                  <MessageCircle className="size-[16.5px] shrink-0 stroke-[1.85]" />
-                  <span className="absolute top-0 right-0 flex h-[14px] min-w-[14px] items-center justify-center rounded-full bg-rose-500 px-1 text-[8.5px] leading-none font-bold text-white ring-[1.5px] ring-sidebar">
-                    {count}
-                  </span>
+              <span className="relative flex size-6 shrink-0 items-center justify-center text-slate-500 transition-colors group-hover/unread:text-zinc-900 dark:text-[#8e929f] dark:group-hover/unread:text-zinc-50">
+                <MessageCircle className="size-4 shrink-0 stroke-[1.85]" />
+                <span className="absolute -top-0.5 -right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-rose-500 px-1 text-[8.5px] leading-none font-bold text-white">
+                  {count}
                 </span>
-              </button>
-            )
-          })}
-        </div>
-      )}
-
-      {unreadRows.length > 0 && (
-        <button
-          type="button"
-          aria-label={expanded ? 'Sembunyikan pesan belum dibaca' : 'Tampilkan pesan belum dibaca'}
-          onClick={onToggleExpanded}
-          className={cn(
-            'sr-only',
-            !expanded &&
-              'not-sr-only mx-2 mb-1.5 flex w-[calc(100%-1rem)] items-center justify-between rounded-lg px-2 py-1 text-[11px] font-medium text-sidebar-foreground/65 hover:bg-sidebar-accent',
-          )}
-        >
-          <span>{totalUnreadCount} pesan belum dibaca</span>
-          <ChevronDown className="size-3.5" />
-        </button>
-      )}
+              </span>
+            </button>
+          )
+        })}
+      </div>
     </div>
   )
 }

@@ -38,6 +38,7 @@ import {
   SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
+  SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
   SidebarMenuButton,
@@ -51,6 +52,9 @@ import {
   CreatorSpaceSidebarUnreadSection,
   useCreatorSpaceUnreadInbox,
 } from './creator-space-sidebar-inbox'
+
+const PANEL_SYSTEM_FONT =
+  '-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", system-ui, "Inter", "Segoe UI", Roboto, sans-serif'
 
 const THEMES = [
   { value: 'light', label: 'Terang', icon: Sun },
@@ -76,6 +80,13 @@ function CreatorNavUser({ name }: { name: string }) {
       .slice(0, 2)
       .map((part) => part[0]?.toUpperCase() ?? '')
       .join('') || '?'
+
+  const toggleLightDark = () => {
+    const currentlyDark =
+      typeof document !== 'undefined' &&
+      document.documentElement.classList.contains('dark')
+    setTheme(currentlyDark ? 'light' : 'dark')
+  }
 
   const logout = async () => {
     if (logoutPending.current) return
@@ -103,71 +114,99 @@ function CreatorNavUser({ name }: { name: string }) {
   return (
     <SidebarMenu>
       <SidebarMenuItem>
-        <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-          <DropdownMenuTrigger asChild>
-            <SidebarMenuButton
+        <div className="flex items-center justify-between gap-2 px-1 py-0.5 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0">
+          <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+            <DropdownMenuTrigger asChild>
+              <SidebarMenuButton
+                type="button"
+                size="lg"
+                aria-label="Menu akun creator"
+                tooltip={name}
+                className="h-auto min-w-0 flex-1 gap-2.5 bg-transparent p-1 group-data-[collapsible=icon]:flex-none group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:gap-0 hover:bg-transparent active:bg-transparent data-[active=true]:bg-transparent data-[state=open]:bg-transparent"
+              >
+                <Avatar className="size-8.5 shrink-0 rounded-full group-data-[collapsible=icon]:size-8">
+                  <AvatarFallback className="rounded-full bg-slate-900/[0.07] text-xs font-bold text-zinc-900 dark:bg-white/[0.08] dark:text-zinc-50">
+                    {initials}
+                  </AvatarFallback>
+                </Avatar>
+                <div className="grid min-w-0 flex-1 text-left leading-tight group-data-[collapsible=icon]:hidden">
+                  <span className="truncate text-[14px] font-semibold text-zinc-900 dark:text-zinc-50">
+                    {name}
+                  </span>
+                  <span className="mt-0.5 truncate text-[11.5px] text-slate-500 dark:text-[#8e929f]">
+                    Creator
+                  </span>
+                </div>
+              </SidebarMenuButton>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              side={isMobile ? 'top' : 'right'}
+              align="end"
+              sideOffset={8}
+              className="w-60"
+            >
+              <DropdownMenuGroup>
+                <DropdownMenuLabel>
+                  <span className="block truncate text-sm font-medium text-foreground">
+                    {name}
+                  </span>
+                  <span className="block truncate text-xs font-normal text-muted-foreground">
+                    Creator
+                  </span>
+                </DropdownMenuLabel>
+              </DropdownMenuGroup>
+              <DropdownMenuSeparator />
+              <DropdownMenuRadioGroup
+                value={selectedTheme}
+                onValueChange={(val) => {
+                  if (isTheme(val)) setTheme(val)
+                }}
+                aria-label="Tampilan"
+              >
+                <DropdownMenuLabel>Tampilan</DropdownMenuLabel>
+                {THEMES.map((option) => (
+                  <DropdownMenuRadioItem key={option.value} value={option.value}>
+                    <option.icon aria-hidden="true" />
+                    {option.label}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                variant="destructive"
+                disabled={loggingOut}
+                onSelect={(e) => {
+                  e.preventDefault()
+                  void logout()
+                }}
+              >
+                <LogOut aria-hidden="true" />
+                {loggingOut ? 'Keluar…' : 'Keluar'}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+
+          <div className="flex shrink-0 items-center gap-1 group-data-[collapsible=icon]:hidden">
+            <button
               type="button"
-              size="lg"
-              aria-label="Menu akun creator"
-              tooltip={name}
+              aria-label="Ubah tema terang atau gelap"
+              onClick={toggleLightDark}
+              className="flex size-8 cursor-pointer items-center justify-center rounded-full text-slate-500 transition-colors hover:text-zinc-900 active:scale-95 dark:text-[#8e929f] dark:hover:text-zinc-50"
             >
-              <Avatar className="size-8 rounded-lg">
-                <AvatarFallback className="rounded-lg">{initials}</AvatarFallback>
-              </Avatar>
-              <div className="grid flex-1 text-left text-sm leading-tight">
-                <span className="truncate font-medium">{name}</span>
-                <span className="truncate text-xs text-muted-foreground">
-                  Creator
-                </span>
-              </div>
-            </SidebarMenuButton>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            side={isMobile ? 'top' : 'right'}
-            align="end"
-            sideOffset={8}
-            className="w-60"
-          >
-            <DropdownMenuGroup>
-              <DropdownMenuLabel>
-                <span className="block truncate text-sm font-medium text-foreground">
-                  {name}
-                </span>
-                <span className="block truncate text-xs font-normal text-muted-foreground">
-                  Creator
-                </span>
-              </DropdownMenuLabel>
-            </DropdownMenuGroup>
-            <DropdownMenuSeparator />
-            <DropdownMenuRadioGroup
-              value={selectedTheme}
-              onValueChange={(val) => {
-                if (isTheme(val)) setTheme(val)
-              }}
-              aria-label="Tampilan"
-            >
-              <DropdownMenuLabel>Tampilan</DropdownMenuLabel>
-              {THEMES.map((option) => (
-                <DropdownMenuRadioItem key={option.value} value={option.value}>
-                  <option.icon aria-hidden="true" />
-                  {option.label}
-                </DropdownMenuRadioItem>
-              ))}
-            </DropdownMenuRadioGroup>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              variant="destructive"
+              <Sun aria-hidden="true" className="size-[18.5px] stroke-[1.85] dark:hidden" />
+              <Moon aria-hidden="true" className="hidden size-[18.5px] stroke-[1.85] dark:block" />
+            </button>
+            <button
+              type="button"
+              aria-label="Keluar"
               disabled={loggingOut}
-              onSelect={(event) => {
-                event.preventDefault()
-                void logout()
-              }}
+              onClick={() => void logout()}
+              className="flex size-8 cursor-pointer items-center justify-center rounded-full text-slate-500 transition-colors hover:text-zinc-900 active:scale-95 disabled:opacity-50 dark:text-[#8e929f] dark:hover:text-zinc-50"
             >
-              <LogOut aria-hidden="true" />
-              {loggingOut ? 'Logging out…' : 'Log out'}
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+              <LogOut aria-hidden="true" className="size-[19px] stroke-[1.85]" />
+            </button>
+          </div>
+        </div>
       </SidebarMenuItem>
     </SidebarMenu>
   )
@@ -187,21 +226,25 @@ function CreatorSidebar({ name }: { name: string }) {
       collapsible="icon"
       mobileReveal
       mobileSide="left"
-      mobileClassName="max-w-[80vw] overscroll-contain pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] motion-reduce:animate-none"
+      style={{ fontFamily: PANEL_SYSTEM_FONT }}
+      mobileClassName="max-w-[80vw] overscroll-contain px-2 pt-[max(0.85rem,env(safe-area-inset-top))] pb-[max(0.85rem,env(safe-area-inset-bottom))] motion-reduce:animate-none"
     >
-      <SidebarHeader>
-        <div className="flex items-center justify-between gap-1 px-1 py-0.5 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0">
-          <div className="flex min-w-0 items-center gap-2 group-data-[collapsible=icon]:hidden">
+      <SidebarHeader className="pb-2">
+        <div className="flex items-center justify-between gap-2 px-1.5 pt-1 pb-1 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0">
+          <div className="flex min-w-0 items-baseline gap-2.5 group-data-[collapsible=icon]:hidden">
+            <span
+              style={{ fontFamily: PANEL_SYSTEM_FONT, letterSpacing: '-0.018em' }}
+              className="text-[28px] leading-none font-bold text-zinc-950 md:text-[23px] dark:text-zinc-50"
+            >
+              Affiliate
+            </span>
             <Image
               src="/livougroup-logo.png"
               alt="LIVOUgroup"
               width={701}
               height={111}
-              className="h-auto w-28 shrink-0 dark:invert"
+              className="h-auto w-[62px] shrink-0 translate-y-[0.5px] opacity-60 md:w-[56px] dark:invert"
             />
-            <span className="truncate text-sm text-muted-foreground">
-              Affiliate
-            </span>
           </div>
 
           <button
@@ -220,26 +263,33 @@ function CreatorSidebar({ name }: { name: string }) {
         </div>
       </SidebarHeader>
 
-      <SidebarContent className="gap-6">
-        <SidebarGroup>
+      <SidebarContent className="gap-5 px-2 group-data-[collapsible=icon]:gap-2 group-data-[collapsible=icon]:px-2">
+        <SidebarGroup className="p-0">
+          <SidebarGroupLabel className="h-auto px-1.5 pb-2 text-[10.5px] leading-none font-semibold tracking-[0.08em] text-slate-500 uppercase group-data-[collapsible=icon]:hidden dark:text-[#6e7280]">
+            Creator
+          </SidebarGroupLabel>
           <SidebarGroupContent>
-            <div className="divide-y divide-sidebar-border/60 overflow-hidden rounded-2xl border border-sidebar-border/75 bg-sidebar-accent/25 group-data-[collapsible=icon]:divide-y-0 group-data-[collapsible=icon]:border-0 group-data-[collapsible=icon]:bg-transparent">
-              <SidebarMenu className="p-1 group-data-[collapsible=icon]:p-0">
+            <div className="overflow-hidden rounded-[20px] border border-slate-900/[0.085] bg-white group-data-[collapsible=icon]:overflow-visible group-data-[collapsible=icon]:rounded-none group-data-[collapsible=icon]:border-0 group-data-[collapsible=icon]:bg-transparent dark:border-white/[0.105] dark:bg-white/[0.024]">
+              <SidebarMenu className="gap-0 group-data-[collapsible=icon]:items-center">
                 <SidebarMenuItem>
-                  <div className="flex items-center">
+                  <div className="flex items-center px-1.5 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0">
                     <SidebarMenuButton
                       asChild
                       isActive
                       tooltip="Creator Space"
-                      className="relative flex-1"
+                      className="relative h-auto flex-1 gap-2.5 rounded-xl bg-transparent px-2 py-3 text-[14.5px] group-data-[collapsible=icon]:flex-none group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:gap-0 group-data-[collapsible=icon]:overflow-visible group-data-[collapsible=icon]:data-[active=true]:bg-sidebar-accent hover:bg-slate-900/[0.035] data-[active=true]:bg-transparent md:py-2.5 md:text-[13.5px] dark:hover:bg-white/[0.04]"
                     >
                       <Link
                         href="/creator-space"
                         onClick={() => setOpenMobile(false)}
                       >
-                        <Clapperboard className="text-emerald-500" />
-                        <span className="font-semibold">Creator Space</span>
-                        <span className="size-2 shrink-0 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.6)] group-data-[collapsible=icon]:hidden" />
+                        <Clapperboard className="size-[17px] shrink-0 stroke-[1.9] text-zinc-950 dark:text-zinc-50" />
+                        <span className="truncate font-bold text-zinc-950 group-data-[collapsible=icon]:hidden dark:text-zinc-50">
+                          Creator Space
+                        </span>
+                        {unreadRows.length === 0 && (
+                          <span className="ml-auto size-1.5 shrink-0 rounded-full bg-zinc-950 group-data-[collapsible=icon]:hidden dark:bg-zinc-50" />
+                        )}
                         {totalUnreadCount > 0 && (
                           <span className="pointer-events-none absolute -top-0.5 -right-0.5 hidden h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] leading-none font-bold text-white group-data-[collapsible=icon]:flex">
                             {totalUnreadCount}
@@ -256,12 +306,18 @@ function CreatorSidebar({ name }: { name: string }) {
                             ? 'Tutup daftar diskusi belum dibaca'
                             : 'Buka daftar diskusi belum dibaca'
                         }
+                        aria-expanded={unreadExpanded}
                         onClick={() => setUnreadExpanded((v) => !v)}
-                        className="mr-1 flex size-6 shrink-0 items-center justify-center rounded-md text-sidebar-foreground/60 hover:bg-sidebar-accent hover:text-sidebar-foreground group-data-[collapsible=icon]:hidden"
+                        className="mr-1.5 ml-1 flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-slate-900/[0.05] px-2 transition-colors hover:bg-slate-900/[0.08] group-data-[collapsible=icon]:hidden dark:bg-white/[0.055] dark:hover:bg-white/[0.09]"
                       >
+                        {totalUnreadCount > 0 && (
+                          <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] leading-none font-bold text-white">
+                            {totalUnreadCount}
+                          </span>
+                        )}
                         <ChevronDown
                           className={cn(
-                            'size-3.5 transition-transform duration-200',
+                            'size-3.5 text-slate-500 transition-transform duration-200 dark:text-[#8e929f]',
                             unreadExpanded && 'rotate-180',
                           )}
                         />
@@ -279,38 +335,55 @@ function CreatorSidebar({ name }: { name: string }) {
                   />
                 </SidebarMenuItem>
               </SidebarMenu>
+            </div>
+          </SidebarGroupContent>
+        </SidebarGroup>
 
-              <SidebarMenu className="p-1 group-data-[collapsible=icon]:p-0">
+        <SidebarGroup className="p-0">
+          <SidebarGroupLabel className="h-auto px-1.5 pb-2 text-[10.5px] leading-none font-semibold tracking-[0.08em] text-slate-500 uppercase group-data-[collapsible=icon]:hidden dark:text-[#6e7280]">
+            Workspace
+          </SidebarGroupLabel>
+          <SidebarGroupContent>
+            <div className="overflow-hidden rounded-[20px] border border-slate-900/[0.085] bg-white group-data-[collapsible=icon]:overflow-visible group-data-[collapsible=icon]:rounded-none group-data-[collapsible=icon]:border-0 group-data-[collapsible=icon]:bg-transparent dark:border-white/[0.105] dark:bg-white/[0.024]">
+              <SidebarMenu className="gap-0 divide-y divide-slate-900/[0.065] group-data-[collapsible=icon]:items-center group-data-[collapsible=icon]:gap-1 group-data-[collapsible=icon]:divide-y-0 dark:divide-white/[0.075]">
                 <SidebarMenuItem>
-                  <SidebarMenuButton
-                    type="button"
-                    aria-disabled="true"
-                    aria-label="Commission — Belum tersedia untuk dibuka"
-                    tooltip="Commission — coming soon"
-                    className="cursor-not-allowed opacity-70 aria-disabled:pointer-events-auto"
-                  >
-                    <Wallet />
-                    <span className="truncate whitespace-nowrap">Commission</span>
-                    <span className="ml-auto shrink-0 whitespace-nowrap text-[10px] font-normal text-sidebar-foreground/55 group-data-[collapsible=icon]:hidden">
-                      coming soon
-                    </span>
-                  </SidebarMenuButton>
+                  <div className="flex items-center px-1.5 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0">
+                    <SidebarMenuButton
+                      type="button"
+                      aria-disabled="true"
+                      aria-label="Commission — Belum tersedia untuk dibuka"
+                      tooltip="Commission — coming soon"
+                      className="h-auto cursor-not-allowed gap-2.5 rounded-xl px-2 py-3 text-[14.5px] font-semibold opacity-55 group-data-[collapsible=icon]:flex-none group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:gap-0 hover:bg-transparent md:py-2.5 md:text-[13.5px] aria-disabled:pointer-events-auto"
+                    >
+                      <Wallet className="size-[17px] shrink-0 stroke-[1.85] text-slate-500 dark:text-[#8e929f]" />
+                      <span className="truncate whitespace-nowrap text-zinc-900 group-data-[collapsible=icon]:hidden dark:text-zinc-50">
+                        Commission
+                      </span>
+                      <span className="ml-auto shrink-0 text-[10.5px] font-medium whitespace-nowrap text-slate-500 group-data-[collapsible=icon]:hidden dark:text-[#8e929f]">
+                        coming soon
+                      </span>
+                    </SidebarMenuButton>
+                  </div>
                 </SidebarMenuItem>
 
                 <SidebarMenuItem>
-                  <SidebarMenuButton
-                    type="button"
-                    aria-disabled="true"
-                    aria-label="Performance — Belum tersedia untuk dibuka"
-                    tooltip="Performance — coming soon"
-                    className="cursor-not-allowed opacity-70 aria-disabled:pointer-events-auto"
-                  >
-                    <TrendingUp />
-                    <span className="truncate whitespace-nowrap">Performance</span>
-                    <span className="ml-auto shrink-0 whitespace-nowrap text-[10px] font-normal text-sidebar-foreground/55 group-data-[collapsible=icon]:hidden">
-                      coming soon
-                    </span>
-                  </SidebarMenuButton>
+                  <div className="flex items-center px-1.5 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0">
+                    <SidebarMenuButton
+                      type="button"
+                      aria-disabled="true"
+                      aria-label="Performance — Belum tersedia untuk dibuka"
+                      tooltip="Performance — coming soon"
+                      className="h-auto cursor-not-allowed gap-2.5 rounded-xl px-2 py-3 text-[14.5px] font-semibold opacity-55 group-data-[collapsible=icon]:flex-none group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:gap-0 hover:bg-transparent md:py-2.5 md:text-[13.5px] aria-disabled:pointer-events-auto"
+                    >
+                      <TrendingUp className="size-[17px] shrink-0 stroke-[1.85] text-slate-500 dark:text-[#8e929f]" />
+                      <span className="truncate whitespace-nowrap text-zinc-900 group-data-[collapsible=icon]:hidden dark:text-zinc-50">
+                        Performance
+                      </span>
+                      <span className="ml-auto shrink-0 text-[10.5px] font-medium whitespace-nowrap text-slate-500 group-data-[collapsible=icon]:hidden dark:text-[#8e929f]">
+                        coming soon
+                      </span>
+                    </SidebarMenuButton>
+                  </div>
                 </SidebarMenuItem>
               </SidebarMenu>
             </div>
@@ -318,7 +391,7 @@ function CreatorSidebar({ name }: { name: string }) {
         </SidebarGroup>
       </SidebarContent>
 
-      <SidebarFooter>
+      <SidebarFooter className="pt-3">
         <CreatorNavUser name={name} />
       </SidebarFooter>
       <SidebarRail />

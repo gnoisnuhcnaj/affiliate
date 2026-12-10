@@ -148,7 +148,7 @@ function SidebarProvider({
           } as React.CSSProperties
         }
         className={cn(
-          "group/sidebar-wrapper flex min-h-svh w-full has-data-[variant=inset]:bg-sidebar",
+          "group/sidebar-wrapper flex min-h-svh w-full has-data-[variant=inset]:bg-sidebar max-md:has-[[data-mobile-navigation-open=true]]:h-dvh max-md:has-[[data-mobile-navigation-open=true]]:min-h-0 max-md:has-[[data-mobile-navigation-open=true]]:overflow-hidden max-md:has-[[data-mobile-navigation-open=true]]:bg-[#eef1f6] dark:max-md:has-[[data-mobile-navigation-open=true]]:bg-[#0a0a0c]",
           className
         )}
         {...props}
@@ -205,7 +205,7 @@ function Sidebar({
         <DrawerContent
           data-sidebar="sidebar" data-slot="sidebar" data-mobile="true"
           overlayClassName="bg-transparent backdrop-blur-none supports-backdrop-filter:backdrop-blur-none"
-          className={cn("data-[vaul-drawer-direction=left]:w-[min(18rem,80vw)] data-[vaul-drawer-direction=left]:rounded-none data-[vaul-drawer-direction=left]:border-0 data-[vaul-drawer-direction=right]:w-[min(18rem,80vw)] data-[vaul-drawer-direction=right]:rounded-none data-[vaul-drawer-direction=right]:border-0 bg-sidebar p-0 text-sidebar-foreground", mobileClassName)}
+          className={cn("data-[vaul-drawer-direction=left]:w-[min(19.5rem,80vw)] data-[vaul-drawer-direction=left]:rounded-none data-[vaul-drawer-direction=left]:border-0 data-[vaul-drawer-direction=right]:w-[min(19.5rem,80vw)] data-[vaul-drawer-direction=right]:rounded-none data-[vaul-drawer-direction=right]:border-0 bg-[#eef1f6] p-0 text-sidebar-foreground dark:bg-[#0a0a0c]", mobileClassName)}
         >
           <DrawerHeader className="sr-only"><DrawerTitle>Navigasi</DrawerTitle><DrawerDescription>{revealSide === "left" ? "Geser ke kiri untuk menutup navigasi." : "Geser ke kanan untuk menutup navigasi."}</DrawerDescription></DrawerHeader>
           <div className="flex h-full w-full flex-col">{children}</div>

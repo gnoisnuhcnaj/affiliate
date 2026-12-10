@@ -266,9 +266,7 @@
    ============================================================================ */
 .dark .cs-liquid-surface {
   color-scheme: dark;
-  background:
-    radial-gradient(640px 260px at 26% 0%, rgba(99, 102, 241, 0.09), transparent 100%),
-    #0d0e13 !important;
+  background: #0d0e13 !important;
   border-color: rgba(255, 255, 255, 0.07) !important;
   box-shadow: none !important;
   --color-white: #111217;
