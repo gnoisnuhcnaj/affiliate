@@ -114,13 +114,16 @@ export function nativeGrantAuthorizer(origin: string, capabilities: NativeCapabi
     } catch (error) {
       throw new NativeAuthError(error instanceof Error ? error.message : 'Native delegation unavailable')
     }
-    if (!approved.length || approved.some(device => !device.online)) throw new NativeConnectorUnavailableError('Native delegated device unavailable')
+    const onlineApproved = approved.filter(device => device.online)
+    if (onlineApproved.length === 0) throw new NativeConnectorUnavailableError('Native delegated device unavailable')
     const devices = []
-    for (const entry of approved) {
+    for (const entry of onlineApproved) {
       const [device] = await tx.select({ id: workspaceDevices.id, serial: workspaceDevices.serial, bridgeId: workspaceDevices.bridgeId }).from(workspaceDevices).where(and(eq(workspaceDevices.id, entry.deviceId), eq(workspaceDevices.workspaceId, workspaceId)))
-      if (!device || device.bridgeId !== admission.session.bridgeId) throw new NativeConnectorUnavailableError('Native grant bound to another bridge')
-      devices.push(device)
+      if (device && device.bridgeId === admission.session.bridgeId) {
+        devices.push(device)
+      }
     }
+    if (devices.length === 0) throw new NativeConnectorUnavailableError('Native grant bound to another bridge')
     if (admission.command.arguments.device !== undefined && !devices.some(device => device.serial === admission.command.arguments.device)) throw new Error('Native device is not delegated')
     await capabilities(tx, { admission, devices, principal: authority.principal }, now)
   }
@@ -177,13 +180,16 @@ export async function createNativeUserOperations(input: {
       } catch (error) {
         throw new NativeAuthError(error instanceof Error ? error.message : 'Native delegation unavailable')
       }
-      if (!approved.length || approved.some(device => !device.online)) throw new NativeConnectorUnavailableError('Native delegated device unavailable')
+      const onlineApproved = approved.filter(device => device.online)
+      if (onlineApproved.length === 0) throw new NativeConnectorUnavailableError('Native delegated device unavailable')
       const serials = new Set<string>()
-      for (const entry of approved) {
+      for (const entry of onlineApproved) {
         const [device] = await tx.select({ bridgeId: workspaceDevices.bridgeId, serial: workspaceDevices.serial }).from(workspaceDevices).where(and(eq(workspaceDevices.workspaceId, session.workspaceId), eq(workspaceDevices.id, entry.deviceId)))
-        if (!device || device.bridgeId !== session.bridgeId) throw new NativeConnectorUnavailableError('Native grant bound to another bridge')
-        serials.add(device.serial)
+        if (device && device.bridgeId === session.bridgeId) {
+          serials.add(device.serial)
+        }
       }
+      if (serials.size === 0) throw new NativeConnectorUnavailableError('Native grant bound to another bridge')
       return [...serials].sort()
     })
   return {

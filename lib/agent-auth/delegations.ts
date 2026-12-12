@@ -15,7 +15,7 @@ export async function createAgentDelegation(db: DbConnection, principal: Verifie
   if (!agentScopeAllowed(allowedScope, value.scope)) throw new Error('Delegation scope unavailable')
   const control = value.scope === AGENT_CONTROL_SCOPE
   const maxTtl = control ? AGENT_CONTROL_TTL_MS : AGENT_FAMILY_TTL_MS
-  if (!isValidAgentDelegationExpiry(value.expiresAt, now, maxTtl) || (control && value.deviceIds.length !== 1) || new Set(value.deviceIds).size !== value.deviceIds.length) throw new Error('Invalid delegation expiry/devices')
+  if (!isValidAgentDelegationExpiry(value.expiresAt, now, maxTtl) || new Set(value.deviceIds).size !== value.deviceIds.length) throw new Error('Invalid delegation expiry/devices')
   return db.transaction(async transaction => {
     const tx = transaction as DbConnection
     const context = await requireWorkspacePermission(tx, principal, workspaceId, '/accounts', control ? 'manage' : 'view')

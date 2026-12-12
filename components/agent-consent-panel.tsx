@@ -56,7 +56,8 @@ export function AgentConsentPanel({
   const [completed, setCompleted] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const control = view.scope === 'devices:control'
-  const needsDevice = control ? selectedDeviceIds.length !== 1 : selectedDeviceIds.length === 0
+  const needsDevice = selectedDeviceIds.length === 0
+  const allSelected = view.devices.length > 0 && selectedDeviceIds.length === view.devices.length
   const expiresAt = new Date(view.expiresAt)
   const expiryLabel = Number.isNaN(expiresAt.getTime())
     ? view.expiresAt
@@ -93,8 +94,12 @@ export function AgentConsentPanel({
 
   const setDeviceSelected = (deviceId: string, checked: boolean) => {
     setSelectedDeviceIds(current => checked
-      ? control ? [deviceId] : current.includes(deviceId) ? current : [...current, deviceId]
+      ? current.includes(deviceId) ? current : [...current, deviceId]
       : current.filter(selectedId => selectedId !== deviceId))
+  }
+
+  const toggleAllDevices = () => {
+    setSelectedDeviceIds(allSelected ? [] : view.devices.map(device => device.id))
   }
 
   return (
@@ -117,14 +122,26 @@ export function AgentConsentPanel({
             <FieldGroup className="gap-4">
               <FieldDescription>
                 {control
-                  ? 'Izinkan agent mengontrol satu HP pilihan. Akses dapat dicabut kapan saja.'
+                  ? 'Izinkan agent mengontrol HP pilihan (bisa pilih satu atau beberapa HP). Akses dapat dicabut kapan saja.'
                   : 'Hanya membaca status perangkat. Tidak dapat mengontrol HP.'}
               </FieldDescription>
 
               <FieldSet data-invalid={(attempted && needsDevice) || undefined} className="gap-2.5">
-                <FieldLegend variant="label">
-                  {control ? 'Pilih HP yang diizinkan' : 'Perangkat yang boleh dibaca'}
-                </FieldLegend>
+                <div className="flex items-center justify-between gap-2">
+                  <FieldLegend variant="label" className="mb-0">
+                    {control ? 'Pilih HP yang diizinkan' : 'Perangkat yang boleh dibaca'}
+                  </FieldLegend>
+                  {view.devices.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={toggleAllDevices}
+                      disabled={saving}
+                      className="text-xs font-medium text-primary hover:underline disabled:opacity-50"
+                    >
+                      {allSelected ? 'Hapus semua' : 'Pilih semua'}
+                    </button>
+                  )}
+                </div>
                 <div className="flex min-w-0 flex-col gap-2">
                   {view.devices.map((device, index) => {
                     const checkboxId = `${id}-device-${index}`
@@ -172,7 +189,7 @@ export function AgentConsentPanel({
                 {attempted && needsDevice && (
                   <FieldError id={`${id}-devices-error`}>
                     {control
-                      ? 'Pilih tepat satu perangkat untuk memberikan akses kontrol.'
+                      ? 'Pilih minimal satu perangkat untuk memberikan akses kontrol.'
                       : 'Pilih minimal satu perangkat untuk memberikan akses.'}
                   </FieldError>
                 )}

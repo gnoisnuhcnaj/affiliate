@@ -35,9 +35,11 @@ export async function selectNativeConnector(
     const devices = await tx.select({ id: workspaceDevices.id, bridgeId: workspaceDevices.bridgeId }).from(workspaceDevices)
       .where(and(eq(workspaceDevices.workspaceId, workspaceId), inArray(workspaceDevices.id, deviceIds)))
     if (devices.length !== deviceIds.length) throw new NativeConnectorUnavailableError('Delegated device outside workspace')
-    const bridges = new Set(devices.map(device => device.bridgeId))
-    if (bridges.size !== 1) throw new NativeConnectorUnavailableError('Ambiguous delegated native connector session')
-    const [bridgeId] = [...bridges]
+    const onlineDeviceIds = new Set(approved.filter(device => device.online).map(device => device.deviceId))
+    const onlineBridges = new Set(devices.filter(device => onlineDeviceIds.has(device.id)).map(device => device.bridgeId))
+    const candidateBridges = onlineBridges.size > 0 ? onlineBridges : new Set(devices.map(device => device.bridgeId))
+    if (candidateBridges.size !== 1) throw new NativeConnectorUnavailableError('Ambiguous delegated native connector session')
+    const [bridgeId] = [...candidateBridges]
     const rows = await tx.select({
       id: nativeMobileSessions.id, workspaceId: nativeMobileSessions.workspaceId, bridgeId: nativeMobileSessions.bridgeId,
       generation: nativeMobileSessions.generation, catalogDigest: nativeMobileSessions.catalogDigest,

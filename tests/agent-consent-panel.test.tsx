@@ -73,7 +73,7 @@ describe('AgentConsentPanel', () => {
     const now = Date.now()
     const { unmount } = render(<AgentConsentPanel view={{ ...view, scope: 'devices:control' }} onDecision={onDecision} />)
 
-    expect(screen.getByText('Izinkan agent mengontrol satu HP pilihan. Akses dapat dicabut kapan saja.')).toBeTruthy()
+    expect(screen.getByText('Izinkan agent mengontrol HP pilihan (bisa pilih satu atau beberapa HP). Akses dapat dicabut kapan saja.')).toBeTruthy()
     fireEvent.click(screen.getByRole('combobox', { name: 'Durasi sesi' }))
     for (const label of [
       '24 jam',
@@ -87,7 +87,7 @@ describe('AgentConsentPanel', () => {
     }
     fireEvent.click(screen.getByRole('option', { name: '24 jam' }))
 
-    // Single-device selection: checking second replaces first.
+    // Multi-device selection: checking second keeps first checked.
     fireEvent.click(screen.getByRole('checkbox', { name: 'Android Office' }))
     fireEvent.click(screen.getByRole('checkbox', { name: 'Android Test' }))
     fireEvent.click(screen.getByRole('button', { name: 'Izinkan perangkat terpilih' }))
@@ -95,7 +95,7 @@ describe('AgentConsentPanel', () => {
     await waitFor(() => expect(onDecision).toHaveBeenCalledOnce())
     const bounded = onDecision.mock.calls[0][0] as { decision: string; deviceIds: string[]; expiresAt?: string }
     expect(bounded.decision).toBe('approved')
-    expect(bounded.deviceIds).toEqual(['device-b'])
+    expect(bounded.deviceIds).toEqual(['device-a', 'device-b'])
     const deltaHours = (Date.parse(bounded.expiresAt!) - now) / (60 * 60_000)
     expect(deltaHours).toBeGreaterThan(23.9)
     expect(deltaHours).toBeLessThan(24.1)
@@ -116,20 +116,21 @@ describe('AgentConsentPanel', () => {
     }))
   })
 
-  it('validates single-device control requirement and defaults duration to 30 hari for native control', async () => {
+  it('validates multi-device control requirement, supports Select All, and defaults duration to 30 hari for native control', async () => {
     const onDecision = vi.fn().mockResolvedValue(undefined)
     const now = Date.now()
     render(<AgentConsentPanel view={{ ...view, scope: 'devices:control' }} controlKind="native" onDecision={onDecision} />)
 
-    expect(screen.getByText('Izinkan agent mengontrol satu HP pilihan. Akses dapat dicabut kapan saja.')).toBeTruthy()
+    expect(screen.getByText('Izinkan agent mengontrol HP pilihan (bisa pilih satu atau beberapa HP). Akses dapat dicabut kapan saja.')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Izinkan perangkat terpilih' }))
-    expect(screen.getByRole('alert').textContent).toBe('Pilih tepat satu perangkat untuk memberikan akses kontrol.')
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Android Office' }))
+    expect(screen.getByRole('alert').textContent).toBe('Pilih minimal satu perangkat untuk memberikan akses kontrol.')
+    fireEvent.click(screen.getByRole('button', { name: 'Pilih semua' }))
+    expect(screen.getByRole('button', { name: 'Hapus semua' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Izinkan perangkat terpilih' }))
 
     await waitFor(() => expect(onDecision).toHaveBeenCalledOnce())
     const decision = onDecision.mock.calls[0][0] as { decision: string; deviceIds: string[]; expiresAt?: string }
-    expect(decision.deviceIds).toEqual(['device-a'])
+    expect(decision.deviceIds).toEqual(['device-a', 'device-b'])
     const deltaDays = (Date.parse(decision.expiresAt!) - now) / (24 * 60 * 60_000)
     expect(deltaDays).toBeGreaterThan(29.9)
     expect(deltaDays).toBeLessThan(30.1)

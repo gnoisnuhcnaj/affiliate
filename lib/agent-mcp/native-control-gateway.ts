@@ -1,5 +1,5 @@
 import 'server-only'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, inArray } from 'drizzle-orm'
 import type { DbConnection } from '@/db'
 import { workspaceDevices } from '@/db/schema'
 import { AGENT_CONTROL_SCOPE } from '@/lib/agent-auth/contract'
@@ -68,13 +68,27 @@ export async function handleNativeControlGateway(
         return await withWorkspaceTransaction(user, context.principal, binding.workspaceId, tx =>
           withAgentAccessToken(tx, context.principal, binding.workspaceId, token, binding.origin, Date.now(), AGENT_CONTROL_SCOPE, async (scoped, _grant, approved) => {
             authPassed = true
-            if (approved.length !== 1 || !approved[0].online) throw new NativeConnectorUnavailableError('Native delegated device unavailable')
-            const [device] = await scoped.select({ serial: workspaceDevices.serial }).from(workspaceDevices).where(and(eq(workspaceDevices.workspaceId, binding.workspaceId), eq(workspaceDevices.id, approved[0].deviceId), eq(workspaceDevices.bridgeId, connector.bridgeId)))
-            if (!device) throw new NativeConnectorUnavailableError('Native delegated device unavailable')
+            const onlineApproved = approved.filter(device => device.online)
+            if (onlineApproved.length === 0) throw new NativeConnectorUnavailableError('Native delegated device unavailable')
+            const devices = await scoped
+              .select({ serial: workspaceDevices.serial })
+              .from(workspaceDevices)
+              .where(
+                and(
+                  eq(workspaceDevices.workspaceId, binding.workspaceId),
+                  inArray(workspaceDevices.id, onlineApproved.map(entry => entry.deviceId)),
+                  eq(workspaceDevices.bridgeId, connector.bridgeId),
+                ),
+              )
+            const serials = [...new Set(devices.map(device => device.serial))].sort()
+            if (serials.length === 0) throw new NativeConnectorUnavailableError('Native delegated device unavailable')
             const calibrationHint = localTools
               ? ' To calibrate TikTok/Shopee/Instagram/Facebook UI selectors live without redeploying: inspect recent errors with livou_get_mobile_calibration, read the phone screen with mobile_list_elements_on_screen, dry-run candidate patterns with livou_diagnose_mobile_screen, and save overrides with livou_update_mobile_calibration.'
               : ''
-            return `Delegated Android device serial: ${JSON.stringify(device.serial)}. You may call mobile_list_available_devices or pass this device serial directly. Relative file paths resolve inside the connector workspace directory.${calibrationHint}`
+            const deviceHint = serials.length === 1
+              ? `Delegated Android device serial: ${JSON.stringify(serials[0])}.`
+              : `Delegated online Android device serials (${serials.length}): ${serials.map(serial => JSON.stringify(serial)).join(', ')}.`
+            return `${deviceHint} You may call mobile_list_available_devices or pass a delegated device serial directly. Relative file paths resolve inside the connector workspace directory.${calibrationHint}`
           }),
         )
       } catch (error) {

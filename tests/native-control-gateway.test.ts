@@ -152,6 +152,53 @@ it('selects exactly one delegated connector and rejects missing, ambiguous and o
   await expect(f.scoped(tx => selectNativeConnector(tx, f.principal, workspaceId, other.grant.id, origin, { now: f.now, transaction: run => run(tx) }))).rejects.toThrow(/No delegated|Ambiguous/)
 })
 
+it('supports multi-device devices:control grants and stays active when a subset of delegated phones is online', async () => {
+  vi.stubEnv('CREDENTIALS_SECRET', 'disposable-multi-device-control')
+  const f = await fixture()
+  await f.db.insert(workspaceDevices).values({
+    id: 'native-device-2',
+    workspaceId,
+    bridgeId: 'native-bridge',
+    serial: 'GALAXY-A30-SERIAL',
+    name: 'Galaxy A30',
+    state: 'device',
+    lastSeenAt: new Date(f.now).toISOString(),
+  })
+  const { grant, tokens } = await controlGrant(f, ['native-device', 'native-device-2'])
+  const session = await connectorSession(f)
+  expect(await f.scoped(tx => selectNativeConnector(tx, f.principal, workspaceId, grant.id, origin, { now: f.now, transaction: run => run(tx) }))).toEqual(session)
+
+  const runtime = { binding, user: f.db, machine: f.db, authority: f.db }
+  const initBody = { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: LATEST_PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: 'test', version: '1' } } }
+  const initBoth = await handleNativeControlGateway(
+    new Request(`${origin}/api/agent-mcp/native`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${tokens.accessToken}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+      body: JSON.stringify(initBody),
+    }),
+    runtime,
+  )
+  expect(initBoth.status).toBe(200)
+  const bothText = await initBoth.text()
+  expect(bothText).toContain('PRIVATE-SERIAL')
+  expect(bothText).toContain('GALAXY-A30-SERIAL')
+
+  // Unplugging the first phone keeps the second online phone working seamlessly.
+  await f.db.update(workspaceDevices).set({ state: 'offline' }).where(eq(workspaceDevices.id, 'native-device'))
+  const initOneOnline = await handleNativeControlGateway(
+    new Request(`${origin}/api/agent-mcp/native`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${tokens.accessToken}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({ ...initBody, id: 2 }),
+    }),
+    runtime,
+  )
+  expect(initOneOnline.status).toBe(200)
+  const oneOnlineText = await initOneOnline.text()
+  expect(oneOnlineText).toContain('GALAXY-A30-SERIAL')
+  expect(oneOnlineText).not.toContain('PRIVATE-SERIAL')
+})
+
 it('authorizes delegated session capabilities directly and rejects other-device, traversal and extension calls', async () => {
   const f = await fixture()
   const session = await connectorSession(f)

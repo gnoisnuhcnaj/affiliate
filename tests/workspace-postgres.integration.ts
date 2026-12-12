@@ -506,7 +506,7 @@ describe('real PostgreSQL workspace boundary', () => {
       const controlConsent = await controlResumed.json() as { id: string; confirmation: string; scope: string }
       expect(controlConsent.scope).toBe(AGENT_CONTROL_SCOPE)
       const approveControl = (deviceIds: string[]) => handleAgentBrowserRequest(browserPost({ action: 'decide', consentId: controlConsent.id, confirmation: controlConsent.confirmation, decision: 'approved', deviceIds }), runtime, owner, login.token, 'workspace-a', origin, undefined, AGENT_CONTROL_SCOPE)
-      expect((await approveControl(['oauth-device', 'oauth-unapproved-device'])).status).toBe(400)
+      expect((await approveControl(['oauth-device', 'oauth-device'])).status).toBe(400)
       const picker = await handleAgentBrowserRequest(new Request(`${origin}/api/workspaces/workspace-a/agent-access`), runtime, owner, login.token, 'workspace-a', origin, undefined, AGENT_CONTROL_SCOPE)
       expect(picker.status).toBe(200)
       const choicesForControl = (await picker.json()).devices as Array<{ id: string; name: string }>
