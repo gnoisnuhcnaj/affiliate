@@ -4,7 +4,7 @@ import path from 'node:path'
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js'
 import { afterEach, expect, it, vi } from 'vitest'
 import { nativeCatalogDigest, nativeValueDigest, type NativeMobileClaim, type NativeMobileSession } from '@/connector/protocol/native-mobile-session'
-import { createNativeControlAuthorizer, createNativeControlRunner, createNativeHostLock } from '@/connector/core/native-control-host'
+import { createNativeControlAuthorizer, createNativeControlRunner, createNativeHostLock, filterAvailableDevicesResult } from '@/connector/core/native-control-host'
 import type { CommandReceipt } from '@/connector/core/command-store'
 
 const roots: string[] = []
@@ -88,6 +88,74 @@ it('aborts before any resource verification when the claim signal is cancelled',
   controller.abort()
   await expect(authorize(claim, controller.signal)).rejects.toThrow()
   expect(verifyDevice).not.toHaveBeenCalled()
+})
+
+it('authorizes any currently connected physical device via listOnlineDevices while denying unplugged devices, empty inventory, traversal, and extensions', async () => {
+  const workspace = await tempRoot()
+  const verifyDevice = vi.fn<(serial: string, signal: AbortSignal) => Promise<void>>(async () => {})
+  const listOnlineDevices = vi.fn<(signal: AbortSignal) => Promise<readonly string[]>>(async () => ['S22-OFFICE', 'GALAXY-A30'])
+  const authorize = createNativeControlAuthorizer({
+    listOnlineDevices,
+    cwd: workspace,
+    platform: process.platform === 'win32' ? 'win32' : 'posix',
+    verifyDevice,
+  })
+
+  for (const [name, args] of [
+    ['mobile_type_keys', { device: 'S22-OFFICE', text: 'halo' }],
+    ['mobile_type_keys', { device: 'GALAXY-A30', text: 'kalibrasi' }],
+    ['mobile_list_available_devices', {}],
+    ['mobile_start_screen_recording', { device: 'GALAXY-A30' }],
+    ['mobile_save_screenshot', { device: 'GALAXY-A30', saveTo: 'screen.png' }],
+  ] as const) {
+    await expect(
+      authorize({ ...claim, command: { name, arguments: args }, digest: nativeValueDigest({ name, arguments: args }) }, new AbortController().signal),
+    ).resolves.toBeUndefined()
+  }
+  expect(verifyDevice).toHaveBeenCalledWith('S22-OFFICE', expect.any(AbortSignal))
+  expect(verifyDevice).toHaveBeenCalledWith('GALAXY-A30', expect.any(AbortSignal))
+
+  // Unplugged device, traversal, and unknown extension must fail closed.
+  for (const [name, args] of [
+    ['mobile_type_keys', { device: 'UNPLUGGED-99', text: 'nope' }],
+    ['mobile_save_screenshot', { device: 'GALAXY-A30', saveTo: '../escape.png' }],
+    ['mobile_native_future_tool', { device: 'GALAXY-A30' }],
+  ] as const) {
+    await expect(
+      authorize({ ...claim, command: { name, arguments: args }, digest: nativeValueDigest({ name, arguments: args }) }, new AbortController().signal),
+    ).rejects.toThrow()
+  }
+
+  // Empty live physical inventory fails closed even for host inventory calls.
+  listOnlineDevices.mockResolvedValueOnce([])
+  await expect(
+    authorize(
+      { ...claim, command: { name: 'mobile_list_available_devices', arguments: {} }, digest: nativeValueDigest({ name: 'mobile_list_available_devices', arguments: {} }) },
+      new AbortController().signal,
+    ),
+  ).rejects.toThrow(/tidak tersedia/)
+
+  // filterAvailableDevicesResult also accepts an array of OAuth-delegated serials.
+  const filtered = filterAvailableDevicesResult(
+    {
+      content: [{
+        type: 'text',
+        text: JSON.stringify({
+          devices: [
+            { id: 'S22-OFFICE', name: 'S22', state: 'online' },
+            { id: 'GALAXY-A30', name: 'A30', state: 'online' },
+            { id: 'OTHER-PHONE', name: 'Other', state: 'online' },
+          ],
+        }),
+      }],
+    },
+    ['GALAXY-A30'],
+  )
+  const first = filtered.content[0]
+  if (!first || first.type !== 'text') throw new Error('Expected text item')
+  expect(JSON.parse(first.text)).toEqual({
+    devices: [{ id: 'GALAXY-A30', name: 'A30', state: 'online' }],
+  })
 })
 
 it('refuses a second host lock and never clears a stale lock, even after the owning process is gone', async () => {

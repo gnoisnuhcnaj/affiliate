@@ -5,6 +5,7 @@ import { runInNewContext } from 'node:vm'
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js'
 import { eq } from 'drizzle-orm'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { listOnlinePhysicalAdbSerials } from '@/connector/core/diagnostics'
 import { createInventoryCredentialStore } from '@/connector/core/inventory-credential-store'
 import { createSharedNativeMcp, type SharedNativeMcpSource } from '@/connector/core/mobile-platform-uploader'
 import {
@@ -132,7 +133,7 @@ async function createPlugAndPlayHost(options: {
   nativeControlMode?: boolean
   autoAvailable?: boolean
   createLock?: boolean
-  adbState?: 'device' | 'offline' | 'throw'
+  adbOutput?: string | 'throw'
   startError?: Error
 } = {}) {
   const root = await mkdtemp(path.join(tmpdir(), 'plug-and-play-host-'))
@@ -160,7 +161,7 @@ async function createPlugAndPlayHost(options: {
     await writeFile(path.join(nativeDir, 'native-host.lock'), JSON.stringify({ pid: 9999 }))
   }
 
-  let currentAdbState = options.adbState ?? 'device'
+  let currentAdbOutput: string | 'throw' = options.adbOutput ?? `List of devices attached\n${SELECTED_SERIAL} device model:SM_S901E\n`
   const timers: Array<{ fn: () => void; delay: number }> = []
   const setTimeoutMock = vi.fn((fn: () => void, delay: number) => {
     timers.push({ fn, delay })
@@ -168,8 +169,8 @@ async function createPlugAndPlayHost(options: {
   })
   const clearTimeoutMock = vi.fn()
   const exec = vi.fn(async () => {
-    if (currentAdbState === 'throw') throw new Error('error: device not found')
-    return { stdout: `${currentAdbState}\n` }
+    if (currentAdbOutput === 'throw') throw new Error('error: device not found')
+    return { stdout: currentAdbOutput }
   })
   const boundedFile = vi.fn(async () => Buffer.from([0x4d, 0x5a]))
   const adbFingerprint = vi.fn(async () => options.fingerprint ?? 'f'.repeat(64))
@@ -188,6 +189,8 @@ async function createPlugAndPlayHost(options: {
     lstat,
     safeStorage,
     createInventoryCredentialStore,
+    listOnlinePhysicalAdbSerials,
+    recoverWedgedAdbServer: vi.fn(async () => false),
     boundedFile,
     adbFingerprint,
     changeAutoResume,
@@ -238,17 +241,19 @@ async function createPlugAndPlayHost(options: {
     stop,
     updateTray,
     showMessageBox,
-    setAdbState(next: 'device' | 'offline' | 'throw') {
-      currentAdbState = next
+    setAdbOutput(next: string | 'throw') {
+      currentAdbOutput = next
     },
   }
 }
 
 describe('ADR-0084 — Plug-and-Play USB watcher in apps/device-connector/main.mjs', () => {
-  it('silently waits when phone is unplugged and auto-starts Kontrol Agent + Auto Upload once USB is plugged in', async () => {
-    const h = await createPlugAndPlayHost({ adbState: 'throw' })
+  it('silently waits when no physical phone is online and auto-starts for any newly plugged physical phone (e.g. Galaxy A30) without re-pairing', async () => {
+    const h = await createPlugAndPlayHost({
+      adbOutput: 'List of devices attached\nemulator-5554 device\nGALAXY-A30-NEW unauthorized\n',
+    })
 
-    // 1. PC booted before phone cable is plugged in -> waits silently with zero popups.
+    // 1. PC booted with only an emulator or unauthorized USB -> waits silently with zero popups.
     await h.plugAndPlayWatchTick()
     expect(h.startNativeControl).not.toHaveBeenCalled()
     expect(h.showMessageBox).not.toHaveBeenCalled()
@@ -258,12 +263,12 @@ describe('ADR-0084 — Plug-and-Play USB watcher in apps/device-connector/main.m
     // Backfills Windows auto-resume hash once for existing paired PCs.
     expect(h.changeAutoResume).toHaveBeenCalledWith(true)
 
-    // 2. Operator plugs in USB cable -> next watch tick auto-starts with zero clicks.
-    h.setAdbState('device')
+    // 2. Operator plugs in a different physical phone (Galaxy A30, not the legacy S22 serial) -> auto-starts with zero re-pairing.
+    h.setAdbOutput('List of devices attached\nGALAXY-A30-NEW device model:SM_A305F\n')
     await h.plugAndPlayWatchTick()
     expect(h.exec).toHaveBeenLastCalledWith(
       ADB_EXECUTABLE,
-      ['-s', SELECTED_SERIAL, 'get-state'],
+      ['devices', '-l'],
       expect.objectContaining({ shell: false, windowsHide: true }),
     )
     expect(h.startNativeControl).toHaveBeenCalledOnce()
@@ -272,7 +277,7 @@ describe('ADR-0084 — Plug-and-Play USB watcher in apps/device-connector/main.m
   })
 
   it('halts fail-closed without running ADB or auto-starting when native-host.lock is present', async () => {
-    const h = await createPlugAndPlayHost({ createLock: true, adbState: 'device' })
+    const h = await createPlugAndPlayHost({ createLock: true })
     await h.plugAndPlayWatchTick()
     expect(h.exec).not.toHaveBeenCalled()
     expect(h.startNativeControl).not.toHaveBeenCalled()
@@ -284,7 +289,6 @@ describe('ADR-0084 — Plug-and-Play USB watcher in apps/device-connector/main.m
     const h = await createPlugAndPlayHost({
       approvedAdbHash: 'a'.repeat(64),
       fingerprint: 'b'.repeat(64),
-      adbState: 'device',
     })
     await h.plugAndPlayWatchTick()
     expect(h.exec).not.toHaveBeenCalled()
@@ -294,7 +298,7 @@ describe('ADR-0084 — Plug-and-Play USB watcher in apps/device-connector/main.m
   })
 
   it('respects manualPaused until explicitly resumed via clearManualPause', async () => {
-    const h = await createPlugAndPlayHost({ adbState: 'device' })
+    const h = await createPlugAndPlayHost()
     h.context.manualPaused = true
 
     h.schedulePlugAndPlayWatch(5000)
@@ -310,7 +314,7 @@ describe('ADR-0084 — Plug-and-Play USB watcher in apps/device-connector/main.m
   })
 
   it('stays completely disabled when nativeControlMode is false (customer status-only build)', async () => {
-    const h = await createPlugAndPlayHost({ nativeControlMode: false, adbState: 'device' })
+    const h = await createPlugAndPlayHost({ nativeControlMode: false })
     h.schedulePlugAndPlayWatch(0)
     await h.plugAndPlayWatchTick()
     expect(h.timers).toHaveLength(0)

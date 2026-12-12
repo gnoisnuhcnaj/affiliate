@@ -61,3 +61,18 @@ it('rejects ambiguous selected inventory and concurrent runs', async () => {
   await expect(g.reporter.runOnce()).rejects.toThrow(/busy/)
   resolve();await run
 })
+it('reports all connected physical devices via heartbeatDevices when allDevices mode is enabled', async () => {
+  const listDevices = vi.fn(async () => [selected, other])
+  const heartbeatDevices = vi.fn(async () => {})
+  const reporter = createWorkspaceInventoryReporter({
+    allDevices: true,
+    token,
+    mcp: { listDevices },
+    client: { heartbeatDevices },
+  })
+  expect(await reporter.runOnce()).toEqual({ delay: 10_000, status: 'Terhubung · multi-HP aktif' })
+  expect(heartbeatDevices).toHaveBeenCalledWith(token, [selected, other], expect.any(AbortSignal))
+  listDevices.mockResolvedValueOnce([])
+  expect(await reporter.runOnce()).toEqual({ delay: 10_000, status: 'Menunggu HP dicolokkan ke USB' })
+  expect(heartbeatDevices).toHaveBeenLastCalledWith(token, [], expect.any(AbortSignal))
+})

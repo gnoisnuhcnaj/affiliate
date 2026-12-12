@@ -148,51 +148,57 @@ export async function createNativeUserOperations(input: {
     transaction: run => withWorkspaceTransaction(input.db, context.principal, session.workspaceId, tx => run(tx)),
     authorize,
   })
+  const verifyAndReadDelegatedSerials = async (): Promise<string[]> =>
+    withWorkspaceTransaction(input.db, context.principal, session.workspaceId, async tx => {
+      const now = (input.now ?? Date.now)()
+      const [access] = await tx.select().from(agentAccessTokens).where(and(eq(agentAccessTokens.workspaceId, session.workspaceId), eq(agentAccessTokens.tokenHash, authority.tokenHash)))
+      if (!access || access.revokedAt || access.delegationId !== authority.delegationId || !(Date.parse(access.expiresAt) > now)) throw new NativeAuthError('Native user credential unavailable')
+      if (access.familyId) {
+        const [family] = await tx.select().from(agentTokenFamilies).where(and(eq(agentTokenFamilies.workspaceId, session.workspaceId), eq(agentTokenFamilies.id, access.familyId)))
+        if (!family || family.revokedAt || family.delegationId !== authority.delegationId || !(Date.parse(family.expiresAt) > now)) throw new NativeAuthError('Native user token family unavailable')
+      }
+      if (authority.clientSessionId) {
+        await verifyClientSessionSuccession(
+          tx,
+          {
+            clientSessionId: authority.clientSessionId,
+            workspaceId: session.workspaceId,
+            delegationId: authority.delegationId,
+            identityId: context.principal.identityId,
+            session,
+          },
+          now,
+          'Native client session unavailable',
+        )
+      }
+      let approved: Awaited<ReturnType<typeof readDelegatedDevices>>
+      try {
+        approved = await readDelegatedDevices(tx, context.principal, session.workspaceId, context.delegationId, input.origin, now, AGENT_CONTROL_SCOPE)
+      } catch (error) {
+        throw new NativeAuthError(error instanceof Error ? error.message : 'Native delegation unavailable')
+      }
+      if (!approved.length || approved.some(device => !device.online)) throw new NativeConnectorUnavailableError('Native delegated device unavailable')
+      const serials = new Set<string>()
+      for (const entry of approved) {
+        const [device] = await tx.select({ bridgeId: workspaceDevices.bridgeId, serial: workspaceDevices.serial }).from(workspaceDevices).where(and(eq(workspaceDevices.workspaceId, session.workspaceId), eq(workspaceDevices.id, entry.deviceId)))
+        if (!device || device.bridgeId !== session.bridgeId) throw new NativeConnectorUnavailableError('Native grant bound to another bridge')
+        serials.add(device.serial)
+      }
+      return [...serials].sort()
+    })
   return {
     invocationBinding: Object.freeze({ workspaceId: context.workspaceId, identityId: context.principal.identityId, delegationId: context.delegationId, connectorSessionId: session.sessionId }),
     async listTools() {
       // Catalog reads check the active access token and grant; client session is bound to
       // delegation+identity (not pinned to initial accessTokenHash) so refresh rotation stays seamless.
-      await withWorkspaceTransaction(input.db, context.principal, session.workspaceId, async tx => {
-        const now = (input.now ?? Date.now)()
-        const [access] = await tx.select().from(agentAccessTokens).where(and(eq(agentAccessTokens.workspaceId, session.workspaceId), eq(agentAccessTokens.tokenHash, authority.tokenHash)))
-        if (!access || access.revokedAt || access.delegationId !== authority.delegationId || !(Date.parse(access.expiresAt) > now)) throw new NativeAuthError('Native user credential unavailable')
-        if (access.familyId) {
-          const [family] = await tx.select().from(agentTokenFamilies).where(and(eq(agentTokenFamilies.workspaceId, session.workspaceId), eq(agentTokenFamilies.id, access.familyId)))
-          if (!family || family.revokedAt || family.delegationId !== authority.delegationId || !(Date.parse(family.expiresAt) > now)) throw new NativeAuthError('Native user token family unavailable')
-        }
-        if (authority.clientSessionId) {
-          await verifyClientSessionSuccession(
-            tx,
-            {
-              clientSessionId: authority.clientSessionId,
-              workspaceId: session.workspaceId,
-              delegationId: authority.delegationId,
-              identityId: context.principal.identityId,
-              session,
-            },
-            now,
-            'Native client session unavailable',
-          )
-        }
-        let approved: Awaited<ReturnType<typeof readDelegatedDevices>>
-        try {
-          approved = await readDelegatedDevices(tx, context.principal, session.workspaceId, context.delegationId, input.origin, now, AGENT_CONTROL_SCOPE)
-        } catch (error) {
-          throw new NativeAuthError(error instanceof Error ? error.message : 'Native delegation unavailable')
-        }
-        if (!approved.length || approved.some(device => !device.online)) throw new NativeConnectorUnavailableError('Native delegated device unavailable')
-        for (const entry of approved) {
-          const [device] = await tx.select({ bridgeId: workspaceDevices.bridgeId }).from(workspaceDevices).where(and(eq(workspaceDevices.workspaceId, session.workspaceId), eq(workspaceDevices.id, entry.deviceId)))
-          if (device?.bridgeId !== session.bridgeId) throw new NativeConnectorUnavailableError('Native grant bound to another bridge')
-        }
-      })
+      await verifyAndReadDelegatedSerials()
       try {
         return await operations.readCatalog(session)
       } catch (error) {
         throw new NativeConnectorUnavailableError(error instanceof Error ? error.message : 'Native connector catalog unavailable')
       }
     },
+    async readDelegatedSerials() { return verifyAndReadDelegatedSerials() },
     async enqueue(operationId: string, command: unknown) { return operations.enqueue(session, operationId, command, authority) },
     async readResult(operationId: string) { return operations.readResult(session, operationId, authority) },
   }

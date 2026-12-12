@@ -65,3 +65,38 @@ it('cancellation after enqueue does not replay or pretend an action was cancelle
   await expect(f.transport.callTool(tool.name, {}, async () => {}, stop.signal)).rejects.toThrow()
   expect(f.operations.enqueue).toHaveBeenCalledOnce()
 })
+it('filters mobile_list_available_devices results on the server strictly to OAuth-delegated serials', async () => {
+  const listTool = { name: 'mobile_list_available_devices', inputSchema: { type: 'object' as const, properties: {} } }
+  const multiPhoneResult = {
+    content: [{
+      type: 'text' as const,
+      text: JSON.stringify({
+        devices: [
+          { id: 'S22-OFFICE', name: 'Galaxy S22', platform: 'android', type: 'real', state: 'online' },
+          { id: 'GALAXY-A30', name: 'Galaxy A30', platform: 'android', type: 'real', state: 'online' },
+        ],
+      }),
+    }],
+  }
+  const readDelegatedSerials = vi.fn(async () => ['GALAXY-A30'])
+  const operations = {
+    listTools: vi.fn(async () => [listTool]),
+    enqueue: vi.fn(async () => ({ id: 'job-list', status: 'queued' })),
+    readResult: vi.fn(async () => ({ id: 'job-list', status: 'completed', result: multiPhoneResult })),
+    readDelegatedSerials,
+  }
+  const transport = createNativeQueuedTransport({
+    operations,
+    operationId: () => 'op-list-devices',
+    signal: new AbortController().signal,
+    pollMs: 1,
+    timeoutMs: 1000,
+  })
+  const filtered = await transport.callTool('mobile_list_available_devices', {}, async () => {})
+  expect(readDelegatedSerials).toHaveBeenCalledOnce()
+  const item = filtered.content[0]
+  if (!item || item.type !== 'text') throw new Error('Expected text content')
+  expect(JSON.parse(item.text)).toEqual({
+    devices: [{ id: 'GALAXY-A30', name: 'Galaxy A30', platform: 'android', type: 'real', state: 'online' }],
+  })
+})

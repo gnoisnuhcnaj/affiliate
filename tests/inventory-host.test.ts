@@ -53,7 +53,7 @@ async function host(internal = true, nativeControl = internal) {
     createWorkspaceInventoryClient: createClient, createWorkspaceInventoryReporter: createReporter,
     connectMobileMcp: connect, stop, setTimeout, tick: vi.fn(),
     tray: { setToolTip: vi.fn(), setContextMenu: vi.fn() }, Menu: { buildFromTemplate: menu },
-    guarded: (fn: unknown) => fn, selectAdb, startNativeControl, stopNativeControl, diagnoseAdb,
+    guarded: (fn: unknown) => fn, selectAdb, startNativeControl, stopNativeControl, checkConnectorUpdateManual: vi.fn(async () => {}), diagnoseAdb,
     app: { getVersion: () => '0.1.2', quit: vi.fn(), isPackaged: true, getLoginItemSettings: vi.fn<(options: { path: string }) => ReturnType<typeof loginState>>(() => loginState(false)), setLoginItemSettings: vi.fn() },
   }
   // Execute the real host functions with only their Electron/MCP/I/O dependencies replaced.

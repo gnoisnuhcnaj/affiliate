@@ -11,7 +11,7 @@ import { NativeMobileMcp } from '../../connector/core/mobile-mcp-native.ts'
 import { createNativeControlClient } from '../../connector/core/native-connector-client.ts'
 import { createNativeControlAuthorizer, createNativeControlRunner, createNativeHostLock } from '../../connector/core/native-control-host.ts'
 import { FileCommandStore } from '../../connector/core/command-store.ts'
-import { ConnectorFailure, connectorDiagnostic, summarizeAdbInventory } from '../../connector/core/diagnostics.ts'
+import { ConnectorFailure, connectorDiagnostic, listOnlinePhysicalAdbSerials, summarizeAdbInventory } from '../../connector/core/diagnostics.ts'
 import { recoverRead } from '../../connector/core/read-recovery.ts'
 import { createWorkspaceInventoryReporter } from '../../connector/core/workspace-inventory-reporter.ts'
 import { createInventoryCredentialStore } from '../../connector/core/inventory-credential-store.ts'
@@ -362,11 +362,26 @@ async function nativeDeviceInventory(native, signal) {
   return listed.devices
 }
 
-async function requireNativeDevice(native, serial, signal) {
-  const matches = (await nativeDeviceInventory(native, signal)).filter(device => device.id === serial)
-  if (matches.length !== 1 || matches[0].platform !== 'android' || matches[0].type !== 'real' || matches[0].state !== 'online') {
-    throw new Error('Android fisik yang dipasangkan tidak tersedia; kontrol agent tidak dimulai')
+async function requireAnyOnlineNativeDevice(native, signal) {
+  const online = (await nativeDeviceInventory(native, signal)).filter(
+    device => device.platform === 'android' && device.type === 'real' && device.state === 'online',
+  )
+  if (online.length === 0) {
+    throw new Error('Android fisik yang terhubung tidak tersedia; kontrol agent tidak dimulai')
   }
+  return online
+}
+
+async function listOnlineAdbDevices(signal) {
+  signal.throwIfAborted()
+  if (!adbExecutable) throw new Error('ADB belum dipilih')
+  let stdout
+  try { ({ stdout } = await exec(adbExecutable, ['devices', '-l'], { shell: false, windowsHide: true, timeout: 5000, maxBuffer: 65536 })) }
+  catch { throw new Error('ADB tidak dapat membaca daftar perangkat native') }
+  signal.throwIfAborted()
+  const serials = listOnlinePhysicalAdbSerials(stdout)
+  if (serials.length === 0) throw new Error('Android fisik yang terhubung tidak tersedia')
+  return serials
 }
 
 async function requireAdbDevice(serial, signal) {
@@ -378,16 +393,16 @@ async function requireAdbDevice(serial, signal) {
   try { ({ stdout } = await exec(adbExecutable, ['-s', serial, 'get-state'], { shell: false, windowsHide: true, timeout: 5000, maxBuffer: 4096 })) }
   catch { throw new Error('ADB tidak dapat memastikan perangkat native tersedia') }
   signal.throwIfAborted()
-  if (stdout.trim() !== 'device') throw new Error('Android fisik yang dipasangkan tidak tersedia')
+  if (stdout.trim() !== 'device') throw new Error('Android fisik yang terhubung tidak tersedia')
 }
 
 async function startNativeStatusHeartbeat(saved, origin) {
-  // Status-only heartbeat keeps the paired device fresh for server-side authority checks.
+  // Multi-device status heartbeat keeps all plugged-in physical Android phones fresh for /accounts & /agent-access/native.
   const readback = new MobileMcpReadOnly(await mobileMcpOptions())
   await readback.connect()
   try {
     const client = createWorkspaceInventoryClient(origin, saved.bridgeId, fetch, 'internal')
-    const reporter = createWorkspaceInventoryReporter({ selectedSerial: saved.selectedSerial, token: saved.token, client, mcp: readback })
+    const reporter = createWorkspaceInventoryReporter({ allDevices: true, token: saved.token, client, mcp: readback })
     const state = { reporter, readback, signal: nativeAbort.signal, timer: undefined }
     const report = await reporter.runOnce(state.signal)
     nativeStatus = state
@@ -478,18 +493,17 @@ async function startNativeControl() {
     await native.connect(signal)
     nativeMcp = native
     const sharedNative = typeof createSharedNativeMcp === 'function' ? createSharedNativeMcp(native) : native
-    await requireNativeDevice(sharedNative, saved.selectedSerial, signal)
+    await requireAnyOnlineNativeDevice(sharedNative, signal)
     signal.throwIfAborted()
     const client = createNativeControlClient({ endpoint: `${origin}/api/internal-native`, credential: saved.token })
     const directory = path.join(root, 'native-control')
     const candidate = createNativeControlRunner({
       client,
       transport: sharedNative,
-      selectedSerial: saved.selectedSerial,
       store: new FileCommandStore(path.join(directory, 'command-receipts')),
       lock: createNativeHostLock(directory),
       authorizeResources: createNativeControlAuthorizer({
-        selectedSerial: saved.selectedSerial,
+        listOnlineDevices: listOnlineAdbDevices,
         cwd: workspaceDir,
         platform: process.platform === 'win32' ? 'win32' : 'posix',
         verifyDevice: requireAdbDevice,
@@ -977,37 +991,35 @@ async function plugAndPlayWatchTick() {
     updateTray()
     return
   }
-  if (!/^[A-Za-z0-9_.:-]{1,128}$/.test(saved.selectedSerial) || saved.selectedSerial.startsWith('-')) {
-    status = 'Serial perangkat tersimpan tidak valid'
-    updateTray()
-    return
-  }
-  let usbReady = false
+  let onlineSerials = []
   try {
-    const { stdout } = await exec(saved.adbExecutable, ['-s', saved.selectedSerial, 'get-state'], {
+    const { stdout } = await exec(saved.adbExecutable, ['devices', '-l'], {
       shell: false,
       windowsHide: true,
       timeout: 4000,
-      maxBuffer: 4096,
+      maxBuffer: 65536,
     })
-    usbReady = stdout.trim() === 'device'
+    onlineSerials = listOnlinePhysicalAdbSerials(stdout)
   } catch (adbError) {
-    usbReady = false
-    const recovered = await recoverWedgedAdbServer(saved.adbExecutable, adbError)
+    onlineSerials = []
+    const recovered = typeof recoverWedgedAdbServer === 'function'
+      ? await recoverWedgedAdbServer(saved.adbExecutable, adbError)
+      : false
     if (recovered) {
       try {
-        const { stdout } = await exec(saved.adbExecutable, ['-s', saved.selectedSerial, 'get-state'], {
+        const { stdout } = await exec(saved.adbExecutable, ['devices', '-l'], {
           shell: false,
           windowsHide: true,
           timeout: 4000,
-          maxBuffer: 4096,
+          maxBuffer: 65536,
         })
-        usbReady = stdout.trim() === 'device'
+        onlineSerials = listOnlinePhysicalAdbSerials(stdout)
       } catch {
-        usbReady = false
+        onlineSerials = []
       }
     }
   }
+  const usbReady = onlineSerials.length > 0
   if (manualPaused || stopping || nativeRunner || nativeMcp) return
   if (!usbReady) {
     status = 'Siap otomatis · menunggu HP dicolokkan ke USB...'

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { runInNewContext } from 'node:vm'
 import { afterEach, expect, it, vi } from 'vitest'
 import { z } from 'zod'
+import { listOnlinePhysicalAdbSerials } from '@/connector/core/diagnostics'
 import { createInventoryCredentialStore } from '@/connector/core/inventory-credential-store'
 
 const roots: string[] = []
@@ -61,7 +62,7 @@ async function host(options: {
     start: vi.fn(async () => { events.push('start'); if (options.startFailure) throw options.startFailure; return { workspaceId: 'workspace-a', bridgeId, generation: 1, sessionId: 'session-a', catalogDigest: 'a'.repeat(64), expiresAt: new Date(Date.now() + 24 * 60 * 60_000).toISOString() } }),
     runOnce: vi.fn(async () => { events.push('native-tick'); return { status: 'idle' as const, delay: 1000 } }),
   }
-  const createNativeControlRunner = vi.fn(() => nativeRunner)
+  const createNativeControlRunner = vi.fn((_input: Record<string, unknown>) => nativeRunner)
   const createNativeControlAuthorizer = vi.fn((input: unknown) => { events.push('authorizer'); return input })
   const createNativeHostLock = vi.fn(() => vi.fn())
   const createNativeControlClient = vi.fn(() => ({ registerCatalog: vi.fn() }))
@@ -72,6 +73,7 @@ async function host(options: {
   const MobileMcpReadOnly = vi.fn(function () { return readback })
   const FileCommandStore = vi.fn(function () { return {} })
   const mobileMcpOptions = vi.fn(async (cwd?: string) => ({ nodeExecutable: 'node', serverScript: 'server', cwd: cwd ?? root }))
+  const createWorkspaceInventoryReporter = vi.fn(() => reporter)
   const context = {
     path, process, z, root, safeStorage, dialog, boundedFile, exec, setTimeout, clearTimeout, AbortController, fetch,
     mkdir, lstat,
@@ -79,13 +81,14 @@ async function host(options: {
     status: '', nativeAbort: undefined, nativeStatus: undefined, nativeTimer: undefined,
     validateOrigin: (value: string) => value,
     createInventoryCredentialStore,
+    listOnlinePhysicalAdbSerials,
     mobileMcpOptions,
     NativeMobileMcp,
     MobileMcpReadOnly,
     createSharedNativeMcp,
     attachAutoUploadToSharedMcp,
     createWorkspaceInventoryClient: vi.fn(() => ({})),
-    createWorkspaceInventoryReporter: vi.fn(() => reporter),
+    createWorkspaceInventoryReporter,
     createNativeControlClient, createNativeControlRunner, createNativeControlAuthorizer, createNativeHostLock,
     FileCommandStore, adbFingerprint,
     connectorDiagnostic: (error: Error) => ({ message: error.message, retryable: false }),
@@ -97,7 +100,7 @@ async function host(options: {
   const verifyAdbSlice = source.slice(source.indexOf('async function verifySavedAdb('), source.indexOf('async function changeAutoResume('))
   const nativeSlice = source.slice(source.indexOf('async function nativeDeviceInventory('), source.indexOf('async function stopNativeControl('))
   const api = runInNewContext(`${verifyAdbSlice}\n${nativeSlice}\n({ startNativeControl })`, context) as { startNativeControl(): Promise<void> }
-  return { ...api, context, root, safeStorage, dialog, boundedFile, exec, native, sharedNativeWrapper, createSharedNativeMcp, attachAutoUploadToSharedMcp, nativeRunner, mobileMcpOptions, createNativeControlRunner, createNativeControlClient, createNativeControlAuthorizer, createNativeHostLock, readback, reporter, setTimeout, adbFingerprint, events }
+  return { ...api, context, root, safeStorage, dialog, boundedFile, exec, native, sharedNativeWrapper, createSharedNativeMcp, attachAutoUploadToSharedMcp, nativeRunner, mobileMcpOptions, createWorkspaceInventoryReporter, createNativeControlRunner, createNativeControlClient, createNativeControlAuthorizer, createNativeHostLock, readback, reporter, setTimeout, adbFingerprint, events }
 }
 
 it('reuses the saved status pairing, prepares agent-workspace, and starts native control + co-hosted auto upload with zero modal popups', async () => {
@@ -108,13 +111,17 @@ it('reuses the saved status pairing, prepares agent-workspace, and starts native
   const expectedWorkspace = path.join(h.root, 'agent-workspace')
   expect(h.mobileMcpOptions).toHaveBeenCalledWith(expectedWorkspace)
   expect(h.createNativeControlAuthorizer).toHaveBeenCalledWith(expect.objectContaining({
-    selectedSerial,
+    listOnlineDevices: expect.any(Function),
     cwd: expectedWorkspace,
     platform: expect.stringMatching(/win32|posix/),
   }))
   expect(h.createNativeControlRunner).toHaveBeenCalledWith(expect.objectContaining({
-    selectedSerial,
     transport: h.sharedNativeWrapper,
+  }))
+  expect(h.createNativeControlRunner.mock.calls[0]?.[0]).not.toHaveProperty('selectedSerial')
+  expect(h.createWorkspaceInventoryReporter).toHaveBeenCalledWith(expect.objectContaining({
+    allDevices: true,
+    token,
   }))
   expect(h.attachAutoUploadToSharedMcp).toHaveBeenCalledWith(
     h.sharedNativeWrapper,
@@ -160,12 +167,23 @@ it('closes the native transport and never starts status heartbeat when registrat
   expect(h.context.nativeRunner).toBeUndefined()
 })
 
-it('rejects a device that is absent from fresh inventory before starting native control', async () => {
-  const h = await host()
-  h.native.callTool.mockResolvedValueOnce({ content: [{ type: 'text', text: JSON.stringify({ devices: [{ id: 'OTHER', platform: 'android', type: 'real', state: 'online' }] }) }] })
-  await expect(h.startNativeControl()).rejects.toThrow(/tidak tersedia/)
-  expect(h.dialog.showMessageBox).not.toHaveBeenCalled()
-  expect(h.events).toContain('close')
+it('starts multi-device native control for any newly plugged physical Android without re-pairing and rejects when no physical Android is online', async () => {
+  const pluggedDifferent = await host()
+  pluggedDifferent.native.callTool.mockResolvedValueOnce({
+    content: [{ type: 'text', text: JSON.stringify({ devices: [{ id: 'GALAXY-A30-NEW', platform: 'android', type: 'real', state: 'online' }] }) }],
+  })
+  await pluggedDifferent.startNativeControl()
+  expect(pluggedDifferent.events).toContain('start')
+  expect(pluggedDifferent.events).toContain('status-report')
+  expect(pluggedDifferent.dialog.showMessageBox).not.toHaveBeenCalled()
+
+  const noPhysical = await host()
+  noPhysical.native.callTool.mockResolvedValueOnce({
+    content: [{ type: 'text', text: JSON.stringify({ devices: [{ id: 'emulator-5554', platform: 'android', type: 'emulator', state: 'online' }] }) }],
+  })
+  await expect(noPhysical.startNativeControl()).rejects.toThrow(/tidak tersedia/)
+  expect(noPhysical.dialog.showMessageBox).not.toHaveBeenCalled()
+  expect(noPhysical.events).toContain('close')
 })
 
 it('does not start a second native session while one is active', async () => {

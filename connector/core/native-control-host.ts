@@ -8,7 +8,7 @@ import { runNativeConnectorOnce } from './native-connector-runner'
 import { createNativeFileVerifier } from './native-file-verifier'
 import { enforceNativeResources, type NativeResourceOwnership, type VerifyNativeFile } from './native-resource-policy'
 import { nativeCatalogDigest, nativeValueDigest, type NativeMobileClaim, type NativeMobileSession } from '../protocol/native-mobile-session'
-import { nativeFileIdentity } from '../protocol/native-resources'
+import { nativeCommandResources, nativeFileIdentity } from '../protocol/native-resources'
 
 const SESSION_RENEWAL_BUFFER_MS = 60_000
 
@@ -26,8 +26,9 @@ function createCrossPlatformFileVerifier(cwd: string, platform: 'win32' | 'posix
   }
 }
 
-function filterAvailableDevicesResult(result: CallToolResult, selectedSerial: string): CallToolResult {
+export function filterAvailableDevicesResult(result: CallToolResult, allowedSerials: string | readonly string[]): CallToolResult {
   if (result.isError || !Array.isArray(result.content)) return result
+  const allowed = new Set(typeof allowedSerials === 'string' ? [allowedSerials] : allowedSerials)
   let changed = false
   const content = result.content.map(item => {
     if (item.type !== 'text') return item
@@ -37,8 +38,11 @@ function filterAvailableDevicesResult(result: CallToolResult, selectedSerial: st
     const record = parsed as Record<string, unknown>
     if (!Array.isArray(record.devices)) return item
     const filtered = record.devices.filter(
-      (entry): entry is Record<string, unknown> =>
-        Boolean(entry) && typeof entry === 'object' && !Array.isArray(entry) && (entry as { id?: unknown }).id === selectedSerial,
+      (entry): entry is Record<string, unknown> => {
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false
+        const id = (entry as { id?: unknown }).id
+        return typeof id === 'string' && allowed.has(id)
+      },
     )
     changed = true
     return { ...item, text: JSON.stringify({ ...record, devices: filtered }) }
@@ -46,22 +50,35 @@ function filterAvailableDevicesResult(result: CallToolResult, selectedSerial: st
   return changed ? { ...result, content } : result
 }
 
-/** Host-local policy for native control. The selected physical Android is the only local device
- * resource; files are confined strictly inside the private workspace root (`options.cwd`),
- * host inventory, cloud, and recording for the paired device are enabled, while unreviewed
- * extensions remain explicitly denied. Ownership is rebuilt for every claim from trusted host
- * state and never read from tool arguments.
- */
-export function createNativeControlAuthorizer(options: {
-  selectedSerial: string
+type NativeControlAuthorizerOptions = (
+  | { selectedSerial: string; listOnlineDevices?: undefined }
+  | { selectedSerial?: undefined; listOnlineDevices(signal: AbortSignal): Promise<readonly string[]> }
+) & {
   cwd: string
   platform: 'win32' | 'posix'
-  /** Fresh ADB/MCP presence check for the exact serial; must throw when absent. */
+  /** Fresh ADB/MCP presence check for each exact target serial; must throw when absent. */
   verifyDevice(serial: string, signal: AbortSignal): Promise<void>
   verifyFile?: VerifyNativeFile
   now?: () => number
-}): (claim: NativeMobileClaim, signal: AbortSignal) => Promise<void> {
-  if (!/^[A-Za-z0-9_.:-]{1,128}$/.test(options.selectedSerial)) throw new Error('Invalid native control device')
+}
+
+/** Host-local policy for native control. Either a single selected physical Android or all
+ * currently connected physical Androids reported by trusted local ADB (`listOnlineDevices`) are
+ * allowed local device resources (server-side OAuth still enforces exact per-device delegation);
+ * files are confined strictly inside the private workspace root (`options.cwd`), host inventory,
+ * cloud, and recording for allowed devices are enabled, while unreviewed extensions remain
+ * explicitly denied. Ownership is rebuilt for every claim from trusted host state and never read
+ * from tool arguments.
+ */
+export function createNativeControlAuthorizer(
+  options: NativeControlAuthorizerOptions,
+): (claim: NativeMobileClaim, signal: AbortSignal) => Promise<void> {
+  if (options.selectedSerial !== undefined && !/^[A-Za-z0-9_.:-]{1,128}$/.test(options.selectedSerial)) {
+    throw new Error('Invalid native control device')
+  }
+  if (options.selectedSerial === undefined && typeof options.listOnlineDevices !== 'function') {
+    throw new Error('Invalid native control device')
+  }
   const runtimePlatform = process.platform === 'win32' ? 'win32' : 'posix'
   const pathApi = options.platform === 'win32' ? path.win32 : path.posix
   if (!pathApi.isAbsolute(options.cwd)) throw new Error('Absolute native control directory required')
@@ -74,14 +91,25 @@ export function createNativeControlAuthorizer(options: {
   return async (claim, signal) => {
     signal.throwIfAborted()
     const selected = structuredClone(claim)
+    let allowedDevices: string[]
+    if (options.selectedSerial !== undefined) {
+      allowedDevices = [options.selectedSerial]
+    } else {
+      const discovered = await options.listOnlineDevices(signal)
+      signal.throwIfAborted()
+      allowedDevices = [...new Set(discovered)].filter(
+        serial => /^[A-Za-z0-9_.:-]{1,128}$/.test(serial) && !serial.startsWith('-'),
+      )
+      if (allowedDevices.length === 0) throw new Error('Android fisik yang terhubung tidak tersedia')
+    }
     const ownership: NativeResourceOwnership = {
       ...selected.session,
-      devices: [options.selectedSerial],
+      devices: allowedDevices,
       hostInventory: true,
       cloudAccount: true,
       cloudAllocation: true,
       cloudDevices: [],
-      recordingDevices: [options.selectedSerial],
+      recordingDevices: allowedDevices,
       extensions: [],
       files: [],
       allowWorkspaceFiles: true,
@@ -90,7 +118,20 @@ export function createNativeControlAuthorizer(options: {
     }
     await enforceNativeResources(selected.session, selected.command, ownership, verifyFile, now())
     signal.throwIfAborted()
-    await options.verifyDevice(options.selectedSerial, signal)
+    if (options.selectedSerial !== undefined) {
+      await options.verifyDevice(options.selectedSerial, signal)
+    } else {
+      const targetSerials = new Set<string>()
+      for (const resource of nativeCommandResources(selected.command.name, structuredClone(selected.command.arguments))) {
+        if (resource.kind === 'device' || resource.kind === 'recording') {
+          targetSerials.add(resource.device)
+        }
+      }
+      for (const targetSerial of targetSerials) {
+        signal.throwIfAborted()
+        await options.verifyDevice(targetSerial, signal)
+      }
+    }
     signal.throwIfAborted()
     if (nativeValueDigest(selected.command) !== selected.digest) throw new Error('Native resource command digest mismatch')
   }

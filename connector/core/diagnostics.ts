@@ -36,3 +36,17 @@ export function summarizeAdbInventory(output: string) {
   }
   return counts
 }
+export function listOnlinePhysicalAdbSerials(output: string): string[] {
+  if (Buffer.byteLength(output) > 65536 || !/^List of devices attached\r?$/m.test(output)) throw new ConnectorFailure('inventory', 'invalid_response')
+  const seen = new Set<string>()
+  const serials: string[] = []
+  for (const line of output.split(/\r?\n/)) {
+    const serial = /^(\S+)\s+device(?:\s|$)/.exec(line.trim())?.[1]
+    if (!serial || serial.startsWith('emulator-') || serial.startsWith('-') || !/^[A-Za-z0-9_.:-]{1,128}$/.test(serial)) continue
+    if (seen.has(serial)) continue
+    seen.add(serial)
+    serials.push(serial)
+    if (serials.length >= 32) break
+  }
+  return serials
+}

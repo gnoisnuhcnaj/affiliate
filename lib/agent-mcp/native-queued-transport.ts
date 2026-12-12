@@ -2,13 +2,15 @@ import 'server-only'
 import { setTimeout as wait } from 'node:timers/promises'
 import { CallToolResultSchema, type Tool } from '@modelcontextprotocol/sdk/types.js'
 import type { NativeMobileMcp, AuthorizeNativeMobileCall } from '@/connector/core/mobile-mcp-native'
+import { filterAvailableDevicesResult } from '@/connector/core/native-control-host'
 import type { createNativeUserOperations } from './native-user-runtime'
 
 /** The host supplies a stable operation ID per intended invocation, outside native arguments.
  * Retrying a response read must reuse that ID; never derive one solely from tool arguments.
  */
 export function createNativeQueuedTransport(options: {
-  operations: Pick<Awaited<ReturnType<typeof createNativeUserOperations>>, 'listTools' | 'enqueue' | 'readResult'>
+  operations: Pick<Awaited<ReturnType<typeof createNativeUserOperations>>, 'listTools' | 'enqueue' | 'readResult'> &
+    Partial<Pick<Awaited<ReturnType<typeof createNativeUserOperations>>, 'readDelegatedSerials'>>
   operationId(): string
   signal: AbortSignal
   timeoutMs?: number
@@ -45,7 +47,15 @@ export function createNativeQueuedTransport(options: {
         const state = await options.operations.readResult(operationId)
         active.throwIfAborted()
         if (!state || state.id !== queued.id) throw new Error('Native operation identity changed; do not replay')
-        if (['completed', 'failed'].includes(state.status) && state.result) return CallToolResultSchema.parse(state.result)
+        if (['completed', 'failed'].includes(state.status) && state.result) {
+          const parsed = CallToolResultSchema.parse(state.result)
+          if (name === 'mobile_list_available_devices' && options.operations.readDelegatedSerials) {
+            const delegatedSerials = await options.operations.readDelegatedSerials()
+            active.throwIfAborted()
+            return filterAvailableDevicesResult(parsed, delegatedSerials)
+          }
+          return parsed
+        }
         if (['cancelled', 'unknown'].includes(state.status)) throw new Error('Native operation not confirmed; do not replay')
         await wait(pollMs, undefined, { signal: active })
       }
