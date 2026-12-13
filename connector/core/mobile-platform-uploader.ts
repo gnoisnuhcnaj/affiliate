@@ -876,10 +876,11 @@ const CART_SAVE_PATTERNS: readonly RegExp[] = [
 ]
 
 const POPUP_DISMISS_PATTERNS: readonly RegExp[] = [
+  /com\.android\.permissioncontroller:id\/permission_deny_button\b/,
   /com\.shopee\.id:id\/btn_next\b/,
   /com\.instagram\.android:id\/bb_primary_action_container\b/,
   /\bclose\s+sheet\b/,
-  /\b(not now|nanti saja|lain kali|jangan sekarang|skip|lewati|dismiss|got it|mengerti|allow while using|saat aplikasi digunakan|izinkan)\b/,
+  /\b(don['’]t allow|deny|tolak|jangan izinkan|not now|nanti saja|lain kali|jangan sekarang|skip|lewati|dismiss|got it|mengerti|allow while using|saat aplikasi digunakan|izinkan)\b/,
 ]
 
 const PROFILE_TAB_PATTERNS: readonly RegExp[] = [
@@ -1270,31 +1271,25 @@ export function createDefaultMobileMcpUploadDriver(
     element: ScreenElement,
     signal?: AbortSignal,
   ): Promise<CallToolResult> {
-    if (element.ref) {
-      return invokeTool(serial, 'mobile_click_on_screen_at_coordinates', { ref: element.ref }, signal)
+    if (element.x !== undefined && element.y !== undefined) {
+      let targetX = element.x
+      let targetY = element.y
+      if (stepDelayMs > 0 && (element.width ?? 0) >= 20 && (element.height ?? 0) >= 20) {
+        const maxDx = Math.min(4, Math.floor((element.width ?? 0) * 0.08))
+        const maxDy = Math.min(4, Math.floor((element.height ?? 0) * 0.08))
+        const dx = maxDx > 0 ? Math.round((rng() * 2 - 1) * maxDx) : 0
+        const dy = maxDy > 0 ? Math.round((rng() * 2 - 1) * maxDy) : 0
+        targetX = Math.max(0, targetX + dx)
+        targetY = Math.max(0, targetY + dy)
+      }
+      return invokeTool(
+        serial,
+        'mobile_click_on_screen_at_coordinates',
+        { x: targetX, y: targetY },
+        signal,
+      )
     }
-    let targetX = element.x
-    let targetY = element.y
-    if (
-      stepDelayMs > 0 &&
-      targetX !== undefined &&
-      targetY !== undefined &&
-      (element.width ?? 0) >= 20 &&
-      (element.height ?? 0) >= 20
-    ) {
-      const maxDx = Math.min(4, Math.floor((element.width ?? 0) * 0.08))
-      const maxDy = Math.min(4, Math.floor((element.height ?? 0) * 0.08))
-      const dx = maxDx > 0 ? Math.round((rng() * 2 - 1) * maxDx) : 0
-      const dy = maxDy > 0 ? Math.round((rng() * 2 - 1) * maxDy) : 0
-      targetX = Math.max(0, targetX + dx)
-      targetY = Math.max(0, targetY + dy)
-    }
-    return invokeTool(
-      serial,
-      'mobile_click_on_screen_at_coordinates',
-      { x: targetX, y: targetY },
-      signal,
-    )
+    return invokeTool(serial, 'mobile_click_on_screen_at_coordinates', { ref: element.ref }, signal)
   }
 
   async function inspectScreen(serial: string, signal?: AbortSignal): Promise<ScreenElement[]> {
@@ -1448,15 +1443,18 @@ export function createDefaultMobileMcpUploadDriver(
       const productName = productNames[index]?.trim() ?? ''
       if (!productName) continue
 
+      const shopeeElements = elements.filter(
+        (el) => !/com\.shopee\.id\.dfpluginshopee7:/i.test(el.identifier),
+      )
       const entry =
         index === 0
-          ? findCalibratedElement(elements, 'shopee', 'cartAddLink', ADD_PRODUCT_LINK_PATTERNS, calibration)
-          : elements.find(
+          ? findCalibratedElement(shopeeElements, 'shopee', 'cartAddLink', ADD_PRODUCT_LINK_PATTERNS, calibration)
+          : shopeeElements.find(
               (el) =>
                 isTappable(el) &&
                 (/com\.shopee\.id\.dfpluginshopee16:id\/tv_add_more\b/i.test(el.identifier) ||
                   /tambah\s+lainnya/i.test(`${el.text} ${el.label}`)),
-            ) ?? findCalibratedElement(elements, 'shopee', 'cartAddLink', ADD_PRODUCT_LINK_PATTERNS, calibration)
+            ) ?? findCalibratedElement(shopeeElements, 'shopee', 'cartAddLink', ADD_PRODUCT_LINK_PATTERNS, calibration)
 
       if (!entry) {
         if (index === 0) return { ok: true, elements, attachedCount: 0 }
@@ -2773,13 +2771,38 @@ export function createDefaultMobileMcpUploadDriver(
             await stepPause(signal)
           }
           elements = await inspectScreen(job.deviceSerial, signal)
-          if (
-            stepDelayMs > 0 &&
-            !findFirstGalleryVideo(elements, 'shopee', mediaPatterns) &&
-            !findCalibratedElement(elements, 'shopee', 'gallery', GALLERY_ENTRY_PATTERNS, calibration)
-          ) {
-            await waitAtLeast(2000, signal)
+          const isInShopeeUploadFlow = (list: readonly ScreenElement[]) =>
+            Boolean(
+              findFirstGalleryVideo(list, 'shopee', mediaPatterns) ||
+                findCalibratedElement(list, 'shopee', 'gallery', GALLERY_ENTRY_PATTERNS, calibration) ||
+                list.some((el) => /iv_camera_content|ll_gallery_entrance/i.test(el.identifier)),
+            )
+          if (!isInShopeeUploadFlow(elements)) {
+            const retryTopRight = findShopeeTopRightCreate(elements)
+            if (retryTopRight) {
+              await tapElement(job.deviceSerial, retryTopRight, signal).catch(() => {})
+            }
+            if (stepDelayMs > 0) {
+              await waitAtLeast(2000, signal)
+            } else {
+              await stepPause(signal)
+            }
             elements = await inspectScreen(job.deviceSerial, signal)
+          }
+          if (
+            tappedShopeeBottomTab &&
+            elements.some((el) => /live_room_in_video_feed|homepage_main_recycler/i.test(el.identifier)) &&
+            !elements.some((el) =>
+              /iv_camera_content|ll_gallery_entrance|btn_post|et_caption|add_product_panel_view/i.test(
+                el.identifier,
+              ),
+            )
+          ) {
+            return withScreenshot(
+              'failed',
+              'create_entry_not_found',
+              'Ikon buat video Shopee tidak membuka kamera/galeri dari Live & Video',
+            )
           }
         }
       }
@@ -2933,7 +2956,7 @@ export function createDefaultMobileMcpUploadDriver(
         elements = await inspectScreen(job.deviceSerial, signal)
       }
 
-      for (let step = 0; step < 4; step += 1) {
+      for (let step = 0; step < 5; step += 1) {
         elements = await dismissKnownOverlayIfPresent(job.deviceSerial, elements, job.platform, signal)
         elements = await dismissBlockingPopupIfNeeded(
           job.deviceSerial,
@@ -2949,13 +2972,48 @@ export function createDefaultMobileMcpUploadDriver(
         ) {
           break
         }
-        const nextButton = findCalibratedElement(
+        let nextButton = findCalibratedElement(
           elements,
           job.platform,
           'next',
           NEXT_PATTERNS,
           calibration,
         )
+        if (!nextButton && stepDelayMs > 0) {
+          for (let waitRetry = 0; waitRetry < 3; waitRetry += 1) {
+            await waitAtLeast(3000, signal)
+            elements = await inspectScreen(job.deviceSerial, signal)
+            elements = await dismissKnownOverlayIfPresent(job.deviceSerial, elements, job.platform, signal)
+            elements = await dismissBlockingPopupIfNeeded(
+              job.deviceSerial,
+              elements,
+              [...publishPatterns, ...nextPatterns],
+              signal,
+              job.platform,
+              calibration,
+            )
+            if (
+              findPublishButton(elements, job.platform, calibration) ||
+              findCaptionField(elements, job.platform, calibration)
+            ) {
+              break
+            }
+            nextButton = findCalibratedElement(
+              elements,
+              job.platform,
+              'next',
+              NEXT_PATTERNS,
+              calibration,
+            )
+            if (nextButton) break
+          }
+          if (
+            findPublishButton(elements, job.platform, calibration) ||
+            findCaptionField(elements, job.platform, calibration)
+          ) {
+            break
+          }
+        }
         if (!nextButton) break
         trace.push(`next:${nextButton.text || nextButton.label || nextButton.identifier}`)
         const nextTap = await tapElement(job.deviceSerial, nextButton, signal)
@@ -2966,13 +3024,20 @@ export function createDefaultMobileMcpUploadDriver(
             'Gagal melanjutkan ke halaman caption di HP',
           )
         }
-        await stepPause(signal)
+        await (stepDelayMs > 0 ? waitAtLeast(2500, signal) : stepPause(signal))
         elements = await inspectScreen(job.deviceSerial, signal)
       }
 
       elements = await dismissKnownOverlayIfPresent(job.deviceSerial, elements, job.platform, signal)
 
-      if ((job.platform === 'shopee' || job.platform === 'tiktok') && job.productNames.length > 0) {
+      const onComposerScreen = Boolean(
+        findPublishButton(elements, job.platform, calibration) ||
+          findCaptionField(elements, job.platform, calibration) ||
+          (job.platform === 'shopee' &&
+            elements.some((el) => /add_product_panel_view|tv_add_product_title/i.test(el.identifier))),
+      )
+
+      if ((job.platform === 'shopee' || job.platform === 'tiktok') && job.productNames.length > 0 && onComposerScreen) {
         trace.push(`cart:${job.productNames.length}`)
         const attachResult =
           job.platform === 'shopee'

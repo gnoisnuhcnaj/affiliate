@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   createDefaultMobileMcpUploadDriver,
   type MobileToolInvoker,
@@ -923,5 +923,262 @@ describe('Galaxy A30 in-upload product cart selection & multi-platform composer 
         failureCode: 'create_entry_not_found',
       }),
     )
+  })
+
+  it('prefers { x, y } coordinate taps over stale { ref } and falls back to { ref } only when coordinates are missing', async () => {
+    const tapArgs: Record<string, unknown>[] = []
+    let stage = 'home'
+    const invoker: MobileToolInvoker = async (_serial, toolName, args) => {
+      if (toolName === 'mobile_list_apps') {
+        return { content: [{ type: 'text', text: JSON.stringify(['com.ss.android.ugc.trill']) }] }
+      }
+      if (toolName === 'mobile_list_elements_on_screen') {
+        if (stage === 'home') {
+          return {
+            content: [
+              {
+                type: 'text',
+                text: JSON.stringify([
+                  {
+                    ref: '@e10',
+                    type: 'Button',
+                    label: 'Create',
+                    identifier: 'com.ss.android.ugc.trill:id/osa',
+                    coordinates: { x: 432, y: 2085, width: 216, height: 129 },
+                  },
+                ]),
+              },
+            ],
+          }
+        }
+        if (stage === 'no_coords_post') {
+          return {
+            content: [
+              {
+                type: 'text',
+                text: JSON.stringify([
+                  {
+                    ref: '@e99',
+                    type: 'Button',
+                    text: 'Post',
+                    identifier: 'com.ss.android.ugc.trill:id/tr0',
+                  },
+                ]),
+              },
+            ],
+          }
+        }
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify([
+                {
+                  ref: '@e100',
+                  type: 'TextView',
+                  text: 'Posted https://www.tiktok.com/@sliceoflivou/video/7500000000201',
+                },
+              ]),
+            },
+          ],
+        }
+      }
+      if (toolName === 'mobile_click_on_screen_at_coordinates') {
+        tapArgs.push(args)
+        if (stage === 'home') stage = 'no_coords_post'
+        else if (stage === 'no_coords_post') stage = 'published'
+      }
+      return { content: [{ type: 'text', text: 'ok' }] }
+    }
+
+    const driver = createDefaultMobileMcpUploadDriver(invoker, { stepDelayMs: 0, stepJitterMs: 0 })
+    const res = await driver(makeJob('tiktok', { caption: '', productNames: [] }), makeStaged())
+    expect(res).toEqual(
+      expect.objectContaining({
+        outcome: 'published',
+        publishedUrl: 'https://www.tiktok.com/@sliceoflivou/video/7500000000201',
+      }),
+    )
+    expect(tapArgs).toEqual([{ x: 540, y: 2150 }, { ref: '@e99' }])
+  })
+
+  it('automatically dismisses Android contacts permission dialog without calibration overrides', async () => {
+    const tapCoords: Array<{ x: number; y: number }> = []
+    let stage = 'permission_dialog'
+
+    const screenMap: Record<string, unknown[]> = {
+      permission_dialog: [
+        { type: 'TextView', text: 'Allow TikTok to access your contacts?', coordinates: { x: 80, y: 1700, width: 920, height: 80 } },
+        {
+          ref: '@e1',
+          type: 'Button',
+          text: 'Don’t allow',
+          identifier: 'com.android.permissioncontroller:id/permission_deny_button',
+          coordinates: { x: 100, y: 2050, width: 880, height: 100 },
+        },
+      ],
+      home: [
+        { type: 'Button', label: 'Create', identifier: 'com.ss.android.ugc.trill:id/osa', coordinates: { x: 432, y: 2085, width: 216, height: 129 } },
+      ],
+      picker: [
+        { type: 'ImageView', identifier: 'com.ss.android.ugc.trill:id/p29', coordinates: { x: 364, y: 332, width: 353, height: 353 } },
+      ],
+      post: [
+        { type: 'Button', text: 'Post', identifier: 'com.ss.android.ugc.trill:id/tr0', coordinates: { x: 550, y: 2056, width: 498, height: 126 } },
+      ],
+      published: [
+        { type: 'TextView', text: 'Posted https://www.tiktok.com/@sliceoflivou/video/7500000000202', coordinates: { x: 100, y: 400, width: 600, height: 60 } },
+      ],
+    }
+
+    const invoker: MobileToolInvoker = async (_serial, toolName, args) => {
+      if (toolName === 'mobile_list_apps') {
+        return { content: [{ type: 'text', text: JSON.stringify(['com.ss.android.ugc.trill']) }] }
+      }
+      if (toolName === 'mobile_list_elements_on_screen') {
+        return { content: [{ type: 'text', text: JSON.stringify(screenMap[stage] ?? []) }] }
+      }
+      if (toolName === 'mobile_click_on_screen_at_coordinates') {
+        tapCoords.push({ x: Number(args.x ?? 0), y: Number(args.y ?? 0) })
+        if (stage === 'permission_dialog') stage = 'home'
+        else if (stage === 'home') stage = 'picker'
+        else if (stage === 'picker') stage = 'post'
+        else if (stage === 'post') stage = 'published'
+      }
+      return { content: [{ type: 'text', text: 'ok' }] }
+    }
+
+    const driver = createDefaultMobileMcpUploadDriver(invoker, { stepDelayMs: 0, stepJitterMs: 0 })
+    const res = await driver(makeJob('tiktok', { caption: '', productNames: [] }), makeStaged())
+    expect(res).toEqual(
+      expect.objectContaining({
+        outcome: 'published',
+        publishedUrl: 'https://www.tiktok.com/@sliceoflivou/video/7500000000202',
+      }),
+    )
+    expect(tapCoords[0]).toEqual({ x: 540, y: 2100 })
+  })
+
+  it('waits through bare video preview dump after gallery Next until TikTok Editor Next (q5i/q5k) appears and reaches Post', async () => {
+    let stage = 'home'
+    let editorWaitPoll = 0
+
+    const screenMap: Record<string, unknown[]> = {
+      home: [
+        { type: 'Button', label: 'Create', identifier: 'com.ss.android.ugc.trill:id/osa', coordinates: { x: 432, y: 2085, width: 216, height: 129 } },
+      ],
+      picker: [
+        { type: 'ImageView', identifier: 'com.ss.android.ugc.trill:id/p29', coordinates: { x: 364, y: 332, width: 353, height: 353 } },
+      ],
+      picker_selected: [
+        { type: 'Button', text: 'Next', identifier: 'com.ss.android.ugc.trill:id/q5b', coordinates: { x: 550, y: 2056, width: 488, height: 116 } },
+      ],
+      editor_loading_bare_preview: [
+        { type: 'FrameLayout', identifier: 'com.ss.android.ugc.trill:id/zkt', coordinates: { x: 0, y: 147, width: 1080, height: 1920 } },
+      ],
+      editor_ready: [
+        { type: 'LinearLayout', identifier: 'com.ss.android.ugc.trill:id/q5i', coordinates: { x: 205, y: 2091, width: 843, height: 116 } },
+        { type: 'TextView', text: 'Next', identifier: 'com.ss.android.ugc.trill:id/q5k', coordinates: { x: 579, y: 2122, width: 94, height: 53 } },
+      ],
+      post: [
+        { type: 'EditText', identifier: 'com.ss.android.ugc.trill:id/hhq', coordinates: { x: 42, y: 221, width: 639, height: 410 } },
+        { type: 'Button', text: 'Post', identifier: 'com.ss.android.ugc.trill:id/tr0', coordinates: { x: 550, y: 2056, width: 498, height: 126 } },
+      ],
+      published: [
+        { type: 'TextView', text: 'Posted https://www.tiktok.com/@sliceoflivou/video/7500000000203', coordinates: { x: 100, y: 400, width: 600, height: 60 } },
+      ],
+    }
+
+    const invoker: MobileToolInvoker = async (_serial, toolName) => {
+      if (toolName === 'mobile_list_apps') {
+        return { content: [{ type: 'text', text: JSON.stringify(['com.ss.android.ugc.trill']) }] }
+      }
+      if (toolName === 'mobile_list_elements_on_screen') {
+        if (stage === 'editor_loading_bare_preview') {
+          editorWaitPoll += 1
+          if (editorWaitPoll >= 2) stage = 'editor_ready'
+        }
+        return { content: [{ type: 'text', text: JSON.stringify(screenMap[stage] ?? []) }] }
+      }
+      if (toolName === 'mobile_click_on_screen_at_coordinates') {
+        if (stage === 'home') stage = 'picker'
+        else if (stage === 'picker') stage = 'picker_selected'
+        else if (stage === 'picker_selected') stage = 'editor_loading_bare_preview'
+        else if (stage === 'editor_ready') stage = 'post'
+        else if (stage === 'post') stage = 'published'
+      }
+      return { content: [{ type: 'text', text: 'ok' }] }
+    }
+
+    vi.useFakeTimers()
+    try {
+      const driver = createDefaultMobileMcpUploadDriver(invoker, { stepDelayMs: 1, stepJitterMs: 0 })
+      let finished = false
+      const promise = driver(
+        makeJob('tiktok', { caption: '', productNames: [] }),
+        makeStaged(),
+      ).finally(() => {
+        finished = true
+      })
+      for (let i = 0; i < 30 && !finished; i += 1) {
+        await vi.advanceTimersByTimeAsync(3500)
+      }
+      const res = await promise
+      expect(editorWaitPoll).toBeGreaterThanOrEqual(2)
+      expect(res).toEqual(
+        expect.objectContaining({
+          outcome: 'published',
+          publishedUrl: 'https://www.tiktok.com/@sliceoflivou/video/7500000000203',
+        }),
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('aborts cleanly with create_entry_not_found and never taps dfpluginshopee7 Live viewer nodes if topRight create stays on Live feed', async () => {
+    const tappedCoords: Array<{ x: number; y: number }> = []
+    let stage = 'beranda'
+
+    const screenMap: Record<string, unknown[]> = {
+      beranda: [
+        { type: 'RecyclerView', identifier: 'com.shopee.id:id/homepage_main_recycler', coordinates: { x: 0, y: 0, width: 1080, height: 2083 } },
+        { type: 'ImageView', label: 'tab_bar_button_video_and_live', identifier: 'com.shopee.id:id/icon', coordinates: { x: 507, y: 2101, width: 66, height: 66 } },
+      ],
+      live_feed: [
+        { type: 'FrameLayout', identifier: 'com.shopee.id.dfpluginshopee7:id/live_room_in_video_feed_0', coordinates: { x: 0, y: 0, width: 1080, height: 2214 } },
+        { type: 'TextView', text: 'Keranjang produk bagus', identifier: 'com.shopee.id.dfpluginshopee7:id/tv_message', coordinates: { x: 53, y: 1514, width: 600, height: 40 } },
+        { type: 'ViewGroup', label: 'click top right create icon', coordinates: { x: 980, y: 108, width: 63, height: 63 } },
+        { type: 'ImageView', label: 'tab_bar_button_video_and_live', identifier: 'com.shopee.id:id/icon', coordinates: { x: 507, y: 2101, width: 66, height: 66 } },
+      ],
+    }
+
+    const invoker: MobileToolInvoker = async (_serial, toolName, args) => {
+      if (toolName === 'mobile_list_apps') {
+        return { content: [{ type: 'text', text: JSON.stringify(['com.shopee.id']) }] }
+      }
+      if (toolName === 'mobile_list_elements_on_screen') {
+        return { content: [{ type: 'text', text: JSON.stringify(screenMap[stage] ?? []) }] }
+      }
+      if (toolName === 'mobile_click_on_screen_at_coordinates') {
+        const coord = { x: Number(args.x ?? 0), y: Number(args.y ?? 0) }
+        tappedCoords.push(coord)
+        if (stage === 'beranda') stage = 'live_feed'
+      }
+      return { content: [{ type: 'text', text: 'ok' }] }
+    }
+
+    const driver = createDefaultMobileMcpUploadDriver(invoker, { stepDelayMs: 0, stepJitterMs: 0 })
+    const res = await driver(
+      makeJob('shopee', { caption: '', productNames: ['Odette Oversized Shirt'] }),
+      makeStaged(),
+    )
+    expect(res).toEqual(
+      expect.objectContaining({
+        outcome: 'failed',
+        failureCode: 'create_entry_not_found',
+      }),
+    )
+    expect(tappedCoords.some((c) => c.x === 353 && c.y === 1534)).toBe(false)
   })
 })
