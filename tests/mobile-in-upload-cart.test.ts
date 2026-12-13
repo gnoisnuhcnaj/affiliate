@@ -425,4 +425,358 @@ describe('Galaxy A30 in-upload product cart selection & multi-platform composer 
       }),
     )
   })
+
+  it('classifies Instagram "Sharing to Reels..." feed as published, avoids stranger share/comment buttons, and comments via profile tab', async () => {
+    let stage = 'home'
+    let tappedStrangerShare = false
+    let tappedStrangerComment = false
+    const typed: string[] = []
+
+    const screenMap: Record<string, unknown[]> = {
+      home: [
+        { type: 'ImageView', text: '', label: 'Create', identifier: 'com.instagram.android:id/action_bar_left_button', coordinates: { x: 0, y: 83, width: 127, height: 147 } },
+      ],
+      reel_picker: [
+        { type: 'TextView', text: 'REEL', label: 'REEL', identifier: 'com.instagram.android:id/cam_dest_clips', coordinates: { x: 826, y: 2088, width: 164, height: 93 } },
+      ],
+      reel_gallery: [
+        { type: 'Button', text: '', label: 'Unselected Video thumbnail', identifier: 'com.instagram.android:id/gallery_grid_item_thumbnail', coordinates: { x: 5, y: 1775, width: 353, height: 439 } },
+      ],
+      new_reel_captioned: [
+        { type: 'EditText', text: '', label: 'Write a caption', identifier: 'com.instagram.android:id/caption_input_text_view', coordinates: { x: 42, y: 1045, width: 996, height: 126 } },
+        { type: 'Button', text: 'Next', label: 'Next', identifier: 'com.instagram.android:id/share_button', coordinates: { x: 561, y: 2045, width: 477, height: 116 } },
+      ],
+      reels_feed_sharing: [
+        { type: 'TextView', text: 'Sharing to Reels...', coordinates: { x: 180, y: 1960, width: 500, height: 60 } },
+        { type: 'Button', text: '', label: 'Share', identifier: 'com.instagram.android:id/row_feed_button_share', coordinates: { x: 940, y: 1680, width: 100, height: 100 } },
+        { type: 'Button', text: '', label: 'Comment', identifier: 'com.instagram.android:id/comment_button', coordinates: { x: 943, y: 1535, width: 116, height: 116 } },
+        { type: 'FrameLayout', text: '', label: 'Reels', identifier: 'com.instagram.android:id/clips_tab', coordinates: { x: 250, y: 2150, width: 120, height: 100 } },
+        { type: 'FrameLayout', text: '', label: 'Profile', identifier: 'com.instagram.android:id/profile_tab', coordinates: { x: 920, y: 2150, width: 120, height: 100 } },
+      ],
+      profile_home: [
+        { type: 'TextView', text: 'sliceoflivou', identifier: 'com.instagram.android:id/action_bar_title', coordinates: { x: 100, y: 120, width: 250, height: 50 } },
+        { type: 'ImageView', text: '', label: 'Reels', identifier: 'com.instagram.android:id/profile_tab_icon_view', selected: false, coordinates: { x: 270, y: 1127, width: 270, height: 126 } },
+        { type: 'Button', text: '', label: 'Old grid post', identifier: 'com.instagram.android:id/image_button', coordinates: { x: 50, y: 1400, width: 320, height: 480 } },
+      ],
+      profile_reels_tab: [
+        { type: 'TextView', text: 'sliceoflivou', identifier: 'com.instagram.android:id/action_bar_title', coordinates: { x: 100, y: 120, width: 250, height: 50 } },
+        { type: 'ImageView', text: '', label: 'Reels', identifier: 'com.instagram.android:id/profile_tab_icon_view', selected: true, coordinates: { x: 270, y: 1127, width: 270, height: 126 } },
+        { type: 'ImageView', text: '', label: 'Drafts', identifier: 'com.instagram.android:id/drafts_thumbnail', coordinates: { x: 0, y: 1300, width: 356, height: 540 } },
+        { type: 'ImageView', text: '', label: 'Reel by sliceoflivou', identifier: 'com.instagram.android:id/preview_clip_thumbnail', coordinates: { x: 362, y: 1300, width: 356, height: 540 } },
+      ],
+      own_post: [
+        { type: 'Button', text: '', label: 'Comment', identifier: 'com.instagram.android:id/row_feed_button_comment', coordinates: { x: 162, y: 1748, width: 63, height: 121 } },
+      ],
+      comment_sheet: [
+        { type: 'EditText', text: '', identifier: 'com.instagram.android:id/layout_comment_thread_edittext_multiline', coordinates: { x: 148, y: 2109, width: 685, height: 95 } },
+      ],
+      comment_typed: [
+        { type: 'EditText', text: 'Link Shopee: https://shopee.co.id/odette', identifier: 'com.instagram.android:id/layout_comment_thread_edittext_multiline', coordinates: { x: 148, y: 1269, width: 685, height: 95 } },
+        { type: 'ImageView', text: '', label: 'Post', identifier: 'com.instagram.android:id/layout_comment_thread_post_button_icon', coordinates: { x: 911, y: 1280, width: 121, height: 74 } },
+      ],
+      comment_done: [
+        { type: 'TextView', text: 'sliceoflivou', identifier: 'com.instagram.android:id/action_bar_title', coordinates: { x: 100, y: 120, width: 250, height: 50 } },
+      ],
+    }
+
+    const invoker: MobileToolInvoker = async (_serial, toolName, args) => {
+      if (toolName === 'mobile_list_apps') {
+        return { content: [{ type: 'text', text: JSON.stringify(['com.instagram.android']) }] }
+      }
+      if (toolName === 'mobile_list_elements_on_screen') {
+        return { content: [{ type: 'text', text: JSON.stringify(screenMap[stage] ?? []) }] }
+      }
+      if (toolName === 'mobile_click_on_screen_at_coordinates') {
+        const x = Number(args.x ?? 0)
+        const y = Number(args.y ?? 0)
+        if (stage === 'home') {
+          stage = 'reel_picker'
+        } else if (stage === 'reel_picker') {
+          stage = 'reel_gallery'
+        } else if (stage === 'reel_gallery') {
+          stage = 'new_reel_captioned'
+        } else if (stage === 'new_reel_captioned') {
+          stage = 'reels_feed_sharing'
+        } else if (stage === 'reels_feed_sharing') {
+          if (y > 1600 && y < 1800) tappedStrangerShare = true
+          if (y > 1450 && y <= 1650) tappedStrangerComment = true
+          if (x > 850 && y > 2050) stage = 'profile_home'
+        } else if (stage === 'profile_home') {
+          expect(y).toBeGreaterThan(1100)
+          expect(y).toBeLessThan(1260)
+          stage = 'profile_reels_tab'
+        } else if (stage === 'profile_reels_tab') {
+          expect(x).toBeGreaterThan(360)
+          stage = 'own_post'
+        } else if (stage === 'own_post') {
+          stage = 'comment_sheet'
+        } else if (stage === 'comment_typed') {
+          stage = 'comment_done'
+        }
+      }
+      if (toolName === 'mobile_type_keys') {
+        typed.push(String(args.text ?? ''))
+        if (stage === 'comment_sheet') stage = 'comment_typed'
+      }
+      return { content: [{ type: 'text', text: 'ok' }] }
+    }
+
+    const driver = createDefaultMobileMcpUploadDriver(invoker, { stepDelayMs: 0, stepJitterMs: 0 })
+    const res = await driver(
+      makeJob('instagram', { caption: '', commentText: 'Link Shopee: https://shopee.co.id/odette' }),
+      makeStaged(),
+    )
+    expect(tappedStrangerShare).toBe(false)
+    expect(tappedStrangerComment).toBe(false)
+    expect(typed).toEqual(['Link Shopee: https://shopee.co.id/odette'])
+    expect(res).toEqual(
+      expect.objectContaining({
+        outcome: 'published',
+        publishedUrl: 'https://www.instagram.com/sliceoflivou/',
+        commentOutcome: expect.objectContaining({ status: 'posted' }),
+      }),
+    )
+  })
+
+  it('retries Shopee Live & Video tab tap when cold-start leaves app on Beranda and switches from Semua to Video tab before ll_check', async () => {
+    let stage: string = 'home_first_attempt'
+    let homeTabTaps = 0
+    const galleryOrder: string[] = []
+
+    const screenMap: Record<string, unknown[]> = {
+      home_first_attempt: [
+        { type: 'RecyclerView', text: '', identifier: 'com.shopee.id:id/homepage_main_recycler', coordinates: { x: 0, y: 300, width: 1080, height: 1600 } },
+        { type: 'ImageView', text: '', label: 'tab_bar_button_video_and_live', identifier: 'com.shopee.id:id/icon', coordinates: { x: 507, y: 2101, width: 66, height: 66 } },
+        { type: 'TextView', text: 'Beranda', label: 'Beranda', identifier: 'com.shopee.id:id/title', coordinates: { x: 80, y: 2175, width: 120, height: 36 } },
+      ],
+      live_and_video: [
+        { type: 'ImageView', text: '', label: 'tab_bar_button_video_and_live', identifier: 'com.shopee.id:id/icon', coordinates: { x: 507, y: 2101, width: 66, height: 66 } },
+        { type: 'TextView', text: 'Untuk Anda', coordinates: { x: 400, y: 110, width: 280, height: 50 } },
+        { type: 'ViewGroup', text: '', label: 'click top right create icon', coordinates: { x: 980, y: 108, width: 63, height: 63 } },
+      ],
+      camera_screen: [
+        { type: 'LinearLayout', text: 'Galeri', identifier: 'com.shopee.id:id/ll_gallery_entrance', coordinates: { x: 793, y: 1736, width: 137, height: 216 } },
+      ],
+      gallery_semua_with_check: [
+        { type: 'TextView', text: 'Semua', selected: true, coordinates: { x: 0, y: 233, width: 360, height: 116 } },
+        { type: 'TextView', text: 'Video', label: 'Video', selected: false, coordinates: { x: 360, y: 233, width: 360, height: 116 } },
+        { type: 'LinearLayout', text: '', identifier: 'com.shopee.id:id/ll_check', coordinates: { x: 443, y: 623, width: 95, height: 95 } },
+      ],
+      gallery_video_tab: [
+        { type: 'TextView', text: 'Semua', selected: false, coordinates: { x: 0, y: 233, width: 360, height: 116 } },
+        { type: 'TextView', text: 'Video', label: 'Video', selected: true, coordinates: { x: 360, y: 233, width: 360, height: 116 } },
+        { type: 'LinearLayout', text: '', identifier: 'com.shopee.id:id/ll_check', coordinates: { x: 443, y: 623, width: 95, height: 95 } },
+      ],
+      gallery_picked: [
+        { type: 'TextView', text: 'Lanjutkan (1)', identifier: 'com.shopee.id:id/tv_pick_top_next', coordinates: { x: 765, y: 1886, width: 283, height: 74 } },
+      ],
+      posting: [
+        { type: 'TextView', text: 'Posting', identifier: 'com.shopee.id.dfpluginshopee16:id/btn_post', coordinates: { x: 182, y: 2059, width: 856, height: 126 } },
+      ],
+      published: [
+        { type: 'TextView', text: 'Posted https://shopee.co.id/video/555', coordinates: { x: 100, y: 500, width: 500, height: 60 } },
+      ],
+    }
+
+    const invoker: MobileToolInvoker = async (_serial, toolName, args) => {
+      if (toolName === 'mobile_list_apps') {
+        return { content: [{ type: 'text', text: JSON.stringify(['com.shopee.id']) }] }
+      }
+      if (toolName === 'mobile_list_elements_on_screen') {
+        return { content: [{ type: 'text', text: JSON.stringify(screenMap[stage] ?? []) }] }
+      }
+      if (toolName === 'mobile_click_on_screen_at_coordinates') {
+        const y = Number(args.y ?? 0)
+        if (stage === 'home_first_attempt') {
+          homeTabTaps += 1
+          if (homeTabTaps >= 2) stage = 'live_and_video'
+        } else if (stage === 'live_and_video') stage = 'camera_screen'
+        else if (stage === 'camera_screen') stage = 'gallery_semua_with_check'
+        else if (stage === 'gallery_semua_with_check') {
+          galleryOrder.push(y < 450 ? 'video_tab' : 'll_check')
+          stage = 'gallery_video_tab'
+        } else if (stage === 'gallery_video_tab') {
+          galleryOrder.push(y < 450 ? 'video_tab' : 'll_check')
+          stage = 'gallery_picked'
+        } else if (stage === 'gallery_picked') stage = 'posting'
+        else if (stage === 'posting') stage = 'published'
+      }
+      return { content: [{ type: 'text', text: 'ok' }] }
+    }
+
+    const driver = createDefaultMobileMcpUploadDriver(invoker, { stepDelayMs: 0, stepJitterMs: 0 })
+    const res = await driver(makeJob('shopee', { caption: '', productNames: [] }), makeStaged())
+    expect(homeTabTaps).toBe(2)
+    expect(galleryOrder).toEqual(['video_tab', 'll_check'])
+    expect(res).toEqual(
+      expect.objectContaining({
+        outcome: 'published',
+        publishedUrl: 'https://shopee.co.id/video/555',
+      }),
+    )
+  })
+
+  it('ignores non-EditText :id/desc on TikTok For You, retries osa create button, and selects calibrated Videos tab before p29', async () => {
+    let stage = 'for_you_first'
+    let osaTaps = 0
+    const order: string[] = []
+    const typed: string[] = []
+
+    const screenMap: Record<string, unknown[]> = {
+      for_you_first: [
+        { type: 'TextView', text: 'For You', label: 'For You', coordinates: { x: 640, y: 120, width: 180, height: 60 } },
+        { type: 'TextView', text: 'Video description on feed', identifier: 'com.ss.android.ugc.trill:id/desc', coordinates: { x: 40, y: 1850, width: 700, height: 80 } },
+        { type: 'Button', text: '', label: 'Create', identifier: 'com.ss.android.ugc.trill:id/osa', coordinates: { x: 432, y: 2085, width: 216, height: 129 } },
+      ],
+      picker_all: [
+        { type: 'FrameLayout', text: '', label: 'Videos', selected: false, coordinates: { x: 246, y: 209, width: 247, height: 118 } },
+        { type: 'ImageView', text: '', label: '', identifier: 'com.ss.android.ugc.trill:id/p29', coordinates: { x: 364, y: 332, width: 353, height: 353 } },
+      ],
+      picker_videos: [
+        { type: 'FrameLayout', text: '', label: 'Videos', selected: true, coordinates: { x: 246, y: 209, width: 247, height: 118 } },
+        { type: 'ImageView', text: '', label: '', identifier: 'com.ss.android.ugc.trill:id/p29', coordinates: { x: 364, y: 332, width: 353, height: 353 } },
+      ],
+      post_screen: [
+        { type: 'EditText', text: '', identifier: 'com.ss.android.ugc.trill:id/hhq', coordinates: { x: 42, y: 221, width: 639, height: 410 } },
+        { type: 'Button', text: 'Post', identifier: 'com.ss.android.ugc.trill:id/tr0', coordinates: { x: 550, y: 2056, width: 498, height: 126 } },
+      ],
+      post_captioned: [
+        { type: 'EditText', text: 'Caption ok', identifier: 'com.ss.android.ugc.trill:id/hhq', coordinates: { x: 42, y: 221, width: 639, height: 410 } },
+        { type: 'Button', text: 'Post', identifier: 'com.ss.android.ugc.trill:id/tr0', coordinates: { x: 550, y: 2056, width: 498, height: 126 } },
+      ],
+      published: [
+        { type: 'TextView', text: 'Posted https://www.tiktok.com/@sliceoflivou/video/7500000000099', coordinates: { x: 100, y: 400, width: 600, height: 60 } },
+      ],
+    }
+
+    const invoker: MobileToolInvoker = async (_serial, toolName, args) => {
+      if (toolName === 'mobile_list_apps') {
+        return { content: [{ type: 'text', text: JSON.stringify(['com.ss.android.ugc.trill']) }] }
+      }
+      if (toolName === 'mobile_list_elements_on_screen') {
+        return { content: [{ type: 'text', text: JSON.stringify(screenMap[stage] ?? []) }] }
+      }
+      if (toolName === 'mobile_click_on_screen_at_coordinates') {
+        const y = Number(args.y ?? 0)
+        if (stage === 'for_you_first') {
+          osaTaps += 1
+          if (osaTaps >= 2) stage = 'picker_all'
+        } else if (stage === 'picker_all') {
+          order.push(y < 300 ? 'videos_tab' : 'p29')
+          stage = 'picker_videos'
+        } else if (stage === 'picker_videos') {
+          order.push(y < 300 ? 'videos_tab' : 'p29')
+          stage = 'post_screen'
+        } else if (stage === 'post_captioned') {
+          stage = 'published'
+        }
+      }
+      if (toolName === 'mobile_type_keys') {
+        typed.push(String(args.text ?? ''))
+        if (stage === 'post_screen') stage = 'post_captioned'
+      }
+      return { content: [{ type: 'text', text: 'ok' }] }
+    }
+
+    const calibration: MobileCalibrationConfig = {
+      version: 6,
+      updatedAt: '2026-12-13T00:00:00.000Z',
+      platforms: {
+        tiktok: { updatedAt: '2026-12-13T00:00:00.000Z', roles: { gallery: ['exact:Videos'] } },
+      },
+    }
+    const driver = createDefaultMobileMcpUploadDriver(invoker, {
+      stepDelayMs: 0,
+      stepJitterMs: 0,
+      getCalibration: () => calibration,
+    })
+    const res = await driver(makeJob('tiktok', { caption: 'Caption ok', productNames: [] }), makeStaged())
+    expect(osaTaps).toBe(2)
+    expect(order).toEqual(['videos_tab', 'p29'])
+    expect(typed).toEqual(['Caption ok'])
+    expect(res).toEqual(
+      expect.objectContaining({
+        outcome: 'published',
+        publishedUrl: 'https://www.tiktok.com/@sliceoflivou/video/7500000000099',
+      }),
+    )
+  })
+
+  it('skips invisible modal tap when TikTok button_add_product navigates directly to edit_anchor_add_button', async () => {
+    let stage = 'home'
+    let tappedRatioModal = false
+
+    const screenMap: Record<string, unknown[]> = {
+      home: [
+        { type: 'Button', text: '', label: 'Create', identifier: 'com.ss.android.ugc.trill:id/osa', coordinates: { x: 432, y: 2085, width: 216, height: 129 } },
+      ],
+      picker_videos: [
+        { type: 'ImageView', text: '', label: '', identifier: 'com.ss.android.ugc.trill:id/p29', coordinates: { x: 364, y: 332, width: 353, height: 353 } },
+      ],
+      post_initial: [
+        { type: 'EditText', text: '', identifier: 'com.ss.android.ugc.trill:id/hhq', coordinates: { x: 42, y: 221, width: 639, height: 410 } },
+        { type: 'Button', text: 'Link', label: 'Link', identifier: 'com.ss.android.ugc.trill:id/e20', coordinates: { x: 0, y: 1203, width: 1080, height: 132 } },
+        { type: 'Button', text: 'Post', identifier: 'com.ss.android.ugc.trill:id/tr0', coordinates: { x: 550, y: 2056, width: 498, height: 126 } },
+      ],
+      link_sheet: [
+        { type: 'TextView', text: 'Product', identifier: 'com.ss.android.ugc.trill:id/tv_anchor', coordinates: { x: 173, y: 1855, width: 765, height: 50 } },
+      ],
+      showcase_initial: [
+        { type: 'EditText', text: '', coordinates: { x: 126, y: 264, width: 912, height: 47 } },
+      ],
+      showcase_search_focus: [
+        { type: 'EditText', text: '', coordinates: { x: 205, y: 128, width: 833, height: 47 } },
+      ],
+      showcase_results: [
+        { type: 'ViewGroup', text: '', label: 'button_add_product', coordinates: { x: 744, y: 553, width: 294, height: 84 } },
+      ],
+      edit_anchor: [
+        { type: 'EditText', text: 'LIVOU - Odette Oversized Shirt', label: 'edit_anchor_name_input', coordinates: { x: 42, y: 906, width: 972, height: 47 } },
+        { type: 'ViewGroup', text: '', label: ' edit_anchor_add_button', coordinates: { x: 42, y: 2046, width: 996, height: 126 } },
+      ],
+      post_with_product: [
+        { type: 'EditText', text: '', identifier: 'com.ss.android.ugc.trill:id/hhq', coordinates: { x: 42, y: 221, width: 639, height: 410 } },
+        { type: 'Button', text: 'Post', identifier: 'com.ss.android.ugc.trill:id/tr0', coordinates: { x: 550, y: 2056, width: 498, height: 126 } },
+      ],
+      published: [
+        { type: 'TextView', text: 'Posted https://www.tiktok.com/@sliceoflivou/video/7500000000100', coordinates: { x: 100, y: 400, width: 600, height: 60 } },
+      ],
+    }
+
+    const invoker: MobileToolInvoker = async (_serial, toolName, args) => {
+      if (toolName === 'mobile_list_apps') {
+        return { content: [{ type: 'text', text: JSON.stringify(['com.ss.android.ugc.trill']) }] }
+      }
+      if (toolName === 'mobile_list_elements_on_screen') {
+        return { content: [{ type: 'text', text: JSON.stringify(screenMap[stage] ?? []) }] }
+      }
+      if (toolName === 'mobile_click_on_screen_at_coordinates') {
+        const x = Number(args.x ?? 0)
+        const y = Number(args.y ?? 0)
+        if (x === 540 && y === 1261) tappedRatioModal = true
+        if (stage === 'home') stage = 'picker_videos'
+        else if (stage === 'picker_videos') stage = 'post_initial'
+        else if (stage === 'post_initial') stage = 'link_sheet'
+        else if (stage === 'link_sheet') stage = 'showcase_initial'
+        else if (stage === 'showcase_initial') stage = 'showcase_search_focus'
+        else if (stage === 'showcase_results') stage = 'edit_anchor'
+        else if (stage === 'edit_anchor') stage = 'post_with_product'
+        else if (stage === 'post_with_product') stage = 'published'
+      }
+      if (toolName === 'mobile_type_keys') {
+        if (stage === 'showcase_search_focus') stage = 'showcase_results'
+      }
+      return { content: [{ type: 'text', text: 'ok' }] }
+    }
+
+    const driver = createDefaultMobileMcpUploadDriver(invoker, { stepDelayMs: 0, stepJitterMs: 0 })
+    const res = await driver(makeJob('tiktok', { caption: '', productNames: ['Odette Oversized Shirt'] }), makeStaged())
+    expect(tappedRatioModal).toBe(false)
+    expect(res).toEqual(
+      expect.objectContaining({
+        outcome: 'published',
+        publishedUrl: 'https://www.tiktok.com/@sliceoflivou/video/7500000000100',
+      }),
+    )
+  })
 })

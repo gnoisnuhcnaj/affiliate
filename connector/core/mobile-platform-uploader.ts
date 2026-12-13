@@ -296,6 +296,7 @@ export interface ScreenElement {
   width?: number
   height?: number
   disabled?: boolean
+  selected?: boolean
 }
 
 function extractResultText(result: CallToolResult): string {
@@ -397,6 +398,7 @@ function parseJsonElementList(parsed: unknown): ScreenElement[] {
     const { x, y, width, height } = parseCoordinates(record)
     const ref = typeof record.ref === 'string' && record.ref.trim() ? record.ref.trim() : undefined
     const disabled = record.enabled === false || record.disabled === true
+    const selected = record.selected === true
     elements.push({
       ref,
       text: typeof record.text === 'string' ? record.text : '',
@@ -420,6 +422,7 @@ function parseJsonElementList(parsed: unknown): ScreenElement[] {
       width,
       height,
       ...(disabled ? { disabled: true } : {}),
+      ...(selected ? { selected: true } : {}),
     })
   }
   return elements
@@ -625,7 +628,7 @@ const LOGIN_WALL_PROMPT_PATTERN =
   /\b(?:log\s*in\s+to\s+(?:continue|tiktok|instagram|facebook|shopee|your\s+account)|sign\s*in\s+to\s+continue|masuk\s+ke\s+akun|silakan\s+masuk|log\s*in\s+or\s+sign\s*up|masuk\s*\/\s*daftar)\b/i
 
 const TRANSIENT_UI_DUMP_ERROR_PATTERN =
-  /(?:failed to dump ui|failed to get view|no ui hierarchy|could not obtain view hierarchy)/i
+  /(?:failed to dump ui|failed to get view|no xml content|no ui hierarchy|could not obtain view hierarchy)/i
 
 function detectLoginWall(elements: readonly ScreenElement[], createPatterns: readonly RegExp[]): boolean {
   if (detectScreenLocked(elements)) return false
@@ -742,6 +745,29 @@ const CAPTION_PATTERNS: readonly RegExp[] = [
   /:id\/desc\b/,
 ]
 
+function isTikTokHomeFeedScreen(elements: readonly ScreenElement[]): boolean {
+  return (
+    elements.some((el) => /com\.ss\.android\.ugc\.trill:id\/osa\b/i.test(el.identifier)) &&
+    elements.some((el) =>
+      /^(?:for\s+you|following|untuk\s+anda|mengikuti)$/i.test(el.text.trim() || el.label.trim()),
+    )
+  )
+}
+
+function findCaptionField(
+  elements: readonly ScreenElement[],
+  platform: ClaimedMobileUploadJob['platform'],
+  calibration?: MobileCalibrationConfig,
+): ScreenElement | null {
+  if (platform === 'tiktok' && isTikTokHomeFeedScreen(elements)) {
+    return null
+  }
+  const candidates = elements.filter(
+    (element) => !(/:id\/desc\b/i.test(element.identifier) && !/edittext/i.test(element.type)),
+  )
+  return findCalibratedElement(candidates, platform, 'caption', CAPTION_PATTERNS, calibration)
+}
+
 const PUBLISH_PATTERNS: readonly RegExp[] = [
   /com\.shopee\.id\.dfpluginshopee16:id\/btn_post\b/,
   /com\.ss\.android\.ugc\.trill:id\/tr0\b/,
@@ -763,10 +789,24 @@ function findPublishButton(
   platform: ClaimedMobileUploadJob['platform'],
   calibration?: MobileCalibrationConfig,
 ): ScreenElement | null {
+  if (
+    platform === 'instagram' &&
+    elements.some((el) =>
+      /com\.instagram\.android:id\/(?:feed_tab|clips_tab|profile_tab|search_tab|clips_viewer_view_pager)\b/i.test(
+        el.identifier,
+      ),
+    ) &&
+    !elements.some((el) =>
+      /com\.instagram\.android:id\/(?:share_button|caption_input_text_view)\b/i.test(el.identifier),
+    )
+  ) {
+    return null
+  }
   const candidates = elements.filter(
     (element) =>
-      !/cam_dest_|tab_bar_button_|save_draft|drafts_box/i.test(element.identifier) &&
-      !/tab_bar_button_/i.test(element.label),
+      !/cam_dest_|tab_bar_button_|save_draft|drafts_box|row_feed_button_share|direct_share|clips_ufi|ufi_|feed_tab|clips_tab|profile_tab|search_tab|creation_tab/i.test(
+        element.identifier,
+      ) && !/tab_bar_button_/i.test(element.label),
   )
   return findCalibratedElement(
     candidates,
@@ -777,8 +817,11 @@ function findPublishButton(
   )
 }
 
+const IN_PROGRESS_UPLOAD_PATTERN =
+  /\b(sharing\s+to\s+reels?|sharing\.\.\.|posting\.\.\.|uploading|sedang\s+mengunggah|membagikan\s+ke\s+reels?|sedang\s+membagikan|finishing\s+up)\b/i
+
 const SUCCESS_PATTERNS: readonly RegExp[] = [
-  /\b(posted|published|uploaded|berhasil|terunggah|dibagikan|uploading|sedang mengunggah|your post is live)\b/,
+  /\b(posted|published|uploaded|berhasil|terunggah|dibagikan|uploading|sedang\s+mengunggah|your\s+post\s+is\s+live|sharing\s+to\s+reels?|sharing\.\.\.|posting\.\.\.|membagikan\s+ke\s+reels?|sedang\s+membagikan|finishing\s+up)\b/,
 ]
 
 const UPLOAD_ERROR_PATTERNS: readonly RegExp[] = [
@@ -849,7 +892,7 @@ const COMMENT_SEND_PATTERNS: readonly RegExp[] = [
 
 const PROFILE_POST_TILE_PATTERNS: readonly RegExp[] = [
   /:id\/cover\b/,
-  /\b(video_info_container|tv_play_count|clips_grid_item|grid_item|media_item)\b/,
+  /\b(preview_clip_thumbnail|video_info_container|tv_play_count|clips_grid_item|grid_item|media_item)\b/,
   /\b(reel|video|post|photo|foto)\b/,
 ]
 
@@ -918,13 +961,16 @@ function findProfileTab(
 }
 
 function findProfilePostTile(elements: readonly ScreenElement[]): ScreenElement | null {
-  const isProfileTabHeader = (element: ScreenElement): boolean => {
+  const isIgnoredProfileElement = (element: ScreenElement): boolean => {
+    if (/(?:drafts_thumbnail|drafts_text|profile_tab_icon_view)/i.test(element.identifier)) return true
     const label = element.label.trim().toLowerCase()
+    const text = element.text.trim().toLowerCase()
+    if (/^drafts?$/.test(label) || /^drafts?$/.test(text)) return true
     return /^(?:video|postingan|video privat|favorit|video yang disukai|video yang diposting ulang)$/.test(
       label,
     )
   }
-  const candidates = elements.filter((element) => !isProfileTabHeader(element))
+  const candidates = elements.filter((element) => !isIgnoredProfileElement(element))
   return findElement(candidates, PROFILE_POST_TILE_PATTERNS)
 }
 
@@ -1225,7 +1271,7 @@ export function createDefaultMobileMcpUploadDriver(
   }
 
   async function inspectScreen(serial: string, signal?: AbortSignal): Promise<ScreenElement[]> {
-    for (let attempt = 0; attempt < 2; attempt += 1) {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
       const result = await invokeTool(
         serial,
         'mobile_list_elements_on_screen',
@@ -1236,8 +1282,8 @@ export function createDefaultMobileMcpUploadDriver(
         return parseScreenElements(extractResultText(result))
       }
       const message = extractResultText(result) || 'Gagal membaca elemen layar HP'
-      if (attempt === 0 && TRANSIENT_UI_DUMP_ERROR_PATTERN.test(message)) {
-        if (stepDelayMs > 0) await delay(Math.max(stepDelayMs, 1500), signal)
+      if (attempt < 2 && TRANSIENT_UI_DUMP_ERROR_PATTERN.test(message)) {
+        if (stepDelayMs > 0) await delay(Math.max(stepDelayMs, 2500), signal)
         continue
       }
       throw new Error(message)
@@ -1517,7 +1563,7 @@ export function createDefaultMobileMcpUploadDriver(
 
       const backOnComposer = Boolean(
         findPublishButton(elements, 'shopee', calibration) ||
-          findCalibratedElement(elements, 'shopee', 'caption', CAPTION_PATTERNS, calibration),
+          findCaptionField(elements, 'shopee', calibration),
       )
       if (!backOnComposer) {
         return {
@@ -1665,7 +1711,7 @@ export function createDefaultMobileMcpUploadDriver(
           failureMessage: `Gagal menekan Add pada produk "${productName}" di TikTok`,
         }
       }
-      await waitAtLeast(1500, signal)
+      await waitAtLeast(2000, signal)
       elements = await inspectScreen(serial, signal)
 
       if (!elements.some((el) => /edit_anchor_/i.test(el.label))) {
@@ -1712,7 +1758,7 @@ export function createDefaultMobileMcpUploadDriver(
 
       const backOnPostScreen = Boolean(
         findPublishButton(elements, 'tiktok', calibration) ||
-          findCalibratedElement(elements, 'tiktok', 'caption', CAPTION_PATTERNS, calibration),
+          findCaptionField(elements, 'tiktok', calibration),
       )
       if (!backOnPostScreen) {
         return {
@@ -1740,8 +1786,11 @@ export function createDefaultMobileMcpUploadDriver(
     if (directUrl) return directUrl
 
     try {
+      const uploadStillInProgress = afterElements.some((element) =>
+        IN_PROGRESS_UPLOAD_PATTERN.test(elementHaystack(element)),
+      )
       let copyButton = findCalibratedElement(afterElements, platform, 'copyLink', COPY_LINK_PATTERNS, calibration)
-      if (!copyButton && confirmedBySignal) {
+      if (!copyButton && confirmedBySignal && !uploadStillInProgress) {
         const shareButton = findCalibratedElement(afterElements, platform, 'share', SHARE_POST_PATTERNS, calibration)
         if (shareButton) {
           const shareTap = await tapElement(serial, shareButton, signal)
@@ -1868,11 +1917,24 @@ export function createDefaultMobileMcpUploadDriver(
         params.calibration,
       )
 
+      const onInstagramFeed =
+        params.platform === 'instagram' &&
+        !hasDirectPostUrl &&
+        Boolean(findProfileTab(elements, params.platform, params.calibration))
+
       if (
-        !findCommentInput(elements, params.platform, params.calibration) &&
-        !findCalibratedElement(elements, params.platform, 'commentButton', COMMENT_BUTTON_PATTERNS, params.calibration) &&
-        !hasDirectPostUrl
+        onInstagramFeed ||
+        (!findCommentInput(elements, params.platform, params.calibration) &&
+          !findCalibratedElement(elements, params.platform, 'commentButton', COMMENT_BUTTON_PATTERNS, params.calibration) &&
+          !hasDirectPostUrl)
       ) {
+        if (
+          onInstagramFeed &&
+          stepDelayMs > 0 &&
+          elements.some((el) => IN_PROGRESS_UPLOAD_PATTERN.test(elementHaystack(el)))
+        ) {
+          await waitAtLeast(6000, params.signal)
+        }
         const profileTab = findProfileTab(elements, params.platform, params.calibration)
         if (profileTab) {
           const tapProfile = await tapElement(params.serial, profileTab, params.signal)
@@ -1886,6 +1948,20 @@ export function createDefaultMobileMcpUploadDriver(
                 'comment_account_mismatch',
                 `Profil aktif @${mismatch} tidak cocok dengan @${params.expectedUsername} saat membuka komentar`,
               )
+            }
+            if (params.platform === 'instagram') {
+              const reelsTab = elements.find(
+                (el) =>
+                  isTappable(el) &&
+                  /profile_tab_icon_view/i.test(el.identifier) &&
+                  /^reels?$/i.test(el.label.trim() || el.text.trim()) &&
+                  el.selected !== true,
+              )
+              if (reelsTab) {
+                await tapElement(params.serial, reelsTab, params.signal).catch(() => {})
+                await stepPause(params.signal)
+                elements = await inspectScreen(params.serial, params.signal)
+              }
             }
             const firstPost = findProfilePostTile(elements)
             if (firstPost) {
@@ -2432,7 +2508,7 @@ export function createDefaultMobileMcpUploadDriver(
           `Gagal membuka aplikasi ${packageName} di HP`,
         )
       }
-      await waitAtLeast(job.platform === 'tiktok' ? 4500 : 3000, signal)
+      await waitAtLeast(job.platform === 'tiktok' || job.platform === 'shopee' ? 4500 : 3000, signal)
 
       let elements = await inspectScreen(job.deviceSerial, signal)
       if (detectScreenLocked(elements)) {
@@ -2442,9 +2518,10 @@ export function createDefaultMobileMcpUploadDriver(
           'Layar HP terkunci atau dalam mode Always-On Display — matikan kunci layar atau aktifkan Tetap Terjaga di Opsi Pengembang',
         )
       }
-      if (elements.some((el) => /popup_banner_image/i.test(el.identifier))) {
+      for (let popupAttempt = 0; popupAttempt < 2; popupAttempt += 1) {
+        if (!elements.some((el) => /popup_banner_image/i.test(el.identifier))) break
         await invokeTool(job.deviceSerial, 'mobile_press_button', { button: 'BACK' }, signal).catch(() => {})
-        await stepPause(signal)
+        await (stepDelayMs > 0 ? waitAtLeast(1500, signal) : stepPause(signal))
         elements = await inspectScreen(job.deviceSerial, signal)
       }
       if (
@@ -2540,7 +2617,7 @@ export function createDefaultMobileMcpUploadDriver(
         /tab_bar_button_video_and_live|live\s*&\s*video/i.test(
           `${createButton.text} ${createButton.label} ${createButton.identifier}`,
         )
-      if (tappedShopeeBottomTab && stepDelayMs > 0) {
+      if ((tappedShopeeBottomTab || job.platform === 'tiktok') && stepDelayMs > 0) {
         await waitAtLeast(2800, signal)
       } else {
         await stepPause(signal)
@@ -2554,6 +2631,26 @@ export function createDefaultMobileMcpUploadDriver(
         /\blivouupload\b/,
         /\b(media_item|gallery_item|thumbnail|video_item|photo_item|select_media)\b/,
       ]
+      const isTikTokHomeBeforePicker = (list: readonly ScreenElement[]) =>
+        list.some((el) => /com\.ss\.android\.ugc\.trill:id\/osa\b/i.test(el.identifier)) &&
+        !findFirstGalleryVideo(list, 'tiktok', mediaPatterns) &&
+        !findCalibratedElement(list, 'tiktok', 'gallery', GALLERY_ENTRY_PATTERNS, calibration)
+
+      if (job.platform === 'tiktok' && isTikTokHomeBeforePicker(elements)) {
+        const retryCreateButton = findCreateButton(elements, 'tiktok', calibration)
+        if (retryCreateButton) {
+          await tapElement(job.deviceSerial, retryCreateButton, signal).catch(() => {})
+          await (stepDelayMs > 0 ? waitAtLeast(3000, signal) : stepPause(signal))
+          elements = await inspectScreen(job.deviceSerial, signal)
+        }
+        if (isTikTokHomeBeforePicker(elements)) {
+          return withScreenshot(
+            'failed',
+            'create_entry_not_found',
+            'Tombol buat konten (+) TikTok tidak berhasil membuka pemilih media',
+          )
+        }
+      }
       if (
         job.platform === 'shopee' &&
         !findFirstGalleryVideo(elements, 'shopee', mediaPatterns) &&
@@ -2569,10 +2666,34 @@ export function createDefaultMobileMcpUploadDriver(
                 /^(?:buat\s+video|create|upload|\+)$/i.test(el.text.trim() || el.label.trim())),
           )
         let topRightCreate = findShopeeTopRightCreate(elements)
-        if (!topRightCreate && stepDelayMs > 0) {
-          await waitAtLeast(2000, signal)
-          elements = await inspectScreen(job.deviceSerial, signal)
-          topRightCreate = findShopeeTopRightCreate(elements)
+        for (let retry = 0; retry < 2 && !topRightCreate; retry += 1) {
+          if (elements.some((el) => /popup_banner_image/i.test(el.identifier))) {
+            await invokeTool(job.deviceSerial, 'mobile_press_button', { button: 'BACK' }, signal).catch(() => {})
+            await (stepDelayMs > 0 ? waitAtLeast(1500, signal) : stepPause(signal))
+            elements = await inspectScreen(job.deviceSerial, signal)
+            topRightCreate = findShopeeTopRightCreate(elements)
+            if (topRightCreate) break
+          }
+          const isOnLiveAndVideo =
+            elements.some((el) => /live_room_in_video_feed|dfpluginshopee7|untuk\s+anda/i.test(elementHaystack(el))) &&
+            !elements.some((el) => /homepage_main_recycler|search_bar/i.test(el.identifier))
+          const liveTab = elements.find(
+            (el) =>
+              isTappable(el) &&
+              /tab_bar_button_video_and_live|live\s*&\s*video/i.test(
+                `${el.text} ${el.label} ${el.identifier}`,
+              ),
+          )
+          if (!isOnLiveAndVideo && liveTab) {
+            await tapElement(job.deviceSerial, liveTab, signal).catch(() => {})
+            await (stepDelayMs > 0 ? waitAtLeast(3000, signal) : stepPause(signal))
+            elements = await inspectScreen(job.deviceSerial, signal)
+            topRightCreate = findShopeeTopRightCreate(elements)
+          } else if (stepDelayMs > 0) {
+            await waitAtLeast(2000, signal)
+            elements = await inspectScreen(job.deviceSerial, signal)
+            topRightCreate = findShopeeTopRightCreate(elements)
+          }
         }
         if (!topRightCreate) {
           if (tappedShopeeBottomTab) {
@@ -2597,6 +2718,14 @@ export function createDefaultMobileMcpUploadDriver(
             await stepPause(signal)
           }
           elements = await inspectScreen(job.deviceSerial, signal)
+          if (
+            stepDelayMs > 0 &&
+            !findFirstGalleryVideo(elements, 'shopee', mediaPatterns) &&
+            !findCalibratedElement(elements, 'shopee', 'gallery', GALLERY_ENTRY_PATTERNS, calibration)
+          ) {
+            await waitAtLeast(2000, signal)
+            elements = await inspectScreen(job.deviceSerial, signal)
+          }
         }
       }
       if (job.platform === 'instagram') {
@@ -2619,6 +2748,54 @@ export function createDefaultMobileMcpUploadDriver(
         job.platform,
         calibration,
       )
+
+      if (job.platform === 'tiktok') {
+        const galleryEntry = findCalibratedElement(
+          elements,
+          'tiktok',
+          'gallery',
+          GALLERY_ENTRY_PATTERNS,
+          calibration,
+        )
+        if (galleryEntry && galleryEntry.selected !== true) {
+          const galleryTap = await tapElement(job.deviceSerial, galleryEntry, signal)
+          if (galleryTap.isError) {
+            return withScreenshot(
+              'failed',
+              'gallery_open_failed',
+              'Gagal membuka pemilih galeri di HP',
+            )
+          }
+          if (stepDelayMs > 0) {
+            await waitAtLeast(1500, signal)
+          } else {
+            await stepPause(signal)
+          }
+          elements = await inspectScreen(job.deviceSerial, signal)
+        }
+      }
+
+      if (
+        job.platform === 'shopee' &&
+        elements.some(
+          (el) =>
+            /com\.shopee\.id:id\/(?:ll_check|iv_picture|tv_pick_next|tv_pick_top_next)\b/i.test(el.identifier) ||
+            /^semua$/i.test(el.text.trim() || el.label.trim()),
+        )
+      ) {
+        const videoTab = elements.find(
+          (el) =>
+            isTappable(el) &&
+            /^video$/i.test(el.text.trim() || el.label.trim()) &&
+            (el.y ?? 0) < 450 &&
+            el.selected !== true,
+        )
+        if (videoTab) {
+          await tapElement(job.deviceSerial, videoTab, signal).catch(() => {})
+          await stepPause(signal)
+          elements = await inspectScreen(job.deviceSerial, signal)
+        }
+      }
 
       let mediaElement = findFirstGalleryVideo(elements, job.platform, mediaPatterns)
       if (!mediaElement && job.platform === 'instagram') {
@@ -2690,7 +2867,7 @@ export function createDefaultMobileMcpUploadDriver(
             'Gagal memilih file media dari galeri HP',
           )
         }
-        await stepPause(signal)
+        await (job.platform === 'tiktok' && stepDelayMs > 0 ? waitAtLeast(1800, signal) : stepPause(signal))
         elements = await inspectScreen(job.deviceSerial, signal)
       }
 
@@ -2706,7 +2883,7 @@ export function createDefaultMobileMcpUploadDriver(
         )
         if (
           findPublishButton(elements, job.platform, calibration) ||
-          findCalibratedElement(elements, job.platform, 'caption', CAPTION_PATTERNS, calibration)
+          findCaptionField(elements, job.platform, calibration)
         ) {
           break
         }
@@ -2756,13 +2933,7 @@ export function createDefaultMobileMcpUploadDriver(
       }
 
       if (job.caption.trim().length > 0) {
-        const captionField = findCalibratedElement(
-          elements,
-          job.platform,
-          'caption',
-          CAPTION_PATTERNS,
-          calibration,
-        )
+        const captionField = findCaptionField(elements, job.platform, calibration)
         if (captionField) {
           const focusTap = await tapElement(job.deviceSerial, captionField, signal)
           if (focusTap.isError) {
@@ -2817,11 +2988,19 @@ export function createDefaultMobileMcpUploadDriver(
 
       await stepPause(signal)
       let afterElements = await inspectScreen(job.deviceSerial, signal)
-      if (job.platform === 'instagram') {
+      if (
+        job.platform === 'instagram' &&
+        !afterElements.some((element) => IN_PROGRESS_UPLOAD_PATTERN.test(elementHaystack(element))) &&
+        !afterElements.some((element) =>
+          /com\.instagram\.android:id\/(?:feed_tab|clips_tab|profile_tab|search_tab|clips_viewer_view_pager)\b/i.test(
+            element.identifier,
+          ),
+        )
+      ) {
         const finalShareBtn = afterElements.find(
           (element) =>
             isTappable(element) &&
-            !/save_draft/i.test(element.identifier) &&
+            !/save_draft|row_feed_button_share|direct_share|clips_ufi|ufi_/i.test(element.identifier) &&
             /^(?:share|bagikan|terbitkan)$/i.test(element.text.trim() || element.label.trim()),
         )
         if (finalShareBtn) {
