@@ -1426,6 +1426,27 @@ export function createDefaultMobileMcpUploadDriver(
     return { ok: true, elements, switched: true }
   }
 
+  async function waitUntilElement<T>(
+    serial: string,
+    initialElements: ScreenElement[],
+    findMatch: (list: readonly ScreenElement[]) => T | null | undefined,
+    maxRetries: number,
+    waitMs: number,
+    signal?: AbortSignal,
+  ): Promise<{ elements: ScreenElement[]; match: T | null | undefined }> {
+    let elements = initialElements
+    let match = findMatch(elements)
+    if (match || stepDelayMs <= 0) {
+      return { elements, match }
+    }
+    for (let retry = 0; retry < maxRetries && !match; retry += 1) {
+      await waitAtLeast(waitMs, signal)
+      elements = await inspectScreen(serial, signal)
+      match = findMatch(elements)
+    }
+    return { elements, match }
+  }
+
   async function attachShopeeProductsBeforePublish(
     serial: string,
     initialElements: ScreenElement[],
@@ -1473,12 +1494,19 @@ export function createDefaultMobileMcpUploadDriver(
           failureMessage: 'Gagal membuka pemilih produk Shopee Video',
         }
       }
-      await waitAtLeast(1500, signal)
+      await waitAtLeast(2500, signal)
       elements = await inspectScreen(serial, signal)
 
-      const searchInput = elements.find(
-        (el) => isTappable(el) && /edittext/i.test(el.type) && (el.y ?? 0) < 550,
+      const searchWait = await waitUntilElement(
+        serial,
+        elements,
+        (list) => list.find((el) => isTappable(el) && /edittext/i.test(el.type) && (el.y ?? 0) < 550),
+        3,
+        2500,
+        signal,
       )
+      elements = searchWait.elements
+      const searchInput = searchWait.match
       if (!searchInput) {
         return {
           ok: false,
@@ -1529,19 +1557,24 @@ export function createDefaultMobileMcpUploadDriver(
         }
       }
 
-      const titleMatch = elements.find(
-        (el) => `${el.text} ${el.label}`.toLowerCase().includes(normalizedQuery) && (el.y ?? 0) > 500,
-      )
-      const tambahButtons = elements.filter(
-        (el) => isTappable(el) && /^tambah$/i.test(el.text.trim() || el.label.trim()) && (el.y ?? 0) > 500,
-      )
-      const targetTambah =
-        titleMatch && tambahButtons.length > 0
+      const findTargetTambah = (list: readonly ScreenElement[]) => {
+        const titleMatch = list.find(
+          (el) => `${el.text} ${el.label}`.toLowerCase().includes(normalizedQuery) && (el.y ?? 0) > 500,
+        )
+        const tambahButtons = list.filter(
+          (el) => isTappable(el) && /^tambah$/i.test(el.text.trim() || el.label.trim()) && (el.y ?? 0) > 500,
+        )
+        return titleMatch && tambahButtons.length > 0
           ? [...tambahButtons].sort(
               (a, b) =>
                 Math.abs((a.y ?? 0) - (titleMatch.y ?? 0)) - Math.abs((b.y ?? 0) - (titleMatch.y ?? 0)),
             )[0]
           : tambahButtons[0]
+      }
+
+      const tambahWait = await waitUntilElement(serial, elements, findTargetTambah, 2, 2000, signal)
+      elements = tambahWait.elements
+      const targetTambah = tambahWait.match
 
       if (!targetTambah) {
         return {
@@ -1562,10 +1595,19 @@ export function createDefaultMobileMcpUploadDriver(
       await waitAtLeast(1500, signal)
       elements = await inspectScreen(serial, signal)
 
-      const confirmSheetBtn =
-        elements.find(
-          (el) => isTappable(el) && /^(?:selesai|simpan|konfirmasi)$/i.test(el.text.trim() || el.label.trim()),
-        ) ?? findCalibratedElement(elements, 'shopee', 'cartSave', CART_SAVE_PATTERNS, calibration)
+      const confirmWait = await waitUntilElement(
+        serial,
+        elements,
+        (list) =>
+          list.find(
+            (el) => isTappable(el) && /^(?:selesai|simpan|konfirmasi)$/i.test(el.text.trim() || el.label.trim()),
+          ) ?? findCalibratedElement(list, 'shopee', 'cartSave', CART_SAVE_PATTERNS, calibration),
+        2,
+        2000,
+        signal,
+      )
+      elements = confirmWait.elements
+      const confirmSheetBtn = confirmWait.match
 
       if (!confirmSheetBtn) {
         return {
@@ -1586,10 +1628,20 @@ export function createDefaultMobileMcpUploadDriver(
       await waitAtLeast(1500, signal)
       elements = await inspectScreen(serial, signal)
 
-      const backOnComposer = Boolean(
-        findPublishButton(elements, 'shopee', calibration) ||
-          findCaptionField(elements, 'shopee', calibration),
+      const composerWait = await waitUntilElement(
+        serial,
+        elements,
+        (list) =>
+          Boolean(
+            findPublishButton(list, 'shopee', calibration) ||
+              findCaptionField(list, 'shopee', calibration),
+          ),
+        2,
+        2000,
+        signal,
       )
+      elements = composerWait.elements
+      const backOnComposer = Boolean(composerWait.match)
       if (!backOnComposer) {
         return {
           ok: false,
@@ -1681,7 +1733,16 @@ export function createDefaultMobileMcpUploadDriver(
       await waitAtLeast(2000, signal)
       elements = await inspectScreen(serial, signal)
 
-      const initialSearch = elements.find((el) => isTappable(el) && /edittext/i.test(el.type))
+      const tikTokSearchWait = await waitUntilElement(
+        serial,
+        elements,
+        (list) => list.find((el) => isTappable(el) && /edittext/i.test(el.type)),
+        3,
+        2500,
+        signal,
+      )
+      elements = tikTokSearchWait.elements
+      const initialSearch = tikTokSearchWait.match
       if (!initialSearch) {
         return {
           ok: false,
@@ -1714,15 +1775,23 @@ export function createDefaultMobileMcpUploadDriver(
       await waitAtLeast(2500, signal)
       elements = await inspectScreen(serial, signal)
 
-      const addButtons = elements
-        .filter(
-          (el) =>
-            isTappable(el) &&
-            (/button_add_product/i.test(el.label) || /^\s*add\s*$/i.test(el.label) || /^\s*add\s*$/i.test(el.text)),
-        )
-        .sort((a, b) => (a.y ?? 0) - (b.y ?? 0))
-
-      const topAddButton = addButtons[0]
+      const addButtonWait = await waitUntilElement(
+        serial,
+        elements,
+        (list) =>
+          list
+            .filter(
+              (el) =>
+                isTappable(el) &&
+                (/button_add_product/i.test(el.label) || /^\s*add\s*$/i.test(el.label) || /^\s*add\s*$/i.test(el.text)),
+            )
+            .sort((a, b) => (a.y ?? 0) - (b.y ?? 0))[0],
+        2,
+        2500,
+        signal,
+      )
+      elements = addButtonWait.elements
+      const topAddButton = addButtonWait.match
       if (!topAddButton) {
         return {
           ok: false,
@@ -1784,10 +1853,20 @@ export function createDefaultMobileMcpUploadDriver(
       await waitAtLeast(1500, signal)
       elements = await inspectScreen(serial, signal)
 
-      const backOnPostScreen = Boolean(
-        findPublishButton(elements, 'tiktok', calibration) ||
-          findCaptionField(elements, 'tiktok', calibration),
+      const tikTokPostWait = await waitUntilElement(
+        serial,
+        elements,
+        (list) =>
+          Boolean(
+            findPublishButton(list, 'tiktok', calibration) ||
+              findCaptionField(list, 'tiktok', calibration),
+          ),
+        2,
+        2000,
+        signal,
       )
+      elements = tikTokPostWait.elements
+      const backOnPostScreen = Boolean(tikTokPostWait.match)
       if (!backOnPostScreen) {
         return {
           ok: false,

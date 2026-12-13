@@ -486,4 +486,94 @@ describe('Windows Connector mobile media staging and ADB push pipeline', () => {
     await expect(access(oldDir)).rejects.toThrow()
     await expect(access(freshDir)).resolves.toBeUndefined()
   })
+
+  it('tolerates legacy am broadcast MEDIA_SCANNER_SCAN_FILE failure when Android 11 content call scan_file succeeds, and fails if both fail', async () => {
+    const db = await createTestDb()
+    const { tokenA, queueId, photoKey, videoKey, serialA } = await seedBridgeAndScheduledCarousel(db)
+    const stagingRoot = await mkdtemp(path.join(tmpdir(), 'livou-scan-'))
+    tempDirs.push(stagingRoot)
+
+    const photoBytes = Buffer.from('scan-photo-01')
+    const videoBytes = Buffer.from('scan-video-02')
+    const readStream = async (key: string): Promise<MediaStreamObject | null> => {
+      if (key === photoKey) return bytesStream(photoBytes, 'image/jpeg')
+      if (key === videoKey) return bytesStream(videoBytes, 'video/mp4')
+      return null
+    }
+    const fakeFetch: typeof fetch = (input, init) =>
+      handleMobileUploadMediaRequest(new Request(String(input), init), {
+        db,
+        readStream,
+        storageConfigured: () => true,
+      })
+
+    const remoteSizes = new Map<string, number>()
+    const legacyFailOnlyAdb: AdbCommandRunner = async (args) => {
+      const list = [...args]
+      if (list[2] === 'get-state') return { stdout: 'device\n', stderr: '' }
+      if (list[2] === 'push') {
+        const data = await readFile(list[3])
+        remoteSizes.set(list[4], data.byteLength)
+        return { stdout: '1 file pushed\n', stderr: '' }
+      }
+      if (list[2] === 'shell' && list[3] === 'stat') {
+        return { stdout: `${remoteSizes.get(list[6]) ?? 0}\n`, stderr: '' }
+      }
+      if (list[2] === 'shell' && list[3] === 'am' && list[4] === 'broadcast') {
+        throw new Error('am broadcast killed by OS')
+      }
+      return { stdout: '', stderr: '' }
+    }
+
+    const resilientStager = createMobileMediaStager({
+      origin: 'https://affiliate.livougroup.com',
+      credential: tokenA,
+      stagingRoot,
+      runAdb: legacyFailOnlyAdb,
+      fetch: fakeFetch,
+    })
+
+    const staged = await resilientStager.stageJobMediaToDevice({
+      jobId: 'job_scan_fallback',
+      queueId,
+      expectedSerial: serialA,
+    })
+    expect(staged.items).toHaveLength(2)
+    await staged.cleanup()
+
+    const bothFailAdb: AdbCommandRunner = async (args) => {
+      const list = [...args]
+      if (list[2] === 'get-state') return { stdout: 'device\n', stderr: '' }
+      if (list[2] === 'push') {
+        const data = await readFile(list[3])
+        remoteSizes.set(list[4], data.byteLength)
+        return { stdout: '1 file pushed\n', stderr: '' }
+      }
+      if (list[2] === 'shell' && list[3] === 'stat') {
+        return { stdout: `${remoteSizes.get(list[6]) ?? 0}\n`, stderr: '' }
+      }
+      if (list[2] === 'shell' && list[3] === 'am' && list[4] === 'broadcast') {
+        throw new Error('legacy broadcast failed')
+      }
+      if (list[2] === 'shell' && list[3] === 'content' && list[4] === 'call') {
+        throw new Error('modern scan_file failed')
+      }
+      return { stdout: '', stderr: '' }
+    }
+
+    const strictStager = createMobileMediaStager({
+      origin: 'https://affiliate.livougroup.com',
+      credential: tokenA,
+      stagingRoot,
+      runAdb: bothFailAdb,
+      fetch: fakeFetch,
+    })
+    await expect(
+      strictStager.stageJobMediaToDevice({
+        jobId: 'job_scan_both_fail',
+        queueId,
+        expectedSerial: serialA,
+      }),
+    ).rejects.toThrow(/modern scan_file failed/i)
+  })
 })

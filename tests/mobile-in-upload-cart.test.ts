@@ -1181,4 +1181,107 @@ describe('Galaxy A30 in-upload product cart selection & multi-platform composer 
     )
     expect(tappedCoords.some((c) => c.x === 353 && c.y === 1534)).toBe(false)
   })
+
+  it('waits through white RN loading screens after tapping Tambah Produk until Shopee EditText renders and finishes posting', async () => {
+    let stage = 'home'
+    let searchPollCount = 0
+
+    const screenMap: Record<string, unknown[]> = {
+      home: [
+        { type: 'TextView', text: 'Live & Video', label: 'tab_bar_button_video_and_live', identifier: 'com.shopee.id:id/icon', coordinates: { x: 507, y: 2101, width: 66, height: 66 } },
+      ],
+      live_feed: [
+        { type: 'ViewGroup', label: 'click top right create icon', coordinates: { x: 980, y: 108, width: 63, height: 63 } },
+      ],
+      camera: [
+        { type: 'LinearLayout', identifier: 'com.shopee.id:id/ll_gallery_entrance', coordinates: { x: 793, y: 1736, width: 137, height: 216 } },
+      ],
+      gallery_videos: [
+        { type: 'TextView', text: 'Video', selected: true, coordinates: { x: 455, y: 200, width: 171, height: 80 } },
+        { type: 'LinearLayout', identifier: 'com.shopee.id:id/ll_check', coordinates: { x: 172, y: 352, width: 95, height: 95 } },
+      ],
+      gallery_selected: [
+        { type: 'TextView', text: 'Lanjutkan (1)', identifier: 'com.shopee.id:id/tv_pick_top_next', coordinates: { x: 765, y: 1886, width: 283, height: 74 } },
+      ],
+      editor: [
+        { type: 'TextView', text: 'Lanjutkan', identifier: 'com.shopee.id:id/tv_compress', coordinates: { x: 803, y: 2072, width: 224, height: 74 } },
+      ],
+      posting_initial: [
+        { type: 'TextView', text: 'Tambah Produk', identifier: 'com.shopee.id.dfpluginshopee16:id/tv_add_product_title', coordinates: { x: 100, y: 700, width: 800, height: 60 } },
+        { type: 'EditText', text: '', identifier: 'com.shopee.id.dfpluginshopee16:id/et_caption', coordinates: { x: 340, y: 250, width: 680, height: 320 } },
+        { type: 'TextView', text: 'Posting', identifier: 'com.shopee.id.dfpluginshopee16:id/btn_post', coordinates: { x: 182, y: 2059, width: 856, height: 126 } },
+      ],
+      product_picker_loading: [],
+      product_picker_ready: [
+        { type: 'EditText', text: '', coordinates: { x: 126, y: 240, width: 886, height: 56 } },
+      ],
+      product_picker_results: [
+        { type: 'TextView', text: 'LIVOU - Odette Oversized Shirt', coordinates: { x: 295, y: 800, width: 700, height: 60 } },
+        { type: 'TextView', text: 'Tambah', coordinates: { x: 857, y: 810, width: 135, height: 42 } },
+      ],
+      edit_product_sheet: [
+        { type: 'TextView', text: 'Selesai', coordinates: { x: 472, y: 2109, width: 137, height: 53 } },
+      ],
+      posting_with_product: [
+        { type: 'TextView', text: 'Posting', identifier: 'com.shopee.id.dfpluginshopee16:id/btn_post', coordinates: { x: 182, y: 2059, width: 856, height: 126 } },
+      ],
+      published: [
+        { type: 'TextView', text: 'Berhasil terunggah https://shopee.co.id/sliceoflivou/video/1', coordinates: { x: 100, y: 400, width: 600, height: 60 } },
+      ],
+    }
+
+    const invoker: MobileToolInvoker = async (_serial, toolName) => {
+      if (toolName === 'mobile_list_apps') {
+        return { content: [{ type: 'text', text: JSON.stringify(['com.shopee.id']) }] }
+      }
+      if (toolName === 'mobile_list_elements_on_screen') {
+        if (stage === 'product_picker_loading') {
+          searchPollCount += 1
+          if (searchPollCount >= 3) stage = 'product_picker_ready'
+        }
+        return { content: [{ type: 'text', text: JSON.stringify(screenMap[stage] ?? []) }] }
+      }
+      if (toolName === 'mobile_click_on_screen_at_coordinates') {
+        if (stage === 'home') stage = 'live_feed'
+        else if (stage === 'live_feed') stage = 'camera'
+        else if (stage === 'camera') stage = 'gallery_videos'
+        else if (stage === 'gallery_videos') stage = 'gallery_selected'
+        else if (stage === 'gallery_selected') stage = 'editor'
+        else if (stage === 'editor') stage = 'posting_initial'
+        else if (stage === 'posting_initial') stage = 'product_picker_loading'
+        else if (stage === 'product_picker_results') stage = 'edit_product_sheet'
+        else if (stage === 'edit_product_sheet') stage = 'posting_with_product'
+        else if (stage === 'posting_with_product') stage = 'published'
+      }
+      if (toolName === 'mobile_type_keys') {
+        if (stage === 'product_picker_ready') stage = 'product_picker_results'
+      }
+      return { content: [{ type: 'text', text: 'ok' }] }
+    }
+
+    vi.useFakeTimers()
+    try {
+      const driver = createDefaultMobileMcpUploadDriver(invoker, { stepDelayMs: 1, stepJitterMs: 0 })
+      let finished = false
+      const promise = driver(
+        makeJob('shopee', { caption: '', productNames: ['Odette Oversized Shirt'] }),
+        makeStaged(),
+      ).finally(() => {
+        finished = true
+      })
+      for (let i = 0; i < 40 && !finished; i += 1) {
+        await vi.advanceTimersByTimeAsync(3500)
+      }
+      const res = await promise
+      expect(searchPollCount).toBeGreaterThanOrEqual(3)
+      expect(res).toEqual(
+        expect.objectContaining({
+          outcome: 'published',
+          publishedUrl: 'https://shopee.co.id/sliceoflivou/video/1',
+        }),
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

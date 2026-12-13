@@ -432,39 +432,56 @@ export function createMobileMediaStager(options: {
             `Remote file size mismatch for ${file.fileName} (expected ${file.bytes}, got ${statOut.stdout.trim()})`,
           )
         }
-        await runAdb(
-          [
-            '-s',
-            serial,
-            'shell',
-            'am',
-            'broadcast',
-            '-a',
-            'android.intent.action.MEDIA_SCANNER_SCAN_FILE',
-            '-d',
-            `file://${remotePath}`,
-          ],
-          { timeoutMs: 15_000, signal: externalSignal },
-        )
+        let legacyScanOk = false
+        let legacyScanError: unknown = null
+        try {
+          await runAdb(
+            [
+              '-s',
+              serial,
+              'shell',
+              'am',
+              'broadcast',
+              '-a',
+              'android.intent.action.MEDIA_SCANNER_SCAN_FILE',
+              '-d',
+              `file://${remotePath}`,
+            ],
+            { timeoutMs: 15_000, signal: externalSignal },
+          )
+          legacyScanOk = true
+        } catch (err: unknown) {
+          legacyScanError = err
+        }
         // Android 11+ MediaProvider scan requires canonical `/storage/emulated/0/...` path,
         // and timestamp update ensures older MP4 metadata still sorts #1 newest in Recents/Videos.
         const canonicalPath = canonicalAndroidMediaPath(remotePath)
-        await runAdb(
-          [
-            '-s',
-            serial,
-            'shell',
-            'content',
-            'call',
-            '--uri',
-            'content://media',
-            '--method',
-            'scan_file',
-            '--arg',
-            canonicalPath,
-          ],
-          { timeoutMs: 15_000, signal: externalSignal },
-        ).catch(() => {})
+        let modernScanOk = false
+        let modernScanError: unknown = null
+        try {
+          await runAdb(
+            [
+              '-s',
+              serial,
+              'shell',
+              'content',
+              'call',
+              '--uri',
+              'content://media',
+              '--method',
+              'scan_file',
+              '--arg',
+              canonicalPath,
+            ],
+            { timeoutMs: 20_000, signal: externalSignal },
+          )
+          modernScanOk = true
+        } catch (err: unknown) {
+          modernScanError = err
+        }
+        if (!legacyScanOk && !modernScanOk) {
+          throw modernScanError ?? legacyScanError ?? new Error('Media scan failed')
+        }
         const nowMs = Date.now()
         const nowSec = Math.floor(nowMs / 1000)
         await runAdb(
