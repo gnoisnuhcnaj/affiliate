@@ -1,0 +1,419 @@
+import { describe, expect, it } from 'vitest'
+import {
+  createDefaultMobileMcpUploadDriver,
+  type MobileToolInvoker,
+} from '@/connector/core/mobile-platform-uploader'
+import type { ClaimedMobileUploadJob } from '@/connector/protocol/mobile-upload-jobs'
+import type { MobileCalibrationConfig } from '@/connector/protocol/mobile-calibration'
+import type { StagedJobMedia } from '@/connector/core/mobile-media-transfer'
+
+function makeJob(
+  platform: ClaimedMobileUploadJob['platform'],
+  overrides: Partial<ClaimedMobileUploadJob> = {},
+): ClaimedMobileUploadJob {
+  return {
+    stageId: `stage-${platform}`,
+    queueId: `queue-${platform}`,
+    contentId: 'clrJYDp4zdInSdHaZRSxe',
+    contentCode: '001-R',
+    workspaceId: 'ws-1',
+    deviceId: 'dev-a30',
+    deviceName: 'Galaxy A30',
+    deviceSerial: 'R58M364DQSA',
+    slotNumber: 1,
+    accountId: `acc-${platform}`,
+    expectedUsername: 'sliceoflivou',
+    platform,
+    caption: 'This is how to style the Odette Oversized Shirt in Black',
+    productNames: ['Odette Oversized Shirt'],
+    scheduledAt: '2026-12-13T07:00:00.000Z',
+    claimToken: 'x'.repeat(43),
+    fence: 1,
+    leaseExpiresAt: '2026-12-13T07:03:00.000Z',
+    ...overrides,
+  }
+}
+
+function makeStaged(): StagedJobMedia {
+  return {
+    jobId: 'job-1',
+    queueId: 'queue-1',
+    deviceSerial: 'R58M364DQSA',
+    localDir: '/tmp/job-1',
+    remoteDir: '/sdcard/DCIM/LivouUpload/job-1',
+    items: [
+      {
+        index: 0,
+        objectKey: 'contents/001-R/001-R_01.mp4',
+        kind: 'video',
+        fileName: 'livouupload_01.mp4',
+        localPath: '/tmp/job-1/livouupload_01.mp4',
+        remotePath: '/sdcard/DCIM/LivouUpload/job-1/livouupload_01.mp4',
+        bytes: 14_738_856,
+        sha256: 'b'.repeat(64),
+      },
+    ],
+    cleanup: async () => {},
+  }
+}
+
+describe('Galaxy A30 in-upload product cart selection & multi-platform composer flows', () => {
+  it('runs Shopee Video 2-step create, selects gallery video + Tambah Produk (Semua tab -> Selesai), types caption, and posts', async () => {
+    let stage = 'home'
+    const typed: string[] = []
+    const tappedLabels: string[] = []
+
+    const screenMap: Record<string, unknown[]> = {
+      home: [
+        { type: 'TextView', text: 'sliceoflivou', identifier: 'com.shopee.id:id/labelUserName', coordinates: { x: 200, y: 120, width: 200, height: 40 } },
+        { type: 'ImageView', text: '', label: 'tab_bar_button_video_and_live', identifier: 'com.shopee.id:id/icon', coordinates: { x: 507, y: 2101, width: 66, height: 66 } },
+      ],
+      live_video: [
+        { type: 'ViewGroup', text: '', label: 'click top right create icon', identifier: '', coordinates: { x: 980, y: 108, width: 63, height: 63 } },
+      ],
+      camera: [
+        { type: 'LinearLayout', text: 'Galeri', identifier: 'com.shopee.id:id/ll_gallery_entrance', coordinates: { x: 793, y: 1736, width: 137, height: 216 } },
+      ],
+      gallery_all: [
+        { type: 'TextView', text: 'Semua', coordinates: { x: 0, y: 233, width: 360, height: 116 } },
+        { type: 'TextView', text: 'Video', label: 'Video', coordinates: { x: 360, y: 233, width: 360, height: 116 } },
+      ],
+      gallery_video: [
+        { type: 'ImageView', text: '', identifier: 'com.shopee.id:id/iv_picture', coordinates: { x: 270, y: 623, width: 268, height: 268 } },
+      ],
+      gallery_selected: [
+        { type: 'TextView', text: 'Lanjutkan', identifier: 'com.shopee.id:id/tv_pick_next', enabled: false, coordinates: { x: 821, y: 2098, width: 227, height: 74 } },
+        { type: 'TextView', text: 'Lanjutkan (1)', identifier: 'com.shopee.id:id/tv_pick_top_next', enabled: true, coordinates: { x: 765, y: 1886, width: 283, height: 74 } },
+      ],
+      education_popup: [
+        { type: 'FrameLayout', text: 'Kualitas Upload', identifier: 'com.shopee.id:id/fl_education_tips', coordinates: { x: 42, y: 800, width: 996, height: 600 } },
+        { type: 'TextView', text: 'OK', identifier: 'com.shopee.id:id/btn_next', coordinates: { x: 42, y: 2009, width: 996, height: 116 } },
+        { type: 'TextView', text: 'Lanjutkan', identifier: 'com.shopee.id:id/tv_compress', coordinates: { x: 803, y: 2072, width: 224, height: 74 } },
+      ],
+      editor: [
+        { type: 'TextView', text: 'Lanjutkan', identifier: 'com.shopee.id:id/tv_compress', coordinates: { x: 803, y: 2072, width: 224, height: 74 } },
+      ],
+      posting_initial: [
+        { type: 'EditText', text: '', identifier: 'com.shopee.id.dfpluginshopee16:id/et_caption', coordinates: { x: 337, y: 243, width: 743, height: 253 } },
+        { type: 'TextView', text: 'Tambah Produk', identifier: 'com.shopee.id.dfpluginshopee16:id/tv_add_product_title', coordinates: { x: 32, y: 675, width: 282, height: 54 } },
+        { type: 'TextView', text: 'Posting', identifier: 'com.shopee.id.dfpluginshopee16:id/btn_post', coordinates: { x: 182, y: 2059, width: 856, height: 126 } },
+      ],
+      product_picker: [
+        { type: 'EditText', text: '', identifier: '', coordinates: { x: 126, y: 240, width: 886, height: 56 } },
+        { type: 'TextView', text: 'Favorit Saya', coordinates: { x: 0, y: 347, width: 540, height: 115 } },
+        { type: 'TextView', text: 'Semua', coordinates: { x: 540, y: 347, width: 540, height: 115 } },
+      ],
+      product_favorit_empty: [
+        { type: 'EditText', text: 'Odette Oversized Shirt', coordinates: { x: 126, y: 240, width: 886, height: 56 } },
+        { type: 'TextView', text: 'Semua', coordinates: { x: 540, y: 347, width: 540, height: 115 } },
+        { type: 'TextView', text: 'Hasil Tidak Ditemukan', coordinates: { x: 300, y: 900, width: 480, height: 50 } },
+      ],
+      product_semua_results: [
+        { type: 'EditText', text: 'Odette Oversized Shirt', coordinates: { x: 126, y: 240, width: 886, height: 56 } },
+        { type: 'TextView', text: 'Semua', coordinates: { x: 540, y: 347, width: 540, height: 115 } },
+        { type: 'TextView', text: 'LIVOU - Odette Oversized Shirt', coordinates: { x: 295, y: 715, width: 755, height: 42 } },
+        { type: 'TextView', text: 'Tambah', coordinates: { x: 857, y: 894, width: 135, height: 42 } },
+      ],
+      product_confirm_sheet: [
+        { type: 'TextView', text: 'Ubah Informasi Produk', coordinates: { x: 100, y: 1500, width: 600, height: 50 } },
+        { type: 'TextView', text: 'Selesai', coordinates: { x: 472, y: 2109, width: 137, height: 53 } },
+      ],
+      posting_with_product: [
+        { type: 'TextView', text: 'LIVOU - Odette Oversized Shirt', identifier: 'com.shopee.id.dfpluginshopee16:id/tv_product_title', coordinates: { x: 135, y: 787, width: 817, height: 54 } },
+        { type: 'EditText', text: '', identifier: 'com.shopee.id.dfpluginshopee16:id/et_caption', coordinates: { x: 337, y: 243, width: 743, height: 253 } },
+        { type: 'TextView', text: 'Posting', identifier: 'com.shopee.id.dfpluginshopee16:id/btn_post', coordinates: { x: 182, y: 2059, width: 856, height: 126 } },
+      ],
+      posting_with_caption: [
+        { type: 'EditText', text: 'This is how to style the Odette Oversized Shirt in Black', identifier: 'com.shopee.id.dfpluginshopee16:id/et_caption', coordinates: { x: 337, y: 243, width: 743, height: 253 } },
+        { type: 'TextView', text: 'Posting', identifier: 'com.shopee.id.dfpluginshopee16:id/btn_post', coordinates: { x: 182, y: 2059, width: 856, height: 126 } },
+      ],
+      published: [
+        { type: 'TextView', text: 'Berhasil diterbitkan https://shopee.co.id/universal-link/video/abc', coordinates: { x: 100, y: 400, width: 600, height: 60 } },
+      ],
+    }
+
+    const invoker: MobileToolInvoker = async (_serial, toolName, args) => {
+      if (toolName === 'mobile_list_apps') {
+        return { content: [{ type: 'text', text: JSON.stringify(['com.shopee.id']) }] }
+      }
+      if (toolName === 'mobile_list_elements_on_screen') {
+        return { content: [{ type: 'text', text: JSON.stringify(screenMap[stage] ?? []) }] }
+      }
+      if (toolName === 'mobile_click_on_screen_at_coordinates') {
+        const y = Number(args.y ?? 0)
+        const x = Number(args.x ?? 0)
+        tappedLabels.push(`${stage}@(${x},${y})`)
+        if (stage === 'home') stage = 'live_video'
+        else if (stage === 'live_video') stage = 'camera'
+        else if (stage === 'camera') stage = 'gallery_all'
+        else if (stage === 'gallery_all') stage = 'gallery_video'
+        else if (stage === 'gallery_video') stage = 'gallery_selected'
+        else if (stage === 'gallery_selected') {
+          expect(y).toBe(1923)
+          stage = 'education_popup'
+        } else if (stage === 'education_popup') {
+          expect(y).toBe(2067)
+          stage = 'editor'
+        } else if (stage === 'editor') stage = 'posting_initial'
+        else if (stage === 'posting_initial' && y > 600 && y < 800) stage = 'product_picker'
+        else if (stage === 'product_favorit_empty' && x > 500 && y < 550) stage = 'product_semua_results'
+        else if (stage === 'product_semua_results' && y > 850) stage = 'product_confirm_sheet'
+        else if (stage === 'product_confirm_sheet' && y > 2000) stage = 'posting_with_product'
+        else if (stage === 'posting_with_caption' && y > 2000) stage = 'published'
+      }
+      if (toolName === 'mobile_type_keys') {
+        const text = String(args.text ?? '')
+        typed.push(text)
+        if (stage === 'product_picker') stage = 'product_favorit_empty'
+        else if (stage === 'posting_with_product') stage = 'posting_with_caption'
+      }
+      return { content: [{ type: 'text', text: 'ok' }] }
+    }
+
+    const driver = createDefaultMobileMcpUploadDriver(invoker, { stepDelayMs: 0, stepJitterMs: 0 })
+    const res = await driver(makeJob('shopee'), makeStaged())
+    expect(res).toEqual(
+      expect.objectContaining({
+        outcome: 'published',
+        publishedUrl: 'https://shopee.co.id/universal-link/video/abc',
+      }),
+    )
+    expect(typed).toEqual([
+      'Odette Oversized Shirt',
+      'This is how to style the Odette Oversized Shirt in Black',
+    ])
+    expect(tappedLabels.some((item) => item.startsWith('product_favorit_empty'))).toBe(true)
+    expect(tappedLabels.some((item) => item.startsWith('product_confirm_sheet'))).toBe(true)
+  })
+
+  it('runs TikTok Videos tab (skipping Camera tile) + Link -> Product showcase search + invisible modal + Edit Anchor + Post', async () => {
+    let stage = 'home'
+    const typed: string[] = []
+    let usedRatioTap = false
+
+    const screenMap: Record<string, unknown[]> = {
+      home: [
+        { type: 'TextView', text: '@sliceoflivou', identifier: 'com.ss.android.ugc.trill:id/taw', coordinates: { x: 540, y: 420, width: 240, height: 50 } },
+        { type: 'Button', text: '', label: 'Create', identifier: 'com.ss.android.ugc.trill:id/osa', coordinates: { x: 432, y: 2085, width: 216, height: 129 } },
+      ],
+      picker_all: [
+        { type: 'FrameLayout', text: '', label: 'Videos', coordinates: { x: 246, y: 209, width: 247, height: 118 } },
+      ],
+      picker_videos: [
+        { type: 'FrameLayout', text: '', label: 'Camera', identifier: 'com.ss.android.ugc.trill:id/cam', coordinates: { x: 5, y: 332, width: 353, height: 353 } },
+        { type: 'ImageView', text: '', label: '', identifier: 'com.ss.android.ugc.trill:id/p29', coordinates: { x: 364, y: 332, width: 353, height: 353 } },
+      ],
+      preview: [
+        { type: 'Button', text: 'Next', identifier: 'com.ss.android.ugc.trill:id/q5b', coordinates: { x: 550, y: 2056, width: 488, height: 116 } },
+      ],
+      editor: [
+        { type: 'LinearLayout', text: 'Next', identifier: 'com.ss.android.ugc.trill:id/q5i', coordinates: { x: 205, y: 2091, width: 843, height: 116 } },
+      ],
+      post_initial: [
+        { type: 'EditText', text: '', identifier: 'com.ss.android.ugc.trill:id/hhq', coordinates: { x: 42, y: 221, width: 639, height: 410 } },
+        { type: 'Button', text: 'Link', label: 'Link', identifier: 'com.ss.android.ugc.trill:id/e20', coordinates: { x: 0, y: 1203, width: 1080, height: 132 } },
+        { type: 'Button', text: 'Post', identifier: 'com.ss.android.ugc.trill:id/tr0', coordinates: { x: 550, y: 2056, width: 498, height: 126 } },
+      ],
+      link_sheet: [
+        { type: 'TextView', text: 'Product', identifier: 'com.ss.android.ugc.trill:id/tv_anchor', coordinates: { x: 173, y: 1855, width: 765, height: 50 } },
+        { type: 'TextView', text: 'LIVE Events', identifier: 'com.ss.android.ugc.trill:id/tv_anchor', coordinates: { x: 173, y: 2010, width: 765, height: 50 } },
+      ],
+      showcase_initial: [
+        { type: 'EditText', text: '', coordinates: { x: 126, y: 264, width: 912, height: 47 } },
+      ],
+      showcase_search_focus: [
+        { type: 'EditText', text: '', coordinates: { x: 205, y: 128, width: 833, height: 47 } },
+      ],
+      showcase_results: [
+        { type: 'EditText', text: 'Odette Oversized Shirt', coordinates: { x: 205, y: 128, width: 833, height: 47 } },
+        { type: 'ViewGroup', text: '', label: 'button_add_product', coordinates: { x: 744, y: 553, width: 294, height: 84 } },
+      ],
+      invisible_modal: [
+        { type: 'FrameLayout', text: '', identifier: 'android:id/content', coordinates: { x: 0, y: 0, width: 1080, height: 2340 } },
+      ],
+      edit_anchor: [
+        { type: 'EditText', text: 'LIVOU - Odette Oversized Shirt', label: 'edit_anchor_name_input', coordinates: { x: 42, y: 906, width: 972, height: 47 } },
+        { type: 'ViewGroup', text: '', label: ' edit_anchor_add_button', coordinates: { x: 42, y: 2046, width: 996, height: 126 } },
+      ],
+      post_with_product: [
+        { type: 'TextView', text: 'LIVOU - Odette Oversized Shirt', coordinates: { x: 115, y: 1246, width: 817, height: 50 } },
+        { type: 'EditText', text: '', identifier: 'com.ss.android.ugc.trill:id/hhq', coordinates: { x: 42, y: 221, width: 639, height: 410 } },
+        { type: 'Button', text: 'Post', identifier: 'com.ss.android.ugc.trill:id/tr0', coordinates: { x: 550, y: 2056, width: 498, height: 126 } },
+      ],
+      post_with_caption: [
+        { type: 'EditText', text: 'This is how to style the Odette Oversized Shirt in Black', identifier: 'com.ss.android.ugc.trill:id/hhq', coordinates: { x: 42, y: 221, width: 639, height: 410 } },
+        { type: 'Button', text: 'Post', identifier: 'com.ss.android.ugc.trill:id/tr0', coordinates: { x: 550, y: 2056, width: 498, height: 126 } },
+      ],
+      published: [
+        { type: 'TextView', text: 'Posted https://www.tiktok.com/@sliceoflivou/video/7500000000001', coordinates: { x: 100, y: 400, width: 600, height: 60 } },
+      ],
+    }
+
+    const calibration: MobileCalibrationConfig = {
+      version: 5,
+      updatedAt: '2026-12-13T00:00:00.000Z',
+      platforms: {
+        tiktok: {
+          updatedAt: '2026-12-13T00:00:00.000Z',
+          roles: { gallery: ['exact:Videos', 'exact:Video'] },
+        },
+      },
+    }
+
+    const invoker: MobileToolInvoker = async (_serial, toolName, args) => {
+      if (toolName === 'mobile_list_apps') {
+        return { content: [{ type: 'text', text: JSON.stringify(['com.ss.android.ugc.trill']) }] }
+      }
+      if (toolName === 'mobile_get_screen_size') {
+        return { content: [{ type: 'text', text: '1080x2340' }] }
+      }
+      if (toolName === 'mobile_list_elements_on_screen') {
+        return { content: [{ type: 'text', text: JSON.stringify(screenMap[stage] ?? []) }] }
+      }
+      if (toolName === 'mobile_click_on_screen_at_coordinates') {
+        const x = Number(args.x ?? 0)
+        const y = Number(args.y ?? 0)
+        if (stage === 'home') stage = 'picker_all'
+        else if (stage === 'picker_all') stage = 'picker_videos'
+        else if (stage === 'picker_videos') {
+          expect(x).toBeGreaterThan(360)
+          stage = 'preview'
+        } else if (stage === 'preview') stage = 'editor'
+        else if (stage === 'editor') stage = 'post_initial'
+        else if (stage === 'post_initial') stage = 'link_sheet'
+        else if (stage === 'link_sheet') stage = 'showcase_initial'
+        else if (stage === 'showcase_initial') stage = 'showcase_search_focus'
+        else if (stage === 'showcase_results') stage = 'invisible_modal'
+        else if (stage === 'invisible_modal') {
+          expect(x).toBe(540)
+          expect(y).toBe(1261)
+          usedRatioTap = true
+          stage = 'edit_anchor'
+        } else if (stage === 'edit_anchor') stage = 'post_with_product'
+        else if (stage === 'post_with_caption') stage = 'published'
+      }
+      if (toolName === 'mobile_type_keys') {
+        typed.push(String(args.text ?? ''))
+        if (stage === 'showcase_search_focus') stage = 'showcase_results'
+        else if (stage === 'post_with_product') stage = 'post_with_caption'
+      }
+      return { content: [{ type: 'text', text: 'ok' }] }
+    }
+
+    const driver = createDefaultMobileMcpUploadDriver(invoker, {
+      stepDelayMs: 0,
+      stepJitterMs: 0,
+      getCalibration: () => calibration,
+    })
+    const res = await driver(makeJob('tiktok'), makeStaged())
+    expect(usedRatioTap).toBe(true)
+    expect(typed).toEqual([
+      'Odette Oversized Shirt',
+      'This is how to style the Odette Oversized Shirt in Black',
+    ])
+    expect(res).toEqual(
+      expect.objectContaining({
+        outcome: 'published',
+        publishedUrl: 'https://www.tiktok.com/@sliceoflivou/video/7500000000001',
+      }),
+    )
+  })
+
+  it('switches Instagram composer to REEL, skips Open camera tile, dismisses Edits/reuse overlays, shares via share_button, and sends self-comment', async () => {
+    let stage = 'home'
+    const typed: string[] = []
+
+    const screenMap: Record<string, unknown[]> = {
+      home: [
+        { type: 'TextView', text: 'sliceoflivou', identifier: 'com.instagram.android:id/action_bar_title', coordinates: { x: 80, y: 90, width: 200, height: 48 } },
+        { type: 'ImageView', text: '', label: 'Create', identifier: 'com.instagram.android:id/action_bar_left_button', coordinates: { x: 0, y: 83, width: 127, height: 147 } },
+      ],
+      post_picker: [
+        { type: 'TextView', text: 'REEL', label: 'REEL', identifier: 'com.instagram.android:id/cam_dest_clips', coordinates: { x: 826, y: 2088, width: 164, height: 93 } },
+      ],
+      reel_picker: [
+        { type: 'Button', text: '', label: 'Open camera', identifier: 'com.instagram.android:id/gallery_grid_item_thumbnail', coordinates: { x: 5, y: 511, width: 353, height: 627 } },
+        { type: 'Button', text: '', label: 'Unselected Video thumbnail created on December 13, 2026', identifier: 'com.instagram.android:id/gallery_grid_item_thumbnail', coordinates: { x: 5, y: 1775, width: 353, height: 439 } },
+      ],
+      editor_with_sheet: [
+        { type: 'Button', text: '', label: 'Close sheet', identifier: 'com.instagram.android:id/compose_bottom_sheet_container', coordinates: { x: 0, y: 0, width: 1080, height: 1551 } },
+        { type: 'Button', text: 'Next', label: 'Next', identifier: 'com.instagram.android:id/clips_right_action_button', coordinates: { x: 837, y: 2091, width: 211, height: 123 } },
+      ],
+      editor_clean: [
+        { type: 'Button', text: 'Next', label: 'Next', identifier: 'com.instagram.android:id/clips_right_action_button', coordinates: { x: 837, y: 2091, width: 211, height: 123 } },
+      ],
+      new_reel_reuse_popup: [
+        { type: 'Button', text: 'OK', label: 'OK', identifier: 'com.instagram.android:id/bb_primary_action_container', coordinates: { x: 42, y: 1864, width: 996, height: 116 } },
+        { type: 'EditText', text: '', label: 'Write a caption', identifier: 'com.instagram.android:id/caption_input_text_view', coordinates: { x: 42, y: 1045, width: 996, height: 126 } },
+      ],
+      new_reel_caption: [
+        { type: 'EditText', text: '', label: 'Write a caption', identifier: 'com.instagram.android:id/caption_input_text_view', coordinates: { x: 42, y: 1045, width: 996, height: 126 } },
+        { type: 'Button', text: 'Next', label: 'Next', identifier: 'com.instagram.android:id/share_button', coordinates: { x: 561, y: 2045, width: 477, height: 116 } },
+      ],
+      new_reel_captioned: [
+        { type: 'EditText', text: 'This is how to style the Odette Oversized Shirt in Black', label: 'Write a caption', identifier: 'com.instagram.android:id/caption_input_text_view', coordinates: { x: 42, y: 1045, width: 996, height: 126 } },
+        { type: 'Button', text: 'Next', label: 'Next', identifier: 'com.instagram.android:id/share_button', coordinates: { x: 561, y: 2045, width: 477, height: 116 } },
+      ],
+      published: [
+        { type: 'TextView', text: 'Posted https://www.instagram.com/reel/Cxyz123/', coordinates: { x: 100, y: 300, width: 500, height: 60 } },
+        { type: 'Button', text: '', label: 'Comment', identifier: 'com.instagram.android:id/row_feed_button_comment', coordinates: { x: 162, y: 1748, width: 63, height: 121 } },
+      ],
+      comment_sheet: [
+        { type: 'EditText', text: '', identifier: 'com.instagram.android:id/layout_comment_thread_edittext_multiline', coordinates: { x: 148, y: 2109, width: 685, height: 95 } },
+      ],
+      comment_typed: [
+        { type: 'EditText', text: 'Shopee: https://shopee.co.id/...', identifier: 'com.instagram.android:id/layout_comment_thread_edittext_multiline', coordinates: { x: 148, y: 1269, width: 685, height: 95 } },
+        { type: 'ImageView', text: '', label: 'Post', identifier: 'com.instagram.android:id/layout_comment_thread_post_button_icon', coordinates: { x: 911, y: 1280, width: 121, height: 74 } },
+      ],
+      comment_done: [
+        { type: 'TextView', text: 'sliceoflivou', coordinates: { x: 80, y: 200, width: 200, height: 40 } },
+      ],
+    }
+
+    const invoker: MobileToolInvoker = async (_serial, toolName, args) => {
+      if (toolName === 'mobile_list_apps') {
+        return { content: [{ type: 'text', text: JSON.stringify(['com.instagram.android']) }] }
+      }
+      if (toolName === 'mobile_list_elements_on_screen') {
+        return { content: [{ type: 'text', text: JSON.stringify(screenMap[stage] ?? []) }] }
+      }
+      if (toolName === 'mobile_click_on_screen_at_coordinates') {
+        const y = Number(args.y ?? 0)
+        if (stage === 'home') stage = 'post_picker'
+        else if (stage === 'post_picker') stage = 'reel_picker'
+        else if (stage === 'reel_picker') {
+          expect(y).toBeGreaterThan(1500)
+          stage = 'editor_with_sheet'
+        } else if (stage === 'editor_with_sheet') stage = 'editor_clean'
+        else if (stage === 'editor_clean') stage = 'new_reel_reuse_popup'
+        else if (stage === 'new_reel_reuse_popup') stage = 'new_reel_caption'
+        else if (stage === 'new_reel_captioned') stage = 'published'
+        else if (stage === 'published') stage = 'comment_sheet'
+        else if (stage === 'comment_typed') stage = 'comment_done'
+      }
+      if (toolName === 'mobile_type_keys') {
+        typed.push(String(args.text ?? ''))
+        if (stage === 'new_reel_caption') stage = 'new_reel_captioned'
+        else if (stage === 'comment_sheet') stage = 'comment_typed'
+      }
+      return { content: [{ type: 'text', text: 'ok' }] }
+    }
+
+    const driver = createDefaultMobileMcpUploadDriver(invoker, { stepDelayMs: 0, stepJitterMs: 0 })
+    const res = await driver(
+      makeJob('instagram', { commentText: 'Link Shopee: https://shopee.co.id/odette' }),
+      makeStaged(),
+    )
+    expect(typed).toEqual([
+      'This is how to style the Odette Oversized Shirt in Black',
+      'Link Shopee: https://shopee.co.id/odette',
+    ])
+    expect(res).toEqual(
+      expect.objectContaining({
+        outcome: 'published',
+        publishedUrl: 'https://www.instagram.com/reel/Cxyz123/',
+        commentOutcome: expect.objectContaining({ status: 'posted' }),
+      }),
+    )
+  })
+})

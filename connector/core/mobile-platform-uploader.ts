@@ -697,25 +697,47 @@ function extractPublishedUrl(
 
 const CREATE_PATTERNS: Record<ClaimedMobileUploadJob['platform'], readonly RegExp[]> = {
   tiktok: [/com\.ss\.android\.ugc\.trill:id\/osa\b/, /\b(create|upload|post|buat|unggah)\b/, /\bcreate_post\b/, /(?:^|\s)\+(?:\s|$)/],
-  instagram: [/\b(create|new post|reel|buat|postingan baru)\b/, /\bcreation_tab\b/, /(?:^|\s)\+(?:\s|$)/],
+  instagram: [
+    /com\.instagram\.android:id\/action_bar_left_button\b/,
+    /\b(create\s+a\s+reel|create|new post|reel|buat|postingan baru)\b/,
+    /\bcreation_tab\b/,
+    /(?:^|\s)\+(?:\s|$)/,
+  ],
   facebook: [/\b(what'?s on your mind|apa yang anda pikirkan|create post|buat postingan|reel|create)\b/],
-  shopee: [/\b(create|upload|buat video|buat|unggah|post|shopee video)\b/, /(?:^|\s)\+(?:\s|$)/],
+  shopee: [
+    /\bclick\s+top\s+right\s+create\s+icon\b/,
+    /\btab_bar_button_video_and_live\b/,
+    /\b(live\s*&\s*video|create|upload|buat video|buat|unggah|post|shopee video)\b/,
+    /(?:^|\s)\+(?:\s|$)/,
+  ],
 }
 
 const STORY_CREATE_EXCLUDE_PATTERN = /\b(buat\s+story|create\s+story|buat\s+cerita|buat\s+catatan)\b/i
 
 const GALLERY_ENTRY_PATTERNS: readonly RegExp[] = [
+  /com\.shopee\.id:id\/(?:ll_gallery_entrance|tv_gallery_entrance)\b/,
   /\b(upload|unggah|gallery|galeri|album|livouupload|photo\/video|foto\/video|foto\s+atau\s+video|photo\s+or\s+video)\b/,
 ]
 
-const NEXT_PATTERNS: readonly RegExp[] = [/\b(next|berikutnya|lanjut|selanjutnya|continue|done|selesai)\b/]
+const NEXT_PATTERNS: readonly RegExp[] = [
+  /com\.shopee\.id:id\/(?:tv_pick_top_next|tv_compress)\b/,
+  /com\.ss\.android\.ugc\.trill:id\/(?:q5b|q5i|q5k)\b/,
+  /com\.instagram\.android:id\/clips_right_action_button\b/,
+  /\b(next|berikutnya|lanjutkan|lanjut|selanjutnya|continue|done|selesai)\b/,
+]
 
 const CAPTION_PATTERNS: readonly RegExp[] = [
+  /com\.shopee\.id\.dfpluginshopee16:id\/et_caption\b/,
+  /com\.ss\.android\.ugc\.trill:id\/hhq\b/,
+  /com\.instagram\.android:id\/caption_input_text_view\b/,
   /\b(caption|description|deskripsi|keterangan|write a caption|tulis keterangan|tambahkan deskripsi|apa yang anda pikirkan|what'?s on your mind|caption_input|desc_editor|post_desc|edittext)\b/,
   /:id\/desc\b/,
 ]
 
 const PUBLISH_PATTERNS: readonly RegExp[] = [
+  /com\.shopee\.id\.dfpluginshopee16:id\/btn_post\b/,
+  /com\.ss\.android\.ugc\.trill:id\/tr0\b/,
+  /com\.instagram\.android:id\/share_button\b/,
   /\b(publish|terbitkan|posting|unggah sekarang|bagikan sekarang|post now|share now|post|share|bagikan|kirim)\b/,
 ]
 
@@ -733,7 +755,9 @@ const MORE_MENU_PATTERNS: readonly RegExp[] = [
 ]
 
 const ADD_PRODUCT_LINK_PATTERNS: readonly RegExp[] = [
-  /\b(tambahkan link|tambah tautan|add link|add product|tambah produk|tautkan produk|link product|keranjang kuning|keranjang|etalase|produk affiliate|showcase)\b/,
+  /com\.shopee\.id\.dfpluginshopee16:id\/(?:add_product_panel_view|tv_add_product_title|tv_add_more)\b/,
+  /com\.ss\.android\.ugc\.trill:id\/(?:e20|zyf)\b/,
+  /\b(tambahkan link|tambah tautan|add link|add product|tambah produk|tambah lainnya|tautkan produk|link product|keranjang kuning|keranjang|etalase|produk affiliate|showcase)\b/,
 ]
 
 const EDIT_OR_ADD_LINK_PATTERNS: readonly RegExp[] = [
@@ -746,6 +770,9 @@ const CART_SAVE_PATTERNS: readonly RegExp[] = [
 ]
 
 const POPUP_DISMISS_PATTERNS: readonly RegExp[] = [
+  /com\.shopee\.id:id\/btn_next\b/,
+  /com\.instagram\.android:id\/bb_primary_action_container\b/,
+  /\bclose\s+sheet\b/,
   /\b(not now|nanti saja|lain kali|jangan sekarang|skip|lewati|dismiss|got it|mengerti|allow while using|saat aplikasi digunakan|izinkan)\b/,
 ]
 
@@ -779,6 +806,7 @@ const COMMENT_INPUT_PATTERNS: readonly RegExp[] = [
 ]
 
 const COMMENT_SEND_PATTERNS: readonly RegExp[] = [
+  /com\.instagram\.android:id\/layout_comment_thread_post_button_icon\b/,
   /\b(row_thread_composer_button_send|comment_post_button|send_button|post_comment)\b/,
   /\b(post|kirim|send|posting|balas|reply)\b/,
 ]
@@ -856,6 +884,79 @@ function findProfilePostTile(elements: readonly ScreenElement[]): ScreenElement 
   }
   const candidates = elements.filter((element) => !isProfileTabHeader(element))
   return findElement(candidates, PROFILE_POST_TILE_PATTERNS)
+}
+
+const CAMERA_GALLERY_TILE_PATTERN = /(?:open\s+camera|^camera$|^kamera$)/i
+
+function isCameraGalleryTile(element: ScreenElement): boolean {
+  return CAMERA_GALLERY_TILE_PATTERN.test(`${element.text.trim()} ${element.label.trim()}`.trim())
+}
+
+function findFirstGalleryVideo(
+  elements: readonly ScreenElement[],
+  platform: ClaimedMobileUploadJob['platform'],
+  mediaPatterns: readonly RegExp[],
+): ScreenElement | null {
+  const candidates = elements.filter((element) => isTappable(element) && !isCameraGalleryTile(element))
+  const exactFile = findElement(candidates, mediaPatterns.slice(0, 2))
+  if (exactFile) return exactFile
+
+  if (platform === 'instagram') {
+    const videoThumb = candidates.find(
+      (element) =>
+        /com\.instagram\.android:id\/gallery_grid_item_thumbnail\b/i.test(element.identifier) &&
+        /\bvideo\b/i.test(element.label),
+    )
+    if (videoThumb) return videoThumb
+    const anyThumb = candidates.find((element) =>
+      /com\.instagram\.android:id\/gallery_grid_item_thumbnail\b/i.test(element.identifier),
+    )
+    if (anyThumb) return anyThumb
+  }
+
+  if (platform === 'tiktok') {
+    const tikTokTile = candidates.find((element) =>
+      /com\.ss\.android\.ugc\.trill:id\/p29\b/i.test(element.identifier),
+    )
+    if (tikTokTile) return tikTokTile
+  }
+
+  if (platform === 'shopee') {
+    const shopeeTile = candidates.find((element) =>
+      /com\.shopee\.id:id\/(?:iv_picture|ll_check)\b/i.test(element.identifier),
+    )
+    if (shopeeTile) return shopeeTile
+  }
+
+  return findElement(candidates, mediaPatterns.slice(2))
+}
+
+function parseScreenDimensions(rawText: string): { width: number; height: number } {
+  try {
+    const parsed = JSON.parse(rawText.trim()) as { width?: unknown; height?: unknown }
+    if (
+      typeof parsed.width === 'number' &&
+      Number.isFinite(parsed.width) &&
+      parsed.width > 100 &&
+      typeof parsed.height === 'number' &&
+      Number.isFinite(parsed.height) &&
+      parsed.height > 100
+    ) {
+      return { width: parsed.width, height: parsed.height }
+    }
+  } catch {
+    // Fall through to text size pattern matching.
+  }
+  const match = /(\d{3,4})\s*[x×]\s*(\d{3,4})/i.exec(rawText)
+  if (match?.[1] && match[2]) {
+    return { width: Number(match[1]), height: Number(match[2]) }
+  }
+  const widthMatch = /"width"\s*:\s*(\d{3,4})/i.exec(rawText)
+  const heightMatch = /"height"\s*:\s*(\d{3,4})/i.exec(rawText)
+  if (widthMatch?.[1] && heightMatch?.[1]) {
+    return { width: Number(widthMatch[1]), height: Number(heightMatch[1]) }
+  }
+  return { width: 1080, height: 2340 }
 }
 
 function findCommentInput(
@@ -1008,6 +1109,40 @@ export function createDefaultMobileMcpUploadDriver(
     if (stepDelayMs <= 0 && stepJitterMs <= 0) return Promise.resolve()
     const jitter = stepJitterMs > 0 ? Math.floor(rng() * (stepJitterMs + 1)) : 0
     return delay(stepDelayMs + jitter, signal)
+  }
+
+  async function waitAtLeast(minMs: number, signal?: AbortSignal): Promise<void> {
+    if (stepDelayMs <= 0) return
+    await delay(Math.max(stepDelayMs, minMs), signal)
+  }
+
+  async function dismissKnownOverlayIfPresent(
+    serial: string,
+    elements: ScreenElement[],
+    platform: ClaimedMobileUploadJob['platform'],
+    signal?: AbortSignal,
+  ): Promise<ScreenElement[]> {
+    const overlayDismiss =
+      platform === 'instagram'
+        ? elements.find(
+            (el) =>
+              isTappable(el) &&
+              (/^\s*close\s+sheet\s*$/i.test(el.label) ||
+                /com\.instagram\.android:id\/bb_primary_action_container\b/i.test(el.identifier)),
+          )
+        : platform === 'shopee'
+          ? elements.find(
+              (el) =>
+                isTappable(el) &&
+                /com\.shopee\.id:id\/btn_next\b/i.test(el.identifier) &&
+                elements.some((other) => /fl_education_tips|kualitas upload/i.test(elementHaystack(other))),
+            )
+          : undefined
+    if (!overlayDismiss) return elements
+    const dismissRes = await tapElement(serial, overlayDismiss, signal).catch(() => null)
+    if (!dismissRes || dismissRes.isError) return elements
+    await stepPause(signal)
+    return inspectScreen(serial, signal)
   }
 
   async function tapElement(
@@ -1174,6 +1309,375 @@ export function createDefaultMobileMcpUploadDriver(
       return { ok: false, elements, mismatchedHandle: remainingMismatch }
     }
     return { ok: true, elements, switched: true }
+  }
+
+  async function attachShopeeProductsBeforePublish(
+    serial: string,
+    initialElements: ScreenElement[],
+    productNames: readonly string[],
+    calibration: MobileCalibrationConfig | undefined,
+    signal?: AbortSignal,
+  ): Promise<
+    | { ok: true; elements: ScreenElement[]; attachedCount: number }
+    | { ok: false; failureCode: string; failureMessage: string }
+  > {
+    let elements = initialElements
+    let attachedCount = 0
+
+    for (let index = 0; index < productNames.length; index += 1) {
+      const productName = productNames[index]?.trim() ?? ''
+      if (!productName) continue
+
+      const entry =
+        index === 0
+          ? findCalibratedElement(elements, 'shopee', 'cartAddLink', ADD_PRODUCT_LINK_PATTERNS, calibration)
+          : elements.find(
+              (el) =>
+                isTappable(el) &&
+                (/com\.shopee\.id\.dfpluginshopee16:id\/tv_add_more\b/i.test(el.identifier) ||
+                  /tambah\s+lainnya/i.test(`${el.text} ${el.label}`)),
+            ) ?? findCalibratedElement(elements, 'shopee', 'cartAddLink', ADD_PRODUCT_LINK_PATTERNS, calibration)
+
+      if (!entry) {
+        if (index === 0) return { ok: true, elements, attachedCount: 0 }
+        return {
+          ok: false,
+          failureCode: 'cart_attach_failed',
+          failureMessage: 'Tombol Tambah Lainnya tidak ditemukan untuk produk Shopee berikutnya',
+        }
+      }
+
+      const tapEntry = await tapElement(serial, entry, signal)
+      if (tapEntry.isError) {
+        return {
+          ok: false,
+          failureCode: 'cart_attach_failed',
+          failureMessage: 'Gagal membuka pemilih produk Shopee Video',
+        }
+      }
+      await waitAtLeast(1500, signal)
+      elements = await inspectScreen(serial, signal)
+
+      const searchInput = elements.find(
+        (el) => isTappable(el) && /edittext/i.test(el.type) && (el.y ?? 0) < 550,
+      )
+      if (!searchInput) {
+        return {
+          ok: false,
+          failureCode: 'cart_attach_failed',
+          failureMessage: 'Kolom pencarian produk Shopee tidak ditemukan',
+        }
+      }
+
+      const tapSearch = await tapElement(serial, searchInput, signal)
+      if (tapSearch.isError) {
+        return {
+          ok: false,
+          failureCode: 'cart_attach_failed',
+          failureMessage: 'Gagal memfokuskan kolom pencarian produk Shopee',
+        }
+      }
+      const typeSearch = await invokeTool(
+        serial,
+        'mobile_type_keys',
+        { text: productName, submit: true },
+        signal,
+      )
+      if (typeSearch.isError) {
+        return {
+          ok: false,
+          failureCode: 'cart_attach_failed',
+          failureMessage: `Gagal mencari produk "${productName}" di Shopee`,
+        }
+      }
+      await waitAtLeast(2000, signal)
+      elements = await inspectScreen(serial, signal)
+
+      const normalizedQuery = productName.toLowerCase()
+      const hasMatchingTitle = (list: readonly ScreenElement[]) =>
+        list.some((el) => `${el.text} ${el.label}`.toLowerCase().includes(normalizedQuery) && (el.y ?? 0) > 500)
+      const hasNoResults = elements.some((el) => /hasil\s+tidak\s+ditemukan/i.test(`${el.text} ${el.label}`))
+      if (hasNoResults || !hasMatchingTitle(elements)) {
+        const semuaTab = elements.find(
+          (el) =>
+            isTappable(el) &&
+            /^(?:semua|all)$/i.test(el.text.trim() || el.label.trim()) &&
+            (el.y ?? 0) < 550,
+        )
+        if (semuaTab) {
+          await tapElement(serial, semuaTab, signal).catch(() => {})
+          await waitAtLeast(2000, signal)
+          elements = await inspectScreen(serial, signal)
+        }
+      }
+
+      const titleMatch = elements.find(
+        (el) => `${el.text} ${el.label}`.toLowerCase().includes(normalizedQuery) && (el.y ?? 0) > 500,
+      )
+      const tambahButtons = elements.filter(
+        (el) => isTappable(el) && /^tambah$/i.test(el.text.trim() || el.label.trim()) && (el.y ?? 0) > 500,
+      )
+      const targetTambah =
+        titleMatch && tambahButtons.length > 0
+          ? [...tambahButtons].sort(
+              (a, b) =>
+                Math.abs((a.y ?? 0) - (titleMatch.y ?? 0)) - Math.abs((b.y ?? 0) - (titleMatch.y ?? 0)),
+            )[0]
+          : tambahButtons[0]
+
+      if (!targetTambah) {
+        return {
+          ok: false,
+          failureCode: 'cart_attach_failed',
+          failureMessage: `Produk "${productName}" atau tombol Tambah tidak ditemukan di Shopee`,
+        }
+      }
+
+      const tapTambah = await tapElement(serial, targetTambah, signal)
+      if (tapTambah.isError) {
+        return {
+          ok: false,
+          failureCode: 'cart_attach_failed',
+          failureMessage: `Gagal menekan Tambah untuk "${productName}" di Shopee`,
+        }
+      }
+      await waitAtLeast(1500, signal)
+      elements = await inspectScreen(serial, signal)
+
+      const confirmSheetBtn =
+        elements.find(
+          (el) => isTappable(el) && /^(?:selesai|simpan|konfirmasi)$/i.test(el.text.trim() || el.label.trim()),
+        ) ?? findCalibratedElement(elements, 'shopee', 'cartSave', CART_SAVE_PATTERNS, calibration)
+
+      if (!confirmSheetBtn) {
+        return {
+          ok: false,
+          failureCode: 'cart_attach_failed',
+          failureMessage: 'Tombol Selesai pada lembar Ubah Informasi Produk Shopee tidak ditemukan',
+        }
+      }
+
+      const tapConfirm = await tapElement(serial, confirmSheetBtn, signal)
+      if (tapConfirm.isError) {
+        return {
+          ok: false,
+          failureCode: 'cart_attach_failed',
+          failureMessage: 'Gagal menyimpan produk ke keranjang Shopee Video',
+        }
+      }
+      await waitAtLeast(1500, signal)
+      elements = await inspectScreen(serial, signal)
+
+      const backOnComposer = Boolean(
+        findCalibratedElement(elements, 'shopee', 'publish', PUBLISH_PATTERNS, calibration) ||
+          findCalibratedElement(elements, 'shopee', 'caption', CAPTION_PATTERNS, calibration),
+      )
+      if (!backOnComposer) {
+        return {
+          ok: false,
+          failureCode: 'cart_attach_failed',
+          failureMessage: 'Layar Posting Shopee tidak muncul kembali setelah memilih produk',
+        }
+      }
+      attachedCount += 1
+    }
+
+    return { ok: true, elements, attachedCount }
+  }
+
+  async function attachTikTokProductsBeforePublish(
+    serial: string,
+    initialElements: ScreenElement[],
+    productNames: readonly string[],
+    calibration: MobileCalibrationConfig | undefined,
+    signal?: AbortSignal,
+  ): Promise<
+    | { ok: true; elements: ScreenElement[]; attachedCount: number }
+    | { ok: false; failureCode: string; failureMessage: string }
+  > {
+    let elements = initialElements
+    let attachedCount = 0
+
+    for (const rawName of productNames) {
+      const productName = rawName.trim()
+      if (!productName) continue
+
+      const linkEntry =
+        findCalibratedElement(elements, 'tiktok', 'cartAddLink', ADD_PRODUCT_LINK_PATTERNS, calibration) ??
+        elements.find(
+          (el) =>
+            isTappable(el) &&
+            (/com\.ss\.android\.ugc\.trill:id\/(?:e20|zyf)\b/i.test(el.identifier) ||
+              /^(?:link|add\s+link|tambahkan\s+tautan)$/i.test(el.text.trim() || el.label.trim())),
+        )
+
+      if (!linkEntry) {
+        if (attachedCount === 0) return { ok: true, elements, attachedCount: 0 }
+        return {
+          ok: false,
+          failureCode: 'cart_attach_failed',
+          failureMessage: 'Menu Link keranjang TikTok tidak ditemukan untuk produk berikutnya',
+        }
+      }
+
+      const tapLink = await tapElement(serial, linkEntry, signal)
+      if (tapLink.isError) {
+        return {
+          ok: false,
+          failureCode: 'cart_attach_failed',
+          failureMessage: 'Gagal membuka menu Link pada layar Post TikTok',
+        }
+      }
+      await stepPause(signal)
+      elements = await inspectScreen(serial, signal)
+
+      const productOption = elements.find(
+        (el) =>
+          isTappable(el) &&
+          (/^(?:product|produk)$/i.test(el.text.trim() || el.label.trim()) ||
+            (/com\.ss\.android\.ugc\.trill:id\/b9h\b/i.test(el.identifier) &&
+              /product|produk/i.test(`${el.text} ${el.label}`))),
+      )
+      if (!productOption) {
+        await invokeTool(serial, 'mobile_press_button', { button: 'BACK' }, signal).catch(() => {})
+        await stepPause(signal)
+        elements = await inspectScreen(serial, signal)
+        return {
+          ok: false,
+          failureCode: 'tiktok_product_link_unavailable',
+          failureMessage: 'Opsi keranjang Product tidak tersedia pada menu Link akun TikTok ini',
+        }
+      }
+
+      const tapProductOption = await tapElement(serial, productOption, signal)
+      if (tapProductOption.isError) {
+        return {
+          ok: false,
+          failureCode: 'cart_attach_failed',
+          failureMessage: 'Gagal membuka pemilih produk showcase TikTok',
+        }
+      }
+      await waitAtLeast(2000, signal)
+      elements = await inspectScreen(serial, signal)
+
+      const initialSearch = elements.find((el) => isTappable(el) && /edittext/i.test(el.type))
+      if (!initialSearch) {
+        return {
+          ok: false,
+          failureCode: 'cart_attach_failed',
+          failureMessage: 'Kolom pencarian showcase produk TikTok tidak ditemukan',
+        }
+      }
+
+      await tapElement(serial, initialSearch, signal)
+      await waitAtLeast(1500, signal)
+      elements = await inspectScreen(serial, signal)
+
+      const activeSearch = elements.find((el) => isTappable(el) && /edittext/i.test(el.type))
+      if (activeSearch) {
+        await tapElement(serial, activeSearch, signal).catch(() => {})
+      }
+      const typeSearch = await invokeTool(
+        serial,
+        'mobile_type_keys',
+        { text: productName, submit: true },
+        signal,
+      )
+      if (typeSearch.isError) {
+        return {
+          ok: false,
+          failureCode: 'cart_attach_failed',
+          failureMessage: `Gagal mencari produk "${productName}" di showcase TikTok`,
+        }
+      }
+      await waitAtLeast(2500, signal)
+      elements = await inspectScreen(serial, signal)
+
+      const addButtons = elements
+        .filter(
+          (el) =>
+            isTappable(el) &&
+            (/button_add_product/i.test(el.label) || /^\s*add\s*$/i.test(el.label) || /^\s*add\s*$/i.test(el.text)),
+        )
+        .sort((a, b) => (a.y ?? 0) - (b.y ?? 0))
+
+      const topAddButton = addButtons[0]
+      if (!topAddButton) {
+        return {
+          ok: false,
+          failureCode: 'cart_attach_failed',
+          failureMessage: `Tombol Add untuk produk "${productName}" tidak ditemukan di showcase TikTok`,
+        }
+      }
+
+      const tapAddProduct = await tapElement(serial, topAddButton, signal)
+      if (tapAddProduct.isError) {
+        return {
+          ok: false,
+          failureCode: 'cart_attach_failed',
+          failureMessage: `Gagal menekan Add pada produk "${productName}" di TikTok`,
+        }
+      }
+      await waitAtLeast(1500, signal)
+      elements = await inspectScreen(serial, signal)
+
+      if (!elements.some((el) => /edit_anchor_/i.test(el.label))) {
+        const sizeRes = await invokeTool(serial, 'mobile_get_screen_size', {}, signal).catch(() => null)
+        const { width, height } = parseScreenDimensions(sizeRes ? extractResultText(sizeRes) : '')
+        await invokeTool(
+          serial,
+          'mobile_click_on_screen_at_coordinates',
+          { x: Math.round(width * 0.5), y: Math.round(height * 0.539) },
+          signal,
+        )
+        await waitAtLeast(1500, signal)
+        elements = await inspectScreen(serial, signal)
+      }
+
+      if (stepDelayMs > 0 && elements.some((el) => /edit_anchor_name_input/i.test(el.label))) {
+        await invokeTool(serial, 'mobile_press_button', { button: 'BACK' }, signal).catch(() => {})
+        await waitAtLeast(1000, signal)
+        elements = await inspectScreen(serial, signal)
+      }
+
+      const confirmAnchorBtn =
+        elements.find((el) => isTappable(el) && /edit_anchor_add_button/i.test(el.label)) ??
+        findCalibratedElement(elements, 'tiktok', 'cartSave', CART_SAVE_PATTERNS, calibration)
+
+      if (!confirmAnchorBtn) {
+        return {
+          ok: false,
+          failureCode: 'cart_attach_failed',
+          failureMessage: 'Tombol konfirmasi Edit Product Anchor TikTok tidak ditemukan',
+        }
+      }
+
+      const tapConfirmAnchor = await tapElement(serial, confirmAnchorBtn, signal)
+      if (tapConfirmAnchor.isError) {
+        return {
+          ok: false,
+          failureCode: 'cart_attach_failed',
+          failureMessage: 'Gagal menyimpan produk keranjang kuning TikTok',
+        }
+      }
+      await waitAtLeast(1500, signal)
+      elements = await inspectScreen(serial, signal)
+
+      const backOnPostScreen = Boolean(
+        findCalibratedElement(elements, 'tiktok', 'publish', PUBLISH_PATTERNS, calibration) ||
+          findCalibratedElement(elements, 'tiktok', 'caption', CAPTION_PATTERNS, calibration),
+      )
+      if (!backOnPostScreen) {
+        return {
+          ok: false,
+          failureCode: 'cart_attach_failed',
+          failureMessage: 'Layar Post TikTok tidak muncul kembali setelah memilih produk',
+        }
+      }
+      attachedCount += 1
+    }
+
+    return { ok: true, elements, attachedCount }
   }
 
   async function capturePublishedPermalink(
@@ -1968,6 +2472,36 @@ export function createDefaultMobileMcpUploadDriver(
         /\blivouupload\b/,
         /\b(media_item|gallery_item|thumbnail|video_item|photo_item|select_media)\b/,
       ]
+      if (
+        job.platform === 'shopee' &&
+        !findFirstGalleryVideo(elements, 'shopee', mediaPatterns) &&
+        !findCalibratedElement(elements, 'shopee', 'gallery', GALLERY_ENTRY_PATTERNS, calibration)
+      ) {
+        const secondaryCreate = findCreateButton(elements, 'shopee', calibration)
+        if (secondaryCreate) {
+          const tapSecondCreate = await tapElement(job.deviceSerial, secondaryCreate, signal)
+          if (tapSecondCreate.isError) {
+            return withScreenshot(
+              'failed',
+              'create_tap_failed',
+              'Gagal menekan ikon buat Shopee Video setelah membuka tab Live & Video',
+            )
+          }
+          await stepPause(signal)
+          elements = await inspectScreen(job.deviceSerial, signal)
+        }
+      }
+      if (job.platform === 'instagram') {
+        const reelModeButton = elements.find(
+          (element) =>
+            isTappable(element) && /com\.instagram\.android:id\/cam_dest_clips\b/i.test(element.identifier),
+        )
+        if (reelModeButton) {
+          await tapElement(job.deviceSerial, reelModeButton, signal).catch(() => {})
+          await stepPause(signal)
+          elements = await inspectScreen(job.deviceSerial, signal)
+        }
+      }
       elements = await dismissBlockingPopupIfNeeded(
         job.deviceSerial,
         elements,
@@ -1977,7 +2511,7 @@ export function createDefaultMobileMcpUploadDriver(
         calibration,
       )
 
-      let mediaElement = findElement(elements, mediaPatterns)
+      let mediaElement = findFirstGalleryVideo(elements, job.platform, mediaPatterns)
       if (!mediaElement) {
         const galleryEntry = findCalibratedElement(
           elements,
@@ -1997,7 +2531,20 @@ export function createDefaultMobileMcpUploadDriver(
           }
           await stepPause(signal)
           elements = await inspectScreen(job.deviceSerial, signal)
-          mediaElement = findElement(elements, mediaPatterns)
+          if (job.platform === 'shopee') {
+            const videoTab = elements.find(
+              (element) =>
+                isTappable(element) &&
+                /^video$/i.test(element.text.trim() || element.label.trim()) &&
+                (element.y ?? 0) < 450,
+            )
+            if (videoTab) {
+              await tapElement(job.deviceSerial, videoTab, signal).catch(() => {})
+              await stepPause(signal)
+              elements = await inspectScreen(job.deviceSerial, signal)
+            }
+          }
+          mediaElement = findFirstGalleryVideo(elements, job.platform, mediaPatterns)
         }
       }
 
@@ -2014,7 +2561,8 @@ export function createDefaultMobileMcpUploadDriver(
         elements = await inspectScreen(job.deviceSerial, signal)
       }
 
-      for (let step = 0; step < 2; step += 1) {
+      for (let step = 0; step < 3; step += 1) {
+        elements = await dismissKnownOverlayIfPresent(job.deviceSerial, elements, job.platform, signal)
         elements = await dismissBlockingPopupIfNeeded(
           job.deviceSerial,
           elements,
@@ -2023,7 +2571,12 @@ export function createDefaultMobileMcpUploadDriver(
           job.platform,
           calibration,
         )
-        if (findCalibratedElement(elements, job.platform, 'publish', PUBLISH_PATTERNS, calibration)) break
+        if (
+          findCalibratedElement(elements, job.platform, 'publish', PUBLISH_PATTERNS, calibration) ||
+          findCalibratedElement(elements, job.platform, 'caption', CAPTION_PATTERNS, calibration)
+        ) {
+          break
+        }
         const nextButton = findCalibratedElement(
           elements,
           job.platform,
@@ -2042,6 +2595,31 @@ export function createDefaultMobileMcpUploadDriver(
         }
         await stepPause(signal)
         elements = await inspectScreen(job.deviceSerial, signal)
+      }
+
+      elements = await dismissKnownOverlayIfPresent(job.deviceSerial, elements, job.platform, signal)
+
+      if ((job.platform === 'shopee' || job.platform === 'tiktok') && job.productNames.length > 0) {
+        const attachResult =
+          job.platform === 'shopee'
+            ? await attachShopeeProductsBeforePublish(
+                job.deviceSerial,
+                elements,
+                job.productNames,
+                calibration,
+                signal,
+              )
+            : await attachTikTokProductsBeforePublish(
+                job.deviceSerial,
+                elements,
+                job.productNames,
+                calibration,
+                signal,
+              )
+        if (!attachResult.ok) {
+          return withScreenshot('failed', attachResult.failureCode, attachResult.failureMessage)
+        }
+        elements = attachResult.elements
       }
 
       if (job.caption.trim().length > 0) {
@@ -2072,6 +2650,11 @@ export function createDefaultMobileMcpUploadDriver(
               'failed',
               'caption_type_failed',
               'Gagal mengisi caption pada aplikasi HP',
+            )
+          }
+          if (stepDelayMs > 0) {
+            await invokeTool(job.deviceSerial, 'mobile_press_button', { button: 'BACK' }, signal).catch(
+              () => {},
             )
           }
           await stepPause(signal)
@@ -2106,7 +2689,27 @@ export function createDefaultMobileMcpUploadDriver(
       }
 
       await stepPause(signal)
-      const afterElements = await inspectScreen(job.deviceSerial, signal)
+      let afterElements = await inspectScreen(job.deviceSerial, signal)
+      if (job.platform === 'instagram') {
+        const finalShareBtn = afterElements.find(
+          (element) =>
+            isTappable(element) &&
+            !/save_draft/i.test(element.identifier) &&
+            /^(?:share|bagikan|terbitkan)$/i.test(element.text.trim() || element.label.trim()),
+        )
+        if (finalShareBtn) {
+          const shareTap = await tapElement(job.deviceSerial, finalShareBtn, signal)
+          if (shareTap.isError) {
+            return withScreenshot(
+              'uncertain',
+              'publish_outcome_uncertain',
+              'Tombol lanjut terbitkan Instagram sudah disentuh namun konfirmasi Share akhir gagal ditekan — cek profil HP sebelum kirim ulang',
+            )
+          }
+          await stepPause(signal)
+          afterElements = await inspectScreen(job.deviceSerial, signal)
+        }
+      }
       if (afterElements.some((element) => UPLOAD_ERROR_PATTERNS.some((p) => p.test(elementHaystack(element))))) {
         return withScreenshot(
           'uncertain',
