@@ -922,8 +922,12 @@ function findFirstGalleryVideo(
   }
 
   if (platform === 'shopee') {
+    const shopeeCheckbox = candidates.find((element) =>
+      /com\.shopee\.id:id\/ll_check\b/i.test(element.identifier),
+    )
+    if (shopeeCheckbox) return shopeeCheckbox
     const shopeeTile = candidates.find((element) =>
-      /com\.shopee\.id:id\/(?:iv_picture|ll_check)\b/i.test(element.identifier),
+      /com\.shopee\.id:id\/iv_picture\b/i.test(element.identifier),
     )
     if (shopeeTile) return shopeeTile
   }
@@ -2365,6 +2369,13 @@ export function createDefaultMobileMcpUploadDriver(
         )
       }
 
+      if (stepDelayMs > 0) {
+        // Force-stop any stale cached activity (e.g. half-finished Gallery/Editor)
+        // so the app starts cleanly on Home and reloads freshly scanned MediaStore files.
+        await invokeTool(job.deviceSerial, 'mobile_terminate_app', { packageName }, signal).catch(() => {})
+        await delay(800, signal)
+      }
+
       const launchResult = await invokeTool(
         job.deviceSerial,
         'mobile_launch_app',
@@ -2378,7 +2389,7 @@ export function createDefaultMobileMcpUploadDriver(
           `Gagal membuka aplikasi ${packageName} di HP`,
         )
       }
-      await stepPause(signal)
+      await waitAtLeast(3000, signal)
 
       let elements = await inspectScreen(job.deviceSerial, signal)
       if (detectScreenLocked(elements)) {
@@ -2387,6 +2398,11 @@ export function createDefaultMobileMcpUploadDriver(
           'device_screen_locked',
           'Layar HP terkunci atau dalam mode Always-On Display — matikan kunci layar atau aktifkan Tetap Terjaga di Opsi Pengembang',
         )
+      }
+      if (elements.some((el) => /popup_banner_image/i.test(el.identifier))) {
+        await invokeTool(job.deviceSerial, 'mobile_press_button', { button: 'BACK' }, signal).catch(() => {})
+        await stepPause(signal)
+        elements = await inspectScreen(job.deviceSerial, signal)
       }
       const createPatterns = resolveRolePatterns(
         job.platform,

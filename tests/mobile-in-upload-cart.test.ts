@@ -80,6 +80,7 @@ describe('Galaxy A30 in-upload product cart selection & multi-platform composer 
       ],
       gallery_video: [
         { type: 'ImageView', text: '', identifier: 'com.shopee.id:id/iv_picture', coordinates: { x: 270, y: 623, width: 268, height: 268 } },
+        { type: 'LinearLayout', text: '', identifier: 'com.shopee.id:id/ll_check', coordinates: { x: 443, y: 623, width: 95, height: 95 } },
       ],
       gallery_selected: [
         { type: 'TextView', text: 'Lanjutkan', identifier: 'com.shopee.id:id/tv_pick_next', enabled: false, coordinates: { x: 821, y: 2098, width: 227, height: 74 } },
