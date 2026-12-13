@@ -82,12 +82,8 @@ export function AccountFormDialog({
   // effect below on every keystroke.
   const platformField = useTouchedField(setPlatform)
   const usernameField = useTouchedField(setUsername)
-  const emailField = useTouchedField(setEmail)
-  const passwordField = useTouchedField(setPassword)
   const { reset: resetPlatformField } = platformField
   const { reset: resetUsernameField } = usernameField
-  const { reset: resetEmailField } = emailField
-  const { reset: resetPasswordField } = passwordField
 
   // Fetch the member pool once while the dialog is open.
   useEffect(() => {
@@ -128,13 +124,11 @@ export function AccountFormDialog({
     setAttempted(false)
     resetPlatformField()
     resetUsernameField()
-    resetEmailField()
-    resetPasswordField()
   // `canManage` is deliberately NOT a dependency. The server only sends KTP
     // fields to authorized users, so the values seeded here are the source of
     // truth and a late identity fetch must not wipe a half-typed form.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, account, resetPlatformField, resetUsernameField, resetEmailField, resetPasswordField])
+  }, [open, account, resetPlatformField, resetUsernameField])
 
   // The five known platforms, plus the account's own when it was saved as
   // something else — otherwise editing it would show a selection that matches
@@ -156,9 +150,6 @@ export function AccountFormDialog({
 
   const platformFilled = platform.trim().length > 0
   const usernameFilled = username.trim().length > 0
-  const emailFilled = email.trim().length > 0
-  // Create requires a password; editing keeps blank = unchanged.
-  const passwordRequired = !account
   // A non-TikTok platform may only reuse a TikTok username, and TikTok itself
   // may only take one it does not already hold. Compared loosely, the same
   // way the queue matches identities, so "SliceOfLivou" still counts.
@@ -169,7 +160,7 @@ export function AccountFormDialog({
       ? !takenOnTiktok.includes(typed)
       : usernameSuggestions.some((option) => option.toLowerCase() === typed))
   const missingRequired =
-    !platformFilled || !usernameFilled || !usernameAllowed || !emailFilled || (passwordRequired && password.length === 0)
+    !platformFilled || !usernameFilled || !usernameAllowed
 
   const handleSubmit = async () => {
     if (missingRequired) {
@@ -341,35 +332,29 @@ export function AccountFormDialog({
                 </FieldError>
               )}
             </Field>
-            <Field data-invalid={emailField.invalid(!emailFilled, attempted)}>
-              <FieldLabel htmlFor="account-email">Email</FieldLabel>
+            <Field>
+              <FieldLabel htmlFor="account-email">Email (opsional)</FieldLabel>
               <Input
                 id="account-email"
                 type="email"
                 value={email}
-                onChange={(e) => emailField.handlers.onChange(e.target.value)}
-                onBlur={emailField.handlers.onBlur}
+                onChange={(e) => setEmail(e.target.value)}
                 placeholder="akun@email.com"
-                aria-invalid={emailField.invalid(!emailFilled, attempted)}
               />
-              {emailField.show(!emailFilled, attempted) && <FieldError>Email wajib diisi.</FieldError>}
             </Field>
           </div>
-          <Field data-invalid={passwordField.invalid(passwordRequired && password.length === 0, attempted)}>
-            <FieldLabel htmlFor="account-password">Password {account ? '(biarkan kosong untuk tetap)' : ''}</FieldLabel>
+          <Field>
+            <FieldLabel htmlFor="account-password">
+              Password {account ? '(biarkan kosong untuk tetap)' : '(opsional)'}
+            </FieldLabel>
             <Input
               id="account-password"
               type="password"
               value={password}
-              onChange={(e) => passwordField.handlers.onChange(e.target.value)}
-              onBlur={passwordField.handlers.onBlur}
+              onChange={(e) => setPassword(e.target.value)}
               placeholder={account ? '••••••••' : ''}
               autoComplete="new-password"
-              aria-invalid={passwordField.invalid(passwordRequired && password.length === 0, attempted)}
             />
-            {passwordField.show(passwordRequired && password.length === 0, attempted) && (
-              <FieldError>Password wajib diisi.</FieldError>
-            )}
             {account && hasPasswordNote(account.hasPassword)}
           </Field>
           {account && (

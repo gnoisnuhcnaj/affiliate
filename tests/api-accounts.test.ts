@@ -30,11 +30,11 @@ async function historyFor(db: DbConnection, accountId: string) {
 }
 
 describe('validateAccount', () => {
-  it('demands the full identity on create (incl. email + password), checks enums', () => {
+  it('requires platform and username on create (email + password optional), checks enums', () => {
     expect(validateAccount({ platform: '', username: 'a' })).toMatch(/Platform/)
     expect(validateAccount({ platform: 'threads', username: ' ' })).toMatch(/Username/)
-    expect(validateAccount({ platform: 'threads', username: 'a' })).toMatch(/Email/)
-    expect(validateAccount({ platform: 'threads', username: 'a', email: 'a@livou.id' })).toMatch(/Password/)
+    expect(validateAccount({ platform: 'threads', username: 'a' })).toBeNull()
+    expect(validateAccount({ platform: 'threads', username: 'a', email: 'a@livou.id' })).toBeNull()
     expect(validateAccount({ platform: 'threads', username: 'a', status: 'maybe', email: 'a@livou.id', password: 'p' })).toMatch(
       /Status/,
     )
