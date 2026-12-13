@@ -779,4 +779,149 @@ describe('Galaxy A30 in-upload product cart selection & multi-platform composer 
       }),
     )
   })
+
+  it('ignores For You creator @user_avatar & long_press_layout, ignores picker Get description ideas & POST yn3, ignores Editor Share, and taps Link (not Everyone can view this post)', async () => {
+    let stage = 'for_you'
+    let tappedEveryone = false
+    const typed: string[] = []
+
+    const screenMap: Record<string, unknown[]> = {
+      for_you: [
+        { type: 'TextView', text: 'For You', label: 'For You', coordinates: { x: 640, y: 120, width: 180, height: 60 } },
+        { type: 'ImageView', text: '', label: 'creator ig: @vanessadrmwn profile', identifier: 'com.ss.android.ugc.trill:id/user_avatar', coordinates: { x: 942, y: 1131, width: 117, height: 117 } },
+        { type: 'View', text: '', label: 'Video', identifier: 'com.ss.android.ugc.trill:id/long_press_layout', coordinates: { x: 0, y: 0, width: 1080, height: 2085 } },
+        { type: 'Button', text: '', label: 'Create', identifier: 'com.ss.android.ugc.trill:id/osa', coordinates: { x: 432, y: 2085, width: 216, height: 129 } },
+      ],
+      picker_videos_next1: [
+        { type: 'FrameLayout', text: '', label: 'Videos', selected: true, coordinates: { x: 246, y: 209, width: 247, height: 118 } },
+        { type: 'ImageView', text: '', label: 'Get description ideas', coordinates: { x: 925, y: 127, width: 37, height: 37 } },
+        { type: 'ImageView', text: '', label: '', identifier: 'com.ss.android.ugc.trill:id/p29', coordinates: { x: 364, y: 332, width: 353, height: 353 } },
+        { type: 'TextView', text: 'POST', identifier: 'com.ss.android.ugc.trill:id/yn3', coordinates: { x: 453, y: 2085, width: 175, height: 118 } },
+      ],
+      picker_selected_next1: [
+        { type: 'ImageView', text: '', label: 'Get description ideas', coordinates: { x: 925, y: 127, width: 37, height: 37 } },
+        { type: 'ImageView', text: '', label: '', identifier: 'com.ss.android.ugc.trill:id/p29', coordinates: { x: 364, y: 332, width: 353, height: 353 } },
+        { type: 'TextView', text: 'Next (1)', coordinates: { x: 640, y: 2056, width: 398, height: 116 } },
+        { type: 'TextView', text: 'POST', identifier: 'com.ss.android.ugc.trill:id/yn3', coordinates: { x: 453, y: 2085, width: 175, height: 118 } },
+      ],
+      editor: [
+        { type: 'Button', text: '', label: 'Share', coordinates: { x: 933, y: 316, width: 147, height: 137 } },
+        { type: 'LinearLayout', text: '', identifier: 'com.ss.android.ugc.trill:id/q5i', coordinates: { x: 205, y: 2091, width: 843, height: 116 } },
+        { type: 'TextView', text: 'Next', identifier: 'com.ss.android.ugc.trill:id/q5k', coordinates: { x: 579, y: 2122, width: 94, height: 53 } },
+      ],
+      post_initial: [
+        { type: 'EditText', text: '', identifier: 'com.ss.android.ugc.trill:id/hhq', coordinates: { x: 42, y: 221, width: 639, height: 410 } },
+        { type: 'Button', text: '', label: 'Everyone can view this post', identifier: 'com.ss.android.ugc.trill:id/e20', coordinates: { x: 0, y: 1066, width: 1080, height: 132 } },
+        { type: 'TextView', text: 'Everyone can view this post', identifier: 'com.ss.android.ugc.trill:id/zyf', coordinates: { x: 115, y: 1107, width: 517, height: 50 } },
+        { type: 'Button', text: '', label: 'Link', identifier: 'com.ss.android.ugc.trill:id/e20', coordinates: { x: 0, y: 1203, width: 1080, height: 132 } },
+        { type: 'TextView', text: 'Share', identifier: 'com.ss.android.ugc.trill:id/wid', coordinates: { x: 115, y: 1655, width: 116, height: 53 } },
+        { type: 'Button', text: 'Post', identifier: 'com.ss.android.ugc.trill:id/tr0', coordinates: { x: 550, y: 2056, width: 498, height: 126 } },
+      ],
+      link_sheet: [
+        { type: 'TextView', text: 'Product', identifier: 'com.ss.android.ugc.trill:id/tv_anchor', coordinates: { x: 173, y: 1855, width: 765, height: 50 } },
+      ],
+      showcase_initial: [{ type: 'EditText', text: '', coordinates: { x: 126, y: 264, width: 912, height: 47 } }],
+      showcase_search: [{ type: 'EditText', text: '', coordinates: { x: 205, y: 128, width: 833, height: 47 } }],
+      showcase_results: [
+        { type: 'ViewGroup', text: '', label: 'button_add_product', coordinates: { x: 744, y: 553, width: 294, height: 84 } },
+      ],
+      edit_anchor: [
+        { type: 'EditText', text: 'LIVOU - Odette Oversized Shirt', label: 'edit_anchor_name_input', coordinates: { x: 42, y: 906, width: 972, height: 47 } },
+        { type: 'ViewGroup', text: '', label: ' edit_anchor_add_button', coordinates: { x: 42, y: 2046, width: 996, height: 126 } },
+      ],
+      post_with_product: [
+        { type: 'EditText', text: '', identifier: 'com.ss.android.ugc.trill:id/hhq', coordinates: { x: 42, y: 221, width: 639, height: 410 } },
+        { type: 'Button', text: 'Post', identifier: 'com.ss.android.ugc.trill:id/tr0', coordinates: { x: 550, y: 2056, width: 498, height: 126 } },
+      ],
+      post_captioned: [
+        { type: 'EditText', text: 'Caption ok', identifier: 'com.ss.android.ugc.trill:id/hhq', coordinates: { x: 42, y: 221, width: 639, height: 410 } },
+        { type: 'Button', text: 'Post', identifier: 'com.ss.android.ugc.trill:id/tr0', coordinates: { x: 550, y: 2056, width: 498, height: 126 } },
+      ],
+      published: [
+        { type: 'TextView', text: 'Posted https://www.tiktok.com/@sliceoflivou/video/7500000000101', coordinates: { x: 100, y: 400, width: 600, height: 60 } },
+      ],
+    }
+
+    const invoker: MobileToolInvoker = async (_serial, toolName, args) => {
+      if (toolName === 'mobile_list_apps') {
+        return { content: [{ type: 'text', text: JSON.stringify(['com.ss.android.ugc.trill']) }] }
+      }
+      if (toolName === 'mobile_list_elements_on_screen') {
+        return { content: [{ type: 'text', text: JSON.stringify(screenMap[stage] ?? []) }] }
+      }
+      if (toolName === 'mobile_click_on_screen_at_coordinates') {
+        const y = Number(args.y ?? 0)
+        if (stage === 'for_you') stage = 'picker_videos_next1'
+        else if (stage === 'picker_videos_next1') stage = 'picker_selected_next1'
+        else if (stage === 'picker_selected_next1') stage = 'editor'
+        else if (stage === 'editor') stage = 'post_initial'
+        else if (stage === 'post_initial') {
+          if (y < 1200) tappedEveryone = true
+          else stage = 'link_sheet'
+        } else if (stage === 'link_sheet') stage = 'showcase_initial'
+        else if (stage === 'showcase_initial') stage = 'showcase_search'
+        else if (stage === 'showcase_results') stage = 'edit_anchor'
+        else if (stage === 'edit_anchor') stage = 'post_with_product'
+        else if (stage === 'post_captioned') stage = 'published'
+      }
+      if (toolName === 'mobile_type_keys') {
+        typed.push(String(args.text ?? ''))
+        if (stage === 'showcase_search') stage = 'showcase_results'
+        else if (stage === 'post_with_product') stage = 'post_captioned'
+      }
+      return { content: [{ type: 'text', text: 'ok' }] }
+    }
+
+    const calibration: MobileCalibrationConfig = {
+      version: 7,
+      updatedAt: '2026-12-13T13:39:56.504Z',
+      platforms: { tiktok: { updatedAt: '2026-12-13T13:39:56.504Z', roles: { gallery: ['exact:Videos'] } } },
+    }
+    const driver = createDefaultMobileMcpUploadDriver(invoker, {
+      stepDelayMs: 0,
+      stepJitterMs: 0,
+      getCalibration: () => calibration,
+    })
+    const res = await driver(
+      makeJob('tiktok', { caption: 'Caption ok', productNames: ['Odette Oversized Shirt'] }),
+      makeStaged(),
+    )
+    expect(tappedEveryone).toBe(false)
+    expect(typed).toEqual(['Odette Oversized Shirt', 'Caption ok'])
+    expect(res).toEqual(
+      expect.objectContaining({
+        outcome: 'published',
+        publishedUrl: 'https://www.tiktok.com/@sliceoflivou/video/7500000000101',
+      }),
+    )
+  })
+
+  it('ignores generic promo text ("Buat", "Star+", "+") on Shopee Beranda when tab_bar_button_video_and_live is absent', async () => {
+    const screenMap = {
+      beranda_promo: [
+        { type: 'RecyclerView', text: '', identifier: 'com.shopee.id:id/homepage_main_recycler', coordinates: { x: 0, y: 300, width: 1080, height: 1600 } },
+        { type: 'TextView', text: 'Buat Kamu Promo 99%', coordinates: { x: 100, y: 500, width: 400, height: 60 } },
+        { type: 'TextView', text: 'Star+', coordinates: { x: 580, y: 1200, width: 120, height: 40 } },
+      ],
+    }
+
+    const invoker: MobileToolInvoker = async (_serial, toolName) => {
+      if (toolName === 'mobile_list_apps') {
+        return { content: [{ type: 'text', text: JSON.stringify(['com.shopee.id']) }] }
+      }
+      if (toolName === 'mobile_list_elements_on_screen') {
+        return { content: [{ type: 'text', text: JSON.stringify(screenMap.beranda_promo) }] }
+      }
+      return { content: [{ type: 'text', text: 'ok' }] }
+    }
+
+    const driver = createDefaultMobileMcpUploadDriver(invoker, { stepDelayMs: 0, stepJitterMs: 0 })
+    const res = await driver(makeJob('shopee', { caption: '', productNames: [] }), makeStaged())
+    expect(res).toEqual(
+      expect.objectContaining({
+        outcome: 'failed',
+        failureCode: 'create_entry_not_found',
+      }),
+    )
+  })
 })

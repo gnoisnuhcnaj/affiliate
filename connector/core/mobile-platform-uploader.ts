@@ -658,7 +658,7 @@ function detectAccountMismatch(
 
   const accountScoped = elements.filter(
     (element) =>
-      !(isTikTokHomeFeed && /:id\/title\b/i.test(element.identifier)) &&
+      !(isTikTokHomeFeed && /:id\/(?:title|user_avatar|j3_)\b/i.test(element.identifier)) &&
       (/(?:account|profile|username|akun|switch_account|account_name|profile_handle|unique_id|nickname|user_id|handle|:id\/title\b|:id\/taw\b)/i.test(
         `${element.identifier} ${element.type} ${element.label}`,
       ) ||
@@ -718,8 +718,8 @@ const CREATE_PATTERNS: Record<ClaimedMobileUploadJob['platform'], readonly RegEx
   shopee: [
     /\bclick\s+top\s+right\s+create\s+icon\b/,
     /\btab_bar_button_video_and_live\b/,
-    /\b(live\s*&\s*video|create|upload|buat video|buat|unggah|post|shopee video)\b/,
-    /(?:^|\s)\+(?:\s|$)/,
+    /\b(live\s*&\s*video|buat\s+video|shopee\s+video)\b/,
+    /^\s*create\s*$/i,
   ],
 }
 
@@ -754,6 +754,9 @@ function isTikTokHomeFeedScreen(elements: readonly ScreenElement[]): boolean {
   )
 }
 
+const EXPLICIT_CAPTION_ID_PATTERN =
+  /(?:et_caption|com\.ss\.android\.ugc\.trill:id\/hhq|caption_input_text_view|caption_input|desc_editor|post_desc)/i
+
 function findCaptionField(
   elements: readonly ScreenElement[],
   platform: ClaimedMobileUploadJob['platform'],
@@ -762,9 +765,18 @@ function findCaptionField(
   if (platform === 'tiktok' && isTikTokHomeFeedScreen(elements)) {
     return null
   }
-  const candidates = elements.filter(
-    (element) => !(/:id\/desc\b/i.test(element.identifier) && !/edittext/i.test(element.type)),
-  )
+  const candidates = elements.filter((element) => {
+    const haystack = elementHaystack(element)
+    if (/(?:description\s+ideas|ide\s+deskripsi)/i.test(haystack)) return false
+    if (/:id\/desc\b/i.test(element.identifier) && !/edittext/i.test(element.type)) return false
+    if (
+      /(?:imageview|button)/i.test(element.type) &&
+      !EXPLICIT_CAPTION_ID_PATTERN.test(element.identifier)
+    ) {
+      return false
+    }
+    return true
+  })
   return findCalibratedElement(candidates, platform, 'caption', CAPTION_PATTERNS, calibration)
 }
 
@@ -775,13 +787,20 @@ const PUBLISH_PATTERNS: readonly RegExp[] = [
   /\b(publish|terbitkan|posting|unggah sekarang|bagikan sekarang|post now|share now|post|share|bagikan|kirim)\b/,
 ]
 
+const TIKTOK_PUBLISH_PATTERNS: readonly RegExp[] = [
+  /com\.ss\.android\.ugc\.trill:id\/tr0\b/,
+  /\b(publish|terbitkan|posting|unggah sekarang|post now|post)\b/,
+]
+
 const INSTAGRAM_PUBLISH_PATTERNS: readonly RegExp[] = [
   /com\.instagram\.android:id\/share_button\b/,
   /\b(publish|terbitkan|posting|bagikan sekarang|share now|share|bagikan)\b/,
 ]
 
 function defaultPublishPatterns(platform: ClaimedMobileUploadJob['platform']): readonly RegExp[] {
-  return platform === 'instagram' ? INSTAGRAM_PUBLISH_PATTERNS : PUBLISH_PATTERNS
+  if (platform === 'instagram') return INSTAGRAM_PUBLISH_PATTERNS
+  if (platform === 'tiktok') return TIKTOK_PUBLISH_PATTERNS
+  return PUBLISH_PATTERNS
 }
 
 function findPublishButton(
@@ -802,9 +821,18 @@ function findPublishButton(
   ) {
     return null
   }
+  if (
+    platform === 'tiktok' &&
+    elements.some((el) =>
+      /com\.ss\.android\.ugc\.trill:id\/(?:p29|q5b|q5i|q5k)\b/i.test(el.identifier),
+    ) &&
+    !elements.some((el) => /com\.ss\.android\.ugc\.trill:id\/tr0\b/i.test(el.identifier))
+  ) {
+    return null
+  }
   const candidates = elements.filter(
     (element) =>
-      !/cam_dest_|tab_bar_button_|save_draft|drafts_box|row_feed_button_share|direct_share|clips_ufi|ufi_|feed_tab|clips_tab|profile_tab|search_tab|creation_tab/i.test(
+      !/cam_dest_|tab_bar_button_|save_draft|drafts_box|row_feed_button_share|direct_share|clips_ufi|ufi_|feed_tab|clips_tab|profile_tab|search_tab|creation_tab|com\.ss\.android\.ugc\.trill:id\/(?:yn3|wid|gfl)/i.test(
         element.identifier,
       ) && !/tab_bar_button_/i.test(element.label),
   )
@@ -835,7 +863,6 @@ const MORE_MENU_PATTERNS: readonly RegExp[] = [
 
 const ADD_PRODUCT_LINK_PATTERNS: readonly RegExp[] = [
   /com\.shopee\.id\.dfpluginshopee16:id\/(?:add_product_panel_view|tv_add_product_title|tv_add_more)\b/,
-  /com\.ss\.android\.ugc\.trill:id\/(?:e20|zyf)\b/,
   /\b(tambahkan link|tambah tautan|add link|add product|tambah produk|tambah lainnya|tautkan produk|link product|keranjang kuning|keranjang|etalase|produk affiliate|showcase)\b/,
 ]
 
@@ -1595,14 +1622,17 @@ export function createDefaultMobileMcpUploadDriver(
       const productName = rawName.trim()
       if (!productName) continue
 
-      const linkEntry =
-        findCalibratedElement(elements, 'tiktok', 'cartAddLink', ADD_PRODUCT_LINK_PATTERNS, calibration) ??
-        elements.find(
-          (el) =>
-            isTappable(el) &&
-            (/com\.ss\.android\.ugc\.trill:id\/(?:e20|zyf)\b/i.test(el.identifier) ||
-              /^(?:link|add\s+link|tambahkan\s+tautan)$/i.test(el.text.trim() || el.label.trim())),
+      const linkTextMatch = (el: ScreenElement) =>
+        isTappable(el) &&
+        /^(?:link|add\s+link|tambahkan\s+tautan|tambahkan\s+link)$/i.test(
+          el.text.trim() || el.label.trim(),
         )
+      const linkEntry =
+        elements.find(
+          (el) => linkTextMatch(el) && /com\.ss\.android\.ugc\.trill:id\/(?:e20|zyf)\b/i.test(el.identifier),
+        ) ??
+        elements.find(linkTextMatch) ??
+        findCalibratedElement(elements, 'tiktok', 'cartAddLink', ADD_PRODUCT_LINK_PATTERNS, calibration)
 
       if (!linkEntry) {
         if (attachedCount === 0) return { ok: true, elements, attachedCount: 0 }
@@ -2090,16 +2120,19 @@ export function createDefaultMobileMcpUploadDriver(
   return async (job, staged, signal) => {
     const calibration = options?.getCalibration?.()
     let publishTapped = false
+    const trace: string[] = []
     const withScreenshot = async (
       outcome: 'failed' | 'uncertain',
       failureCode: string,
       failureMessage: string,
     ): Promise<PlatformUploadResult> => {
       const failureScreenshot = await captureMobileFailureScreenshot(invokeTool, job.deviceSerial)
+      const tracedMessage =
+        trace.length > 0 ? `${failureMessage} [${trace.slice(-8).join(' -> ')}]` : failureMessage
       return {
         outcome,
         failureCode,
-        failureMessage,
+        failureMessage: tracedMessage,
         ...(failureScreenshot ? { failureScreenshot } : {}),
       }
     }
@@ -2538,6 +2571,24 @@ export function createDefaultMobileMcpUploadDriver(
         await waitAtLeast(2500, signal)
         elements = await inspectScreen(job.deviceSerial, signal)
       }
+      if (job.platform === 'shopee' && stepDelayMs > 0) {
+        for (let coldAttempt = 0; coldAttempt < 2; coldAttempt += 1) {
+          const hasShopeeEntry = elements.some(
+            (el) =>
+              isTappable(el) &&
+              (/tab_bar_button_video_and_live|click\s+top\s+right\s+create\s+icon/i.test(
+                `${el.label} ${el.identifier}`,
+              ) ||
+                /^live\s*&\s*video$/i.test(el.text.trim() || el.label.trim())),
+          )
+          if (hasShopeeEntry) break
+          if (elements.some((el) => /popup_banner_image/i.test(el.identifier))) {
+            await invokeTool(job.deviceSerial, 'mobile_press_button', { button: 'BACK' }, signal).catch(() => {})
+          }
+          await waitAtLeast(3000, signal)
+          elements = await inspectScreen(job.deviceSerial, signal)
+        }
+      }
       const createPatterns = resolveRolePatterns(
         job.platform,
         'create',
@@ -2604,6 +2655,7 @@ export function createDefaultMobileMcpUploadDriver(
           `Tombol buat konten ${job.platform} tidak ditemukan di layar HP`,
         )
       }
+      trace.push(`create:${createButton.label || createButton.text || createButton.identifier}`)
       const createTap = await tapElement(job.deviceSerial, createButton, signal)
       if (createTap.isError) {
         return withScreenshot(
@@ -2704,6 +2756,9 @@ export function createDefaultMobileMcpUploadDriver(
             )
           }
         } else {
+          if (topRightCreate) {
+            trace.push(`topRight:${topRightCreate.label || topRightCreate.text}`)
+          }
           const tapSecondCreate = await tapElement(job.deviceSerial, topRightCreate, signal)
           if (tapSecondCreate.isError) {
             return withScreenshot(
@@ -2750,14 +2805,20 @@ export function createDefaultMobileMcpUploadDriver(
       )
 
       if (job.platform === 'tiktok') {
+        const galleryCandidates = elements.filter(
+          (el) =>
+            !/long_press_layout/i.test(el.identifier) &&
+            !((el.width ?? 0) >= 900 && (el.height ?? 0) >= 1000),
+        )
         const galleryEntry = findCalibratedElement(
-          elements,
+          galleryCandidates,
           'tiktok',
           'gallery',
           GALLERY_ENTRY_PATTERNS,
           calibration,
         )
         if (galleryEntry && galleryEntry.selected !== true) {
+          trace.push(`gallery:${galleryEntry.label || galleryEntry.text}`)
           const galleryTap = await tapElement(job.deviceSerial, galleryEntry, signal)
           if (galleryTap.isError) {
             return withScreenshot(
@@ -2859,6 +2920,7 @@ export function createDefaultMobileMcpUploadDriver(
       }
 
       if (mediaElement) {
+        trace.push(`media:${mediaElement.identifier || mediaElement.label || mediaElement.text || 'tile'}`)
         const selectTap = await tapElement(job.deviceSerial, mediaElement, signal)
         if (selectTap.isError) {
           return withScreenshot(
@@ -2871,7 +2933,7 @@ export function createDefaultMobileMcpUploadDriver(
         elements = await inspectScreen(job.deviceSerial, signal)
       }
 
-      for (let step = 0; step < 3; step += 1) {
+      for (let step = 0; step < 4; step += 1) {
         elements = await dismissKnownOverlayIfPresent(job.deviceSerial, elements, job.platform, signal)
         elements = await dismissBlockingPopupIfNeeded(
           job.deviceSerial,
@@ -2895,6 +2957,7 @@ export function createDefaultMobileMcpUploadDriver(
           calibration,
         )
         if (!nextButton) break
+        trace.push(`next:${nextButton.text || nextButton.label || nextButton.identifier}`)
         const nextTap = await tapElement(job.deviceSerial, nextButton, signal)
         if (nextTap.isError) {
           return withScreenshot(
@@ -2910,6 +2973,7 @@ export function createDefaultMobileMcpUploadDriver(
       elements = await dismissKnownOverlayIfPresent(job.deviceSerial, elements, job.platform, signal)
 
       if ((job.platform === 'shopee' || job.platform === 'tiktok') && job.productNames.length > 0) {
+        trace.push(`cart:${job.productNames.length}`)
         const attachResult =
           job.platform === 'shopee'
             ? await attachShopeeProductsBeforePublish(
@@ -2935,6 +2999,7 @@ export function createDefaultMobileMcpUploadDriver(
       if (job.caption.trim().length > 0) {
         const captionField = findCaptionField(elements, job.platform, calibration)
         if (captionField) {
+          trace.push(`caption:${captionField.identifier || captionField.type}`)
           const focusTap = await tapElement(job.deviceSerial, captionField, signal)
           if (focusTap.isError) {
             return withScreenshot(
@@ -2974,6 +3039,7 @@ export function createDefaultMobileMcpUploadDriver(
           'Tombol terbitkan tidak ditemukan sebelum konten dikirim',
         )
       }
+      trace.push(`publish:${publishButton.identifier || publishButton.text || publishButton.label}`)
 
       // Irreversible side-effect boundary: once this tap is dispatched, never classify as retryable failure.
       publishTapped = true
