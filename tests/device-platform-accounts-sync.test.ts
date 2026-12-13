@@ -611,4 +611,102 @@ describe('ADR-0087: Per-platform device account bindings & hybrid account health
     ])
     expect(igInspectCount).toBe(2)
   })
+
+  it('ignores Instagram Home story/feed username tiles and navigates to Profile tab for action_bar_title', async () => {
+    const instagramHomeElements = [
+      {
+        text: 'Your story',
+        identifier: 'com.instagram.android:id/username',
+        type: 'TextView',
+        label: '',
+        x: 100,
+        y: 240,
+        width: 160,
+        height: 40,
+      },
+      {
+        text: 'other_creator',
+        identifier: 'com.instagram.android:id/username',
+        type: 'TextView',
+        label: '',
+        x: 320,
+        y: 240,
+        width: 180,
+        height: 40,
+      },
+      {
+        text: '',
+        label: 'Profile',
+        identifier: 'com.instagram.android:id/profile_tab',
+        type: 'FrameLayout',
+        x: 960,
+        y: 2180,
+        width: 120,
+        height: 120,
+      },
+    ]
+
+    expect(extractActiveProfileHandle(instagramHomeElements, 'instagram')).toBeNull()
+
+    const instagramProfileElements = [
+      {
+        text: 'sliceoflivou',
+        identifier: 'com.instagram.android:id/action_bar_title',
+        type: 'TextView',
+        label: '',
+        x: 80,
+        y: 90,
+        width: 240,
+        height: 48,
+      },
+    ]
+
+    let onProfileTab = false
+    const clicked: Array<Record<string, unknown>> = []
+    const invoker: MobileToolInvoker = async (_serial, toolName, args) => {
+      if (toolName === 'mobile_list_apps') {
+        return { content: [{ type: 'text', text: JSON.stringify(['com.instagram.android']) }] }
+      }
+      if (toolName === 'mobile_launch_app') {
+        onProfileTab = false
+        return { content: [{ type: 'text', text: 'launched' }] }
+      }
+      if (toolName === 'mobile_click_on_screen_at_coordinates') {
+        clicked.push(args)
+        onProfileTab = true
+        return { content: [{ type: 'text', text: 'clicked' }] }
+      }
+      if (toolName === 'mobile_list_elements_on_screen') {
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify(onProfileTab ? instagramProfileElements : instagramHomeElements),
+            },
+          ],
+        }
+      }
+      return { content: [{ type: 'text', text: 'ok' }] }
+    }
+
+    const checker = createDefaultDeviceAccountChecker(invoker, { stepDelayMs: 0 })
+    const results = await checker({
+      deviceId: 'dev-a30',
+      deviceName: 'Galaxy A30',
+      deviceSerial: 'R58M364DQSA',
+      platforms: ['instagram'],
+      reason: 'manual',
+    })
+
+    expect(clicked).toHaveLength(1)
+    expect(results).toEqual([
+      {
+        platform: 'instagram',
+        appInstalled: true,
+        loginState: 'logged_in',
+        activeHandle: '@sliceoflivou',
+        statusMessage: 'Aktif sebagai @sliceoflivou',
+      },
+    ])
+  })
 })

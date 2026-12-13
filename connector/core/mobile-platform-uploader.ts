@@ -831,6 +831,7 @@ function findProfileTab(
     if (/\buser_avatar\b/i.test(element.identifier)) return true
     const label = element.label.trim().toLowerCase()
     if (/^foto\s+profil\b/.test(label)) return true
+    if (/^profile\s+picture\b/.test(label)) return true
     if (/^profil\s+/.test(label) && !/^profil,\s*tab\b/.test(label)) return true
     return false
   }
@@ -838,6 +839,7 @@ function findProfileTab(
   const exactTab = candidates.find(
     (element) =>
       /com\.ss\.android\.ugc\.trill:id\/osg\b/i.test(element.identifier) ||
+      /com\.instagram\.android:id\/profile_tab\b/i.test(element.identifier) ||
       /^(?:profil|profile|saya|me|you|akun)(?:,\s*tab\b.*)?$/i.test(element.label.trim()) ||
       /^(?:profil|profile|saya|me|you|akun)$/i.test(element.text.trim()) ||
       /^buka\s+profil$/i.test(element.label.trim()),
@@ -2685,7 +2687,7 @@ export async function runPlatformDryRunCalibration(
 }
 
 const GENERIC_PROFILE_LABEL_PATTERN =
-  /^(?:beranda|home|teman|friends|menu|notifikasi|notifications?|video|reels?|marketplace|grup|groups?|buat cerita|tambahkan ke cerita|add to story|edit profil|edit profile|lihat dasbor|see dashboard|buka pengalih profil|open profile switcher|pengalih profil|profile switcher|profil|profile|cari|search|pesan|messenger|postingan|posts?|foto|photos?|tentang|about|pengikut|followers?|mengikuti|following|lainnya|more|bagikan|share|suka|like|komentar|comment|kirim|send|apa yang anda pikirkan\??|what'?s on your mind\??|foto atau video|photo\/video|keluar|log\s*out|pengaturan|settings?|kembali|back|tutup|close|saya|me|you|akun|kotak masuk|inbox|toko|shop|keranjang|cart|chat|live|mall|feed|notifikasi baru|lihat profil anda|view your profile|tambahkan teman|add friend|bantu|help|promosikan|promote|tiktok studio|bagikan profil|share profile|edit)$/i
+  /^(?:beranda|home|teman|friends|menu|notifikasi|notifications?|video|reels?|marketplace|grup|groups?|buat cerita|tambahkan ke cerita|add to story|your story|cerita anda|ceritamu|edit profil|edit profile|lihat dasbor|see dashboard|buka pengalih profil|open profile switcher|pengalih profil|profile switcher|profil|profile|cari|search|pesan|messenger|postingan|posts?|foto|photos?|tentang|about|pengikut|followers?|mengikuti|following|lainnya|more|bagikan|share|suka|like|komentar|comment|kirim|send|apa yang anda pikirkan\??|what'?s on your mind\??|foto atau video|photo\/video|keluar|log\s*out|pengaturan|settings?|kembali|back|tutup|close|saya|me|you|akun|kotak masuk|inbox|toko|shop|keranjang|cart|chat|live|mall|feed|notifikasi baru|lihat profil anda|view your profile|tambahkan teman|add friend|bantu|help|promosikan|promote|tiktok studio|bagikan profil|share profile|edit)$/i
 
 const FACEBOOK_PROFILE_CONTEXT_PATTERN =
   /\b(pengalih\s+profil|profile\s+switcher|edit\s+profil|edit\s+profile|tambahkan\s+ke\s+cerita|add\s+to\s+story|lihat\s+dasbor|see\s+dashboard|lihat\s+profil|view\s+your\s+profile|buat\s+postingan|apa\s+yang\s+anda\s+pikirkan)\b/i
@@ -2749,14 +2751,15 @@ export function extractActiveProfileHandle(
     }
   }
 
-  // 2. Fallback for Instagram/Shopee/TikTok profile header when @ prefix is omitted on title/handle node.
+  // 2. Fallback for Instagram/Shopee profile header when @ prefix is omitted on title/handle node.
+  // Instagram Home Story tiles and feed authors use `:id/username`, so only trust profile header/title nodes.
   if (platform === 'instagram' || platform === 'shopee') {
+    const fallbackIdPattern =
+      platform === 'instagram'
+        ? /(?:action_bar_title|profile_header)/i
+        : /(?:action_bar_title|profile_header|username|account_name|shop_name|user_name)/i
     for (const element of elements) {
-      if (
-        !/(?:action_bar_title|profile_header|username|account_name|shop_name|user_name)/i.test(
-          `${element.identifier} ${element.label}`,
-        )
-      ) {
+      if (!fallbackIdPattern.test(`${element.identifier} ${element.label}`)) {
         continue
       }
       const candidate = cleanProfileDisplayCandidate(element.text || element.label)
@@ -2954,7 +2957,7 @@ export function createDefaultDeviceAccountChecker(
                 tapArgs,
                 signal,
               ).catch(() => {})
-              await pause(signal)
+              if (stepDelayMs > 0) await delay(Math.max(stepDelayMs, 2000), signal)
               elements = await inspect(check.deviceSerial, signal)
               handle = extractActiveProfileHandle(elements, platform, calibration)
               if (!handle && detectLoginWall(elements, createPatterns)) {
