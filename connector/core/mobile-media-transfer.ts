@@ -73,6 +73,10 @@ function validateStagingRoot(stagingRoot: string): string {
   return path.resolve(stagingRoot)
 }
 
+function canonicalAndroidMediaPath(remotePath: string): string {
+  return remotePath.replace(/^\/sdcard\//, '/storage/emulated/0/')
+}
+
 /** Create a shell-free ADB runner pinned to a verified `adb.exe` / `adb` binary. */
 export function createAdbCommandRunner(
   adbExecutable: string,
@@ -266,6 +270,7 @@ export function createMobileMediaStager(options: {
       signal: input.signal,
     })
     // Best-effort MediaStore purge so removed files never leave ghost thumbnails in gallery pickers.
+    const canonicalDir = canonicalAndroidMediaPath(remoteDir)
     await runAdb(
       [
         '-s',
@@ -276,7 +281,7 @@ export function createMobileMediaStager(options: {
         '--uri',
         'content://media/external/file',
         '--where',
-        `_data LIKE '${remoteDir}/%'`,
+        `_data LIKE '${canonicalDir}/%' OR _data LIKE '${remoteDir}/%'`,
       ],
       { timeoutMs: 15_000, signal: input.signal },
     ).catch(() => {})
@@ -441,7 +446,9 @@ export function createMobileMediaStager(options: {
           ],
           { timeoutMs: 15_000, signal: externalSignal },
         )
-        // Best-effort Android 11+ MediaProvider scan alongside the legacy broadcast above.
+        // Android 11+ MediaProvider scan requires canonical `/storage/emulated/0/...` path,
+        // and timestamp update ensures older MP4 metadata still sorts #1 newest in Recents/Videos.
+        const canonicalPath = canonicalAndroidMediaPath(remotePath)
         await runAdb(
           [
             '-s',
@@ -454,7 +461,29 @@ export function createMobileMediaStager(options: {
             '--method',
             'scan_file',
             '--arg',
-            remotePath,
+            canonicalPath,
+          ],
+          { timeoutMs: 15_000, signal: externalSignal },
+        ).catch(() => {})
+        const nowMs = Date.now()
+        const nowSec = Math.floor(nowMs / 1000)
+        await runAdb(
+          [
+            '-s',
+            serial,
+            'shell',
+            'content',
+            'update',
+            '--uri',
+            'content://media/external/file',
+            '--where',
+            `_data='${canonicalPath}'`,
+            '--bind',
+            `date_added:l:${nowSec}`,
+            '--bind',
+            `date_modified:l:${nowSec}`,
+            '--bind',
+            `datetaken:l:${nowMs}`,
           ],
           { timeoutMs: 15_000, signal: externalSignal },
         ).catch(() => {})

@@ -339,6 +339,7 @@ describe('Galaxy A30 in-upload product cart selection & multi-platform composer 
         { type: 'Button', text: 'Start new video', label: 'Start new video', coordinates: { x: 300, y: 1580, width: 480, height: 80 } },
       ],
       reel_picker: [
+        { type: 'TextView', text: 'POST', label: 'POST', identifier: 'com.instagram.android:id/cam_dest_feed', coordinates: { x: 400, y: 2088, width: 160, height: 93 } },
         { type: 'Button', text: '', label: 'Open camera', identifier: 'com.instagram.android:id/gallery_grid_item_thumbnail', coordinates: { x: 5, y: 511, width: 353, height: 627 } },
         { type: 'Button', text: '', label: 'Unselected Video thumbnail created on December 13, 2026', identifier: 'com.instagram.android:id/gallery_grid_item_thumbnail', coordinates: { x: 5, y: 1775, width: 353, height: 439 } },
       ],

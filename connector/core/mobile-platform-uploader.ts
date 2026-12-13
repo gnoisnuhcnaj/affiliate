@@ -749,6 +749,34 @@ const PUBLISH_PATTERNS: readonly RegExp[] = [
   /\b(publish|terbitkan|posting|unggah sekarang|bagikan sekarang|post now|share now|post|share|bagikan|kirim)\b/,
 ]
 
+const INSTAGRAM_PUBLISH_PATTERNS: readonly RegExp[] = [
+  /com\.instagram\.android:id\/share_button\b/,
+  /\b(publish|terbitkan|posting|bagikan sekarang|share now|share|bagikan)\b/,
+]
+
+function defaultPublishPatterns(platform: ClaimedMobileUploadJob['platform']): readonly RegExp[] {
+  return platform === 'instagram' ? INSTAGRAM_PUBLISH_PATTERNS : PUBLISH_PATTERNS
+}
+
+function findPublishButton(
+  elements: readonly ScreenElement[],
+  platform: ClaimedMobileUploadJob['platform'],
+  calibration?: MobileCalibrationConfig,
+): ScreenElement | null {
+  const candidates = elements.filter(
+    (element) =>
+      !/cam_dest_|tab_bar_button_|save_draft|drafts_box/i.test(element.identifier) &&
+      !/tab_bar_button_/i.test(element.label),
+  )
+  return findCalibratedElement(
+    candidates,
+    platform,
+    'publish',
+    defaultPublishPatterns(platform),
+    calibration,
+  )
+}
+
 const SUCCESS_PATTERNS: readonly RegExp[] = [
   /\b(posted|published|uploaded|berhasil|terunggah|dibagikan|uploading|sedang mengunggah|your post is live)\b/,
 ]
@@ -1077,7 +1105,7 @@ export function diagnosePlatformScreenElements(
       gallery: Boolean(findCalibratedElement(elements, platform, 'gallery', GALLERY_ENTRY_PATTERNS, calibration)),
       next: Boolean(findCalibratedElement(elements, platform, 'next', NEXT_PATTERNS, calibration)),
       caption: Boolean(findCalibratedElement(elements, platform, 'caption', CAPTION_PATTERNS, calibration)),
-      publish: Boolean(findCalibratedElement(elements, platform, 'publish', PUBLISH_PATTERNS, calibration)),
+      publish: Boolean(findPublishButton(elements, platform, calibration)),
       profileTab: Boolean(findProfileTab(elements, platform, calibration)),
       accountSwitcher: Boolean(
         findCalibratedElement(elements, platform, 'accountSwitcher', ACCOUNT_SWITCHER_PATTERNS, calibration),
@@ -1227,7 +1255,7 @@ export function createDefaultMobileMcpUploadDriver(
   ): Promise<ScreenElement[]> {
     if (findElement(elements, expectedPatterns)) return elements
     const publishPatterns = platform
-      ? resolveRolePatterns(platform, 'publish', PUBLISH_PATTERNS, calibration)
+      ? resolveRolePatterns(platform, 'publish', defaultPublishPatterns(platform), calibration)
       : PUBLISH_PATTERNS
     const cartSavePatterns = platform
       ? resolveRolePatterns(platform, 'cartSave', CART_SAVE_PATTERNS, calibration)
@@ -1488,7 +1516,7 @@ export function createDefaultMobileMcpUploadDriver(
       elements = await inspectScreen(serial, signal)
 
       const backOnComposer = Boolean(
-        findCalibratedElement(elements, 'shopee', 'publish', PUBLISH_PATTERNS, calibration) ||
+        findPublishButton(elements, 'shopee', calibration) ||
           findCalibratedElement(elements, 'shopee', 'caption', CAPTION_PATTERNS, calibration),
       )
       if (!backOnComposer) {
@@ -1683,7 +1711,7 @@ export function createDefaultMobileMcpUploadDriver(
       elements = await inspectScreen(serial, signal)
 
       const backOnPostScreen = Boolean(
-        findCalibratedElement(elements, 'tiktok', 'publish', PUBLISH_PATTERNS, calibration) ||
+        findPublishButton(elements, 'tiktok', calibration) ||
           findCalibratedElement(elements, 'tiktok', 'caption', CAPTION_PATTERNS, calibration),
       )
       if (!backOnPostScreen) {
@@ -2449,7 +2477,7 @@ export function createDefaultMobileMcpUploadDriver(
       const publishPatterns = resolveRolePatterns(
         job.platform,
         'publish',
-        PUBLISH_PATTERNS,
+        defaultPublishPatterns(job.platform),
         calibration,
       )
       elements = await dismissBlockingPopupIfNeeded(
@@ -2677,7 +2705,7 @@ export function createDefaultMobileMcpUploadDriver(
           calibration,
         )
         if (
-          findCalibratedElement(elements, job.platform, 'publish', PUBLISH_PATTERNS, calibration) ||
+          findPublishButton(elements, job.platform, calibration) ||
           findCalibratedElement(elements, job.platform, 'caption', CAPTION_PATTERNS, calibration)
         ) {
           break
@@ -2767,13 +2795,7 @@ export function createDefaultMobileMcpUploadDriver(
         }
       }
 
-      const publishButton = findCalibratedElement(
-        elements,
-        job.platform,
-        'publish',
-        PUBLISH_PATTERNS,
-        calibration,
-      )
+      const publishButton = findPublishButton(elements, job.platform, calibration)
       if (!publishButton) {
         return withScreenshot(
           'failed',
@@ -2826,9 +2848,7 @@ export function createDefaultMobileMcpUploadDriver(
       const confirmedBySignal = afterElements.some((element) =>
         SUCCESS_PATTERNS.some((p) => p.test(elementHaystack(element))),
       )
-      const publishStillVisible = Boolean(
-        findCalibratedElement(afterElements, job.platform, 'publish', PUBLISH_PATTERNS, calibration),
-      )
+      const publishStillVisible = Boolean(findPublishButton(afterElements, job.platform, calibration))
       if (!confirmedBySignal && publishStillVisible) {
         return withScreenshot(
           'uncertain',
