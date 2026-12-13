@@ -143,10 +143,19 @@ async function downloadCreatorSourceMedia(db: DbConnection, id: string, expected
     const prepared = { ...snapshot, mediaSnapshot: { format: 'creator-space-media-v2' as const, sourceUrl: snapshot.mediaSnapshot.sourceUrl, media: copied } }
     await db.update(creatorSpaceImportAttempts).set({ snapshot: prepared, progress: { stage: 'confirming' } }).where(eq(creatorSpaceImportAttempts.id, attemptId))
     return await prepareCreatorSpaceSnapshotImport(db, id, expectedRevision, attemptId, prepared, deps)
-  } catch {
+  } catch (error) {
     const status = uploadStarted ? 'unknown' : 'failed'
-    await db.update(creatorSpaceImportAttempts).set({ status, error: status === 'unknown' ? 'Hasil upload belum pasti; jangan ulangi sebelum diperiksa.' : 'Media Drive belum dapat diunduh; periksa akses file.' }).where(eq(creatorSpaceImportAttempts.id, attemptId)).catch(() => {})
-    return { status, attemptId, error: status === 'unknown' ? 'Hasil upload belum pasti; jangan ulangi sebelum diperiksa.' : 'Media Drive belum dapat diunduh; periksa akses file.' }
+    const safeValidationMessage =
+      !uploadStarted &&
+      error instanceof Error &&
+      /^(?:Video harus|Pemeriksaan video|Media tidak didukung|Jenis media Drive|Isi file bukan media)/.test(error.message)
+        ? error.message
+        : null
+    const message = status === 'unknown'
+      ? 'Hasil upload belum pasti; jangan ulangi sebelum diperiksa.'
+      : safeValidationMessage ?? 'Media Drive belum dapat diunduh; periksa akses file.'
+    await db.update(creatorSpaceImportAttempts).set({ status, error: message }).where(eq(creatorSpaceImportAttempts.id, attemptId)).catch(() => {})
+    return { status, attemptId, error: message }
   }
 }
 

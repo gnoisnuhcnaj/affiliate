@@ -618,14 +618,26 @@ export function detectScreenLocked(elements: readonly ScreenElement[]): boolean 
   return !hasTargetAppNode
 }
 
+const STANDALONE_LOGIN_CTA_PATTERN =
+  /^(?:log\s*in|sign\s*in|log\s*in\s+to\s+\w+|sign\s*in\s+to\s+\w+|log\s*in\s*(?:or|\/)\s*sign\s*up|sign\s*up|create(?:\s+new)?\s+account|masuk|daftar|masuk\s*(?:\/|atau)\s*daftar|buat\s+akun(?:\s+baru)?|login\s+sekarang|masuk\s+sekarang)(?:[.!])?$/i
+
+const LOGIN_WALL_PROMPT_PATTERN =
+  /\b(?:log\s*in\s+to\s+(?:continue|tiktok|instagram|facebook|shopee|your\s+account)|sign\s*in\s+to\s+continue|masuk\s+ke\s+akun|silakan\s+masuk|log\s*in\s+or\s+sign\s*up|masuk\s*\/\s*daftar)\b/i
+
+const TRANSIENT_UI_DUMP_ERROR_PATTERN =
+  /(?:failed to dump ui|failed to get view|no ui hierarchy|could not obtain view hierarchy)/i
+
 function detectLoginWall(elements: readonly ScreenElement[], createPatterns: readonly RegExp[]): boolean {
   if (detectScreenLocked(elements)) return false
   if (findElement(elements, createPatterns)) return false
-  return elements.some((element) =>
-    /\b(log\s*in|sign\s*in|masuk|daftar|sign\s*up|create account|buat akun)\b/i.test(
-      `${element.text} ${element.label}`,
-    ),
-  )
+  return elements.some((element) => {
+    const text = element.text.trim()
+    const label = element.label.trim()
+    if (text && STANDALONE_LOGIN_CTA_PATTERN.test(text)) return true
+    if (label && STANDALONE_LOGIN_CTA_PATTERN.test(label)) return true
+    const combined = `${text} ${label}`.trim()
+    return combined.length > 0 && combined.length <= 120 && LOGIN_WALL_PROMPT_PATTERN.test(combined)
+  })
 }
 
 function detectAccountMismatch(
@@ -1029,16 +1041,24 @@ export function createDefaultMobileMcpUploadDriver(
   }
 
   async function inspectScreen(serial: string, signal?: AbortSignal): Promise<ScreenElement[]> {
-    const result = await invokeTool(
-      serial,
-      'mobile_list_elements_on_screen',
-      { format: 'json' },
-      signal,
-    )
-    if (result.isError) {
-      throw new Error(extractResultText(result) || 'Gagal membaca elemen layar HP')
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const result = await invokeTool(
+        serial,
+        'mobile_list_elements_on_screen',
+        { format: 'json' },
+        signal,
+      )
+      if (!result.isError) {
+        return parseScreenElements(extractResultText(result))
+      }
+      const message = extractResultText(result) || 'Gagal membaca elemen layar HP'
+      if (attempt === 0 && TRANSIENT_UI_DUMP_ERROR_PATTERN.test(message)) {
+        if (stepDelayMs > 0) await delay(Math.max(stepDelayMs, 1500), signal)
+        continue
+      }
+      throw new Error(message)
     }
-    return parseScreenElements(extractResultText(result))
+    throw new Error('Gagal membaca elemen layar HP')
   }
 
   async function dismissBlockingPopupIfNeeded(
@@ -2813,16 +2833,24 @@ export function createDefaultDeviceAccountChecker(
   }
 
   async function inspect(serial: string, signal?: AbortSignal): Promise<ScreenElement[]> {
-    const result = await invokeTool(
-      serial,
-      'mobile_list_elements_on_screen',
-      { format: 'json' },
-      signal,
-    )
-    if (result.isError) {
-      throw new Error(extractResultText(result) || 'Gagal membaca elemen layar HP')
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const result = await invokeTool(
+        serial,
+        'mobile_list_elements_on_screen',
+        { format: 'json' },
+        signal,
+      )
+      if (!result.isError) {
+        return parseScreenElements(extractResultText(result))
+      }
+      const message = extractResultText(result) || 'Gagal membaca elemen layar HP'
+      if (attempt === 0 && TRANSIENT_UI_DUMP_ERROR_PATTERN.test(message)) {
+        if (stepDelayMs > 0) await delay(Math.max(stepDelayMs, 1500), signal)
+        continue
+      }
+      throw new Error(message)
     }
-    return parseScreenElements(extractResultText(result))
+    throw new Error('Gagal membaca elemen layar HP')
   }
 
   return async (check, signal) => {
@@ -2876,7 +2904,7 @@ export function createDefaultDeviceAccountChecker(
             })
             continue
           }
-          await pause(signal)
+          if (stepDelayMs > 0) await delay(Math.max(stepDelayMs, 2200), signal)
 
           let elements = await inspect(check.deviceSerial, signal)
           if (detectScreenLocked(elements)) {
@@ -2890,13 +2918,20 @@ export function createDefaultDeviceAccountChecker(
             continue
           }
 
+          if (elements.some((el) => /popup_banner_image/i.test(el.identifier))) {
+            await invokeTool(check.deviceSerial, 'mobile_press_button', { button: 'BACK' }, signal).catch(() => {})
+            await pause(signal)
+            elements = await inspect(check.deviceSerial, signal)
+          }
+
           const createPatterns = resolveRolePatterns(
             platform,
             'create',
             CREATE_PATTERNS[platform],
             calibration,
           )
-          if (detectLoginWall(elements, createPatterns)) {
+          let handle = extractActiveProfileHandle(elements, platform, calibration)
+          if (!handle && !findProfileTab(elements, platform, calibration) && detectLoginWall(elements, createPatterns)) {
             results.push({
               platform,
               appInstalled: true,
@@ -2907,7 +2942,6 @@ export function createDefaultDeviceAccountChecker(
             continue
           }
 
-          let handle = extractActiveProfileHandle(elements, platform, calibration)
           if (!handle) {
             const profileTab = findProfileTab(elements, platform, calibration)
             if (profileTab) {
@@ -2922,7 +2956,8 @@ export function createDefaultDeviceAccountChecker(
               ).catch(() => {})
               await pause(signal)
               elements = await inspect(check.deviceSerial, signal)
-              if (detectLoginWall(elements, createPatterns)) {
+              handle = extractActiveProfileHandle(elements, platform, calibration)
+              if (!handle && detectLoginWall(elements, createPatterns)) {
                 results.push({
                   platform,
                   appInstalled: true,
@@ -2932,7 +2967,6 @@ export function createDefaultDeviceAccountChecker(
                 })
                 continue
               }
-              handle = extractActiveProfileHandle(elements, platform, calibration)
             }
           }
 

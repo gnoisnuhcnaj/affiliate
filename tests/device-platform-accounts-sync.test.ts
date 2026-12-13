@@ -536,4 +536,79 @@ describe('ADR-0087: Per-platform device account bindings & hybrid account health
     expect(resolveAccountDeviceHealth({ ...base, deviceLastSeenAt: staleAt, sessionStatus: 'verified' }, now).shortLabel).toBe('Terputus')
     expect(resolveAccountDeviceHealth({ ...base, deviceState: 'unauthorized', sessionStatus: 'verified' }, now).shortLabel).toBe('Izin USB')
   })
+
+  it('does not false-positive logged_out on Indonesian captions/banners and retries once after transient UIAutomator dump errors', async () => {
+    let activePkg = ''
+    let igInspectCount = 0
+    const invoker: MobileToolInvoker = async (_serial, toolName, args) => {
+      if (toolName === 'mobile_list_apps') {
+        return {
+          content: [{ type: 'text', text: JSON.stringify(['com.shopee.id', 'com.instagram.android']) }],
+        }
+      }
+      if (toolName === 'mobile_launch_app') {
+        activePkg = String(args.packageName ?? '')
+        return { content: [{ type: 'text', text: 'launched' }] }
+      }
+      if (toolName === 'mobile_list_elements_on_screen') {
+        if (activePkg === 'com.shopee.id') {
+          return {
+            content: [{
+              type: 'text',
+              text: JSON.stringify([
+                { text: 'Daftar Affiliate sekarang', type: 'TextView', coordinates: { x: 100, y: 200, width: 300, height: 60 } },
+                { text: 'Pesanan Masuk', type: 'TextView', coordinates: { x: 100, y: 300, width: 200, height: 60 } },
+                { text: 'sliceoflivou', identifier: 'com.shopee.id:id/labelUserName', type: 'TextView', coordinates: { x: 200, y: 120, width: 200, height: 40 } },
+              ]),
+            }],
+          }
+        }
+        if (activePkg === 'com.instagram.android') {
+          igInspectCount += 1
+          if (igInspectCount === 1) {
+            return {
+              isError: true,
+              content: [{ type: 'text', text: 'failed to dump UI from device R58M364DQSA: failed to get view hierarchy' }],
+            }
+          }
+          return {
+            content: [{
+              type: 'text',
+              text: JSON.stringify([
+                { text: 'sliceoflivou', identifier: 'com.instagram.android:id/action_bar_title', type: 'TextView', coordinates: { x: 80, y: 90, width: 240, height: 48 } },
+              ]),
+            }],
+          }
+        }
+      }
+      return { content: [{ type: 'text', text: 'ok' }] }
+    }
+
+    const checker = createDefaultDeviceAccountChecker(invoker, {
+      stepDelayMs: 0,
+      getCalibration: () => ({
+        version: 5,
+        updatedAt: '2026-12-12T15:00:00.000Z',
+        platforms: {
+          instagram: {
+            updatedAt: '2026-12-12T15:00:00.000Z',
+            roles: { profileHandle: ['com.instagram.android:id/action_bar_title'] },
+          },
+        },
+      }),
+    })
+    const results = await checker({
+      deviceId: 'dev-a30',
+      deviceName: 'Galaxy A30',
+      deviceSerial: 'R58M364DQSA',
+      platforms: ['shopee', 'instagram'],
+      reason: 'manual',
+    })
+
+    expect(results).toEqual([
+      { platform: 'shopee', appInstalled: true, loginState: 'logged_in', activeHandle: '@sliceoflivou', statusMessage: 'Aktif sebagai @sliceoflivou' },
+      { platform: 'instagram', appInstalled: true, loginState: 'logged_in', activeHandle: '@sliceoflivou', statusMessage: 'Aktif sebagai @sliceoflivou' },
+    ])
+    expect(igInspectCount).toBe(2)
+  })
 })

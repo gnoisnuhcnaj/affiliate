@@ -27,9 +27,10 @@ describe('Drive validation admission controls', () => {
 
 describe('bounded video structure validation', () => {
   const good = { format: { format_name: 'mov,mp4,m4a,3gp,3g2,mj2', duration: '10.5' }, streams: [{ codec_type: 'video', codec_name: 'h264', width: 1080, height: 1920 }, { codec_type: 'audio', codec_name: 'aac' }] }
-  it('accepts H264/AAC and rejects unsupported codecs and invalid duration', () => {
+  it('accepts H264/HEVC with AAC/MP3 and rejects unsupported codecs and invalid duration', () => {
     expect(() => validateVideoInspection(good)).not.toThrow()
-    expect(() => validateVideoInspection({ ...good, streams: [{ ...good.streams[0], codec_name: 'hevc' }] })).toThrow()
+    expect(() => validateVideoInspection({ ...good, streams: [{ ...good.streams[0], codec_name: 'hevc' }, good.streams[1]] })).not.toThrow()
+    expect(() => validateVideoInspection({ ...good, streams: [{ ...good.streams[0], codec_name: 'vp9' }] })).toThrow()
     expect(() => validateVideoInspection({ ...good, format: { ...good.format, duration: 'NaN' } })).toThrow()
   })
   it('rejects a nonexistent local media file through the actual ffprobe process', async () => {
