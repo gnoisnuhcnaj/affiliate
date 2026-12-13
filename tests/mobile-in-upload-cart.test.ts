@@ -69,6 +69,7 @@ describe('Galaxy A30 in-upload product cart selection & multi-platform composer 
         { type: 'ImageView', text: '', label: 'tab_bar_button_video_and_live', identifier: 'com.shopee.id:id/icon', coordinates: { x: 507, y: 2101, width: 66, height: 66 } },
       ],
       live_video: [
+        { type: 'ImageView', text: '', label: 'tab_bar_button_video_and_live', identifier: 'com.shopee.id:id/icon', coordinates: { x: 507, y: 2101, width: 66, height: 66 } },
         { type: 'ViewGroup', text: '', label: 'click top right create icon', identifier: '', coordinates: { x: 980, y: 108, width: 63, height: 63 } },
       ],
       camera: [
@@ -332,6 +333,11 @@ describe('Galaxy A30 in-upload product cart selection & multi-platform composer 
       post_picker: [
         { type: 'TextView', text: 'REEL', label: 'REEL', identifier: 'com.instagram.android:id/cam_dest_clips', coordinates: { x: 826, y: 2088, width: 164, height: 93 } },
       ],
+      keep_draft_modal: [
+        { type: 'TextView', text: 'Keep editing your draft?', coordinates: { x: 300, y: 1100, width: 480, height: 80 } },
+        { type: 'Button', text: 'Keep editing', label: 'Keep editing', coordinates: { x: 300, y: 1450, width: 480, height: 80 } },
+        { type: 'Button', text: 'Start new video', label: 'Start new video', coordinates: { x: 300, y: 1580, width: 480, height: 80 } },
+      ],
       reel_picker: [
         { type: 'Button', text: '', label: 'Open camera', identifier: 'com.instagram.android:id/gallery_grid_item_thumbnail', coordinates: { x: 5, y: 511, width: 353, height: 627 } },
         { type: 'Button', text: '', label: 'Unselected Video thumbnail created on December 13, 2026', identifier: 'com.instagram.android:id/gallery_grid_item_thumbnail', coordinates: { x: 5, y: 1775, width: 353, height: 439 } },
@@ -381,7 +387,8 @@ describe('Galaxy A30 in-upload product cart selection & multi-platform composer 
       if (toolName === 'mobile_click_on_screen_at_coordinates') {
         const y = Number(args.y ?? 0)
         if (stage === 'home') stage = 'post_picker'
-        else if (stage === 'post_picker') stage = 'reel_picker'
+        else if (stage === 'post_picker') stage = 'keep_draft_modal'
+        else if (stage === 'keep_draft_modal') stage = 'reel_picker'
         else if (stage === 'reel_picker') {
           expect(y).toBeGreaterThan(1500)
           stage = 'editor_with_sheet'

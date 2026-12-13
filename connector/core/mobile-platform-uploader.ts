@@ -647,14 +647,22 @@ function detectAccountMismatch(
   const expected = expectedUsername.trim().replace(/^@+/, '').toLowerCase()
   if (!expected) return null
 
+  const isTikTokHomeFeed =
+    elements.some((el) => /com\.ss\.android\.ugc\.trill:id\/osa\b/i.test(el.identifier)) &&
+    elements.some((el) =>
+      /^(?:for\s+you|following|untuk\s+anda|mengikuti)$/i.test(el.text.trim() || el.label.trim()),
+    )
+
   const accountScoped = elements.filter(
     (element) =>
-      /(?:account|profile|username|akun|switch_account|account_name|profile_handle|unique_id|nickname|user_id|handle|:id\/title\b|:id\/taw\b)/i.test(
+      !(isTikTokHomeFeed && /:id\/title\b/i.test(element.identifier)) &&
+      (/(?:account|profile|username|akun|switch_account|account_name|profile_handle|unique_id|nickname|user_id|handle|:id\/title\b|:id\/taw\b)/i.test(
         `${element.identifier} ${element.type} ${element.label}`,
       ) ||
-      (/(?:button|textview)/i.test(element.type) &&
-        STANDALONE_HANDLE_PATTERN.test(element.text.trim()) &&
-        !ANDROID_RESOURCE_REF_PATTERN.test(element.text.trim())),
+        (!isTikTokHomeFeed &&
+          /(?:button|textview)/i.test(element.type) &&
+          STANDALONE_HANDLE_PATTERN.test(element.text.trim()) &&
+          !ANDROID_RESOURCE_REF_PATTERN.test(element.text.trim()))),
   )
   const handles = new Set<string>()
   for (const element of accountScoped) {
@@ -836,6 +844,12 @@ function findCreateButton(
           /^(?:buat|create)$/i.test(element.text.trim())),
     )
     if (exactNav) return exactNav
+    const nonShopFiltered = elements.filter(
+      (element) =>
+        !STORY_CREATE_EXCLUDE_PATTERN.test(`${element.text} ${element.label}`) &&
+        !/\b(?:shop|toko|beli|voucher|diskon|welcome\s+offer|claim)\b/i.test(elementHaystack(element)),
+    )
+    return findElement(nonShopFiltered, CREATE_PATTERNS.tiktok)
   }
   const filtered = elements.filter(
     (element) => !STORY_CREATE_EXCLUDE_PATTERN.test(`${element.text} ${element.label}`),
@@ -1132,6 +1146,7 @@ export function createDefaultMobileMcpUploadDriver(
             (el) =>
               isTappable(el) &&
               (/^\s*close\s+sheet\s*$/i.test(el.label) ||
+                /^\s*(?:start\s+new\s+video|mulai\s+video\s+baru)\s*$/i.test(el.text.trim() || el.label.trim()) ||
                 /com\.instagram\.android:id\/bb_primary_action_container\b/i.test(el.identifier)),
           )
         : platform === 'shopee'
@@ -2389,7 +2404,7 @@ export function createDefaultMobileMcpUploadDriver(
           `Gagal membuka aplikasi ${packageName} di HP`,
         )
       }
-      await waitAtLeast(3000, signal)
+      await waitAtLeast(job.platform === 'tiktok' ? 4500 : 3000, signal)
 
       let elements = await inspectScreen(job.deviceSerial, signal)
       if (detectScreenLocked(elements)) {
@@ -2402,6 +2417,20 @@ export function createDefaultMobileMcpUploadDriver(
       if (elements.some((el) => /popup_banner_image/i.test(el.identifier))) {
         await invokeTool(job.deviceSerial, 'mobile_press_button', { button: 'BACK' }, signal).catch(() => {})
         await stepPause(signal)
+        elements = await inspectScreen(job.deviceSerial, signal)
+      }
+      if (
+        job.platform === 'tiktok' &&
+        stepDelayMs > 0 &&
+        !elements.some(
+          (el) =>
+            isTappable(el) &&
+            (/com\.ss\.android\.ugc\.trill:id\/osa\b/i.test(el.identifier) ||
+              /^(?:buat|create)$/i.test(el.label.trim()) ||
+              /^(?:buat|create)$/i.test(el.text.trim())),
+        )
+      ) {
+        await waitAtLeast(2500, signal)
         elements = await inspectScreen(job.deviceSerial, signal)
       }
       const createPatterns = resolveRolePatterns(
@@ -2478,7 +2507,16 @@ export function createDefaultMobileMcpUploadDriver(
           'Gagal menekan tombol buat konten di HP',
         )
       }
-      await stepPause(signal)
+      const tappedShopeeBottomTab =
+        job.platform === 'shopee' &&
+        /tab_bar_button_video_and_live|live\s*&\s*video/i.test(
+          `${createButton.text} ${createButton.label} ${createButton.identifier}`,
+        )
+      if (tappedShopeeBottomTab && stepDelayMs > 0) {
+        await waitAtLeast(2800, signal)
+      } else {
+        await stepPause(signal)
+      }
 
       elements = await inspectScreen(job.deviceSerial, signal)
       const firstFileBase = staged.items[0].fileName.toLowerCase()
@@ -2493,9 +2531,31 @@ export function createDefaultMobileMcpUploadDriver(
         !findFirstGalleryVideo(elements, 'shopee', mediaPatterns) &&
         !findCalibratedElement(elements, 'shopee', 'gallery', GALLERY_ENTRY_PATTERNS, calibration)
       ) {
-        const secondaryCreate = findCreateButton(elements, 'shopee', calibration)
-        if (secondaryCreate) {
-          const tapSecondCreate = await tapElement(job.deviceSerial, secondaryCreate, signal)
+        const findShopeeTopRightCreate = (list: readonly ScreenElement[]): ScreenElement | undefined =>
+          list.find(
+            (el) =>
+              isTappable(el) &&
+              !/tab_bar_button_/i.test(el.label) &&
+              (el.y ?? 0) < 1900 &&
+              (/click\s+top\s+right\s+create\s+icon/i.test(el.label) ||
+                /^(?:buat\s+video|create|upload|\+)$/i.test(el.text.trim() || el.label.trim())),
+          )
+        let topRightCreate = findShopeeTopRightCreate(elements)
+        if (!topRightCreate && stepDelayMs > 0) {
+          await waitAtLeast(2000, signal)
+          elements = await inspectScreen(job.deviceSerial, signal)
+          topRightCreate = findShopeeTopRightCreate(elements)
+        }
+        if (!topRightCreate) {
+          if (tappedShopeeBottomTab) {
+            return withScreenshot(
+              'failed',
+              'create_entry_not_found',
+              'Ikon buat video di pojok kanan atas Shopee Live & Video tidak ditemukan',
+            )
+          }
+        } else {
+          const tapSecondCreate = await tapElement(job.deviceSerial, topRightCreate, signal)
           if (tapSecondCreate.isError) {
             return withScreenshot(
               'failed',
@@ -2503,7 +2563,11 @@ export function createDefaultMobileMcpUploadDriver(
               'Gagal menekan ikon buat Shopee Video setelah membuka tab Live & Video',
             )
           }
-          await stepPause(signal)
+          if (stepDelayMs > 0) {
+            await waitAtLeast(2000, signal)
+          } else {
+            await stepPause(signal)
+          }
           elements = await inspectScreen(job.deviceSerial, signal)
         }
       }
@@ -2516,6 +2580,7 @@ export function createDefaultMobileMcpUploadDriver(
           await tapElement(job.deviceSerial, reelModeButton, signal).catch(() => {})
           await stepPause(signal)
           elements = await inspectScreen(job.deviceSerial, signal)
+          elements = await dismissKnownOverlayIfPresent(job.deviceSerial, elements, 'instagram', signal)
         }
       }
       elements = await dismissBlockingPopupIfNeeded(
@@ -2528,6 +2593,30 @@ export function createDefaultMobileMcpUploadDriver(
       )
 
       let mediaElement = findFirstGalleryVideo(elements, job.platform, mediaPatterns)
+      if (!mediaElement && job.platform === 'instagram') {
+        const recentsBtn = elements.find(
+          (element) =>
+            isTappable(element) &&
+            (element.y ?? 0) < 500 &&
+            /^(?:recents|terbaru)$/i.test(element.text.trim() || element.label.trim()),
+        )
+        if (recentsBtn) {
+          await tapElement(job.deviceSerial, recentsBtn, signal).catch(() => {})
+          await stepPause(signal)
+          elements = await inspectScreen(job.deviceSerial, signal)
+          const videosAlbum = elements.find(
+            (element) =>
+              isTappable(element) &&
+              /^(?:videos|video)$/i.test(element.text.trim() || element.label.trim()),
+          )
+          if (videosAlbum) {
+            await tapElement(job.deviceSerial, videosAlbum, signal).catch(() => {})
+            await stepPause(signal)
+            elements = await inspectScreen(job.deviceSerial, signal)
+          }
+          mediaElement = findFirstGalleryVideo(elements, job.platform, mediaPatterns)
+        }
+      }
       if (!mediaElement) {
         const galleryEntry = findCalibratedElement(
           elements,
