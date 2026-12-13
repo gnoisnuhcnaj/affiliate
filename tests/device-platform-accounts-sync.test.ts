@@ -636,6 +636,16 @@ describe('ADR-0087: Per-platform device account bindings & hybrid account health
       },
       {
         text: '',
+        label: 'zuck posted a photo 2 days ago',
+        identifier: 'com.instagram.android:id/row_feed_profile_header',
+        type: 'ViewGroup',
+        x: 540,
+        y: 500,
+        width: 1080,
+        height: 120,
+      },
+      {
+        text: '',
         label: 'Profile',
         identifier: 'com.instagram.android:id/profile_tab',
         type: 'FrameLayout',

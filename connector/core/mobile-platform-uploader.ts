@@ -2687,7 +2687,7 @@ export async function runPlatformDryRunCalibration(
 }
 
 const GENERIC_PROFILE_LABEL_PATTERN =
-  /^(?:beranda|home|teman|friends|menu|notifikasi|notifications?|video|reels?|marketplace|grup|groups?|buat cerita|tambahkan ke cerita|add to story|your story|cerita anda|ceritamu|edit profil|edit profile|lihat dasbor|see dashboard|buka pengalih profil|open profile switcher|pengalih profil|profile switcher|profil|profile|cari|search|pesan|messenger|postingan|posts?|foto|photos?|tentang|about|pengikut|followers?|mengikuti|following|lainnya|more|bagikan|share|suka|like|komentar|comment|kirim|send|apa yang anda pikirkan\??|what'?s on your mind\??|foto atau video|photo\/video|keluar|log\s*out|pengaturan|settings?|kembali|back|tutup|close|saya|me|you|akun|kotak masuk|inbox|toko|shop|keranjang|cart|chat|live|mall|feed|notifikasi baru|lihat profil anda|view your profile|tambahkan teman|add friend|bantu|help|promosikan|promote|tiktok studio|bagikan profil|share profile|edit)$/i
+  /^(?:beranda|home|teman|friends|menu|notifikasi|notifications?|video|reels?|marketplace|grup|groups?|buat cerita|tambahkan ke cerita|add to story|your story|cerita anda|ceritamu|instagram|explore|for you|direct|messages?|activity|edit profil|edit profile|lihat dasbor|see dashboard|buka pengalih profil|open profile switcher|pengalih profil|profile switcher|profil|profile|cari|search|pesan|messenger|postingan|posts?|foto|photos?|tentang|about|pengikut|followers?|mengikuti|following|lainnya|more|bagikan|share|suka|like|komentar|comment|kirim|send|apa yang anda pikirkan\??|what'?s on your mind\??|foto atau video|photo\/video|keluar|log\s*out|pengaturan|settings?|kembali|back|tutup|close|saya|me|you|akun|kotak masuk|inbox|toko|shop|keranjang|cart|chat|live|mall|feed|notifikasi baru|lihat profil anda|view your profile|tambahkan teman|add friend|bantu|help|promosikan|promote|tiktok studio|bagikan profil|share profile|edit)$/i
 
 const FACEBOOK_PROFILE_CONTEXT_PATTERN =
   /\b(pengalih\s+profil|profile\s+switcher|edit\s+profil|edit\s+profile|tambahkan\s+ke\s+cerita|add\s+to\s+story|lihat\s+dasbor|see\s+dashboard|lihat\s+profil|view\s+your\s+profile|buat\s+postingan|apa\s+yang\s+anda\s+pikirkan)\b/i
@@ -2724,6 +2724,9 @@ export function extractActiveProfileHandle(
       }
       const candidate = cleanProfileDisplayCandidate(element.text || element.label)
       if (candidate) {
+        if (platform === 'instagram' && !/^[a-z0-9._]{2,30}$/i.test(candidate)) {
+          continue
+        }
         if (platform !== 'facebook' && /^[a-z0-9._-]{2,60}$/i.test(candidate)) {
           return `@${candidate}`
         }
@@ -2735,12 +2738,13 @@ export function extractActiveProfileHandle(
   // 1. Prefer explicit @handle on profile/account/switcher/title/TikTok `:id/taw` nodes.
   const accountScoped = elements.filter(
     (element) =>
-      /(?:account|profile|username|akun|switch_account|account_name|profile_handle|unique_id|nickname|user_id|handle|:id\/title\b|:id\/taw\b|:id\/teq\b)/i.test(
+      !/row_feed|story_tray|reel_viewer|feed_post|comment/i.test(element.identifier) &&
+      (/(?:account|profile|username|akun|switch_account|account_name|profile_handle|unique_id|nickname|user_id|handle|:id\/title\b|:id\/taw\b|:id\/teq\b)/i.test(
         `${element.identifier} ${element.type} ${element.label}`,
       ) ||
-      (/(?:button|textview)/i.test(element.type) &&
-        STANDALONE_HANDLE_PATTERN.test(element.text.trim()) &&
-        !ANDROID_RESOURCE_REF_PATTERN.test(element.text.trim())),
+        (/(?:button|textview)/i.test(element.type) &&
+          STANDALONE_HANDLE_PATTERN.test(element.text.trim()) &&
+          !ANDROID_RESOURCE_REF_PATTERN.test(element.text.trim()))),
   )
 
   for (const element of accountScoped) {
@@ -2752,19 +2756,27 @@ export function extractActiveProfileHandle(
   }
 
   // 2. Fallback for Instagram/Shopee profile header when @ prefix is omitted on title/handle node.
-  // Instagram Home Story tiles and feed authors use `:id/username`, so only trust profile header/title nodes.
+  // Instagram Home feed posts use `:id/row_feed_profile_header`, so only trust `:id/action_bar_title`
+  // and strict single-token usernames (`[a-z0-9._]{2,30}`) on Instagram.
   if (platform === 'instagram' || platform === 'shopee') {
-    const fallbackIdPattern =
-      platform === 'instagram'
-        ? /(?:action_bar_title|profile_header)/i
-        : /(?:action_bar_title|profile_header|username|account_name|shop_name|user_name)/i
-    for (const element of elements) {
-      if (!fallbackIdPattern.test(`${element.identifier} ${element.label}`)) {
-        continue
+    if (platform === 'instagram') {
+      for (const element of elements) {
+        if (!/:id\/action_bar_title\b/i.test(element.identifier)) continue
+        const candidate = cleanProfileDisplayCandidate(element.text || element.label)
+        if (candidate && /^[a-z0-9._]{2,30}$/i.test(candidate)) {
+          return `@${candidate}`
+        }
       }
-      const candidate = cleanProfileDisplayCandidate(element.text || element.label)
-      if (candidate) {
-        return /^[a-z0-9._-]{2,60}$/i.test(candidate) ? `@${candidate}` : candidate
+    } else {
+      const shopeeIdPattern = /(?:action_bar_title|profile_header|username|account_name|shop_name|user_name)/i
+      for (const element of elements) {
+        if (!shopeeIdPattern.test(`${element.identifier} ${element.label}`)) {
+          continue
+        }
+        const candidate = cleanProfileDisplayCandidate(element.text || element.label)
+        if (candidate) {
+          return /^[a-z0-9._-]{2,60}$/i.test(candidate) ? `@${candidate}` : candidate
+        }
       }
     }
   }
@@ -2933,43 +2945,43 @@ export function createDefaultDeviceAccountChecker(
             CREATE_PATTERNS[platform],
             calibration,
           )
-          let handle = extractActiveProfileHandle(elements, platform, calibration)
-          if (!handle && !findProfileTab(elements, platform, calibration) && detectLoginWall(elements, createPatterns)) {
-            results.push({
-              platform,
-              appInstalled: true,
-              loginState: 'logged_out',
-              activeHandle: null,
-              statusMessage: 'Aplikasi meminta login ulang di HP',
-            })
-            continue
-          }
+          const profileTab = findProfileTab(elements, platform, calibration)
+          let handle: string | null = null
 
-          if (!handle) {
-            const profileTab = findProfileTab(elements, platform, calibration)
-            if (profileTab) {
-              const tapArgs = profileTab.ref
-                ? { ref: profileTab.ref }
-                : { x: profileTab.x, y: profileTab.y }
-              await invokeTool(
-                check.deviceSerial,
-                'mobile_click_on_screen_at_coordinates',
-                tapArgs,
-                signal,
-              ).catch(() => {})
-              if (stepDelayMs > 0) await delay(Math.max(stepDelayMs, 2000), signal)
-              elements = await inspect(check.deviceSerial, signal)
-              handle = extractActiveProfileHandle(elements, platform, calibration)
-              if (!handle && detectLoginWall(elements, createPatterns)) {
-                results.push({
-                  platform,
-                  appInstalled: true,
-                  loginState: 'logged_out',
-                  activeHandle: null,
-                  statusMessage: 'Aplikasi meminta login ulang di HP',
-                })
-                continue
-              }
+          if (profileTab) {
+            const tapArgs = profileTab.ref
+              ? { ref: profileTab.ref }
+              : { x: profileTab.x, y: profileTab.y }
+            await invokeTool(
+              check.deviceSerial,
+              'mobile_click_on_screen_at_coordinates',
+              tapArgs,
+              signal,
+            ).catch(() => {})
+            if (stepDelayMs > 0) await delay(Math.max(stepDelayMs, 2000), signal)
+            elements = await inspect(check.deviceSerial, signal)
+            handle = extractActiveProfileHandle(elements, platform, calibration)
+            if (!handle && detectLoginWall(elements, createPatterns)) {
+              results.push({
+                platform,
+                appInstalled: true,
+                loginState: 'logged_out',
+                activeHandle: null,
+                statusMessage: 'Aplikasi meminta login ulang di HP',
+              })
+              continue
+            }
+          } else {
+            handle = extractActiveProfileHandle(elements, platform, calibration)
+            if (!handle && detectLoginWall(elements, createPatterns)) {
+              results.push({
+                platform,
+                appInstalled: true,
+                loginState: 'logged_out',
+                activeHandle: null,
+                statusMessage: 'Aplikasi meminta login ulang di HP',
+              })
+              continue
             }
           }
 
