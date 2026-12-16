@@ -797,9 +797,15 @@ const INSTAGRAM_PUBLISH_PATTERNS: readonly RegExp[] = [
   /\b(publish|terbitkan|posting|bagikan sekarang|share now|share|bagikan)\b/,
 ]
 
+const SHOPEE_PUBLISH_PATTERNS: readonly RegExp[] = [
+  /com\.shopee\.id\.dfpluginshopee16:id\/btn_post\b/,
+  /\b(publish|terbitkan|posting|unggah sekarang|post now|post)\b/,
+]
+
 function defaultPublishPatterns(platform: ClaimedMobileUploadJob['platform']): readonly RegExp[] {
   if (platform === 'instagram') return INSTAGRAM_PUBLISH_PATTERNS
   if (platform === 'tiktok') return TIKTOK_PUBLISH_PATTERNS
+  if (platform === 'shopee') return SHOPEE_PUBLISH_PATTERNS
   return PUBLISH_PATTERNS
 }
 
@@ -827,6 +833,19 @@ function findPublishButton(
       /com\.ss\.android\.ugc\.trill:id\/(?:p29|q5b|q5i|q5k)\b/i.test(el.identifier),
     ) &&
     !elements.some((el) => /com\.ss\.android\.ugc\.trill:id\/tr0\b/i.test(el.identifier))
+  ) {
+    return null
+  }
+  if (
+    platform === 'shopee' &&
+    elements.some((el) =>
+      /com\.shopee\.id:(?:id\/sp_bottom_tab_layout|id\/homepage_main_recycler)|com\.shopee\.id\.dfpluginshopee7:/i.test(
+        el.identifier,
+      ),
+    ) &&
+    !elements.some((el) =>
+      /com\.shopee\.id\.dfpluginshopee16:id\/(?:btn_post|et_caption)\b/i.test(el.identifier),
+    )
   ) {
     return null
   }
@@ -3166,12 +3185,43 @@ export function createDefaultMobileMcpUploadDriver(
             )
           }
           if (stepDelayMs > 0) {
+            await delay(500, signal)
             await invokeTool(job.deviceSerial, 'mobile_press_button', { button: 'BACK' }, signal).catch(
               () => {},
             )
+            await (job.platform === 'shopee' ? waitAtLeast(2000, signal) : stepPause(signal))
+          } else {
+            await stepPause(signal)
           }
-          await stepPause(signal)
           elements = await inspectScreen(job.deviceSerial, signal)
+          if (job.platform === 'shopee' && stepDelayMs > 0) {
+            const titleBar = elements.find(
+              (el) =>
+                /com\.shopee\.id\.dfpluginshopee16:id\/ll_title_layout\b/i.test(el.identifier) &&
+                el.x !== undefined &&
+                el.y !== undefined &&
+                (el.width ?? 0) >= 400,
+            )
+            if (titleBar && titleBar.x !== undefined && titleBar.y !== undefined) {
+              const neutralX = Math.round(titleBar.x + (titleBar.width ?? 0) * 0.35)
+              await invokeTool(
+                job.deviceSerial,
+                'mobile_click_on_screen_at_coordinates',
+                { x: neutralX, y: titleBar.y },
+                signal,
+              ).catch(() => {})
+              await waitAtLeast(1000, signal)
+              elements = await inspectScreen(job.deviceSerial, signal)
+            }
+            const probePost = findPublishButton(elements, 'shopee', calibration)
+            if (probePost && probePost.y !== undefined && probePost.y < 1700) {
+              await invokeTool(job.deviceSerial, 'mobile_press_button', { button: 'BACK' }, signal).catch(
+                () => {},
+              )
+              await waitAtLeast(1800, signal)
+              elements = await inspectScreen(job.deviceSerial, signal)
+            }
+          }
         }
       }
 
@@ -3183,7 +3233,11 @@ export function createDefaultMobileMcpUploadDriver(
           'Tombol terbitkan tidak ditemukan sebelum konten dikirim',
         )
       }
-      trace.push(`publish:${publishButton.identifier || publishButton.text || publishButton.label}`)
+      const pubCoord =
+        publishButton.x !== undefined && publishButton.y !== undefined
+          ? `@${publishButton.x},${publishButton.y}`
+          : ''
+      trace.push(`publish:${publishButton.identifier || publishButton.text || publishButton.label}${pubCoord}`)
 
       // Irreversible side-effect boundary: once this tap is dispatched, never classify as retryable failure.
       publishTapped = true
@@ -3196,7 +3250,11 @@ export function createDefaultMobileMcpUploadDriver(
         )
       }
 
-      await stepPause(signal)
+      if (job.platform === 'shopee' && stepDelayMs > 0) {
+        await waitAtLeast(3500, signal)
+      } else {
+        await stepPause(signal)
+      }
       let afterElements = await inspectScreen(job.deviceSerial, signal)
       if (
         job.platform === 'instagram' &&
@@ -3234,10 +3292,25 @@ export function createDefaultMobileMcpUploadDriver(
         )
       }
 
-      const confirmedBySignal = afterElements.some((element) =>
+      let confirmedBySignal = afterElements.some((element) =>
         SUCCESS_PATTERNS.some((p) => p.test(elementHaystack(element))),
       )
-      const publishStillVisible = Boolean(findPublishButton(afterElements, job.platform, calibration))
+      let publishStillVisible = Boolean(findPublishButton(afterElements, job.platform, calibration))
+      if (job.platform === 'shopee' && stepDelayMs > 0 && !confirmedBySignal && publishStillVisible) {
+        await waitAtLeast(2500, signal)
+        afterElements = await inspectScreen(job.deviceSerial, signal)
+        if (afterElements.some((element) => UPLOAD_ERROR_PATTERNS.some((p) => p.test(elementHaystack(element))))) {
+          return withScreenshot(
+            'uncertain',
+            'publish_outcome_uncertain',
+            'Aplikasi melaporkan kendala setelah tombol terbitkan ditekan — periksa profil HP sebelum kirim ulang',
+          )
+        }
+        confirmedBySignal = afterElements.some((element) =>
+          SUCCESS_PATTERNS.some((p) => p.test(elementHaystack(element))),
+        )
+        publishStillVisible = Boolean(findPublishButton(afterElements, job.platform, calibration))
+      }
       if (!confirmedBySignal && publishStillVisible) {
         return withScreenshot(
           'uncertain',

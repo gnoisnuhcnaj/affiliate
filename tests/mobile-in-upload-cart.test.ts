@@ -1284,4 +1284,260 @@ describe('Galaxy A30 in-upload product cart selection & multi-platform composer 
       vi.useRealTimers()
     }
   })
+
+  it('re-checks Shopee post-publish screen after longer delay so delayed composer dismissal confirms published without false-matching Live share/kirim nodes', async () => {
+    let stage = 'home'
+    let postPublishChecks = 0
+    let publishTapCount = 0
+
+    const screenMap: Record<string, unknown[]> = {
+      home: [
+        { type: 'TextView', text: 'Live & Video', label: 'tab_bar_button_video_and_live', identifier: 'com.shopee.id:id/icon', coordinates: { x: 507, y: 2101, width: 66, height: 66 } },
+      ],
+      live_feed: [
+        { type: 'ViewGroup', label: 'click top right create icon', coordinates: { x: 980, y: 108, width: 63, height: 63 } },
+      ],
+      camera: [
+        { type: 'LinearLayout', identifier: 'com.shopee.id:id/ll_gallery_entrance', coordinates: { x: 793, y: 1736, width: 137, height: 216 } },
+      ],
+      gallery: [
+        { type: 'TextView', text: 'Video', selected: true, coordinates: { x: 455, y: 200, width: 171, height: 80 } },
+        { type: 'LinearLayout', identifier: 'com.shopee.id:id/ll_check', coordinates: { x: 172, y: 352, width: 95, height: 95 } },
+      ],
+      posting: [
+        { type: 'TextView', text: 'Bagikan videomu ke Facebook!', identifier: 'com.shopee.id.dfpluginshopee16:id/tv_facebook_share_tip', coordinates: { x: 465, y: 1520, width: 599, height: 89 } },
+        { type: 'TextView', text: 'Posting', identifier: 'com.shopee.id.dfpluginshopee16:id/btn_post', coordinates: { x: 182, y: 2059, width: 856, height: 126 } },
+      ],
+      live_feed_after_post: [
+        { type: 'FrameLayout', identifier: 'com.shopee.id.dfpluginshopee7:id/live_room_in_video_feed_0', coordinates: { x: 0, y: 0, width: 1080, height: 2214 } },
+        { type: 'TextView', text: 'kirim kak, bagikan linknya', identifier: 'com.shopee.id.dfpluginshopee7:id/tv_message', coordinates: { x: 53, y: 1514, width: 600, height: 40 } },
+        { type: 'LinearLayout', identifier: 'com.shopee.id:id/sp_bottom_tab_layout', coordinates: { x: 0, y: 2083, width: 1080, height: 131 } },
+      ],
+    }
+
+    const invoker: MobileToolInvoker = async (_serial, toolName, args) => {
+      if (toolName === 'mobile_list_apps') {
+        return { content: [{ type: 'text', text: JSON.stringify(['com.shopee.id']) }] }
+      }
+      if (toolName === 'mobile_list_elements_on_screen') {
+        if (stage === 'posting_transitioning') {
+          postPublishChecks += 1
+          if (postPublishChecks === 1) {
+            return { content: [{ type: 'text', text: JSON.stringify(screenMap.posting) }] }
+          }
+          stage = 'live_feed_after_post'
+          return { content: [{ type: 'text', text: JSON.stringify(screenMap.live_feed_after_post) }] }
+        }
+        return { content: [{ type: 'text', text: JSON.stringify(screenMap[stage] ?? []) }] }
+      }
+      if (toolName === 'mobile_click_on_screen_at_coordinates') {
+        const y = Number(args.y ?? 0)
+        if (stage === 'home') stage = 'live_feed'
+        else if (stage === 'live_feed') stage = 'camera'
+        else if (stage === 'camera') stage = 'gallery'
+        else if (stage === 'gallery') stage = 'posting'
+        else if (stage === 'posting' && y > 2000) {
+          publishTapCount += 1
+          stage = 'posting_transitioning'
+        }
+      }
+      return { content: [{ type: 'text', text: 'ok' }] }
+    }
+
+    vi.useFakeTimers()
+    try {
+      const driver = createDefaultMobileMcpUploadDriver(invoker, { stepDelayMs: 1, stepJitterMs: 0 })
+      let finished = false
+      const promise = driver(
+        makeJob('shopee', { caption: '', productNames: [] }),
+        makeStaged(),
+      ).finally(() => {
+        finished = true
+      })
+      for (let i = 0; i < 40 && !finished; i += 1) {
+        await vi.advanceTimersByTimeAsync(3500)
+      }
+      const res = await promise
+      expect(publishTapCount).toBe(1)
+      expect(postPublishChecks).toBe(2)
+      expect(res).toEqual(
+        expect.objectContaining({
+          outcome: 'published',
+          publishedUrl: 'https://shopee.co.id/sliceoflivou',
+        }),
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('still returns uncertain without double-tapping Posting if Shopee btn_post stays visible after post-publish re-check', async () => {
+    let stage = 'home'
+    let publishTapCount = 0
+
+    const postingScreen = [
+      { type: 'TextView', text: 'Posting', identifier: 'com.shopee.id.dfpluginshopee16:id/btn_post', coordinates: { x: 182, y: 2059, width: 856, height: 126 } },
+    ]
+    const screenMap: Record<string, unknown[]> = {
+      home: [
+        { type: 'TextView', text: 'Live & Video', label: 'tab_bar_button_video_and_live', identifier: 'com.shopee.id:id/icon', coordinates: { x: 507, y: 2101, width: 66, height: 66 } },
+      ],
+      live_feed: [
+        { type: 'ViewGroup', label: 'click top right create icon', coordinates: { x: 980, y: 108, width: 63, height: 63 } },
+      ],
+      camera: [
+        { type: 'LinearLayout', identifier: 'com.shopee.id:id/ll_gallery_entrance', coordinates: { x: 793, y: 1736, width: 137, height: 216 } },
+      ],
+      gallery: [
+        { type: 'TextView', text: 'Video', selected: true, coordinates: { x: 455, y: 200, width: 171, height: 80 } },
+        { type: 'LinearLayout', identifier: 'com.shopee.id:id/ll_check', coordinates: { x: 172, y: 352, width: 95, height: 95 } },
+      ],
+      posting: postingScreen,
+    }
+
+    const invoker: MobileToolInvoker = async (_serial, toolName, args) => {
+      if (toolName === 'mobile_list_apps') {
+        return { content: [{ type: 'text', text: JSON.stringify(['com.shopee.id']) }] }
+      }
+      if (toolName === 'mobile_list_elements_on_screen') {
+        return { content: [{ type: 'text', text: JSON.stringify(screenMap[stage] ?? postingScreen) }] }
+      }
+      if (toolName === 'mobile_click_on_screen_at_coordinates') {
+        const y = Number(args.y ?? 0)
+        if (stage === 'home') stage = 'live_feed'
+        else if (stage === 'live_feed') stage = 'camera'
+        else if (stage === 'camera') stage = 'gallery'
+        else if (stage === 'gallery') stage = 'posting'
+        else if (stage === 'posting' && y > 2000) {
+          publishTapCount += 1
+        }
+      }
+      return { content: [{ type: 'text', text: 'ok' }] }
+    }
+
+    vi.useFakeTimers()
+    try {
+      const driver = createDefaultMobileMcpUploadDriver(invoker, { stepDelayMs: 1, stepJitterMs: 0 })
+      let finished = false
+      const promise = driver(
+        makeJob('shopee', { caption: '', productNames: [] }),
+        makeStaged(),
+      ).finally(() => {
+        finished = true
+      })
+      for (let i = 0; i < 40 && !finished; i += 1) {
+        await vi.advanceTimersByTimeAsync(3500)
+      }
+      const res = await promise
+      expect(publishTapCount).toBe(1)
+      expect(res).toEqual(
+        expect.objectContaining({
+          outcome: 'uncertain',
+          failureCode: 'publish_outcome_uncertain',
+        }),
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('blurs Shopee et_caption via neutral ll_title_layout tap and waits for adjustResize btn_post to return to bottom before tapping Posting', async () => {
+    let stage = 'home'
+    const tapCoords: Array<{ x: number; y: number }> = []
+    let backCount = 0
+
+    const screenMap: Record<string, unknown[]> = {
+      home: [
+        { type: 'TextView', text: 'Live & Video', label: 'tab_bar_button_video_and_live', identifier: 'com.shopee.id:id/icon', coordinates: { x: 507, y: 2101, width: 66, height: 66 } },
+      ],
+      live_feed: [
+        { type: 'ViewGroup', label: 'click top right create icon', coordinates: { x: 980, y: 108, width: 63, height: 63 } },
+      ],
+      camera: [
+        { type: 'LinearLayout', identifier: 'com.shopee.id:id/ll_gallery_entrance', coordinates: { x: 793, y: 1736, width: 137, height: 216 } },
+      ],
+      gallery: [
+        { type: 'TextView', text: 'Video', selected: true, coordinates: { x: 455, y: 200, width: 171, height: 80 } },
+        { type: 'LinearLayout', identifier: 'com.shopee.id:id/ll_check', coordinates: { x: 172, y: 352, width: 95, height: 95 } },
+      ],
+      posting_initial: [
+        { type: 'RelativeLayout', identifier: 'com.shopee.id.dfpluginshopee16:id/ll_title_layout', coordinates: { x: 0, y: 83, width: 1080, height: 116 } },
+        { type: 'EditText', text: '', identifier: 'com.shopee.id.dfpluginshopee16:id/et_caption', coordinates: { x: 337, y: 243, width: 743, height: 253 } },
+        { type: 'TextView', text: 'Posting', identifier: 'com.shopee.id.dfpluginshopee16:id/btn_post', coordinates: { x: 182, y: 2059, width: 856, height: 126 } },
+      ],
+      posting_keyboard_up: [
+        { type: 'RelativeLayout', identifier: 'com.shopee.id.dfpluginshopee16:id/ll_title_layout', coordinates: { x: 0, y: 83, width: 1080, height: 116 } },
+        { type: 'EditText', text: 'Caption Shopee', identifier: 'com.shopee.id.dfpluginshopee16:id/et_caption', coordinates: { x: 337, y: 243, width: 743, height: 253 } },
+        { type: 'TextView', text: 'Posting', identifier: 'com.shopee.id.dfpluginshopee16:id/btn_post', coordinates: { x: 182, y: 1250, width: 856, height: 126 } },
+      ],
+      posting_keyboard_closed: [
+        { type: 'RelativeLayout', identifier: 'com.shopee.id.dfpluginshopee16:id/ll_title_layout', coordinates: { x: 0, y: 83, width: 1080, height: 116 } },
+        { type: 'EditText', text: 'Caption Shopee', identifier: 'com.shopee.id.dfpluginshopee16:id/et_caption', coordinates: { x: 337, y: 243, width: 743, height: 253 } },
+        { type: 'TextView', text: 'Posting', identifier: 'com.shopee.id.dfpluginshopee16:id/btn_post', coordinates: { x: 182, y: 2059, width: 856, height: 126 } },
+      ],
+      live_feed_after_post: [
+        { type: 'LinearLayout', identifier: 'com.shopee.id:id/sp_bottom_tab_layout', coordinates: { x: 0, y: 2083, width: 1080, height: 131 } },
+      ],
+    }
+
+    const invoker: MobileToolInvoker = async (_serial, toolName, args) => {
+      if (toolName === 'mobile_list_apps') {
+        return { content: [{ type: 'text', text: JSON.stringify(['com.shopee.id']) }] }
+      }
+      if (toolName === 'mobile_list_elements_on_screen') {
+        return { content: [{ type: 'text', text: JSON.stringify(screenMap[stage] ?? []) }] }
+      }
+      if (toolName === 'mobile_press_button' && args.button === 'BACK') {
+        backCount += 1
+        if (stage === 'posting_keyboard_up' && backCount >= 2) {
+          stage = 'posting_keyboard_closed'
+        }
+      }
+      if (toolName === 'mobile_type_keys') {
+        stage = 'posting_keyboard_up'
+      }
+      if (toolName === 'mobile_click_on_screen_at_coordinates') {
+        const x = Number(args.x ?? 0)
+        const y = Number(args.y ?? 0)
+        tapCoords.push({ x, y })
+        if (stage === 'home') stage = 'live_feed'
+        else if (stage === 'live_feed') stage = 'camera'
+        else if (stage === 'camera') stage = 'gallery'
+        else if (stage === 'gallery') stage = 'posting_initial'
+        else if (stage === 'posting_keyboard_closed' && y > 2000) stage = 'live_feed_after_post'
+      }
+      return { content: [{ type: 'text', text: 'ok' }] }
+    }
+
+    vi.useFakeTimers()
+    try {
+      const driver = createDefaultMobileMcpUploadDriver(invoker, {
+        stepDelayMs: 1,
+        stepJitterMs: 0,
+        random: () => 0.5,
+      })
+      let finished = false
+      const promise = driver(
+        makeJob('shopee', { caption: 'Caption Shopee', productNames: [] }),
+        makeStaged(),
+      ).finally(() => {
+        finished = true
+      })
+      for (let i = 0; i < 40 && !finished; i += 1) {
+        await vi.advanceTimersByTimeAsync(3500)
+      }
+      const res = await promise
+      expect(tapCoords).toContainEqual({ x: 918, y: 141 })
+      expect(backCount).toBe(2)
+      expect(tapCoords[tapCoords.length - 1]).toEqual({ x: 610, y: 2122 })
+      expect(res).toEqual(
+        expect.objectContaining({
+          outcome: 'published',
+          publishedUrl: 'https://shopee.co.id/sliceoflivou',
+        }),
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
