@@ -1540,4 +1540,158 @@ describe('Galaxy A30 in-upload product cart selection & multi-platform composer 
       vi.useRealTimers()
     }
   })
+
+  it('recovers from Shopee Live dump ui timeout by swiping up then tapping proportional top-right create icon and recovers post-publish Live dump ui timeout', async () => {
+    let stage = 'home'
+    let liveFeedDumpAttempts = 0
+    let postPublishDumpAttempts = 0
+    const swipes: string[] = []
+    const tapCoords: Array<{ x: number; y: number }> = []
+
+    const screenMap: Record<string, unknown[]> = {
+      home: [
+        { type: 'TextView', text: 'Live & Video', label: 'tab_bar_button_video_and_live', identifier: 'com.shopee.id:id/icon', coordinates: { x: 507, y: 2101, width: 66, height: 66 } },
+      ],
+      camera: [
+        { type: 'LinearLayout', identifier: 'com.shopee.id:id/ll_gallery_entrance', coordinates: { x: 793, y: 1736, width: 137, height: 216 } },
+      ],
+      gallery: [
+        { type: 'TextView', text: 'Video', selected: true, coordinates: { x: 455, y: 200, width: 171, height: 80 } },
+        { type: 'LinearLayout', identifier: 'com.shopee.id:id/ll_check', coordinates: { x: 172, y: 352, width: 95, height: 95 } },
+      ],
+      posting: [
+        { type: 'TextView', text: 'Posting', identifier: 'com.shopee.id.dfpluginshopee16:id/btn_post', coordinates: { x: 182, y: 2059, width: 856, height: 126 } },
+      ],
+      after_post_settled: [
+        { type: 'LinearLayout', identifier: 'com.shopee.id:id/sp_bottom_tab_layout', coordinates: { x: 0, y: 2083, width: 1080, height: 131 } },
+      ],
+    }
+
+    const invoker: MobileToolInvoker = async (_serial, toolName, args) => {
+      if (toolName === 'mobile_list_apps') {
+        return { content: [{ type: 'text', text: JSON.stringify(['com.shopee.id']) }] }
+      }
+      if (toolName === 'mobile_get_screen_size') {
+        return { content: [{ type: 'text', text: JSON.stringify({ width: 1080, height: 2340 }) }] }
+      }
+      if (toolName === 'mobile_swipe_on_screen') {
+        swipes.push(`${stage}:${String(args.direction ?? '')}`)
+        if (stage === 'after_post_live') {
+          stage = 'after_post_settled'
+        }
+        return { content: [{ type: 'text', text: 'ok' }] }
+      }
+      if (toolName === 'mobile_list_elements_on_screen') {
+        if (stage === 'live_feed_busy') {
+          liveFeedDumpAttempts += 1
+          return {
+            isError: true,
+            content: [{ type: 'text', text: 'failed to dump UI from device R58M364DQSA: failed to get view hierarchy' }],
+          }
+        }
+        if (stage === 'after_post_live') {
+          postPublishDumpAttempts += 1
+          return {
+            isError: true,
+            content: [{ type: 'text', text: 'failed to dump UI from device R58M364DQSA: failed to get view hierarchy' }],
+          }
+        }
+        return { content: [{ type: 'text', text: JSON.stringify(screenMap[stage] ?? []) }] }
+      }
+      if (toolName === 'mobile_click_on_screen_at_coordinates') {
+        const x = Number(args.x ?? 0)
+        const y = Number(args.y ?? 0)
+        tapCoords.push({ x, y })
+        if (stage === 'home') stage = 'live_feed_busy'
+        else if (stage === 'live_feed_busy' && x > 950 && y < 200) stage = 'camera'
+        else if (stage === 'camera') stage = 'gallery'
+        else if (stage === 'gallery') stage = 'posting'
+        else if (stage === 'posting' && y > 2000) stage = 'after_post_live'
+      }
+      return { content: [{ type: 'text', text: 'ok' }] }
+    }
+
+    vi.useFakeTimers()
+    try {
+      const driver = createDefaultMobileMcpUploadDriver(invoker, {
+        stepDelayMs: 1,
+        stepJitterMs: 0,
+        random: () => 0.5,
+      })
+      let finished = false
+      const promise = driver(
+        makeJob('shopee', { caption: '', productNames: [] }),
+        makeStaged(),
+      ).finally(() => {
+        finished = true
+      })
+      for (let i = 0; i < 40 && !finished; i += 1) {
+        await vi.advanceTimersByTimeAsync(3500)
+      }
+      const res = await promise
+      expect(liveFeedDumpAttempts).toBe(2)
+      expect(postPublishDumpAttempts).toBe(1)
+      expect(swipes).toEqual(['live_feed_busy:up', 'after_post_live:up'])
+      expect(tapCoords).toContainEqual({ x: 1011, y: 140 })
+      expect(res).toEqual(
+        expect.objectContaining({
+          outcome: 'published',
+          publishedUrl: 'https://shopee.co.id/sliceoflivou',
+        }),
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('presses HOME before mobile_list_apps, retries list_apps once on transient error, and returns HOME after failed screenshot cleanup', async () => {
+    const events: string[] = []
+    let listAppsCalls = 0
+
+    const invoker: MobileToolInvoker = async (_serial, toolName, args) => {
+      if (toolName === 'mobile_press_button') {
+        events.push(`button:${String(args.button ?? '')}`)
+        return { content: [{ type: 'text', text: 'ok' }] }
+      }
+      if (toolName === 'mobile_list_apps') {
+        listAppsCalls += 1
+        events.push(`list_apps:${listAppsCalls}`)
+        if (listAppsCalls === 1) {
+          return { isError: true, content: [{ type: 'text', text: 'timeout' }] }
+        }
+        return { content: [{ type: 'text', text: JSON.stringify([]) }] }
+      }
+      if (toolName === 'mobile_take_screenshot') {
+        events.push('screenshot')
+        return { content: [{ type: 'image', data: 'aGVsbG8=', mimeType: 'image/png' }] }
+      }
+      return { content: [{ type: 'text', text: 'ok' }] }
+    }
+
+    vi.useFakeTimers()
+    try {
+      const driver = createDefaultMobileMcpUploadDriver(invoker, { stepDelayMs: 1, stepJitterMs: 0 })
+      let finished = false
+      const promise = driver(
+        makeJob('shopee', { caption: '', productNames: [] }),
+        makeStaged(),
+      ).finally(() => {
+        finished = true
+      })
+      for (let i = 0; i < 20 && !finished; i += 1) {
+        await vi.advanceTimersByTimeAsync(2500)
+      }
+      const res = await promise
+      expect(listAppsCalls).toBe(2)
+      expect(res).toEqual(
+        expect.objectContaining({
+          outcome: 'failed',
+          failureCode: 'app_not_installed',
+        }),
+      )
+      expect(events).toEqual(['button:HOME', 'list_apps:1', 'list_apps:2', 'screenshot', 'button:HOME'])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

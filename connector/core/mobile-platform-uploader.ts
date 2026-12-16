@@ -1311,7 +1311,11 @@ export function createDefaultMobileMcpUploadDriver(
     return invokeTool(serial, 'mobile_click_on_screen_at_coordinates', { ref: element.ref }, signal)
   }
 
-  async function inspectScreen(serial: string, signal?: AbortSignal): Promise<ScreenElement[]> {
+  async function inspectScreen(
+    serial: string,
+    signal?: AbortSignal,
+    onTransientDumpError?: (attempt: number) => Promise<void>,
+  ): Promise<ScreenElement[]> {
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const result = await invokeTool(
         serial,
@@ -1324,12 +1328,29 @@ export function createDefaultMobileMcpUploadDriver(
       }
       const message = extractResultText(result) || 'Gagal membaca elemen layar HP'
       if (attempt < 2 && TRANSIENT_UI_DUMP_ERROR_PATTERN.test(message)) {
-        if (stepDelayMs > 0) await delay(Math.max(stepDelayMs, 2500), signal)
+        if (onTransientDumpError) {
+          await onTransientDumpError(attempt)
+        } else if (stepDelayMs > 0) {
+          await delay(Math.max(stepDelayMs, 2500), signal)
+        }
         continue
       }
       throw new Error(message)
     }
     throw new Error('Gagal membaca elemen layar HP')
+  }
+
+  async function listInstalledApps(serial: string, signal?: AbortSignal): Promise<CallToolResult> {
+    if (stepDelayMs > 0) {
+      // Return to Home first so any heavy foreground video/live stream from a prior run
+      // stops decoding and cannot starve PackageManager during `mobile_list_apps`.
+      await resetToHomeScreen(serial, signal)
+      await delay(600, signal)
+    }
+    const first = await invokeTool(serial, 'mobile_list_apps', {}, signal)
+    if (!first.isError || stepDelayMs <= 0) return first
+    await delay(2000, signal)
+    return invokeTool(serial, 'mobile_list_apps', {}, signal)
   }
 
   async function dismissBlockingPopupIfNeeded(
@@ -2223,6 +2244,11 @@ export function createDefaultMobileMcpUploadDriver(
       failureMessage: string,
     ): Promise<PlatformUploadResult> => {
       const failureScreenshot = await captureMobileFailureScreenshot(invokeTool, job.deviceSerial)
+      if (outcome === 'failed' && stepDelayMs > 0) {
+        // Background heavy apps (e.g. Shopee Live) after capturing the failure screenshot
+        // so the device stays responsive for subsequent scheduled uploads.
+        await resetToHomeScreen(job.deviceSerial, signal)
+      }
       const tracedMessage =
         trace.length > 0 ? `${failureMessage} [${trace.slice(-8).join(' -> ')}]` : failureMessage
       return {
@@ -2235,7 +2261,7 @@ export function createDefaultMobileMcpUploadDriver(
     try {
       signal?.throwIfAborted()
       if (job.jobKind === 'tiktok_cart') {
-        const appsResult = await invokeTool(job.deviceSerial, 'mobile_list_apps', {}, signal)
+        const appsResult = await listInstalledApps(job.deviceSerial, signal)
         if (appsResult.isError) {
           return withScreenshot(
             'failed',
@@ -2459,7 +2485,7 @@ export function createDefaultMobileMcpUploadDriver(
             failureMessage: 'Teks komentar link affiliate kosong',
           }
         }
-        const appsResult = await invokeTool(job.deviceSerial, 'mobile_list_apps', {}, signal)
+        const appsResult = await listInstalledApps(job.deviceSerial, signal)
         if (appsResult.isError) {
           return withScreenshot(
             'failed',
@@ -2591,7 +2617,7 @@ export function createDefaultMobileMcpUploadDriver(
         }
       }
 
-      const appsResult = await invokeTool(job.deviceSerial, 'mobile_list_apps', {}, signal)
+      const appsResult = await listInstalledApps(job.deviceSerial, signal)
       if (appsResult.isError) {
         return withScreenshot(
           'failed',
@@ -2771,7 +2797,42 @@ export function createDefaultMobileMcpUploadDriver(
         await stepPause(signal)
       }
 
-      elements = await inspectScreen(job.deviceSerial, signal)
+      elements = await inspectScreen(
+        job.deviceSerial,
+        signal,
+        tappedShopeeBottomTab
+          ? async (attempt) => {
+              if (attempt === 0) {
+                trace.push('shopee_live_escape:swipe')
+                await invokeTool(
+                  job.deviceSerial,
+                  'mobile_swipe_on_screen',
+                  { direction: 'up' },
+                  signal,
+                ).catch(() => {})
+                await (stepDelayMs > 0 ? waitAtLeast(2000, signal) : stepPause(signal))
+                return
+              }
+              const sizeRes = await invokeTool(
+                job.deviceSerial,
+                'mobile_get_screen_size',
+                {},
+                signal,
+              ).catch(() => null)
+              const { width, height } = parseScreenDimensions(sizeRes ? extractResultText(sizeRes) : '')
+              const x = Math.round(width * 0.936)
+              const y = Math.round(height * 0.06)
+              trace.push(`shopee_live_escape:top_right_create@${x},${y}`)
+              await invokeTool(
+                job.deviceSerial,
+                'mobile_click_on_screen_at_coordinates',
+                { x, y },
+                signal,
+              ).catch(() => {})
+              await (stepDelayMs > 0 ? waitAtLeast(2500, signal) : stepPause(signal))
+            }
+          : undefined,
+      )
       const firstFileBase = staged.items[0].fileName.toLowerCase()
       const escapedFile = firstFileBase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
       const mediaPatterns = [
@@ -2802,7 +2863,8 @@ export function createDefaultMobileMcpUploadDriver(
       if (
         job.platform === 'shopee' &&
         !findFirstGalleryVideo(elements, 'shopee', mediaPatterns) &&
-        !findCalibratedElement(elements, 'shopee', 'gallery', GALLERY_ENTRY_PATTERNS, calibration)
+        !findCalibratedElement(elements, 'shopee', 'gallery', GALLERY_ENTRY_PATTERNS, calibration) &&
+        !elements.some((el) => /iv_camera_content|ll_gallery_entrance/i.test(el.identifier))
       ) {
         const findShopeeTopRightCreate = (list: readonly ScreenElement[]): ScreenElement | undefined =>
           list.find(
@@ -3255,7 +3317,20 @@ export function createDefaultMobileMcpUploadDriver(
       } else {
         await stepPause(signal)
       }
-      let afterElements = await inspectScreen(job.deviceSerial, signal)
+      const shopeePostPublishDumpRecovery =
+        job.platform === 'shopee'
+          ? async (attempt: number) => {
+              trace.push(`shopee_post_publish_escape:swipe_${attempt + 1}`)
+              await invokeTool(
+                job.deviceSerial,
+                'mobile_swipe_on_screen',
+                { direction: 'up' },
+                signal,
+              ).catch(() => {})
+              await (stepDelayMs > 0 ? waitAtLeast(2000, signal) : stepPause(signal))
+            }
+          : undefined
+      let afterElements = await inspectScreen(job.deviceSerial, signal, shopeePostPublishDumpRecovery)
       if (
         job.platform === 'instagram' &&
         !afterElements.some((element) => IN_PROGRESS_UPLOAD_PATTERN.test(elementHaystack(element))) &&
@@ -3298,7 +3373,7 @@ export function createDefaultMobileMcpUploadDriver(
       let publishStillVisible = Boolean(findPublishButton(afterElements, job.platform, calibration))
       if (job.platform === 'shopee' && stepDelayMs > 0 && !confirmedBySignal && publishStillVisible) {
         await waitAtLeast(2500, signal)
-        afterElements = await inspectScreen(job.deviceSerial, signal)
+        afterElements = await inspectScreen(job.deviceSerial, signal, shopeePostPublishDumpRecovery)
         if (afterElements.some((element) => UPLOAD_ERROR_PATTERNS.some((p) => p.test(elementHaystack(element))))) {
           return withScreenshot(
             'uncertain',
