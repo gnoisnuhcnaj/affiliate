@@ -7,7 +7,7 @@ it('uses the default Next.js bundler in development and Docker builds', () => {
   expect(manifest.scripts.dev).toBe('next dev')
   expect(manifest.scripts.build).toBe('next build')
   const dockerfile = readFileSync(new URL('../Dockerfile', import.meta.url), 'utf8')
-  expect(dockerfile).toMatch(/^RUN pnpm build$/m)
+  expect(dockerfile).toMatch(/^RUN (?:.*&&\s*)?pnpm build$/m)
   expect(config.webpack).toBeUndefined()
   expect(config.typescript?.ignoreBuildErrors).not.toBe(true)
 })

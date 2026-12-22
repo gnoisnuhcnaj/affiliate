@@ -24,10 +24,9 @@ describe('four sidebar sections', () => {
   })
 
   it('renders automation placeholders as focusable non-navigation buttons so tooltips still work', () => {
-    const start = source.indexOf('{item.disabledReason ? <SidebarMenuButton')
-    const end = source.indexOf(': <SidebarMenuButton', start)
-    const disabled = source.slice(start, end)
-    expect(start).toBeGreaterThan(0)
+    const disabledMatch = source.match(/\{item\.disabledReason\s*\?\s*\(?\s*(<SidebarMenuButton[\s\S]*?<\/SidebarMenuButton>)\s*\)?\s*:\s*\(?\s*<SidebarMenuButton/)
+    expect(disabledMatch).not.toBeNull()
+    const disabled = disabledMatch![1]
     expect(disabled).toContain('aria-disabled="true"')
     expect(disabled).toContain('aria-disabled:pointer-events-auto')
     expect(disabled).toContain('tooltip={`${item.label} — ${item.disabledReason}`}')

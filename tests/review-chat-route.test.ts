@@ -9,7 +9,7 @@ vi.mock('@/lib/creator-space-submissions', () => ({ reviewSubmission: mocks.revi
 const params = { params: Promise.resolve({ id: 'submission' }) }
 const input = { decision: 'approved', reason: '', expectedRevision: 1, requestId: 'review-request-001' }
 const request = (body: unknown, origin = 'http://localhost') => new Request('http://localhost/api/freelance-review/submission', { method: 'PATCH', headers: { origin, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-beforeEach(() => { vi.clearAllMocks(); mocks.role.mockResolvedValue({ ok: true, member: { id: 'staff', name: 'Reviewer' } }); mocks.secret.mockReturnValue('configured'); mocks.db.mockResolvedValue({}); mocks.review.mockResolvedValue(undefined) })
+beforeEach(() => { vi.clearAllMocks(); mocks.role.mockResolvedValue({ ok: true, member: { id: 'staff', name: 'Reviewer' } }); mocks.secret.mockReturnValue('configured'); mocks.db.mockResolvedValue({}); mocks.review.mockResolvedValue({ storedSnapshotKey: null }) })
 describe('review chat route', () => {
   it('rejects denied callers, missing secret, other origin and forged author fields', async () => {
     mocks.role.mockResolvedValueOnce({ ok: false, response: NextResponse.json({ error: 'denied' }, { status: 403 }) })
@@ -23,6 +23,6 @@ describe('review chat route', () => {
   })
   it('passes only server identity and request id to the atomic service', async () => {
     expect((await PATCH(request(input), params)).status).toBe(200)
-    expect(mocks.review).toHaveBeenCalledWith({}, 'submission', { ...input, reviewerId: 'staff', reviewerName: 'Reviewer' })
+    expect(mocks.review).toHaveBeenCalledWith({}, 'submission', { ...input, reviewerId: 'staff', reviewerName: 'Reviewer', attachment: null, snapshotKey: null })
   })
 })

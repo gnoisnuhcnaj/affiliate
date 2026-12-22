@@ -82,7 +82,14 @@ describe('AgentConsentFlow', () => {
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3))
     const decision = JSON.parse(String(fetchMock.mock.calls[2][1]?.body)) as Record<string, unknown>
-    expect(decision).toEqual({ action: 'decide', consentId: 'consent-fixture', confirmation: 'confirmation-secret-fixture', decision: 'approved', deviceIds: ['device-a'] })
+    expect(decision).toEqual({
+      action: 'decide',
+      consentId: 'consent-fixture',
+      confirmation: 'confirmation-secret-fixture',
+      decision: 'approved',
+      deviceIds: ['device-a'],
+      expiresAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+    })
     expect(await screen.findByRole('alert')).toBeTruthy()
     expect(window.location.pathname).toBe('/')
     expect(window.location.search).toBe('')
@@ -96,7 +103,8 @@ describe('AgentConsentFlow', () => {
     render(<AgentConsentFlow endpoint={endpoint} controlKind="native" />)
     await screen.findByText('Android Fixture')
     fireEvent.click(screen.getByRole('checkbox'))
-    fireEvent.click(screen.getByRole('tab', { name: '8 jam' }))
+    fireEvent.click(screen.getByRole('combobox', { name: 'Durasi sesi' }))
+    fireEvent.click(screen.getByRole('option', { name: '24 jam' }))
     fireEvent.click(screen.getByRole('button', { name: 'Izinkan perangkat terpilih' }))
 
     await waitFor(() => expect(assign).toHaveBeenCalledExactlyOnceWith(callback))
