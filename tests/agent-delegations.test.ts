@@ -94,9 +94,11 @@ it('persists only approved same-workspace devices and rechecks grants/revocation
   expect(pruned.expiredConsents).toBeGreaterThan(0)
   expect(pruned.expiredCodes).toBeGreaterThan(0)
 
-  // Control delegations support 30d default, bounded up to 90d, and explicit never-expiring sentinel with strictly 1 device.
+  // Control delegations require Founder or explicit canManageDeviceConnections grant, and support 30d default, bounded up to 90d, and explicit never-expiring sentinel with strictly 1 device.
   const controlAuth = { ...authorization, resource: agentControlResource('https://example.test'), scope: AGENT_CONTROL_SCOPE }
   const defaultControlConsent = await beginAgentConsent(db, principal, 'workspace-a', 'https://example.test', controlAuth, now, AGENT_CONTROL_SCOPE)
+  await expect(decideAgentConsent(db, principal, 'workspace-a', 'https://example.test', { id: defaultControlConsent.id, confirmation: defaultControlConsent.confirmation, decision: 'approved', deviceIds: ['device-a'] }, now, AGENT_CONTROL_SCOPE)).rejects.toThrow(/koneksi perangkat/)
+  await db.update(teamMembers).set({ accountLevel: 'admin', canManageDeviceConnections: true }).where(eq(teamMembers.id, 'staff-a'))
   const defaultControlDecision = await decideAgentConsent(db, principal, 'workspace-a', 'https://example.test', { id: defaultControlConsent.id, confirmation: defaultControlConsent.confirmation, decision: 'approved', deviceIds: ['device-a'] }, now, AGENT_CONTROL_SCOPE)
   if (defaultControlDecision.decision !== 'approved') throw new Error('Expected default control approval')
   const [defaultControlGrant] = await db.select().from(agentDelegations).where(eq(agentDelegations.id, defaultControlDecision.delegationId))

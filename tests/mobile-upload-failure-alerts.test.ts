@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   accounts,
   autoSchedulePublications,
+  autoScheduleQueue,
   autoScheduleStages,
   contentProducts,
   contents,
@@ -14,7 +15,9 @@ import {
   iamOrganizations,
   productAffiliateLinks,
   products,
+  unggahans,
   workspaceBridges,
+  workspaceDeviceAccountSlots,
   workspaceDevices,
   workspaces,
 } from '@/db/schema'
@@ -38,14 +41,18 @@ import {
 import { listActiveUploadFailureAlerts } from '@/lib/mobile-upload-alerts'
 import { handleMobileUploadMediaRequest } from '@/lib/mobile-upload-media'
 import {
+  completeDeviceAccountCheck,
+  completeMobileMetricsSync,
   completeMobileUploadJob,
   handleMobileUploadJobsRequest,
+  pollDueMobileMetricsSync,
   pollDueMobileUploadJobs,
 } from '@/lib/mobile-upload-runner'
-import { listStages } from '@/lib/publication-stages'
+import { listStages, overallLabel } from '@/lib/publication-stages'
 import { dispatchQueueMain } from '@/lib/provider-dispatch'
 import type { MediaStreamObject } from '@/lib/r2'
 import { assignAccountIdentityToDevice } from '@/lib/workspaces/device-account-slots'
+import { WorkspaceAccessError } from '@/lib/workspaces/errors'
 import { createTestDb } from './helpers/test-db'
 
 type TestDb = Awaited<ReturnType<typeof createTestDb>>
@@ -226,7 +233,7 @@ async function seedPhoneWorkspace(db: TestDb) {
 }
 
 describe('Fase 5: failure phone screenshot persistence, storage audit, and alert feed', () => {
-  it('captures PNG screenshot on login_required failure, stores it under agent/screenshots/, audits it, exposes alert feed, and clears on retry success', async () => {
+  it('captures PNG screenshot on login_required failure, stores it under private/mobile-screenshots/, audits it, exposes alert feed, and clears on retry success', async () => {
     const db = await createTestDb()
     const env = await seedPhoneWorkspace(db)
     const stagingRoot = await mkdtemp(path.join(tmpdir(), 'livou-alert-stage-'))
@@ -311,10 +318,10 @@ describe('Fase 5: failure phone screenshot persistence, storage audit, and alert
     await scheduler.runTick()
     await scheduler.waitForIdle()
 
-    // 1. Screenshot stored in R2 under agent/screenshots/<id>.png with valid PNG bytes.
+    // 1. Screenshot stored in R2 under private/mobile-screenshots/<id>.png with valid PNG bytes.
     expect(storedScreenshots.size).toBe(1)
     const [storedKey, storedObject] = [...storedScreenshots.entries()][0]!
-    expect(storedKey).toMatch(/^agent\/screenshots\/[A-Za-z0-9_-]+\.png$/)
+    expect(storedKey).toMatch(/^private\/mobile-screenshots\/[A-Za-z0-9_-]+\.png$/)
     expect(storedObject.contentType).toBe('image/png')
     expect(detectScreenshotMimeFromBytes(storedObject.bytes)).toBe('image/png')
 
@@ -349,8 +356,31 @@ describe('Fase 5: failure phone screenshot persistence, storage audit, and alert
       failureScreenshotKey: storedKey,
     })
 
-    // 5. Rescheduling & succeeding clears both the failure alert and lastFailureScreenshotKey.
+    // 5. login_required passively marks the slot logged_out, blocking reschedule until the operator re-verifies login.
     clockMs = Date.parse('2099-12-05T10:30:00+07:00')
+    const blockedReschedule = await dispatchQueueMain(db, scheduled.queueId, 1, '2099-12-05T10:25:00+07:00')
+    expect(blockedReschedule.ok).toBe(false)
+    expect(blockedReschedule.error).toMatch(/logout/i)
+
+    // 6. Once login is restored & verified, rescheduling and succeeding clears both the failure alert and lastFailureScreenshotKey.
+    const verifiedCheck = await completeDeviceAccountCheck(
+      db,
+      env.scope,
+      {
+        deviceSerial: env.serial,
+        results: [
+          {
+            platform: 'instagram',
+            appInstalled: true,
+            loginState: 'logged_in',
+            activeHandle: '@sliceoflivou',
+          },
+        ],
+      },
+      clockMs,
+    )
+    expect(verifiedCheck.ok).toBe(true)
+
     const rescheduled = await dispatchQueueMain(db, scheduled.queueId, 1, '2099-12-05T10:25:00+07:00')
     expect(rescheduled.ok).toBe(true)
     const claimedRetry = await pollDueMobileUploadJobs(db, env.scope, [env.serial], clockMs)
@@ -416,6 +446,447 @@ describe('Fase 5: failure phone screenshot persistence, storage audit, and alert
 
     expect(response.status).toBe(400)
     expect(storeSpy).not.toHaveBeenCalled()
+  })
+
+  it('blocks pre-auth / stale-claim R2 screenshot writes and cleans up orphan R2 uploads on tx rollback (B.1)', async () => {
+    const db = await createTestDb()
+    const env = await seedPhoneWorkspace(db)
+    await env.schedule({
+      contentId: 'c-b1-r2',
+      contentCode: '053-S',
+      mediaKey: 'contents/053-S/053-S_01_cover.jpg',
+      platform: 'instagram',
+      scheduledAt: '2099-12-05T10:00:00+07:00',
+    })
+
+    const nowMs = Date.parse('2099-12-05T10:05:00+07:00')
+    const [claimed] = await pollDueMobileUploadJobs(db, env.scope, [env.serial], nowMs)
+    expect(claimed).toBeTruthy()
+
+    const storeSpy = vi.fn(async () => {})
+    const deleteSpy = vi.fn(async () => {})
+
+    // 1. Wrong fence -> 409 BEFORE any R2 upload.
+    const badFenceRes = await handleMobileUploadJobsRequest(
+      new Request('https://affiliate.livougroup.com/api/internal-mobile-upload/jobs', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${env.token}`,
+        },
+        body: JSON.stringify({
+          action: 'complete_job',
+          stageId: claimed!.stageId,
+          deviceSerial: env.serial,
+          fence: claimed!.fence + 99,
+          claimToken: claimed!.claimToken,
+          outcome: 'failed',
+          failureCode: 'login_required',
+          failureScreenshotBase64: SAMPLE_PNG_BASE64,
+          failureScreenshotMimeType: 'image/png',
+        }),
+      }),
+      {
+        db,
+        now: () => nowMs + 1_000,
+        storageReady: () => true,
+        storeScreenshot: storeSpy,
+        deleteScreenshot: deleteSpy,
+      },
+    )
+    expect(badFenceRes.status).toBe(409)
+    expect(storeSpy).not.toHaveBeenCalled()
+
+    // 2. Wrong claimToken -> 409 BEFORE any R2 upload.
+    const badTokenRes = await handleMobileUploadJobsRequest(
+      new Request('https://affiliate.livougroup.com/api/internal-mobile-upload/jobs', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${env.token}`,
+        },
+        body: JSON.stringify({
+          action: 'complete_job',
+          stageId: claimed!.stageId,
+          deviceSerial: env.serial,
+          fence: claimed!.fence,
+          claimToken: 'y'.repeat(43),
+          outcome: 'failed',
+          failureCode: 'login_required',
+          failureScreenshotBase64: SAMPLE_PNG_BASE64,
+          failureScreenshotMimeType: 'image/png',
+        }),
+      }),
+      {
+        db,
+        now: () => nowMs + 2_000,
+        storageReady: () => true,
+        storeScreenshot: storeSpy,
+        deleteScreenshot: deleteSpy,
+      },
+    )
+    expect(badTokenRes.status).toBe(409)
+    expect(storeSpy).not.toHaveBeenCalled()
+
+    // 3. Unknown device serial -> 404 BEFORE any R2 upload.
+    const badDeviceRes = await handleMobileUploadJobsRequest(
+      new Request('https://affiliate.livougroup.com/api/internal-mobile-upload/jobs', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${env.token}`,
+        },
+        body: JSON.stringify({
+          action: 'complete_job',
+          stageId: claimed!.stageId,
+          deviceSerial: 'UNKNOWN-PHONE-99',
+          fence: claimed!.fence,
+          claimToken: claimed!.claimToken,
+          outcome: 'failed',
+          failureCode: 'login_required',
+          failureScreenshotBase64: SAMPLE_PNG_BASE64,
+          failureScreenshotMimeType: 'image/png',
+        }),
+      }),
+      {
+        db,
+        now: () => nowMs + 3_000,
+        storageReady: () => true,
+        storeScreenshot: storeSpy,
+        deleteScreenshot: deleteSpy,
+      },
+    )
+    expect(badDeviceRes.status).toBe(404)
+    expect(storeSpy).not.toHaveBeenCalled()
+
+    // 4. Valid claim uploads comment failure screenshot, then DB tx fails on invalid publishedUrl -> orphan key deleted!
+    const uploadedKeys: string[] = []
+    const txFailRes = await handleMobileUploadJobsRequest(
+      new Request('https://affiliate.livougroup.com/api/internal-mobile-upload/jobs', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${env.token}`,
+        },
+        body: JSON.stringify({
+          action: 'complete_job',
+          stageId: claimed!.stageId,
+          deviceSerial: env.serial,
+          fence: claimed!.fence,
+          claimToken: claimed!.claimToken,
+          outcome: 'published',
+          publishedUrl: 'javascript:alert(1)',
+          commentOutcome: {
+            status: 'failed',
+            failureCode: 'comment_failed',
+            failureScreenshotBase64: SAMPLE_PNG_BASE64,
+            failureScreenshotMimeType: 'image/png',
+          },
+        }),
+      }),
+      {
+        db,
+        now: () => nowMs + 4_000,
+        storageReady: () => true,
+        storeScreenshot: async (key) => {
+          uploadedKeys.push(key)
+        },
+        deleteScreenshot: deleteSpy,
+      },
+    )
+    expect(txFailRes.status).toBe(400)
+    expect(uploadedKeys).toHaveLength(1)
+    expect(deleteSpy).toHaveBeenCalledWith(uploadedKeys[0])
+  })
+
+  it('scopes pollDueMobileMetricsSync and completeMobileMetricsSync by workspace, active account, and TikTok/Instagram platform (B.1)', async () => {
+    const db = await createTestDb()
+    const env = await seedPhoneWorkspace(db)
+    const nowMs = Date.parse('2099-12-06T10:00:00.000Z')
+    const uploadedAtIso = new Date(nowMs - 24 * 60 * 60_000).toISOString()
+
+    // Second workspace (distinct org for workspaces_org_app_unique) with its own account + content.
+    await db.insert(iamOrganizations).values({ id: 'org-alert-2', name: 'Other Tenant Org' })
+    await db.insert(workspaces).values({
+      id: 'ws-other-2',
+      organizationId: 'org-alert-2',
+      applicationId: 'app-alert-1',
+      name: 'Other Tenant Workspace',
+      active: true,
+    })
+    await db.insert(accounts).values([
+      {
+        id: 'acc-other-ws',
+        workspaceId: 'ws-other-2',
+        platform: 'tiktok',
+        username: 'other_ws_handle',
+      },
+      {
+        id: 'acc-archived-tt',
+        workspaceId: env.workspaceId,
+        platform: 'tiktok',
+        username: 'sliceoflivou',
+        archivedAt: '2099-12-01T00:00:00.000Z',
+      },
+    ])
+    // Even if ws-alert-1's bridge has a legacy slot row referencing the other workspace's handle,
+    // workspace scoping in pollDueMobileMetricsSync/completeMobileMetricsSync must block cross-tenant reads & writes.
+    await db.insert(workspaceDeviceAccountSlots).values({
+      workspaceId: env.workspaceId,
+      deviceId: 'dev-alert-a',
+      identityUsername: 'other_ws_handle',
+      slotNumber: 2,
+    })
+
+    await db.insert(contents).values([
+      {
+        id: 'c-ms-valid',
+        workspaceId: env.workspaceId,
+        contentCode: '060-R',
+        jenis: 'reel',
+        filename: 'contents/060-R/cover.jpg',
+        videoFilename: 'contents/060-R/video.mp4',
+        accountUsername: 'sliceoflivou',
+      },
+      {
+        id: 'c-ms-other',
+        workspaceId: 'ws-other-2',
+        contentCode: '061-R',
+        jenis: 'reel',
+        filename: 'contents/061-R/cover.jpg',
+        videoFilename: 'contents/061-R/video.mp4',
+        accountUsername: 'other_ws_handle',
+      },
+      {
+        id: 'c-ms-archived',
+        workspaceId: env.workspaceId,
+        contentCode: '062-R',
+        jenis: 'reel',
+        filename: 'contents/062-R/cover.jpg',
+        videoFilename: 'contents/062-R/video.mp4',
+        accountUsername: 'sliceoflivou',
+      },
+    ])
+
+    await db.insert(unggahans).values([
+      {
+        id: 'u-ms-valid-tt',
+        contentId: 'c-ms-valid',
+        platform: 'tiktok',
+        socialAccountId: 'acc-tiktok',
+        linkUpload: 'https://www.tiktok.com/@sliceoflivou/video/74000010001',
+        uploadedAt: uploadedAtIso,
+        cartConfirmed: false,
+      },
+      {
+        id: 'u-ms-valid-shopee',
+        contentId: 'c-ms-valid',
+        platform: 'shopee',
+        socialAccountId: 'acc-shopee',
+        linkUpload: 'https://shopee.co.id/universal-link/video/123',
+        uploadedAt: uploadedAtIso,
+      },
+      {
+        id: 'u-ms-other-ws',
+        contentId: 'c-ms-other',
+        platform: 'tiktok',
+        socialAccountId: 'acc-other-ws',
+        linkUpload: 'https://www.tiktok.com/@other_ws_handle/video/74000010002',
+        uploadedAt: uploadedAtIso,
+        cartConfirmed: false,
+      },
+      {
+        id: 'u-ms-archived',
+        contentId: 'c-ms-archived',
+        platform: 'tiktok',
+        socialAccountId: 'acc-archived-tt',
+        linkUpload: 'https://www.tiktok.com/@sliceoflivou/video/74000010003',
+        uploadedAt: uploadedAtIso,
+        cartConfirmed: false,
+      },
+    ])
+
+    const polled = await pollDueMobileMetricsSync(db, env.scope, [env.serial], nowMs)
+    expect(polled.map((item) => item.unggahanId)).toEqual(['u-ms-valid-tt'])
+
+    const completed = await completeMobileMetricsSync(
+      db,
+      env.scope,
+      {
+        deviceSerial: env.serial,
+        results: [
+          { unggahanId: 'u-ms-valid-tt', ok: true, metrics: { views: 2500, likes: 120 } },
+          { unggahanId: 'u-ms-valid-shopee', ok: true, metrics: { views: 9999 } },
+          { unggahanId: 'u-ms-other-ws', ok: false, error: 'poisoned cross-workspace error' },
+          { unggahanId: 'u-ms-archived', ok: true, metrics: { views: 8888 } },
+        ],
+      },
+      nowMs + 5_000,
+    )
+    expect(completed).toEqual({ ok: true, updatedCount: 1 })
+
+    const rowsAfter = await db.select().from(unggahans)
+    const byId = new Map(rowsAfter.map((r) => [r.id, r]))
+    expect(byId.get('u-ms-valid-tt')?.lastSyncStatus).toBe('success')
+    expect(byId.get('u-ms-valid-shopee')?.lastSyncStatus).toBeNull()
+    expect(byId.get('u-ms-other-ws')?.lastSyncStatus).toBeNull()
+    expect(byId.get('u-ms-other-ws')?.lastSyncError).toBeNull()
+    expect(byId.get('u-ms-archived')?.lastSyncStatus).toBeNull()
+
+    // Revoked bridge cannot poll or complete metrics sync.
+    await db
+      .update(workspaceBridges)
+      .set({ revokedAt: new Date(nowMs).toISOString() })
+      .where(eq(workspaceBridges.id, env.bridgeId))
+    await expect(pollDueMobileMetricsSync(db, env.scope, [env.serial], nowMs)).rejects.toBeInstanceOf(
+      WorkspaceAccessError,
+    )
+    await expect(
+      completeMobileMetricsSync(
+        db,
+        env.scope,
+        { deviceSerial: env.serial, results: [{ unggahanId: 'u-ms-valid-tt', ok: true, metrics: { views: 10 } }] },
+        nowMs,
+      ),
+    ).rejects.toBeInstanceOf(WorkspaceAccessError)
+  })
+
+  it('inserts missing Instagram comment stage on failed/uncertain bundled self-comment and surfaces it in overallLabel, queue status, and failure alerts (B.5)', async () => {
+    const db = await createTestDb()
+    const env = await seedPhoneWorkspace(db)
+
+    // Case 1: Instagram bundled self-comment fails -> inserts `comment` stage (failed) + alert + non-done overallLabel.
+    const failedSched = await env.schedule({
+      contentId: 'c-ig-cmt-fail',
+      contentCode: '070-R',
+      mediaKey: 'contents/070-R/070-R_01.mp4',
+      platform: 'instagram',
+      scheduledAt: '2099-12-06T09:00:00+07:00',
+    })
+    await db
+      .update(autoSchedulePublications)
+      .set({
+        commentText: 'Link produk di komentar!',
+        commentBlocks: [{ kind: 'text', value: 'Link produk di komentar!' }, { kind: 'links' }],
+      })
+      .where(eq(autoSchedulePublications.contentId, 'c-ig-cmt-fail'))
+
+    const tFail = Date.parse('2099-12-06T09:02:00+07:00')
+    const [claimedFail] = await pollDueMobileUploadJobs(db, env.scope, [env.serial], tFail)
+    expect(claimedFail?.platform).toBe('instagram')
+
+    const storedKeys: string[] = []
+    await completeMobileUploadJob(
+      db,
+      env.scope,
+      {
+        stageId: claimedFail!.stageId,
+        deviceSerial: env.serial,
+        fence: claimedFail!.fence,
+        claimToken: claimedFail!.claimToken,
+        outcome: 'published',
+        publishedUrl: 'https://www.instagram.com/reel/IGFAIL01/',
+        commentOutcome: {
+          status: 'failed',
+          failureCode: 'comment_send_failed',
+          failureMessage: 'Tombol kirim komentar IG tidak ditemukan',
+          failureScreenshotBase64: SAMPLE_PNG_BASE64,
+          failureScreenshotMimeType: 'image/png',
+        },
+      },
+      tFail + 10_000,
+      {
+        storageReady: () => true,
+        storeScreenshot: async (key) => {
+          storedKeys.push(key)
+        },
+      },
+    )
+
+    const stagesAfterFail = await listStages(db, [failedSched.queueId])
+    const igFailCommentStage = stagesAfterFail.find((s) => s.kind === 'comment')
+    expect(igFailCommentStage).toMatchObject({
+      kind: 'comment',
+      status: 'failed',
+      failureCode: 'comment_send_failed',
+      failureScreenshotKey: storedKeys[0],
+    })
+    expect(overallLabel(stagesAfterFail, 'instagram')).toEqual({
+      label: 'Komentar gagal',
+      tone: 'failed',
+    })
+    const [queueAfterFail] = await db
+      .select({ status: autoScheduleQueue.status })
+      .from(autoScheduleQueue)
+      .where(eq(autoScheduleQueue.id, failedSched.queueId))
+    expect(queueAfterFail?.status).toBe('progress')
+
+    // Case 2: Instagram bundled self-comment uncertain -> inserts `comment` stage (unknown) + Perlu diperiksa.
+    const uncSched = await env.schedule({
+      contentId: 'c-ig-cmt-unc',
+      contentCode: '071-R',
+      mediaKey: 'contents/071-R/071-R_01.mp4',
+      platform: 'instagram',
+      scheduledAt: '2099-12-06T09:15:00+07:00',
+    })
+    await db
+      .update(autoSchedulePublications)
+      .set({ commentText: 'Cek keranjang!' })
+      .where(eq(autoSchedulePublications.contentId, 'c-ig-cmt-unc'))
+
+    const tUnc = Date.parse('2099-12-06T09:16:00+07:00')
+    const [claimedUnc] = await pollDueMobileUploadJobs(db, env.scope, [env.serial], tUnc)
+    await completeMobileUploadJob(
+      db,
+      env.scope,
+      {
+        stageId: claimedUnc!.stageId,
+        deviceSerial: env.serial,
+        fence: claimedUnc!.fence,
+        claimToken: claimedUnc!.claimToken,
+        outcome: 'published',
+        publishedUrl: 'https://www.instagram.com/reel/IGUNC02/',
+        commentOutcome: {
+          status: 'uncertain',
+          failureCode: 'comment_outcome_uncertain',
+        },
+      },
+      tUnc + 10_000,
+    )
+
+    const stagesAfterUnc = await listStages(db, [uncSched.queueId])
+    expect(stagesAfterUnc.find((s) => s.kind === 'comment')?.status).toBe('unknown')
+    expect(overallLabel(stagesAfterUnc, 'instagram')).toEqual({
+      label: 'Perlu diperiksa',
+      tone: 'unknown',
+    })
+    const [queueAfterUnc] = await db
+      .select({ status: autoScheduleQueue.status })
+      .from(autoScheduleQueue)
+      .where(eq(autoScheduleQueue.id, uncSched.queueId))
+    expect(queueAfterUnc?.status).toBe('progress')
+
+    // Both Instagram comment failures surface cleanly in listActiveUploadFailureAlerts.
+    const alerts = await listActiveUploadFailureAlerts(db)
+    expect(alerts.totalCount).toBe(2)
+    expect(alerts.contentIds.sort()).toEqual(['c-ig-cmt-fail', 'c-ig-cmt-unc'])
+    expect(alerts.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          contentId: 'c-ig-cmt-fail',
+          platform: 'instagram',
+          status: 'failed',
+          failureCode: 'comment_send_failed',
+          failureScreenshotKey: storedKeys[0],
+        }),
+        expect.objectContaining({
+          contentId: 'c-ig-cmt-unc',
+          platform: 'instagram',
+          status: 'unknown',
+          failureCode: 'comment_outcome_uncertain',
+        }),
+      ]),
+    )
   })
 })
 

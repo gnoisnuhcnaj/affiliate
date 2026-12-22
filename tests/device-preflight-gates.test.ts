@@ -82,7 +82,7 @@ async function seedFarmFixture(db: Awaited<ReturnType<typeof createTestDb>>, now
 
 describe('Pre-Flight Gate kesehatan sesi HP (/content, Weekly Planner, Keranjang TikTok, Overview)', () => {
   it('blocks only confirmed broken sessions (logged_out, app_missing, mismatch) in getBrokenDeviceSlotIssue & availabilityForRow', () => {
-    const now = Date.parse('2026-12-06T05:00:00.000Z')
+    const now = Date.parse('2099-12-06T05:00:00.000Z')
     const liveIso = new Date(now - 5_000).toISOString()
     const offlineIso = new Date(now - 180_000).toISOString()
 
@@ -158,7 +158,7 @@ describe('Pre-Flight Gate kesehatan sesi HP (/content, Weekly Planner, Keranjang
 
   it('rejects startMobileMcpMain, skips broken platforms in scheduleAllPlatformsForContent, and gates Weekly Planner + TikTok Cart + Overview', async () => {
     const db = await createTestDb()
-    const nowMs = Date.parse('2026-12-06T03:00:00.000Z')
+    const nowMs = Date.parse('2099-12-06T03:00:00.000Z')
     const nowIso = new Date(nowMs).toISOString()
     const futureIso = new Date(nowMs + 2 * 60 * 60_000).toISOString()
     const { workspaceId, deviceId } = await seedFarmFixture(db, nowIso)
@@ -319,9 +319,30 @@ describe('Pre-Flight Gate kesehatan sesi HP (/content, Weekly Planner, Keranjang
         sessionStatus: 'logged_out',
       },
       scheduledAt: futureIso,
+      now: nowMs,
     })
     expect(directBlocked.ok).toBe(false)
     expect(directBlocked.error).toContain('logout')
+
+    // 1b. Injected `now` clock passthrough works deterministically even for historical timestamps.
+    const historicalNowMs = Date.parse('2026-06-01T03:00:00.000Z')
+    const historicalFutureIso = new Date(historicalNowMs + 2 * 60 * 60_000).toISOString()
+    const directBlockedHistorical = await startMobileMcpMain(db, fbQueueId, {
+      deviceSlot: {
+        deviceId,
+        deviceName: 'S22 milik Abang',
+        deviceState: 'device',
+        deviceLastSeenAt: nowIso,
+        bridgeId: 'c'.repeat(21),
+        bridgeName: 'pc kantor galaxy',
+        slotNumber: 2,
+        sessionStatus: 'logged_out',
+      },
+      scheduledAt: historicalFutureIso,
+      now: historicalNowMs,
+    })
+    expect(directBlockedHistorical.ok).toBe(false)
+    expect(directBlockedHistorical.error).toContain('logout')
 
     // 2. Weekly Planner reports sessionIssuesCount=2 on device, marks all-broken candidate not ready,
     //    and keeps mixed-health candidate ready for healthy TikTok while recording skipped Shopee!

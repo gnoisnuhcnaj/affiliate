@@ -53,7 +53,7 @@ async function listActiveMembers(db: Awaited<ReturnType<typeof getDbOrThrow>>) {
 }
 
 async function listAccountOptions(db: Awaited<ReturnType<typeof getDbOrThrow>>) {
-  return db.select({ id: accounts.id, username: accounts.username, platform: accounts.platform, archivedAt: accounts.archivedAt })
+  return db.select({ id: accounts.id, username: accounts.username, groupName: accounts.groupName, platform: accounts.platform, archivedAt: accounts.archivedAt })
     .from(accounts)
     .where(isNull(accounts.archivedAt))
     .orderBy(desc(accounts.createdAt))

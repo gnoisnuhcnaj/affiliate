@@ -116,7 +116,7 @@ export function UploadFailureToast({
           <div className="pt-0.5">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src={`/photos/${encodedMediaKey(item.failureScreenshotKey)}`}
+              src={`/api/mobile-upload/screenshots/${encodedMediaKey(item.failureScreenshotKey)}`}
               alt="Screenshot layar HP terakhir"
               className="h-24 w-auto max-w-full rounded border border-border object-cover"
             />

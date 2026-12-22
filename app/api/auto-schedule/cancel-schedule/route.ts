@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
 import { requirePagePermission } from '@/lib/api-auth-middleware'
+import { sameOriginMutation } from '@/lib/auth/request-security'
 import { cancelMobileScheduledStage } from '@/lib/mobile-schedule-control'
 import { cancelTikTokCartJob } from '@/lib/tiktok-cart-scheduling'
 
@@ -9,6 +10,7 @@ import { cancelTikTokCartJob } from '@/lib/tiktok-cart-scheduling'
  * upload (`queueId`) or delayed TikTok cart job (`cartJobId`).
  */
 export async function POST(request: Request) {
+  if (!sameOriginMutation(request)) return NextResponse.json({ error: 'Origin ditolak' }, { status: 403 })
   const auth = await requirePagePermission('/content', 'edit')
   if (!auth.ok) return auth.response
 

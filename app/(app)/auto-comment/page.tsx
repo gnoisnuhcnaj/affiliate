@@ -20,6 +20,7 @@ import {
 import { getDb } from '@/db'
 import { accounts, contents, hunts, postings, tasks } from '@/db/schema'
 import { formatCount, formatDateTime } from '@/lib/format'
+import { encodedMediaKey } from '@/lib/media-object-key'
 import { normalizeAccountStatus } from '@/lib/api-postings'
 import { trackerHref, type TrackerAccount } from '@/lib/tracker'
 import { businessDayKey, daysAgoIso, startOfTodayIso } from '@/lib/day-window'
@@ -356,10 +357,10 @@ export default async function TrackerPage({
                         </TableCell>
                         <TableCell>
                           {t.failureScreenshot ? (
-                            <a href={`/photos/${t.failureScreenshot}`} target="_blank" rel="noopener noreferrer">
+                            <a href={`/api/mobile-upload/screenshots/${encodedMediaKey(t.failureScreenshot)}`} target="_blank" rel="noopener noreferrer">
                               {/* eslint-disable-next-line @next/next/no-img-element */}
                               <img
-                                src={`/photos/${t.failureScreenshot}`}
+                                src={`/api/mobile-upload/screenshots/${encodedMediaKey(t.failureScreenshot)}`}
                                 alt="Screenshot blocker"
                                 className="h-10 w-14 rounded-md object-cover"
                               />

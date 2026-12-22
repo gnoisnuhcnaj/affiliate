@@ -1,8 +1,9 @@
 'use client'
 
-import { useCallback, useMemo, useState } from 'react'
-import { CalendarClockIcon, ExternalLinkIcon, HistoryIcon, RefreshCwIcon, SmartphoneIcon, XIcon } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { AlertCircleIcon, CalendarClockIcon, ExternalLinkIcon, HistoryIcon, RefreshCwIcon, SmartphoneIcon, XIcon } from 'lucide-react'
 import { toast } from 'sonner'
+import { Alert, AlertAction, AlertDescription } from '@/components/reui/alert'
 import { Badge } from '@/components/reui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -64,18 +65,20 @@ function formatDuration(durationMs: number | null): string | null {
 }
 
 /**
- * Unified drawer on `/content` displaying upcoming scheduled HP jobs (content uploads + delayed TikTok cart)
+ * Inline panel displaying upcoming scheduled HP jobs (content uploads + delayed TikTok cart)
  * alongside the append-only HP execution audit history (`mobile_device_execution_logs`).
  */
-export function MobileScheduleTimelineSheet({
+export function MobileScheduleTimelinePanel({
   canEdit = false,
   onChanged,
+  active = true,
 }: {
   canEdit?: boolean
   onChanged?: () => void
+  active?: boolean
 }) {
-  const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [data, setData] = useState<MobileScheduleTimelineResponse | null>(null)
   const [deviceFilter, setDeviceFilter] = useState<string>('all')
   const [cancelTarget, setCancelTarget] = useState<MobileTimelineUpcomingItem | null>(null)
@@ -83,17 +86,28 @@ export function MobileScheduleTimelineSheet({
 
   const load = useCallback(async () => {
     setLoading(true)
+    setLoadError(null)
     try {
       const res = await fetch(AUTO_SCHEDULE_MOBILE_TIMELINE_API, { cache: 'no-store' })
-      if (!res.ok) return
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { error?: string } | null
+        setLoadError(body?.error ?? 'Gagal memuat jadwal & riwayat eksekusi HP.')
+        return
+      }
       const payload = (await res.json()) as MobileScheduleTimelineResponse
       setData(payload)
+      setLoadError(null)
     } catch {
-      // Keep last known snapshot on transient network error.
+      setLoadError('Gagal memuat jadwal & riwayat eksekusi HP. Periksa koneksi lalu coba lagi.')
     } finally {
       setLoading(false)
     }
   }, [])
+
+  useEffect(() => {
+    if (!active) return
+    void load()
+  }, [active, load])
 
   const upcoming = useMemo(() => {
     const items = data?.upcoming ?? []
@@ -141,29 +155,8 @@ export function MobileScheduleTimelineSheet({
   }
 
   return (
-    <>
-      <Sheet
-        open={open}
-        onOpenChange={(nextOpen) => {
-          setOpen(nextOpen)
-          if (nextOpen) void load()
-        }}
-      >
-        <SheetTrigger asChild>
-          <Button type="button" variant="outline" size="sm" className="gap-1.5">
-            <CalendarClockIcon className="size-4" aria-hidden="true" />
-            <span>Jadwal &amp; Riwayat HP</span>
-          </Button>
-        </SheetTrigger>
-        <SheetContent className="flex w-full flex-col gap-4 overflow-y-auto sm:max-w-xl">
-          <SheetHeader>
-            <SheetTitle>Jadwal &amp; Riwayat Eksekusi HP</SheetTitle>
-            <SheetDescription>
-              Pantau semua antrean upload &amp; pasang keranjang per HP kantor beserta riwayat eksekusi terbaru (WIB).
-            </SheetDescription>
-          </SheetHeader>
-
-          <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
             <Select value={deviceFilter} onValueChange={setDeviceFilter}>
               <SelectTrigger className="w-[220px]">
                 <SelectValue placeholder="Filter HP" />
@@ -189,15 +182,33 @@ export function MobileScheduleTimelineSheet({
             </Button>
           </div>
 
+          {loadError && (
+            <Alert variant="destructive">
+              <AlertCircleIcon aria-hidden="true" />
+              <AlertDescription>{loadError}</AlertDescription>
+              <AlertAction>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  disabled={loading}
+                  onClick={() => void load()}
+                >
+                  Coba lagi
+                </Button>
+              </AlertAction>
+            </Alert>
+          )}
+
           {loading && !data ? (
             <div className="flex flex-col gap-3">
               <Skeleton className="h-20 w-full" />
               <Skeleton className="h-20 w-full" />
               <Skeleton className="h-20 w-full" />
             </div>
-          ) : (
+          ) : !data ? null : (
             <Tabs defaultValue="upcoming" className="flex flex-1 flex-col gap-3">
-              <TabsList className="grid w-full grid-cols-2">
+              <TabsList className="grid w-full max-w-md grid-cols-2">
                 <TabsTrigger value="upcoming" className="gap-1.5">
                   <CalendarClockIcon className="size-3.5" aria-hidden="true" />
                   Jadwal Antre ({upcoming.length})
@@ -303,7 +314,7 @@ export function MobileScheduleTimelineSheet({
                     const badge = outcomeBadge(item.outcome)
                     const duration = formatDuration(item.durationMs)
                     const screenshotUrl = item.failureScreenshotKey
-                      ? `/photos/${encodedMediaKey(item.failureScreenshotKey)}`
+                      ? `/api/mobile-upload/screenshots/${encodedMediaKey(item.failureScreenshotKey)}`
                       : null
                     return (
                       <div
@@ -369,8 +380,6 @@ export function MobileScheduleTimelineSheet({
               </TabsContent>
             </Tabs>
           )}
-        </SheetContent>
-      </Sheet>
 
       <AlertDialog
         open={cancelTarget !== null}
@@ -401,6 +410,39 @@ export function MobileScheduleTimelineSheet({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </>
+    </div>
+  )
+}
+
+/**
+ * Sheet wrapper around `MobileScheduleTimelinePanel` retained for callers that open it in a drawer.
+ */
+export function MobileScheduleTimelineSheet({
+  canEdit = false,
+  onChanged,
+}: {
+  canEdit?: boolean
+  onChanged?: () => void
+}) {
+  const [open, setOpen] = useState(false)
+
+  return (
+    <Sheet open={open} onOpenChange={setOpen}>
+      <SheetTrigger asChild>
+        <Button type="button" variant="outline" size="sm" className="gap-1.5">
+          <CalendarClockIcon className="size-4" aria-hidden="true" />
+          <span>Jadwal &amp; Riwayat HP</span>
+        </Button>
+      </SheetTrigger>
+      <SheetContent className="flex w-full flex-col gap-4 overflow-y-auto sm:max-w-xl">
+        <SheetHeader>
+          <SheetTitle>Jadwal &amp; Riwayat Eksekusi HP</SheetTitle>
+          <SheetDescription>
+            Pantau semua antrean upload &amp; pasang keranjang per HP kantor beserta riwayat eksekusi terbaru (WIB).
+          </SheetDescription>
+        </SheetHeader>
+        <MobileScheduleTimelinePanel canEdit={canEdit} onChanged={onChanged} active={open} />
+      </SheetContent>
+    </Sheet>
   )
 }

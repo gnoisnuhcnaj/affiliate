@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { toAccountOptions, type PickerAccountOption } from '@/lib/account-options'
 import { AFFILIATE_PLATFORMS, type AffiliatePlatform } from '@/db/schema'
 import { affiliateLinkLabel, affiliatePlatformName } from '@/lib/affiliate-labels'
-import { platformLinkError } from '@/lib/products'
+import { affiliateLinkWarningMessage, classifyAffiliateLink, platformLinkError } from '@/lib/products'
 import { canEditAffiliateLinks, hasPagePermission } from '@/lib/pages'
 import { useTouchedField } from '@/hooks/use-touched-field'
 import { useCurrentUser } from '@/hooks/use-current-user'
@@ -288,6 +288,13 @@ export function AffiliateLinkSection({ productId }: { productId: string }) {
             {linkFormatError === null && showRequiredMessage && (
               <p className="text-sm text-destructive">Isi link dan pilih akun affiliate.</p>
             )}
+            {linkFormatError === null &&
+              linkDraft.trim().length > 0 &&
+              affiliateLinkWarningMessage(platform, linkDraft) && (
+                <p className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-700 dark:text-amber-300">
+                  {affiliateLinkWarningMessage(platform, linkDraft)}
+                </p>
+              )}
             <div className="flex justify-end gap-2">
               {/* Batal left, Simpan right (2026-10-02). The pair used to sit
                   hard left in the order Simpan-then-Batal, which was the only
@@ -339,6 +346,14 @@ export function AffiliateLinkSection({ productId }: { productId: string }) {
           <Badge variant="secondary" className="ml-1 align-middle">
             {row.accountName}
           </Badge>
+          {classifyAffiliateLink(platform, row.link) === 'catalog_warning' && (
+            <Badge
+              variant="outline"
+              className="ml-1.5 align-middle border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+            >
+              Link katalog (cek komisi)
+            </Badge>
+          )}
         </FieldLabel>
         {/* The drawer is only as wide as the 9:16 carousel card (<=480px), so
             a long link plus three buttons overflows and silently clips the last

@@ -5,7 +5,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Button } from '@/components/ui/button'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { type PickerAccountOption } from '@/lib/account-options'
-import { normalizeUsername } from '@/lib/auto-schedule'
+import { accountIdentityKey } from '@/lib/auto-schedule'
 import type { AccountDeviceSlotSummary } from '@/lib/device-slot-types'
 
 /**
@@ -44,8 +44,9 @@ export function ContentAccountPicker({
   /** Commit the current pick. */
   onSave: () => void
 }) {
-  const [options, setOptions] = useState<PickerAccountOption[] | null>(null)
-  const [deviceSlots, setDeviceSlots] = useState<Record<string, AccountDeviceSlotSummary>>({})
+  const [options, setOptions] = useState<
+    Array<PickerAccountOption & { displayLabel: string; slot?: AccountDeviceSlotSummary }> | null
+  >(null)
   /**
    * What the operator has chosen but not yet saved.
    *
@@ -72,29 +73,49 @@ export function ContentAccountPicker({
       .then((r) =>
         r.ok
           ? (r.json() as Promise<{
-              accounts?: Array<{ id: string; username: string; platform: string }>
+              accounts?: Array<{
+                id: string
+                username: string
+                groupName?: string | null
+                platform: string
+              }>
               deviceSlots?: Record<string, AccountDeviceSlotSummary>
             }>)
           : null,
       )
       .then((data) => {
         if (cancelled) return
-        setDeviceSlots(data?.deviceSlots ?? {})
-        const accounts = (data?.accounts ?? []).map((account) => ({
-          id: account.id,
-          name: account.username,
-          platform: account.platform,
-        }))
-        // One entry per HANDLE, not per row: `normalizeUsername` folds the
-        // platform-specific `@` away, so four rows of one account collapse to a
-        // single option instead of four identical ones.
-        const byName = new Map<string, PickerAccountOption>()
-        for (const account of accounts) {
-          const key = normalizeUsername(account.name)
-          if (key === '' || byName.has(key)) continue
-          byName.set(key, { ...account, name: key })
+        const slots = data?.deviceSlots ?? {}
+        // One entry per account group (or normalized handle when ungrouped),
+        // so multiple platforms with slightly different usernames under one
+        // `groupName` collapse into a single clean choice.
+        const byIdentity = new Map<
+          string,
+          PickerAccountOption & { displayLabel: string; slot?: AccountDeviceSlotSummary }
+        >()
+        for (const account of data?.accounts ?? []) {
+          const key = accountIdentityKey(account)
+          if (key === '') continue
+          const foundSlot =
+            slots[`id:${account.id}`] ??
+            slots[key] ??
+            slots[`legacy:${key}`]
+          const existing = byIdentity.get(key)
+          if (!existing) {
+            byIdentity.set(key, {
+              id: account.id,
+              name: key,
+              platform: account.platform,
+              displayLabel: account.groupName?.trim() || key,
+              slot: foundSlot,
+            })
+          } else if (!existing.slot && foundSlot) {
+            existing.slot = foundSlot
+          }
         }
-        setOptions([...byName.values()].sort((a, b) => a.name.localeCompare(b.name)))
+        setOptions(
+          [...byIdentity.values()].sort((a, b) => a.displayLabel.localeCompare(b.displayLabel)),
+        )
       })
       .catch(() => setOptions([]))
     return () => {
@@ -143,14 +164,13 @@ export function ContentAccountPicker({
             <SelectValue placeholder={label} />
           </SelectTrigger>
           <SelectContent>
-            {options?.map((option) => {
-              const slot = deviceSlots[option.name]
-              return (
-                <SelectItem key={option.id} value={option.name}>
-                  {slot ? `${option.name} · ${slot.deviceName} (Slot ${slot.slotNumber}/2)` : option.name}
-                </SelectItem>
-              )
-            })}
+            {options?.map((option) => (
+              <SelectItem key={option.id} value={option.name}>
+                {option.slot
+                  ? `${option.displayLabel} · ${option.slot.deviceName} (Slot ${option.slot.slotNumber}/2)`
+                  : option.displayLabel}
+              </SelectItem>
+            ))}
           </SelectContent>
         </Select>
         {/* Only while there is something to commit. Once saved the Select locks

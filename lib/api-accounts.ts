@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server'
-import { and, desc, eq, ilike, isNull, ne } from 'drizzle-orm'
+import { and, desc, eq, ilike, inArray, isNull, ne } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
-import { accountHistory, accounts, teamMembers } from '@/db/schema'
+import { accountHistory, accounts, activityLog, teamMembers } from '@/db/schema'
 import { logActivity } from './activity-log'
 import { pruneOrphanQueueRows } from './api-auto-schedule'
 import { decryptSecret, encryptSecret } from './crypto'
@@ -22,8 +22,8 @@ import { getAccountDeviceSlotMap, lookupDeviceSlot } from './workspaces/device-a
 export const TIKTOK_CART_STATUSES = ['unreviewed', 'not_ready', 'ready'] as const
 export type TikTokCartStatus = (typeof TIKTOK_CART_STATUSES)[number]
 
-/** Logical history fields; 'password' rows always store ENCRYPTED values. */
-const TEXT_FIELDS = ['platform', 'username', 'email', 'persona', 'pic', 'handledBy', 'status'] as const
+/** Nullable free-text fields that snapshot changes into `account_history`. */
+const NULLABLE_TEXT_FIELDS = ['email', 'persona', 'pic', 'groupName'] as const
 
 /**
  * Fields that are written but NEVER snapshotted into `account_history`.
@@ -51,6 +51,8 @@ export interface AccountView {
   id: string
   platform: string
   username: string
+  /** Optional shared cross-platform account group name (null falls back to username). */
+  groupName?: string | null
   email: string | null
   persona: string | null
   /** Resolved PIC display name — live member name via picMemberId, legacy `pic` fallback. */
@@ -108,6 +110,7 @@ export interface AccountView {
 export interface AccountInput {
   platform?: string
   username?: string
+  groupName?: string | null
   email?: string | null
   persona?: string | null
   /** Legacy free-text PIC — superseded by picMemberId, kept for history reads. */
@@ -148,6 +151,9 @@ export function validateAccount(body: AccountInput, requireIdentity = true): str
     if (!trimmed(body.platform)) return 'Platform wajib diisi'
     if (!trimmed(body.username)) return 'Username wajib diisi'
   }
+  if (body.groupName != null && body.groupName.trim().length > 120) {
+    return 'Nama Akun maksimal 120 karakter'
+  }
   if (body.status !== undefined && !['active', 'paused'].includes(body.status)) {
     return 'Status harus active atau paused'
   }
@@ -184,6 +190,7 @@ function toView(
     id: row.id,
     platform: row.platform,
     username: row.username,
+    groupName: row.groupName ?? null,
     email: row.email,
     persona: row.persona,
     pic: memberNames ? picDisplayName(row.picMemberId, row.pic, memberNames) : row.pic,
@@ -211,13 +218,13 @@ function toView(
 
 /** All accounts, newest first. Archived ones included — UI filters them. */
 export async function listAccounts(db: DbConnection, canSeePii = false): Promise<AccountView[]> {
-  const connections = await listBufferConnections(db, { readOnly: true })
-  const names = new Map(connections.map((connection) => [connection.id, connection.organizationName]))
-  const [all, memberNames, slotMap] = await Promise.all([
+  const [connections, all, memberNames, slotMap] = await Promise.all([
+    listBufferConnections(db, { readOnly: true }),
     db.select().from(accounts).orderBy(desc(accounts.createdAt)),
     memberNameMap(db),
     getAccountDeviceSlotMap(db),
   ])
+  const names = new Map(connections.map((connection) => [connection.id, connection.organizationName]))
   return all.map((row) => ({
     ...toView(row, memberNames, canSeePii),
     bufferConnectionId: row.bufferConnectionId,
@@ -295,6 +302,7 @@ export async function createAccount(db: DbConnection, body: AccountInput): Promi
     id,
     platform,
     username,
+    groupName: trimmed(body.groupName),
     email: trimmed(body.email),
     persona: trimmed(body.persona),
     pic: picName,
@@ -328,14 +336,120 @@ function normalizeCommissionVerified(value: string | undefined): string | null {
   return COMMISSION_VERIFIED_STATES.has(v) ? v : null
 }
 
-async function writeHistory(
+export interface AccountHistoryEventInput {
+  accountId: string
+  field: string
+  oldValue: string | null
+  newValue: string | null
+  changedBy?: string | null
+}
+
+export interface AccountHistoryEntry {
+  id: string
+  field: string
+  oldValue: string | null
+  newValue: string | null
+  hadOldValue: boolean
+  hadNewValue: boolean
+  changedBy: string | null
+  changedAt: string
+}
+
+/**
+ * Append one Riwayat Akun audit entry with optional staff attribution.
+ */
+export async function recordAccountHistoryEvent(
+  db: DbConnection,
+  input: AccountHistoryEventInput,
+): Promise<void> {
+  await db.insert(accountHistory).values({
+    id: nanoid(),
+    accountId: input.accountId,
+    field: input.field,
+    oldValue: input.oldValue,
+    newValue: input.newValue,
+    changedBy: input.changedBy?.trim() || null,
+  })
+}
+
+function parseActivityDetail(raw: string | null): Record<string, unknown> | null {
+  if (!raw) return null
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null
+    return parsed as Record<string, unknown>
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Fetch Riwayat Akun newest-first, merging password reveal events from
+ * `activity_log`. Encrypted password values NEVER leave the server.
+ */
+export async function listAccountHistory(
   db: DbConnection,
   accountId: string,
-  field: string,
-  oldValue: string | null,
-  newValue: string | null,
-): Promise<void> {
-  await db.insert(accountHistory).values({ id: nanoid(), accountId, field, oldValue, newValue })
+): Promise<AccountHistoryEntry[]> {
+  const [rows, activityRows] = await Promise.all([
+    db
+      .select()
+      .from(accountHistory)
+      .where(eq(accountHistory.accountId, accountId))
+      .orderBy(desc(accountHistory.changedAt)),
+    db
+      .select()
+      .from(activityLog)
+      .where(
+        inArray(activityLog.event, [
+          'account_password_revealed',
+          'account_history_password_revealed',
+        ]),
+      )
+      .orderBy(desc(activityLog.createdAt)),
+  ])
+
+  const historyEntries: AccountHistoryEntry[] = rows.map((row) => ({
+    id: row.id,
+    field: row.field,
+    oldValue: row.field === 'password' ? null : row.oldValue,
+    newValue: row.field === 'password' ? null : row.newValue,
+    hadOldValue: row.oldValue !== null,
+    hadNewValue: row.newValue !== null,
+    changedBy: row.changedBy?.trim() || null,
+    changedAt: row.changedAt,
+  }))
+
+  const revealEntries: AccountHistoryEntry[] = []
+  for (const row of activityRows) {
+    const detail = parseActivityDetail(row.detail)
+    if (detail?.accountId !== accountId) continue
+    const isLiveReveal = row.event === 'account_password_revealed'
+    revealEntries.push({
+      id: `activity:${row.id}`,
+      field: isLiveReveal ? 'passwordReveal' : 'historyPasswordReveal',
+      oldValue: null,
+      newValue: isLiveReveal ? 'Password dibuka / disalin' : 'Password lama dibuka',
+      hadOldValue: false,
+      hadNewValue: false,
+      changedBy:
+        typeof detail.revealedBy === 'string' && detail.revealedBy.trim()
+          ? detail.revealedBy.trim()
+          : null,
+      changedAt: row.createdAt,
+    })
+  }
+
+  return [...historyEntries, ...revealEntries].sort((a, b) => {
+    const timeA = Date.parse(a.changedAt)
+    const timeB = Date.parse(b.changedAt)
+    if (Number.isFinite(timeA) && Number.isFinite(timeB) && timeA !== timeB) {
+      return timeB - timeA
+    }
+    const byDateString = b.changedAt.localeCompare(a.changedAt)
+    if (byDateString !== 0) return byDateString
+    return b.id.localeCompare(a.id)
+  })
 }
 
 async function getRow(db: DbConnection, id: string): Promise<typeof accounts.$inferSelect | undefined> {
@@ -351,6 +465,7 @@ export async function updateAccount(
   db: DbConnection,
   id: string,
   body: AccountInput,
+  changedBy?: string | null,
 ): Promise<'ok' | 'not_found' | 'duplicate' | 'bad_pic'> {
   const row = await getRow(db, id)
   if (!row) return 'not_found'
@@ -367,45 +482,81 @@ export async function updateAccount(
     if (await activeDuplicate(db, nextPlatform, nextUsername, id)) return 'duplicate'
   }
 
+  const actor = changedBy?.trim() || null
+  const patch: Partial<typeof accounts.$inferInsert> = {}
+  const historyRows: Array<typeof accountHistory.$inferInsert> = []
+  const recordHistory = (field: string, oldValue: string | null, newValue: string | null) => {
+    historyRows.push({ id: nanoid(), accountId: id, field, oldValue, newValue, changedBy: actor })
+  }
+
   // PIC change: body.picMemberId = '' clears; undefined = unchanged. The
-  // snapshot text + history follow the same pattern as other TEXT_FIELDS.
+  // snapshot text + history follow the same pattern as other tracked fields.
   if (body.picMemberId !== undefined) {
     const memberId = body.picMemberId?.trim() || null
     if (memberId) {
       const member = (await db.select().from(teamMembers).where(eq(teamMembers.id, memberId)).limit(1))[0]
       if (!member) return 'bad_pic'
       if (row.picMemberId !== member.id) {
-        await db.update(accounts).set({ picMemberId: member.id, pic: member.name }).where(eq(accounts.id, id))
-        await writeHistory(db, id, 'pic', row.pic, member.name)
+        patch.picMemberId = member.id
+        patch.pic = member.name
+        recordHistory('pic', row.pic, member.name)
       }
     } else if (row.picMemberId !== null) {
-      await db.update(accounts).set({ picMemberId: null, pic: null }).where(eq(accounts.id, id))
-      await writeHistory(db, id, 'pic', row.pic, null)
+      patch.picMemberId = null
+      patch.pic = null
+      recordHistory('pic', row.pic, null)
     }
   }
 
-  for (const field of TEXT_FIELDS) {
+  // Non-nullable text fields
+  if (body.platform !== undefined) {
+    const newValue = normalizePlatform(body.platform)
+    if (newValue && row.platform !== newValue) {
+      patch.platform = newValue
+      recordHistory('platform', row.platform, newValue)
+    }
+  }
+  if (body.username !== undefined) {
+    const newValue = trimmed(body.username)
+    if (newValue !== null && row.username !== newValue) {
+      patch.username = newValue
+      recordHistory('username', row.username, newValue)
+    }
+  }
+  if (body.handledBy !== undefined) {
+    const newValue = trimmed(body.handledBy)
+    if (newValue !== null && row.handledBy !== newValue) {
+      patch.handledBy = newValue
+      recordHistory('handledBy', row.handledBy, newValue)
+    }
+  }
+  if (body.status !== undefined) {
+    const newValue = trimmed(body.status)
+    if (newValue !== null && row.status !== newValue) {
+      patch.status = newValue
+      recordHistory('status', row.status, newValue)
+    }
+  }
+
+  // Nullable text fields (skip legacy `pic` when `picMemberId` was explicitly supplied)
+  for (const field of NULLABLE_TEXT_FIELDS) {
+    if (field === 'pic' && body.picMemberId !== undefined) continue
     const incoming = body[field]
     if (incoming === undefined) continue
     const newValue = trimmed(incoming)
     if ((row[field] ?? null) === newValue) continue
-    await db
-      .update(accounts)
-      .set({ [field]: newValue })
-      .where(eq(accounts.id, id))
-    await writeHistory(db, id, field, row[field] ?? null, newValue)
+    patch[field] = newValue
+    recordHistory(field, row[field] ?? null, newValue)
   }
 
-  // Payout eligibility, admin-only (2026-10-01). Written OUTSIDE TEXT_FIELDS
-  // on purpose: that list snapshots every change into `account_history`, and
-  // the Riwayat Akun dialog is readable by anyone who can open an Akun — so a
-  // KTP number routed through it would be disclosed to exactly the people the
-  // field is withheld from.
+  // Payout eligibility, admin-only (2026-10-01). Written OUTSIDE PII_FIELDS
+  // because commissionVerified is auditable while KTP identity fields are never
+  // copied into `account_history`.
   if (body.commissionVerified !== undefined) {
     const next = normalizeCommissionVerified(body.commissionVerified) ?? 'unknown'
     if (row.commissionVerified !== next) {
-      await db.update(accounts).set({ commissionVerified: next }).where(eq(accounts.id, id))
-      await writeHistory(db, id, 'commissionVerified', row.commissionVerified, next)
+      patch.commissionVerified = next
+      recordHistory('commissionVerified', row.commissionVerified, next)
     }
   }
 
@@ -419,7 +570,7 @@ export async function updateAccount(
     if (incoming === undefined) continue
     const next = trimmed(incoming)
     if ((row[field] ?? null) === next) continue
-    await db.update(accounts).set({ [field]: next }).where(eq(accounts.id, id))
+    patch[field] = next
   }
 
   if (body.password !== undefined) {
@@ -437,39 +588,63 @@ export async function updateAccount(
     const nextPlain: string | null = body.password || null
     if (currentPlain !== nextPlain) {
       const newEncrypted = nextPlain ? encryptSecret(nextPlain) : null
-      await db.update(accounts).set({ passwordEncrypted: newEncrypted }).where(eq(accounts.id, id))
+      patch.passwordEncrypted = newEncrypted
       // History keeps BOTH ends encrypted so old passwords stay recoverable.
-      await writeHistory(db, id, 'password', row.passwordEncrypted, newEncrypted)
+      recordHistory('password', row.passwordEncrypted, newEncrypted)
     }
   }
 
   if (body.dailyLimit !== undefined && row.dailyLimit !== body.dailyLimit) {
-    await db.update(accounts).set({ dailyLimit: body.dailyLimit }).where(eq(accounts.id, id))
-    await writeHistory(db, id, 'dailyLimit', row.dailyLimit === null ? null : String(row.dailyLimit), body.dailyLimit === null ? null : String(body.dailyLimit))
+    patch.dailyLimit = body.dailyLimit
+    recordHistory(
+      'dailyLimit',
+      row.dailyLimit === null ? null : String(row.dailyLimit),
+      body.dailyLimit === null ? null : String(body.dailyLimit),
+    )
   }
 
   if (body.tiktokCartStatus !== undefined) {
     const next = normalizeTikTokCartStatus(body.tiktokCartStatus) ?? 'unreviewed'
     if (row.tiktokCartStatus !== next) {
-      await db
-        .update(accounts)
-        .set({ tiktokCartStatus: next, tiktokCartReviewedAt: new Date().toISOString() })
-        .where(eq(accounts.id, id))
-      await writeHistory(db, id, 'tiktokCartStatus', row.tiktokCartStatus, next)
+      patch.tiktokCartStatus = next
+      patch.tiktokCartReviewedAt = new Date().toISOString()
+      recordHistory('tiktokCartStatus', row.tiktokCartStatus, next)
     }
+  }
+
+  // Execute all accumulated field changes and audit history atomically in 1 UPDATE + 1 batch INSERT.
+  if (Object.keys(patch).length > 0 || historyRows.length > 0) {
+    await db.transaction(async (tx) => {
+      if (Object.keys(patch).length > 0) {
+        await tx.update(accounts).set(patch).where(eq(accounts.id, id))
+      }
+      if (historyRows.length > 0) {
+        await tx.insert(accountHistory).values(historyRows)
+      }
+    })
   }
 
   return 'ok'
 }
 
 /** Archive (soft delete) — records the archivedAt change in the history. */
-export async function archiveAccount(db: DbConnection, id: string): Promise<'ok' | 'not_found'> {
+export async function archiveAccount(
+  db: DbConnection,
+  id: string,
+  changedBy?: string | null,
+): Promise<'ok' | 'not_found'> {
   const row = await getRow(db, id)
   if (!row) return 'not_found'
   if (row.archivedAt) return 'ok'
   const archivedAt = new Date().toISOString()
   await db.update(accounts).set({ archivedAt }).where(eq(accounts.id, id))
-  await writeHistory(db, id, 'archivedAt', null, archivedAt)
+  await recordAccountHistoryEvent(db, {
+    accountId: id,
+    field: 'archivedAt',
+    oldValue: null,
+    newValue: archivedAt,
+    changedBy,
+  })
   // Retiring an Akun retires the work that could only go out through it. The
   // queue rows are cleared HERE, at the moment the orphan is created, rather
   // than left for a later refresh: until then the panel would show a row
@@ -479,13 +654,23 @@ export async function archiveAccount(db: DbConnection, id: string): Promise<'ok'
 }
 
 /** Un-archive; refused when another active account owns the same login. */
-export async function restoreAccount(db: DbConnection, id: string): Promise<'ok' | 'conflict' | 'not_found'> {
+export async function restoreAccount(
+  db: DbConnection,
+  id: string,
+  changedBy?: string | null,
+): Promise<'ok' | 'conflict' | 'not_found'> {
   const row = await getRow(db, id)
   if (!row) return 'not_found'
   if (!row.archivedAt) return 'ok'
   if (await activeDuplicate(db, row.platform, row.username, id)) return 'conflict'
   await db.update(accounts).set({ archivedAt: null }).where(eq(accounts.id, id))
-  await writeHistory(db, id, 'archivedAt', row.archivedAt, null)
+  await recordAccountHistoryEvent(db, {
+    accountId: id,
+    field: 'archivedAt',
+    oldValue: row.archivedAt,
+    newValue: null,
+    changedBy,
+  })
   return 'ok'
 }
 

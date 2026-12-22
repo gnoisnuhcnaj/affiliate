@@ -1,12 +1,22 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
 import { requirePagePermission } from '@/lib/api-auth-middleware'
+import { sameOriginMutation } from '@/lib/auth/request-security'
 import { registerCreatorSpaceContent } from '@/lib/creator-space-content-import'
 import { parseTagIds } from '@/lib/api-tags'
 export const maxDuration = 300
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const gate = await requirePagePermission('/creator-space', 'manage'); if (!gate.ok) return gate.response
   const contentGate = await requirePagePermission('/content', 'edit'); if (!contentGate.ok) return contentGate.response
+  const fetchSite = request.headers.get('sec-fetch-site')
+  if (
+    (request.headers.has('origin') ||
+      request.headers.has('cookie') ||
+      (fetchSite !== null && fetchSite !== 'same-origin')) &&
+    !sameOriginMutation(request)
+  ) {
+    return NextResponse.json({ error: 'Origin ditolak' }, { status: 403 })
+  }
   const body: {
     attemptId?: unknown
     expectedRevision?: unknown

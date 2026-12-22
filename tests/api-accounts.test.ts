@@ -7,7 +7,9 @@ import type { DbConnection } from '@/db'
 import {
   archiveAccount,
   createAccount,
+  listAccountHistory,
   listAccounts,
+  recordAccountHistoryEvent,
   restoreAccount,
   revealAccountPassword,
   revealHistoryValue,
@@ -15,6 +17,11 @@ import {
   validateAccount,
 } from '@/lib/api-accounts'
 import { createTeamMember, updateTeamMember } from '@/lib/api-team'
+import {
+  accountIdentityKey,
+  pickQueueTargetFor,
+  platformAccountAvailability,
+} from '@/lib/auto-schedule'
 
 beforeEach(() => {
   process.env.CREDENTIALS_SECRET = 'suite-secret'
@@ -299,5 +306,242 @@ describe('listAccounts exposes the publishing-engine connection', () => {
     const view = (await listAccounts(db)).find((a) => a.id === id)
 
     expect(view?.automateToolStatus).toBe('broken')
+  })
+})
+
+describe('Riwayat Akun actor attribution & merged history', () => {
+  it('records changedBy on updateAccount, archiveAccount, restoreAccount, and recordAccountHistoryEvent', async () => {
+    const db = await createTestDb()
+    const id = (await createAccount(db, {
+      platform: 'instagram',
+      username: '@livou.audit',
+      email: 'old@livou.id',
+    })) as string
+
+    await updateAccount(db, id, { email: 'new@livou.id' }, '  Siti  ')
+    await updateAccount(db, id, { persona: 'Beauty' }, '   ')
+    await recordAccountHistoryEvent(db, {
+      accountId: id,
+      field: 'deviceSlot',
+      oldValue: null,
+      newValue: 'HP-01 · Combo 1',
+      changedBy: 'Andi',
+    })
+    await archiveAccount(db, id, 'Rina')
+    await restoreAccount(db, id, 'Budi')
+
+    const rows = await historyFor(db, id)
+    const emailRow = rows.find((row) => row.field === 'email')
+    const personaRow = rows.find((row) => row.field === 'persona')
+    const slotRow = rows.find((row) => row.field === 'deviceSlot')
+    const archiveRow = rows.find((row) => row.field === 'archivedAt' && row.newValue !== null)
+    const restoreRow = rows.find((row) => row.field === 'archivedAt' && row.newValue === null)
+
+    expect(emailRow?.changedBy).toBe('Siti')
+    expect(personaRow?.changedBy).toBeNull()
+    expect(slotRow).toMatchObject({
+      field: 'deviceSlot',
+      oldValue: null,
+      newValue: 'HP-01 · Combo 1',
+      changedBy: 'Andi',
+    })
+    expect(archiveRow?.changedBy).toBe('Rina')
+    expect(restoreRow?.changedBy).toBe('Budi')
+  })
+
+  it('returns newest-first history with changedBy, merges password reveals from activity_log, and never leaks ciphertext', async () => {
+    const db = await createTestDb()
+    const id = (await createAccount(db, {
+      platform: 'threads',
+      username: 'audit-target',
+      email: 'a@livou.id',
+      password: 'synthetic-old-1',
+    })) as string
+    const otherId = (await createAccount(db, {
+      platform: 'threads',
+      username: 'other-account',
+      password: 'synthetic-other-1',
+    })) as string
+
+    // Trigger real encrypted password change + reveals + custom connection event.
+    await updateAccount(db, id, { password: 'synthetic-new-2' }, 'Siti')
+    const [passwordRow] = await historyFor(db, id)
+    expect(passwordRow?.field).toBe('password')
+
+    // Backdate rows deterministically so newest-first ordering is unambiguous.
+    await db
+      .update(accountHistory)
+      .set({ changedAt: '2026-12-19T10:00:00.000Z' })
+      .where(eq(accountHistory.id, passwordRow.id))
+
+    const slotEventId = nanoid()
+    await db.insert(accountHistory).values({
+      id: slotEventId,
+      accountId: id,
+      field: 'crossPostFacebook',
+      oldValue: 'off',
+      newValue: 'on',
+      changedBy: 'Andi',
+      changedAt: '2026-12-19T12:00:00.000Z',
+    })
+
+    // Seed live reveal, history reveal, another account's reveal, and malformed detail.
+    await db.insert(activityLog).values([
+      {
+        id: 'act-live',
+        event: 'account_password_revealed',
+        detail: JSON.stringify({ accountId: id, revealedBy: 'Rina (mem_1)' }),
+        createdAt: '2026-12-19T11:00:00.000Z',
+      },
+      {
+        id: 'act-hist',
+        event: 'account_history_password_revealed',
+        detail: JSON.stringify({ accountId: id, historyId: passwordRow.id, revealedBy: 'Budi' }),
+        createdAt: '2026-12-19T13:00:00.000Z',
+      },
+      {
+        id: 'act-other',
+        event: 'account_password_revealed',
+        detail: JSON.stringify({ accountId: otherId, revealedBy: 'OtherAdmin' }),
+        createdAt: '2026-12-19T14:00:00.000Z',
+      },
+      {
+        id: 'act-malformed',
+        event: 'account_password_revealed',
+        detail: '{broken-json',
+        createdAt: '2026-12-19T15:00:00.000Z',
+      },
+    ])
+
+    const history = await listAccountHistory(db, id)
+
+    expect(history.map((entry) => entry.id)).toEqual([
+      'activity:act-hist',
+      slotEventId,
+      'activity:act-live',
+      passwordRow.id,
+    ])
+
+    expect(history[0]).toEqual({
+      id: 'activity:act-hist',
+      field: 'historyPasswordReveal',
+      oldValue: null,
+      newValue: 'Password lama dibuka',
+      hadOldValue: false,
+      hadNewValue: false,
+      changedBy: 'Budi',
+      changedAt: '2026-12-19T13:00:00.000Z',
+    })
+
+    expect(history[1]).toEqual({
+      id: slotEventId,
+      field: 'crossPostFacebook',
+      oldValue: 'off',
+      newValue: 'on',
+      hadOldValue: true,
+      hadNewValue: true,
+      changedBy: 'Andi',
+      changedAt: '2026-12-19T12:00:00.000Z',
+    })
+
+    expect(history[2]).toEqual({
+      id: 'activity:act-live',
+      field: 'passwordReveal',
+      oldValue: null,
+      newValue: 'Password dibuka / disalin',
+      hadOldValue: false,
+      hadNewValue: false,
+      changedBy: 'Rina (mem_1)',
+      changedAt: '2026-12-19T11:00:00.000Z',
+    })
+
+    // Password ciphertext NEVER leaves the server.
+    expect(history[3]).toEqual({
+      id: passwordRow.id,
+      field: 'password',
+      oldValue: null,
+      newValue: null,
+      hadOldValue: true,
+      hadNewValue: true,
+      changedBy: 'Siti',
+      changedAt: '2026-12-19T10:00:00.000Z',
+    })
+  })
+})
+
+describe('Account Group Name (cross-platform identity uniting differing usernames)', () => {
+  it('persists groupName on create, logs groupName changes with actor, and unites differing platform handles in queue matching', async () => {
+    const db = await createTestDb()
+    const igId = await createAccount(db, {
+      platform: 'instagram',
+      username: '@livou.daily',
+      groupName: 'Livou Daily',
+    })
+    const ttId = await createAccount(db, {
+      platform: 'tiktok',
+      username: '@livoudaily.id',
+      groupName: 'Livou Daily',
+    })
+    const fbId = await createAccount(db, {
+      platform: 'facebook',
+      username: 'Livou Daily Official',
+    })
+    expect(typeof igId).toBe('string')
+    expect(typeof ttId).toBe('string')
+    expect(typeof fbId).toBe('string')
+
+    // Link existing Facebook page into the same group and verify history attribution.
+    expect(
+      await updateAccount(db, fbId as string, { groupName: 'Livou Daily' }, 'Rina'),
+    ).toBe('ok')
+
+    const fbHistory = await listAccountHistory(db, fbId as string)
+    expect(fbHistory).toHaveLength(1)
+    expect(fbHistory[0]).toMatchObject({
+      field: 'groupName',
+      oldValue: null,
+      newValue: 'Livou Daily',
+      changedBy: 'Rina',
+    })
+
+    const all = await listAccounts(db)
+    const queueAccounts = all.map((acc) => ({
+      id: acc.id,
+      username: acc.username,
+      platform: acc.platform,
+      groupName: acc.groupName,
+    }))
+
+    expect(accountIdentityKey({ username: '@livoudaily.id', groupName: 'Livou Daily' })).toBe(
+      'livou daily',
+    )
+    expect(accountIdentityKey({ username: '@legacy.only', groupName: null })).toBe('legacy.only')
+
+    const availability = platformAccountAvailability(queueAccounts, { username: 'Livou Daily' })
+    expect(availability).toEqual({
+      tiktok: true,
+      shopee: false,
+      instagram: true,
+      threads: false,
+      facebook: true,
+    })
+
+    const pickedFb = pickQueueTargetFor(
+      {
+        contentId: 'c1',
+        contentCode: '001-R',
+        productNames: [],
+        productIds: [],
+        primaryLink: '',
+        captionTemplate: '',
+        sourceAccount: null,
+        identityUsername: 'Livou Daily',
+        accounts: queueAccounts,
+        existingPlatforms: [],
+      },
+      'facebook',
+    )
+    expect(pickedFb?.id).toBe(fbId)
+    expect(pickedFb?.username).toBe('Livou Daily Official')
   })
 })

@@ -46,7 +46,12 @@ import {
   isDeviceSlotLive,
   type AccountDeviceSlotSummary,
 } from '@/lib/device-slot-types'
-import type { PublishedUploadView, SaveOutcome, SourceUpload } from './auto-schedule-types'
+import type {
+  PublishedUploadView,
+  SaveOutcome,
+  SourceUpload,
+  TikTokCartReadinessStatus,
+} from './auto-schedule-types'
 import { cn } from '@/lib/utils'
 import { logoInvertsOnDark, platformLogo } from '@/lib/platform-logo'
 import { cartCountIsComplete } from '@/lib/cart-status'
@@ -57,6 +62,7 @@ import type { CommentBlock } from '@/db/schema'
 import { formatWibStamp } from '@/lib/wib-time'
 import { EASE_OUT } from '@/components/motion-provider'
 import { composeCommentBlocks, seedCommentBlocks, type PublicationView } from '@/lib/publication-draft'
+import { classifyAffiliateLink } from '@/lib/products'
 // A VALUE import, not a type one: `stagesForPlatform` is the single source of
 // truth for how many steps a platform owes, and a second copy here would drift.
 // Safe in a client component — `publication-draft` above already pulls the same
@@ -444,6 +450,17 @@ export function AutoScheduleDraftFields({
   const commentText = useMemo(
     () => composeCommentBlocks(blocks, links, publication?.commentText ?? ''),
     [blocks, links, publication?.commentText],
+  )
+  const catalogWarningProducts = useMemo(
+    () =>
+      links
+        .filter((link) => !link.missing && classifyAffiliateLink('shopee', link.affiliateUrl) === 'catalog_warning')
+        .map((link) => link.productName),
+    [links],
+  )
+  const missingAffiliateProducts = useMemo(
+    () => links.filter((link) => link.missing).map((link) => link.productName),
+    [links],
   )
   const [saving, setSaving] = useState(false)
   const [dirty, setDirty] = useState(false)
@@ -837,6 +854,26 @@ export function AutoScheduleDraftFields({
 
       </FieldGroup>
 
+      {(catalogWarningProducts.length > 0 || missingAffiliateProducts.length > 0) && (
+        <Alert variant="warning">
+          <TriangleAlertIcon className="size-4" aria-hidden="true" />
+          <AlertTitle>Periksa link affiliate produk sebelum auto-post</AlertTitle>
+          <AlertDescription className="flex flex-col gap-1 text-xs">
+            {missingAffiliateProducts.length > 0 && (
+              <span>
+                Belum ada link affiliate Shopee: <strong>{missingAffiliateProducts.join(', ')}</strong>.
+              </span>
+            )}
+            {catalogWarningProducts.length > 0 && (
+              <span>
+                Masih memakai link katalog biasa (bukan <code className="font-mono">s.shopee.co.id</code>):{' '}
+                <strong>{catalogWarningProducts.join(', ')}</strong> — ganti di Brand Product agar komisi tercatat.
+              </span>
+            )}
+          </AlertDescription>
+        </Alert>
+      )}
+
     </div>
   )
 }
@@ -963,6 +1000,38 @@ function pickRowForPlatform(rows: PublicationRowView[], platform: string): Publi
  * FROM it. It is rendered from the Content's TikTok Unggahan instead, as a
  * single finished step — see `TIKTOK_SOURCE_ROW`.
  */
+const TIKTOK_UPLOAD_ONLY_HINT =
+  'Belum bisa keranjang — hanya upload organik, tidak masuk jadwal keranjang'
+
+function TikTokCartStatusBadge({
+  status,
+}: {
+  status?: TikTokCartReadinessStatus | null
+}) {
+  if (status === 'not_ready') {
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span className="inline-flex">
+            <Badge variant="secondary" size="sm">
+              Upload saja
+            </Badge>
+          </span>
+        </TooltipTrigger>
+        <TooltipContent>{TIKTOK_UPLOAD_ONLY_HINT}</TooltipContent>
+      </Tooltip>
+    )
+  }
+  if (status === 'ready') {
+    return (
+      <Badge variant="outline" size="sm" className="text-muted-foreground">
+        Bisa keranjang
+      </Badge>
+    )
+  }
+  return null
+}
+
 export function AutoSchedulePlatformRows({
   rows,
   sourceUpload,
@@ -984,6 +1053,8 @@ export function AutoSchedulePlatformRows({
   onOpenFailureDetail,
   onScheduleAllPlatforms,
   onCancelSchedule,
+  crossPostSetting,
+  tiktokCartStatus,
 }: {
   rows: PublicationRowView[]
   /** The Content's TikTok publication, when it has one. */
@@ -1007,6 +1078,10 @@ export function AutoSchedulePlatformRows({
   identityChosen?: boolean
   /** Physical mobile device slot bound to this Content's Akun identity, when any. */
   deviceSlot?: AccountDeviceSlotSummary | null
+  /** Instagram cross-post preference configured for the Content's chosen identity. */
+  crossPostSetting?: { instagramToFacebook: boolean; instagramToThreads: boolean } | null
+  /** Cart readiness of the Content's active TikTok account. */
+  tiktokCartStatus?: TikTokCartReadinessStatus | null
   /** The selected Content — a row-less step's button reports itself by name. */
   contentId?: string
   busy: boolean
@@ -1059,6 +1134,11 @@ export function AutoSchedulePlatformRows({
     const timer = window.setInterval(() => setClockNow(Date.now()), 15_000)
     return () => window.clearInterval(timer)
   }, [])
+  const autoCrossPostTargets = [
+    crossPostSetting?.instagramToFacebook ? 'Facebook' : null,
+    crossPostSetting?.instagramToThreads ? 'Threads' : null,
+  ].filter((value): value is string => value !== null)
+
   return (
     <div className="flex flex-col gap-1">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1077,6 +1157,11 @@ export function AutoSchedulePlatformRows({
           </Button>
         )}
       </div>
+      {autoCrossPostTargets.length > 0 && (
+        <p className="text-muted-foreground mb-1 text-xs">
+          Auto-post cukup sampai Instagram — {autoCrossPostTargets.join(' & ')} tayang otomatis lewat cross-post IG.
+        </p>
+      )}
       <Accordion
           type="single"
           collapsible
@@ -1095,6 +1180,7 @@ export function AutoSchedulePlatformRows({
                     canEdit={canEdit}
                     captionReady={captionReady}
                     commentReady={commentReady}
+                    tiktokCartStatus={tiktokCartStatus}
                     onAutoPost={onAutoPost}
                     onManual={() => onManualSource()}
                     onOpenFailureDetail={onOpenFailureDetail}
@@ -1112,6 +1198,7 @@ export function AutoSchedulePlatformRows({
                   hasAccount={platformAccounts?.tiktok === true}
                   captionReady={captionReady}
                   deviceSlot={deviceSlot}
+                  tiktokCartStatus={tiktokCartStatus}
                   clockNow={clockNow}
                   onAutoSource={onAutoSource}
                   onManualSource={onManualSource}
@@ -1119,6 +1206,9 @@ export function AutoSchedulePlatformRows({
                 />
               )
             }
+            const crossPostedFromInstagram =
+              (platform === 'facebook' && crossPostSetting?.instagramToFacebook === true) ||
+              (platform === 'threads' && crossPostSetting?.instagramToThreads === true)
             // See pickRowForPlatform: one platform CAN carry several rows
             // (different accounts), and order-of-arrival must not decide.
             const row = pickRowForPlatform(rows, platform)
@@ -1131,6 +1221,7 @@ export function AutoSchedulePlatformRows({
                   canEdit={canEdit}
                   captionReady={captionReady}
                   commentReady={commentReady}
+                  crossPostedFromInstagram={crossPostedFromInstagram}
                   onAutoPost={onAutoPost}
                   onManual={onManual}
                   onOpenFailureDetail={onOpenFailureDetail}
@@ -1148,8 +1239,10 @@ export function AutoSchedulePlatformRows({
                 platform={platform}
                 contentId={contentId}
                 busy={busy}
+                canEdit={canEdit}
                 materialReady={materialReady}
                 commentReady={commentReady}
+                crossPostedFromInstagram={crossPostedFromInstagram}
                 onManual={onManual}
                 upload={(publishedUploads ?? []).find((u) => u.platform === platform)}
                 // Whether this platform has an Akun carrying the name the operator
@@ -1386,6 +1479,7 @@ function TiktokSourceRow({
   hasAccount,
   captionReady,
   deviceSlot,
+  tiktokCartStatus,
   clockNow,
   onAutoSource,
   onManualSource,
@@ -1402,6 +1496,8 @@ function TiktokSourceRow({
   captionReady?: boolean
   /** Physical mobile device bound to this Content's Akun identity. */
   deviceSlot?: AccountDeviceSlotSummary | null
+  /** Cart readiness of the Content's active TikTok account. */
+  tiktokCartStatus?: TikTokCartReadinessStatus | null
   clockNow?: number
   /** Schedule TikTok through Mobile MCP on the bound HP. */
   onAutoSource?: () => void
@@ -1443,13 +1539,15 @@ function TiktokSourceRow({
    * /uploaded `Keranjang TikTok` column reads per product, so the badge and
    * the column can never disagree about one row.
    */
-  const cartPending = upload
-    ? !cartCountIsComplete({
-        productCount: upload.productCount,
-        cartProductIds: upload.cartProductIds,
-        cartConfirmed: upload.cartConfirmed,
-      })
-    : false
+  const isUploadOnly = tiktokCartStatus === 'not_ready'
+  const cartPending =
+    !isUploadOnly && upload
+      ? !cartCountIsComplete({
+          productCount: upload.productCount,
+          cartProductIds: upload.cartProductIds,
+          cartConfirmed: upload.cartConfirmed,
+        })
+      : false
   return (
     <AccordionItem
       value="tiktok"
@@ -1528,6 +1626,9 @@ function TiktokSourceRow({
               wrapper and its `span` are the same pattern as "Pilih akun dulu"
               above, for the same reason — the `AccordionTrigger` underneath
               swallows hover. */}
+          {(upload || (identityChosen && hasAccount)) && (
+            <TikTokCartStatusBadge status={tiktokCartStatus} />
+          )}
           {cartPending && (
             <Tooltip>
               <TooltipTrigger asChild>
@@ -1675,6 +1776,11 @@ function TiktokSourceRow({
               </StepperItem>
             </StepperNav>
           </Stepper>
+          {isUploadOnly && (
+            <p className="text-muted-foreground border-border/60 mt-3 border-t pt-2.5 text-xs">
+              {TIKTOK_UPLOAD_ONLY_HINT}
+            </p>
+          )}
         </div>
       </AccordionContent>
     </AccordionItem>
@@ -1745,8 +1851,10 @@ function NoQueueRow({
   hasAccount,
   identityChosen,
   busy,
+  canEdit = false,
   materialReady,
   commentReady,
+  crossPostedFromInstagram,
   contentId,
   onManual,
 }: {
@@ -1759,9 +1867,12 @@ function NoQueueRow({
   /** The operator has picked a name at all — false = nothing to look up yet. */
   identityChosen?: boolean
   busy: boolean
+  canEdit?: boolean
   /** The shared draft's own gates — an owed step needs its copy written. */
   materialReady?: boolean
   commentReady?: boolean
+  /** True when Instagram auto cross-post covers this platform for this identity. */
+  crossPostedFromInstagram?: boolean
   /**
    * Record this platform's main post by hand.
    *
@@ -1979,16 +2090,19 @@ function NoQueueRow({
   // It used to read "Menunggu TikTok" and point at the TikTok row; TikTok is a
   // peer platform here, not a gate (2026-09-26).
   const noNameYet = !identityChosen
+  const isAutoCrossPost = !noNameYet && crossPostedFromInstagram === true
   const badge = noNameYet
     ? { label: 'Pilih akun dulu', variant: 'secondary' as const }
-    : hasAccount
-      ? { label: 'Waiting', variant: 'warning-light' as const }
-      : { label: 'No Account', variant: 'destructive-light' as const }
+    : isAutoCrossPost
+      ? { label: 'Auto dari IG', variant: 'info-light' as const }
+      : hasAccount
+        ? { label: 'Waiting', variant: 'warning-light' as const }
+        : { label: 'No Account', variant: 'destructive-light' as const }
   return (
     <AccordionItem
       value={platform}
       data-platform={platform}
-      className={`bg-card border-border rounded-lg border px-2 ${hasAccount ? '' : 'opacity-60'} **:data-[slot=accordion-content]:p-0! **:data-[slot=accordion-content]:[&_a]:no-underline!`}
+      className={`bg-card border-border rounded-lg border px-2 ${hasAccount || isAutoCrossPost ? '' : 'opacity-60'} **:data-[slot=accordion-content]:p-0! **:data-[slot=accordion-content]:[&_a]:no-underline!`}
     >
       <AccordionTrigger className="items-center px-1 py-3 font-semibold hover:no-underline">
         <div className="flex min-w-0 items-center gap-3">
@@ -2029,77 +2143,103 @@ function NoQueueRow({
           whose gate is unmet, so the operator sees the CONTROL they will use and
           learns why it is not ready. */}
       <AccordionContent className="h-auto! px-2 pt-0 pb-4">
-        <div className="bg-muted/60 rounded-lg p-4">
-          <Stepper
-            orientation="vertical"
-            value={1}
-            indicators={{ completed: <CheckIcon className="size-3.5" />, failed: <TriangleAlertIcon className="size-3.5" /> }}
-          >
-            <StepperNav className="w-full">
-              {kindsFor(platform).map((kind, index) => {
-                const isLast = index === kindsFor(platform).length - 1
-                return (
-                <StepperItem
-                  key={kind}
-                  step={index + 1}
-                  /* The ReUI stepper's own two overrides, verbatim: the
-                     primitive lays a vertical stepper's items out in a COLUMN,
-                     and `flex-row!` puts the Post button beside the step
-                     instead of under it. `not-last:flex-1` is already on the
-                     primitive — it is repeated here only because `cn` merges
-                     rather than dedupes, and dropping it costs nothing.
-                     Missing both, the steps of a two-stage platform (Threads,
-                     Facebook) rendered crushed together with no room for the
-                     connector (reported 2026-09-26). */
-                  className="group-data-[orientation=vertical]/stepper-nav:flex-row! relative items-start not-last:flex-1"
-                >
-                  {/* ReUI's spacing is `pb-12 last:pb-0` — the bottom padding
-                      is what the connector spans. `last:pb-0` reads
-                      `&:last-child`, and the trigger is NOT the last child
-                      here: the Post button and the separator come after it. So
-                      the padding never dropped away, and the last step of every
-                      row ended in it — a one-stage platform (Shopee) showed a
-                      lone Posting step with blank space under it, and the
-                      two-stage ones showed the same gap below their Comment
-                      (reported 2026-09-26).
-
-                      `isLast` decides it in code, which is the same answer
-                      `last:` was reaching for, and it cannot be defeated by a
-                      sibling added later. The VALUE it applies is `STAGE_GAP`,
-                      shared with the other two steppers here. */}
-                  <StepperTrigger
-                    className={cn(
-                      'min-w-0 flex-1 items-start gap-2.5',
-                      !isLast && STAGE_GAP,
-                    )}
+        <div className="flex flex-col gap-3">
+          {isAutoCrossPost && (
+            <Alert variant="info">
+              <AlertDescription className="text-xs">
+                Otomatis tayang lewat cross-post dari Instagram — jadwal cukup sampai Instagram.
+              </AlertDescription>
+            </Alert>
+          )}
+          <div className="bg-muted/60 rounded-lg p-4">
+            <Stepper
+              orientation="vertical"
+              value={1}
+              indicators={{ completed: <CheckIcon className="size-3.5" />, failed: <TriangleAlertIcon className="size-3.5" /> }}
+            >
+              <StepperNav className="w-full">
+                {kindsFor(platform).map((kind, index) => {
+                  const isLast = index === kindsFor(platform).length - 1
+                  return (
+                  <StepperItem
+                    key={kind}
+                    step={index + 1}
+                    /* The ReUI stepper's own two overrides, verbatim: the
+                       primitive lays a vertical stepper's items out in a COLUMN,
+                       and `flex-row!` puts the Post button beside the step
+                       instead of under it. `not-last:flex-1` is already on the
+                       primitive — it is repeated here only because `cn` merges
+                       rather than dedupes, and dropping it costs nothing.
+                       Missing both, the steps of a two-stage platform (Threads,
+                       Facebook) rendered crushed together with no room for the
+                       connector (reported 2026-09-26). */
+                    className="group-data-[orientation=vertical]/stepper-nav:flex-row! relative items-start not-last:flex-1"
                   >
-                    <StepperIndicator>{index + 1}</StepperIndicator>
-                    <div className="mt-0.5 flex flex-col gap-2 text-left">
-                      <StepperTitle className="text-base leading-none">{STAGE_TITLES[kind]}</StepperTitle>
-                      <StepperDescription className="text-xs">{blockedStepSubtitleFor()}</StepperDescription>
-                    </div>
-                  </StepperTrigger>
-                  {/* Present and inert. The gate names WHY, so the operator is
-                      never left with a dead control and no explanation. */}
-                  <PostMenu
-                    busy={busy}
-                    autoReasonCode={SOURCE_UNSUPPORTED}
-                    autoDisabled
-                    manualDisabled
-                    triggerDisabled
-                    onManual={() => onManual(`no-row:${contentId ?? ''}:${platform}`, 'main')}
-                    disabledReason={blockedFor(noNameYet, hasAccount === true)}
-                  />
-                  {/* The connector, like every other row's — without it a
-                      two-step platform reads as two unrelated lines. */}
-                  {!isLast && (
-                    <StepperSeparator className="bg-border absolute inset-y-0 top-7 left-3 -order-1 m-0 -translate-x-1/2 group-data-[orientation=vertical]/stepper-nav:h-[calc(100%-2rem)]" />
-                  )}
-                </StepperItem>
-                )
-              })}
-            </StepperNav>
-          </Stepper>
+                    {/* ReUI's spacing is `pb-12 last:pb-0` — the bottom padding
+                        is what the connector spans. `last:pb-0` reads
+                        `&:last-child`, and the trigger is NOT the last child
+                        here: the Post button and the separator come after it. So
+                        the padding never dropped away, and the last step of every
+                        row ended in it — a one-stage platform (Shopee) showed a
+                        lone Posting step with blank space under it, and the
+                        two-stage ones showed the same gap below their Comment
+                        (reported 2026-09-26).
+
+                        `isLast` decides it in code, which is the same answer
+                        `last:` was reaching for, and it cannot be defeated by a
+                        sibling added later. The VALUE it applies is `STAGE_GAP`,
+                        shared with the other two steppers here. */}
+                    <StepperTrigger
+                      className={cn(
+                        'min-w-0 flex-1 items-start gap-2.5',
+                        !isLast && STAGE_GAP,
+                      )}
+                    >
+                      <StepperIndicator>{index + 1}</StepperIndicator>
+                      <div className="mt-0.5 flex flex-col gap-2 text-left">
+                        <StepperTitle className="text-base leading-none">{STAGE_TITLES[kind]}</StepperTitle>
+                        <StepperDescription className="text-xs">
+                          {isAutoCrossPost && kind === 'main' ? 'Auto dari IG' : blockedStepSubtitleFor()}
+                        </StepperDescription>
+                      </div>
+                    </StepperTrigger>
+                    {/* When covered by IG auto cross-post, hide the primary Post dropdown so
+                        operators are never tempted to double-schedule; keep subtle manual URL logging. */}
+                    {isAutoCrossPost ? (
+                      kind === 'main' && canEdit && hasAccount ? (
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="ghost"
+                          disabled={busy}
+                          onClick={() => onManual(`no-row:${contentId ?? ''}:${platform}`, 'main')}
+                          className="text-muted-foreground"
+                        >
+                          Lapor manual
+                        </Button>
+                      ) : null
+                    ) : (
+                      <PostMenu
+                        busy={busy}
+                        autoReasonCode={SOURCE_UNSUPPORTED}
+                        autoDisabled
+                        manualDisabled
+                        triggerDisabled
+                        onManual={() => onManual(`no-row:${contentId ?? ''}:${platform}`, 'main')}
+                        disabledReason={blockedFor(noNameYet, hasAccount === true)}
+                      />
+                    )}
+                    {/* The connector, like every other row's — without it a
+                        two-step platform reads as two unrelated lines. */}
+                    {!isLast && (
+                      <StepperSeparator className="bg-border absolute inset-y-0 top-7 left-3 -order-1 m-0 -translate-x-1/2 group-data-[orientation=vertical]/stepper-nav:h-[calc(100%-2rem)]" />
+                    )}
+                  </StepperItem>
+                  )
+                })}
+              </StepperNav>
+            </Stepper>
+          </div>
         </div>
       </AccordionContent>
     </AccordionItem>
@@ -2136,6 +2276,8 @@ function PlatformAccordionRow({
   canEdit,
   captionReady,
   commentReady,
+  crossPostedFromInstagram,
+  tiktokCartStatus,
   onAutoPost,
   onManual,
   onOpenFailureDetail,
@@ -2148,6 +2290,10 @@ function PlatformAccordionRow({
   captionReady: boolean
   /** The comment stage's gate — it additionally needs a word of its own. */
   commentReady: boolean
+  /** True when Instagram auto cross-post covers this platform for this identity. */
+  crossPostedFromInstagram?: boolean
+  /** Cart readiness of the Content's active TikTok account. */
+  tiktokCartStatus?: TikTokCartReadinessStatus | null
   onAutoPost: (rowId: string, kind?: StageKind) => void
   onManual: (rowId: string, kind: StageKind) => void
   onOpenFailureDetail?: (row: PublicationRowView, stage: StageRecord) => void
@@ -2163,6 +2309,8 @@ function PlatformAccordionRow({
     : isMobileUnknown
       ? { label: 'Perlu cek HP', variant: 'warning-light' as const }
       : badgeFor(row.overall.tone)
+  const isUntouched = !hasSchedule && !isMobileUnknown && row.overall.tone === 'idle'
+  const showAutoFromIgHeader = crossPostedFromInstagram === true && isUntouched
   return (
     <AccordionItem
       value={row.id}
@@ -2186,7 +2334,19 @@ function PlatformAccordionRow({
               Completed). The server's nine labels stay for the stepper body —
               the badge answers "does this need looking at?", the body answers
               "where exactly". */}
-          <Badge variant={badge.variant} size="sm">{badge.label}</Badge>
+          {showAutoFromIgHeader ? (
+            <Badge variant="info-light" size="sm">Auto dari IG</Badge>
+          ) : (
+            <>
+              <Badge variant={badge.variant} size="sm">{badge.label}</Badge>
+              {crossPostedFromInstagram && (
+                <Badge variant="info-light" size="sm">Auto dari IG</Badge>
+              )}
+            </>
+          )}
+          {row.platform === 'tiktok' && (
+            <TikTokCartStatusBadge status={tiktokCartStatus} />
+          )}
         </div>
       </AccordionTrigger>
       <AccordionContent className="h-auto! px-2 pt-0 pb-4">
@@ -2200,6 +2360,8 @@ function PlatformAccordionRow({
           canEdit={canEdit}
           captionReady={captionReady}
           commentReady={commentReady}
+          crossPostedFromInstagram={crossPostedFromInstagram}
+          tiktokCartStatus={row.platform === 'tiktok' ? tiktokCartStatus : null}
           onAutoPost={onAutoPost}
           onManual={onManual}
           onOpenFailureDetail={onOpenFailureDetail}
@@ -2216,6 +2378,8 @@ function PlatformBody({
   canEdit,
   captionReady,
   commentReady,
+  crossPostedFromInstagram,
+  tiktokCartStatus,
   onAutoPost,
   onManual,
   onOpenFailureDetail,
@@ -2228,6 +2392,8 @@ function PlatformBody({
   captionReady: boolean
   /** The comment stage's gate — it additionally needs a word of its own. */
   commentReady: boolean
+  crossPostedFromInstagram?: boolean
+  tiktokCartStatus?: TikTokCartReadinessStatus | null
   onAutoPost: (rowId: string, kind?: StageKind) => void
   onManual: (rowId: string, kind: StageKind) => void
   onOpenFailureDetail?: (row: PublicationRowView, stage: StageRecord) => void
@@ -2239,7 +2405,11 @@ function PlatformBody({
   const kinds = stagesForPlatform(row.platform).filter((kind) => bykind.has(kind))
   const firstUnfinished = kinds.findIndex((k) => bykind.get(k)?.status !== 'completed')
   const activeStep = firstUnfinished === -1 ? kinds.length : firstUnfinished + 1
-  const mainCompleted = bykind.get('main')?.status === 'completed'
+  const mainStage = bykind.get('main')
+  const mainCompleted = mainStage?.status === 'completed'
+  const isCrossPostAutoPending =
+    crossPostedFromInstagram === true &&
+    (mainStage === undefined || mainStage.status === 'pending')
 
   // The body's only action gate. There used to be a `canEditThisRow` override
   // here, but no caller ever passed it, so the fallback was the only behaviour
@@ -2264,6 +2434,13 @@ function PlatformBody({
 
   return (
     <div className="flex flex-col gap-3">
+      {isCrossPostAutoPending && (
+        <Alert variant="info">
+          <AlertDescription className="text-xs">
+            Otomatis tayang lewat cross-post dari Instagram — jadwal cukup sampai Instagram.
+          </AlertDescription>
+        </Alert>
+      )}
       {/* The stepper sits in its own box — c-card-13's muted panel, the element
           that carries "Included Credit" there. Header-less by request: the
           platform name and its status already sit above this, in the accordion
@@ -2314,6 +2491,16 @@ function PlatformBody({
                 isTwoStage: kinds.length > 1 || row.platform === 'threads',
               })
               const stageAutoSupported = autoSupportsStage(kind, row.auto.supportedStages)
+              const isMobileMcpScheduled =
+                stage !== undefined &&
+                (stage.kind === 'main' || stage.kind === 'comment') &&
+                stage.status === 'progress' &&
+                stage.providerId === 'mobile-mcp' &&
+                Boolean(stage.scheduledAt)
+              const isMobileMcpUnknown =
+                stage !== undefined &&
+                stage.status === 'unknown' &&
+                stage.providerId === 'mobile-mcp'
               const stageAutoDisabled =
                 kind === 'main'
                   ? autoDisabled || !stageAutoSupported
@@ -2388,17 +2575,12 @@ function PlatformBody({
                           (failed || stage?.status === 'unknown') && 'text-destructive',
                         )}
                       >
-                        {stageSubtitle(stage)}
+                        {isCrossPostAutoPending && kind === 'main' ? 'Auto dari IG' : stageSubtitle(stage)}
                       </StepperDescription>
                     </div>
                   </StepperTrigger>
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    {canEdit &&
-                      stage &&
-                      (stage.kind === 'main' || stage.kind === 'comment') &&
-                      stage.status === 'progress' &&
-                      stage.providerId === 'mobile-mcp' &&
-                      stage.scheduledAt && (
+                  <div className="flex max-w-full flex-wrap items-center justify-end gap-1.5">
+                    {canEdit && isMobileMcpScheduled && stage && (
                         <>
                           <Button
                             type="button"
@@ -2454,7 +2636,20 @@ function PlatformBody({
                         <ExternalLinkIcon aria-hidden="true" />
                       </a>
                     </Button>
-                  ) : showActions && (
+                  ) : isCrossPostAutoPending ? (
+                    kind === 'main' && showActions && row.accountArchived !== true ? (
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="ghost"
+                        disabled={busy}
+                        onClick={() => onManual(row.id, kind)}
+                        className="text-muted-foreground"
+                      >
+                        Lapor manual
+                      </Button>
+                    ) : null
+                  ) : showActions && !isMobileMcpScheduled && !isMobileMcpUnknown && (
                     /* Disabled only when the Akun is ARCHIVED — retired, so
                        nothing may go out through it.
 
@@ -2503,6 +2698,11 @@ function PlatformBody({
             })}
           </StepperNav>
         </Stepper>
+        {row.platform === 'tiktok' && tiktokCartStatus === 'not_ready' && (
+          <p className="text-muted-foreground border-border/60 mt-3 border-t pt-2.5 text-xs">
+            {TIKTOK_UPLOAD_ONLY_HINT}
+          </p>
+        )}
       </div>
 
       {/* The per-step result links used to render here as underlined URLs.

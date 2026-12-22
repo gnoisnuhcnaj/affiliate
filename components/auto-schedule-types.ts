@@ -1,3 +1,5 @@
+import type { PublicationView } from '@/lib/publication-draft'
+
 /**
  * Shapes shared by the Auto Schedule panes.
  *
@@ -124,3 +126,10 @@ export interface SourceUpload {
  * operator is asked, in a standing notice, whether to overwrite.
  */
 export type SaveOutcome = 'saved' | 'failed' | 'conflict'
+
+export type TikTokCartReadinessStatus = 'unreviewed' | 'not_ready' | 'ready'
+
+export interface PublicationDetailView extends PublicationView {
+  /** Cart readiness of the Content's active TikTok account, when resolved. */
+  tiktokCartStatus?: TikTokCartReadinessStatus | null
+}

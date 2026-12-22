@@ -60,6 +60,7 @@ const CHIP_RING: Record<ChipState, string> = {
   progress: 'border-info',
   failed: 'border-destructive',
   waiting: 'border-warning',
+  'auto-ig': 'border-info',
   'no-account': 'border-destructive',
 }
 
@@ -71,6 +72,8 @@ const CHIP_LABEL: Record<ChipState, string> = {
   failed: 'Gagal',
   // An Akun for this identity exists here; the post simply has not gone out.
   waiting: 'Menunggu',
+  // Instagram cross-post automatically publishes this platform for this identity.
+  'auto-ig': 'Auto dari IG',
   // Nobody registered an Akun for this identity on this platform. The fix is
   // registration, not posting — which is the whole reason this is not the same
   // state as `waiting`.

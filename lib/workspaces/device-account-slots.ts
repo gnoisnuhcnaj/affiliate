@@ -59,10 +59,40 @@ function normalizeSlotNumber(slotNumber: unknown): 1 | 2 | undefined {
   throw new WorkspaceInputError('Nomor slot harus 1 atau 2')
 }
 
+/**
+ * Legacy `accounts.workspace_id IS NULL` rows may only be adopted in
+ * single-workspace internal inventory mode — never across multi-tenant
+ * workspaces (preserving `db/schema.ts:134` tenant isolation).
+ */
+async function canAdoptUnassignedLegacyAccounts(
+  db: DbConnection,
+  workspaceId: string,
+): Promise<boolean> {
+  const configuredInventoryWorkspace = process.env.INTERNAL_INVENTORY_WORKSPACE_ID?.trim()
+  if (configuredInventoryWorkspace) {
+    return workspaceId === configuredInventoryWorkspace
+  }
+  const activeWorkspaces = await db
+    .select({ id: workspaces.id })
+    .from(workspaces)
+    .where(eq(workspaces.active, true))
+    .limit(2)
+  return activeWorkspaces.length === 1 && activeWorkspaces[0].id === workspaceId
+}
+
+function accountWorkspaceScope(workspaceId: string, allowUnassignedLegacy: boolean) {
+  return allowUnassignedLegacy
+    ? or(isNull(accounts.workspaceId), eq(accounts.workspaceId, workspaceId))
+    : eq(accounts.workspaceId, workspaceId)
+}
+
 async function listActiveAccountGroups(
   db: DbConnection,
   workspaceId: string,
+  allowUnassignedLegacy?: boolean,
 ): Promise<Map<string, ActiveAccountGroup>> {
+  const allowLegacy =
+    allowUnassignedLegacy ?? (await canAdoptUnassignedLegacyAccounts(db, workspaceId))
   const rows = await db
     .select({
       id: accounts.id,
@@ -75,7 +105,7 @@ async function listActiveAccountGroups(
       and(
         isNull(accounts.archivedAt),
         eq(accounts.status, 'active'),
-        or(isNull(accounts.workspaceId), eq(accounts.workspaceId, workspaceId)),
+        accountWorkspaceScope(workspaceId, allowLegacy),
       ),
     )
 
@@ -208,6 +238,7 @@ export async function listWorkspaceDeviceAccountSlots(
   db: DbConnection,
   workspaceId: string,
 ): Promise<WorkspaceDeviceAccountSlotsResponse> {
+  const allowLegacy = await canAdoptUnassignedLegacyAccounts(db, workspaceId)
   const [
     groups,
     slotRows,
@@ -216,7 +247,7 @@ export async function listWorkspaceDeviceAccountSlots(
     platformSlotRows,
     activeMobileAccounts,
   ] = await Promise.all([
-    listActiveAccountGroups(db, workspaceId),
+    listActiveAccountGroups(db, workspaceId, allowLegacy),
     db
       .select({
         deviceId: workspaceDeviceAccountSlots.deviceId,
@@ -321,7 +352,7 @@ export async function listWorkspaceDeviceAccountSlots(
         and(
           isNull(accounts.archivedAt),
           eq(accounts.status, 'active'),
-          or(isNull(accounts.workspaceId), eq(accounts.workspaceId, workspaceId)),
+          accountWorkspaceScope(workspaceId, allowLegacy),
         ),
       )
       .orderBy(asc(accounts.platform), asc(accounts.username)),
@@ -524,6 +555,7 @@ export async function assignPlatformAccountToDevice(
       throw new WorkspaceConflictError('Perangkat tidak ditemukan atau koneksi PC sudah dicabut')
     }
 
+    const allowLegacy = await canAdoptUnassignedLegacyAccounts(tx, workspaceId)
     const [account] = await tx
       .select({
         id: accounts.id,
@@ -540,7 +572,7 @@ export async function assignPlatformAccountToDevice(
           eq(accounts.id, accountId),
           isNull(accounts.archivedAt),
           eq(accounts.status, 'active'),
-          or(isNull(accounts.workspaceId), eq(accounts.workspaceId, workspaceId)),
+          accountWorkspaceScope(workspaceId, allowLegacy),
         ),
       )
       .limit(1)
@@ -775,10 +807,11 @@ export async function unassignPlatformAccountFromDevice(
       )
       .limit(1)
 
+    const allowLegacy = await canAdoptUnassignedLegacyAccounts(tx, workspaceId)
     const [account] = await tx
       .select({ id: accounts.id, username: accounts.username, platform: accounts.platform })
       .from(accounts)
-      .where(eq(accounts.id, accountId))
+      .where(and(eq(accounts.id, accountId), accountWorkspaceScope(workspaceId, allowLegacy)))
       .limit(1)
 
     if (account) {
@@ -803,7 +836,7 @@ export async function unassignPlatformAccountFromDevice(
               and(
                 isNull(accounts.archivedAt),
                 eq(accounts.status, 'active'),
-                or(isNull(accounts.workspaceId), eq(accounts.workspaceId, workspaceId)),
+                accountWorkspaceScope(workspaceId, allowLegacy),
               ),
             )
           const now = new Date().toISOString()

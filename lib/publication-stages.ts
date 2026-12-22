@@ -164,7 +164,19 @@ export function overallLabel(stages: Array<{ kind: StageKind; status: StageStatu
   // A `cart` stage can still be present on rows written before Shopee became a
   // single-step target. It is never a step of its own, so it is filtered out for
   // every platform — otherwise such a row would need a cart nobody can record.
-  const relevant = stages.filter((s) => s.kind !== 'cart' && (!platform || stagesForPlatform(platform).includes(s.kind)))
+  // Instagram normally has only `main`, but bundled/standalone mobile self-comments
+  // materialize a `comment` stage; include non-pending/non-NA Instagram comment stages
+  // so failed or uncertain self-comments surface instead of showing green "Selesai".
+  const relevant = stages.filter(
+    (s) =>
+      s.kind !== 'cart' &&
+      (!platform ||
+        stagesForPlatform(platform).includes(s.kind) ||
+        (platform === 'instagram' &&
+          s.kind === 'comment' &&
+          s.status !== 'pending' &&
+          s.status !== 'not_applicable')),
+  )
   const applicable = relevant.filter((s) => s.status !== 'not_applicable')
 
   if (applicable.some((s) => s.status === 'unknown')) {

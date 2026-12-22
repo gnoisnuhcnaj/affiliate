@@ -35,8 +35,12 @@ export interface WeeklyPlannerCellItem {
   contentId: string
   contentCode: string | null
   platform: string
+  deviceId: string
+  deviceName: string
   scheduledAt: string
   wibMinute: string
+  /** End of this platform's upload duration window inside the 1-hour block (e.g. `09:15`). */
+  wibEndMinute: string
   status: string
   isExecuting: boolean
 }
@@ -62,6 +66,8 @@ export interface WeeklyPlannerCandidate {
   captionReady: boolean
   missingLinkCount: number
   pendingPlatforms: WeeklyPlannerPlatform[]
+  /** Per-platform device binding when an account's platforms span multiple phones. */
+  platformDeviceIds?: Partial<Record<WeeklyPlannerPlatform, string>>
   skippedBrokenPlatforms?: Array<{ platform: WeeklyPlannerPlatform; reason: string }>
   ready: boolean
   notReadyReason: string | null
@@ -78,6 +84,7 @@ export interface MobileWeeklyPlannerResponse {
 export interface SimulatedBatchPlatformSlot {
   platform: WeeklyPlannerPlatform
   scheduledAt: string
+  deviceId?: string
 }
 
 export interface SimulatedBatchItem {
@@ -132,6 +139,25 @@ export function wibDateAndHourFromIso(iso: string): { date: string; hour: number
   const hour = shifted.getUTCHours()
   const minute = String(shifted.getUTCMinutes()).padStart(2, '0')
   return { date, hour, minute }
+}
+
+/**
+ * Compute the `[start, end]` WIB upload duration window for one platform item,
+ * clamped to stay within its 1-hour account session block (`HH:00`..`HH+1:00`).
+ */
+export function formatPlatformDurationWindow(
+  iso: string,
+  durationMinutes = DEVICE_SCHEDULE_BUFFER_MINUTES,
+): { start: string; end: string; range: string } | null {
+  const parts = wibDateAndHourFromIso(iso)
+  if (!parts) return null
+  const startMin = Number(parts.minute)
+  const endMinClamped = Math.min(60, startMin + Math.max(1, durationMinutes))
+  const start = `${String(parts.hour).padStart(2, '0')}:${parts.minute}`
+  const endHour = endMinClamped === 60 ? (parts.hour + 1) % 24 : parts.hour
+  const endMinute = endMinClamped === 60 ? '00' : String(endMinClamped).padStart(2, '0')
+  const end = `${String(endHour).padStart(2, '0')}:${endMinute}`
+  return { start, end, range: `${start}–${end}` }
 }
 
 function normalizeIdentity(value: string): string {
@@ -196,7 +222,11 @@ export function simulateWeeklyBatchPlan(input: {
       skipped.push({ contentId, contentCode: null, reason: 'Content tidak ditemukan di daftar kandidat' })
       continue
     }
-    if (!candidate.ready || !candidate.deviceId || !candidate.accountUsername || candidate.pendingPlatforms.length === 0) {
+    const primaryDeviceId =
+      candidate.deviceId ??
+      Object.values(candidate.platformDeviceIds ?? {}).find((id): id is string => Boolean(id)) ??
+      null
+    if (!candidate.ready || !primaryDeviceId || !candidate.accountUsername || candidate.pendingPlatforms.length === 0) {
       skipped.push({
         contentId: candidate.contentId,
         contentCode: candidate.contentCode,
@@ -206,31 +236,46 @@ export function simulateWeeklyBatchPlan(input: {
     }
 
     const identity = normalizeIdentity(candidate.accountUsername)
-    const deviceEntries = workingBusy.get(candidate.deviceId) ?? []
-    workingBusy.set(candidate.deviceId, deviceEntries)
+    const platformDevices = candidate.pendingPlatforms.map((platform) => ({
+      platform,
+      deviceId: candidate.platformDeviceIds?.[platform] ?? primaryDeviceId,
+    }))
+    const involvedDeviceIds = [...new Set(platformDevices.map((entry) => entry.deviceId))]
+    for (const devId of involvedDeviceIds) {
+      if (!workingBusy.has(devId)) {
+        workingBusy.set(devId, [])
+      }
+    }
 
     let placed: SimulatedBatchItem | null = null
 
     outer: for (let dayOffset = 0; dayOffset < maxHorizonDays; dayOffset += 1) {
       const date = shiftWibDateKey(input.startDate, dayOffset)
-      const dayKey = `${candidate.deviceId}:${date}:${identity}`
-      const usedHours = existingBlocksByAccountDay.get(dayKey) ?? new Set<number>()
-      if (maxPerDay > 0 && usedHours.size >= maxPerDay) continue
+      const dayUsedHoursByDevice = involvedDeviceIds.map((devId) => {
+        const dayKey = `${devId}:${date}:${identity}`
+        return {
+          dayKey,
+          usedHours: existingBlocksByAccountDay.get(dayKey) ?? new Set<number>(),
+        }
+      })
+      if (maxPerDay > 0 && dayUsedHoursByDevice.some((entry) => entry.usedHours.size >= maxPerDay)) {
+        continue
+      }
 
       for (let hour = startHour; hour < endHour; hour += 1) {
         const hh = String(hour).padStart(2, '0')
         const blockStartMs = Date.parse(`${date}T${hh}:00:00+07:00`)
         if (!Number.isFinite(blockStartMs) || blockStartMs < minStartMs) continue
 
-        // Ensure this 1-hour window is free for all pending platforms (+00/+15/+30/+45)
-        // and does not collide with another block on the same hour for the same account.
-        if (usedHours.has(hour)) continue
+        // Ensure this 1-hour window is free across every device involved for this account's pending platforms.
+        if (dayUsedHoursByDevice.some((entry) => entry.usedHours.has(hour))) continue
 
         let fits = true
         const subSlots: SimulatedBatchPlatformSlot[] = []
-        for (let i = 0; i < candidate.pendingPlatforms.length; i += 1) {
-          const platform = candidate.pendingPlatforms[i]!
+        for (let i = 0; i < platformDevices.length; i += 1) {
+          const { platform, deviceId } = platformDevices[i]!
           const subIso = new Date(blockStartMs + i * stepMs).toISOString()
+          const deviceEntries = workingBusy.get(deviceId) ?? []
           const conflict = findConflictingDeviceEntry(subIso, deviceEntries, undefined, {
             currentUsername: identity,
           })
@@ -238,7 +283,7 @@ export function simulateWeeklyBatchPlan(input: {
             fits = false
             break
           }
-          subSlots.push({ platform, scheduledAt: subIso })
+          subSlots.push({ platform, scheduledAt: subIso, deviceId })
         }
 
         if (!fits) continue
@@ -249,7 +294,7 @@ export function simulateWeeklyBatchPlan(input: {
           contentCode: candidate.contentCode,
           label: candidate.label,
           accountUsername: identity,
-          deviceId: candidate.deviceId,
+          deviceId: primaryDeviceId,
           deviceName: candidate.deviceName ?? 'HP Kantor',
           slotNumber: candidate.slotNumber,
           date,
@@ -259,7 +304,9 @@ export function simulateWeeklyBatchPlan(input: {
         }
 
         for (const sub of subSlots) {
-          deviceEntries.push({
+          const subDeviceId = sub.deviceId ?? primaryDeviceId
+          const targetEntries = workingBusy.get(subDeviceId) ?? []
+          targetEntries.push({
             queueId: `planned:${candidate.contentId}:${sub.platform}`,
             contentId: candidate.contentId,
             contentCode: candidate.contentCode,
@@ -270,9 +317,12 @@ export function simulateWeeklyBatchPlan(input: {
             status: 'progress',
             jobKind: 'content_upload',
           })
+          workingBusy.set(subDeviceId, targetEntries)
         }
-        usedHours.add(hour)
-        existingBlocksByAccountDay.set(dayKey, usedHours)
+        for (const entry of dayUsedHoursByDevice) {
+          entry.usedHours.add(hour)
+          existingBlocksByAccountDay.set(entry.dayKey, entry.usedHours)
+        }
         break outer
       }
     }

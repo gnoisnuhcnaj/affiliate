@@ -54,6 +54,7 @@ export const pollDueJobsRequestSchema = z.strictObject({
   action: z.literal('poll_due_jobs'),
   onlineSerials: z.array(serialSchema).max(32),
   deviceTelemetry: z.array(deviceTelemetryItemSchema).max(32).optional(),
+  connectorBundleSha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
 })
 
 export const checkpointJobRequestSchema = z.strictObject({
@@ -70,7 +71,7 @@ export const mobileCommentOutcomeSchema = z.strictObject({
   commentUrl: z.string().max(2048).optional(),
   commentedAt: z.string().max(64).optional(),
   failureCode: z.string().max(100).optional(),
-  failureMessage: z.string().max(500).optional(),
+  failureMessage: z.string().max(1200).optional(),
   failureScreenshotBase64: z.string().min(16).max(7_000_000).optional(),
   failureScreenshotMimeType: z.enum(['image/png', 'image/jpeg', 'image/webp']).optional(),
 })
@@ -87,9 +88,10 @@ export const completeJobRequestSchema = z.strictObject({
   publishedUrl: z.string().max(2048).optional(),
   publishedAt: z.string().max(64).optional(),
   failureCode: z.string().max(100).optional(),
-  failureMessage: z.string().max(500).optional(),
+  failureMessage: z.string().max(1200).optional(),
   failureScreenshotBase64: z.string().min(16).max(7_000_000).optional(),
   failureScreenshotMimeType: z.enum(['image/png', 'image/jpeg', 'image/webp']).optional(),
+  cartAttached: z.boolean().optional(),
   commentOutcome: mobileCommentOutcomeSchema.optional(),
 })
 

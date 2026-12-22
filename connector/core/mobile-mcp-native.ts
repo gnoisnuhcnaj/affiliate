@@ -118,6 +118,11 @@ export class NativeMobileMcp {
         const result = await this.client.callTool({ name, arguments: args }, CallToolResultSchema, { signal, timeout: this.operationTimeoutMs, maxTotalTimeout: this.operationTimeoutMs, resetTimeoutOnProgress: false })
         return CallToolResultSchema.parse(result)
       } catch {
+        // Caller-aborted read-only screenshot timeouts must not tear down the shared transport
+        // for concurrent devices; internal deadlines and mutating RPC failures still fail closed.
+        if (name === 'mobile_take_screenshot' && signal?.aborted && !this.closed) {
+          throw new Error('Native Mobile MCP screenshot aborted by caller')
+        }
         await this.close()
         throw new Error('Native Mobile MCP transport failed; outcome unknown, no replay')
       }

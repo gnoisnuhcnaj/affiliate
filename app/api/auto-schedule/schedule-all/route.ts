@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
 import { requirePagePermission } from '@/lib/api-auth-middleware'
+import { sameOriginMutation } from '@/lib/auth/request-security'
 import { scheduleAllPlatformsForContent } from '@/lib/publication-schedule-all'
 
 /**
@@ -8,6 +9,7 @@ import { scheduleAllPlatformsForContent } from '@/lib/publication-schedule-all'
  * (`tiktok`, `instagram`, `facebook`, `shopee`) for a Content into one 1-hour account block.
  */
 export async function POST(request: Request) {
+  if (!sameOriginMutation(request)) return NextResponse.json({ error: 'Origin ditolak' }, { status: 403 })
   const auth = await requirePagePermission('/content', 'edit')
   if (!auth.ok) return auth.response
 

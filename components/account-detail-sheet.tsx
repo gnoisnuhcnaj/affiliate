@@ -1,17 +1,21 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  AlertCircle,
   Check,
   ChevronDown,
+  ChevronRight,
   Copy,
   Eye,
   EyeOff,
+  History,
   Pencil,
   RotateCcw,
   X,
 } from 'lucide-react'
 import { toast } from 'sonner'
+import { Alert, AlertAction, AlertDescription } from '@/components/reui/alert'
 import {
   Tabs as MotionTabs,
   TabsList as MotionTabsList,
@@ -30,6 +34,7 @@ import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
@@ -55,7 +60,15 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import type { AccountView, TikTokCartStatus } from '@/lib/api-accounts'
 import { ACCOUNTS_API } from '@/lib/api-paths'
-import { getBrokenDeviceSlotIssue, isDeviceSlotLive } from '@/lib/device-slot-types'
+import { accountIdentityKey } from '@/lib/auto-schedule'
+import {
+  getBrokenDeviceSlotIssue,
+  isDeviceSlotLive,
+  isMobileMcpPlatform,
+  type DeviceAccountSlotView,
+  type DevicePlatformAccountSlotView,
+  type WorkspaceDeviceAccountSlotsResponse,
+} from '@/lib/device-slot-types'
 import { cn } from '@/lib/utils'
 import {
   ConnectedSyncText,
@@ -66,39 +79,49 @@ import {
   getPhoneBrand,
   maskKtpNumber,
 } from './accounts-shared-ui'
-import { RevealPasswordDialog } from './reveal-password-dialog'
-
-interface HistoryEntry {
-  id: string
-  field: string
-  oldValue: string | null
-  newValue: string | null
-  hadOldValue: boolean
-  hadNewValue: boolean
-  changedAt: string
-}
+import { AccountHistoryDialog } from './account-history-dialog'
 
 interface PicOption {
   id: string
   name: string
 }
 
-const PASSWORD_FIELD = 'password'
-
-const HISTORY_FIELD_LABELS: Record<string, string> = {
-  platform: 'Platform',
-  username: 'Username',
-  email: 'Email',
-  [PASSWORD_FIELD]: 'Password',
-  persona: 'Persona',
-  pic: 'PIC',
-  handledBy: 'Tipe',
-  status: 'Status',
-  dailyLimit: 'Batas harian',
-  commissionVerified: 'Verifikasi komisi',
-  tiktokCartStatus: 'Keranjang kuning',
-  archivedAt: 'Arsip',
+interface InventoryDeviceItem {
+  id: string
+  name: string
+  state: string
+  lastSeenAt: string | null
+  bridgeId: string
+  bridgeName: string
 }
+
+interface ActiveInventoryDevice extends InventoryDeviceItem {
+  displayName: string
+  online: boolean
+}
+
+interface InventoryConnectionPayload {
+  id: string
+  name: string
+  revokedAt: string | null
+  devices?: Array<{
+    id: string
+    name: string
+    state: string
+    lastSeenAt: string | null
+  }>
+}
+
+type ComboOccupancy =
+  | { kind: 'current' }
+  | { kind: 'other'; handle: string }
+  | { kind: 'free' }
+
+const DEVICE_CONNECTIONS_ENDPOINT = '/api/internal-inventory/connections'
+const DEVICE_SLOTS_ENDPOINT = '/api/internal-inventory/device-slots'
+const DEVICE_PREFS_ENDPOINT = '/api/internal-inventory/preferences'
+
+const PASSWORD_FIELD = 'password'
 
 const ACCOUNT_PLATFORM_DISPLAY: Record<string, string> = {
   tiktok: 'TikTok',
@@ -108,30 +131,54 @@ const ACCOUNT_PLATFORM_DISPLAY: Record<string, string> = {
   threads: 'Threads',
 }
 
+const VAULT_PLATFORM_ORDER = ['instagram', 'tiktok', 'shopee', 'facebook', 'threads'] as const
+const CROSSPOST_PLATFORMS = new Set(['instagram', 'facebook', 'threads'])
+const CART_PLATFORMS = new Set(['instagram', 'facebook', 'tiktok', 'shopee'])
+
+const CART_STATUS_LABELS: Record<TikTokCartStatus, string> = {
+  unreviewed: 'Tidak Aktif',
+  not_ready: 'Tidak Aktif',
+  ready: 'Aktif',
+}
+
+function toBinaryCartStatus(status: TikTokCartStatus): 'ready' | 'not_ready' {
+  return status === 'ready' ? 'ready' : 'not_ready'
+}
+
+function getCartStatusHelper(platformKey: string, status: TikTokCartStatus): string {
+  const active = status === 'ready'
+  if (platformKey === 'tiktok') {
+    return active
+      ? 'Keranjang aktif. Unggahan organik masuk antrean Keranjang TikTok untuk dijadwalkan beberapa hari kemudian.'
+      : 'Keranjang tidak aktif. Konten hanya di-upload organik dan tidak masuk suggestion atau jadwal Keranjang TikTok.'
+  }
+  return active
+    ? 'Fitur keranjang aktif di akun ini dan dapat dipasang produk tanpa perlu menunggu verifikasi KTP.'
+    : 'Fitur keranjang tidak aktif di akun ini. Konten hanya di-upload organik tanpa keranjang produk.'
+}
+
+export interface AccountCrossPostPref {
+  instagramToFacebook: boolean
+  instagramToThreads: boolean
+}
+
+export type AccountCrossPostPrefsMap = Record<string, AccountCrossPostPref>
+
+export function normalizeAccountIdentity(username: string): string {
+  return username.trim().replace(/^@+/, '').toLowerCase()
+}
+
+function platformSortRank(platform: string): number {
+  const idx = VAULT_PLATFORM_ORDER.indexOf(
+    platform.toLowerCase() as (typeof VAULT_PLATFORM_ORDER)[number],
+  )
+  return idx === -1 ? VAULT_PLATFORM_ORDER.length : idx
+}
+
 const dateFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium' })
-const dateTimeFormat = new Intl.DateTimeFormat('id-ID', {
-  dateStyle: 'medium',
-  timeStyle: 'short',
-})
 
 function formatPlatformDisplay(platform: string): string {
   return ACCOUNT_PLATFORM_DISPLAY[platform.toLowerCase()] ?? platform
-}
-
-function formatHistoryValue(field: string, value: string | null): string {
-  if (value === null || value === '') return '—'
-  if (field === 'archivedAt') return 'Diarsipkan'
-  if (field === 'status') return value === 'active' ? 'Active' : 'Paused'
-  if (field === 'handledBy') {
-    return value === 'agent' ? 'Agent' : value === 'staff' || value === 'human' ? 'Human' : value
-  }
-  if (field === 'commissionVerified') {
-    return value === 'verified' ? 'Verified' : value === 'unverified' ? 'Unverified' : 'Belum Cek'
-  }
-  if (field === 'tiktokCartStatus') {
-    return value === 'ready' ? 'Siap' : value === 'not_ready' ? 'Belum Siap' : 'Belum Cek'
-  }
-  return value
 }
 
 export function formatAccountHandle(username: string, platform: string): string {
@@ -152,6 +199,9 @@ export interface AccountDetailSheetProps {
   canManage: boolean
   canManageDevices: boolean
   deviceAliases?: Record<string, string>
+  siblingAccounts?: AccountView[]
+  onSelectAccount?: (account: AccountView) => void
+  onCrossPostUpdated?: (identity: string, next: AccountCrossPostPref) => void
   onChanged: () => void
   onRevealPassword: (account: AccountView, mode: 'show' | 'copy') => void
   onOpenLinkTool: (account: AccountView) => void
@@ -167,6 +217,9 @@ export function AccountDetailSheet({
   canManage,
   canManageDevices,
   deviceAliases,
+  siblingAccounts,
+  onSelectAccount,
+  onCrossPostUpdated,
   onChanged,
   onRevealPassword,
   onOpenLinkTool,
@@ -174,13 +227,7 @@ export function AccountDetailSheet({
   onJumpToDevice,
 }: AccountDetailSheetProps) {
   const [picMembers, setPicMembers] = useState<PicOption[]>([])
-  const [history, setHistory] = useState<HistoryEntry[] | null>(null)
-  const [historyForId, setHistoryForId] = useState<string | null>(null)
-  const [historyFailed, setHistoryFailed] = useState(false)
-  const [historyReveal, setHistoryReveal] = useState<{
-    historyId: string
-    side: 'old' | 'new'
-  } | null>(null)
+  const [historyOpenForId, setHistoryOpenForId] = useState<string | null>(null)
 
   const [editingUsername, setEditingUsername] = useState(false)
   const [draftUsername, setDraftUsername] = useState('')
@@ -190,6 +237,7 @@ export function AccountDetailSheet({
   const [draftSecret, setDraftSecret] = useState('')
   const [secretAttempted, setSecretAttempted] = useState(false)
   const [personaDraftByAccount, setPersonaDraftByAccount] = useState<Record<string, string>>({})
+  const [groupNameDraftByAccount, setGroupNameDraftByAccount] = useState<Record<string, string>>({})
   const [editingKtp, setEditingKtp] = useState(false)
   const [draftKtpName, setDraftKtpName] = useState('')
   const [draftKtpNumber, setDraftKtpNumber] = useState('')
@@ -199,31 +247,89 @@ export function AccountDetailSheet({
   const [limitAttempted, setLimitAttempted] = useState(false)
   const [savingField, setSavingField] = useState(false)
   const [archiveOpen, setArchiveOpen] = useState(false)
+  const [crossPost, setCrossPost] = useState<{
+    instagramToFacebook: boolean
+    instagramToThreads: boolean
+  }>({ instagramToFacebook: false, instagramToThreads: false })
+  const [crossPostLoadedFor, setCrossPostLoadedFor] = useState<string | null>(null)
+  const [crossPostErrorFor, setCrossPostErrorFor] = useState<{
+    identity: string
+    message: string
+  } | null>(null)
+  const [crossPostRetryTick, setCrossPostRetryTick] = useState(0)
+  const [savingCrossPost, setSavingCrossPost] = useState(false)
 
-  const accountId = account?.id ?? null
+  const [inventoryDevices, setInventoryDevices] = useState<InventoryDeviceItem[]>([])
+  const [platformSlotsByDevice, setPlatformSlotsByDevice] = useState<
+    Record<string, DevicePlatformAccountSlotView[]>
+  >({})
+  const [slotsByDevice, setSlotsByDevice] = useState<Record<string, DeviceAccountSlotView[]>>({})
+  const [hiddenDeviceIds, setHiddenDeviceIds] = useState<string[]>([])
+  const [fetchedDeviceAliases, setFetchedDeviceAliases] = useState<Record<string, string>>({})
+  const [inventoryNow, setInventoryNow] = useState(0)
+  const [deviceInventoryLoaded, setDeviceInventoryLoaded] = useState(false)
+  const [deviceInventoryError, setDeviceInventoryError] = useState<string | null>(null)
+  const [deviceSlotsWarning, setDeviceSlotsWarning] = useState<string | null>(null)
+  const [deviceMenuOpen, setDeviceMenuOpen] = useState(false)
+  const [savingDevice, setSavingDevice] = useState(false)
+  const deviceInventoryReqIdRef = useRef(0)
+  const deviceInventoryInFlightRef = useRef(false)
+  const deviceInventoryLoadedAtRef = useRef(0)
 
-  const loadHistory = useCallback(async () => {
-    if (!accountId) return
-    try {
-      const res = await fetch(`${ACCOUNTS_API}/${accountId}/history`)
-      if (!res.ok) throw new Error()
-      const data = (await res.json()) as { history?: HistoryEntry[] }
-      setHistory(Array.isArray(data.history) ? [...data.history].reverse() : [])
-      setHistoryForId(accountId)
-      setHistoryFailed(false)
-    } catch {
-      setHistoryForId(accountId)
-      setHistoryFailed(true)
+  const normalizedAccountIdentity = account ? accountIdentityKey(account) : ''
+  const normalizedPlatformKey = account?.platform?.toLowerCase() ?? ''
+  const isCrossPostPlatform = CROSSPOST_PLATFORMS.has(normalizedPlatformKey)
+  const canInlineDevicePicker =
+    canManageDevices &&
+    Boolean(account && !account.archivedAt) &&
+    isMobileMcpPlatform(normalizedPlatformKey)
+  const deviceInventoryLoading = !deviceInventoryLoaded && !deviceInventoryError
+  const crossPostReady =
+    Boolean(normalizedAccountIdentity) && crossPostLoadedFor === normalizedAccountIdentity
+  const crossPostError =
+    normalizedAccountIdentity && crossPostErrorFor?.identity === normalizedAccountIdentity
+      ? crossPostErrorFor.message
+      : null
+  const crossPostLoading =
+    Boolean(normalizedAccountIdentity) && !crossPostReady && !crossPostError
+
+  const orderedSiblings = useMemo(() => {
+    if (!account || !siblingAccounts || siblingAccounts.length === 0) return []
+    const identity = accountIdentityKey(account)
+    const byId = new Map<string, AccountView>()
+    for (const candidate of siblingAccounts) {
+      if (identity && accountIdentityKey(candidate) !== identity) continue
+      byId.set(candidate.id, candidate)
     }
-  }, [accountId])
+    if (!byId.has(account.id)) {
+      byId.set(account.id, account)
+    }
+    return Array.from(byId.values()).sort((a, b) => {
+      const rankDiff = platformSortRank(a.platform) - platformSortRank(b.platform)
+      if (rankDiff !== 0) return rankDiff
+      const archivedDiff = Number(Boolean(a.archivedAt)) - Number(Boolean(b.archivedAt))
+      if (archivedDiff !== 0) return archivedDiff
+      const platDiff = a.platform.localeCompare(b.platform)
+      if (platDiff !== 0) return platDiff
+      return a.id.localeCompare(b.id)
+    })
+  }, [account, siblingAccounts])
 
-  useEffect(() => {
-    if (!open || !accountId) return
-    const timer = setTimeout(() => {
-      void loadHistory()
-    }, 0)
-    return () => clearTimeout(timer)
-  }, [open, accountId, loadHistory])
+  const distinctSiblingPlatformCount = useMemo(
+    () => new Set(orderedSiblings.map((item) => item.platform.toLowerCase())).size,
+    [orderedSiblings],
+  )
+
+  const retryCrossPost = useCallback(() => {
+    if (!normalizedAccountIdentity) return
+    setCrossPostErrorFor((current) =>
+      current?.identity === normalizedAccountIdentity ? null : current,
+    )
+    setCrossPostLoadedFor((current) =>
+      current === normalizedAccountIdentity ? null : current,
+    )
+    setCrossPostRetryTick((tick) => tick + 1)
+  }, [normalizedAccountIdentity])
 
   useEffect(() => {
     if (!open || !canEdit) return
@@ -239,6 +345,351 @@ export function AccountDetailSheet({
       cancelled = true
     }
   }, [open, canEdit])
+
+  useEffect(() => {
+    if (!open || !isCrossPostPlatform || !normalizedAccountIdentity) return
+    let cancelled = false
+    const identity = normalizedAccountIdentity
+
+    const loadCrossPost = async () => {
+      try {
+        const res = await fetch('/api/accounts/cross-post', { cache: 'no-store' })
+        const data = (await res.json().catch(() => null)) as {
+          prefs?: Record<string, { instagramToFacebook?: boolean; instagramToThreads?: boolean }>
+          error?: string
+        } | null
+        if (cancelled) return
+        if (!res.ok || !data || typeof data.prefs !== 'object' || data.prefs === null) {
+          setCrossPostLoadedFor((current) => (current === identity ? null : current))
+          setCrossPostErrorFor({
+            identity,
+            message: data?.error ?? 'Gagal memuat pengaturan cross-post Instagram.',
+          })
+          return
+        }
+        const entry = Object.hasOwn(data.prefs, identity) ? data.prefs[identity] : undefined
+        setCrossPost({
+          instagramToFacebook: Boolean(entry?.instagramToFacebook),
+          instagramToThreads: Boolean(entry?.instagramToThreads),
+        })
+        setCrossPostErrorFor((current) => (current?.identity === identity ? null : current))
+        setCrossPostLoadedFor(identity)
+      } catch {
+        if (cancelled) return
+        setCrossPostLoadedFor((current) => (current === identity ? null : current))
+        setCrossPostErrorFor({
+          identity,
+          message: 'Koneksi bermasalah saat memuat pengaturan cross-post.',
+        })
+      }
+    }
+
+    void loadCrossPost()
+    return () => {
+      cancelled = true
+    }
+  }, [open, isCrossPostPlatform, normalizedAccountIdentity, crossPostRetryTick])
+
+  const loadDeviceInventory = useCallback(
+    async (options?: { force?: boolean; silent?: boolean }) => {
+      const force = options?.force ?? false
+      const silent = options?.silent ?? false
+      if (deviceInventoryInFlightRef.current && !force) return
+      const reqId = ++deviceInventoryReqIdRef.current
+      deviceInventoryInFlightRef.current = true
+
+      try {
+        const [connectionsRes, slotsRes, prefsRes] = await Promise.all([
+          fetch(DEVICE_CONNECTIONS_ENDPOINT, { cache: 'no-store' }),
+          fetch(DEVICE_SLOTS_ENDPOINT, { cache: 'no-store' }).catch(() => null),
+          fetch(DEVICE_PREFS_ENDPOINT, { cache: 'no-store' }).catch(() => null),
+        ])
+
+        if (deviceInventoryReqIdRef.current !== reqId) return
+
+        if (!connectionsRes.ok) {
+          if (!silent) {
+            setInventoryDevices([])
+            setPlatformSlotsByDevice({})
+            setSlotsByDevice({})
+            setDeviceSlotsWarning(null)
+            setDeviceInventoryLoaded(false)
+            if (connectionsRes.status === 403) {
+              setDeviceInventoryError('Tidak memiliki izin mengelola koneksi perangkat.')
+            } else if (connectionsRes.status === 503) {
+              setDeviceInventoryError('Koneksi perangkat sementara tidak tersedia.')
+            } else {
+              setDeviceInventoryError('Gagal memuat daftar perangkat.')
+            }
+          }
+          return
+        }
+
+        const connJson = (await connectionsRes.json().catch(() => null)) as {
+          connections?: InventoryConnectionPayload[]
+        } | null
+        if (deviceInventoryReqIdRef.current !== reqId) return
+
+        const collected: InventoryDeviceItem[] = []
+        const seenIds = new Set<string>()
+        if (Array.isArray(connJson?.connections)) {
+          for (const conn of connJson.connections) {
+            if (!conn || conn.revokedAt) continue
+            const devices = Array.isArray(conn.devices) ? conn.devices : []
+            for (const dev of devices) {
+              if (!dev || !dev.id || seenIds.has(dev.id)) continue
+              seenIds.add(dev.id)
+              collected.push({
+                id: dev.id,
+                name: dev.name,
+                state: dev.state,
+                lastSeenAt: dev.lastSeenAt ?? null,
+                bridgeId: conn.id,
+                bridgeName: conn.name,
+              })
+            }
+          }
+        }
+
+        if (slotsRes?.ok) {
+          const slotJson = (await slotsRes.json().catch(() => null)) as
+            | Partial<WorkspaceDeviceAccountSlotsResponse>
+            | null
+          if (deviceInventoryReqIdRef.current !== reqId) return
+          setPlatformSlotsByDevice(
+            slotJson?.platformSlotsByDevice &&
+              typeof slotJson.platformSlotsByDevice === 'object'
+              ? slotJson.platformSlotsByDevice
+              : {},
+          )
+          setSlotsByDevice(
+            slotJson?.slotsByDevice && typeof slotJson.slotsByDevice === 'object'
+              ? slotJson.slotsByDevice
+              : {},
+          )
+          setDeviceSlotsWarning(null)
+        } else {
+          setPlatformSlotsByDevice({})
+          setSlotsByDevice({})
+          setDeviceSlotsWarning('Status slot belum termuat.')
+        }
+
+        if (prefsRes?.ok) {
+          const prefJson = (await prefsRes.json().catch(() => null)) as {
+            prefs?: {
+              hiddenDeviceIds?: string[]
+              deviceAliases?: Record<string, string>
+            }
+          } | null
+          if (deviceInventoryReqIdRef.current !== reqId) return
+          if (prefJson?.prefs && typeof prefJson.prefs === 'object') {
+            setHiddenDeviceIds(
+              Array.isArray(prefJson.prefs.hiddenDeviceIds)
+                ? prefJson.prefs.hiddenDeviceIds
+                : [],
+            )
+            setFetchedDeviceAliases(
+              prefJson.prefs.deviceAliases && typeof prefJson.prefs.deviceAliases === 'object'
+                ? prefJson.prefs.deviceAliases
+                : {},
+            )
+          }
+        }
+
+        setInventoryDevices(collected)
+        setInventoryNow(Date.now())
+        setDeviceInventoryError(null)
+        setDeviceInventoryLoaded(true)
+        deviceInventoryLoadedAtRef.current = Date.now()
+      } catch {
+        if (deviceInventoryReqIdRef.current !== reqId) return
+        if (!silent) {
+          setInventoryDevices([])
+          setPlatformSlotsByDevice({})
+          setSlotsByDevice({})
+          setDeviceSlotsWarning(null)
+          setDeviceInventoryLoaded(false)
+          setDeviceInventoryError('Koneksi bermasalah saat memuat daftar perangkat.')
+        }
+      } finally {
+        if (deviceInventoryReqIdRef.current === reqId) {
+          deviceInventoryInFlightRef.current = false
+        }
+      }
+    },
+    [],
+  )
+
+  useEffect(() => {
+    if (!open || !canInlineDevicePicker) return
+    void loadDeviceInventory()
+    return () => {
+      deviceInventoryReqIdRef.current += 1
+      deviceInventoryInFlightRef.current = false
+    }
+  }, [open, canInlineDevicePicker, loadDeviceInventory])
+
+  const activeDevices = useMemo<ActiveInventoryDevice[]>(() => {
+    const hiddenSet = new Set(hiddenDeviceIds)
+    return inventoryDevices
+      .filter((dev) => !hiddenSet.has(dev.id))
+      .map((dev) => ({
+        ...dev,
+        displayName:
+          deviceAliases?.[dev.id]?.trim() || fetchedDeviceAliases[dev.id]?.trim() || dev.name,
+        online: isDeviceSlotLive(
+          { deviceState: dev.state, deviceLastSeenAt: dev.lastSeenAt },
+          inventoryNow,
+        ),
+      }))
+      .sort((a, b) => {
+        if (a.online !== b.online) return a.online ? -1 : 1
+        return a.displayName.localeCompare(b.displayName, 'id')
+      })
+  }, [inventoryDevices, hiddenDeviceIds, deviceAliases, fetchedDeviceAliases, inventoryNow])
+
+  const handleDeviceMenuOpenChange = (nextOpen: boolean) => {
+    setDeviceMenuOpen(nextOpen)
+    if (!nextOpen) return
+    const stale = Date.now() - deviceInventoryLoadedAtRef.current >= 2_000
+    if (deviceInventoryError) {
+      setDeviceInventoryError(null)
+      setDeviceInventoryLoaded(false)
+      void loadDeviceInventory({ force: true })
+    } else if (!deviceInventoryLoaded) {
+      void loadDeviceInventory()
+    } else if (stale) {
+      void loadDeviceInventory({ silent: true })
+    }
+  }
+
+  const handleAssignDeviceSlot = async (
+    targetDevice: ActiveInventoryDevice,
+    targetSlot: 1 | 2,
+  ) => {
+    if (!account || savingDevice) return
+    const currentSlot = account.deviceSlot ?? null
+    if (
+      currentSlot &&
+      currentSlot.deviceId === targetDevice.id &&
+      currentSlot.slotNumber === targetSlot
+    ) {
+      return
+    }
+
+    setSavingDevice(true)
+    let detachedPreviousDevice = false
+    try {
+      if (currentSlot && currentSlot.deviceId !== targetDevice.id) {
+        const unassignRes = await fetch(DEVICE_SLOTS_ENDPOINT, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'unassign_platform_account',
+            accountId: account.id,
+          }),
+        })
+        if (!unassignRes.ok) {
+          const data = (await unassignRes.json().catch(() => null)) as { error?: string } | null
+          toast.error(data?.error ?? 'Gagal melepas akun dari perangkat sebelumnya.')
+          return
+        }
+        detachedPreviousDevice = true
+      }
+
+      const assignRes = await fetch(DEVICE_SLOTS_ENDPOINT, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'assign_platform_account',
+          deviceId: targetDevice.id,
+          accountId: account.id,
+          slotNumber: targetSlot,
+        }),
+      })
+      const assignData = (await assignRes.json().catch(() => null)) as { error?: string } | null
+      if (!assignRes.ok) {
+        toast.error(assignData?.error ?? 'Gagal menautkan akun ke perangkat.')
+        if (detachedPreviousDevice) {
+          onChanged()
+          void loadDeviceInventory({ force: true, silent: true })
+        }
+        return
+      }
+
+      toast.success(`Akun ditautkan ke ${targetDevice.displayName} · Combo ${targetSlot}.`)
+      void loadDeviceInventory({ force: true, silent: true })
+      onChanged()
+    } catch {
+      toast.error('Gagal menautkan akun ke perangkat.')
+      if (detachedPreviousDevice) {
+        onChanged()
+        void loadDeviceInventory({ force: true, silent: true })
+      }
+    } finally {
+      setSavingDevice(false)
+    }
+  }
+
+  const handleUnassignDeviceSlot = async () => {
+    if (!account || !account.deviceSlot || savingDevice) return
+    setSavingDevice(true)
+    try {
+      const res = await fetch(DEVICE_SLOTS_ENDPOINT, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'unassign_platform_account',
+          accountId: account.id,
+        }),
+      })
+      const data = (await res.json().catch(() => null)) as { error?: string } | null
+      if (!res.ok) {
+        toast.error(data?.error ?? 'Gagal melepas akun dari perangkat.')
+        return
+      }
+      toast.success('Akun dilepas dari perangkat')
+      void loadDeviceInventory({ force: true, silent: true })
+      onChanged()
+    } catch {
+      toast.error('Gagal melepas akun dari perangkat.')
+    } finally {
+      setSavingDevice(false)
+    }
+  }
+
+  const toggleCrossPost = async (
+    patch: Partial<AccountCrossPostPref>,
+  ) => {
+    if (!normalizedAccountIdentity || !crossPostReady || crossPostError) return
+    const previous = crossPost
+    const next: AccountCrossPostPref = { ...previous, ...patch }
+    setCrossPost(next)
+    setSavingCrossPost(true)
+    try {
+      const res = await fetch('/api/accounts/cross-post', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          identity: normalizedAccountIdentity,
+          ...next,
+        }),
+      })
+      if (!res.ok) {
+        const data = (await res.json().catch(() => null)) as { error?: string } | null
+        setCrossPost(previous)
+        toast.error(data?.error ?? 'Gagal menyimpan pengaturan cross-post')
+        return
+      }
+      onCrossPostUpdated?.(normalizedAccountIdentity, next)
+      toast.success('Pengaturan cross-post Instagram disimpan.')
+    } catch {
+      setCrossPost(previous)
+      toast.error('Gagal menyimpan pengaturan cross-post')
+    } finally {
+      setSavingCrossPost(false)
+    }
+  }
 
   const patchAccount = async (
     payload: Record<string, unknown>,
@@ -259,7 +710,6 @@ export function AccountDetailSheet({
       }
       toast.success(successMessage)
       onChanged()
-      void loadHistory()
       return true
     } catch {
       toast.error('Gagal menyimpan perubahan akun')
@@ -281,6 +731,7 @@ export function AccountDetailSheet({
       }
       toast.success('Akun diarsipkan — riwayatnya tetap tersimpan')
       setArchiveOpen(false)
+      setHistoryOpenForId(null)
       onOpenChange(false)
       onChanged()
     } catch {
@@ -301,6 +752,7 @@ export function AccountDetailSheet({
         return
       }
       toast.success('Akun dipulihkan')
+      setHistoryOpenForId(null)
       onOpenChange(false)
       onChanged()
     } catch {
@@ -310,40 +762,27 @@ export function AccountDetailSheet({
     }
   }
 
-  const revealHistorySide = async (
-    revealedBy: string,
-  ): Promise<{ value: string } | { error: string }> => {
-    if (!historyReveal || !account) return { error: 'Gagal membuka password' }
-    try {
-      const res = await fetch(`/api/account-history/${historyReveal.historyId}/reveal`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ revealedBy }),
-      })
-      const data = (await res.json().catch(() => null)) as {
-        oldValue?: string | null
-        newValue?: string | null
-        error?: string
-      } | null
-      if (!res.ok) return { error: data?.error ?? 'Gagal membuka password' }
-      const value = historyReveal.side === 'old' ? data?.oldValue : data?.newValue
-      return { value: value ?? '(kosong)' }
-    } catch {
-      return { error: 'Gagal membuka password' }
-    }
-  }
+  const resetInlineEditors = useCallback(() => {
+    setEditingUsername(false)
+    setEditingEmail(false)
+    setEditingSecret(false)
+    setDraftSecret('')
+    setSecretAttempted(false)
+    setEditingKtp(false)
+    setKtpRevealed(false)
+    setEditingLimit(false)
+    setLimitAttempted(false)
+    setArchiveOpen(false)
+    setHistoryOpenForId(null)
+    setDeviceMenuOpen(false)
+  }, [])
 
   const handleSheetOpenChange = (nextOpen: boolean) => {
     if (!nextOpen) {
-      setEditingUsername(false)
-      setEditingEmail(false)
-      setEditingSecret(false)
-      setDraftSecret('')
-      setSecretAttempted(false)
-      setEditingKtp(false)
-      setKtpRevealed(false)
-      setEditingLimit(false)
-      setLimitAttempted(false)
+      resetInlineEditors()
+      setDeviceInventoryLoaded(false)
+      setDeviceInventoryError(null)
+      setDeviceSlotsWarning(null)
     }
     onOpenChange(nextOpen)
   }
@@ -359,19 +798,71 @@ export function AccountDetailSheet({
   const setDraftPersona = (nextVal: string) => {
     setPersonaDraftByAccount((prev) => ({ ...prev, [account.id]: nextVal }))
   }
-  const activeHistory = historyForId === account.id ? history : null
-  const activeHistoryFailed = historyForId === account.id ? historyFailed : false
+  const draftGroupName =
+    account.id in groupNameDraftByAccount
+      ? groupNameDraftByAccount[account.id]
+      : (account.groupName ?? '')
+  const setDraftGroupName = (nextVal: string) => {
+    setGroupNameDraftByAccount((prev) => ({ ...prev, [account.id]: nextVal }))
+  }
+  const historyOpen = Boolean(open && historyOpenForId === account.id)
 
   const isArchived = Boolean(account.archivedAt)
   const platformKey = account.platform.toLowerCase()
   const isAffiliatePlatform = platformKey === 'tiktok' || platformKey === 'shopee'
+  const isCartPlatform = CART_PLATFORMS.has(platformKey)
   const slot = account.deviceSlot ?? null
   const slotDeviceDisplayName = slot
-    ? (deviceAliases?.[slot.deviceId]?.trim() || slot.deviceName)
+    ? (deviceAliases?.[slot.deviceId]?.trim() ||
+        fetchedDeviceAliases[slot.deviceId]?.trim() ||
+        slot.deviceName)
     : null
   const slotLive = slot ? isDeviceSlotLive(slot) : false
   const slotBroken = slot ? getBrokenDeviceSlotIssue(slot, account.platform) !== null : false
   const slotConnected = slotLive && !slotBroken
+
+  const getComboOccupancy = (deviceId: string, comboNum: 1 | 2): ComboOccupancy => {
+    const platformOccupant = (platformSlotsByDevice[deviceId] ?? []).find(
+      (entry) =>
+        !entry.bridgeRevoked &&
+        entry.platform === platformKey &&
+        entry.slotNumber === comboNum,
+    )
+    if (platformOccupant) {
+      if (platformOccupant.accountId === account.id) {
+        return { kind: 'current' }
+      }
+      return {
+        kind: 'other',
+        handle: formatAccountHandle(platformOccupant.accountUsername, platformKey),
+      }
+    }
+
+    const legacyOccupant = (slotsByDevice[deviceId] ?? []).find(
+      (entry) =>
+        !entry.bridgeRevoked &&
+        entry.slotNumber === comboNum &&
+        entry.platforms.some((p) => p.toLowerCase() === platformKey),
+    )
+    if (legacyOccupant) {
+      const matchesCurrent =
+        legacyOccupant.accountIds.includes(account.id) ||
+        (slot?.deviceId === deviceId && slot.slotNumber === comboNum)
+      if (matchesCurrent) {
+        return { kind: 'current' }
+      }
+      return {
+        kind: 'other',
+        handle: formatAccountHandle(legacyOccupant.identityUsername, platformKey),
+      }
+    }
+
+    if (slot?.deviceId === deviceId && slot.slotNumber === comboNum) {
+      return { kind: 'current' }
+    }
+
+    return { kind: 'free' }
+  }
 
   const automateEngineFull = account.automateToolAccountId
     ? account.automateTool === 'buffer'
@@ -497,6 +988,54 @@ export function AccountDetailSheet({
               </div>
             </div>
 
+            {/* Account Vault Platform Switcher */}
+            {distinctSiblingPlatformCount >= 2 && (
+              <div className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs leading-4 font-medium text-muted-foreground">
+                    Platform akun ini
+                  </span>
+                  <span className="text-xs leading-4 text-muted-foreground tabular-nums">
+                    {distinctSiblingPlatformCount} platform
+                  </span>
+                </div>
+                <div className="max-w-full min-w-0 overflow-x-auto">
+                  <MotionTabs
+                    variant="pill"
+                    value={account.id}
+                    onValueChange={(nextId) => {
+                      const target = orderedSiblings.find((item) => item.id === nextId)
+                      if (!target || target.id === account.id) return
+                      resetInlineEditors()
+                      onSelectAccount?.(target)
+                    }}
+                    className="max-w-full min-w-0"
+                  >
+                    <MotionTabsList
+                      aria-label="Pindah platform untuk username ini"
+                      className="border border-border/60 bg-muted/45"
+                    >
+                      {orderedSiblings.map((sib) => (
+                        <MotionTabsTrigger
+                          key={sib.id}
+                          value={sib.id}
+                          icon={
+                            <span className="inline-flex size-4 items-center justify-center rounded-full bg-background p-0.5">
+                              <PlatformLogoMark platform={sib.platform} size="xs" className="size-3" />
+                            </span>
+                          }
+                          className="px-2.5 py-1 text-xs leading-4"
+                        >
+                          {formatPlatformDisplay(sib.platform)}
+                          {sib.archivedAt ? ' (Arsip)' : ''}
+                        </MotionTabsTrigger>
+                      ))}
+                    </MotionTabsList>
+                  </MotionTabs>
+                </div>
+              </div>
+            )}
+
             {/* Section 1: Koneksi */}
             <section className="flex flex-col gap-3">
               <h4 className="text-sm leading-5 font-medium text-foreground">Koneksi</h4>
@@ -515,84 +1054,253 @@ export function AccountDetailSheet({
                       Connected
                     </span>
                   </div>
-                ) : slot ? (
-                  canManageDevices ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onOpenChange(false)
-                        onJumpToDevice(slot.deviceId)
-                      }}
-                      className="group flex min-h-10 w-full min-w-0 items-center justify-between gap-3 rounded-full border border-border/60 bg-muted/30 px-4 py-2 text-left transition-[background-color,border-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:border-primary/40 hover:bg-muted/45 active:scale-[0.99]"
+                ) : canInlineDevicePicker ? (
+                  <DropdownMenu open={deviceMenuOpen} onOpenChange={handleDeviceMenuOpenChange}>
+                    <DropdownMenuTrigger asChild>
+                      <button
+                        type="button"
+                        disabled={savingDevice}
+                        aria-label="Pilih perangkat Mobile Phone & Combo"
+                        className="group flex min-h-10 w-full min-w-0 items-center justify-between gap-3 rounded-full border border-border/60 bg-muted/30 px-4 py-2 text-left transition-[background-color,border-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:border-primary/40 hover:bg-muted/45 active:scale-[0.99] disabled:pointer-events-none disabled:opacity-60"
+                      >
+                        <div className="flex min-w-0 flex-1 items-center gap-3">
+                          <span className="w-28 shrink-0 text-sm leading-5 font-medium text-foreground">
+                            Devices
+                          </span>
+                          {slot ? (
+                            <>
+                              <PhoneBrandTile
+                                brand={getPhoneBrand(
+                                  `${slot.deviceName} ${slotDeviceDisplayName ?? ''}`,
+                                )}
+                                online={slotLive}
+                                size="xs"
+                              />
+                              <span className="min-w-0 truncate text-sm leading-5 text-foreground">
+                                {slotDeviceDisplayName} · Combo {slot.slotNumber}
+                              </span>
+                            </>
+                          ) : (
+                            <span className="min-w-0 truncate text-sm leading-5 text-muted-foreground">
+                              Belum tertaut di Mobile Phone
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <span
+                            className={cn(
+                              'text-xs leading-4 font-medium',
+                              savingDevice
+                                ? 'text-muted-foreground'
+                                : slot && slotConnected
+                                  ? 'text-success'
+                                  : 'text-destructive',
+                            )}
+                          >
+                            {savingDevice
+                              ? 'Menyimpan…'
+                              : slot && slotConnected
+                                ? 'Connected'
+                                : 'Not connected'}
+                          </span>
+                          <ChevronDown
+                            aria-hidden="true"
+                            className="size-4 text-muted-foreground transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] group-data-[state=open]:rotate-180"
+                          />
+                        </div>
+                      </button>
+                    </DropdownMenuTrigger>
+
+                    <DropdownMenuContent
+                      align="end"
+                      className="max-h-80 min-w-72 overflow-y-auto"
                     >
-                      <div className="flex min-w-0 flex-1 items-center gap-3">
-                        <span className="w-28 shrink-0 text-sm leading-5 font-medium text-foreground">
-                          Devices
-                        </span>
-                        <PhoneBrandTile
-                          brand={getPhoneBrand(`${slot.deviceName} ${slotDeviceDisplayName ?? ''}`)}
-                          online={slotLive}
-                          size="xs"
-                        />
-                        <span className="min-w-0 truncate text-sm leading-5 text-info underline decoration-info/40 underline-offset-4">
-                          {slotDeviceDisplayName} · Combo {slot.slotNumber}
-                        </span>
-                      </div>
-                      <span
-                        className={cn(
-                          'shrink-0 text-xs leading-4 font-medium',
-                          slotConnected ? 'text-success' : 'text-destructive',
-                        )}
+                      <DropdownMenuLabel className="px-2 py-1">
+                        Pilih Perangkat &amp; Combo
+                      </DropdownMenuLabel>
+
+                      {deviceInventoryLoading ? (
+                        <div
+                          className="flex flex-col gap-1.5 px-2 py-2"
+                          aria-label="Memuat daftar perangkat"
+                        >
+                          <Skeleton className="h-4 w-32" />
+                          <Skeleton className="h-7 w-full" />
+                          <Skeleton className="h-7 w-full" />
+                        </div>
+                      ) : deviceInventoryError ? (
+                        <div className="flex flex-col gap-2 px-2 py-2.5">
+                          <p className="text-xs leading-4 text-destructive">
+                            {deviceInventoryError}
+                          </p>
+                          <div>
+                            <Button
+                              type="button"
+                              size="xs"
+                              variant="outline"
+                              onClick={() => {
+                                setDeviceInventoryError(null)
+                                setDeviceInventoryLoaded(false)
+                                void loadDeviceInventory({ force: true })
+                              }}
+                            >
+                              Coba lagi
+                            </Button>
+                          </div>
+                        </div>
+                      ) : activeDevices.length === 0 ? (
+                        <p className="px-2 py-3 text-center text-xs leading-4 text-muted-foreground">
+                          Belum ada HP terhubung
+                        </p>
+                      ) : (
+                        <>
+                          {deviceSlotsWarning && (
+                            <div className="flex items-center justify-between gap-2 px-2 py-1 text-xs leading-4 text-muted-foreground">
+                              <span>{deviceSlotsWarning}</span>
+                              <Button
+                                type="button"
+                                size="xs"
+                                variant="ghost"
+                                className="h-6 px-1.5 text-xs"
+                                onClick={() => void loadDeviceInventory({ force: true })}
+                              >
+                                Coba lagi
+                              </Button>
+                            </div>
+                          )}
+                          {activeDevices.map((device, idx) => (
+                            <DropdownMenuGroup key={device.id}>
+                              {idx > 0 && <DropdownMenuSeparator />}
+                              <DropdownMenuLabel className="flex items-center justify-between gap-2 px-2 py-1.5 text-foreground">
+                                <div className="flex min-w-0 items-center gap-2">
+                                  <PhoneBrandTile
+                                    brand={getPhoneBrand(`${device.name} ${device.displayName}`)}
+                                    online={device.online}
+                                    size="xs"
+                                  />
+                                  <span className="truncate text-xs leading-4 font-semibold text-foreground">
+                                    {device.displayName}
+                                  </span>
+                                </div>
+                                <span
+                                  className={cn(
+                                    'shrink-0 text-[11px] leading-4 font-medium',
+                                    device.online ? 'text-success' : 'text-muted-foreground',
+                                  )}
+                                >
+                                  {device.online ? 'Online' : 'Offline'}
+                                </span>
+                              </DropdownMenuLabel>
+                              {([1, 2] as const).map((comboNum) => {
+                                const occupancy = getComboOccupancy(device.id, comboNum)
+                                const isCurrent = occupancy.kind === 'current'
+                                const isOther = occupancy.kind === 'other'
+                                return (
+                                  <DropdownMenuItem
+                                    key={`${device.id}:combo-${comboNum}`}
+                                    disabled={savingDevice || isOther}
+                                    aria-label={`${device.displayName} Combo ${comboNum} — ${
+                                      isCurrent
+                                        ? 'Sedang dipakai'
+                                        : isOther
+                                          ? `Terisi ${occupancy.handle}`
+                                          : 'Kosong'
+                                    }`}
+                                    className="flex items-center justify-between gap-3 px-2 py-2 pl-4"
+                                    onSelect={() => {
+                                      if (isCurrent || isOther || savingDevice) return
+                                      void handleAssignDeviceSlot(device, comboNum)
+                                    }}
+                                  >
+                                    <div className="flex min-w-0 items-center gap-2">
+                                      <span className="inline-flex size-4 shrink-0 items-center justify-center">
+                                        {isCurrent && (
+                                          <Check
+                                            className="size-3.5 text-primary"
+                                            aria-hidden="true"
+                                          />
+                                        )}
+                                      </span>
+                                      <span
+                                        className={cn(
+                                          'text-sm leading-5',
+                                          isCurrent && 'font-medium',
+                                        )}
+                                      >
+                                        Combo {comboNum}
+                                      </span>
+                                    </div>
+                                    {isCurrent ? (
+                                      <span className="shrink-0 text-xs leading-4 font-medium text-primary">
+                                        Sedang dipakai
+                                      </span>
+                                    ) : isOther ? (
+                                      <span className="max-w-44 truncate text-xs leading-4 text-muted-foreground">
+                                        Terisi {occupancy.handle}
+                                      </span>
+                                    ) : (
+                                      <span className="shrink-0 text-xs leading-4 text-muted-foreground">
+                                        Kosong
+                                      </span>
+                                    )}
+                                  </DropdownMenuItem>
+                                )
+                              })}
+                            </DropdownMenuGroup>
+                          ))}
+                        </>
+                      )}
+
+                      <DropdownMenuSeparator />
+                      {slot && (
+                        <DropdownMenuItem
+                          variant="destructive"
+                          disabled={savingDevice}
+                          className="px-2 py-2"
+                          onSelect={() => {
+                            if (savingDevice) return
+                            void handleUnassignDeviceSlot()
+                          }}
+                        >
+                          Lepas dari perangkat
+                        </DropdownMenuItem>
+                      )}
+                      <DropdownMenuItem
+                        disabled={savingDevice}
+                        className="px-2 py-2"
+                        onSelect={() => {
+                          handleSheetOpenChange(false)
+                          onJumpToDevice(slot?.deviceId)
+                        }}
                       >
-                        {slotConnected ? 'Connected' : 'Not connected'}
-                      </span>
-                    </button>
-                  ) : (
-                    <div className="flex min-h-10 min-w-0 items-center justify-between gap-3 rounded-full border border-border/60 bg-muted/30 px-4 py-2">
-                      <div className="flex min-w-0 flex-1 items-center gap-3">
-                        <span className="w-28 shrink-0 text-sm leading-5 font-medium text-foreground">
-                          Devices
-                        </span>
-                        <PhoneBrandTile
-                          brand={getPhoneBrand(`${slot.deviceName} ${slotDeviceDisplayName ?? ''}`)}
-                          online={slotLive}
-                          size="xs"
-                        />
-                        <span className="min-w-0 truncate text-sm leading-5 text-foreground">
-                          {slotDeviceDisplayName} · Combo {slot.slotNumber}
-                        </span>
-                      </div>
-                      <span
-                        className={cn(
-                          'shrink-0 text-xs leading-4 font-medium',
-                          slotConnected ? 'text-success' : 'text-destructive',
-                        )}
-                      >
-                        {slotConnected ? 'Connected' : 'Not connected'}
-                      </span>
-                    </div>
-                  )
-                ) : canManageDevices ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onOpenChange(false)
-                      onJumpToDevice()
-                    }}
-                    className="group flex min-h-10 w-full min-w-0 items-center justify-between gap-3 rounded-full border border-border/60 bg-muted/30 px-4 py-2 text-left transition-[background-color,border-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:border-primary/40 hover:bg-muted/45 active:scale-[0.99]"
-                  >
-                    <div className="flex min-w-0 items-center gap-3">
+                        Kelola di tab Devices
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                ) : slot ? (
+                  <div className="flex min-h-10 min-w-0 items-center justify-between gap-3 rounded-full border border-border/60 bg-muted/30 px-4 py-2">
+                    <div className="flex min-w-0 flex-1 items-center gap-3">
                       <span className="w-28 shrink-0 text-sm leading-5 font-medium text-foreground">
                         Devices
                       </span>
-                      <span className="truncate text-sm leading-5 text-muted-foreground">
-                        Belum tertaut di Mobile Phone
+                      <PhoneBrandTile
+                        brand={getPhoneBrand(`${slot.deviceName} ${slotDeviceDisplayName ?? ''}`)}
+                        online={slotLive}
+                        size="xs"
+                      />
+                      <span className="min-w-0 truncate text-sm leading-5 text-foreground">
+                        {slotDeviceDisplayName} · Combo {slot.slotNumber}
                       </span>
                     </div>
-                    <span className="shrink-0 text-xs leading-4 font-medium text-destructive">
-                      Not connected
+                    <span
+                      className={cn(
+                        'shrink-0 text-xs leading-4 font-medium',
+                        slotConnected ? 'text-success' : 'text-destructive',
+                      )}
+                    >
+                      {slotConnected ? 'Connected' : 'Not connected'}
                     </span>
-                  </button>
+                  </div>
                 ) : (
                   <div className="flex min-h-10 min-w-0 items-center justify-between gap-3 rounded-full border border-border/60 bg-muted/30 px-4 py-2">
                     <div className="flex min-w-0 items-center gap-3">
@@ -812,6 +1520,44 @@ export function AccountDetailSheet({
                   )}
                 </div>
 
+                <div className="flex items-center justify-between gap-4 px-4 py-3">
+                  <div className="flex min-w-0 flex-col gap-0">
+                    <span className="shrink-0 text-sm leading-5 font-medium text-foreground">
+                      Nama Akun (Grup)
+                    </span>
+                    <span className="text-xs leading-4 text-muted-foreground">
+                      Gabungkan platform yang beda username dalam 1 kartu.
+                    </span>
+                  </div>
+                  {canEdit && !isArchived ? (
+                    <Input
+                      aria-label="Nama Akun (Grup)"
+                      value={draftGroupName}
+                      disabled={savingField}
+                      onChange={(e) => setDraftGroupName(e.target.value)}
+                      onBlur={() => {
+                        const nextVal = draftGroupName.trim() || null
+                        if (nextVal === (account.groupName ?? null)) return
+                        void patchAccount(
+                          { groupName: nextVal },
+                          'Nama akun (grup) diperbarui.',
+                        )
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.currentTarget.blur()
+                        }
+                      }}
+                      placeholder="Mis. Livou Daily"
+                      className="h-9 max-w-56 text-sm"
+                    />
+                  ) : (
+                    <span className="truncate text-sm leading-5 text-foreground">
+                      {account.groupName ?? '—'}
+                    </span>
+                  )}
+                </div>
+
                 {(platformKey === 'threads' || account.dailyLimit !== null) && (
                   <div className="flex flex-col gap-2 px-4 py-3">
                     <div className="flex items-center justify-between gap-4">
@@ -909,12 +1655,75 @@ export function AccountDetailSheet({
               </div>
             </section>
 
-            {/* Section 3: Affiliate & Identitas KTP (TikTok & Shopee only) */}
+            {/* Section 3: Keranjang (independent of KTP / Komisi — TikTok, Shopee, Instagram, Facebook) */}
+            {isCartPlatform && (
+              <section className="flex flex-col gap-3">
+                <h4 className="text-sm leading-5 font-medium text-foreground">Keranjang</h4>
+                <div className="overflow-hidden rounded-xl border bg-card">
+                  <div className="flex flex-col gap-2 px-4 py-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <span className="text-sm leading-5 font-medium text-foreground">
+                        Status Keranjang
+                      </span>
+                      {canEdit && !isArchived ? (
+                        <MotionTabs
+                          variant="pill"
+                          value={toBinaryCartStatus(account.tiktokCartStatus)}
+                          onValueChange={(next) => {
+                            const status = next as 'ready' | 'not_ready'
+                            if (status === toBinaryCartStatus(account.tiktokCartStatus)) return
+                            void patchAccount(
+                              { tiktokCartStatus: status },
+                              'Status keranjang diperbarui.',
+                            )
+                          }}
+                          className="shrink-0"
+                        >
+                          <MotionTabsList
+                            aria-label="Status keranjang"
+                            className="border border-border/60 bg-muted/45"
+                          >
+                            <MotionTabsTrigger
+                              value="ready"
+                              className="px-3 py-1 text-xs leading-4"
+                            >
+                              Aktif
+                            </MotionTabsTrigger>
+                            <MotionTabsTrigger
+                              value="not_ready"
+                              className="px-3 py-1 text-xs leading-4"
+                            >
+                              Tidak Aktif
+                            </MotionTabsTrigger>
+                          </MotionTabsList>
+                        </MotionTabs>
+                      ) : (
+                        <span
+                          className={cn(
+                            'text-xs leading-4 font-medium',
+                            account.tiktokCartStatus === 'ready'
+                              ? 'text-success'
+                              : 'text-muted-foreground',
+                          )}
+                        >
+                          {CART_STATUS_LABELS[account.tiktokCartStatus]}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs leading-4 text-muted-foreground">
+                      {getCartStatusHelper(platformKey, account.tiktokCartStatus)}
+                    </p>
+                  </div>
+                </div>
+              </section>
+            )}
+
+            {/* Section 4: Komisi & Identitas KTP (TikTok & Shopee only) */}
             {isAffiliatePlatform && (
               <section className="flex flex-col gap-3">
                 <div className="flex items-center justify-between gap-2">
                   <h4 className="text-sm leading-5 font-medium text-foreground">
-                    Affiliate &amp; Identitas KTP
+                    Komisi &amp; Identitas KTP
                   </h4>
                   {canManage && !isArchived && !editingKtp && (
                     <Button
@@ -991,70 +1800,6 @@ export function AccountDetailSheet({
                       </span>
                     )}
                   </div>
-
-                  {platformKey === 'tiktok' && (
-                    <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-                      <span className="text-sm leading-5 font-medium text-foreground">
-                        Keranjang Kuning
-                      </span>
-                      {canEdit && !isArchived ? (
-                        <MotionTabs
-                          variant="pill"
-                          value={account.tiktokCartStatus}
-                          onValueChange={(next) => {
-                            const status = next as TikTokCartStatus
-                            if (status === account.tiktokCartStatus) return
-                            void patchAccount(
-                              { tiktokCartStatus: status },
-                              'Status keranjang kuning diperbarui.',
-                            )
-                          }}
-                          className="shrink-0"
-                        >
-                          <MotionTabsList
-                            aria-label="Status keranjang TikTok"
-                            className="border border-border/60 bg-muted/45"
-                          >
-                            <MotionTabsTrigger
-                              value="unreviewed"
-                              className="px-3 py-1 text-xs leading-4"
-                            >
-                              Belum Cek
-                            </MotionTabsTrigger>
-                            <MotionTabsTrigger
-                              value="not_ready"
-                              className="px-3 py-1 text-xs leading-4"
-                            >
-                              Belum Siap
-                            </MotionTabsTrigger>
-                            <MotionTabsTrigger
-                              value="ready"
-                              className="px-3 py-1 text-xs leading-4"
-                            >
-                              Siap
-                            </MotionTabsTrigger>
-                          </MotionTabsList>
-                        </MotionTabs>
-                      ) : (
-                        <span
-                          className={cn(
-                            'text-xs leading-4 font-medium',
-                            account.tiktokCartStatus === 'ready'
-                              ? 'text-success'
-                              : account.tiktokCartStatus === 'not_ready'
-                                ? 'text-destructive'
-                                : 'text-muted-foreground',
-                          )}
-                        >
-                          {account.tiktokCartStatus === 'ready'
-                            ? 'Siap'
-                            : account.tiktokCartStatus === 'not_ready'
-                              ? 'Belum Siap'
-                              : 'Belum Cek'}
-                        </span>
-                      )}
-                    </div>
-                  )}
 
                   {canManage &&
                     (editingKtp ? (
@@ -1148,6 +1893,105 @@ export function AccountDetailSheet({
                         </div>
                       </>
                     ))}
+                </div>
+              </section>
+            )}
+
+            {isCrossPostPlatform && (
+              <section className="flex flex-col gap-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="text-sm leading-5 font-medium text-foreground">
+                    Cross-post Otomatis dari Instagram
+                  </h4>
+                  <span className="text-xs leading-4 text-muted-foreground">
+                    Akun dengan username sama
+                  </span>
+                </div>
+                {crossPostError && (
+                  <Alert variant="destructive">
+                    <AlertCircle aria-hidden="true" />
+                    <AlertDescription>{crossPostError}</AlertDescription>
+                    <AlertAction>
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        onClick={retryCrossPost}
+                      >
+                        Coba lagi
+                      </Button>
+                    </AlertAction>
+                  </Alert>
+                )}
+                <div className="divide-y overflow-hidden rounded-xl border bg-card">
+                  <div className="flex items-center justify-between gap-4 px-4 py-3">
+                    <div className="flex min-w-0 flex-1 items-center gap-3">
+                      <PlatformLogoMark platform="facebook" size="sm" className="rounded-full" />
+                      <div className="flex min-w-0 flex-col gap-0">
+                        <span className="text-sm leading-5 font-medium text-foreground">
+                          Facebook
+                        </span>
+                        <span className="text-xs leading-4 text-muted-foreground">
+                          Otomatis melewati antrean upload Facebook terpisah saat Jadwalkan Semua Platform.
+                        </span>
+                      </div>
+                    </div>
+                    {crossPostLoading ? (
+                      <Skeleton
+                        aria-label="Memuat pengaturan cross-post ke Facebook"
+                        className="h-[18.4px] w-8 shrink-0 rounded-full"
+                      />
+                    ) : (
+                      <Switch
+                        aria-label="Auto cross-post ke Facebook"
+                        disabled={
+                          !canEdit ||
+                          isArchived ||
+                          savingCrossPost ||
+                          !crossPostReady ||
+                          Boolean(crossPostError)
+                        }
+                        checked={crossPostReady ? crossPost.instagramToFacebook : false}
+                        onCheckedChange={(checked) =>
+                          void toggleCrossPost({ instagramToFacebook: checked })
+                        }
+                      />
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between gap-4 px-4 py-3">
+                    <div className="flex min-w-0 flex-1 items-center gap-3">
+                      <PlatformLogoMark platform="threads" size="sm" className="rounded-full" />
+                      <div className="flex min-w-0 flex-col gap-0">
+                        <span className="text-sm leading-5 font-medium text-foreground">
+                          Threads
+                        </span>
+                        <span className="text-xs leading-4 text-muted-foreground">
+                          Menampilkan penanda cross-post dari Instagram pada baris Threads di halaman Content.
+                        </span>
+                      </div>
+                    </div>
+                    {crossPostLoading ? (
+                      <Skeleton
+                        aria-label="Memuat pengaturan cross-post ke Threads"
+                        className="h-[18.4px] w-8 shrink-0 rounded-full"
+                      />
+                    ) : (
+                      <Switch
+                        aria-label="Auto cross-post ke Threads"
+                        disabled={
+                          !canEdit ||
+                          isArchived ||
+                          savingCrossPost ||
+                          !crossPostReady ||
+                          Boolean(crossPostError)
+                        }
+                        checked={crossPostReady ? crossPost.instagramToThreads : false}
+                        onCheckedChange={(checked) =>
+                          void toggleCrossPost({ instagramToThreads: checked })
+                        }
+                      />
+                    )}
+                  </div>
                 </div>
               </section>
             )}
@@ -1355,112 +2199,34 @@ export function AccountDetailSheet({
               </div>
             </section>
 
-            {/* Section 5: Riwayat Akun */}
-            <section className="flex flex-col gap-3">
-              <div className="flex items-center justify-between gap-2">
-                <h4 className="text-sm leading-5 font-medium text-foreground">Riwayat Akun</h4>
-                {activeHistory !== null && (
-                  <span className="text-xs leading-4 text-muted-foreground tabular-nums">
-                    {activeHistory.length} catatan
+            {/* Section 5: Compact Riwayat Akun Trigger */}
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setHistoryOpenForId(account.id)}
+              className="h-auto w-full justify-between gap-3 rounded-xl border-border bg-card px-4 py-3 text-left font-normal whitespace-normal hover:border-primary/40 hover:bg-muted/35 dark:bg-card dark:hover:bg-muted/35"
+            >
+              <div className="flex min-w-0 items-center gap-3">
+                <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-muted/50 text-muted-foreground transition-colors group-hover/button:text-foreground">
+                  <History className="size-4" aria-hidden="true" />
+                </span>
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  <span className="text-sm leading-5 font-medium text-foreground">
+                    Riwayat Akun
                   </span>
-                )}
+                  <span className="truncate text-xs leading-4 text-muted-foreground">
+                    Perubahan password, perangkat, status &amp; akses
+                  </span>
+                </div>
               </div>
-
-              <div className="rounded-xl border bg-card p-4">
-                {activeHistoryFailed ? (
-                  <p className="text-xs leading-4 text-destructive">
-                    Gagal memuat riwayat perubahan.
-                  </p>
-                ) : activeHistory === null ? (
-                  <div className="flex flex-col gap-2">
-                    <Skeleton className="h-8 w-full" />
-                    <Skeleton className="h-8 w-full" />
-                  </div>
-                ) : activeHistory.length === 0 ? (
-                  <p className="text-xs leading-4 text-muted-foreground">
-                    Belum ada riwayat perubahan yang tercatat.
-                  </p>
-                ) : (
-                  <ol className="flex flex-col">
-                    {activeHistory.map((item, idx) => {
-                      const isLast = idx === activeHistory.length - 1
-                      return (
-                        <li key={item.id} className="flex gap-3">
-                          <div className="flex w-4 shrink-0 flex-col items-center">
-                            <span
-                              aria-hidden="true"
-                              className="mt-1 size-2 shrink-0 rounded-full bg-info"
-                            />
-                            {!isLast && (
-                              <span aria-hidden="true" className="mt-1 w-px flex-1 bg-border/70" />
-                            )}
-                          </div>
-                          <div
-                            className={cn(
-                              'flex min-w-0 flex-1 flex-col gap-1',
-                              !isLast && 'pb-3',
-                            )}
-                          >
-                            <div className="flex flex-wrap items-baseline justify-between gap-2">
-                              <span className="text-xs leading-4 font-medium text-foreground">
-                                {HISTORY_FIELD_LABELS[item.field] ?? item.field}
-                              </span>
-                              <span className="shrink-0 text-xs leading-4 text-muted-foreground tabular-nums">
-                                {dateTimeFormat.format(new Date(item.changedAt))}
-                              </span>
-                            </div>
-                            {item.field === PASSWORD_FIELD ? (
-                              canManage ? (
-                                <div className="flex flex-wrap items-center gap-2 pt-1">
-                                  {item.hadOldValue && (
-                                    <Button
-                                      type="button"
-                                      variant="outline"
-                                      size="xs"
-                                      onClick={() =>
-                                        setHistoryReveal({ historyId: item.id, side: 'old' })
-                                      }
-                                    >
-                                      Nilai lama ••••
-                                    </Button>
-                                  )}
-                                  {item.hadNewValue && (
-                                    <Button
-                                      type="button"
-                                      variant="outline"
-                                      size="xs"
-                                      onClick={() =>
-                                        setHistoryReveal({ historyId: item.id, side: 'new' })
-                                      }
-                                    >
-                                      Nilai baru ••••
-                                    </Button>
-                                  )}
-                                  {!item.hadNewValue && (
-                                    <span className="text-xs leading-4 text-muted-foreground">
-                                      Password dihapus
-                                    </span>
-                                  )}
-                                </div>
-                              ) : (
-                                <p className="text-xs leading-4 text-muted-foreground">
-                                  Password diperbarui
-                                </p>
-                              )
-                            ) : (
-                              <p className="text-xs leading-4 text-muted-foreground">
-                                {formatHistoryValue(item.field, item.oldValue)} →{' '}
-                                {formatHistoryValue(item.field, item.newValue)}
-                              </p>
-                            )}
-                          </div>
-                        </li>
-                      )
-                    })}
-                  </ol>
-                )}
+              <div className="flex shrink-0 items-center gap-1 text-xs leading-4 font-medium text-muted-foreground transition-colors group-hover/button:text-foreground">
+                <span>Lihat Riwayat</span>
+                <ChevronRight
+                  className="size-4 transition-transform duration-150 group-hover/button:translate-x-0.5"
+                  aria-hidden="true"
+                />
               </div>
-            </section>
+            </Button>
 
             {/* Bottom Archive / Restore Action */}
             {canManage && (
@@ -1518,17 +2284,12 @@ export function AccountDetailSheet({
         </AlertDialogContent>
       </AlertDialog>
 
-      {canManage && (
-        <RevealPasswordDialog
-          open={historyReveal !== null}
-          onOpenChange={(o) => {
-            if (!o) setHistoryReveal(null)
-          }}
-          title="Buka password riwayat"
-          description="Akses ini tercatat di activity log atas namamu. Ketik namamu untuk konfirmasi."
-          resolveValue={revealHistorySide}
-        />
-      )}
+      <AccountHistoryDialog
+        account={account}
+        open={historyOpen}
+        onOpenChange={(nextOpen) => setHistoryOpenForId(nextOpen ? account.id : null)}
+        canManage={canManage}
+      />
     </>
   )
 }

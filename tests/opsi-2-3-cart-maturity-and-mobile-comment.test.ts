@@ -373,8 +373,11 @@ describe('Opsi 2 — TikTok Organic Maturity Indicator & Batch Cart Scheduler', 
 
     // Older video on Slot 1 claims earliest slot; second video on same account packs +15 min later.
     expect(tS1Viral - tS1Old).toBe(15 * 60_000)
-    // Slot 2 on same HP A is pushed outside Slot 1's exclusive 60-minute block (>= 60 min separation).
-    expect(Math.abs(tS2Old - tS1Old)).toBeGreaterThanOrEqual(60 * 60_000)
+    // Slot 2 on same HP A is pushed into the next WIB clock-hour block (outside Slot 1's 09:00–10:00 block)
+    // while keeping at least the 15-minute execution buffer after Slot 1's last job.
+    const wibHour = (ms: number) => Math.floor((ms + 7 * 60 * 60_000) / (60 * 60_000))
+    expect(wibHour(tS2Old)).toBeGreaterThan(wibHour(tS1Old))
+    expect(tS2Old - tS1Viral).toBeGreaterThanOrEqual(15 * 60_000)
     // HP B runs in parallel at the exact same earliest slot as HP A!
     expect(tB1Old).toBe(tS1Old)
 

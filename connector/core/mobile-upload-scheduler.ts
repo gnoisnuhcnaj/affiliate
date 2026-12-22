@@ -64,6 +64,7 @@ export interface MobileUploadJobsClient {
       failureMessage?: string
       failureScreenshotBase64?: string
       failureScreenshotMimeType?: FailureScreenshotMime
+      cartAttached?: boolean
       commentOutcome?: MobileCommentOutcome
     },
     signal?: AbortSignal,
@@ -163,6 +164,7 @@ export function createMobileUploadJobsClient(options: {
   credential: string
   fetch?: typeof fetch
   onCalibration?: (config: MobileCalibrationConfig) => void
+  connectorBundleSha256?: string
 }): MobileUploadJobsClient {
   const origin = validateOrigin(options.origin)
   if (!BRIDGE_CREDENTIAL_PATTERN.test(options.credential)) {
@@ -195,7 +197,7 @@ export function createMobileUploadJobsClient(options: {
     })
     if (!response.ok) {
       await response.body?.cancel().catch(() => {})
-      throw new Error(`Mobile upload job request rejected (HTTP ${response.status})`)
+      throw new MobileUploadHttpError(response.status)
     }
     const raw = await readBoundedJson(response, deadline)
     return schema.parse(raw)
@@ -211,6 +213,12 @@ export function createMobileUploadJobsClient(options: {
       }
       if (deviceTelemetry && deviceTelemetry.length > 0) {
         payload.deviceTelemetry = [...deviceTelemetry]
+      }
+      if (
+        options.connectorBundleSha256 &&
+        /^[0-9a-f]{64}$/.test(options.connectorBundleSha256)
+      ) {
+        payload.connectorBundleSha256 = options.connectorBundleSha256
       }
       const parsed = await postJson(payload, pollDueJobsResponseSchema, signal)
       if (parsed.calibration) options.onCalibration?.(parsed.calibration)
@@ -261,6 +269,39 @@ export function createMobileUploadJobsClient(options: {
   }
 }
 
+class MobileUploadHttpError extends Error {
+  readonly status: number
+
+  constructor(status: number) {
+    super(`Mobile upload job request rejected (HTTP ${status})`)
+    this.name = 'MobileUploadHttpError'
+    this.status = status
+  }
+}
+
+function extractHttpStatus(error: unknown): number | null {
+  if (error instanceof MobileUploadHttpError) return error.status
+  if (error && typeof error === 'object' && 'status' in error) {
+    const candidate = (error as { status?: unknown }).status
+    if (typeof candidate === 'number' && Number.isInteger(candidate)) return candidate
+  }
+  if (error instanceof Error) {
+    const match = /\bHTTP\s+(\d{3})\b/i.exec(error.message)
+    if (match?.[1]) return Number(match[1])
+  }
+  return null
+}
+
+function isRetryableCompleteError(error: unknown): boolean {
+  const status = extractHttpStatus(error)
+  if (status !== null) {
+    return status >= 500 || status === 408 || status === 429
+  }
+  return true
+}
+
+type CompleteJobPayload = Parameters<MobileUploadJobsClient['completeJob']>[0]
+
 function sanitizeFailureMessage(error: unknown, fallback: string): string {
   const raw = error instanceof Error ? error.message : ''
   const clean = raw.replace(/\s+/g, ' ').trim()
@@ -308,9 +349,11 @@ export function createMultiDeviceUploadScheduler(options: {
   ) => Promise<{ ok: true } | { ok: false; failureCode: string; failureMessage: string }>
   captureFallbackScreenshot?: (serial: string) => Promise<CapturedFailureScreenshot | undefined>
   renewIntervalMs?: number
+  completeRetryDelaysMs?: readonly number[]
   onStatusChange?: (status: string) => void
 }): MultiDeviceUploadScheduler {
   const renewIntervalMs = options.renewIntervalMs ?? MOBILE_UPLOAD_RENEW_INTERVAL_MS
+  const completeRetryDelaysMs = options.completeRetryDelaysMs ?? [500, 1500]
   const metricsSyncIntervalMs = options.metricsSyncIntervalMs ?? 5 * 60_000
   const accountCheckIntervalMs = options.accountCheckIntervalMs ?? 30_000
   const clock = options.now ?? Date.now
@@ -336,15 +379,45 @@ export function createMultiDeviceUploadScheduler(options: {
     }
   }
 
+  async function completeJobWithRetry(payload: CompleteJobPayload): Promise<void> {
+    const maxAttempts = completeRetryDelaysMs.length + 1
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      try {
+        await options.jobsClient.completeJob(payload)
+        return
+      } catch (error) {
+        if (attempt + 1 >= maxAttempts || !isRetryableCompleteError(error)) {
+          return
+        }
+        const backoffMs = completeRetryDelaysMs[attempt] ?? 0
+        if (backoffMs > 0) {
+          await new Promise<void>((resolve) => {
+            setTimeout(resolve, backoffMs)
+          })
+        }
+      }
+    }
+  }
+
   async function executeClaimedJob(job: ClaimedMobileUploadJob, signal?: AbortSignal): Promise<void> {
     let staged: StagedJobMedia | null = null
     let checkpointedPublishing = false
     let renewInFlight = false
     let renewTimer: ReturnType<typeof setInterval> | null = null
+    let leaseLostStatus: number | null = null
+    const jobAbort = new AbortController()
+    const onParentAbort = () => {
+      jobAbort.abort(signal?.reason)
+    }
+    if (signal) {
+      if (signal.aborted) jobAbort.abort(signal.reason)
+      else signal.addEventListener('abort', onParentAbort, { once: true })
+    }
+    const jobSignal = jobAbort.signal
 
     if (renewIntervalMs > 0) {
       renewTimer = setInterval(() => {
-        if (renewInFlight || stopped || signal?.aborted) return
+        if (renewInFlight || stopped || jobSignal.aborted) return
         renewInFlight = true
         void options.jobsClient
           .checkpointJob(
@@ -355,9 +428,21 @@ export function createMultiDeviceUploadScheduler(options: {
               claimToken: job.claimToken,
               phase: 'renew',
             },
-            signal,
+            jobSignal,
           )
-          .catch(() => {})
+          .catch((error) => {
+            const status = extractHttpStatus(error)
+            if (status === 401 || status === 409) {
+              leaseLostStatus = status
+              if (renewTimer !== null) {
+                clearInterval(renewTimer)
+                renewTimer = null
+              }
+              jobAbort.abort(
+                new Error(`Lease pekerjaan ditolak server saat perpanjangan (HTTP ${status})`),
+              )
+            }
+          })
           .finally(() => {
             renewInFlight = false
           })
@@ -365,158 +450,182 @@ export function createMultiDeviceUploadScheduler(options: {
     }
 
     try {
-      if (options.prepareDevice) {
-        const prep = await options.prepareDevice(job, signal)
-        if (!prep.ok) {
+      let finalPayload: CompleteJobPayload | null = null
+
+      try {
+        let prepFailed = false
+        if (options.prepareDevice) {
+          const prep = await options.prepareDevice(job, jobSignal)
+          if (!prep.ok) {
+            prepFailed = true
+            if (leaseLostStatus === null) {
+              const shot = await options.captureFallbackScreenshot?.(job.deviceSerial).catch(() => undefined)
+              finalPayload = {
+                stageId: job.stageId,
+                deviceSerial: job.deviceSerial,
+                fence: job.fence,
+                claimToken: job.claimToken,
+                outcome: 'failed',
+                failureCode: prep.failureCode,
+                failureMessage: prep.failureMessage,
+                ...(shot
+                  ? {
+                      failureScreenshotBase64: shot.base64,
+                      failureScreenshotMimeType: shot.mimeType,
+                    }
+                  : {}),
+              }
+            }
+          }
+        }
+
+        if (!prepFailed) {
+          let stageFailed = false
+          if (job.jobKind === 'tiktok_cart' || job.jobKind === 'mobile_comment') {
+            staged = {
+              jobId: job.stageId,
+              queueId: job.queueId,
+              deviceSerial: job.deviceSerial,
+              localDir: '',
+              remoteDir: '',
+              items: [],
+              cleanup: async () => {},
+            }
+          } else {
+            try {
+              staged = await options.mediaStager.stageJobMediaToDevice({
+                jobId: job.stageId,
+                queueId: job.queueId,
+                expectedSerial: job.deviceSerial,
+                signal: jobSignal,
+              })
+            } catch (error) {
+              stageFailed = true
+              if (leaseLostStatus === null) {
+                finalPayload = {
+                  stageId: job.stageId,
+                  deviceSerial: job.deviceSerial,
+                  fence: job.fence,
+                  claimToken: job.claimToken,
+                  outcome: 'failed',
+                  failureCode: 'media_stage_failed',
+                  failureMessage: sanitizeFailureMessage(
+                    error,
+                    'Gagal mengunduh atau menyalin media ke galeri HP',
+                  ),
+                }
+              }
+            }
+          }
+
+          if (!stageFailed && staged) {
+            jobSignal.throwIfAborted()
+            await options.jobsClient.checkpointJob(
+              {
+                stageId: job.stageId,
+                deviceSerial: job.deviceSerial,
+                fence: job.fence,
+                claimToken: job.claimToken,
+                phase: 'publishing',
+              },
+              jobSignal,
+            )
+            checkpointedPublishing = true
+
+            const result = await options.uploadDriver(job, staged, jobSignal)
+            if (result.outcome === 'published') {
+              const commentOutcome: MobileCommentOutcome | undefined = result.commentOutcome
+                ? {
+                    status: result.commentOutcome.status,
+                    ...(result.commentOutcome.commentUrl
+                      ? { commentUrl: result.commentOutcome.commentUrl }
+                      : {}),
+                    ...(result.commentOutcome.commentedAt
+                      ? { commentedAt: result.commentOutcome.commentedAt }
+                      : {}),
+                    ...(result.commentOutcome.failureCode
+                      ? { failureCode: result.commentOutcome.failureCode }
+                      : {}),
+                    ...(result.commentOutcome.failureMessage
+                      ? { failureMessage: result.commentOutcome.failureMessage }
+                      : {}),
+                    ...(result.commentOutcome.failureScreenshot
+                      ? {
+                          failureScreenshotBase64: result.commentOutcome.failureScreenshot.base64,
+                          failureScreenshotMimeType: result.commentOutcome.failureScreenshot.mimeType,
+                        }
+                      : {}),
+                  }
+                : undefined
+              finalPayload = {
+                stageId: job.stageId,
+                deviceSerial: job.deviceSerial,
+                fence: job.fence,
+                claimToken: job.claimToken,
+                outcome: 'published',
+                publishedUrl: result.publishedUrl,
+                publishedAt: result.publishedAt,
+                ...(result.cartAttached ? { cartAttached: true } : {}),
+                ...(commentOutcome ? { commentOutcome } : {}),
+              }
+            } else if (leaseLostStatus === null) {
+              const shot =
+                result.failureScreenshot ??
+                (await options.captureFallbackScreenshot?.(job.deviceSerial).catch(() => undefined))
+              finalPayload = {
+                stageId: job.stageId,
+                deviceSerial: job.deviceSerial,
+                fence: job.fence,
+                claimToken: job.claimToken,
+                outcome: result.outcome,
+                failureCode: result.failureCode,
+                failureMessage: result.failureMessage,
+                ...(shot
+                  ? {
+                      failureScreenshotBase64: shot.base64,
+                      failureScreenshotMimeType: shot.mimeType,
+                    }
+                  : {}),
+              }
+            }
+          }
+        }
+      } catch (error) {
+        const errStatus = extractHttpStatus(error)
+        if (leaseLostStatus === null && errStatus !== 401 && errStatus !== 409) {
           const shot = await options.captureFallbackScreenshot?.(job.deviceSerial).catch(() => undefined)
-          await options.jobsClient.completeJob({
+          finalPayload = {
             stageId: job.stageId,
             deviceSerial: job.deviceSerial,
             fence: job.fence,
             claimToken: job.claimToken,
-            outcome: 'failed',
-            failureCode: prep.failureCode,
-            failureMessage: prep.failureMessage,
+            outcome: checkpointedPublishing ? 'uncertain' : 'failed',
+            failureCode: checkpointedPublishing
+              ? 'execution_interrupted_uncertain'
+              : 'pre_publish_error',
+            failureMessage: sanitizeFailureMessage(
+              error,
+              checkpointedPublishing
+                ? 'Eksekusi terhenti di tengah proses unggah — periksa aplikasi di HP'
+                : 'Gagal mempersiapkan eksekusi unggah di HP',
+            ),
             ...(shot
               ? {
                   failureScreenshotBase64: shot.base64,
                   failureScreenshotMimeType: shot.mimeType,
                 }
               : {}),
-          })
-          return
+          }
         }
       }
 
-      if (job.jobKind === 'tiktok_cart' || job.jobKind === 'mobile_comment') {
-        staged = {
-          jobId: job.stageId,
-          queueId: job.queueId,
-          deviceSerial: job.deviceSerial,
-          localDir: '',
-          remoteDir: '',
-          items: [],
-          cleanup: async () => {},
-        }
-      } else {
-        try {
-          staged = await options.mediaStager.stageJobMediaToDevice({
-            jobId: job.stageId,
-            queueId: job.queueId,
-            expectedSerial: job.deviceSerial,
-            signal,
-          })
-        } catch (error) {
-          await options.jobsClient.completeJob({
-            stageId: job.stageId,
-            deviceSerial: job.deviceSerial,
-            fence: job.fence,
-            claimToken: job.claimToken,
-            outcome: 'failed',
-            failureCode: 'media_stage_failed',
-            failureMessage: sanitizeFailureMessage(
-              error,
-              'Gagal mengunduh atau menyalin media ke galeri HP',
-            ),
-          })
-          return
-        }
+      // Report final outcome outside the driver try/catch so transient HTTP 5xx/network errors
+      // are retried cleanly and can never overwrite a confirmed `published` result with `uncertain`.
+      if (finalPayload) {
+        await completeJobWithRetry(finalPayload)
       }
-
-      await options.jobsClient.checkpointJob(
-        {
-          stageId: job.stageId,
-          deviceSerial: job.deviceSerial,
-          fence: job.fence,
-          claimToken: job.claimToken,
-          phase: 'publishing',
-        },
-        signal,
-      )
-      checkpointedPublishing = true
-
-      const result = await options.uploadDriver(job, staged, signal)
-      if (result.outcome === 'published') {
-        const commentOutcome: MobileCommentOutcome | undefined = result.commentOutcome
-          ? {
-              status: result.commentOutcome.status,
-              ...(result.commentOutcome.commentUrl
-                ? { commentUrl: result.commentOutcome.commentUrl }
-                : {}),
-              ...(result.commentOutcome.commentedAt
-                ? { commentedAt: result.commentOutcome.commentedAt }
-                : {}),
-              ...(result.commentOutcome.failureCode
-                ? { failureCode: result.commentOutcome.failureCode }
-                : {}),
-              ...(result.commentOutcome.failureMessage
-                ? { failureMessage: result.commentOutcome.failureMessage }
-                : {}),
-              ...(result.commentOutcome.failureScreenshot
-                ? {
-                    failureScreenshotBase64: result.commentOutcome.failureScreenshot.base64,
-                    failureScreenshotMimeType: result.commentOutcome.failureScreenshot.mimeType,
-                  }
-                : {}),
-            }
-          : undefined
-        await options.jobsClient.completeJob({
-          stageId: job.stageId,
-          deviceSerial: job.deviceSerial,
-          fence: job.fence,
-          claimToken: job.claimToken,
-          outcome: 'published',
-          publishedUrl: result.publishedUrl,
-          publishedAt: result.publishedAt,
-          ...(commentOutcome ? { commentOutcome } : {}),
-        })
-      } else {
-        const shot =
-          result.failureScreenshot ??
-          (await options.captureFallbackScreenshot?.(job.deviceSerial).catch(() => undefined))
-        await options.jobsClient.completeJob({
-          stageId: job.stageId,
-          deviceSerial: job.deviceSerial,
-          fence: job.fence,
-          claimToken: job.claimToken,
-          outcome: result.outcome,
-          failureCode: result.failureCode,
-          failureMessage: result.failureMessage,
-          ...(shot
-            ? {
-                failureScreenshotBase64: shot.base64,
-                failureScreenshotMimeType: shot.mimeType,
-              }
-            : {}),
-        })
-      }
-    } catch (error) {
-      const shot = await options.captureFallbackScreenshot?.(job.deviceSerial).catch(() => undefined)
-      await options.jobsClient
-        .completeJob({
-          stageId: job.stageId,
-          deviceSerial: job.deviceSerial,
-          fence: job.fence,
-          claimToken: job.claimToken,
-          outcome: checkpointedPublishing ? 'uncertain' : 'failed',
-          failureCode: checkpointedPublishing
-            ? 'execution_interrupted_uncertain'
-            : 'pre_publish_error',
-          failureMessage: sanitizeFailureMessage(
-            error,
-            checkpointedPublishing
-              ? 'Eksekusi terhenti di tengah proses unggah — periksa aplikasi di HP'
-              : 'Gagal mempersiapkan eksekusi unggah di HP',
-          ),
-          ...(shot
-            ? {
-                failureScreenshotBase64: shot.base64,
-                failureScreenshotMimeType: shot.mimeType,
-              }
-            : {}),
-        })
-        .catch(() => {})
     } finally {
+      signal?.removeEventListener('abort', onParentAbort)
       if (renewTimer !== null) clearInterval(renewTimer)
       if (staged) {
         await staged.cleanup().catch(() => {})

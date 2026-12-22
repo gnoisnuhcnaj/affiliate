@@ -1,7 +1,16 @@
 import 'server-only'
+import { and, eq, isNull, or } from 'drizzle-orm'
 import { z } from 'zod'
 import type { DbConnection } from '@/db'
+import {
+  accounts,
+  devicePlatformAccountSlots,
+  workspaceDeviceAccountSlots,
+  workspaceDevices,
+} from '@/db/schema'
+import { recordAccountHistoryEvent } from '@/lib/api-accounts'
 import { getActiveStaffMember } from '@/lib/api-team'
+import { normalizeUsername } from '@/lib/auto-schedule'
 import { readAuthJson, sameOriginMutation } from '@/lib/auth/request-security'
 import { canManageDeviceConnections } from '@/lib/pages'
 import { requireWorkspacePermission } from '@/lib/workspaces/access'
@@ -55,6 +64,162 @@ const mutationSchema = z.discriminatedUnion('action', [
   }),
 ])
 
+function formatSlotDisplay(
+  deviceName: string | null | undefined,
+  slotNumber: number | null | undefined,
+): string | null {
+  const name = deviceName?.trim()
+  if (!name || (slotNumber !== 1 && slotNumber !== 2)) return null
+  return `${name} · Combo ${slotNumber}`
+}
+
+async function readPlatformAccountSlotDisplay(
+  db: DbConnection,
+  workspaceId: string,
+  accountId: string,
+): Promise<string | null> {
+  const [direct] = await db
+    .select({
+      deviceName: workspaceDevices.name,
+      slotNumber: devicePlatformAccountSlots.slotNumber,
+    })
+    .from(devicePlatformAccountSlots)
+    .innerJoin(
+      workspaceDevices,
+      and(
+        eq(workspaceDevices.id, devicePlatformAccountSlots.deviceId),
+        eq(workspaceDevices.workspaceId, devicePlatformAccountSlots.workspaceId),
+      ),
+    )
+    .where(
+      and(
+        eq(devicePlatformAccountSlots.workspaceId, workspaceId),
+        eq(devicePlatformAccountSlots.accountId, accountId),
+      ),
+    )
+    .limit(1)
+  if (direct) return formatSlotDisplay(direct.deviceName, direct.slotNumber)
+
+  const [account] = await db
+    .select({ username: accounts.username })
+    .from(accounts)
+    .where(eq(accounts.id, accountId))
+    .limit(1)
+  const normalizedIdentity = account ? normalizeUsername(account.username) : ''
+  if (!normalizedIdentity) return null
+
+  const [legacy] = await db
+    .select({
+      deviceName: workspaceDevices.name,
+      slotNumber: workspaceDeviceAccountSlots.slotNumber,
+    })
+    .from(workspaceDeviceAccountSlots)
+    .innerJoin(
+      workspaceDevices,
+      and(
+        eq(workspaceDevices.id, workspaceDeviceAccountSlots.deviceId),
+        eq(workspaceDevices.workspaceId, workspaceDeviceAccountSlots.workspaceId),
+      ),
+    )
+    .where(
+      and(
+        eq(workspaceDeviceAccountSlots.workspaceId, workspaceId),
+        eq(workspaceDeviceAccountSlots.identityUsername, normalizedIdentity),
+      ),
+    )
+    .limit(1)
+  return legacy ? formatSlotDisplay(legacy.deviceName, legacy.slotNumber) : null
+}
+
+async function safeReadPlatformAccountSlotDisplay(
+  db: DbConnection,
+  workspaceId: string,
+  accountId: string,
+): Promise<string | null | undefined> {
+  try {
+    return await readPlatformAccountSlotDisplay(db, workspaceId, accountId)
+  } catch (error) {
+    console.error('Failed to snapshot previous device slot:', error)
+    return undefined
+  }
+}
+
+async function safeRecordPlatformAccountSlotHistory(
+  db: DbConnection,
+  workspaceId: string,
+  accountId: string,
+  oldValue: string | null | undefined,
+  changedBy: string,
+): Promise<void> {
+  if (oldValue === undefined) return
+  try {
+    const newValue = await readPlatformAccountSlotDisplay(db, workspaceId, accountId)
+    if (oldValue === newValue) return
+    await recordAccountHistoryEvent(db, {
+      accountId,
+      field: 'deviceSlot',
+      oldValue,
+      newValue,
+      changedBy,
+    })
+  } catch (error) {
+    console.error('Failed to record deviceSlot history:', error)
+  }
+}
+
+async function safeSnapshotIdentityAccountSlots(
+  db: DbConnection,
+  workspaceId: string,
+  rawIdentityUsername: string,
+): Promise<Map<string, string | null> | null> {
+  try {
+    const normalizedIdentity = normalizeUsername(rawIdentityUsername)
+    if (!normalizedIdentity) return new Map()
+    const rows = await db
+      .select({ id: accounts.id, username: accounts.username })
+      .from(accounts)
+      .where(
+        and(
+          isNull(accounts.archivedAt),
+          or(eq(accounts.workspaceId, workspaceId), isNull(accounts.workspaceId)),
+        ),
+      )
+    const matching = rows.filter((row) => normalizeUsername(row.username) === normalizedIdentity)
+    const snapshot = new Map<string, string | null>()
+    for (const row of matching) {
+      snapshot.set(row.id, await readPlatformAccountSlotDisplay(db, workspaceId, row.id))
+    }
+    return snapshot
+  } catch (error) {
+    console.error('Failed to snapshot identity device slots:', error)
+    return null
+  }
+}
+
+async function safeRecordIdentityAccountSlotsHistory(
+  db: DbConnection,
+  workspaceId: string,
+  prevSnapshot: Map<string, string | null> | null,
+  changedBy: string,
+): Promise<void> {
+  if (!prevSnapshot || prevSnapshot.size === 0) return
+  try {
+    for (const [accountId, oldValue] of prevSnapshot.entries()) {
+      const newValue = await readPlatformAccountSlotDisplay(db, workspaceId, accountId)
+      if (oldValue === newValue) continue
+      await recordAccountHistoryEvent(db, {
+        accountId,
+        field: 'deviceSlot',
+        oldValue,
+        newValue,
+        changedBy,
+      })
+    }
+  } catch (error) {
+    console.error('Failed to record identity deviceSlot history:', error)
+  }
+}
+
 /**
  * Browser management endpoint for device account slots (max 2 Akun Konten per HP).
  * Validates session & restricted-role permissions first, then operates against `sessionDb`
@@ -100,37 +265,83 @@ export async function handleInternalInventoryDeviceSlots(
     })
 
     if (body?.action === 'assign') {
+      const prevSlots = await safeSnapshotIdentityAccountSlots(
+        sessionDb,
+        binding.workspaceId,
+        body.identityUsername,
+      )
       const assigned = await assignAccountIdentityToDevice(sessionDb, binding.workspaceId, {
         deviceId: body.deviceId,
         identityUsername: body.identityUsername,
         slotNumber: body.slotNumber,
       })
+      await safeRecordIdentityAccountSlotsHistory(
+        sessionDb,
+        binding.workspaceId,
+        prevSlots,
+        member.name,
+      )
       return Response.json(assigned, { headers })
     }
 
     if (body?.action === 'unassign') {
+      const prevSlots = await safeSnapshotIdentityAccountSlots(
+        sessionDb,
+        binding.workspaceId,
+        body.identityUsername,
+      )
       const removed = await unassignAccountIdentityFromDevice(
         sessionDb,
         binding.workspaceId,
         body.identityUsername,
       )
+      await safeRecordIdentityAccountSlotsHistory(
+        sessionDb,
+        binding.workspaceId,
+        prevSlots,
+        member.name,
+      )
       return Response.json(removed, { headers })
     }
 
     if (body?.action === 'assign_platform_account') {
+      const prevSlot = await safeReadPlatformAccountSlotDisplay(
+        sessionDb,
+        binding.workspaceId,
+        body.accountId,
+      )
       const assigned = await assignPlatformAccountToDevice(sessionDb, binding.workspaceId, {
         deviceId: body.deviceId,
         accountId: body.accountId,
         slotNumber: body.slotNumber,
       })
+      await safeRecordPlatformAccountSlotHistory(
+        sessionDb,
+        binding.workspaceId,
+        body.accountId,
+        prevSlot,
+        member.name,
+      )
       return Response.json(assigned, { headers })
     }
 
     if (body?.action === 'unassign_platform_account') {
+      const prevSlot = await safeReadPlatformAccountSlotDisplay(
+        sessionDb,
+        binding.workspaceId,
+        body.accountId,
+      )
       const removed = await unassignPlatformAccountFromDevice(
         sessionDb,
         binding.workspaceId,
         body.accountId,
+      )
+      await safeRecordPlatformAccountSlotHistory(
+        sessionDb,
+        binding.workspaceId,
+        body.accountId,
+        prevSlot,
+        member.name,
       )
       return Response.json(removed, { headers })
     }

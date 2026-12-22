@@ -1,3 +1,5 @@
+import { execFile } from 'node:child_process'
+import path from 'node:path'
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js'
 import {
   compileRoleOverrideMatchers,
@@ -6,6 +8,7 @@ import {
   type CalibrationRole,
   type CompiledCalibrationMatcher,
   type MobileCalibrationConfig,
+  type PlatformCalibrationBehavior,
 } from '../protocol/mobile-calibration'
 import type {
   ClaimedDeviceAccountCheck,
@@ -118,6 +121,7 @@ export type PlatformUploadResult =
       outcome: 'published'
       publishedUrl: string
       publishedAt?: string
+      cartAttached?: boolean
       commentOutcome?: PlatformSelfCommentOutcome
     }
   | {
@@ -209,6 +213,54 @@ export async function captureMobileFailureScreenshot(
     const cleaned = raw.replace(/^data:image\/[a-z0-9.+-]+;base64,/i, '').replace(/\s+/g, '')
     if (!/^[A-Za-z0-9+/=]+$/.test(cleaned)) return undefined
     const bytes = Buffer.from(cleaned, 'base64')
+    if (bytes.byteLength === 0 || bytes.byteLength > MAX_FAILURE_SCREENSHOT_BYTES) return undefined
+    const mimeType = detectScreenshotMimeFromBytes(bytes)
+    if (!mimeType) return undefined
+    return { base64: bytes.toString('base64'), mimeType }
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Isolated failure screenshot capture via `adb -s <serial> exec-out screencap -p`.
+ * Runs in a bounded per-device child process so a stalled phone never contends with or
+ * aborts the shared `NativeMobileMcp` stdio transport used by other concurrent phones.
+ */
+export async function captureAdbFailureScreenshot(
+  adbExecutable: string,
+  serial: string,
+  options?: {
+    timeoutMs?: number
+    signal?: AbortSignal
+    execImpl?: typeof execFile
+  },
+): Promise<CapturedFailureScreenshot | undefined> {
+  try {
+    if (!adbExecutable || !path.isAbsolute(adbExecutable)) return undefined
+    if (!DEVICE_SERIAL_PATTERN.test(serial) || serial.startsWith('-')) return undefined
+    const execImpl = options?.execImpl ?? execFile
+    const bytes = await new Promise<Buffer>((resolve, reject) => {
+      execImpl(
+        adbExecutable,
+        ['-s', serial, 'exec-out', 'screencap', '-p'],
+        {
+          shell: false,
+          windowsHide: true,
+          encoding: 'buffer',
+          timeout: options?.timeoutMs ?? 8_000,
+          maxBuffer: MAX_FAILURE_SCREENSHOT_BYTES + 64 * 1024,
+          signal: options?.signal,
+        },
+        (error, stdout) => {
+          if (error) {
+            reject(error)
+            return
+          }
+          resolve(Buffer.isBuffer(stdout) ? stdout : Buffer.from(stdout))
+        },
+      )
+    })
     if (bytes.byteLength === 0 || bytes.byteLength > MAX_FAILURE_SCREENSHOT_BYTES) return undefined
     const mimeType = detectScreenshotMimeFromBytes(bytes)
     if (!mimeType) return undefined
@@ -600,7 +652,7 @@ function sanitizeErrorMessage(error: unknown, fallback: string): string {
   const raw = error instanceof Error ? error.message : ''
   const clean = raw.replace(/\s+/g, ' ').trim()
   if (!clean) return fallback
-  return clean.length > 280 ? `${clean.slice(0, 277)}...` : clean
+  return clean.length > 480 ? `${clean.slice(0, 477)}...` : clean
 }
 
 const LOCK_SCREEN_ID_PATTERN =
@@ -874,6 +926,116 @@ const SUCCESS_PATTERNS: readonly RegExp[] = [
 const UPLOAD_ERROR_PATTERNS: readonly RegExp[] = [
   /\b(failed to post|upload failed|gagal mengunggah|gagal memposting|couldn'?t post|try again|coba lagi)\b/,
 ]
+
+const APP_CRASH_ID_PATTERN = /^android:id\/(?:aerr_close|aerr_wait|aerr_restart|aerr_report)\b/i
+
+const APP_CRASH_TEXT_PATTERN =
+  /\b(?:keeps\s+stopping|has\s+stopped|isn['’]t\s+responding|not\s+responding|terus\s+berhenti|telah\s+berhenti|tidak\s+menanggapi|close\s+app|tutup\s+aplikasi)\b/i
+
+const SYSTEM_OR_LAUNCHER_PACKAGE_PATTERN =
+  /^(?:android|com\.android\.systemui|com\.samsung\.android\.app\.aodservice|com\.sec\.android\.app\.launcher|com\.google\.android\.apps\.nexuslauncher|com\.miui\.home|com\.oppo\.launcher|com\.huawei\.android\.launcher|com\.vivo\.launcher|com\.transsion\.hilauncher|com\.android\.launcher\d*):/i
+
+const POST_PUBLISH_ERROR_DIALOG_ID_PATTERN =
+  /(?:^android:id\/(?:alertTitle|parentPanel|buttonPanel)\b|(?:alert_dialog|error_dialog|dialog_error|warning_dialog|ban_dialog|verify_dialog|captcha))/i
+
+const POST_PUBLISH_ERROR_DIALOG_TEXT_PATTERN =
+  /\b(?:something\s+went\s+wrong|an\s+error\s+occurred|terjadi\s+kesalahan|network\s+error|no\s+internet|tidak\s+ada\s+koneksi|koneksi\s+terputus|masalah\s+jaringan|session\s+expired|sesi\s+berakhir|verifikasi\s+akun|verification\s+required|account\s+(?:suspended|restricted|banned|locked)|akun\s+(?:dibatasi|ditangguhkan|diblokir|dikunci)|community\s+guidelines|pelanggaran\s+pedoman|unable\s+to\s+(?:post|publish|upload|share)|tidak\s+(?:dapat|bisa)\s+(?:memposting|menerbitkan|mengunggah|membagikan)|cannot\s+(?:post|publish|upload))\b/i
+
+function isBottomPublishLiftedByKeyboard(
+  probeY: number,
+  screenHeight: number,
+  preCaptionPublishY: number | undefined,
+): boolean {
+  if (screenHeight <= 0) return false
+  // Only dismiss the soft keyboard for bottom-bar publish buttons; never press BACK for top-header Publish (e.g. FB/IG).
+  if (preCaptionPublishY !== undefined && preCaptionPublishY < screenHeight * 0.72) {
+    return false
+  }
+  return probeY > screenHeight * 0.35 && probeY < screenHeight * 0.72
+}
+
+function detectPostPublishAnomaly(
+  afterElements: readonly ScreenElement[],
+  expectedPackages: readonly string[],
+): { reason: string; message: string } | null {
+  if (afterElements.length === 0) {
+    return {
+      reason: 'empty_screen',
+      message:
+        'Layar HP kosong setelah tombol terbitkan ditekan — verifikasi status unggahan di HP',
+    }
+  }
+  if (detectScreenLocked(afterElements)) {
+    return {
+      reason: 'screen_locked',
+      message:
+        'Layar HP terkunci setelah tombol terbitkan ditekan — verifikasi status unggahan di HP',
+    }
+  }
+  if (
+    afterElements.some(
+      (el) =>
+        APP_CRASH_ID_PATTERN.test(el.identifier) ||
+        APP_CRASH_TEXT_PATTERN.test(`${el.text} ${el.label}`),
+    )
+  ) {
+    return {
+      reason: 'app_crashed',
+      message:
+        'Aplikasi tampak berhenti/crash setelah tombol terbitkan ditekan — periksa aplikasi di HP sebelum kirim ulang',
+    }
+  }
+  if (detectLoginWall(afterElements, [])) {
+    return {
+      reason: 'login_wall',
+      message:
+        'Aplikasi meminta login setelah tombol terbitkan ditekan — periksa akun dan status unggahan di HP',
+    }
+  }
+  const hasErrorDialog = afterElements.some((el) => {
+    if (/dfpluginshopee7:id\/tv_message|tv_facebook_share_tip|tv_ai_generated/i.test(el.identifier)) {
+      return false
+    }
+    if (
+      POST_PUBLISH_ERROR_DIALOG_ID_PATTERN.test(el.identifier) ||
+      /alertdialog/i.test(el.type)
+    ) {
+      return true
+    }
+    const copy = `${el.text} ${el.label}`.trim()
+    return copy.length > 0 && copy.length <= 240 && POST_PUBLISH_ERROR_DIALOG_TEXT_PATTERN.test(copy)
+  })
+  if (hasErrorDialog) {
+    return {
+      reason: 'error_dialog',
+      message:
+        'Dialog error atau pembatasan muncul setelah tombol terbitkan ditekan — verifikasi status unggahan di HP sebelum kirim ulang',
+    }
+  }
+  const hasTargetAppNode = afterElements.some((el) =>
+    expectedPackages.some(
+      (pkg) =>
+        el.identifier.startsWith(`${pkg}:`) || el.identifier.startsWith(`${pkg}.`),
+    ),
+  )
+  const hasIdentifiableNodes = afterElements.some((el) => el.identifier.includes(':id/'))
+  if (
+    !hasTargetAppNode &&
+    hasIdentifiableNodes &&
+    afterElements.every(
+      (el) =>
+        !el.identifier.includes(':id/') ||
+        SYSTEM_OR_LAUNCHER_PACKAGE_PATTERN.test(el.identifier),
+    )
+  ) {
+    return {
+      reason: 'returned_to_launcher',
+      message:
+        'Aplikasi keluar ke layar sistem/beranda HP setelah tombol terbitkan ditekan — verifikasi status unggahan di HP',
+    }
+  }
+  return null
+}
 
 const MORE_MENU_PATTERNS: readonly RegExp[] = [
   /\b(more|lainnya|menu|options|share|bagikan|three_dots)\b/,
@@ -1224,6 +1386,7 @@ export interface DefaultMobileMcpUploadDriverOptions {
   stepJitterMs?: number
   random?: () => number
   readDeviceClipboard?: (serial: string, signal?: AbortSignal) => Promise<string | null>
+  captureFailureScreenshot?: (serial: string) => Promise<CapturedFailureScreenshot | undefined>
   getCalibration?: () => MobileCalibrationConfig | undefined
 }
 
@@ -1243,6 +1406,10 @@ export function createDefaultMobileMcpUploadDriver(
   const stepJitterMs =
     options?.stepJitterMs ?? (stepDelayMs > 0 ? Math.min(600, Math.round(stepDelayMs * 0.35)) : 0)
   const rng = options?.random ?? Math.random
+  const captureFailureScreenshot = (serial: string) =>
+    options?.captureFailureScreenshot
+      ? options.captureFailureScreenshot(serial)
+      : captureMobileFailureScreenshot(invokeTool, serial)
 
   function stepPause(signal?: AbortSignal): Promise<void> {
     if (stepDelayMs <= 0 && stepJitterMs <= 0) return Promise.resolve()
@@ -1309,6 +1476,79 @@ export function createDefaultMobileMcpUploadDriver(
       )
     }
     return invokeTool(serial, 'mobile_click_on_screen_at_coordinates', { ref: element.ref }, signal)
+  }
+
+  async function tapPublishButton(
+    serial: string,
+    element: ScreenElement,
+    behavior: PlatformCalibrationBehavior | undefined,
+    signal?: AbortSignal,
+  ): Promise<{ result: CallToolResult; modeTag: string }> {
+    const mode = behavior?.publishTapMode ?? 'coordinate'
+    if (mode === 'ref' && element.ref) {
+      return {
+        result: await invokeTool(
+          serial,
+          'mobile_click_on_screen_at_coordinates',
+          { ref: element.ref },
+          signal,
+        ),
+        modeTag: `(ref:${element.ref})`,
+      }
+    }
+    if (mode === 'short_press' && element.x !== undefined && element.y !== undefined) {
+      const duration = behavior?.publishTapDurationMs ?? 80
+      return {
+        result: await invokeTool(
+          serial,
+          'mobile_long_press_on_screen_at_coordinates',
+          { x: element.x, y: element.y, duration },
+          signal,
+        ),
+        modeTag: `(short_press:${duration}ms)`,
+      }
+    }
+    return {
+      result: await tapElement(serial, element, signal),
+      modeTag: '',
+    }
+  }
+
+  async function collectPostPublishDiagnostic(
+    serial: string,
+    afterElements: readonly ScreenElement[],
+    signal?: AbortSignal,
+  ): Promise<string | null> {
+    const noticeNode = afterElements.find((el) => {
+      const hay = `${el.identifier} ${el.type}`.toLowerCase()
+      const txt = el.text.trim() || el.label.trim()
+      if (!txt || txt.length > 140) return false
+      return (
+        /(?:toast|snackbar|alert|error|warning|dialog|tip_text|notice)/i.test(hay) &&
+        !/facebook_share_tip|tv_ai_generated/i.test(el.identifier)
+      )
+    })
+    if (noticeNode) {
+      const text = (noticeNode.text.trim() || noticeNode.label.trim()).replace(/\s+/g, ' ').slice(0, 120)
+      return `ui:${text}`
+    }
+    if (stepDelayMs <= 0) return null
+    const logsRes = await invokeTool(serial, 'mobile_get_device_logs', { limit: 25 }, signal).catch(
+      () => null,
+    )
+    if (!logsRes || logsRes.isError) return null
+    const rawLogs = extractResultText(logsRes)
+    const lines = rawLogs
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+    for (let i = lines.length - 1; i >= 0; i -= 1) {
+      const line = lines[i]
+      if (/(?:toast|snackbar|notificationmanager.*toast|btn_post|dfpluginshopee16.*(?:error|fail|block|limit|verify|invalid))/i.test(line)) {
+        return `log:${line.replace(/\s+/g, ' ').slice(0, 120)}`
+      }
+    }
+    return null
   }
 
   async function inspectScreen(
@@ -2006,7 +2246,7 @@ export function createDefaultMobileMcpUploadDriver(
       failureCode: string,
       failureMessage: string,
     ): Promise<PlatformSelfCommentOutcome> => {
-      const failureScreenshot = await captureMobileFailureScreenshot(invokeTool, params.serial)
+      const failureScreenshot = await captureFailureScreenshot(params.serial)
       return {
         status,
         failureCode,
@@ -2243,7 +2483,7 @@ export function createDefaultMobileMcpUploadDriver(
       failureCode: string,
       failureMessage: string,
     ): Promise<PlatformUploadResult> => {
-      const failureScreenshot = await captureMobileFailureScreenshot(invokeTool, job.deviceSerial)
+      const failureScreenshot = await captureFailureScreenshot(job.deviceSerial)
       if (outcome === 'failed' && stepDelayMs > 0) {
         // Background heavy apps (e.g. Shopee Live) after capturing the failure screenshot
         // so the device stays responsive for subsequent scheduled uploads.
@@ -2797,10 +3037,12 @@ export function createDefaultMobileMcpUploadDriver(
         await stepPause(signal)
       }
 
+      const platformBehavior = calibration?.platforms?.[job.platform]?.behavior
+      const allowDumpUiRecoverySwipe = platformBehavior?.dumpUiRecoverySwipe ?? true
       elements = await inspectScreen(
         job.deviceSerial,
         signal,
-        tappedShopeeBottomTab
+        tappedShopeeBottomTab && allowDumpUiRecoverySwipe
           ? async (attempt) => {
               if (attempt === 0) {
                 trace.push('shopee_live_escape:swipe')
@@ -3197,6 +3439,7 @@ export function createDefaultMobileMcpUploadDriver(
             elements.some((el) => /add_product_panel_view|tv_add_product_title/i.test(el.identifier))),
       )
 
+      let cartAttached = false
       if ((job.platform === 'shopee' || job.platform === 'tiktok') && job.productNames.length > 0 && onComposerScreen) {
         trace.push(`cart:${job.productNames.length}`)
         const attachResult =
@@ -3219,11 +3462,13 @@ export function createDefaultMobileMcpUploadDriver(
           return withScreenshot('failed', attachResult.failureCode, attachResult.failureMessage)
         }
         elements = attachResult.elements
+        cartAttached = attachResult.attachedCount > 0
       }
 
       if (job.caption.trim().length > 0) {
         const captionField = findCaptionField(elements, job.platform, calibration)
         if (captionField) {
+          const preCaptionPublishY = findPublishButton(elements, job.platform, calibration)?.y
           trace.push(`caption:${captionField.identifier || captionField.type}`)
           const focusTap = await tapElement(job.deviceSerial, captionField, signal)
           if (focusTap.isError) {
@@ -3256,7 +3501,9 @@ export function createDefaultMobileMcpUploadDriver(
             await stepPause(signal)
           }
           elements = await inspectScreen(job.deviceSerial, signal)
-          if (job.platform === 'shopee' && stepDelayMs > 0) {
+          const shouldBlurCaption =
+            platformBehavior?.captionBlurBeforePublish ?? job.platform === 'shopee'
+          if (shouldBlurCaption && stepDelayMs > 0) {
             const titleBar = elements.find(
               (el) =>
                 /com\.shopee\.id\.dfpluginshopee16:id\/ll_title_layout\b/i.test(el.identifier) &&
@@ -3265,23 +3512,34 @@ export function createDefaultMobileMcpUploadDriver(
                 (el.width ?? 0) >= 400,
             )
             if (titleBar && titleBar.x !== undefined && titleBar.y !== undefined) {
-              const neutralX = Math.round(titleBar.x + (titleBar.width ?? 0) * 0.35)
+              // `titleBar.x` is already the horizontal center computed by `parseCoordinates`.
               await invokeTool(
                 job.deviceSerial,
                 'mobile_click_on_screen_at_coordinates',
-                { x: neutralX, y: titleBar.y },
+                { x: titleBar.x, y: titleBar.y },
                 signal,
               ).catch(() => {})
               await waitAtLeast(1000, signal)
               elements = await inspectScreen(job.deviceSerial, signal)
             }
-            const probePost = findPublishButton(elements, 'shopee', calibration)
-            if (probePost && probePost.y !== undefined && probePost.y < 1700) {
-              await invokeTool(job.deviceSerial, 'mobile_press_button', { button: 'BACK' }, signal).catch(
-                () => {},
+            const probePost = findPublishButton(elements, job.platform, calibration)
+            if (probePost && probePost.y !== undefined) {
+              const sizeRes = await invokeTool(
+                job.deviceSerial,
+                'mobile_get_screen_size',
+                {},
+                signal,
+              ).catch(() => null)
+              const { height: screenHeight } = parseScreenDimensions(
+                sizeRes ? extractResultText(sizeRes) : '',
               )
-              await waitAtLeast(1800, signal)
-              elements = await inspectScreen(job.deviceSerial, signal)
+              if (isBottomPublishLiftedByKeyboard(probePost.y, screenHeight, preCaptionPublishY)) {
+                await invokeTool(job.deviceSerial, 'mobile_press_button', { button: 'BACK' }, signal).catch(
+                  () => {},
+                )
+                await waitAtLeast(1800, signal)
+                elements = await inspectScreen(job.deviceSerial, signal)
+              }
             }
           }
         }
@@ -3299,11 +3557,18 @@ export function createDefaultMobileMcpUploadDriver(
         publishButton.x !== undefined && publishButton.y !== undefined
           ? `@${publishButton.x},${publishButton.y}`
           : ''
-      trace.push(`publish:${publishButton.identifier || publishButton.text || publishButton.label}${pubCoord}`)
 
       // Irreversible side-effect boundary: once this tap is dispatched, never classify as retryable failure.
       publishTapped = true
-      const publishTap = await tapElement(job.deviceSerial, publishButton, signal)
+      const { result: publishTap, modeTag } = await tapPublishButton(
+        job.deviceSerial,
+        publishButton,
+        platformBehavior,
+        signal,
+      )
+      trace.push(
+        `publish:${publishButton.identifier || publishButton.text || publishButton.label}${pubCoord}${modeTag}`,
+      )
       if (publishTap.isError) {
         return withScreenshot(
           'uncertain',
@@ -3312,13 +3577,15 @@ export function createDefaultMobileMcpUploadDriver(
         )
       }
 
-      if (job.platform === 'shopee' && stepDelayMs > 0) {
-        await waitAtLeast(3500, signal)
+      const configuredPostWaitMs =
+        platformBehavior?.postPublishWaitMs ?? (job.platform === 'shopee' ? 3500 : undefined)
+      if (configuredPostWaitMs !== undefined && stepDelayMs > 0) {
+        await waitAtLeast(configuredPostWaitMs, signal)
       } else {
         await stepPause(signal)
       }
       const shopeePostPublishDumpRecovery =
-        job.platform === 'shopee'
+        job.platform === 'shopee' && allowDumpUiRecoverySwipe
           ? async (attempt: number) => {
               trace.push(`shopee_post_publish_escape:swipe_${attempt + 1}`)
               await invokeTool(
@@ -3371,8 +3638,10 @@ export function createDefaultMobileMcpUploadDriver(
         SUCCESS_PATTERNS.some((p) => p.test(elementHaystack(element))),
       )
       let publishStillVisible = Boolean(findPublishButton(afterElements, job.platform, calibration))
-      if (job.platform === 'shopee' && stepDelayMs > 0 && !confirmedBySignal && publishStillVisible) {
-        await waitAtLeast(2500, signal)
+      const configuredRecheckMs =
+        platformBehavior?.postPublishRecheckWaitMs ?? (job.platform === 'shopee' ? 2500 : undefined)
+      if (configuredRecheckMs !== undefined && stepDelayMs > 0 && !confirmedBySignal && publishStillVisible) {
+        await waitAtLeast(configuredRecheckMs, signal)
         afterElements = await inspectScreen(job.deviceSerial, signal, shopeePostPublishDumpRecovery)
         if (afterElements.some((element) => UPLOAD_ERROR_PATTERNS.some((p) => p.test(elementHaystack(element))))) {
           return withScreenshot(
@@ -3387,11 +3656,29 @@ export function createDefaultMobileMcpUploadDriver(
         publishStillVisible = Boolean(findPublishButton(afterElements, job.platform, calibration))
       }
       if (!confirmedBySignal && publishStillVisible) {
+        const diag = await collectPostPublishDiagnostic(job.deviceSerial, afterElements, signal)
+        if (diag) trace.push(`diag:${diag}`)
         return withScreenshot(
           'uncertain',
           'publish_outcome_uncertain',
           'Tombol terbitkan masih terlihat setelah ditekan — verifikasi status unggahan di HP',
         )
+      }
+      if (!confirmedBySignal) {
+        const postPublishAnomaly = detectPostPublishAnomaly(
+          afterElements,
+          resolvePlatformPackages(job.platform, calibration),
+        )
+        if (postPublishAnomaly) {
+          trace.push(`post_publish_guard:${postPublishAnomaly.reason}`)
+          const diag = await collectPostPublishDiagnostic(job.deviceSerial, afterElements, signal)
+          if (diag) trace.push(`diag:${diag}`)
+          return withScreenshot(
+            'uncertain',
+            'publish_outcome_uncertain',
+            postPublishAnomaly.message,
+          )
+        }
       }
 
       const publishedUrl = await capturePublishedPermalink(
@@ -3426,6 +3713,7 @@ export function createDefaultMobileMcpUploadDriver(
         outcome: 'published',
         publishedUrl,
         publishedAt: new Date().toISOString(),
+        ...(cartAttached ? { cartAttached: true } : {}),
         ...(commentOutcome ? { commentOutcome } : {}),
       }
     } catch (error) {

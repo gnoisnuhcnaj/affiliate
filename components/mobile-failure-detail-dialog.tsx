@@ -110,16 +110,24 @@ export function MobileFailureDetailDialog({
   }
   const logo = platformLogo(target.platform)
   const screenshotUrl = stage.failureScreenshotKey
-    ? `/photos/${encodedMediaKey(stage.failureScreenshotKey)}`
+    ? `/api/mobile-upload/screenshots/${encodedMediaKey(stage.failureScreenshotKey)}`
     : null
   const slotNumber = target.deviceSlotNumber ?? stage.deviceSlotNumber ?? null
   const handle = target.accountUsername?.replace(/^@+/, '') ?? null
   const timeStamp = stage.updatedAt ? formatWibStamp(stage.updatedAt) : null
-  const reasonText =
+  const rawReason =
     stage.failureMessage?.trim() ||
     (isUnknown
       ? 'Status unggahan belum pasti — periksa langsung di aplikasi HP sebelum mengirim ulang.'
       : 'Unggahan gagal diproses di perangkat HP.')
+  const traceMatch = /^(.*?)\s*\[([^\]]+)\]\s*$/.exec(rawReason)
+  const reasonText = traceMatch?.[1]?.trim() || rawReason
+  const traceSteps = traceMatch?.[2]
+    ? traceMatch[2]
+        .split('->')
+        .map((step) => step.trim())
+        .filter(Boolean)
+    : []
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -184,6 +192,25 @@ export function MobileFailureDetailDialog({
               )}
             </AlertDescription>
           </Alert>
+
+          {traceSteps.length > 0 && (
+            <div className="flex flex-col gap-1.5 rounded-lg border border-border bg-muted/30 p-3">
+              <span className="text-xs font-medium text-muted-foreground">
+                Jejak langkah eksekusi HP ({traceSteps.length} langkah)
+              </span>
+              <ol className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] leading-4 text-foreground">
+                {traceSteps.map((step, index) => (
+                  <li
+                    key={`${index}-${step}`}
+                    className="inline-flex max-w-full items-center gap-1 rounded border border-border/70 bg-background px-1.5 py-0.5 break-all"
+                  >
+                    <span className="text-muted-foreground">{index + 1}.</span>
+                    <span>{step}</span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
 
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">

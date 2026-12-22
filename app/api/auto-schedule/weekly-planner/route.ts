@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
 import { requirePagePermission } from '@/lib/api-auth-middleware'
+import { sameOriginMutation } from '@/lib/auth/request-security'
 import {
   commitWeeklyBatchPlan,
   getMobileWeeklyPlannerData,
@@ -27,6 +28,9 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
+    if (!sameOriginMutation(request)) {
+      return NextResponse.json({ error: 'Origin ditolak' }, { status: 403 })
+    }
     const auth = await requirePagePermission('/content', 'edit')
     if (!auth.ok) return auth.response
 

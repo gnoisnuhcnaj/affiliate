@@ -202,5 +202,10 @@ export function validateTiktokPublication(input: {
 }
 
 function toQueueAccount(row: typeof accounts.$inferSelect): QueueAccount {
-  return { id: row.id, username: row.username, platform: row.platform }
+  return {
+    id: row.id,
+    username: row.username,
+    platform: row.platform,
+    groupName: row.groupName ?? null,
+  }
 }

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
 import { requirePagePermission } from '@/lib/api-auth-middleware'
+import { sameOriginMutation } from '@/lib/auth/request-security'
 import { dispatchQueueComment, dispatchQueueMain } from '@/lib/provider-dispatch'
 import { normalizeFutureScheduledAt } from '@/lib/publication-scheduling'
 
@@ -17,6 +18,15 @@ import { normalizeFutureScheduledAt } from '@/lib/publication-scheduling'
 export async function POST(request: Request) {
   const auth = await requirePagePermission('/content', 'edit')
   if (!auth.ok) return auth.response
+  const fetchSite = request.headers.get('sec-fetch-site')
+  if (
+    (request.headers.has('origin') ||
+      request.headers.has('cookie') ||
+      (fetchSite !== null && fetchSite !== 'same-origin')) &&
+    !sameOriginMutation(request)
+  ) {
+    return NextResponse.json({ error: 'Origin ditolak' }, { status: 403 })
+  }
 
   const body = (await request.json().catch(() => null)) as
     | { queueId?: unknown; kind?: unknown; expectedRevision?: unknown; scheduledAt?: unknown }

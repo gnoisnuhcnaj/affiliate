@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
 import { requirePagePermission } from '@/lib/api-auth-middleware'
+import { sameOriginMutation } from '@/lib/auth/request-security'
 import { confirmBufferRecovery, findBufferRecovery } from '@/lib/buffer-recovery'
 
 export async function GET(_request: Request, { params }: { params: Promise<{ queueId: string }> }) {
@@ -15,6 +16,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ que
 }
 
 export async function POST(request: Request, { params }: { params: Promise<{ queueId: string }> }) {
+  if (!sameOriginMutation(request)) return NextResponse.json({ error: 'Origin ditolak' }, { status: 403 })
   const gate = await requirePagePermission('/content', 'edit')
   if (!gate.ok) return gate.response
   const { queueId } = await params

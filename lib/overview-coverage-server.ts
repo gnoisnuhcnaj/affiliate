@@ -7,7 +7,7 @@ import { buildOverviewCoverage, OVERVIEW_COVERAGE_PLATFORMS, type CoverageAccoun
 export async function getOverviewCoverage(db: DbConnection): Promise<OverviewCoverage> {
   const [contentRows, accountRows, uploadRows, queueRows, mainStages] = await Promise.all([
     db.select({ id: contents.id, contentCode: contents.contentCode, accountUsername: contents.accountUsername }).from(contents),
-    db.select({ platform: accounts.platform, username: accounts.username }).from(accounts).where(isNull(accounts.archivedAt)),
+    db.select({ platform: accounts.platform, username: accounts.username, groupName: accounts.groupName }).from(accounts).where(isNull(accounts.archivedAt)),
     db.select({ contentId: unggahans.contentId, platform: unggahans.platform }).from(unggahans),
     db
       .select({ id: autoScheduleQueue.id, contentId: autoScheduleQueue.contentId, platform: autoScheduleQueue.platform, status: autoScheduleQueue.status })

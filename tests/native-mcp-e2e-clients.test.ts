@@ -103,7 +103,7 @@ async function setupE2eEnvironment() {
   await db.insert(iamOrganizations).values({ id: 'e2e-org', name: 'E2E Org' })
   await db.insert(iamApplications).values({ id: principal.applicationId, name: 'E2E App' })
   await db.insert(iamIdentities).values({ id: principal.identityId, issuer: principal.issuer, subject: principal.subject, realm: 'staff', username: 'e2e-operator', email: 'e2e@example.test', state: 'provisioned' })
-  await db.insert(teamMembers).values({ id: principal.staffId, name: 'E2E Operator', type: 'human', status: 'active', pagePermissions: { '/accounts': 'manage' } })
+  await db.insert(teamMembers).values({ id: principal.staffId, name: 'E2E Operator', type: 'human', status: 'active', role: 'admin', accountLevel: 'admin', canManageDeviceConnections: true, pagePermissions: { '/accounts': 'manage' } })
   await db.insert(iamMemberships).values({ organizationId: 'e2e-org', identityId: principal.identityId, role: 'owner' })
   await db.insert(iamGrants).values({ organizationId: 'e2e-org', applicationId: principal.applicationId, identityId: principal.identityId })
   await db.insert(iamPrincipalMappings).values({ id: 'e2e-mapping', organizationId: 'e2e-org', applicationId: principal.applicationId, identityId: principal.identityId, realm: 'staff', staffId: principal.staffId })

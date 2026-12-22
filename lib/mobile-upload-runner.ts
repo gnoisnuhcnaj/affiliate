@@ -52,7 +52,7 @@ import {
   type MobileMcpPlatform,
 } from './device-slot-types'
 import { detectPlatformByMarker } from './link-validation'
-import { agentScreenshotObjectKey } from './media-object-key'
+import { recordConnectorBridgeRuntime } from './connector-bridge-status'
 import { getMobileCalibrationConfig } from './mobile-calibration-server'
 import { authenticateMobileUploadBridge } from './mobile-upload-media'
 import { syncRowStatus } from './publication-dispatch'
@@ -62,7 +62,7 @@ import {
   DEVICE_SCHEDULE_BUFFER_MINUTES,
   type DeviceCalendarBusyEntry,
 } from './publication-scheduling'
-import { objectStorageConfigured, uploadPhoto } from './r2'
+import { deleteStorageObject, objectStorageConfigured, uploadPhoto } from './r2'
 import { listActiveDeviceScheduleEntries } from './tiktok-cart-scheduling'
 import { getAccountDeviceSlotMap } from './workspaces/device-account-slots'
 import type { VerifiedBridgeScope } from './workspaces/device-jobs'
@@ -77,6 +77,17 @@ const ACTIVE_JOB_PREFIX = 'mobile_upload:'
 const ACTIVE_CART_JOB_PREFIX = 'tiktok_cart:'
 const PRIVATE_NO_STORE = { 'Cache-Control': 'private, no-store' } as const
 const MAX_FAILURE_SCREENSHOT_BYTES = 5 * 1024 * 1024
+const PRIVATE_MOBILE_SCREENSHOT_PREFIX = 'private/mobile-screenshots/'
+
+function privateMobileScreenshotObjectKey(
+  uniqueId: string,
+  extension: 'png' | 'jpg' | 'webp',
+): string {
+  if (!/^[A-Za-z0-9_-]+$/.test(uniqueId)) {
+    throw new WorkspaceInputError('Identitas screenshot HP tidak valid')
+  }
+  return `${PRIVATE_MOBILE_SCREENSHOT_PREFIX}${uniqueId}.${extension}`
+}
 
 interface DecodedFailureScreenshot {
   bytes: Uint8Array
@@ -550,6 +561,7 @@ export async function pollDueMobileUploadJobs(
             submissionSnapshot: autoScheduleStages.submissionSnapshot,
             username: accounts.username,
             accountArchivedAt: accounts.archivedAt,
+            tiktokCartStatus: accounts.tiktokCartStatus,
             createdAt: autoScheduleStages.createdAt,
           })
           .from(autoScheduleStages)
@@ -815,6 +827,24 @@ export async function pollDueMobileUploadJobs(
               execution,
             }
 
+            // Atomic conditional claim guard prevents claiming a stage that was concurrently canceled.
+            const claimedCommentStage = await tx
+              .update(autoScheduleStages)
+              .set({
+                submissionSnapshot: nextSnapshot,
+                updatedAt: nowIso,
+              })
+              .where(
+                and(
+                  eq(autoScheduleStages.id, candidate.stageId),
+                  eq(autoScheduleStages.providerId, 'mobile-mcp'),
+                  eq(autoScheduleStages.status, 'progress'),
+                  sql`(${autoScheduleStages.submissionSnapshot} is null or ${autoScheduleStages.submissionSnapshot}->'execution' is null or ${autoScheduleStages.submissionSnapshot}->'execution' = 'null'::jsonb)`,
+                ),
+              )
+              .returning()
+            if (claimedCommentStage.length === 0) continue
+
             await tx
               .update(workspaceDevices)
               .set({
@@ -829,13 +859,6 @@ export async function pollDueMobileUploadJobs(
                   eq(workspaceDevices.workspaceId, scope.workspaceId),
                 ),
               )
-            await tx
-              .update(autoScheduleStages)
-              .set({
-                submissionSnapshot: nextSnapshot,
-                updatedAt: nowIso,
-              })
-              .where(eq(autoScheduleStages.id, candidate.stageId))
 
             return {
               jobKind: 'mobile_comment',
@@ -897,6 +920,24 @@ export async function pollDueMobileUploadJobs(
             execution,
           }
 
+          // Atomic conditional claim guard prevents claiming a stage that was concurrently canceled.
+          const claimedStage = await tx
+            .update(autoScheduleStages)
+            .set({
+              submissionSnapshot: nextSnapshot,
+              updatedAt: nowIso,
+            })
+            .where(
+              and(
+                eq(autoScheduleStages.id, candidate.stageId),
+                eq(autoScheduleStages.providerId, 'mobile-mcp'),
+                eq(autoScheduleStages.status, 'progress'),
+                sql`(${autoScheduleStages.submissionSnapshot} is null or ${autoScheduleStages.submissionSnapshot}->'execution' is null or ${autoScheduleStages.submissionSnapshot}->'execution' = 'null'::jsonb)`,
+              ),
+            )
+            .returning()
+          if (claimedStage.length === 0) continue
+
           await tx
             .update(workspaceDevices)
             .set({
@@ -911,19 +952,17 @@ export async function pollDueMobileUploadJobs(
                 eq(workspaceDevices.workspaceId, scope.workspaceId),
               ),
             )
-          await tx
-            .update(autoScheduleStages)
-            .set({
-              submissionSnapshot: nextSnapshot,
-              updatedAt: nowIso,
-            })
-            .where(eq(autoScheduleStages.id, candidate.stageId))
 
-          const featured = await tx
-            .select({ productName: contentProducts.productName })
-            .from(contentProducts)
-            .where(eq(contentProducts.contentId, candidate.contentId))
-            .orderBy(asc(contentProducts.position))
+          // Organic-first TikTok default: only attach products during content_upload when account is reviewed `ready`.
+          const includeProductNames =
+            candidate.platform !== 'tiktok' || candidate.tiktokCartStatus === 'ready'
+          const featured = includeProductNames
+            ? await tx
+                .select({ productName: contentProducts.productName })
+                .from(contentProducts)
+                .where(eq(contentProducts.contentId, candidate.contentId))
+                .orderBy(asc(contentProducts.position))
+            : []
 
           return {
             jobKind: 'content_upload',
@@ -969,9 +1008,11 @@ export async function pollDueMobileUploadJobs(
           const failureCode =
             cartJob.tiktokCartStatus !== 'ready' ? 'account_cart_not_ready' : 'target_unbound'
           const failureMessage =
-            cartJob.tiktokCartStatus !== 'ready'
-              ? 'Status akun tidak lagi Siap Keranjang — review ulang di halaman Account'
-              : 'Akun sudah dilepas dari perangkat ini atau link postingan tidak valid'
+            cartJob.tiktokCartStatus === 'not_ready'
+              ? 'Akun berstatus Upload Saja (belum bisa keranjang) — ubah ke Bisa Keranjang di halaman Account jika sudah memenuhi syarat'
+              : cartJob.tiktokCartStatus !== 'ready'
+                ? 'Status akun tidak lagi Siap Keranjang — review ulang di halaman Account'
+                : 'Akun sudah dilepas dari perangkat ini atau link postingan tidak valid'
           await tx
             .update(tiktokCartJobs)
             .set({
@@ -1063,6 +1104,28 @@ export async function pollDueMobileUploadJobs(
         const fence = freshDevice.fence + 1
         const leaseExpiresAt = new Date(now + MOBILE_UPLOAD_LEASE_MS).toISOString()
 
+        // Atomic conditional claim guard prevents claiming a cart job that was concurrently canceled.
+        const claimedCart = await tx
+          .update(tiktokCartJobs)
+          .set({
+            status: 'running',
+            claimHash: sha256(claimToken),
+            fence,
+            executionState: 'claimed',
+            leaseExpiresAt,
+            startedAt: nowIso,
+            updatedAt: nowIso,
+          })
+          .where(
+            and(
+              eq(tiktokCartJobs.id, cartJob.jobId),
+              eq(tiktokCartJobs.status, 'scheduled'),
+              isNull(tiktokCartJobs.executionState),
+            ),
+          )
+          .returning()
+        if (claimedCart.length === 0) continue
+
         await tx
           .update(workspaceDevices)
           .set({
@@ -1077,18 +1140,6 @@ export async function pollDueMobileUploadJobs(
               eq(workspaceDevices.workspaceId, scope.workspaceId),
             ),
           )
-        await tx
-          .update(tiktokCartJobs)
-          .set({
-            status: 'running',
-            claimHash: sha256(claimToken),
-            fence,
-            executionState: 'claimed',
-            leaseExpiresAt,
-            startedAt: nowIso,
-            updatedAt: nowIso,
-          })
-          .where(eq(tiktokCartJobs.id, cartJob.jobId))
 
         return {
           jobKind: 'tiktok_cart',
@@ -1297,12 +1348,14 @@ export async function completeMobileUploadJob(
     failureMessage?: string
     failureScreenshotBase64?: string
     failureScreenshotMimeType?: 'image/png' | 'image/jpeg' | 'image/webp'
+    cartAttached?: boolean
     commentOutcome?: MobileCommentOutcome
   },
   now = Date.now(),
   storageDeps?: {
     storageReady?: () => boolean
     storeScreenshot?: (key: string, bytes: Uint8Array, contentType: string) => Promise<void>
+    deleteScreenshot?: (key: string) => Promise<void>
   },
 ): Promise<{
   ok: true
@@ -1312,17 +1365,122 @@ export async function completeMobileUploadJob(
 }> {
   const nowIso = new Date(now).toISOString()
 
+  const needsFailureScreenshot = Boolean(
+    input.outcome !== 'published' && input.failureScreenshotBase64,
+  )
+  const needsCommentScreenshot = Boolean(
+    input.outcome === 'published' &&
+      input.commentOutcome &&
+      input.commentOutcome.status !== 'posted' &&
+      input.commentOutcome.failureScreenshotBase64,
+  )
+
+  // Verify bridge credential, device ownership, and active claim fence/token BEFORE decoding or
+  // uploading failure screenshots (up to 2x5 MB) to R2 so invalid/revoked callers cannot amplify
+  // storage writes. The locked transaction below re-checks all invariants authoritatively.
+  let allowCommentScreenshot = needsCommentScreenshot
+  if (needsFailureScreenshot || needsCommentScreenshot) {
+    const [preBridge] = await db
+      .select({ generation: workspaceBridges.generation, revokedAt: workspaceBridges.revokedAt })
+      .from(workspaceBridges)
+      .where(
+        and(
+          eq(workspaceBridges.id, scope.bridgeId),
+          eq(workspaceBridges.workspaceId, scope.workspaceId),
+        ),
+      )
+      .limit(1)
+    if (!preBridge || preBridge.revokedAt || preBridge.generation !== scope.generation) {
+      throw new WorkspaceAccessError('Credential bridge tidak lagi berlaku')
+    }
+
+    const [preDevice] = await db
+      .select({
+        id: workspaceDevices.id,
+        activeJobId: workspaceDevices.activeJobId,
+        fence: workspaceDevices.fence,
+      })
+      .from(workspaceDevices)
+      .where(
+        and(
+          eq(workspaceDevices.workspaceId, scope.workspaceId),
+          eq(workspaceDevices.bridgeId, scope.bridgeId),
+          eq(workspaceDevices.serial, input.deviceSerial),
+        ),
+      )
+      .limit(1)
+    if (!preDevice) {
+      throw new WorkspaceNotFoundError('Perangkat HP tidak ditemukan pada bridge ini')
+    }
+
+    const expectedClaimHash = sha256(input.claimToken)
+    if (preDevice.activeJobId === activeCartJobTag(input.stageId)) {
+      allowCommentScreenshot = false
+      const [preCart] = await db
+        .select({
+          status: tiktokCartJobs.status,
+          executionState: tiktokCartJobs.executionState,
+          fence: tiktokCartJobs.fence,
+          claimHash: tiktokCartJobs.claimHash,
+        })
+        .from(tiktokCartJobs)
+        .where(eq(tiktokCartJobs.id, input.stageId))
+        .limit(1)
+      if (!preCart) {
+        throw new WorkspaceNotFoundError('Job pasang keranjang TikTok tidak ditemukan')
+      }
+      if (
+        (preCart.status !== 'scheduled' && preCart.status !== 'running') ||
+        !preCart.executionState ||
+        preDevice.fence !== input.fence ||
+        preCart.fence !== input.fence ||
+        preCart.claimHash !== expectedClaimHash
+      ) {
+        throw new WorkspaceConflictError('Claim job keranjang HP tidak lagi berlaku')
+      }
+    } else {
+      const [preStage] = await db
+        .select({
+          kind: autoScheduleStages.kind,
+          status: autoScheduleStages.status,
+          submissionSnapshot: autoScheduleStages.submissionSnapshot,
+        })
+        .from(autoScheduleStages)
+        .where(eq(autoScheduleStages.id, input.stageId))
+        .limit(1)
+      if (!preStage) {
+        throw new WorkspaceNotFoundError('Stage job HP tidak ditemukan')
+      }
+      const preExecution = preStage.submissionSnapshot?.execution
+      if (
+        preStage.status !== 'progress' ||
+        !preExecution ||
+        preDevice.activeJobId !== activeJobTag(input.stageId) ||
+        preDevice.fence !== input.fence ||
+        preExecution.fence !== input.fence ||
+        preExecution.claimHash !== expectedClaimHash
+      ) {
+        throw new WorkspaceConflictError('Claim job HP tidak lagi berlaku')
+      }
+      if (preStage.kind !== 'main') {
+        allowCommentScreenshot = false
+      }
+    }
+  }
+
   // Validate and persist optional failure screenshot outside DB advisory locks so storage I/O never stalls Postgres.
+  const uploadedKeys: string[] = []
   let uploadedScreenshotKey: string | null = null
-  if (input.outcome !== 'published' && input.failureScreenshotBase64) {
+  if (needsFailureScreenshot && input.failureScreenshotBase64) {
     const decoded = decodeFailureScreenshot(input.failureScreenshotBase64)
     const isReady = storageDeps?.storageReady ?? objectStorageConfigured
     if (isReady()) {
-      const key = agentScreenshotObjectKey(nanoid(), decoded.ext)
+      const key = privateMobileScreenshotObjectKey(nanoid(), decoded.ext)
       const store = storageDeps?.storeScreenshot ?? uploadPhoto
       try {
         await store(key, decoded.bytes, decoded.contentType)
         uploadedScreenshotKey = key
+        uploadedKeys.push(key)
       } catch (error) {
         console.warn('Gagal menyimpan screenshot kegagalan HP ke object storage:', error)
       }
@@ -1330,27 +1488,39 @@ export async function completeMobileUploadJob(
   }
 
   let uploadedCommentScreenshotKey: string | null = null
-  if (
-    input.outcome === 'published' &&
-    input.commentOutcome &&
-    input.commentOutcome.status !== 'posted' &&
-    input.commentOutcome.failureScreenshotBase64
-  ) {
+  if (allowCommentScreenshot && input.commentOutcome?.failureScreenshotBase64) {
     const decoded = decodeFailureScreenshot(input.commentOutcome.failureScreenshotBase64)
     const isReady = storageDeps?.storageReady ?? objectStorageConfigured
     if (isReady()) {
-      const key = agentScreenshotObjectKey(nanoid(), decoded.ext)
+      const key = privateMobileScreenshotObjectKey(nanoid(), decoded.ext)
       const store = storageDeps?.storeScreenshot ?? uploadPhoto
       try {
         await store(key, decoded.bytes, decoded.contentType)
         uploadedCommentScreenshotKey = key
+        uploadedKeys.push(key)
       } catch (error) {
         console.warn('Gagal menyimpan screenshot kegagalan komentar HP ke object storage:', error)
       }
     }
   }
 
-  return db.transaction(async (transaction) => {
+  const cleanupUploadedKeys = async () => {
+    if (uploadedKeys.length === 0) return
+    const remove =
+      storageDeps?.deleteScreenshot ??
+      (storageDeps?.storeScreenshot ? null : deleteStorageObject)
+    if (!remove) return
+    await Promise.allSettled(
+      uploadedKeys.map((key) =>
+        remove(key).catch((cleanupError) => {
+          console.warn('Gagal menghapus screenshot kegagalan HP yatim dari object storage:', key, cleanupError)
+        }),
+      ),
+    )
+  }
+
+  try {
+    return await db.transaction(async (transaction) => {
     const tx = transaction as DbConnection
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`bridge-credential:${scope.bridgeId}`}))`)
 
@@ -1431,6 +1601,21 @@ export async function completeMobileUploadJob(
         })?.slotNumber ?? null
 
       if (input.outcome === 'published') {
+        const rawProvidedUrl = input.publishedUrl?.trim() ?? ''
+        let normalizedResultUrl: string | null
+        if (rawProvidedUrl.length > 0) {
+          normalizedResultUrl = normalizePostUrl(rawProvidedUrl)
+          if (!normalizedResultUrl) {
+            throw new WorkspaceInputError('URL hasil keranjang TikTok wajib valid')
+          }
+          const detected = detectPlatformByMarker(normalizedResultUrl)
+          if (detected !== null && detected !== 'tiktok') {
+            throw new WorkspaceInputError('URL hasil keranjang tidak cocok dengan platform TikTok')
+          }
+        } else {
+          normalizedResultUrl = normalizePostUrl(cartRow.linkUpload)
+        }
+
         const [marketed, existingCart] = await Promise.all([
           tx
             .select({ productId: unggahanProducts.productId })
@@ -1498,7 +1683,7 @@ export async function completeMobileUploadJob(
           startedAt: cartJob.startedAt,
           now,
           outcome: 'cart_attached',
-          resultUrl: input.publishedUrl?.trim() || cartRow.linkUpload,
+          resultUrl: normalizedResultUrl,
         })
         await recordPassiveDeviceAccountHealth(tx, {
           workspaceId: scope.workspaceId,
@@ -1828,6 +2013,9 @@ export async function completeMobileUploadJob(
         )[0]?.id ??
         null
 
+      const tikTokCartConfirmed = row.platform === 'tiktok' && input.cartAttached === true
+      const confirmCartOnPublish = row.platform === 'shopee' || tikTokCartConfirmed
+
       let unggahanId: string
       if (existingUnggahanId) {
         unggahanId = existingUnggahanId
@@ -1836,7 +2024,7 @@ export async function completeMobileUploadJob(
           uploadedAt: publishedAtIso,
           caption: postedCaption,
           method: 'auto',
-          ...(row.platform === 'shopee' ? { cartConfirmed: true } : {}),
+          ...(confirmCartOnPublish ? { cartConfirmed: true } : {}),
         })
       } else {
         unggahanId = await createUnggahan(tx, {
@@ -1848,8 +2036,32 @@ export async function completeMobileUploadJob(
           caption: postedCaption,
           productIds: row.productIds,
           method: 'auto',
-          ...(row.platform === 'shopee' ? { cartConfirmed: true } : {}),
+          ...(confirmCartOnPublish ? { cartConfirmed: true } : {}),
         })
+      }
+
+      if (tikTokCartConfirmed) {
+        const [marketed, existingCart] = await Promise.all([
+          tx
+            .select({ productId: unggahanProducts.productId })
+            .from(unggahanProducts)
+            .where(eq(unggahanProducts.unggahanId, unggahanId)),
+          tx
+            .select({ productId: unggahanCartProducts.productId })
+            .from(unggahanCartProducts)
+            .where(eq(unggahanCartProducts.unggahanId, unggahanId)),
+        ])
+        const alreadySet = new Set(existingCart.map((c) => c.productId))
+        const toInsert = marketed.filter((m) => !alreadySet.has(m.productId))
+        if (toInsert.length > 0) {
+          await tx.insert(unggahanCartProducts).values(
+            toInsert.map((m) => ({
+              id: nanoid(),
+              unggahanId,
+              productId: m.productId,
+            })),
+          )
+        }
       }
 
       await tx
@@ -1878,7 +2090,7 @@ export async function completeMobileUploadJob(
           failureCode: null,
           failureMessage: null,
           submissionSnapshot: nextSnapshot,
-          ...(row.platform === 'shopee' ? { cartConfirmed: true } : {}),
+          ...(confirmCartOnPublish ? { cartConfirmed: true } : {}),
           updatedAt: nowIso,
         })
         .where(eq(autoScheduleStages.id, stage.id))
@@ -1929,6 +2141,7 @@ export async function completeMobileUploadJob(
               .where(eq(unggahans.id, unggahanId))
           }
 
+          let commentStageId = existingCommentStage?.id ?? stage.id
           if (existingCommentStage) {
             await tx
               .update(autoScheduleStages)
@@ -1947,10 +2160,11 @@ export async function completeMobileUploadJob(
               })
               .where(eq(autoScheduleStages.id, existingCommentStage.id))
           } else {
+            const newCommentStageId = nanoid()
             await tx
               .insert(autoScheduleStages)
               .values({
-                id: nanoid(),
+                id: newCommentStageId,
                 queueId: row.id,
                 kind: 'comment',
                 status: 'completed',
@@ -1968,6 +2182,7 @@ export async function completeMobileUploadJob(
               .onConflictDoNothing({
                 target: [autoScheduleStages.queueId, autoScheduleStages.kind],
               })
+            commentStageId = newCommentStageId
           }
 
           await logMobileDeviceExecution(tx, {
@@ -1976,7 +2191,7 @@ export async function completeMobileUploadJob(
             deviceName: freshDevice.name,
             slotNumber: nextSnapshot.deviceSlotNumber ?? null,
             jobKind: 'mobile_comment',
-            targetId: existingCommentStage?.id ?? stage.id,
+            targetId: commentStageId,
             contentId: row.contentId,
             contentCode: contentMeta?.contentCode ?? null,
             platform: row.platform,
@@ -2005,6 +2220,7 @@ export async function completeMobileUploadJob(
             lastFailureScreenshotKey: uploadedCommentScreenshotKey ?? null,
           }
 
+          let commentStageId = existingCommentStage?.id ?? stage.id
           if (existingCommentStage) {
             await tx
               .update(autoScheduleStages)
@@ -2020,6 +2236,29 @@ export async function completeMobileUploadJob(
                 updatedAt: nowIso,
               })
               .where(eq(autoScheduleStages.id, existingCommentStage.id))
+          } else {
+            const newCommentStageId = nanoid()
+            await tx
+              .insert(autoScheduleStages)
+              .values({
+                id: newCommentStageId,
+                queueId: row.id,
+                kind: 'comment',
+                status: commentNextStatus,
+                method: 'auto',
+                providerId: 'mobile-mcp',
+                providerAccountId: freshDevice.id,
+                attemptNumber: nextAttemptNumber,
+                failureCode: commentFailureCode,
+                failureMessage: commentFailureMessage,
+                submissionSnapshot: commentSnapshot,
+                createdAt: nowIso,
+                updatedAt: nowIso,
+              })
+              .onConflictDoNothing({
+                target: [autoScheduleStages.queueId, autoScheduleStages.kind],
+              })
+            commentStageId = newCommentStageId
           }
 
           await tx.insert(publicationAttempts).values({
@@ -2038,7 +2277,7 @@ export async function completeMobileUploadJob(
             deviceName: freshDevice.name,
             slotNumber: nextSnapshot.deviceSlotNumber ?? null,
             jobKind: 'mobile_comment',
-            targetId: existingCommentStage?.id ?? stage.id,
+            targetId: commentStageId,
             contentId: row.contentId,
             contentCode: contentMeta?.contentCode ?? null,
             platform: row.platform,
@@ -2172,7 +2411,11 @@ export async function completeMobileUploadJob(
       unggahanId: null,
       failureScreenshotKey: nextSnapshot.lastFailureScreenshotKey ?? null,
     }
-  })
+    })
+  } catch (error) {
+    await cleanupUploadedKeys()
+    throw error
+  }
 }
 
 const METRICS_SYNC_MAX_ITEMS_PER_DEVICE = 3
@@ -2199,6 +2442,20 @@ export async function pollDueMobileMetricsSync(
 ): Promise<ClaimedMetricsSyncItem[]> {
   const uniqueSerials = [...new Set(idleSerials)]
   if (uniqueSerials.length === 0) return []
+
+  const [bridge] = await db
+    .select({ generation: workspaceBridges.generation, revokedAt: workspaceBridges.revokedAt })
+    .from(workspaceBridges)
+    .where(
+      and(
+        eq(workspaceBridges.id, scope.bridgeId),
+        eq(workspaceBridges.workspaceId, scope.workspaceId),
+      ),
+    )
+    .limit(1)
+  if (!bridge || bridge.revokedAt || bridge.generation !== scope.generation) {
+    throw new WorkspaceAccessError('Credential bridge tidak lagi berlaku')
+  }
 
   const devices = await db
     .select({
@@ -2331,14 +2588,19 @@ export async function pollDueMobileMetricsSync(
       lastSyncAttemptAt: unggahans.lastSyncAttemptAt,
       latestMeasuredAt: unggahans.latestMeasuredAt,
       username: accounts.username,
+      tiktokCartStatus: accounts.tiktokCartStatus,
     })
     .from(unggahans)
     .innerJoin(accounts, eq(accounts.id, unggahans.socialAccountId))
+    .innerJoin(contents, eq(contents.id, unggahans.contentId))
     .where(
       and(
         inArray(unggahans.platform, ['tiktok', 'instagram']),
         or(isNull(unggahans.providerId), ne(unggahans.providerId, 'buffer')),
         or(isNull(unggahans.lastSyncStatus), ne(unggahans.lastSyncStatus, 'syncing')),
+        isNull(accounts.archivedAt),
+        or(eq(accounts.workspaceId, scope.workspaceId), isNull(accounts.workspaceId)),
+        or(eq(contents.workspaceId, scope.workspaceId), isNull(contents.workspaceId)),
       ),
     )
 
@@ -2355,6 +2617,8 @@ export async function pollDueMobileMetricsSync(
     if (!/^https?:\/\//i.test(link)) continue
     const platform = row.platform === 'tiktok' ? 'tiktok' : row.platform === 'instagram' ? 'instagram' : null
     if (!platform) continue
+    // Skip views-sync cycles for TikTok Upload Saja accounts that cannot attach a yellow cart.
+    if (platform === 'tiktok' && row.tiktokCartStatus === 'not_ready') continue
     const identity = normalizeUsername(row.username)
     const bound =
       (row.socialAccountId ? slotByAccountId.get(row.socialAccountId) : undefined) ??
@@ -2450,6 +2714,20 @@ export async function completeMobileMetricsSync(
   },
   now = Date.now(),
 ): Promise<{ ok: true; updatedCount: number }> {
+  const [bridge] = await db
+    .select({ generation: workspaceBridges.generation, revokedAt: workspaceBridges.revokedAt })
+    .from(workspaceBridges)
+    .where(
+      and(
+        eq(workspaceBridges.id, scope.bridgeId),
+        eq(workspaceBridges.workspaceId, scope.workspaceId),
+      ),
+    )
+    .limit(1)
+  if (!bridge || bridge.revokedAt || bridge.generation !== scope.generation) {
+    throw new WorkspaceAccessError('Credential bridge tidak lagi berlaku')
+  }
+
   const [device] = await db
     .select({ id: workspaceDevices.id })
     .from(workspaceDevices)
@@ -2478,10 +2756,12 @@ export async function completeMobileMetricsSync(
     db
       .select({ accountId: devicePlatformAccountSlots.accountId })
       .from(devicePlatformAccountSlots)
+      .innerJoin(accounts, eq(accounts.id, devicePlatformAccountSlots.accountId))
       .where(
         and(
           eq(devicePlatformAccountSlots.workspaceId, scope.workspaceId),
           eq(devicePlatformAccountSlots.deviceId, device.id),
+          isNull(accounts.archivedAt),
         ),
       ),
   ])
@@ -2499,7 +2779,17 @@ export async function completeMobileMetricsSync(
           })
           .from(unggahans)
           .innerJoin(accounts, eq(accounts.id, unggahans.socialAccountId))
-          .where(inArray(unggahans.id, ids))
+          .innerJoin(contents, eq(contents.id, unggahans.contentId))
+          .where(
+            and(
+              inArray(unggahans.id, ids),
+              inArray(unggahans.platform, ['tiktok', 'instagram']),
+              or(isNull(unggahans.providerId), ne(unggahans.providerId, 'buffer')),
+              isNull(accounts.archivedAt),
+              or(eq(accounts.workspaceId, scope.workspaceId), isNull(accounts.workspaceId)),
+              or(eq(contents.workspaceId, scope.workspaceId), isNull(contents.workspaceId)),
+            ),
+          )
       : []
   const allowedIds = new Set(
     existingRows
@@ -3128,6 +3418,7 @@ export async function handleMobileUploadJobsRequest(
     now?: () => number
     storageReady?: () => boolean
     storeScreenshot?: (key: string, bytes: Uint8Array, contentType: string) => Promise<void>
+    deleteScreenshot?: (key: string) => Promise<void>
   },
 ): Promise<Response> {
   try {
@@ -3143,6 +3434,14 @@ export async function handleMobileUploadJobsRequest(
     const payload = parsed.data
 
     if (payload.action === 'poll_due_jobs') {
+      if (payload.connectorBundleSha256) {
+        await recordConnectorBridgeRuntime(
+          db,
+          scope.bridgeId,
+          payload.connectorBundleSha256,
+          now,
+        ).catch(() => {})
+      }
       const [jobs, calibration] = await Promise.all([
         pollDueMobileUploadJobs(db, scope, payload.onlineSerials, now, payload.deviceTelemetry),
         getMobileCalibrationConfig(db),
@@ -3178,6 +3477,7 @@ export async function handleMobileUploadJobsRequest(
     const result = await completeMobileUploadJob(db, scope, payload, now, {
       storageReady: deps?.storageReady,
       storeScreenshot: deps?.storeScreenshot,
+      deleteScreenshot: deps?.deleteScreenshot,
     })
     return NextResponse.json(result, { headers: PRIVATE_NO_STORE })
   } catch (error) {

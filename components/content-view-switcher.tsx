@@ -1,11 +1,23 @@
 'use client'
 
-import { useMemo, useState } from 'react'
-import { Search, TriangleAlertIcon } from 'lucide-react'
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import dynamic from 'next/dynamic'
+import {
+  CalendarClockIcon,
+  CalendarRangeIcon,
+  ImageIcon,
+  Search,
+  ShoppingBagIcon,
+  TableIcon,
+  TriangleAlertIcon,
+} from 'lucide-react'
 import { Badge } from '@/components/reui/badge'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { MobileNavigationTitle } from '@/components/mobile-navigation'
-import { useUploadFailureAlerts } from '@/components/mobile-upload-failure-notifications'
+import {
+  MOBILE_FAILURE_OPEN_EVENT,
+  useUploadFailureAlerts,
+} from '@/components/mobile-upload-failure-notifications'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -15,22 +27,53 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { Skeleton } from '@/components/ui/skeleton'
 import { collectIssueContentIds } from '@/lib/mobile-upload-alert-types'
 import { CREATION_METHOD_LABELS, type CreationMethod } from '@/lib/photos'
 import { mergeTagSuggestions } from '@/lib/tags'
-import { ContentAlbumView } from './content-album-view'
-import { ContentTableView } from './content-table-view'
+import { ContentAlbumView, type OpenContentRequest } from './content-album-view'
 import { type ContentItem } from './content-grid'
 import { type UploadableProduct } from './content-upload-sheet'
 import type { WorkspaceRow } from '@/lib/workspace-rows'
 import type { WorkspaceRowView } from '@/lib/workspace-server'
 import type { SourceUpload } from './auto-schedule-types'
 
-interface ContentViewSwitcherProps {
+function TabPanelSkeleton() {
+  return (
+    <div className="flex flex-col gap-3">
+      <Skeleton className="h-10 w-full" />
+      <Skeleton className="h-64 w-full" />
+    </div>
+  )
+}
+
+const ContentTableView = dynamic(
+  () => import('./content-table-view').then((mod) => mod.ContentTableView),
+  { ssr: false, loading: () => <TabPanelSkeleton /> },
+)
+const MobileWeeklyPlannerPanel = dynamic(
+  () => import('./mobile-weekly-planner-dialog').then((mod) => mod.MobileWeeklyPlannerPanel),
+  { ssr: false, loading: () => <TabPanelSkeleton /> },
+)
+const MobileScheduleTimelinePanel = dynamic(
+  () => import('./mobile-schedule-timeline-sheet').then((mod) => mod.MobileScheduleTimelinePanel),
+  { ssr: false, loading: () => <TabPanelSkeleton /> },
+)
+const TikTokCartSchedulePanel = dynamic(
+  () => import('./tiktok-cart-schedule-sheet').then((mod) => mod.TikTokCartSchedulePanel),
+  { ssr: false, loading: () => <TabPanelSkeleton /> },
+)
+
+type ContentPageTab = 'album' | 'table' | 'calendar' | 'tiktok-cart'
+type CalendarSubTab = 'planner' | 'timeline'
+
+export interface ContentViewSwitcherProps {
   contents: ContentItem[]
   products: UploadableProduct[]
   /** ?item= deep link — the album view auto-opens that item's preview. */
   initialItemId?: string | null
+  /** Server-prefetched count of TikTok uploads ready for cart scheduling so the tab badge paints immediately. */
+  initialTiktokReadyCount?: number
   /**
    * Page-level controls (+ New Content, Caption Template) rendered on the same
    * row as the view switcher and filters. Passed in rather than rendered above
@@ -69,8 +112,39 @@ interface ContentViewSwitcherProps {
 // The filter bar shares the tab row (pinned right) so BOTH views consume
 // the same slice — filtering and registry-name resolution (ADR-0001)
 // happen once here, not inside each view.
-export function ContentViewSwitcher({ contents, products, initialItemId, headerActions, title, workspace, canEdit, canManage = false }: ContentViewSwitcherProps) {
-  const [activeTab, setActiveTab] = useState<'album' | 'table'>('album')
+export function ContentViewSwitcher({
+  contents,
+  products,
+  initialItemId,
+  initialTiktokReadyCount = 0,
+  headerActions,
+  title,
+  workspace,
+  canEdit,
+  canManage = false,
+}: ContentViewSwitcherProps) {
+  const [activeTab, setActiveTab] = useState<ContentPageTab>('album')
+  const [calendarSubTab, setCalendarSubTab] = useState<CalendarSubTab>('planner')
+  const [tiktokReadyCountOverride, setTiktokReadyCountOverride] = useState<{
+    base: number
+    value: number
+  } | null>(null)
+  const tiktokReadyCount =
+    tiktokReadyCountOverride && tiktokReadyCountOverride.base === initialTiktokReadyCount
+      ? tiktokReadyCountOverride.value
+      : initialTiktokReadyCount
+  const handleTiktokReadyCountChange = useCallback(
+    (count: number) => {
+      setTiktokReadyCountOverride((prev) =>
+        prev && prev.base === initialTiktokReadyCount && prev.value === count
+          ? prev
+          : { base: initialTiktokReadyCount, value: count },
+      )
+    },
+    [initialTiktokReadyCount],
+  )
+  const [pendingOpenRequest, setPendingOpenRequest] = useState<OpenContentRequest | null>(null)
+  const openNonceRef = useRef(0)
   const [search, setSearch] = useState('')
   const [brandFilter, setBrandFilter] = useState('all')
   const [picFilter, setPicFilter] = useState('all')
@@ -138,28 +212,39 @@ export function ContentViewSwitcher({ contents, products, initialItemId, headerA
     return { counts, unset }
   }, [contents])
 
-  const filtered = useMemo(() => {
+  const resolvedContents = useMemo(() => {
     const productById = new Map(products.map((product) => [product.id, product]))
-    const q = search.trim().toLowerCase()
-    return contents
-      .map((photo) => ({
+    return contents.map((photo) => {
+      const resolvedProducts = photo.products.map((ref) => {
+        const live = ref.productId ? productById.get(ref.productId) : undefined
+        return live ? { ...ref, productName: live.name, brand: live.brand } : ref
+      })
+      const item: ContentItem = {
         ...photo,
         // Registry names win over link-time snapshots (ADR-0001 display rule),
         // resolved per featured-product row; [0] drives labels/badges.
-        products: photo.products.map((ref) => {
-          const live = ref.productId ? productById.get(ref.productId) : undefined
-          return live ? { ...ref, productName: live.name, brand: live.brand } : ref
-        }),
-      }))
-      .filter((p) => {
-        // Search covers ID Content, judul, plus EVERY product's brand & name.
-        const haystack = [
-          p.contentCode ?? '',
-          p.judul ?? '',
-          ...p.products.flatMap((r) => [r.brand, r.productName]),
-        ]
-          .join(' ')
-          .toLowerCase()
+        products: resolvedProducts,
+      }
+      // Search covers ID Content, judul, plus EVERY product's brand & name.
+      // Precomputed here so typing in search does not rebuild product maps/arrays.
+      const haystack = [
+        item.contentCode ?? '',
+        item.judul ?? '',
+        ...resolvedProducts.flatMap((r) => [r.brand, r.productName]),
+      ]
+        .join(' ')
+        .toLowerCase()
+      return { item, haystack }
+    })
+  }, [contents, products])
+
+  const deferredSearch = useDeferredValue(search)
+
+  const filtered = useMemo(() => {
+    const q = deferredSearch.trim().toLowerCase()
+    const tagFilterLower = tagFilter === 'all' ? '' : tagFilter.toLowerCase()
+    return resolvedContents
+      .filter(({ item: p, haystack }) => {
         const matchSearch = !q || haystack.includes(q)
         const primary = p.products[0]
         const matchBrand = brandFilter === 'all' || primary?.brand === brandFilter
@@ -177,11 +262,12 @@ export function ContentViewSwitcher({ contents, products, initialItemId, headerA
         // same rule `normalizeTags` applies when storing them.
         const matchTag =
           tagFilter === 'all' ||
-          (p.tags ?? []).some((t) => t.toLowerCase() === tagFilter.toLowerCase())
+          (p.tags ?? []).some((t) => t.toLowerCase() === tagFilterLower)
         const matchStatus = statusFilter === 'all' || issueContentIds.has(p.id)
         return matchSearch && matchBrand && matchPic && matchMethod && matchTag && matchStatus
       })
-  }, [contents, products, search, brandFilter, picFilter, methodFilter, tagFilter, statusFilter, issueContentIds])
+      .map(({ item }) => item)
+  }, [resolvedContents, deferredSearch, brandFilter, picFilter, methodFilter, tagFilter, statusFilter, issueContentIds])
 
   const hasFilter =
     search.trim() !== '' ||
@@ -191,71 +277,155 @@ export function ContentViewSwitcher({ contents, products, initialItemId, headerA
     tagFilter !== 'all' ||
     statusFilter !== 'all'
 
-  const resetFilters = () => {
+  const resetFilters = useCallback(() => {
     setSearch('')
     setBrandFilter('all')
     setPicFilter('all')
     setMethodFilter('all')
     setTagFilter('all')
     setStatusFilter('all')
-  }
+  }, [])
+
+  const filteredIdsRef = useRef<Set<string>>(new Set())
+  const hasFilterRef = useRef(false)
+
+  useEffect(() => {
+    filteredIdsRef.current = new Set(filtered.map((item) => item.id))
+    hasFilterRef.current = hasFilter
+  }, [filtered, hasFilter])
+
+  const openContentInWorkspace = useCallback(
+    (contentId: string) => {
+      if (!filteredIdsRef.current.has(contentId) && hasFilterRef.current) {
+        resetFilters()
+      }
+      setActiveTab('album')
+      openNonceRef.current += 1
+      setPendingOpenRequest({ contentId, nonce: openNonceRef.current })
+    },
+    [resetFilters],
+  )
+
+  useEffect(() => {
+    const onOpenFailed = (event: Event) => {
+      const detail = (event as CustomEvent<{ contentId?: string }>).detail
+      const contentId = detail?.contentId
+      if (!contentId) return
+      openContentInWorkspace(contentId)
+    }
+    window.addEventListener(MOBILE_FAILURE_OPEN_EVENT, onOpenFailed)
+    return () => window.removeEventListener(MOBILE_FAILURE_OPEN_EVENT, onOpenFailed)
+  }, [openContentInWorkspace])
+
+  const consumeOpenRequest = useCallback((nonce: number) => {
+    setPendingOpenRequest((current) => (current?.nonce === nonce ? null : current))
+  }, [])
+
+  const showingContentViews = activeTab === 'album' || activeTab === 'table'
 
   return (
-    <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as 'album' | 'table')} className="w-full">
-      {/* One control row: page title, view switcher, filters, page actions.
-          Wraps rather than scrolling, so nothing is clipped on a narrow window. */}
+    <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as ContentPageTab)} className="w-full gap-4">
+      {/* Row 1: Page title + failure badge + 4 separate pill tabs (Galeri, Tabel, Kalender, Keranjang TikTok) + right actions. */}
       <div className="flex flex-wrap items-center gap-3">
         {title && (
-          <div className="flex w-full items-center justify-between gap-3 md:w-auto">
-            <div className="flex items-center gap-2">
-              <h2 className="shrink-0 text-2xl font-semibold tracking-tight"><MobileNavigationTitle>{title}</MobileNavigationTitle></h2>
-              {failedCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setStatusFilter((current) => (current === 'failed' ? 'all' : 'failed'))}
-                  aria-pressed={statusFilter === 'failed'}
-                  className="inline-flex cursor-pointer items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-full"
-                  title="Filter konten yang gagal unggah atau perlu dicek di HP"
+          <div className="flex items-center gap-2">
+            <h2 className="shrink-0 text-2xl font-semibold tracking-tight"><MobileNavigationTitle>{title}</MobileNavigationTitle></h2>
+            {failedCount > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (!showingContentViews) {
+                    setActiveTab('album')
+                    setStatusFilter('failed')
+                  } else {
+                    setStatusFilter((current) => (current === 'failed' ? 'all' : 'failed'))
+                  }
+                }}
+                aria-pressed={showingContentViews && statusFilter === 'failed'}
+                className="inline-flex cursor-pointer items-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                title="Filter konten yang gagal unggah atau perlu dicek di HP"
+              >
+                <Badge
+                  variant={showingContentViews && statusFilter === 'failed' ? 'destructive' : 'destructive-light'}
+                  size="sm"
+                  className="gap-1"
                 >
-                  <Badge
-                    variant={statusFilter === 'failed' ? 'destructive' : 'destructive-light'}
-                    size="sm"
-                    className="gap-1"
-                  >
-                    <TriangleAlertIcon className="size-3" aria-hidden="true" />
-                    {failedCount} Gagal Upload
-                  </Badge>
-                </button>
-              )}
-            </div>
+                  <TriangleAlertIcon className="size-3" aria-hidden="true" />
+                  {failedCount} Gagal Upload
+                </Badge>
+              </button>
+            )}
           </div>
         )}
-        {/* Icons only: the labels cost width the Workspace needs, and the two
-            glyphs are unambiguous once seen. Each keeps an accessible name. */}
-        <TabsList className="grid w-[88px] shrink-0 grid-cols-2">
-          <TabsTrigger value="album" aria-label="Gallery" title="Gallery" className="flex items-center justify-center">
-            {/* Album icon */}
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
-              <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
-              <circle cx="9" cy="9" r="2" />
-              <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
-            </svg>
-          </TabsTrigger>
-          <TabsTrigger value="table" aria-label="List" title="List" className="flex items-center justify-center">
-            {/* List/Table icon */}
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
-              <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
-              <line x1="7" x2="17" y1="8" y2="8" />
-              <line x1="7" x2="17" y1="12" y2="12" />
-              <line x1="7" x2="12" y1="16" y2="16" />
-            </svg>
-          </TabsTrigger>
-        </TabsList>
 
-        {/* No `ml-auto`: the filters sit immediately right of the view switcher,
-            so the row reads as one control strip instead of two clusters with a
-            gap in the middle. The page action keeps `ml-auto` and stays on the
-            right edge. */}
+        <div
+          role="tablist"
+          aria-label="Tampilan Content"
+          className="flex flex-wrap items-center gap-1.5"
+        >
+          <Button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'album'}
+            size="sm"
+            variant={activeTab === 'album' ? 'default' : 'outline'}
+            className="h-8 rounded-full px-3 text-xs font-medium"
+            onClick={() => setActiveTab('album')}
+          >
+            <ImageIcon className="size-3.5" aria-hidden="true" />
+            <span>Galeri</span>
+          </Button>
+          <Button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'table'}
+            size="sm"
+            variant={activeTab === 'table' ? 'default' : 'outline'}
+            className="h-8 rounded-full px-3 text-xs font-medium"
+            onClick={() => setActiveTab('table')}
+          >
+            <TableIcon className="size-3.5" aria-hidden="true" />
+            <span>Tabel</span>
+          </Button>
+          <Button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'calendar'}
+            size="sm"
+            variant={activeTab === 'calendar' ? 'default' : 'outline'}
+            className="h-8 rounded-full px-3 text-xs font-medium"
+            onClick={() => setActiveTab('calendar')}
+          >
+            <CalendarRangeIcon className="size-3.5" aria-hidden="true" />
+            <span>Kalender</span>
+          </Button>
+          <Button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'tiktok-cart'}
+            size="sm"
+            variant={activeTab === 'tiktok-cart' ? 'default' : 'outline'}
+            className="h-8 rounded-full px-3 text-xs font-medium"
+            onClick={() => setActiveTab('tiktok-cart')}
+          >
+            <ShoppingBagIcon className="size-3.5" aria-hidden="true" />
+            <span>Keranjang TikTok</span>
+            {tiktokReadyCount > 0 && (
+              <Badge
+                variant={activeTab === 'tiktok-cart' ? 'secondary' : 'warning-light'}
+                size="xs"
+              >
+                {tiktokReadyCount}
+              </Badge>
+            )}
+          </Button>
+        </div>
+
+        {headerActions && <div className="ml-auto flex shrink-0 items-center gap-2">{headerActions}</div>}
+      </div>
+
+      {/* Row 2: Search & filter bar directly underneath for Galeri and Tabel views. */}
+      {showingContentViews && (
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -263,7 +433,7 @@ export function ContentViewSwitcher({ contents, products, initialItemId, headerA
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Cari ID Content, produk..."
-              className="w-44 pl-9"
+              className="w-52 pl-9"
             />
           </div>
           <Select value={brandFilter} onValueChange={setBrandFilter}>
@@ -336,7 +506,7 @@ export function ContentViewSwitcher({ contents, products, initialItemId, headerA
             </Select>
           )}
           <Select value={statusFilter} onValueChange={(value) => setStatusFilter(value as 'all' | 'failed')}>
-            <SelectTrigger className="w-[164px]">
+            <SelectTrigger className="w-[144px]">
               <SelectValue placeholder="Status unggah" />
             </SelectTrigger>
             <SelectContent>
@@ -350,27 +520,66 @@ export function ContentViewSwitcher({ contents, products, initialItemId, headerA
             </Button>
           )}
         </div>
+      )}
 
-        {/* OUTSIDE the filter block, and that is the point: `ml-auto` pushes to
-            the end of its own flex PARENT. Inside the block it only reached the
-            block's right edge, which sits mid-row — measured, the button ended
-            at 903px in a 1440px window. As a sibling it takes the row's real
-            right edge. */}
-        {headerActions && <div className="ml-auto flex shrink-0 items-center gap-2">{headerActions}</div>}
-      </div>
-
-      <TabsContent value="album" className="mt-4">
+      <TabsContent value="album" className="mt-1">
         <ContentAlbumView
           photos={filtered}
           autoOpenItemId={initialItemId}
+          openRequest={pendingOpenRequest}
+          onOpenRequestConsumed={consumeOpenRequest}
           workspace={workspace}
           canEdit={canEdit}
           canManage={canManage}
         />
       </TabsContent>
 
-      <TabsContent value="table" className="mt-4">
+      <TabsContent value="table" className="mt-1">
         <ContentTableView contents={filtered} />
+      </TabsContent>
+
+      <TabsContent value="calendar" className="mt-1">
+        <Tabs
+          value={calendarSubTab}
+          onValueChange={(value) => setCalendarSubTab(value as CalendarSubTab)}
+          className="flex flex-col gap-4"
+        >
+          <TabsList variant="line">
+            <TabsTrigger value="planner" className="gap-1.5">
+              <CalendarRangeIcon className="size-3.5" aria-hidden="true" />
+              Planner Mingguan HP
+            </TabsTrigger>
+            <TabsTrigger value="timeline" className="gap-1.5">
+              <CalendarClockIcon className="size-3.5" aria-hidden="true" />
+              Jadwal &amp; Riwayat HP
+            </TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="planner">
+            <MobileWeeklyPlannerPanel
+              canEdit={canEdit}
+              active={activeTab === 'calendar' && calendarSubTab === 'planner'}
+              inline
+              onOpenContent={openContentInWorkspace}
+            />
+          </TabsContent>
+
+          <TabsContent value="timeline">
+            <MobileScheduleTimelinePanel
+              canEdit={canEdit}
+              active={activeTab === 'calendar' && calendarSubTab === 'timeline'}
+            />
+          </TabsContent>
+        </Tabs>
+      </TabsContent>
+
+      <TabsContent value="tiktok-cart" className="mt-1">
+        <TikTokCartSchedulePanel
+          canEdit={canEdit}
+          active={activeTab === 'tiktok-cart'}
+          inline
+          onReadyCountChange={handleTiktokReadyCountChange}
+        />
       </TabsContent>
     </Tabs>
   )

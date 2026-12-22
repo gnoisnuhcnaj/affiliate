@@ -18,7 +18,7 @@ import { createInventoryCredentialStore } from '../../connector/core/inventory-c
 import { createWorkspaceInventoryClient } from '../../connector/core/workspace-inventory.ts'
 import { createAdbCommandRunner, createMobileMediaStager, sweepStaleLocalStaging } from '../../connector/core/mobile-media-transfer.ts'
 import { probeAndroidDeviceTelemetry, readAndroidClipboardText, sweepOrphanRemoteUploadDirs, wakeAndPrepareAndroidDevice } from '../../connector/core/mobile-device-health.ts'
-import { captureMobileFailureScreenshot, createDefaultDeviceAccountChecker, createDefaultMobileMcpUploadDriver, createDefaultMobileMetricsReader, createSerializedMobileToolTransport, createSharedNativeMcp } from '../../connector/core/mobile-platform-uploader.ts'
+import { captureAdbFailureScreenshot, createDefaultDeviceAccountChecker, createDefaultMobileMcpUploadDriver, createDefaultMobileMetricsReader, createSerializedMobileToolTransport, createSharedNativeMcp } from '../../connector/core/mobile-platform-uploader.ts'
 import { createMobileUploadJobsClient, createMultiDeviceUploadScheduler } from '../../connector/core/mobile-upload-scheduler.ts'
 import { checkAndApplyConnectorUpdate } from '../../connector/core/connector-auto-updater.ts'
 import { cachedAdb, installAdb } from './managed-adb.mjs'
@@ -42,9 +42,10 @@ const platformToolsTerms = 'https://developer.android.com/studio/terms'
 const require = createRequire(path.join(app.getAppPath(), 'package.json'))
 
 let tray, runner, mcp, active, timer, root, adbExecutable, sessionAbort
-let readyForExit = false, stopping = false, operationBusy = false, status = 'Belum berjalan'
+let readyForExit = false, exiting = false, stopping = false, operationBusy = false, status = 'Belum berjalan'
 let nativeMcp, nativeRunner, nativeTimer, nativeAbort, nativeStatus
-let autoUploadScheduler, autoUploadMcp, autoUploadTimer, autoUploadAbort, autoUploadPowerBlockerId
+let autoUploadScheduler, autoUploadMcp, autoUploadTimer, autoUploadAttachRetryTimer, autoUploadConsecutiveErrors = 0, autoUploadAbort, autoUploadPowerBlockerId
+let autoUploadParentSignal, autoUploadParentAbortHandler
 let manualPaused = false, plugAndPlayTimer, connectorUpdateTimer, connectorUpdateInFlight = false
 
 function validateOrigin(value) {
@@ -444,7 +445,11 @@ async function nativeTick() {
       if (report.status === 'acknowledged') {
         status = 'Siap otomatis · Kontrol Agent aktif · perintah selesai'
         updateTray()
-      } else if (!status.includes('mengunggah')) {
+      } else if (
+        !status.includes('mengunggah') &&
+        !status.includes('Auto Upload tertunda') &&
+        !status.includes('Auto Upload mencoba ulang')
+      ) {
         status = 'Siap otomatis · Kontrol Agent & Auto Upload aktif'
         updateTray()
       }
@@ -512,11 +517,27 @@ async function startNativeControl() {
     await candidate.start(signal)
     nativeRunner = candidate
     await startNativeStatusHeartbeat(saved, origin)
+    let autoUploadAttached = true
+    let autoUploadAttachError = undefined
     if (typeof attachAutoUploadToSharedMcp === 'function') {
-      await attachAutoUploadToSharedMcp(sharedNative, saved, origin, workspaceDir, signal).catch(() => {})
+      try {
+        await attachAutoUploadToSharedMcp(sharedNative, saved, origin, workspaceDir, signal)
+      } catch (error) {
+        autoUploadAttached = false
+        autoUploadAttachError = error
+      }
     }
     started = true
-    status = 'Siap otomatis · Kontrol Agent & Auto Upload aktif'; updateTray()
+    status = autoUploadAttached
+      ? 'Siap otomatis · Kontrol Agent & Auto Upload aktif'
+      : `Siap otomatis · Kontrol Agent aktif · Auto Upload tertunda (${connectorDiagnostic(autoUploadAttachError).message})`
+    updateTray()
+    if (!autoUploadAttached && typeof scheduleAutoUploadAttachRetry === 'function') {
+      scheduleAutoUploadAttachRetry(sharedNative, saved, origin, workspaceDir, signal)
+    }
+    if (typeof scheduleConnectorAutoUpdate === 'function' && (typeof connectorUpdateTimer === 'undefined' || !connectorUpdateTimer)) {
+      scheduleConnectorAutoUpdate(10 * 60_000)
+    }
     void nativeTick()
   } finally {
     if (!started) {
@@ -567,18 +588,70 @@ function parseAutoUploadAndroidDevices(result) {
     }))
 }
 
+function scheduleAutoUploadAttachRetry(sharedNative, saved, origin, workspaceDir, signal, attempt = 0) {
+  if (!nativeControlMode || stopping || readyForExit || exiting || !nativeRunner || autoUploadScheduler || signal?.aborted) {
+    return
+  }
+  clearTimeout(autoUploadAttachRetryTimer)
+  const delayMs = Math.min(60_000, 15_000 * Math.pow(2, Math.min(attempt, 2)))
+  autoUploadAttachRetryTimer = setTimeout(() => {
+    autoUploadAttachRetryTimer = undefined
+    if (!nativeControlMode || stopping || readyForExit || exiting || !nativeRunner || autoUploadScheduler || signal?.aborted) {
+      return
+    }
+    void attachAutoUploadToSharedMcp(sharedNative, saved, origin, workspaceDir, signal)
+      .then(() => {
+        if (!stopping && !signal?.aborted && autoUploadScheduler) {
+          status = 'Siap otomatis · Kontrol Agent & Auto Upload aktif'
+          updateTray()
+        }
+      })
+      .catch((error) => {
+        if (!stopping && !signal?.aborted && nativeRunner && !autoUploadScheduler) {
+          status = `Siap otomatis · Kontrol Agent aktif · Auto Upload tertunda (${connectorDiagnostic(error).message})`
+          updateTray()
+          scheduleAutoUploadAttachRetry(sharedNative, saved, origin, workspaceDir, signal, attempt + 1)
+        }
+      })
+  }, delayMs)
+}
+
 async function autoUploadTick() {
   const scheduler = autoUploadScheduler
   const abort = autoUploadAbort
   if (!scheduler || !abort || stopping) return
   try {
     await scheduler.runTick(abort.signal)
+    if (autoUploadConsecutiveErrors > 0) {
+      autoUploadConsecutiveErrors = 0
+      if (!stopping && scheduler.activeSerials().length === 0) {
+        status = 'Siap otomatis · Kontrol Agent & Auto Upload aktif'
+        updateTray()
+      }
+    }
   } catch (error) {
     if (!stopping && !abort.signal.aborted) {
-      status = connectorDiagnostic(error).message
-      await stop(false)
-      if (!stopping && !(typeof manualPaused === 'boolean' && manualPaused) && typeof schedulePlugAndPlayWatch === 'function') {
-        schedulePlugAndPlayWatch(5000)
+      autoUploadConsecutiveErrors += 1
+      const activeCount = scheduler.activeSerials().length
+      const errMsg = error instanceof Error ? error.message : ''
+      const isFatalSessionError =
+        /\bHTTP\s+(?:401|403)\b/i.test(errMsg) || /closed|not ready|transport failed/i.test(errMsg)
+      // Never tear down the shared session on transient HTTP/network poll blips or while phones are actively uploading.
+      if (isFatalSessionError && activeCount === 0) {
+        status = connectorDiagnostic(error).message
+        await stop(false)
+        if (!stopping && !(typeof manualPaused === 'boolean' && manualPaused) && typeof schedulePlugAndPlayWatch === 'function') {
+          schedulePlugAndPlayWatch(5000)
+        }
+        return
+      }
+      if (activeCount === 0) {
+        status = `Siap otomatis · Auto Upload mencoba ulang (${connectorDiagnostic(error).message})`
+        updateTray()
+      }
+      const backoffMs = Math.min(60_000, 15_000 * Math.pow(2, Math.min(autoUploadConsecutiveErrors - 1, 2)))
+      if (autoUploadScheduler === scheduler && !stopping && !abort.signal.aborted) {
+        autoUploadTimer = setTimeout(() => { void autoUploadTick() }, backoffMs)
       }
     }
     return
@@ -591,12 +664,24 @@ async function autoUploadTick() {
 async function stopAutoUploadInternal(waitForActive = true) {
   clearTimeout(autoUploadTimer)
   autoUploadTimer = undefined
+  clearTimeout(autoUploadAttachRetryTimer)
+  autoUploadAttachRetryTimer = undefined
+  autoUploadConsecutiveErrors = 0
+  if (autoUploadParentSignal && autoUploadParentAbortHandler) {
+    autoUploadParentSignal.removeEventListener('abort', autoUploadParentAbortHandler)
+  }
+  autoUploadParentSignal = undefined
+  autoUploadParentAbortHandler = undefined
   const scheduler = autoUploadScheduler
   autoUploadScheduler = undefined
   scheduler?.stop()
+  if (!waitForActive) {
+    autoUploadAbort?.abort()
+    autoUploadAbort = undefined
+  }
+  if (waitForActive && scheduler) await scheduler.waitForIdle().catch(() => {})
   autoUploadAbort?.abort()
   autoUploadAbort = undefined
-  if (waitForActive && scheduler) await scheduler.waitForIdle().catch(() => {})
   if (
     autoUploadPowerBlockerId !== undefined &&
     typeof powerSaveBlocker !== 'undefined' &&
@@ -624,6 +709,8 @@ async function attachAutoUploadToSharedMcp(sharedNative, saved, origin, _workspa
 
   const abort = autoUploadAbort = new AbortController()
   const onParentAbort = () => abort.abort(signal?.reason)
+  autoUploadParentSignal = signal
+  autoUploadParentAbortHandler = onParentAbort
   if (signal) {
     if (signal.aborted) abort.abort(signal.reason)
     else signal.addEventListener('abort', onParentAbort, { once: true })
@@ -647,12 +734,21 @@ async function attachAutoUploadToSharedMcp(sharedNative, saved, origin, _workspa
     )
 
     const inventoryClient = createWorkspaceInventoryClient(origin, saved.bridgeId, fetch, 'internal')
+    let runningBundleSha256 = undefined
+    try {
+      const bundleDirName = customerStatus ? 'dist-customer' : nativeControlBuild ? 'dist-native-control' : 'dist'
+      const runningBundlePath = path.join(app.getAppPath(), bundleDirName, 'main.cjs')
+      runningBundleSha256 = createHash('sha256').update(await readFile(runningBundlePath)).digest('hex')
+    } catch {
+      // Dev mode or non-bundled launch omits bundle hash reporting.
+    }
     let latestMobileCalibration = undefined
     const getCalibration = () => latestMobileCalibration
     const jobsClient = createMobileUploadJobsClient({
       origin,
       credential: saved.token,
       fetch,
+      connectorBundleSha256: runningBundleSha256,
       onCalibration: (nextCalibration) => {
         latestMobileCalibration = nextCalibration
       },
@@ -664,8 +760,10 @@ async function attachAutoUploadToSharedMcp(sharedNative, saved, origin, _workspa
       runAdb,
       fetch,
     })
+    const captureFailureScreenshot = (serial) => captureAdbFailureScreenshot(adbExecutable, serial)
     const uploadDriver = createDefaultMobileMcpUploadDriver(invokeTool, {
       readDeviceClipboard: (serial, clipSignal) => readAndroidClipboardText(runAdb, serial, clipSignal),
+      captureFailureScreenshot,
       getCalibration,
     })
     const metricsReader = createDefaultMobileMetricsReader(invokeTool, { getCalibration })
@@ -693,7 +791,7 @@ async function attachAutoUploadToSharedMcp(sharedNative, saved, origin, _workspa
           checkStorage: false,
           signal: prepSignal,
         }),
-      captureFallbackScreenshot: (serial) => captureMobileFailureScreenshot(invokeTool, serial),
+      captureFallbackScreenshot: captureFailureScreenshot,
       onStatusChange: (nextStatus) => {
         if (!stopping && autoUploadScheduler === candidate && nextStatus.includes('mengunggah')) {
           status = `Siap otomatis · ${nextStatus}`
@@ -747,17 +845,25 @@ async function stop(waitForActive = true) {
   stopping = true; clearTimeout(plugAndPlayTimer); plugAndPlayTimer = undefined
   clearTimeout(connectorUpdateTimer); connectorUpdateTimer = undefined
   sessionAbort?.abort(); clearTimeout(timer); runner?.stop(); runner = undefined
-  // Native control shares the stop switch: abort polling, close the native transport and the
-  // status-only readback. Receipts and an uncertain host lock are deliberately preserved.
-  nativeAbort?.abort(); nativeAbort = undefined; clearTimeout(nativeTimer); nativeTimer = undefined
+  // Native control shares the stop switch: wait for active auto-upload workers before closing
+  // the shared native transport so in-flight jobs can finish cleanly. Receipts and an uncertain
+  // host lock are deliberately preserved.
+  clearTimeout(nativeTimer); nativeTimer = undefined
   nativeRunner = undefined
+  if (!waitForActive) {
+    nativeAbort?.abort(); nativeAbort = undefined
+  }
+  if (typeof stopAutoUploadInternal === 'function') await stopAutoUploadInternal(waitForActive)
+  nativeAbort?.abort(); nativeAbort = undefined
   const statusState = nativeStatus; nativeStatus = undefined
   if (statusState) { clearTimeout(statusState.timer); await statusState.readback.close().catch(() => {}) }
   await nativeMcp?.close(); nativeMcp = undefined
-  if (typeof stopAutoUploadInternal === 'function') await stopAutoUploadInternal(waitForActive)
   await mcp?.close(); mcp = undefined
   if (waitForActive) await active?.catch(() => {})
   stopping = false; updateTray()
+  if (!readyForExit && !exiting && !connectorUpdateTimer && typeof scheduleConnectorAutoUpdate === 'function') {
+    scheduleConnectorAutoUpdate(10 * 60_000)
+  }
 }
 
 function guarded(fn) {
@@ -775,12 +881,14 @@ function guarded(fn) {
 }
 
 function scheduleConnectorAutoUpdate(delayMs = 10 * 60_000) {
-  if (!nativeControlMode || !app.isPackaged || stopping || readyForExit) return
+  if (!nativeControlMode || !app.isPackaged || stopping || readyForExit || exiting) return
   clearTimeout(connectorUpdateTimer)
   connectorUpdateTimer = setTimeout(() => {
     connectorUpdateTimer = undefined
     void runConnectorAutoUpdate(false).finally(() => {
-      if (!stopping && !readyForExit) scheduleConnectorAutoUpdate(10 * 60_000)
+      if (!stopping && !readyForExit && !exiting && !connectorUpdateTimer) {
+        scheduleConnectorAutoUpdate(10 * 60_000)
+      }
     })
   }, delayMs)
 }
@@ -1073,7 +1181,7 @@ function updateTray() {
 }
 
 app.on('window-all-closed', () => {})
-app.on('before-quit', event => { if (!readyForExit) { event.preventDefault(); manualPaused = true; void stop().finally(() => { readyForExit = true; app.quit() }) } })
+app.on('before-quit', event => { if (!readyForExit) { event.preventDefault(); exiting = true; manualPaused = true; void stop().finally(() => { readyForExit = true; app.quit() }) } })
 if (!app.requestSingleInstanceLock()) app.quit()
 else app.whenReady().then(async () => {
   if (process.platform !== 'win32') throw new Error('Connector ini hanya untuk Windows')

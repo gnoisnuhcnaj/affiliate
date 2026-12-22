@@ -1,3 +1,4 @@
+import * as React from 'react'
 import { cookies } from 'next/headers'
 import { NextResponse } from 'next/server'
 import { dashboardAuthEnabled, warnAuthDisabled, SESSION_COOKIE } from './dashboard-auth'
@@ -185,14 +186,14 @@ export async function requireFounderWithToken(
   }
 }
 
-/**
- * The session member with its current role — powers GET /api/auth/identity.
- * Returns 401 when auth is enabled and the session member is missing/archived.
- */
-export async function resolveSessionMember(): Promise<{
+// Memoize per RSC render pass; falls back gracefully when React.cache is unavailable.
+const requestCache: <T extends (...args: never[]) => unknown>(fn: T) => T =
+  typeof React.cache === 'function' ? React.cache : (fn) => fn
+
+const resolveSessionMemberCached = requestCache(async (): Promise<{
   member: (TeamMemberView & { role: StaffRole }) | null
   response: NextResponse | null
-}> {
+}> => {
   if (dashboardAuthMisconfigured()) return { member: null, response: configurationUnavailable() }
   if (!dashboardAuthEnabled()) {
     warnAuthDisabled()
@@ -205,4 +206,15 @@ export async function resolveSessionMember(): Promise<{
   const member = resolved.member
   if (!member) return { member: null, response: unauthorized() }
   return { member, response: null }
+})
+
+/**
+ * The session member with its current role — powers GET /api/auth/identity.
+ * Returns 401 when auth is enabled and the session member is missing/archived.
+ */
+export async function resolveSessionMember(): Promise<{
+  member: (TeamMemberView & { role: StaffRole }) | null
+  response: NextResponse | null
+}> {
+  return resolveSessionMemberCached()
 }

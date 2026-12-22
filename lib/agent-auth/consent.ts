@@ -4,14 +4,58 @@ import { and, eq, isNull, sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { z } from 'zod'
 import type { DbConnection } from '@/db'
-import { agentClients, agentConsentRequests } from '@/db/schema'
+import { agentClients, agentConsentRequests, iamMemberships, teamMembers } from '@/db/schema'
+import { memberColumns, memberToView } from '@/lib/api-team'
 import { encryptSecret, decryptSecret } from '@/lib/crypto'
+import { canManageDeviceConnections } from '@/lib/pages'
 import { requireWorkspacePermission } from '@/lib/workspaces/access'
 import type { VerifiedWorkspacePrincipal } from '@/lib/workspaces/context'
+import { WorkspaceAccessError } from '@/lib/workspaces/errors'
 import { AGENT_CODE_TTL_MS, AGENT_CONTROL_DEFAULT_TTL_MS, AGENT_CONTROL_SCOPE, AGENT_CONTROL_TTL_MS, AGENT_FAMILY_TTL_MS, AGENT_READ_SCOPE, isValidAgentDelegationExpiry, parseAgentAuthorization, validateAgentRedirect, type AgentScopeAllowance } from './contract'
 import { createAgentDelegation } from './delegations'
 import { issueAgentAuthorizationCode } from './authorization-codes'
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
+
+/** Enforces Founder or explicit `canManageDeviceConnections` Admin grant for `devices:control`. */
+async function requireDeviceConnectionControlAccess(
+  tx: DbConnection,
+  principal: VerifiedWorkspacePrincipal,
+  workspaceId: string,
+) {
+  const controlContext = await requireWorkspacePermission(tx, principal, workspaceId, '/accounts', 'manage')
+  const [row] = await tx
+    .select({
+      member: memberColumns,
+      membershipRole: iamMemberships.role,
+    })
+    .from(teamMembers)
+    .innerJoin(
+      iamMemberships,
+      and(
+        eq(iamMemberships.organizationId, controlContext.organizationId),
+        eq(iamMemberships.identityId, controlContext.identityId),
+        eq(iamMemberships.active, true),
+      ),
+    )
+    .where(
+      and(
+        eq(teamMembers.id, controlContext.staffId),
+        eq(teamMembers.type, 'human'),
+        eq(teamMembers.status, 'active'),
+      ),
+    )
+    .limit(1)
+  if (!row) throw new WorkspaceAccessError('Akses koneksi perangkat ditolak')
+  const baseMember = memberToView(row.member)
+  const member =
+    row.membershipRole === 'owner' && row.member.role === 'admin'
+      ? { ...baseMember, accountLevel: 'founder' as const }
+      : baseMember
+  if (!canManageDeviceConnections(member)) {
+    throw new WorkspaceAccessError('Akses koneksi perangkat ditolak')
+  }
+  return controlContext
+}
 const clientSchema = z.object({ id: z.string().regex(/^[A-Za-z0-9_-]{1,100}$/), name: z.string().trim().min(1).max(100), redirectUris: z.array(z.string().max(2048)).min(1).max(8) }).strict()
 /** Explicit internal registration, not unrestricted dynamic registration or metadata fetching. */
 export async function registerAgentClient(db: DbConnection, principal: VerifiedWorkspacePrincipal, workspaceId: string, input: unknown) {
@@ -55,7 +99,7 @@ export async function decideAgentConsent(db: DbConnection, principal: VerifiedWo
     const [client] = await tx.select().from(agentClients).where(and(eq(agentClients.workspaceId, workspaceId), eq(agentClients.id, request.clientId)))
     if (!client?.active) throw new Error('OAuth client unavailable')
     const params = parseAgentAuthorization(JSON.parse(decryptSecret(request.payloadEncrypted)), origin, allowedScope)
-    if (params.scope === AGENT_CONTROL_SCOPE) await requireWorkspacePermission(tx, principal, workspaceId, '/accounts', 'manage')
+    if (params.scope === AGENT_CONTROL_SCOPE) await requireDeviceConnectionControlAccess(tx, principal, workspaceId)
     if (params.client_id !== client.id) throw new Error('Consent client mismatch')
     validateAgentRedirect(params.redirect_uri, client.redirectUris)
     const updated = await tx.update(agentConsentRequests).set({ decidedAt: new Date(now).toISOString(), decision: value.decision }).where(and(eq(agentConsentRequests.workspaceId, workspaceId), eq(agentConsentRequests.id, value.id), isNull(agentConsentRequests.decidedAt))).returning()

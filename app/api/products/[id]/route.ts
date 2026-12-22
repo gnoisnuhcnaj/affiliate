@@ -4,6 +4,7 @@ import { nanoid } from 'nanoid'
 import { getDbOrThrow } from '@/db'
 import { productPhotos, products, teamMembers } from '@/db/schema'
 import { requirePagePermission } from '@/lib/api-auth-middleware'
+import { sameOriginMutation } from '@/lib/auth/request-security'
 import { countUnggahanReferences } from '@/lib/api-products'
 import { platformLinkError } from '@/lib/products'
 import { memberNameMap, picDisplayName } from '@/lib/pic'
@@ -16,6 +17,15 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   try {
     const auth = await requirePagePermission('/brand-product', 'edit')
     if (!auth.ok) return auth.response
+    const fetchSite = request.headers.get('sec-fetch-site')
+    if (
+      (request.headers.has('origin') ||
+        request.headers.has('cookie') ||
+        (fetchSite !== null && fetchSite !== 'same-origin')) &&
+      !sameOriginMutation(request)
+    ) {
+      return NextResponse.json({ error: 'Origin ditolak' }, { status: 403 })
+    }
 
     const { id } = await params
     const body = (await request.json().catch(() => null)) as {
@@ -129,8 +139,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
  * photo_products rows lose the live reference via ON DELETE SET NULL while
  * the link-time snapshots stay for display and payload fallbacks (ADR-0008).
  */
-export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
+    if (!sameOriginMutation(request)) {
+      return NextResponse.json({ error: 'Origin ditolak' }, { status: 403 })
+    }
     const auth = await requirePagePermission('/brand-product', 'manage')
     if (!auth.ok) return auth.response
 

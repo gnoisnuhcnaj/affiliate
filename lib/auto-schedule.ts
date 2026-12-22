@@ -84,6 +84,8 @@ export interface QueueAccount {
   id: string
   username: string
   platform: string
+  /** Optional shared cross-platform identity name (falls back to `username` when unset). */
+  groupName?: string | null
 }
 
 /** Everything the rules need to decide what a Content still owes. */
@@ -160,6 +162,35 @@ export function normalizeUsername(username: string): string {
 }
 
 /**
+ * Canonical cross-platform identity key for an Akun row.
+ * Uses `groupName` when set so platforms with slightly different handles
+ * (e.g. `@livou.daily` on IG, `@livoudaily.id` on TikTok, `Livou Daily` on FB)
+ * unify cleanly under one account identity; falls back to `username` for legacy rows.
+ */
+export function accountIdentityKey(account: {
+  username: string
+  groupName?: string | null
+}): string {
+  const raw = account.groupName?.trim() ? account.groupName : account.username
+  return normalizeUsername(raw)
+}
+
+/**
+ * Human-readable display label for an account group: preserves custom `groupName`
+ * casing when set, otherwise renders `@username`.
+ */
+export function accountGroupLabel(account: {
+  username: string
+  groupName?: string | null
+}): string {
+  const group = account.groupName?.trim()
+  if (group) return group
+  const trimmed = account.username.trim()
+  if (!trimmed) return ''
+  return trimmed.startsWith('@') ? trimmed : `@${trimmed}`
+}
+
+/**
  * Derive the rows a Content still owes.
  *
  * A row appears for each target platform that has an account sharing the
@@ -185,7 +216,7 @@ export function pickQueueTargetFor(candidate: QueueCandidate, platform: string):
   if (!identity) return undefined
   const wanted = normalizeUsername(identity)
   return candidate.accounts
-    .filter((account) => account.platform === platform && normalizeUsername(account.username) === wanted)
+    .filter((account) => account.platform === platform && accountIdentityKey(account) === wanted)
     .sort((a, b) => a.id.localeCompare(b.id))[0]
 }
 
@@ -227,7 +258,7 @@ export function platformAccountAvailability(
   const wanted = normalizeUsername(identity.username)
   for (const platform of PLATFORM_CHIP_ORDER) {
     result[platform] = accounts.some(
-      (account) => account.platform === platform && normalizeUsername(account.username) === wanted,
+      (account) => account.platform === platform && accountIdentityKey(account) === wanted,
     )
   }
 

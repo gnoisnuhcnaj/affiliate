@@ -1,8 +1,9 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import dynamic from 'next/dynamic'
 import { type ColumnDef, type SortingState, useTable } from '@tanstack/react-table'
-import { RefreshCw, Search } from 'lucide-react'
+import { LayoutGrid, RefreshCw, Search, TableIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   Tabs as MotionTabs,
@@ -11,6 +12,7 @@ import {
 } from '@/components/motion/tabs'
 import { MobileNavigationTitle } from '@/components/mobile-navigation'
 import { NewActionButton } from '@/components/new-action-button'
+import { Badge } from '@/components/reui/badge'
 import {
   DataGrid,
   DataGridContainer,
@@ -37,14 +39,27 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useCurrentUser } from '@/hooks/use-current-user'
-import type { AccountView } from '@/lib/api-accounts'
+import type { AccountView, TikTokCartStatus } from '@/lib/api-accounts'
 import { ACCOUNTS_API, AUTOMATE_TOOLS_API } from '@/lib/api-paths'
+import { accountIdentityKey } from '@/lib/auto-schedule'
 import { getBrokenDeviceSlotIssue, isDeviceSlotLive } from '@/lib/device-slot-types'
 import { canManageDeviceConnections, hasPagePermission } from '@/lib/pages'
 import { cn } from '@/lib/utils'
 import { AccountAutomateToolLinkDialog } from './account-automate-tool-link-dialog'
-import { AccountDetailSheet, formatAccountHandle } from './account-detail-sheet'
+import {
+  AccountDetailSheet,
+  formatAccountHandle,
+  normalizeAccountIdentity,
+  type AccountCrossPostPref,
+  type AccountCrossPostPrefsMap,
+} from './account-detail-sheet'
 import { AccountFormDialog } from './account-form-dialog'
+import {
+  AccountVaultCards,
+  groupAccountsIntoVaultCards,
+  matchesVaultCardFilters,
+  type VaultQuickFilter,
+} from './account-vault-cards'
 import {
   ConnectedSyncText,
   PhoneBrandTile,
@@ -53,10 +68,30 @@ import {
   getPhoneBrand,
   showSyncedPhaseNow,
 } from './accounts-shared-ui'
-import { AgentAiPanel } from './agent-ai-panel'
-import { AutomateToolsPanel } from './automate-tools-panel'
-import { InternalInventoryConnections } from './internal-inventory-connections'
 import { RevealPasswordDialog } from './reveal-password-dialog'
+
+function AccountsTabSkeleton() {
+  return (
+    <div className="flex flex-col gap-3">
+      <Skeleton className="h-10 w-full" />
+      <Skeleton className="h-48 w-full" />
+    </div>
+  )
+}
+
+const AutomateToolsPanel = dynamic(
+  () => import('./automate-tools-panel').then((mod) => mod.AutomateToolsPanel),
+  { ssr: false, loading: () => <AccountsTabSkeleton /> },
+)
+const InternalInventoryConnections = dynamic(
+  () =>
+    import('./internal-inventory-connections').then((mod) => mod.InternalInventoryConnections),
+  { ssr: false, loading: () => <AccountsTabSkeleton /> },
+)
+const AgentAiPanel = dynamic(
+  () => import('./agent-ai-panel').then((mod) => mod.AgentAiPanel),
+  { ssr: false, loading: () => <AccountsTabSkeleton /> },
+)
 
 const FILTER_PLATFORMS = [
   { key: 'tiktok', label: 'TikTok' },
@@ -67,15 +102,71 @@ const FILTER_PLATFORMS = [
 ] as const
 
 type AccountsPageTab = 'akun' | 'tools' | 'devices' | 'agent'
+type AccountViewMode = 'cards' | 'table'
+
+const VAULT_QUICK_FILTERS: ReadonlyArray<{ key: VaultQuickFilter; label: string }> = [
+  { key: 'all', label: 'Semua' },
+  { key: 'auto_ig', label: 'Auto-post IG' },
+  { key: 'cart_ready', label: 'Keranjang Aktif' },
+  { key: 'upload_only', label: 'Keranjang Tidak Aktif' },
+  { key: 'offline', label: 'HP Offline' },
+]
+
+function normalizeCrossPostPrefsPayload(
+  raw: Record<string, { instagramToFacebook?: boolean; instagramToThreads?: boolean }>,
+): AccountCrossPostPrefsMap {
+  const out: AccountCrossPostPrefsMap = {}
+  for (const [key, value] of Object.entries(raw)) {
+    const normalizedKey = normalizeAccountIdentity(key)
+    if (!normalizedKey) continue
+    out[normalizedKey] = {
+      instagramToFacebook: Boolean(value?.instagramToFacebook),
+      instagramToThreads: Boolean(value?.instagramToThreads),
+    }
+  }
+  return out
+}
+
+function getCrossPostBadgeLabel(
+  platform: string,
+  username: string,
+  prefs: AccountCrossPostPrefsMap,
+  groupName?: string | null,
+): string | null {
+  const identity = accountIdentityKey({ username, groupName })
+  if (!identity || !Object.hasOwn(prefs, identity)) return null
+  const entry = prefs[identity]
+  if (!entry) return null
+  const p = platform.toLowerCase()
+  if (p === 'instagram') {
+    if (entry.instagramToFacebook && entry.instagramToThreads) return 'Auto → FB & Threads'
+    if (entry.instagramToFacebook) return 'Auto → FB'
+    if (entry.instagramToThreads) return 'Auto → Threads'
+    return null
+  }
+  if (p === 'facebook' && entry.instagramToFacebook) return 'Auto dari IG'
+  if (p === 'threads' && entry.instagramToThreads) return 'Auto dari IG'
+  return null
+}
+
+export interface AccountRegistryPanelProps {
+  /** Server-prefetched account rows so `/accounts` paints complete without an initial client waterfall. */
+  initialAccounts?: AccountView[]
+  /** Server-prefetched per-identity Instagram cross-post prefs so badges paint without a client waterfall. */
+  initialCrossPostPrefs?: AccountCrossPostPrefsMap
+}
 
 /**
  * Unified `/accounts` workspace:
- * - `Account` (1-row filter bar + 7-column ReUI DataGrid + right-side AccountDetailSheet)
+ * - `Account` (Kartu Vault `Per Akun` default view + 7-column `Tabel` ReUI DataGrid + right-side AccountDetailSheet)
  * - `Automate Tools` (Buffer & PostNify connections)
  * - `Devices` (Wadah Grup per Computer + Mobile Phone cards + right-side Sheets)
  * - `Agent AI` (Founder-only scoped permissions & Remote MCP setup)
  */
-export function AccountRegistryPanel() {
+export function AccountRegistryPanel({
+  initialAccounts,
+  initialCrossPostPrefs,
+}: AccountRegistryPanelProps = {}) {
   const { user } = useCurrentUser()
   const canEdit = user !== null && hasPagePermission(user, '/accounts', 'edit')
   const canManage = user !== null && hasPagePermission(user, '/accounts', 'manage')
@@ -83,10 +174,17 @@ export function AccountRegistryPanel() {
   const isFounder = user?.accountLevel === 'founder'
 
   const [activeTab, setActiveTab] = useState<AccountsPageTab>('akun')
+  const [accountViewMode, setAccountViewMode] = useState<AccountViewMode>('cards')
+  const [vaultQuickFilter, setVaultQuickFilter] = useState<VaultQuickFilter>('all')
   const [requestedDeviceId, setRequestedDeviceId] = useState<string | null>(null)
   const [deviceAliases, setDeviceAliases] = useState<Record<string, string>>({})
 
-  const [accounts, setAccounts] = useState<AccountView[] | null>(null)
+  const [accounts, setAccounts] = useState<AccountView[] | null>(() => initialAccounts ?? null)
+  const hasInitialAccountsRef = useRef(initialAccounts !== undefined)
+  const [crossPostPrefs, setCrossPostPrefs] = useState<AccountCrossPostPrefsMap>(
+    () => (initialCrossPostPrefs ? normalizeCrossPostPrefsPayload(initialCrossPostPrefs) : {}),
+  )
+  const hasInitialCrossPostPrefsRef = useRef(initialCrossPostPrefs !== undefined)
   const [failed, setFailed] = useState(false)
   const [search, setSearch] = useState('')
   const [platformFilter, setPlatformFilter] = useState<string>('all')
@@ -95,17 +193,53 @@ export function AccountRegistryPanel() {
   const [engineNotice, setEngineNotice] = useState<string | null>(null)
 
   const [createDialogOpen, setCreateDialogOpen] = useState(false)
+  const [createDefaults, setCreateDefaults] = useState<{
+    platform?: string
+    username?: string
+    groupName?: string | null
+  } | null>(null)
   const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null)
   const [revealing, setRevealing] = useState<AccountView | null>(null)
   const [revealMode, setRevealMode] = useState<'show' | 'copy'>('show')
   const [linkingFor, setLinkingFor] = useState<AccountView | null>(null)
   const [pendingUnlink, setPendingUnlink] = useState<AccountView | null>(null)
 
+  const loadDeviceAliases = useCallback(async () => {
+    try {
+      const prefRes = await fetch('/api/internal-inventory/preferences')
+      if (!prefRes.ok) return
+      const prefJson = (await prefRes.json().catch(() => null)) as {
+        prefs?: { deviceAliases?: Record<string, string> }
+      } | null
+      if (prefJson?.prefs?.deviceAliases) {
+        setDeviceAliases(prefJson.prefs.deviceAliases)
+      }
+    } catch {
+      // Optional device alias enrichment; raw device names still display safely.
+    }
+  }, [])
+
+  const loadCrossPostPrefs = useCallback(async () => {
+    try {
+      const res = await fetch('/api/accounts/cross-post', { cache: 'no-store' })
+      if (!res.ok) return
+      const json = (await res.json().catch(() => null)) as {
+        prefs?: Record<string, { instagramToFacebook?: boolean; instagramToThreads?: boolean }>
+      } | null
+      if (json && typeof json.prefs === 'object' && json.prefs !== null) {
+        setCrossPostPrefs(normalizeCrossPostPrefsPayload(json.prefs))
+      }
+    } catch {
+      // Optional cross-post indicator enrichment; badges stay safely hidden on transient errors.
+    }
+  }, [])
+
   const load = useCallback(async () => {
     try {
-      const [res, prefRes] = await Promise.all([
+      const [res, prefRes, crossPostRes] = await Promise.all([
         fetch(ACCOUNTS_API),
         fetch('/api/internal-inventory/preferences').catch(() => null),
+        fetch('/api/accounts/cross-post', { cache: 'no-store' }).catch(() => null),
       ])
       if (!res.ok) throw new Error()
       const data = (await res.json()) as { accounts?: AccountView[] }
@@ -118,6 +252,14 @@ export function AccountRegistryPanel() {
           setDeviceAliases(prefJson.prefs.deviceAliases)
         }
       }
+      if (crossPostRes?.ok) {
+        const crossPostJson = (await crossPostRes.json().catch(() => null)) as {
+          prefs?: Record<string, { instagramToFacebook?: boolean; instagramToThreads?: boolean }>
+        } | null
+        if (crossPostJson && typeof crossPostJson.prefs === 'object' && crossPostJson.prefs !== null) {
+          setCrossPostPrefs(normalizeCrossPostPrefsPayload(crossPostJson.prefs))
+        }
+      }
       setFailed(false)
     } catch {
       setFailed(true)
@@ -126,10 +268,17 @@ export function AccountRegistryPanel() {
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      void load()
+      if (hasInitialAccountsRef.current) {
+        void loadDeviceAliases()
+        if (!hasInitialCrossPostPrefsRef.current) {
+          void loadCrossPostPrefs()
+        }
+      } else {
+        void load()
+      }
     }, 0)
     return () => clearTimeout(timer)
-  }, [load])
+  }, [load, loadDeviceAliases, loadCrossPostPrefs])
 
   useEffect(() => {
     if (canManage) return
@@ -160,17 +309,47 @@ export function AccountRegistryPanel() {
     [accounts],
   )
 
+  const visibleAccounts = useMemo(
+    () => (accounts ?? []).filter((acc) => showArchived || !acc.archivedAt),
+    [accounts, showArchived],
+  )
+
   const filteredAccounts = useMemo(() => {
     const q = search.trim().toLowerCase()
-    return (accounts ?? []).filter((acc) => {
-      if (!showArchived && acc.archivedAt) return false
+    return visibleAccounts.filter((acc) => {
       if (platformFilter !== 'all' && acc.platform.toLowerCase() !== platformFilter) return false
       if (!q) return true
-      const haystack =
-        `${acc.username} ${acc.persona ?? ''} ${acc.pic ?? ''} ${acc.platform} ${acc.ktpName ?? ''}`.toLowerCase()
+      const slot = acc.deviceSlot
+      const deviceAlias = slot ? (deviceAliases[slot.deviceId]?.trim() ?? '') : ''
+      const deviceName = slot?.deviceName ?? ''
+      const haystack = [
+        acc.username,
+        `@${acc.username.replace(/^@+/, '')}`,
+        acc.groupName ?? '',
+        acc.persona ?? '',
+        acc.pic ?? '',
+        acc.platform,
+        acc.ktpName ?? '',
+        deviceName,
+        deviceAlias,
+      ]
+        .join(' ')
+        .toLowerCase()
       return haystack.includes(q)
     })
-  }, [accounts, showArchived, platformFilter, search])
+  }, [visibleAccounts, platformFilter, search, deviceAliases])
+
+  const filteredVaultGroups = useMemo(() => {
+    const grouped = groupAccountsIntoVaultCards(visibleAccounts)
+    return grouped.filter((group) =>
+      matchesVaultCardFilters(group, {
+        query: search,
+        quickFilter: vaultQuickFilter,
+        crossPostPrefs,
+        deviceAliases,
+      }),
+    )
+  }, [visibleAccounts, search, vaultQuickFilter, crossPostPrefs, deviceAliases])
 
   const selectedAccount = useMemo(
     () =>
@@ -178,6 +357,55 @@ export function AccountRegistryPanel() {
         ? (accounts ?? []).find((a) => a.id === selectedAccountId) ?? null
         : null,
     [accounts, selectedAccountId],
+  )
+
+  const siblingAccounts = useMemo(() => {
+    if (!selectedAccount) return []
+    const identity = accountIdentityKey(selectedAccount)
+    if (!identity) return [selectedAccount]
+    return (accounts ?? []).filter((acc) => {
+      if (accountIdentityKey(acc) !== identity) return false
+      if (acc.archivedAt && !showArchived && acc.id !== selectedAccount.id) return false
+      return true
+    })
+  }, [accounts, selectedAccount, showArchived])
+
+  const handleCrossPostUpdated = useCallback(
+    (identity: string, next: AccountCrossPostPref) => {
+      const normalized = normalizeAccountIdentity(identity)
+      if (!normalized) return
+      setCrossPostPrefs((prev) => {
+        const updated = { ...prev }
+        if (!next.instagramToFacebook && !next.instagramToThreads) {
+          delete updated[normalized]
+        } else {
+          updated[normalized] = next
+        }
+        return updated
+      })
+    },
+    [],
+  )
+
+  const handleTikTokCartUpdated = useCallback(
+    (accountId: string, nextStatus: TikTokCartStatus) => {
+      setAccounts((prev) =>
+        prev
+          ? prev.map((acc) =>
+              acc.id === accountId ? { ...acc, tiktokCartStatus: nextStatus } : acc,
+            )
+          : prev,
+      )
+    },
+    [],
+  )
+
+  const handleAddPlatformFromVault = useCallback(
+    (platform: string, username: string, groupName: string | null) => {
+      setCreateDefaults({ platform, username, groupName })
+      setCreateDialogOpen(true)
+    },
+    [],
   )
 
   const checkConnections = async () => {
@@ -243,8 +471,42 @@ export function AccountRegistryPanel() {
       }}
       className="flex flex-col gap-4"
     >
-      <div className="flex items-center gap-1.5">
-        <h2 className="text-2xl leading-8 font-semibold tracking-tight"><MobileNavigationTitle>Account</MobileNavigationTitle></h2>
+      <div className="flex flex-wrap items-center gap-3">
+        <h2 className="text-2xl leading-8 font-semibold tracking-tight">
+          <MobileNavigationTitle>Account</MobileNavigationTitle>
+        </h2>
+        {activeTab === 'akun' && (
+          <div
+            role="tablist"
+            aria-label="Tampilan Account"
+            className="flex flex-wrap items-center gap-1.5"
+          >
+            <Button
+              type="button"
+              role="tab"
+              aria-selected={accountViewMode === 'cards'}
+              size="sm"
+              variant={accountViewMode === 'cards' ? 'default' : 'outline'}
+              className="h-8 rounded-full px-3 text-xs font-medium"
+              onClick={() => setAccountViewMode('cards')}
+            >
+              <LayoutGrid className="size-3.5" aria-hidden="true" />
+              <span>Per Akun</span>
+            </Button>
+            <Button
+              type="button"
+              role="tab"
+              aria-selected={accountViewMode === 'table'}
+              size="sm"
+              variant={accountViewMode === 'table' ? 'default' : 'outline'}
+              className="h-8 rounded-full px-3 text-xs font-medium"
+              onClick={() => setAccountViewMode('table')}
+            >
+              <TableIcon className="size-3.5" aria-hidden="true" />
+              <span>Tabel</span>
+            </Button>
+          </div>
+        )}
       </div>
 
       <TabsList variant="line">
@@ -255,9 +517,9 @@ export function AccountRegistryPanel() {
       </TabsList>
 
       <TabsContent value="akun" className="flex min-w-0 flex-col gap-4">
-        {/* Strict 1-row top control bar: Search + Platform pills + Archive Switch + Periksa Koneksi + + Account */}
-        <div className="flex min-w-0 items-center justify-between gap-2">
-          <div className="flex min-w-0 flex-1 items-center gap-2">
+        {/* Responsive top control bar: Search + Platform pills + Archive Switch + Periksa Koneksi + + Account */}
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
             <div className="relative w-44 shrink-0 lg:w-56">
               <Search
                 aria-hidden="true"
@@ -267,38 +529,64 @@ export function AccountRegistryPanel() {
                 aria-label="Cari akun"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Cari username atau PIC…"
+                placeholder="Cari username, PIC, atau HP…"
                 className="h-8 pl-9 text-xs"
               />
             </div>
 
-            <MotionTabs
-              variant="pill"
-              value={platformFilter}
-              onValueChange={setPlatformFilter}
-              className="min-w-0 shrink"
-            >
-              <MotionTabsList
-                aria-label="Filter platform"
-                className="border border-border/60 bg-muted/40"
-              >
-                <MotionTabsTrigger value="all" className="px-2 py-1 text-xs leading-4">
-                  Semua
-                </MotionTabsTrigger>
-                {FILTER_PLATFORMS.map((p) => (
-                  <MotionTabsTrigger
-                    key={p.key}
-                    value={p.key}
-                    className="px-2 py-1 text-xs leading-4"
+            <div className="max-w-full min-w-0 overflow-x-auto">
+              {accountViewMode === 'cards' ? (
+                <MotionTabs
+                  variant="pill"
+                  value={vaultQuickFilter}
+                  onValueChange={(value) => setVaultQuickFilter(value as VaultQuickFilter)}
+                  className="max-w-full min-w-0 shrink"
+                >
+                  <MotionTabsList
+                    aria-label="Filter cepat akun"
+                    className="border border-border/60 bg-muted/40"
                   >
-                    {p.label}
-                  </MotionTabsTrigger>
-                ))}
-              </MotionTabsList>
-            </MotionTabs>
+                    {VAULT_QUICK_FILTERS.map((filter) => (
+                      <MotionTabsTrigger
+                        key={filter.key}
+                        value={filter.key}
+                        className="px-2.5 py-1 text-xs leading-4"
+                      >
+                        {filter.label}
+                      </MotionTabsTrigger>
+                    ))}
+                  </MotionTabsList>
+                </MotionTabs>
+              ) : (
+                <MotionTabs
+                  variant="pill"
+                  value={platformFilter}
+                  onValueChange={setPlatformFilter}
+                  className="max-w-full min-w-0 shrink"
+                >
+                  <MotionTabsList
+                    aria-label="Filter platform"
+                    className="border border-border/60 bg-muted/40"
+                  >
+                    <MotionTabsTrigger value="all" className="px-2 py-1 text-xs leading-4">
+                      Semua
+                    </MotionTabsTrigger>
+                    {FILTER_PLATFORMS.map((p) => (
+                      <MotionTabsTrigger
+                        key={p.key}
+                        value={p.key}
+                        className="px-2 py-1 text-xs leading-4"
+                      >
+                        {p.label}
+                      </MotionTabsTrigger>
+                    ))}
+                  </MotionTabsList>
+                </MotionTabs>
+              )}
+            </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
             {canManage && (archivedCount > 0 || showArchived) && (
               <div className="flex shrink-0 items-center gap-2 pr-1">
                 <Switch
@@ -329,7 +617,13 @@ export function AccountRegistryPanel() {
             )}
 
             {canEdit && (
-              <NewActionButton size="sm" onClick={() => setCreateDialogOpen(true)}>
+              <NewActionButton
+                size="sm"
+                onClick={() => {
+                  setCreateDefaults(null)
+                  setCreateDialogOpen(true)
+                }}
+              >
                 + Account
               </NewActionButton>
             )}
@@ -349,15 +643,32 @@ export function AccountRegistryPanel() {
           </div>
         )}
 
-        {accounts !== null && (accounts.length > 0 || search.trim() || platformFilter !== 'all') ? (
-          <AccountTable
-            accounts={filteredAccounts}
-            canManage={canManage}
-            checkingAccounts={checking}
-            selectedAccountId={selectedAccount?.id ?? null}
-            deviceAliases={deviceAliases}
-            onSelectRow={(acc) => setSelectedAccountId(acc.id)}
-          />
+        {accounts !== null &&
+        (visibleAccounts.length > 0 ||
+          search.trim() !== '' ||
+          (accountViewMode === 'cards' ? vaultQuickFilter !== 'all' : platformFilter !== 'all')) ? (
+          accountViewMode === 'cards' ? (
+            <AccountVaultCards
+              groups={filteredVaultGroups}
+              canEdit={canEdit}
+              deviceAliases={deviceAliases}
+              crossPostPrefs={crossPostPrefs}
+              onSelectAccount={(acc) => setSelectedAccountId(acc.id)}
+              onAddPlatform={handleAddPlatformFromVault}
+              onCrossPostUpdated={handleCrossPostUpdated}
+              onTikTokCartUpdated={handleTikTokCartUpdated}
+            />
+          ) : (
+            <AccountTable
+              accounts={filteredAccounts}
+              canManage={canManage}
+              checkingAccounts={checking}
+              selectedAccountId={selectedAccount?.id ?? null}
+              deviceAliases={deviceAliases}
+              crossPostPrefs={crossPostPrefs}
+              onSelectRow={(acc) => setSelectedAccountId(acc.id)}
+            />
+          )
         ) : (
           accounts !== null && (
             <div className="flex items-center justify-center rounded-xl border border-dashed bg-card/50 py-10 text-xs leading-4 text-muted-foreground">
@@ -400,6 +711,9 @@ export function AccountRegistryPanel() {
         canManage={canManage}
         canManageDevices={canManageDevices}
         deviceAliases={deviceAliases}
+        siblingAccounts={siblingAccounts}
+        onSelectAccount={(acc) => setSelectedAccountId(acc.id)}
+        onCrossPostUpdated={handleCrossPostUpdated}
         onChanged={() => void load()}
         onRevealPassword={(acc, mode) => {
           if (!canManage) return
@@ -423,8 +737,14 @@ export function AccountRegistryPanel() {
         <AccountFormDialog
           account={null}
           accounts={accounts ?? []}
+          defaultPlatform={createDefaults?.platform ?? null}
+          defaultUsername={createDefaults?.username ?? null}
+          defaultGroupName={createDefaults?.groupName ?? null}
           open={createDialogOpen}
-          onOpenChange={setCreateDialogOpen}
+          onOpenChange={(nextOpen) => {
+            setCreateDialogOpen(nextOpen)
+            if (!nextOpen) setCreateDefaults(null)
+          }}
           onChanged={() => void load()}
         />
       )}
@@ -498,12 +818,20 @@ export function AccountRegistryPanel() {
   )
 }
 
+interface AccountTableRow {
+  account: AccountView
+  crossPostBadgeLabel: string | null
+  deviceDisplayName: string | null
+  checking: boolean
+}
+
 function AccountTable({
   accounts,
   canManage,
   checkingAccounts,
   selectedAccountId,
   deviceAliases,
+  crossPostPrefs,
   onSelectRow,
 }: {
   accounts: AccountView[]
@@ -511,18 +839,42 @@ function AccountTable({
   checkingAccounts: boolean
   selectedAccountId: string | null
   deviceAliases: Record<string, string>
+  crossPostPrefs: AccountCrossPostPrefsMap
   onSelectRow: (account: AccountView) => void
 }) {
   const [sorting, setSorting] = useState<SortingState>([])
 
-  const columns = useMemo<ColumnDef<DataGridFeatures, AccountView>[]>(
+  // Precompute visual enrichments per row so virtualized memoized rows always repaint
+  // immediately when cross-post prefs, device aliases, or connection sync state change.
+  const tableData = useMemo<AccountTableRow[]>(
+    () =>
+      accounts.map((account) => {
+        const slot = account.deviceSlot
+        return {
+          account,
+          crossPostBadgeLabel: getCrossPostBadgeLabel(
+            account.platform,
+            account.username,
+            crossPostPrefs,
+            account.groupName,
+          ),
+          deviceDisplayName: slot
+            ? deviceAliases[slot.deviceId]?.trim() || slot.deviceName
+            : null,
+          checking: checkingAccounts,
+        }
+      }),
+    [accounts, crossPostPrefs, deviceAliases, checkingAccounts],
+  )
+
+  const columns = useMemo<ColumnDef<DataGridFeatures, AccountTableRow>[]>(
     () => [
       {
         id: 'account',
-        accessorKey: 'username',
+        accessorFn: (row) => row.account.username,
         header: ({ column }) => <DataGridColumnHeader title="Account" column={column} />,
         cell: ({ row }) => {
-          const a = row.original
+          const { account: a, crossPostBadgeLabel } = row.original
           return (
             <div
               className={cn(
@@ -531,10 +883,22 @@ function AccountTable({
               )}
             >
               <PlatformLogoMark platform={a.platform} size="md" className="rounded-full" />
-              <div className="flex min-w-0 flex-col gap-0">
-                <span className="truncate text-sm leading-5 font-semibold text-foreground">
-                  {formatAccountHandle(a.username, a.platform)}
-                </span>
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                  <span className="truncate text-sm leading-5 font-semibold text-foreground">
+                    {formatAccountHandle(a.username, a.platform)}
+                  </span>
+                  {crossPostBadgeLabel && (
+                    <Badge
+                      variant="info-light"
+                      size="sm"
+                      radius="full"
+                      className="shrink-0 px-1.5"
+                    >
+                      {crossPostBadgeLabel}
+                    </Badge>
+                  )}
+                </div>
                 {a.persona && (
                   <span className="truncate text-xs leading-4 text-muted-foreground">
                     {a.persona}
@@ -545,17 +909,17 @@ function AccountTable({
           )
         },
         sortFn: 'text',
-        size: 188,
-        minSize: 164,
+        size: 236,
+        minSize: 188,
         meta: { fillWidth: true },
       },
       {
         id: 'pic',
-        accessorFn: (a) => a.pic ?? '',
+        accessorFn: (row) => row.account.pic ?? '',
         header: ({ column }) => <DataGridColumnHeader title="PIC" column={column} />,
         cell: ({ row }) =>
-          row.original.pic ? (
-            <span className="text-sm leading-5 text-foreground">{row.original.pic}</span>
+          row.original.account.pic ? (
+            <span className="text-sm leading-5 text-foreground">{row.original.account.pic}</span>
           ) : (
             <span className="text-sm leading-5 text-muted-foreground">—</span>
           ),
@@ -565,15 +929,15 @@ function AccountTable({
       },
       {
         id: 'devices',
-        accessorFn: (a) => {
-          const slot = a.deviceSlot
+        accessorFn: (row) => {
+          const slot = row.account.deviceSlot
           if (!slot) return ''
-          const disp = deviceAliases[slot.deviceId]?.trim() || slot.deviceName
+          const disp = row.deviceDisplayName ?? slot.deviceName
           return `${disp} Combo ${slot.slotNumber}`
         },
         header: ({ column }) => <DataGridColumnHeader title="Devices" column={column} />,
         cell: ({ row }) => {
-          const a = row.original
+          const { account: a, deviceDisplayName } = row.original
           const platformKey = a.platform.toLowerCase()
           const slot = a.deviceSlot
           if (platformKey === 'threads' && !slot) {
@@ -591,7 +955,7 @@ function AccountTable({
               <span className="text-xs leading-4 font-medium text-destructive">Not connected</span>
             )
           }
-          const dispName = deviceAliases[slot.deviceId]?.trim() || slot.deviceName
+          const dispName = deviceDisplayName ?? slot.deviceName
           const live = isDeviceSlotLive(slot)
           const broken = getBrokenDeviceSlotIssue(slot, a.platform) !== null
           const connected = live && !broken
@@ -630,10 +994,10 @@ function AccountTable({
       },
       {
         id: 'automate',
-        accessorFn: (a) => (a.automateToolAccountId ? a.automateTool : ''),
+        accessorFn: (row) => (row.account.automateToolAccountId ? row.account.automateTool : ''),
         header: ({ column }) => <DataGridColumnHeader title="Automate Tools" column={column} />,
         cell: ({ row }) => {
-          const a = row.original
+          const { account: a, checking } = row.original
           if (!a.automateToolAccountId) {
             return <span className="text-xs leading-4 text-muted-foreground">—</span>
           }
@@ -646,7 +1010,7 @@ function AccountTable({
               {a.automateToolStatus === 'connected' ? (
                 <ConnectedSyncText
                   syncLabel={formatRelativeSyncedLabel(a.automateToolCheckedAt)}
-                  isSyncing={checkingAccounts}
+                  isSyncing={checking}
                   stagger={row.index + 1}
                   align="start"
                 />
@@ -664,7 +1028,8 @@ function AccountTable({
       },
       {
         id: 'komisi',
-        accessorFn: (a) => {
+        accessorFn: (row) => {
+          const a = row.account
           const p = a.platform.toLowerCase()
           return p === 'tiktok' || p === 'shopee'
             ? `${a.ktpName ?? ''} ${a.commissionVerified}`
@@ -672,7 +1037,7 @@ function AccountTable({
         },
         header: ({ column }) => <DataGridColumnHeader title="Komisi" column={column} />,
         cell: ({ row }) => {
-          const a = row.original
+          const a = row.original.account
           const p = a.platform.toLowerCase()
           if (p !== 'tiktok' && p !== 'shopee') {
             return <span className="text-xs leading-4 text-muted-foreground">—</span>
@@ -709,33 +1074,36 @@ function AccountTable({
       },
       {
         id: 'keranjang',
-        accessorFn: (a) => (a.platform.toLowerCase() === 'tiktok' ? a.tiktokCartStatus : ''),
+        accessorFn: (row) => {
+          const p = row.account.platform.toLowerCase()
+          return p === 'tiktok' || p === 'shopee' || p === 'instagram' || p === 'facebook'
+            ? row.account.tiktokCartStatus === 'ready'
+              ? 'ready'
+              : 'not_ready'
+            : ''
+        },
         header: ({ column }) => <DataGridColumnHeader title="Keranjang" column={column} />,
         cell: ({ row }) => {
-          const a = row.original
-          if (a.platform.toLowerCase() !== 'tiktok') {
+          const a = row.original.account
+          const p = a.platform.toLowerCase()
+          if (p !== 'tiktok' && p !== 'shopee' && p !== 'instagram' && p !== 'facebook') {
             return <span className="text-xs leading-4 text-muted-foreground">—</span>
           }
           if (a.tiktokCartStatus === 'ready') {
-            return <span className="text-xs leading-4 font-medium text-success">Siap</span>
+            return <span className="text-xs leading-4 font-medium text-success">Aktif</span>
           }
-          if (a.tiktokCartStatus === 'not_ready') {
-            return (
-              <span className="text-xs leading-4 font-medium text-destructive">Belum Siap</span>
-            )
-          }
-          return <span className="text-xs leading-4 text-muted-foreground">Belum Cek</span>
+          return <span className="text-xs leading-4 text-muted-foreground">Tidak Aktif</span>
         },
         sortFn: 'text',
-        size: 128,
-        minSize: 120,
+        size: 132,
+        minSize: 124,
       },
       {
         id: 'status',
-        accessorFn: (a) => (a.archivedAt ? 'arsip' : a.status),
+        accessorFn: (row) => (row.account.archivedAt ? 'arsip' : row.account.status),
         header: ({ column }) => <DataGridColumnHeader title="Status" column={column} />,
         cell: ({ row }) => {
-          const a = row.original
+          const a = row.original.account
           if (a.archivedAt) {
             return (
               <span className="text-xs leading-4 font-medium text-muted-foreground">Arsip</span>
@@ -764,15 +1132,15 @@ function AccountTable({
         minSize: 116,
       },
     ],
-    [canManage, checkingAccounts, deviceAliases],
+    [canManage],
   )
 
   const table = useTable({
     features: dataGridFeatures,
-    data: accounts,
+    data: tableData,
     manualPagination: true,
     columns,
-    getRowId: (a: AccountView) => a.id,
+    getRowId: (row: AccountTableRow) => row.account.id,
     state: { sorting },
     onSortingChange: setSorting,
   })
@@ -782,7 +1150,7 @@ function AccountTable({
       table={table}
       recordCount={accounts.length}
       emptyMessage="Tidak ada akun yang cocok dengan pencarian atau filter ini."
-      onRowClick={(row) => onSelectRow(row)}
+      onRowClick={(row) => onSelectRow(row.account)}
       tableLayout={{
         width: 'fixed',
         columnsResizable: true,

@@ -4,6 +4,7 @@ import { nanoid } from 'nanoid'
 import { getDbOrThrow } from '@/db'
 import { AFFILIATE_PLATFORMS, accounts, productAffiliateLinks, products } from '@/db/schema'
 import { requireAffiliateLinkAccess, requirePagePermission } from '@/lib/api-auth-middleware'
+import { sameOriginMutation } from '@/lib/auth/request-security'
 import { platformLinkError } from '@/lib/products'
 
 export const dynamic = 'force-dynamic'
@@ -41,6 +42,9 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
  */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
+    if (!sameOriginMutation(request)) {
+      return NextResponse.json({ error: 'Origin ditolak' }, { status: 403 })
+    }
     const auth = requireAffiliateLinkAccess(await requirePagePermission('/brand-product', 'edit'))
     if (!auth.ok) return auth.response
 
@@ -97,6 +101,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 /** Remove the product's affiliate link for one platform (?platform=shopee|tiktok). */
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
+    if (!sameOriginMutation(request)) {
+      return NextResponse.json({ error: 'Origin ditolak' }, { status: 403 })
+    }
     const auth = requireAffiliateLinkAccess(await requirePagePermission('/brand-product', 'manage'))
     if (!auth.ok) return auth.response
 

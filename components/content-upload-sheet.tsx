@@ -32,7 +32,7 @@ import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
-import { normalizeUsername } from '@/lib/auto-schedule'
+import { accountIdentityKey } from '@/lib/auto-schedule'
 import type { AccountDeviceSlotSummary } from '@/lib/device-slot-types'
 import {
   deriveJenis,
@@ -176,8 +176,9 @@ export function NewContentSheet({
    */
   const [tags, setTags] = useState<string[]>([])
   const [creatorId, setCreatorId] = useState(creatorSpaceSource?.creatorId ?? '')
-  const [accountOptions, setAccountOptions] = useState<Array<{ id: string; username: string }> | null>(null)
-  const [deviceSlots, setDeviceSlots] = useState<Record<string, AccountDeviceSlotSummary>>({})
+  const [accountOptions, setAccountOptions] = useState<
+    Array<{ id: string; username: string; displayLabel: string; slot?: AccountDeviceSlotSummary }> | null
+  >(null)
   const [captionTemplate, setCaptionTemplate] = useState('Cek {produk} di sini: {link}')
   const [accountUsername, setAccountUsername] = useState<string | null>(null)
   const [captionDraft, setCaptionDraft] = useState('')
@@ -205,7 +206,12 @@ export function NewContentSheet({
       .then((r) =>
         r.ok
           ? (r.json() as Promise<{
-              accounts?: Array<{ id: string; username: string; platform: string }>
+              accounts?: Array<{
+                id: string
+                username: string
+                groupName?: string | null
+                platform: string
+              }>
               deviceSlots?: Record<string, AccountDeviceSlotSummary>
               captionTemplate?: string
             }>)
@@ -213,15 +219,31 @@ export function NewContentSheet({
       )
       .then((data) => {
         if (cancelled || !data) return
-        setDeviceSlots(data.deviceSlots ?? {})
+        const slots = data.deviceSlots ?? {}
         if (typeof data.captionTemplate === 'string') setCaptionTemplate(data.captionTemplate)
-        const byHandle = new Map<string, { id: string; username: string }>()
+        const byIdentity = new Map<
+          string,
+          { id: string; username: string; displayLabel: string; slot?: AccountDeviceSlotSummary }
+        >()
         for (const acc of data.accounts ?? []) {
-          const handle = normalizeUsername(acc.username)
-          if (!handle || byHandle.has(handle)) continue
-          byHandle.set(handle, { id: acc.id, username: handle })
+          const identity = accountIdentityKey(acc)
+          if (!identity) continue
+          const foundSlot = slots[`id:${acc.id}`] ?? slots[identity] ?? slots[`legacy:${identity}`]
+          const existing = byIdentity.get(identity)
+          if (!existing) {
+            byIdentity.set(identity, {
+              id: acc.id,
+              username: identity,
+              displayLabel: acc.groupName?.trim() || identity,
+              slot: foundSlot,
+            })
+          } else if (!existing.slot && foundSlot) {
+            existing.slot = foundSlot
+          }
         }
-        setAccountOptions([...byHandle.values()].sort((a, b) => a.username.localeCompare(b.username)))
+        setAccountOptions(
+          [...byIdentity.values()].sort((a, b) => a.displayLabel.localeCompare(b.displayLabel)),
+        )
       })
       .catch(() => {
         if (!cancelled) setAccountOptions([])
@@ -735,16 +757,13 @@ export function NewContentSheet({
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="__none__">Pilih nanti di Workspace</SelectItem>
-                      {(accountOptions ?? []).map((option) => {
-                        const slot = deviceSlots[option.username]
-                        return (
-                          <SelectItem key={option.id} value={option.username}>
-                            {slot
-                              ? `${option.username} · ${slot.deviceName} (Slot ${slot.slotNumber}/2)`
-                              : option.username}
-                          </SelectItem>
-                        )
-                      })}
+                      {(accountOptions ?? []).map((option) => (
+                        <SelectItem key={option.id} value={option.username}>
+                          {option.slot
+                            ? `${option.displayLabel} · ${option.slot.deviceName} (Slot ${option.slot.slotNumber}/2)`
+                            : option.displayLabel}
+                        </SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                   <p className="text-xs text-muted-foreground">

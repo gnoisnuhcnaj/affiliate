@@ -1,10 +1,14 @@
 import 'server-only'
+import { and, eq } from 'drizzle-orm'
 import { cookies } from 'next/headers'
 import type { DbConnection } from '@/db'
+import { iamMemberships, teamMembers } from '@/db/schema'
+import { memberColumns, memberToView } from '@/lib/api-team'
 import { SESSION_COOKIE } from '@/lib/dashboard-auth'
 import { AGENT_NATIVE_PENDING_COOKIE } from '@/lib/agent-auth/pending'
 import { handleAgentBrowserRequest } from '@/lib/agent-auth/browser'
 import { AGENT_CONTROL_SCOPE } from '@/lib/agent-auth/contract'
+import { canManageDeviceConnections } from '@/lib/pages'
 import { resolveWorkspaceSession } from '@/lib/workspaces/session'
 import type { NativeControlRuntime } from './native-control-runtime'
 import { nativeControlWorkspaceIdSchema } from './native-control-connector'
@@ -22,7 +26,47 @@ export async function handleNativeControlBrowserRequest(request: Request, runtim
   const jar = await cookies()
   const cookie = jar.get(SESSION_COOKIE)?.value
   if (!cookie) return Response.json({ error: 'Unauthorized' }, { status: 401, headers })
-  if (!await resolveWorkspaceSession(sessionDb, cookie, runtime.binding.workspaceId)) return Response.json({ error: 'Unauthorized' }, { status: 401, headers })
+  const session = await resolveWorkspaceSession(sessionDb, cookie, runtime.binding.workspaceId)
+  if (!session) return Response.json({ error: 'Unauthorized' }, { status: 401, headers })
+  if (
+    session.context.organizationId !== runtime.binding.organizationId ||
+    session.context.applicationId !== runtime.binding.applicationId
+  ) {
+    return Response.json({ error: 'Workspace di luar scope native control' }, { status: 403, headers })
+  }
+  const [memberRow] = await sessionDb
+    .select({
+      member: memberColumns,
+      membershipRole: iamMemberships.role,
+    })
+    .from(teamMembers)
+    .innerJoin(
+      iamMemberships,
+      and(
+        eq(iamMemberships.organizationId, session.context.organizationId),
+        eq(iamMemberships.identityId, session.context.identityId),
+        eq(iamMemberships.active, true),
+      ),
+    )
+    .where(
+      and(
+        eq(teamMembers.id, session.principal.staffId),
+        eq(teamMembers.type, 'human'),
+        eq(teamMembers.status, 'active'),
+      ),
+    )
+    .limit(1)
+  if (!memberRow) {
+    return Response.json({ error: 'Akses koneksi perangkat ditolak' }, { status: 403, headers })
+  }
+  const baseMember = memberToView(memberRow.member)
+  const member =
+    memberRow.membershipRole === 'owner' && memberRow.member.role === 'admin'
+      ? { ...baseMember, accountLevel: 'founder' as const }
+      : baseMember
+  if (!canManageDeviceConnections(member)) {
+    return Response.json({ error: 'Akses koneksi perangkat ditolak' }, { status: 403, headers })
+  }
   const response = await handleAgentBrowserRequest(request, runtime.user, sessionDb, cookie, runtime.binding.workspaceId, runtime.binding.origin, jar.get(AGENT_NATIVE_PENDING_COOKIE)?.value, AGENT_CONTROL_SCOPE, AGENT_CONTROL_SCOPE)
   if (request.method === 'GET' && response.ok) {
     const payload = await response.json() as Record<string, unknown>

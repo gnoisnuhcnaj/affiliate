@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
 import { requirePagePermission } from '@/lib/api-auth-middleware'
+import { sameOriginMutation } from '@/lib/auth/request-security'
 import { ensureQueueRowForPlatform } from '@/lib/api-auto-schedule'
 import { PLATFORM_CHIP_ORDER } from '@/lib/auto-schedule'
 
@@ -20,6 +21,7 @@ import { PLATFORM_CHIP_ORDER } from '@/lib/auto-schedule'
  * same recording rather than a second one.
  */
 export async function POST(request: Request) {
+  if (!sameOriginMutation(request)) return NextResponse.json({ error: 'Origin ditolak' }, { status: 403 })
   const auth = await requirePagePermission('/content', 'edit')
   if (!auth.ok) return auth.response
 

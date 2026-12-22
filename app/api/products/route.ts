@@ -16,6 +16,7 @@ import { effectiveProductLinks, platformLinkError } from '@/lib/products'
 import { memberNameMap, picDisplayName } from '@/lib/pic'
 import { photoPublicUrl, r2Configured, uploadPhoto } from '@/lib/r2'
 import { requireAffiliateLinkAccess, requirePagePermission } from '@/lib/api-auth-middleware'
+import { sameOriginMutation } from '@/lib/auth/request-security'
 
 export const dynamic = 'force-dynamic'
 
@@ -68,6 +69,9 @@ export async function POST(request: Request) {
     // Auth check for write operation
     const auth = await requirePagePermission('/brand-product', 'edit')
     if (!auth.ok) return auth.response
+    if (!sameOriginMutation(request)) {
+      return NextResponse.json({ error: 'Origin ditolak' }, { status: 403 })
+    }
 
     if (!r2Configured()) {
       return NextResponse.json(
@@ -126,6 +130,10 @@ export async function POST(request: Request) {
     if (shopeeLinkError) return NextResponse.json({ error: shopeeLinkError }, { status: 400 })
     const tiktokLinkError = platformLinkError('tiktok', tiktokLink)
     if (tiktokLinkError) return NextResponse.json({ error: tiktokLinkError }, { status: 400 })
+    const affiliateShopeeLinkError = platformLinkError('shopee', affiliateShopeeLink)
+    if (affiliateShopeeLinkError) return NextResponse.json({ error: affiliateShopeeLinkError }, { status: 400 })
+    const affiliateTiktokLinkError = platformLinkError('tiktok', affiliateTiktokLink)
+    if (affiliateTiktokLinkError) return NextResponse.json({ error: affiliateTiktokLinkError }, { status: 400 })
 
     const validationError = validatePhoto(file.type, file.size)
     if (validationError) return NextResponse.json({ error: validationError }, { status: 400 })

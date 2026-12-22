@@ -32,9 +32,23 @@ export const PRESET_WIB_SLOTS = [
 ] as const
 
 const ACTIVE_DEVICE_STAGE_STATUSES = new Set(['submitting', 'progress', 'unknown', 'scheduled', 'running'])
+const WIB_OFFSET_MS = 7 * 60 * 60_000
+const ACCOUNT_BLOCK_DURATION_MS = DEVICE_ACCOUNT_BLOCK_MINUTES * 60_000
 
 function normalizeIdentity(value: string): string {
   return value.trim().replace(/^@+/, '').toLowerCase()
+}
+
+/**
+ * Floor a UTC timestamp to the start of its WIB clock-hour (`HH:00:00+07:00`).
+ * Account session blocks on a physical phone follow WIB clock hours so adjacent
+ * hours (e.g. `@slot1` 09:00–10:00 vs `@slot2` 10:00–11:00) never falsely collide.
+ */
+function wibClockHourStartMs(utcMs: number): number {
+  return (
+    Math.floor((utcMs + WIB_OFFSET_MS) / ACCOUNT_BLOCK_DURATION_MS) * ACCOUNT_BLOCK_DURATION_MS -
+    WIB_OFFSET_MS
+  )
 }
 
 export interface PublicationCalendarAccount {
@@ -91,7 +105,7 @@ export interface PublicationCalendarResponse {
 
 /**
  * Group active scheduled/in-flight device entries belonging to the same account
- * identity into 1-hour account session blocks `[startMs, startMs + 60m)`.
+ * identity into WIB clock-hour 1-hour account session blocks `[HH:00, HH+1:00)`.
  */
 export function buildDeviceAccountBlocks(
   entries: readonly DeviceCalendarBusyEntry[],
@@ -100,27 +114,27 @@ export function buildDeviceAccountBlocks(
     .filter((entry) => ACTIVE_DEVICE_STAGE_STATUSES.has(entry.status) && Number.isFinite(Date.parse(entry.scheduledAt)))
     .sort((a, b) => Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt))
 
-  const blockDurationMs = DEVICE_ACCOUNT_BLOCK_MINUTES * 60_000
   const blocks: DeviceAccountBlock[] = []
 
   for (const entry of active) {
     const identity = normalizeIdentity(entry.accountUsername)
     const entryMs = Date.parse(entry.scheduledAt)
+    const blockStartMs = wibClockHourStartMs(entryMs)
+    const blockEndMs = blockStartMs + ACCOUNT_BLOCK_DURATION_MS
     const existing = blocks.find(
       (block) =>
         block.identityUsername === identity &&
-        entryMs >= block.startMs &&
-        entryMs < block.endMs,
+        block.startMs === blockStartMs,
     )
     if (existing) {
       existing.entries.push(entry)
     } else {
       blocks.push({
         identityUsername: identity,
-        startIso: new Date(entryMs).toISOString(),
-        endIso: new Date(entryMs + blockDurationMs).toISOString(),
-        startMs: entryMs,
-        endMs: entryMs + blockDurationMs,
+        startIso: new Date(blockStartMs).toISOString(),
+        endIso: new Date(blockEndMs).toISOString(),
+        startMs: blockStartMs,
+        endMs: blockEndMs,
         entries: [entry],
       })
     }
@@ -133,8 +147,9 @@ export function buildDeviceAccountBlocks(
  * Find the first active scheduled/in-flight entry on the same physical device
  * that conflicts with `scheduledAtIso`:
  * - Always enforces `±bufferMinutes` (default 15m) between any two executions on the same HP.
- * - When `currentUsername` is supplied, also enforces exclusive 1-hour (`60m`) session blocks
- *   between DIFFERENT account identities so the HP never switches profiles mid-block.
+ * - When `currentUsername` is supplied, also enforces exclusive 1-hour (`60m`) WIB clock-hour
+ *   session blocks between DIFFERENT account identities so the HP never switches profiles mid-block,
+ *   without falsely blocking sub-slots inside an adjacent preceding hour (e.g. `09:15..09:45` vs `10:00`).
  */
 export function findConflictingDeviceEntry(
   scheduledAtIso: string,
@@ -169,11 +184,17 @@ export function findConflictingDeviceEntry(
   }
 
   if (currentIdentity) {
-    const blockMs = DEVICE_ACCOUNT_BLOCK_MINUTES * 60_000
+    const targetBlockStartMs = wibClockHourStartMs(targetMs)
+    const targetEndMs = targetMs + windowMs
     const blocks = buildDeviceAccountBlocks(filtered)
     for (const block of blocks) {
       if (block.identityUsername === currentIdentity) continue
-      if (Math.abs(targetMs - block.startMs) < blockMs) {
+      // Enforce same WIB clock-hour exclusivity plus half-open interval overlap
+      // `[targetMs, targetMs + windowMs)` vs `[block.startMs, block.endMs)`.
+      if (
+        targetBlockStartMs === block.startMs ||
+        (targetMs < block.endMs && targetEndMs > block.startMs)
+      ) {
         return block.entries[0] ?? null
       }
     }
@@ -188,6 +209,8 @@ export function findConflictingDeviceEntry(
  *
  * - When `requireFullHourBlock` is true (e.g. "Jadwalkan Semua Platform"), finds a clean
  *   1-hour block where `+0m`, `+15m`, `+30m`, and `+45m` are all free.
+ * - When `entriesBySubSlot` is provided, checks each sub-slot against its corresponding device's
+ *   active entries so multi-device identities find a clean block across all involved phones.
  * - Otherwise prefers an open 15m sub-slot inside `identityUsername`'s own existing 1-hour
  *   block or the next free hourly boundary between 08:00 and 21:45 WIB.
  */
@@ -199,12 +222,17 @@ export function findNextAvailableDeviceSlot(
     currentQueueId?: string
     requireFullHourBlock?: boolean
     subSlotCount?: number
+    entriesBySubSlot?: readonly (readonly DeviceCalendarBusyEntry[])[]
   },
 ): string {
   const afterMs = (options?.afterMs ?? Date.now()) + 10 * 60_000
-  const WIB_OFFSET_MS = 7 * 60 * 60_000
   const stepMs = DEVICE_SCHEDULE_BUFFER_MINUTES * 60_000
-  const subSlots = options?.requireFullHourBlock ? Math.max(1, options.subSlotCount ?? 4) : 1
+  const hasPerSubSlotEntries = Boolean(options?.entriesBySubSlot && options.entriesBySubSlot.length > 0)
+  const subSlots = hasPerSubSlotEntries
+    ? options!.entriesBySubSlot!.length
+    : options?.requireFullHourBlock
+      ? Math.max(1, options.subSlotCount ?? 4)
+      : 1
 
   // Round up to the next 15-minute boundary in WIB.
   const firstWibMs = Math.ceil((afterMs + WIB_OFFSET_MS) / stepMs) * stepMs
@@ -224,7 +252,8 @@ export function findNextAvailableDeviceSlot(
     let valid = true
     for (let i = 0; i < subSlots; i += 1) {
       const candidateIso = new Date(utcMs + i * stepMs).toISOString()
-      const conflict = findConflictingDeviceEntry(candidateIso, entries, options?.currentQueueId, {
+      const slotEntries = hasPerSubSlotEntries ? (options!.entriesBySubSlot![i] ?? entries) : entries
+      const conflict = findConflictingDeviceEntry(candidateIso, slotEntries, options?.currentQueueId, {
         currentUsername: identityUsername,
       })
       if (conflict) {

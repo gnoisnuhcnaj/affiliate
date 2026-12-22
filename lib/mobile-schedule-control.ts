@@ -131,7 +131,8 @@ export async function cancelMobileScheduledStage(
     }
 
     const nowIso = new Date(now).toISOString()
-    await tx
+    // Conditional SQL guard prevents a cancel-vs-poll TOCTOU race from resetting an actively claimed HP job.
+    const updated = await tx
       .update(autoScheduleStages)
       .set({
         status: 'pending',
@@ -143,7 +144,23 @@ export async function cancelMobileScheduledStage(
         failureMessage: null,
         updatedAt: nowIso,
       })
-      .where(eq(autoScheduleStages.id, stage.id))
+      .where(
+        and(
+          eq(autoScheduleStages.id, stage.id),
+          eq(autoScheduleStages.providerId, 'mobile-mcp'),
+          eq(autoScheduleStages.status, 'progress'),
+          sql`(${autoScheduleStages.submissionSnapshot} is null or ${autoScheduleStages.submissionSnapshot}->'execution' is null or ${autoScheduleStages.submissionSnapshot}->'execution' = 'null'::jsonb)`,
+        ),
+      )
+      .returning()
+
+    if (updated.length === 0) {
+      return {
+        ok: false,
+        error: 'Jadwal ini sedang dieksekusi di HP — tunggu selesai sebelum membatalkan',
+        statusCode: 409,
+      }
+    }
 
     await syncRowStatus(tx, row.id, row.platform)
     return { ok: true as const }

@@ -357,6 +357,8 @@ describe('end-to-end live calibration via /api/agent-mcp/native & connector poll
       name: 'Cal Admin',
       type: 'human',
       status: 'active',
+      accountLevel: 'admin',
+      canManageDeviceConnections: true,
       pagePermissions: { '/accounts': 'manage' },
     })
     await db.insert(iamMemberships).values({ organizationId: 'cal-org', identityId: principal.identityId })

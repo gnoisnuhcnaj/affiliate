@@ -30,6 +30,7 @@ import { ProductRegistryDrawer } from './product-registry-drawer'
 import { useCallback, useMemo, useState } from 'react'
 import { formatDateTime } from '@/lib/format'
 import { affiliateAccountLabel, affiliateLinkLabel } from '@/lib/affiliate-labels'
+import { classifyAffiliateLink } from '@/lib/products'
 import { canEditAffiliateLinks } from '@/lib/pages'
 import { useCurrentUser } from '@/hooks/use-current-user'
 import { type PicMemberOption } from './content-upload-sheet'
@@ -223,10 +224,46 @@ export function ProductsList({
         header: ({ column }) => (
           <DataGridColumnHeader title={affiliateLinkLabel('shopee')} column={column} visibility />
         ),
-        cell: ({ row }) => <LinkCell link={row.original.affiliateLinks?.shopee?.link} />,
+        cell: ({ row }) => {
+          const link = row.original.affiliateLinks?.shopee?.link
+          const kind = classifyAffiliateLink('shopee', link)
+          if (kind === 'missing') {
+            return (
+              <Badge
+                variant="outline"
+                className="border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+              >
+                Belum link affiliate
+              </Badge>
+            )
+          }
+          if (kind === 'catalog_warning') {
+            return (
+              <div className="flex min-w-0 items-center gap-1.5">
+                <div className="min-w-0 flex-1">
+                  <LinkCell link={link} />
+                </div>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Badge
+                      variant="outline"
+                      className="shrink-0 border-amber-500/40 bg-amber-500/10 text-[11px] text-amber-700 dark:text-amber-300"
+                    >
+                      Katalog
+                    </Badge>
+                  </TooltipTrigger>
+                  <TooltipContent side="top" className="max-w-xs text-xs">
+                    Link tampak seperti link katalog Shopee biasa, bukan link affiliate s.shopee.co.id — ganti agar komisi tercatat.
+                  </TooltipContent>
+                </Tooltip>
+              </div>
+            )
+          }
+          return <LinkCell link={link} />
+        },
         accessorFn: (p) => p.affiliateLinks?.shopee?.link ?? '',
         sortFn: 'text',
-        size: 180,
+        size: 210,
       },
       {
         // Affiliate - Akun Shopee — pemilik link, penerima komisi.

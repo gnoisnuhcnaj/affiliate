@@ -76,6 +76,9 @@ type Connection = {
   pairingExpiresAt: string | null
   lastSeenAt: string | null
   revokedAt: string | null
+  connectorBundleSha256?: string | null
+  connectorReportedAt?: string | null
+  connectorUpToDate?: boolean | null
   devices: Device[]
 }
 
@@ -144,6 +147,7 @@ export function InternalInventoryConnections({
   >({})
   const [prefs, setPrefs] = useState<ClientInventoryPrefs>(EMPTY_PREFS)
   const [installerVersion, setInstallerVersion] = useState<string | null>(null)
+  const [latestBundleSha256, setLatestBundleSha256] = useState<string | null>(null)
   const [now, setNow] = useState(0)
 
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -204,8 +208,10 @@ export function InternalInventoryConnections({
       const data = (await response.json()) as {
         connections: Connection[]
         installerVersion?: string
+        latestBundleSha256?: string | null
       }
       if (!Array.isArray(data.connections)) throw new Error()
+      setLatestBundleSha256(typeof data.latestBundleSha256 === 'string' ? data.latestBundleSha256 : null)
 
       if (slotsResponse?.ok) {
         const slotData = (await slotsResponse.json().catch(() => null)) as
@@ -582,6 +588,9 @@ export function InternalInventoryConnections({
         agentControlEnabled:
           prefs.connectorOptions[selectedConnection.id]?.agentControlEnabled ?? true,
         autoAdbHeal: prefs.connectorOptions[selectedConnection.id]?.autoAdbHeal ?? true,
+        connectorBundleSha256: selectedConnection.connectorBundleSha256 ?? null,
+        connectorUpToDate: selectedConnection.connectorUpToDate ?? null,
+        latestBundleSha256,
       }
     : null
 
@@ -698,9 +707,32 @@ export function InternalInventoryConnections({
                           </span>
                         )}
                       </div>
-                      <span className="truncate text-xs leading-4 text-muted-foreground">
-                        Computer
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs leading-4 text-muted-foreground">
+                        <span className="truncate">Computer</span>
+                        {connection.connectorBundleSha256 ? (
+                          <span
+                            className={cn(
+                              'inline-flex items-center rounded-full px-2 py-0.5 font-mono text-[11px] leading-4',
+                              connection.connectorUpToDate === false
+                                ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
+                            )}
+                            title={
+                              connection.connectorUpToDate === false && latestBundleSha256
+                                ? `Versi PC: ${connection.connectorBundleSha256.slice(0, 10)} · Terbaru di server: ${latestBundleSha256.slice(0, 10)}`
+                                : `Connector bundle: ${connection.connectorBundleSha256.slice(0, 10)}`
+                            }
+                          >
+                            {connection.connectorUpToDate === false
+                              ? `Update tersedia · ${connection.connectorBundleSha256.slice(0, 8)}`
+                              : `Connector terbaru · ${connection.connectorBundleSha256.slice(0, 8)}`}
+                          </span>
+                        ) : latestBundleSha256 && computerOnline ? (
+                          <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-[11px] leading-4 text-muted-foreground">
+                            Menunggu laporan versi Connector
+                          </span>
+                        ) : null}
+                      </div>
                     </div>
                   </div>
 

@@ -73,9 +73,9 @@ const PANES = { list: '15%' } as const
  */
 const CHROME_FADE: Transition = { duration: 0.22, ease: EASE_OUT }
 
-/** Shared classes for the two side panes, so their fade stays in lockstep. */
-const SIDE_PANE_CLASS =
-  'flex min-h-0 flex-col overflow-hidden rounded-[20px] border bg-background p-6'
+/** Shared frame classes for the two side panes, so their fade stays in lockstep. */
+const SIDE_PANE_BASE =
+  'min-h-0 flex-col rounded-[20px] border bg-background p-6'
 
 export interface WorkspaceShellProps {
   /** Left pane — the library list. */
@@ -154,6 +154,7 @@ export function WorkspacePanes({
           // of chrome (site header + workspace gutters). ONE variable, because
           // the centre pane's width and the strip's cap both derive from it —
           // two copies of this number is how they drifted 50px apart.
+          '--workspace-list': PANES.list,
           '--workspace-pane-h': 'calc(100dvh - 88px)',
           '--workspace-centre': 'calc(200px + min(var(--workspace-pane-h), 853px) * 9 / 16)',
         } as React.CSSProperties
@@ -182,11 +183,10 @@ export function WorkspacePanes({
         <div className="ml-auto flex shrink-0 items-center gap-2">{headerActions}</div>
       </motion.div>
 
-      <div className="flex min-h-0 flex-1 gap-6">
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto xl:flex-row xl:gap-6 xl:overflow-hidden">
         <motion.section
           {...chrome}
-          style={{ width: PANES.list }}
-          className={`relative shrink-0 ${SIDE_PANE_CLASS}`}
+          className={`relative hidden shrink-0 overflow-hidden xl:flex xl:w-(--workspace-list) ${SIDE_PANE_BASE}`}
           aria-label="Daftar Content"
         >
           {list}
@@ -197,7 +197,6 @@ export function WorkspacePanes({
         <section
           style={
             {
-              width: 'var(--workspace-centre, 46%)',
               // The pane's CONTENT box — the pane's height less its own
               // padding — for the slide strip to cap itself at.
               //
@@ -205,10 +204,11 @@ export function WorkspacePanes({
               // height resolves against the PARENT's content box, not this
               // element's, and it came out 48px short with the strip visibly
               // shorter than the card.
-              '--workspace-pane-content': 'calc(var(--workspace-pane-h) - 3rem)',
+              '--workspace-pane-content':
+                'calc(var(--workspace-centre-h) - var(--workspace-centre-pad))',
             } as React.CSSProperties
           }
-          className="relative flex min-h-0 shrink-0 flex-col items-center justify-center p-6"
+          className="relative flex h-[min(52dvh,420px)] w-full min-h-0 shrink-0 flex-col items-center justify-center p-4 [--workspace-centre-h:min(52dvh,420px)] [--workspace-centre-pad:2rem] sm:h-[min(56dvh,500px)] sm:p-6 sm:[--workspace-centre-h:min(56dvh,500px)] sm:[--workspace-centre-pad:3rem] xl:h-auto xl:w-(--workspace-centre) xl:p-6 xl:[--workspace-centre-h:var(--workspace-pane-h)] xl:[--workspace-centre-pad:3rem]"
           aria-label="Content yang dipilih"
         >
           <motion.div
@@ -216,14 +216,17 @@ export function WorkspacePanes({
             aria-hidden="true"
             className="absolute inset-0 rounded-[20px] border bg-background"
           />
-          {content}
+          <div className="relative flex h-full w-full min-w-0 items-center justify-center overflow-x-auto xl:overflow-visible">
+            {content}
+          </div>
         </section>
-        {/* No width: `flex-1` takes everything the other two leave, so a wider
-            window grows the pane that holds the editors rather than adding
-            margin around a card that cannot get any bigger. */}
+        {/* No width on desktop: `flex-1` takes everything the other two leave,
+            so a wider window grows the pane that holds the editors rather than
+            adding margin around a card that cannot get any bigger. Below `xl`,
+            stack naturally at full width so Rincian Content stays reachable. */}
         <motion.section
           {...chrome}
-          className={`relative min-w-0 flex-1 ${SIDE_PANE_CLASS}`}
+          className={`relative flex w-full min-w-0 shrink-0 overflow-x-hidden xl:w-auto xl:flex-1 xl:shrink xl:overflow-hidden ${SIDE_PANE_BASE}`}
           aria-label="Rincian Content"
         >
           {detail}

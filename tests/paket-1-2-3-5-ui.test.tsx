@@ -2,7 +2,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { NewContentSheet } from '@/components/content-upload-sheet'
+import { MobileScheduleTimelinePanel } from '@/components/mobile-schedule-timeline-sheet'
+import { MobileWeeklyPlannerPanel } from '@/components/mobile-weekly-planner-dialog'
 import { TikTokCartScheduleSheet } from '@/components/tiktok-cart-schedule-sheet'
+import type { MobileWeeklyPlannerResponse } from '@/lib/mobile-weekly-planner-shared'
 import type { PendingTikTokCartItem } from '@/lib/tiktok-cart-scheduling-shared'
 
 const toastMocks = vi.hoisted(() => ({
@@ -40,6 +43,7 @@ vi.mock('@/components/ui/dialog', () => ({
   DialogContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   DialogDescription: ({ children }: { children: React.ReactNode }) => <p>{children}</p>,
   DialogFooter: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  DialogHeader: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   DialogTitle: ({ children }: { children: React.ReactNode }) => <h2>{children}</h2>,
   DialogTrigger: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }))
@@ -250,5 +254,209 @@ describe('Nomor 5 UI — Jalur Cepat Creator Space -> Siap Jadwal pada NewConten
         preparePublication: true,
       })
     })
+  })
+})
+
+describe('UX P1 — Error alerts & Weekly Planner robustness', () => {
+  it('shows destructive Alert with Coba lagi instead of false empty state in MobileScheduleTimelinePanel', async () => {
+    let fail = true
+    const fetchMock = vi.fn(async () => {
+      if (fail) {
+        return new Response(JSON.stringify({ error: 'Timeline gagal dimuat' }), { status: 500 })
+      }
+      return new Response(JSON.stringify({ devices: [], upcoming: [], history: [] }), { status: 200 })
+    })
+    global.fetch = fetchMock as unknown as typeof fetch
+
+    render(<MobileScheduleTimelinePanel canEdit active />)
+
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('Timeline gagal dimuat')
+    expect(screen.queryByText(/Belum ada jadwal aktif/i)).toBeNull()
+
+    fail = false
+    fireEvent.click(screen.getByRole('button', { name: /Coba lagi/i }))
+
+    await waitFor(() => {
+      expect(screen.getByText(/Belum ada jadwal aktif/i)).toBeTruthy()
+      expect(screen.queryByRole('alert')).toBeNull()
+    })
+  })
+
+  it('handles planner error state, off-hour blocks, next-week batchStartDate sync, and deviceFilter selection pruning', async () => {
+    const makeWeek = (startDate: string, includeOffHourBlock: boolean): MobileWeeklyPlannerResponse => ({
+      startDate,
+      days: [
+        {
+          date: startDate,
+          label: `Sen, ${startDate}`,
+          shortLabel: `Sen ${startDate.slice(8)}`,
+          scheduledBlockCount: includeOffHourBlock ? 1 : 0,
+          scheduledItemCount: includeOffHourBlock ? 1 : 0,
+        },
+      ],
+      devices: [
+        {
+          id: 'dev-1',
+          name: 'HP Satu',
+          live: true,
+          batteryPercent: 80,
+          freeStorageMb: 4000,
+          screenLocked: false,
+          slot1Username: 'akun1',
+          slot2Username: null,
+        },
+        {
+          id: 'dev-2',
+          name: 'HP Dua',
+          live: true,
+          batteryPercent: 90,
+          freeStorageMb: 5000,
+          screenLocked: false,
+          slot1Username: 'akun2',
+          slot2Username: null,
+        },
+      ],
+      blocks: includeOffHourBlock
+        ? [
+            {
+              deviceId: 'dev-1',
+              date: startDate,
+              hour: 23,
+              accountUsername: 'akun1',
+              slotNumber: 1,
+              items: [
+                {
+                  id: 'blk-23',
+                  queueId: 'q-23',
+                  jobKind: 'content_upload',
+                  contentId: 'c-23',
+                  contentCode: '923-R',
+                  platform: 'tiktok',
+                  deviceId: 'dev-1',
+                  deviceName: 'HP Satu',
+                  scheduledAt: `${startDate}T16:10:00.000Z`,
+                  wibMinute: '23:10',
+                  wibEndMinute: '23:25',
+                  status: 'progress',
+                  isExecuting: false,
+                },
+              ],
+            },
+          ]
+        : [],
+      candidates: [
+        {
+          contentId: 'cand-1',
+          contentCode: '101-R',
+          jenis: 'reel',
+          label: 'Konten HP 1',
+          accountUsername: 'akun1',
+          deviceId: 'dev-1',
+          deviceName: 'HP Satu',
+          slotNumber: 1,
+          captionReady: true,
+          missingLinkCount: 0,
+          pendingPlatforms: ['tiktok'],
+          ready: true,
+          notReadyReason: null,
+        },
+        {
+          contentId: 'cand-2',
+          contentCode: '102-R',
+          jenis: 'reel',
+          label: 'Konten HP 2',
+          accountUsername: 'akun2',
+          deviceId: 'dev-2',
+          deviceName: 'HP Dua',
+          slotNumber: 1,
+          captionReady: true,
+          missingLinkCount: 0,
+          pendingPlatforms: ['tiktok'],
+          ready: true,
+          notReadyReason: null,
+        },
+        {
+          contentId: 'cand-3',
+          contentCode: '103-R',
+          jenis: 'reel',
+          label: 'Konten Belum Siap',
+          accountUsername: 'akun1',
+          deviceId: 'dev-1',
+          deviceName: 'HP Satu',
+          slotNumber: 1,
+          captionReady: false,
+          missingLinkCount: 0,
+          pendingPlatforms: ['tiktok'],
+          ready: false,
+          notReadyReason: 'Caption belum diisi',
+        },
+      ],
+    })
+
+    let failFirst = true
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+      if (init?.method === 'POST') {
+        return new Response(JSON.stringify({ planned: [], skipped: [] }), { status: 200 })
+      }
+      if (failFirst) {
+        failFirst = false
+        return new Response(JSON.stringify({ error: 'Planner error sementara' }), { status: 500 })
+      }
+      if (url.includes('startDate=2099-12-08')) {
+        return new Response(JSON.stringify(makeWeek('2099-12-08', false)), { status: 200 })
+      }
+      return new Response(JSON.stringify(makeWeek('2099-12-01', true)), { status: 200 })
+    })
+    global.fetch = fetchMock as unknown as typeof fetch
+
+    const onOpenContent = vi.fn()
+    render(<MobileWeeklyPlannerPanel canEdit active inline onOpenContent={onOpenContent} />)
+
+    // 1. Failed fetch renders Alert + Coba lagi instead of false empty HP message
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('Planner error sementara')
+    expect(screen.queryByText(/Belum ada HP kantor yang terhubung/i)).toBeNull()
+
+    // 2. Retry succeeds and renders off-hour 23:00 row + block 923-R
+    fireEvent.click(screen.getByRole('button', { name: /Coba lagi/i }))
+    expect(await screen.findByText('23:00')).toBeTruthy()
+    expect(screen.getByText('923-R')).toBeTruthy()
+
+    // 3. Navigate "7 Hari Depan" -> weekStart becomes 2099-12-08
+    fireEvent.click(screen.getByRole('button', { name: /7 Hari Depan/i }))
+    await waitFor(() => {
+      expect(screen.getByText('Sen 08')).toBeTruthy()
+    })
+
+    // 4. Open Auto-Fill, select all ready (cand-1 & cand-2), switch deviceFilter to dev-1 -> prunes cand-2
+    fireEvent.click(screen.getByRole('button', { name: /Auto-Fill/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /Pilih Semua Siap \(2\)/i }))
+    expect(screen.getByRole('button', { name: /Terapkan Batch \(2\)/i })).toBeTruthy()
+
+    // First mocked select inside dialog (after gridDeviceFilter select) is Filter HP
+    const selects = screen.getAllByLabelText('mock-select-input') as HTMLSelectElement[]
+    // selects[0] = gridDeviceFilter, selects[1] = dialog deviceFilter
+    fireEvent.change(selects[1]!, { target: { value: 'dev-1' } })
+
+    expect(screen.getByRole('button', { name: /Terapkan Batch \(1\)/i })).toBeTruthy()
+
+    // 5. Simulasi Jadwal submits synced 2099-12-08 and only pruned cand-1
+    fireEvent.click(screen.getByRole('button', { name: /Simulasi Jadwal/i }))
+    await waitFor(() => {
+      const postCall = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')
+      expect(postCall).toBeTruthy()
+      const payload = JSON.parse(String(postCall?.[1]?.body ?? '{}')) as {
+        startDate?: string
+        contentIds?: string[]
+      }
+      expect(payload.startDate).toBe('2099-12-08')
+      expect(payload.contentIds).toEqual(['cand-1'])
+    })
+
+    // 6. Clicking "Lengkapi" triggers onOpenContent without hard reload
+    fireEvent.click(screen.getByRole('link', { name: /Lengkapi/i }))
+    expect(onOpenContent).toHaveBeenCalledWith('cand-3')
   })
 })

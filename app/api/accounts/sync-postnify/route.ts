@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
 import { requirePagePermission } from '@/lib/api-auth-middleware'
+import { sameOriginMutation } from '@/lib/auth/request-security'
 import { listIntegrationMappings, recordConnectionStatuses } from '@/lib/api-auto-schedule'
 import { syncAccountConnections, type ConnectionSyncDeps } from '@/lib/account-connection'
 import { getAutomateToolClient } from '@/lib/automate-tools/registry'
@@ -23,6 +24,7 @@ import { createBufferClient } from '@/lib/automate-tools/buffer'
  * skipped, not a second implementation that could drift from the real one.
  */
 export async function POST(request: Request) {
+  if (!sameOriginMutation(request)) return NextResponse.json({ error: 'Origin ditolak' }, { status: 403 })
   const auth = await requirePagePermission('/accounts', 'edit')
   if (!auth.ok) return auth.response
 

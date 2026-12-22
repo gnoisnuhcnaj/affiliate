@@ -501,6 +501,12 @@ export const accounts = pgTable(
     /** Review readiness for attaching TikTok Shop yellow cart: 'unreviewed' | 'not_ready' | 'ready'. */
     tiktokCartStatus: text('tiktok_cart_status').notNull().default('unreviewed'),
     tiktokCartReviewedAt: text('tiktok_cart_reviewed_at'),
+    /**
+     * Optional shared account group / brand identity uniting platform rows whose
+     * handles differ (e.g. `@livou.daily` on IG, `@livoudaily.id` on TikTok,
+     * `Livou Daily` on Facebook). Null falls back to `username` for legacy rows.
+     */
+    groupName: text('group_name'),
   },
   (table) => [
     uniqueIndex('accounts_workspace_id_unique').on(table.workspaceId, table.id),
@@ -513,8 +519,8 @@ export const accounts = pgTable(
 /**
  * Riwayat Akun (ADR-0009): one row per changed field — old value → new value.
  * Password changes store BOTH values encrypted (same protection level as the
- * live column); every other field stores plaintext. No editor attribution:
- * dashboard auth is one shared password.
+ * live column); every other field stores plaintext. `changedBy` records the
+ * staff display name who performed the change (nullable for legacy rows).
  */
 export const accountHistory = pgTable(
   'account_history',
@@ -526,6 +532,7 @@ export const accountHistory = pgTable(
     field: text('field').notNull(), // column name, e.g. 'email', 'password', 'archivedAt'
     oldValue: text('old_value'),
     newValue: text('new_value'),
+    changedBy: text('changed_by'),
     changedAt: text('changed_at').notNull().$defaultFn(nowIso),
   },
   (table) => [index('account_history_account_changed_idx').on(table.accountId, table.changedAt)],
@@ -1540,7 +1547,7 @@ export const workspaceDeviceAccountSlots = pgTable('workspace_device_account_slo
 
 /**
  * Latest per-platform app installation and live login inspection state on each physical Android device.
- * Operational table (no RLS; queries explicitly scope by `workspace_id`, following ADR-0083/0099).
+ * Protected by workspace RLS for non-owner roles (table owner operational queries scope explicitly by `workspace_id`).
  */
 export const devicePlatformStates = pgTable(
   'device_platform_states',
@@ -1570,13 +1577,18 @@ export const devicePlatformStates = pgTable(
       'device_platform_states_login_state_check',
       sql`${table.loginState} in ('unknown', 'logged_in', 'logged_out', 'app_missing', 'check_failed')`,
     ),
+    pgPolicy('device_platform_states_scope', {
+      for: 'all',
+      using: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')`,
+      withCheck: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')`,
+    }),
   ],
-)
+).enableRLS()
 
 /**
  * Specific per-platform account bindings (Slot 1 or 2) on a physical Android device.
  * Allows different usernames across TikTok/Shopee/Instagram/Facebook on the same HP.
- * Operational table (no RLS; queries explicitly scope by `workspace_id`).
+ * Protected by workspace RLS for non-owner roles (table owner operational queries scope explicitly by `workspace_id`).
  */
 export const devicePlatformAccountSlots = pgTable(
   'device_platform_account_slots',
@@ -1620,8 +1632,13 @@ export const devicePlatformAccountSlots = pgTable(
       'device_platform_account_slots_status_check',
       sql`${table.sessionStatus} in ('unchecked', 'verified', 'logged_out', 'mismatch', 'app_missing', 'error')`,
     ),
+    pgPolicy('device_platform_account_slots_scope', {
+      for: 'all',
+      using: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')`,
+      withCheck: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')`,
+    }),
   ],
-)
+).enableRLS()
 
 /**
  * Delayed TikTok shopping cart attachment jobs scheduled onto a bound physical Android device.
@@ -1662,8 +1679,29 @@ export const tiktokCartJobs = pgTable(
   (table) => [
     index('tiktok_cart_jobs_device_schedule_idx').on(table.deviceId, table.status, table.scheduledAt),
     index('tiktok_cart_jobs_unggahan_idx').on(table.unggahanId),
+    uniqueIndex('tiktok_cart_jobs_active_unggahan_unique')
+      .on(table.unggahanId)
+      .where(sql`${table.status} in ('scheduled', 'running', 'unknown')`),
+    foreignKey({
+      name: 'tiktok_cart_jobs_device_fk',
+      columns: [table.workspaceId, table.deviceId],
+      foreignColumns: [workspaceDevices.workspaceId, workspaceDevices.id],
+    }),
+    check(
+      'tiktok_cart_jobs_status_check',
+      sql`${table.status} in ('scheduled', 'running', 'completed', 'failed', 'unknown', 'missed', 'canceled')`,
+    ),
+    check(
+      'tiktok_cart_jobs_execution_state_check',
+      sql`${table.executionState} is null or ${table.executionState} in ('claimed', 'running')`,
+    ),
+    pgPolicy('tiktok_cart_jobs_scope', {
+      for: 'all',
+      using: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')`,
+      withCheck: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')`,
+    }),
   ],
-)
+).enableRLS()
 
 /**
  * Append-only execution audit trail for Mobile MCP uploads and delayed TikTok cart jobs.
@@ -1698,8 +1736,18 @@ export const mobileDeviceExecutionLogs = pgTable(
   (table) => [
     index('mobile_exec_logs_device_idx').on(table.deviceId, table.createdAt),
     index('mobile_exec_logs_created_idx').on(table.createdAt),
+    index('mobile_exec_logs_workspace_outcome_finished_idx').on(
+      table.workspaceId,
+      table.outcome,
+      table.finishedAt,
+    ),
+    pgPolicy('mobile_device_execution_logs_scope', {
+      for: 'all',
+      using: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')`,
+      withCheck: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')`,
+    }),
   ],
-)
+).enableRLS()
 
 export const workspaceDeviceJobs = pgTable('workspace_device_jobs', {
   id: text('id').primaryKey(),

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
 import { requirePagePermission } from '@/lib/api-auth-middleware'
+import { sameOriginMutation } from '@/lib/auth/request-security'
 import { hasPagePermission } from '@/lib/pages'
 import { createAccount, carriesCommissionPii, credentialsUnavailableResponse, listAccounts, validateAccount, type AccountInput } from '@/lib/api-accounts'
 import { rebuildQueue } from '@/lib/api-auto-schedule'
@@ -32,6 +33,9 @@ export async function POST(request: Request) {
   try {
     const auth = await requirePagePermission('/accounts', 'edit')
     if (!auth.ok) return auth.response
+    if (!sameOriginMutation(request)) {
+      return NextResponse.json({ error: 'Origin ditolak' }, { status: 403 })
+    }
 
     const body = (await request.json().catch(() => null)) as AccountInput | null
     const validationError = validateAccount(body ?? {})

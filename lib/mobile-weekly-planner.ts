@@ -1,5 +1,5 @@
 import 'server-only'
-import { and, asc, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm'
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm'
 import type { DbConnection } from '@/db'
 import {
   accounts,
@@ -8,19 +8,23 @@ import {
   autoScheduleStages,
   contentProducts,
   contents,
-  devicePlatformAccountSlots,
   productAffiliateLinks,
   tiktokCartJobs,
   unggahans,
   workspaceBridges,
-  workspaceDeviceAccountSlots,
   workspaceDevices,
 } from '@/db/schema'
-import { normalizeUsername } from './auto-schedule'
+import { EMPTY_CROSSPOST_SETTING, getAccountCrossPostPrefsMap } from './account-crosspost-prefs'
+import { accountIdentityKey, normalizeUsername } from './auto-schedule'
 import { BUSINESS_TIMEZONE, businessDateToday } from './day-window'
-import { DEVICE_ONLINE_WINDOW_MS, getBrokenDeviceSlotIssue } from './device-slot-types'
+import {
+  DEVICE_ONLINE_WINDOW_MS,
+  getBrokenDeviceSlotIssue,
+  type AccountDeviceSlotSummary,
+} from './device-slot-types'
 import {
   WEEKLY_PLANNER_PLATFORM_ORDER,
+  formatPlatformDurationWindow,
   normalizeWibDateKey,
   shiftWibDateKey,
   simulateWeeklyBatchPlan,
@@ -57,6 +61,13 @@ const wibShortDayFormatter = new Intl.DateTimeFormat('id-ID', {
   month: 'short',
 })
 
+function formatPlannerPlatformLabel(platform: WeeklyPlannerPlatform): string {
+  if (platform === 'tiktok') return 'TikTok'
+  if (platform === 'instagram') return 'Instagram'
+  if (platform === 'facebook') return 'Facebook'
+  return 'Shopee'
+}
+
 interface PlannerInternalSnapshot {
   response: MobileWeeklyPlannerResponse
   busyEntriesByDevice: Record<string, DeviceCalendarBusyEntry[]>
@@ -64,70 +75,83 @@ interface PlannerInternalSnapshot {
 
 async function buildPlannerSnapshot(
   db: DbConnection,
-  options?: { startDate?: string | null; now?: number },
+  options?: {
+    startDate?: string | null
+    now?: number
+    /** Restrict candidate queries to these specific Content IDs (used by batch preview/commit). */
+    candidateContentIds?: readonly string[]
+    /** Skip terminal history and device telemetry when only active collision slots + candidates are needed. */
+    activeOnly?: boolean
+  },
 ): Promise<PlannerInternalSnapshot> {
   const now = options?.now ?? Date.now()
   const todayKey = businessDateToday(new Date(now))
   const startDate = normalizeWibDateKey(options?.startDate, todayKey)
   const dayKeys = Array.from({ length: 7 }, (_, i) => shiftWibDateKey(startDate, i))
   const dayKeySet = new Set(dayKeys)
+  const activeOnly = options?.activeOnly === true
+  const candidateContentIds = options?.candidateContentIds
+
+  // Pad the 7-day WIB window by ±1 calendar day for SQL text-range filtering so both
+  // UTC (`Z`) and explicit offset (`+07:00`) ISO timestamps inside the week always match
+  // while historical terminal rows outside the window are pruned at the DB layer.
+  const windowQueryStart = `${shiftWibDateKey(startDate, -1)}T00:00:00`
+  const windowQueryEnd = `${shiftWibDateKey(startDate, 8)}T00:00:00`
+
+  const stageStatusFilter = activeOnly
+    ? inArray(autoScheduleStages.status, ['submitting', 'progress', 'unknown'])
+    : or(
+        inArray(autoScheduleStages.status, ['submitting', 'progress', 'unknown']),
+        and(
+          inArray(autoScheduleStages.status, ['completed', 'failed']),
+          gte(autoScheduleStages.scheduledAt, windowQueryStart),
+          lt(autoScheduleStages.scheduledAt, windowQueryEnd),
+        ),
+      )
+
+  const cartStatusFilter = activeOnly
+    ? inArray(tiktokCartJobs.status, ['scheduled', 'running', 'unknown'])
+    : or(
+        inArray(tiktokCartJobs.status, ['scheduled', 'running', 'unknown']),
+        and(
+          inArray(tiktokCartJobs.status, ['completed', 'failed', 'missed']),
+          gte(tiktokCartJobs.scheduledAt, windowQueryStart),
+          lt(tiktokCartJobs.scheduledAt, windowQueryEnd),
+        ),
+      )
 
   const [
     deviceRows,
-    slotRows,
-    platformSlotRows,
     slotMap,
     stageRows,
     cartRows,
     contentRows,
-    contentProductRows,
-    affiliateLinkRows,
-    draftRows,
     activeAccountRows,
-    uploadedRows,
-    allMainStages,
     captionTemplate,
+    crossPostPrefsMap,
   ] = await Promise.all([
-    db
-      .select({
-        id: workspaceDevices.id,
-        name: workspaceDevices.name,
-        state: workspaceDevices.state,
-        lastSeenAt: workspaceDevices.lastSeenAt,
-        batteryPercent: workspaceDevices.batteryPercent,
-        freeStorageMb: workspaceDevices.freeStorageMb,
-        screenLocked: workspaceDevices.screenLocked,
-      })
-      .from(workspaceDevices)
-      .innerJoin(
-        workspaceBridges,
-        and(
-          eq(workspaceBridges.id, workspaceDevices.bridgeId),
-          eq(workspaceBridges.workspaceId, workspaceDevices.workspaceId),
-        ),
-      )
-      .where(isNull(workspaceBridges.revokedAt))
-      .orderBy(asc(workspaceDevices.name)),
-    db
-      .select({
-        deviceId: workspaceDeviceAccountSlots.deviceId,
-        slotNumber: workspaceDeviceAccountSlots.slotNumber,
-        accountUsername: workspaceDeviceAccountSlots.identityUsername,
-      })
-      .from(workspaceDeviceAccountSlots)
-      .orderBy(asc(workspaceDeviceAccountSlots.slotNumber)),
-    db
-      .select({
-        deviceId: devicePlatformAccountSlots.deviceId,
-        slotNumber: devicePlatformAccountSlots.slotNumber,
-        platform: devicePlatformAccountSlots.platform,
-        sessionStatus: devicePlatformAccountSlots.sessionStatus,
-        accountUsername: accounts.username,
-      })
-      .from(devicePlatformAccountSlots)
-      .innerJoin(accounts, eq(accounts.id, devicePlatformAccountSlots.accountId))
-      .where(isNull(accounts.archivedAt))
-      .orderBy(asc(devicePlatformAccountSlots.slotNumber), asc(devicePlatformAccountSlots.platform)),
+    activeOnly
+      ? Promise.resolve([])
+      : db
+          .select({
+            id: workspaceDevices.id,
+            name: workspaceDevices.name,
+            state: workspaceDevices.state,
+            lastSeenAt: workspaceDevices.lastSeenAt,
+            batteryPercent: workspaceDevices.batteryPercent,
+            freeStorageMb: workspaceDevices.freeStorageMb,
+            screenLocked: workspaceDevices.screenLocked,
+          })
+          .from(workspaceDevices)
+          .innerJoin(
+            workspaceBridges,
+            and(
+              eq(workspaceBridges.id, workspaceDevices.bridgeId),
+              eq(workspaceBridges.workspaceId, workspaceDevices.workspaceId),
+            ),
+          )
+          .where(isNull(workspaceBridges.revokedAt))
+          .orderBy(asc(workspaceDevices.name)),
     getAccountDeviceSlotMap(db),
     db
       .select({
@@ -139,10 +163,12 @@ async function buildPlannerSnapshot(
         platform: autoScheduleQueue.platform,
         accountId: accounts.id,
         accountUsername: accounts.username,
+        accountGroupName: accounts.groupName,
         deviceId: autoScheduleStages.providerAccountId,
         scheduledAt: autoScheduleStages.scheduledAt,
         status: autoScheduleStages.status,
-        submissionSnapshot: autoScheduleStages.submissionSnapshot,
+        deviceSlotNumber: sql<number | null>`CASE WHEN (${autoScheduleStages.submissionSnapshot}->>'deviceSlotNumber') = '1' THEN 1 WHEN (${autoScheduleStages.submissionSnapshot}->>'deviceSlotNumber') = '2' THEN 2 ELSE NULL END`,
+        isExecuting: sql<boolean>`(${autoScheduleStages.submissionSnapshot} IS NOT NULL AND (${autoScheduleStages.submissionSnapshot}->'execution') IS NOT NULL AND jsonb_typeof(${autoScheduleStages.submissionSnapshot}->'execution') <> 'null')`,
       })
       .from(autoScheduleStages)
       .innerJoin(autoScheduleQueue, eq(autoScheduleQueue.id, autoScheduleStages.queueId))
@@ -152,8 +178,8 @@ async function buildPlannerSnapshot(
         and(
           eq(autoScheduleStages.providerId, 'mobile-mcp'),
           inArray(autoScheduleStages.kind, ['main', 'comment']),
-          inArray(autoScheduleStages.status, ['submitting', 'progress', 'unknown']),
           isNotNull(autoScheduleStages.scheduledAt),
+          stageStatusFilter,
         ),
       )
       .orderBy(asc(autoScheduleStages.scheduledAt)),
@@ -164,6 +190,7 @@ async function buildPlannerSnapshot(
         contentCode: contents.contentCode,
         accountId: tiktokCartJobs.accountId,
         accountUsername: accounts.username,
+        accountGroupName: accounts.groupName,
         deviceId: tiktokCartJobs.deviceId,
         scheduledAt: tiktokCartJobs.scheduledAt,
         status: tiktokCartJobs.status,
@@ -172,47 +199,40 @@ async function buildPlannerSnapshot(
       .from(tiktokCartJobs)
       .innerJoin(contents, eq(contents.id, tiktokCartJobs.contentId))
       .innerJoin(accounts, eq(accounts.id, tiktokCartJobs.accountId))
-      .where(inArray(tiktokCartJobs.status, ['scheduled', 'running', 'unknown']))
+      .where(cartStatusFilter)
       .orderBy(asc(tiktokCartJobs.scheduledAt)),
-    db
-      .select({
-        id: contents.id,
-        contentCode: contents.contentCode,
-        judul: contents.judul,
-        jenis: contents.jenis,
-        accountUsername: contents.accountUsername,
-        uploadedAt: contents.uploadedAt,
-      })
-      .from(contents)
-      .orderBy(desc(contents.uploadedAt))
-      .limit(200),
-    db
-      .select({
-        contentId: contentProducts.contentId,
-        productId: contentProducts.productId,
-        productName: contentProducts.productName,
-        brand: contentProducts.brand,
-        position: contentProducts.position,
-      })
-      .from(contentProducts)
-      .orderBy(asc(contentProducts.position)),
-    db
-      .select({
-        productId: productAffiliateLinks.productId,
-        link: productAffiliateLinks.link,
-      })
-      .from(productAffiliateLinks)
-      .where(eq(productAffiliateLinks.platform, PUBLICATION_AFFILIATE_PLATFORM)),
-    db
-      .select({
-        contentId: autoSchedulePublications.contentId,
-        caption: autoSchedulePublications.caption,
-      })
-      .from(autoSchedulePublications),
+    candidateContentIds !== undefined
+      ? candidateContentIds.length === 0
+        ? Promise.resolve([])
+        : db
+            .select({
+              id: contents.id,
+              contentCode: contents.contentCode,
+              judul: contents.judul,
+              jenis: contents.jenis,
+              accountUsername: contents.accountUsername,
+              uploadedAt: contents.uploadedAt,
+            })
+            .from(contents)
+            .where(inArray(contents.id, [...candidateContentIds]))
+            .orderBy(desc(contents.uploadedAt))
+      : db
+          .select({
+            id: contents.id,
+            contentCode: contents.contentCode,
+            judul: contents.judul,
+            jenis: contents.jenis,
+            accountUsername: contents.accountUsername,
+            uploadedAt: contents.uploadedAt,
+          })
+          .from(contents)
+          .orderBy(desc(contents.uploadedAt))
+          .limit(200),
     db
       .select({
         id: accounts.id,
         username: accounts.username,
+        groupName: accounts.groupName,
         platform: accounts.platform,
       })
       .from(accounts)
@@ -222,44 +242,96 @@ async function buildPlannerSnapshot(
           inArray(accounts.platform, [...WEEKLY_PLANNER_PLATFORM_ORDER]),
         ),
       ),
-    db
-      .select({
-        contentId: unggahans.contentId,
-        platform: unggahans.platform,
-      })
-      .from(unggahans),
-    db
-      .select({
-        contentId: autoScheduleQueue.contentId,
-        platform: autoScheduleQueue.platform,
-        status: autoScheduleStages.status,
-      })
-      .from(autoScheduleStages)
-      .innerJoin(autoScheduleQueue, eq(autoScheduleQueue.id, autoScheduleStages.queueId))
-      .where(eq(autoScheduleStages.kind, 'main')),
     getCaptionTemplate(db),
+    getAccountCrossPostPrefsMap(db),
   ])
 
+  const contentIds = contentRows.map((row) => row.id)
+  const [contentProductRows, affiliateLinkRows, draftRows, uploadedRows, allMainStages] =
+    contentIds.length === 0
+      ? [[], [], [], [], []]
+      : await Promise.all([
+          db
+            .select({
+              contentId: contentProducts.contentId,
+              productId: contentProducts.productId,
+              productName: contentProducts.productName,
+              brand: contentProducts.brand,
+              position: contentProducts.position,
+            })
+            .from(contentProducts)
+            .where(inArray(contentProducts.contentId, contentIds))
+            .orderBy(asc(contentProducts.position)),
+          db
+            .select({
+              productId: productAffiliateLinks.productId,
+              link: productAffiliateLinks.link,
+            })
+            .from(productAffiliateLinks)
+            .where(eq(productAffiliateLinks.platform, PUBLICATION_AFFILIATE_PLATFORM)),
+          db
+            .select({
+              contentId: autoSchedulePublications.contentId,
+              caption: autoSchedulePublications.caption,
+            })
+            .from(autoSchedulePublications)
+            .where(inArray(autoSchedulePublications.contentId, contentIds)),
+          db
+            .select({
+              contentId: unggahans.contentId,
+              platform: unggahans.platform,
+            })
+            .from(unggahans)
+            .where(inArray(unggahans.contentId, contentIds)),
+          db
+            .select({
+              contentId: autoScheduleQueue.contentId,
+              platform: autoScheduleQueue.platform,
+              status: autoScheduleStages.status,
+            })
+            .from(autoScheduleStages)
+            .innerJoin(autoScheduleQueue, eq(autoScheduleQueue.id, autoScheduleStages.queueId))
+            .where(
+              and(
+                eq(autoScheduleStages.kind, 'main'),
+                inArray(autoScheduleQueue.contentId, contentIds),
+                inArray(autoScheduleStages.status, ['submitting', 'progress', 'unknown', 'completed']),
+              ),
+            ),
+        ])
+
+  // Derive per-device slot labels and broken session counts directly from `slotMap`
+  // instead of querying `workspace_device_account_slots` and `device_platform_account_slots` twice.
   const slotsByDevice = new Map<string, { slot1: string | null; slot2: string | null }>()
-  for (const row of slotRows) {
-    const entry = slotsByDevice.get(row.deviceId) ?? { slot1: null, slot2: null }
-    if (row.slotNumber === 1) entry.slot1 = row.accountUsername
-    if (row.slotNumber === 2) entry.slot2 = row.accountUsername
-    slotsByDevice.set(row.deviceId, entry)
+  for (const [key, summary] of slotMap.entries()) {
+    if (!key.startsWith('legacy:')) continue
+    const identity = key.slice('legacy:'.length)
+    const entry = slotsByDevice.get(summary.deviceId) ?? { slot1: null, slot2: null }
+    if (summary.slotNumber === 1) entry.slot1 = identity
+    if (summary.slotNumber === 2) entry.slot2 = identity
+    slotsByDevice.set(summary.deviceId, entry)
   }
   const sessionIssuesByDevice = new Map<string, number>()
-  for (const row of platformSlotRows) {
-    const entry = slotsByDevice.get(row.deviceId) ?? { slot1: null, slot2: null }
-    const handle = normalizeUsername(row.accountUsername)
-    if (row.slotNumber === 1 && (!entry.slot1 || row.platform === 'tiktok')) entry.slot1 = handle
-    if (row.slotNumber === 2 && (!entry.slot2 || row.platform === 'tiktok')) entry.slot2 = handle
-    slotsByDevice.set(row.deviceId, entry)
-    if (
-      row.sessionStatus === 'logged_out' ||
-      row.sessionStatus === 'app_missing' ||
-      row.sessionStatus === 'mismatch'
-    ) {
-      sessionIssuesByDevice.set(row.deviceId, (sessionIssuesByDevice.get(row.deviceId) ?? 0) + 1)
+  for (const [key, summary] of slotMap.entries()) {
+    if (key.startsWith('platform:')) {
+      const firstSep = key.indexOf(':')
+      const secondSep = key.indexOf(':', firstSep + 1)
+      if (secondSep > firstSep) {
+        const platform = key.slice(firstSep + 1, secondSep)
+        const handle = key.slice(secondSep + 1)
+        const entry = slotsByDevice.get(summary.deviceId) ?? { slot1: null, slot2: null }
+        if (summary.slotNumber === 1 && (!entry.slot1 || platform === 'tiktok')) entry.slot1 = handle
+        if (summary.slotNumber === 2 && (!entry.slot2 || platform === 'tiktok')) entry.slot2 = handle
+        slotsByDevice.set(summary.deviceId, entry)
+      }
+    } else if (key.startsWith('id:')) {
+      if (
+        summary.sessionStatus === 'logged_out' ||
+        summary.sessionStatus === 'app_missing' ||
+        summary.sessionStatus === 'mismatch'
+      ) {
+        sessionIssuesByDevice.set(summary.deviceId, (sessionIssuesByDevice.get(summary.deviceId) ?? 0) + 1)
+      }
     }
   }
 
@@ -280,6 +352,7 @@ async function buildPlannerSnapshot(
     }
   })
 
+  const deviceNameById = new Map(devices.map((d) => [d.id, d.name]))
   const busyEntriesByDevice: Record<string, DeviceCalendarBusyEntry[]> = {}
   const blocksMap = new Map<string, WeeklyPlannerHourBlock>()
 
@@ -299,23 +372,34 @@ async function buildPlannerSnapshot(
     isExecuting: boolean
   }) => {
     if (!entry.deviceId) return
-    const list = busyEntriesByDevice[entry.deviceId] ?? []
-    list.push({
-      queueId: entry.queueId ?? `cart:${entry.id}`,
-      contentId: entry.contentId,
-      contentCode: entry.contentCode,
-      accountId: entry.accountId,
-      accountUsername: entry.accountUsername,
-      platform: entry.platform,
-      scheduledAt: entry.scheduledAt,
-      status: entry.status,
-      jobKind: entry.jobKind,
-    })
-    busyEntriesByDevice[entry.deviceId] = list
+    // Only active/in-flight/uncertain items occupy collision slots in `busyEntriesByDevice`.
+    // Completed, failed, and missed rows still render on the 7-day calendar for visibility.
+    const occupiesBusySlot =
+      entry.jobKind === 'tiktok_cart'
+        ? entry.status === 'scheduled' || entry.status === 'running' || entry.status === 'unknown'
+        : entry.status === 'submitting' || entry.status === 'progress' || entry.status === 'unknown'
+    if (occupiesBusySlot) {
+      const list = busyEntriesByDevice[entry.deviceId] ?? []
+      list.push({
+        queueId: entry.queueId ?? `cart:${entry.id}`,
+        contentId: entry.contentId,
+        contentCode: entry.contentCode,
+        accountId: entry.accountId,
+        accountUsername: entry.accountUsername,
+        platform: entry.platform,
+        scheduledAt: entry.scheduledAt,
+        status: entry.status,
+        jobKind: entry.jobKind,
+      })
+      busyEntriesByDevice[entry.deviceId] = list
+    }
 
     const parts = wibDateAndHourFromIso(entry.scheduledAt)
     if (!parts || !dayKeySet.has(parts.date)) return
-    const blockKey = `${entry.deviceId}:${parts.date}:${parts.hour}`
+    const duration = formatPlatformDurationWindow(entry.scheduledAt)
+    // Group by (date, hour, accountUsername) so all platforms belonging to one account
+    // inside a 1-hour window stay unified in a single block and never split across cards.
+    const blockKey = `${parts.date}:${parts.hour}:${normalizeUsername(entry.accountUsername)}`
     const existing = blocksMap.get(blockKey)
     const item = {
       id: entry.id,
@@ -324,8 +408,11 @@ async function buildPlannerSnapshot(
       contentId: entry.contentId,
       contentCode: entry.contentCode,
       platform: entry.platform,
+      deviceId: entry.deviceId,
+      deviceName: deviceNameById.get(entry.deviceId) ?? entry.deviceId,
       scheduledAt: entry.scheduledAt,
-      wibMinute: `${String(parts.hour).padStart(2, '0')}:${parts.minute}`,
+      wibMinute: duration?.start ?? `${String(parts.hour).padStart(2, '0')}:${parts.minute}`,
+      wibEndMinute: duration?.end ?? `${String((parts.hour + 1) % 24).padStart(2, '0')}:00`,
       status: entry.status,
       isExecuting: entry.isExecuting,
     }
@@ -344,13 +431,20 @@ async function buildPlannerSnapshot(
   }
 
   for (const row of stageRows) {
-    const handle = normalizeUsername(row.accountUsername)
+    const handle = accountIdentityKey({
+      username: row.accountUsername,
+      groupName: row.accountGroupName,
+    })
     const slot = lookupDeviceSlot(slotMap, {
       id: row.accountId,
       platform: row.platform,
       username: row.accountUsername,
     })
     const deviceId = row.deviceId ?? slot?.deviceId ?? ''
+    const slotNumber: 1 | 2 | null =
+      row.deviceSlotNumber === 1 || row.deviceSlotNumber === 2
+        ? row.deviceSlotNumber
+        : (slot?.slotNumber ?? null)
     addBusyAndBlock({
       id: row.stageId,
       queueId: row.stageKind === 'comment' ? `comment:${row.queueId}` : row.queueId,
@@ -361,15 +455,18 @@ async function buildPlannerSnapshot(
       accountUsername: handle,
       platform: row.platform,
       deviceId,
-      slotNumber: row.submissionSnapshot?.deviceSlotNumber ?? slot?.slotNumber ?? null,
+      slotNumber,
       scheduledAt: row.scheduledAt!,
       status: row.status,
-      isExecuting: Boolean(row.submissionSnapshot?.execution),
+      isExecuting: Boolean(row.isExecuting),
     })
   }
 
   for (const row of cartRows) {
-    const handle = normalizeUsername(row.accountUsername)
+    const handle = accountIdentityKey({
+      username: row.accountUsername,
+      groupName: row.accountGroupName,
+    })
     const slot = lookupDeviceSlot(slotMap, {
       id: row.accountId,
       platform: 'tiktok',
@@ -395,7 +492,7 @@ async function buildPlannerSnapshot(
   const blocks = [...blocksMap.values()].sort((a, b) => {
     if (a.date !== b.date) return a.date.localeCompare(b.date)
     if (a.hour !== b.hour) return a.hour - b.hour
-    return a.deviceId.localeCompare(b.deviceId)
+    return a.accountUsername.localeCompare(b.accountUsername)
   })
   for (const block of blocks) {
     block.items.sort((a, b) => Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt))
@@ -432,13 +529,25 @@ async function buildPlannerSnapshot(
   const draftByContent = new Map(draftRows.map((d) => [d.contentId, d.caption]))
 
   const platformsByIdentity = new Map<string, Set<WeeklyPlannerPlatform>>()
+  const accountsByIdentityPlatform = new Map<
+    string,
+    Map<WeeklyPlannerPlatform, { id: string; username: string }>
+  >()
   for (const acc of activeAccountRows) {
-    const id = normalizeUsername(acc.username)
+    const id = accountIdentityKey(acc)
     const set = platformsByIdentity.get(id) ?? new Set<WeeklyPlannerPlatform>()
+    const byPlatform =
+      accountsByIdentityPlatform.get(id) ??
+      new Map<WeeklyPlannerPlatform, { id: string; username: string }>()
     if ((WEEKLY_PLANNER_PLATFORM_ORDER as readonly string[]).includes(acc.platform)) {
-      set.add(acc.platform as WeeklyPlannerPlatform)
+      const platform = acc.platform as WeeklyPlannerPlatform
+      set.add(platform)
+      if (!byPlatform.has(platform)) {
+        byPlatform.set(platform, { id: acc.id, username: acc.username })
+      }
     }
     platformsByIdentity.set(id, set)
+    accountsByIdentityPlatform.set(id, byPlatform)
   }
 
   const publishedByContent = new Map<string, Set<string>>()
@@ -489,11 +598,24 @@ async function buildPlannerSnapshot(
     const identity = item.accountUsername?.trim() ? normalizeUsername(item.accountUsername) : null
     const slot = identity ? (slotMap.get(identity) ?? null) : null
     const availablePlatforms = identity ? (platformsByIdentity.get(identity) ?? new Set<WeeklyPlannerPlatform>()) : new Set<WeeklyPlannerPlatform>()
+    const identityAccounts = identity ? accountsByIdentityPlatform.get(identity) : undefined
     const publishedSet = publishedByContent.get(item.id) ?? new Set<string>()
     const busySet = busyPlatformsByContent.get(item.id) ?? new Set<string>()
 
+    const crossPostPrefs =
+      identity && Object.hasOwn(crossPostPrefsMap, identity)
+        ? crossPostPrefsMap[identity]!
+        : EMPTY_CROSSPOST_SETTING
+    const skipFacebookViaCrossPost =
+      crossPostPrefs.instagramToFacebook &&
+      (availablePlatforms.has('instagram') || publishedSet.has('instagram'))
+
     const rawPendingPlatforms = WEEKLY_PLANNER_PLATFORM_ORDER.filter(
-      (p) => availablePlatforms.has(p) && !publishedSet.has(p) && !busySet.has(p),
+      (p) =>
+        availablePlatforms.has(p) &&
+        !publishedSet.has(p) &&
+        !busySet.has(p) &&
+        !(p === 'facebook' && skipFacebookViaCrossPost),
     )
 
     // Skip items that already finished or scheduled all available platforms on their bound account.
@@ -501,22 +623,52 @@ async function buildPlannerSnapshot(
       continue
     }
 
+    const hasAnyBoundSlot =
+      slot !== null ||
+      [...(identityAccounts?.entries() ?? [])].some(
+        ([platform, acc]) =>
+          lookupDeviceSlot(slotMap, { id: acc.id, platform, username: acc.username }) !== null,
+      )
+
     const pendingPlatforms: WeeklyPlannerPlatform[] = []
+    const platformDeviceIds: Partial<Record<WeeklyPlannerPlatform, string>> = {}
+    const platformDeviceNames: Partial<Record<WeeklyPlannerPlatform, string>> = {}
     const skippedBrokenPlatforms: Array<{ platform: WeeklyPlannerPlatform; reason: string }> = []
+    let primaryBoundSlot: AccountDeviceSlotSummary | null = null
+
     for (const p of rawPendingPlatforms) {
-      const pSlot = identity ? lookupDeviceSlot(slotMap, { platform: p, username: identity }) : null
+      const acc = identityAccounts?.get(p)
+      const pSlot = identity
+        ? lookupDeviceSlot(slotMap, {
+            id: acc?.id,
+            platform: p,
+            username: acc?.username ?? identity,
+          })
+        : null
+      if (!pSlot) {
+        if (hasAnyBoundSlot) {
+          skippedBrokenPlatforms.push({
+            platform: p,
+            reason: `Akun ${formatPlannerPlatformLabel(p)} @${identity} belum terpasang ke slot HP`,
+          })
+        }
+        continue
+      }
       const issue = getBrokenDeviceSlotIssue(pSlot, p)
       if (issue) {
         skippedBrokenPlatforms.push({ platform: p, reason: issue.message })
       } else {
         pendingPlatforms.push(p)
+        platformDeviceIds[p] = pSlot.deviceId
+        platformDeviceNames[p] = pSlot.deviceName
+        if (!primaryBoundSlot) primaryBoundSlot = pSlot
       }
     }
 
     let notReadyReason: string | null = null
     if (!identity) {
       notReadyReason = 'Pilih Akun Konten terlebih dahulu'
-    } else if (!slot) {
+    } else if (!hasAnyBoundSlot) {
       notReadyReason = 'Akun belum dipasang ke slot HP'
     } else if (availablePlatforms.size === 0) {
       notReadyReason = 'Belum ada akun TikTok/IG/FB/Shopee aktif untuk username ini'
@@ -528,18 +680,29 @@ async function buildPlannerSnapshot(
       notReadyReason = skippedBrokenPlatforms[0]!.reason
     }
 
+    const distinctCandidateDeviceNames = [
+      ...new Set(Object.values(platformDeviceNames).filter((name): name is string => Boolean(name))),
+    ]
+    const resolvedDeviceId = primaryBoundSlot?.deviceId ?? slot?.deviceId ?? null
+    const resolvedDeviceName =
+      distinctCandidateDeviceNames.length > 0
+        ? distinctCandidateDeviceNames.join(', ')
+        : (slot?.deviceName ?? null)
+    const resolvedSlotNumber = primaryBoundSlot?.slotNumber ?? slot?.slotNumber ?? null
+
     candidates.push({
       contentId: item.id,
       contentCode: item.contentCode,
       jenis: item.jenis,
       label,
       accountUsername: identity,
-      deviceId: slot?.deviceId ?? null,
-      deviceName: slot?.deviceName ?? null,
-      slotNumber: slot?.slotNumber ?? null,
+      deviceId: resolvedDeviceId,
+      deviceName: resolvedDeviceName,
+      slotNumber: resolvedSlotNumber,
       captionReady,
       missingLinkCount,
       pendingPlatforms,
+      ...(Object.keys(platformDeviceIds).length > 0 ? { platformDeviceIds } : {}),
       ...(skippedBrokenPlatforms.length > 0 ? { skippedBrokenPlatforms } : {}),
       ready: notReadyReason === null && pendingPlatforms.length > 0,
       notReadyReason,
@@ -583,10 +746,15 @@ export async function previewWeeklyBatchPlan(
     now?: number
   },
 ): Promise<{ planned: SimulatedBatchItem[]; skipped: SkippedBatchItem[] }> {
+  const normalizedIds = [...new Set(input.contentIds.map((id) => id.trim()).filter(Boolean))]
+  if (normalizedIds.length === 0) return { planned: [], skipped: [] }
+
   const now = input.now ?? Date.now()
   const { response, busyEntriesByDevice } = await buildPlannerSnapshot(db, {
     startDate: input.startDate,
     now,
+    candidateContentIds: normalizedIds,
+    activeOnly: true,
   })
   return simulateWeeklyBatchPlan({
     candidates: response.candidates,

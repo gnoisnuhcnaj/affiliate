@@ -4,6 +4,8 @@ import { createTestDb } from './helpers/test-db'
 import {
   accounts,
   autoSchedulePublications,
+  autoScheduleQueue,
+  autoScheduleStages,
   contentProducts,
   contents,
   iamApplications,
@@ -24,12 +26,15 @@ import {
   type MobileToolInvoker,
 } from '@/connector/core/mobile-platform-uploader'
 import type { ClaimedMobileUploadJob } from '@/connector/protocol/mobile-upload-jobs'
+import { setIdentityCrossPostPrefs } from '@/lib/account-crosspost-prefs'
 import {
   commitWeeklyBatchPlan,
   getMobileWeeklyPlannerData,
+  previewWeeklyBatchPlan,
   simulateWeeklyBatchPlan,
 } from '@/lib/mobile-weekly-planner'
 import { AUTO_SCHEDULE_WEEKLY_PLANNER_API } from '@/lib/api-paths'
+import { assignPlatformAccountToDevice } from '@/lib/workspaces/device-account-slots'
 
 async function seedPlannerFixture(db: Awaited<ReturnType<typeof createTestDb>>) {
   const workspaceId = nanoid()
@@ -472,5 +477,250 @@ describe('Item 4: Multi-HP weekly visual grid and batch content planner', () => 
     })
     expect(dry.planned).toHaveLength(1)
     expect(dry.planned[0]?.hour).toBe(8)
+  })
+
+  it('excludes Facebook in Weekly Planner when IG->FB cross-post is enabled and respects per-platform devices & unbound platforms', async () => {
+    const db = await createTestDb()
+    const fixture = await seedPlannerFixture(db)
+
+    // Add Facebook under @akun_alpha and enable IG -> FB auto cross-post.
+    await db.insert(accounts).values({
+      id: 'acc-alpha-fb',
+      platform: 'facebook',
+      username: '@akun_alpha',
+    })
+    await setIdentityCrossPostPrefs(db, {
+      identity: 'akun_alpha',
+      instagramToFacebook: true,
+      instagramToThreads: false,
+    })
+
+    const cFresh = await fixture.createReadyContent('201-R', '@akun_alpha')
+    const cFbOnlyRemaining = await fixture.createReadyContent('202-R', '@akun_alpha')
+    // Mark TikTok + Instagram already published on cFbOnlyRemaining so only Facebook remains.
+    await db.insert(unggahans).values([
+      {
+        id: nanoid(),
+        contentId: cFbOnlyRemaining,
+        platform: 'tiktok',
+        socialAccountId: 'acc-alpha-tt',
+        linkUpload: 'https://www.tiktok.com/@akun_alpha/video/202',
+        uploadedAt: '2099-12-04T10:00',
+      },
+      {
+        id: nanoid(),
+        contentId: cFbOnlyRemaining,
+        platform: 'instagram',
+        socialAccountId: 'acc-alpha-ig',
+        linkUpload: 'https://www.instagram.com/reel/202/',
+        uploadedAt: '2099-12-04T10:15',
+      },
+    ])
+
+    // Multi-device + unbound platform identity: tiktok on HP 1, shopee on HP 2, instagram UNBOUND!
+    await db.insert(accounts).values([
+      { id: 'acc-split-tt', workspaceId: fixture.workspaceId, platform: 'tiktok', username: '@akun_split' },
+      { id: 'acc-split-sh', workspaceId: fixture.workspaceId, platform: 'shopee', username: '@akun_split' },
+      { id: 'acc-split-ig', workspaceId: fixture.workspaceId, platform: 'instagram', username: '@akun_split' },
+    ])
+    await assignPlatformAccountToDevice(db, fixture.workspaceId, {
+      deviceId: fixture.device1Id,
+      accountId: 'acc-split-tt',
+      slotNumber: 1,
+    })
+    await assignPlatformAccountToDevice(db, fixture.workspaceId, {
+      deviceId: fixture.device2Id,
+      accountId: 'acc-split-sh',
+      slotNumber: 1,
+    })
+    const cSplit = await fixture.createReadyContent('203-R', '@akun_split')
+
+    // Occupy 10:00 WIB on HP 2 (while HP 1 is free at 10:00 WIB) via a scheduled TikTok cart job for @akun_gamma.
+    const gammaUploadId = nanoid()
+    const cGammaRef = await fixture.createReadyContent('204-R', '@akun_gamma')
+    await db.insert(unggahans).values({
+      id: gammaUploadId,
+      contentId: cGammaRef,
+      platform: 'tiktok',
+      socialAccountId: 'acc-gamma-tt',
+      linkUpload: 'https://www.tiktok.com/@akun_gamma/video/204',
+      uploadedAt: '2099-12-01T10:00',
+    })
+    await db.insert(tiktokCartJobs).values({
+      id: nanoid(),
+      workspaceId: fixture.workspaceId,
+      unggahanId: gammaUploadId,
+      contentId: cGammaRef,
+      accountId: 'acc-gamma-tt',
+      deviceId: fixture.device2Id,
+      scheduledAt: '2099-12-05T10:00:00+07:00',
+      status: 'scheduled',
+    })
+
+    const planner = await getMobileWeeklyPlannerData(db, {
+      startDate: '2099-12-05',
+      now: fixture.nowMs,
+    })
+
+    // 1. IG -> FB cross-post: fresh content drops facebook; FB-only remaining content disappears from candidates!
+    const freshCand = planner.candidates.find((c) => c.contentId === cFresh)
+    expect(freshCand?.ready).toBe(true)
+    expect(freshCand?.pendingPlatforms).toEqual(['tiktok', 'instagram'])
+    expect(planner.candidates.find((c) => c.contentId === cFbOnlyRemaining)).toBeUndefined()
+
+    // 2. Multi-device + unbound platform: unbound instagram is skipped, tiktok/shopee carry per-platform device IDs.
+    const splitCand = planner.candidates.find((c) => c.contentId === cSplit)
+    expect(splitCand?.ready).toBe(true)
+    expect(splitCand?.pendingPlatforms).toEqual(['tiktok', 'shopee'])
+    expect(splitCand?.platformDeviceIds).toEqual({
+      tiktok: fixture.device1Id,
+      shopee: fixture.device2Id,
+    })
+    expect(splitCand?.skippedBrokenPlatforms).toEqual([
+      expect.objectContaining({
+        platform: 'instagram',
+        reason: expect.stringMatching(/belum terpasang ke slot HP/i),
+      }),
+    ])
+
+    // 3. Preview & commit place cSplit first while HP 1 is free at 10:00 WIB -> must still skip 10:00 WIB
+    //    because HP 2 is occupied by @akun_gamma, then cFresh fills 10:00 WIB on HP 1 with 2 platforms (IG->FB skipped)!
+    const preview = await previewWeeklyBatchPlan(db, {
+      contentIds: [cSplit, cFresh],
+      startDate: '2099-12-05',
+      startHour: 8,
+      endHour: 22,
+      maxBlocksPerAccountPerDay: 2,
+      now: fixture.nowMs,
+    })
+    expect(preview.skipped).toHaveLength(0)
+    const freshPlan = preview.planned.find((p) => p.contentId === cFresh)
+    const splitPlan = preview.planned.find((p) => p.contentId === cSplit)
+    expect(freshPlan?.platforms.map((p) => p.platform)).toEqual(['tiktok', 'instagram'])
+    expect(freshPlan?.hour).toBe(10)
+    expect(splitPlan?.hour).toBe(11)
+
+    const committed = await commitWeeklyBatchPlan(db, {
+      contentIds: [cSplit, cFresh],
+      startDate: '2099-12-05',
+      startHour: 8,
+      endHour: 22,
+      maxBlocksPerAccountPerDay: 2,
+      now: fixture.nowMs,
+    })
+    expect(committed.failed).toHaveLength(0)
+    expect(committed.scheduled).toHaveLength(2)
+    expect(committed.scheduled.find((s) => s.contentId === cFresh)?.platformCount).toBe(2)
+    expect(committed.scheduled.find((s) => s.contentId === cSplit)).toMatchObject({
+      blockStartAt: new Date('2099-12-05T11:00:00+07:00').toISOString(),
+      platformCount: 2,
+    })
+  })
+
+  it('excludes completed stages outside the requested 7-day window from blocks while preserving active future collisions', async () => {
+    const db = await createTestDb()
+    const fixture = await seedPlannerFixture(db)
+
+    const cPastCompleted = await fixture.createReadyContent('301-R', '@akun_alpha')
+    const cInWindowCompleted = await fixture.createReadyContent('302-R', '@akun_alpha')
+    const cFutureActive = await fixture.createReadyContent('303-R', '@akun_alpha')
+    const cBatchCandidate = await fixture.createReadyContent('304-R', '@akun_beta')
+
+    const qPast = nanoid()
+    const qInWindow = nanoid()
+    const qFutureActive = nanoid()
+    await db.insert(autoScheduleQueue).values([
+      {
+        id: qPast,
+        contentId: cPastCompleted,
+        platform: 'tiktok',
+        accountId: 'acc-alpha-tt',
+        caption: 'Past done',
+        productIds: '[]',
+        scheduledFor: '2099-11-20',
+        status: 'completed',
+      },
+      {
+        id: qInWindow,
+        contentId: cInWindowCompleted,
+        platform: 'tiktok',
+        accountId: 'acc-alpha-tt',
+        caption: 'In window done',
+        productIds: '[]',
+        scheduledFor: '2099-12-06',
+        status: 'completed',
+      },
+      {
+        id: qFutureActive,
+        contentId: cFutureActive,
+        platform: 'tiktok',
+        accountId: 'acc-alpha-tt',
+        caption: 'Future active',
+        productIds: '[]',
+        scheduledFor: '2099-12-14',
+        status: 'progress',
+      },
+    ])
+
+    await db.insert(autoScheduleStages).values([
+      {
+        id: nanoid(),
+        queueId: qPast,
+        kind: 'main',
+        status: 'completed',
+        providerId: 'mobile-mcp',
+        providerAccountId: fixture.device1Id,
+        scheduledAt: '2099-11-20T09:00:00+07:00',
+      },
+      {
+        id: nanoid(),
+        queueId: qInWindow,
+        kind: 'main',
+        status: 'completed',
+        providerId: 'mobile-mcp',
+        providerAccountId: fixture.device1Id,
+        scheduledAt: '2099-12-06T09:00:00+07:00',
+      },
+      {
+        id: nanoid(),
+        queueId: qFutureActive,
+        kind: 'main',
+        status: 'progress',
+        providerId: 'mobile-mcp',
+        providerAccountId: fixture.device1Id,
+        scheduledAt: '2099-12-14T08:00:00+07:00',
+      },
+    ])
+
+    const planner = await getMobileWeeklyPlannerData(db, {
+      startDate: '2099-12-05',
+      now: fixture.nowMs,
+    })
+
+    // Only the in-window completed stage appears in blocks; past completed and day-10 active stages do not.
+    expect(planner.blocks).toHaveLength(1)
+    expect(planner.blocks[0]).toMatchObject({
+      date: '2099-12-06',
+      hour: 9,
+      accountUsername: 'akun_alpha',
+    })
+    expect(planner.blocks.some((b) => b.date === '2099-11-20')).toBe(false)
+
+    // Active stage on 2099-12-14 08:00 WIB (outside the 7-day 2099-12-05..11 window)
+    // must still occupy `busyEntriesByDevice` so @akun_beta on the same HP skips 08:00 -> 09:00 WIB!
+    const preview = await previewWeeklyBatchPlan(db, {
+      contentIds: [cBatchCandidate],
+      startDate: '2099-12-14',
+      startHour: 8,
+      endHour: 22,
+      maxBlocksPerAccountPerDay: 1,
+      now: fixture.nowMs,
+    })
+    expect(preview.planned).toHaveLength(1)
+    expect(preview.planned[0]).toMatchObject({
+      contentId: cBatchCandidate,
+      date: '2099-12-14',
+      hour: 9,
+    })
   })
 })

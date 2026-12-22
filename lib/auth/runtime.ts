@@ -1,4 +1,5 @@
 import 'server-only'
+import * as React from 'react'
 import { and, eq } from 'drizzle-orm'
 import type { DbConnection } from '@/db'
 import { creators, creatorPortalProfiles, iamIdentities, iamPrincipalMappings } from '@/db/schema'
@@ -58,7 +59,11 @@ export async function resolveProviderSession(db: DbConnection, token: string | u
   return run
 }
 
-export async function resolveStaffToken(db: DbConnection, token: string | undefined) {
+// Memoize per RSC render pass; falls back to direct execution outside RSC runtimes.
+const requestCache: <T extends (...args: never[]) => unknown>(fn: T) => T =
+  typeof React.cache === 'function' ? React.cache : (fn) => fn
+
+const resolveStaffTokenCached = requestCache(async (db: DbConnection, token: string | undefined) => {
   if (isOpaqueSessionToken(token)) {
     const session = await resolveProviderSession(db, token, 'staff')
     if (!session) return null
@@ -67,6 +72,10 @@ export async function resolveStaffToken(db: DbConnection, token: string | undefi
   const legacy = parseSessionToken(token)
   if (!legacy || await hasPrincipalEnrollment(db, 'staff', legacy.memberId)) return null
   return getActiveStaffMember(db, legacy.memberId)
+})
+
+export async function resolveStaffToken(db: DbConnection, token: string | undefined) {
+  return resolveStaffTokenCached(db, token)
 }
 
 /** Presence of a mapping is distinct from a successful provider login. */

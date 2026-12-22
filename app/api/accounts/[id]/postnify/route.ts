@@ -3,11 +3,20 @@ import { eq, sql } from 'drizzle-orm'
 import { accounts } from '@/db/schema'
 import { getDbOrThrow } from '@/db'
 import { requirePagePermission } from '@/lib/api-auth-middleware'
+import { sameOriginMutation } from '@/lib/auth/request-security'
 import { linkAccountToIntegration, unlinkAccountIntegration } from '@/lib/api-auto-schedule'
+import { recordAccountHistoryEvent } from '@/lib/api-accounts'
 import { matchesAkun } from '@/lib/account-connection'
 import { normalizeUsername } from '@/lib/auto-schedule'
 import { listEngineAccounts } from '@/lib/api-automate-tools'
 import { resolveBufferConnection } from '@/lib/buffer-connections'
+
+function formatAutomateToolDisplay(
+  row: { postnifyIntegrationId: string | null; automateTool: string } | undefined,
+): string | null {
+  if (!row?.postnifyIntegrationId) return null
+  return row.automateTool === 'buffer' ? 'Buffer' : 'PostNify'
+}
 
 /**
  * PUT /api/accounts/[id]/postnify — link an Akun to the engine's own account.
@@ -21,6 +30,7 @@ import { resolveBufferConnection } from '@/lib/buffer-connections'
  * open every account field to the same path.
  */
 export async function PUT(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  if (!sameOriginMutation(request)) return NextResponse.json({ error: 'Origin ditolak' }, { status: 403 })
   const auth = await requirePagePermission('/accounts', 'edit')
   if (!auth.ok) return auth.response
 
@@ -63,18 +73,57 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
       } else if (!matchesAkun(channel, akun)) return NextResponse.json({ error: 'Username Threads tidak cocok dengan link channel Buffer' }, { status: 400 })
       const integrationId = body.integrationId
       const nativeAccountId = channel.nativeAccountId
+      const oldValue = formatAutomateToolDisplay(akun)
+      const newValue = 'Buffer'
       await db.transaction(async (tx) => {
         await tx.execute(sql`select pg_advisory_xact_lock(74291)`)
         const current = await resolveBufferConnection(tx as typeof db, connectionId)
         if (!current || current.revision !== connection.revision) throw new Error('Koneksi Buffer berubah — periksa ulang')
         await linkAccountToIntegration(tx as typeof db, id, integrationId, 'buffer', { nativeAccountId, confirmed: akun.platform === 'facebook', connectionId })
       })
+      if (oldValue !== newValue) {
+        try {
+          await recordAccountHistoryEvent(db, {
+            accountId: id,
+            field: 'automateTool',
+            oldValue,
+            newValue,
+            changedBy: auth.member.name,
+          })
+        } catch (historyError) {
+          console.error('Failed to record automateTool history (link buffer):', historyError)
+        }
+      }
       return NextResponse.json({ ok: true })
     }
     const verdict = await verifyLinkTarget(db, id, body.integrationId, providerId)
     if (verdict) return verdict
 
+    const [prev] = await db
+      .select({
+        postnifyIntegrationId: accounts.postnifyIntegrationId,
+        automateTool: accounts.automateTool,
+      })
+      .from(accounts)
+      .where(eq(accounts.id, id))
+      .limit(1)
+    const oldValue = formatAutomateToolDisplay(prev)
+    const newValue = (providerId ?? 'postnify') === 'buffer' ? 'Buffer' : 'PostNify'
+
     await linkAccountToIntegration(db, id, body.integrationId, providerId)
+    if (oldValue !== newValue) {
+      try {
+        await recordAccountHistoryEvent(db, {
+          accountId: id,
+          field: 'automateTool',
+          oldValue,
+          newValue,
+          changedBy: auth.member.name,
+        })
+      } catch (historyError) {
+        console.error('Failed to record automateTool history (link):', historyError)
+      }
+    }
     return NextResponse.json({ ok: true })
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Gagal menghubungkan akun'
@@ -148,14 +197,38 @@ async function verifyLinkTarget(
 }
 
 /** Detach the Akun from the engine. */
-export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  if (!sameOriginMutation(request)) return NextResponse.json({ error: 'Origin ditolak' }, { status: 403 })
   const auth = await requirePagePermission('/accounts', 'edit')
   if (!auth.ok) return auth.response
 
   const { id } = await params
   try {
     const db = await getDbOrThrow()
+    const [prev] = await db
+      .select({
+        postnifyIntegrationId: accounts.postnifyIntegrationId,
+        automateTool: accounts.automateTool,
+      })
+      .from(accounts)
+      .where(eq(accounts.id, id))
+      .limit(1)
+    const oldValue = formatAutomateToolDisplay(prev)
+
     await unlinkAccountIntegration(db, id)
+    if (oldValue !== null) {
+      try {
+        await recordAccountHistoryEvent(db, {
+          accountId: id,
+          field: 'automateTool',
+          oldValue,
+          newValue: null,
+          changedBy: auth.member.name,
+        })
+      } catch (historyError) {
+        console.error('Failed to record automateTool history (unlink):', historyError)
+      }
+    }
     return NextResponse.json({ ok: true })
   } catch (error) {
     return NextResponse.json(

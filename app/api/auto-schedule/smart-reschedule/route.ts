@@ -4,6 +4,7 @@ import { getDbOrThrow } from '@/db'
 import { accounts, autoScheduleStages } from '@/db/schema'
 import { getQueueRow } from '@/lib/api-auto-schedule'
 import { requirePagePermission } from '@/lib/api-auth-middleware'
+import { sameOriginMutation } from '@/lib/auth/request-security'
 import { dispatchQueueComment, dispatchQueueMain } from '@/lib/provider-dispatch'
 import { findNextAvailableDeviceSlot } from '@/lib/publication-scheduling'
 import { listActiveDeviceScheduleEntries, scheduleTikTokCartJob } from '@/lib/tiktok-cart-scheduling'
@@ -15,6 +16,7 @@ import { getAccountDeviceSlotMap, lookupDeviceSlot } from '@/lib/workspaces/devi
  * earliest collision-free WIB block on the bound Android device.
  */
 export async function POST(request: Request) {
+  if (!sameOriginMutation(request)) return NextResponse.json({ error: 'Origin ditolak' }, { status: 403 })
   const auth = await requirePagePermission('/content', 'edit')
   if (!auth.ok) return auth.response
 

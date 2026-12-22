@@ -9,6 +9,7 @@ import { assignCreator, validateCreatorAssignment } from '@/lib/api-creators'
 import { deleteLibraryItem, updateLibraryItem, validateLibraryMedia } from '@/lib/api-library'
 import { deletePhoto } from '@/lib/r2'
 import { requirePagePermission } from '@/lib/api-auth-middleware'
+import { sameOriginMutation } from '@/lib/auth/request-security'
 import { promoteEditedContentMedia } from '@/lib/content-media-edit'
 
 export const dynamic = 'force-dynamic'
@@ -21,6 +22,15 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     // Auth check
     const auth = await requirePagePermission('/content', 'edit')
     if (!auth.ok) return auth.response
+    const fetchSite = request.headers.get('sec-fetch-site')
+    if (
+      (request.headers.has('origin') ||
+        request.headers.has('cookie') ||
+        (fetchSite !== null && fetchSite !== 'same-origin')) &&
+      !sameOriginMutation(request)
+    ) {
+      return NextResponse.json({ error: 'Origin ditolak' }, { status: 403 })
+    }
 
     const { id } = await params
     const body = (await request.json().catch(() => null)) as {
@@ -216,6 +226,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
+    if (!sameOriginMutation(request)) {
+      return NextResponse.json({ error: 'Origin ditolak' }, { status: 403 })
+    }
     // Removing content also removes its stored media and task references.
     const auth = await requirePagePermission('/content', 'manage')
     if (!auth.ok) return auth.response

@@ -59,16 +59,17 @@ export interface LibraryItemView {
 
 /** Every library item, newest upload first. */
 export async function listLibraryItems(db: DbConnection): Promise<LibraryItemView[]> {
-  const tagDetails = await listContentTagDetails(db)
-  const creatorNames = new Map((await listCreators(db)).map((creator) => [creator.id, creator.name]))
-  // All four only need `db` — fetched concurrently instead of queueing four
-  // round-trips per call (this backs the /content page and the agent's reads).
-  const [rows, slides, productRows, memberNames] = await Promise.all([
+  // All six only need `db` — fetched concurrently instead of queueing sequential
+  // round-trips per call (this backs the /api/contents endpoint and agent reads).
+  const [tagDetails, creatorsList, rows, slides, productRows, memberNames] = await Promise.all([
+    listContentTagDetails(db),
+    listCreators(db),
     db.select().from(contents).orderBy(desc(contents.uploadedAt)),
     db.select().from(contentSlides).orderBy(asc(contentSlides.position)),
     db.select().from(contentProducts).orderBy(asc(contentProducts.position)),
     memberNameMap(db),
   ])
+  const creatorNames = new Map(creatorsList.map((creator) => [creator.id, creator.name]))
 
   const slidesByPhoto = new Map<string, string[]>()
   for (const s of slides) {
@@ -186,10 +187,12 @@ export function readMediaQueue(input: {
  * all jenis — the letter suffix is a type marker, not a separate counter.
  */
 export async function nextContentCodeNumber(db: DbConnection): Promise<number> {
-  const rows = await db
-    .select({ max: sql<number>`coalesce(max(cast(split_part(${contents.contentCode}, '-', 1) as integer)), 0)` })
-    .from(contents)
-  const result = await db.execute(sql`select last_value, is_called from content_code_number_seq`)
+  const [rows, result] = await Promise.all([
+    db
+      .select({ max: sql<number>`coalesce(max(cast(split_part(${contents.contentCode}, '-', 1) as integer)), 0)` })
+      .from(contents),
+    db.execute(sql`select last_value, is_called from content_code_number_seq`),
+  ])
   const sequenceRows = 'rows' in result ? result.rows : result
   const sequence = (sequenceRows as Array<{ last_value: string | number; is_called: boolean }>)[0]
   const sequenceNext = Number(sequence.last_value) + (sequence.is_called ? 1 : 0)

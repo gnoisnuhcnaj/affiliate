@@ -1,5 +1,5 @@
 import 'server-only'
-import { and, desc, eq, inArray } from 'drizzle-orm'
+import { and, desc, eq, inArray, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import type { DbConnection } from '@/db'
 import { appSettings, mobileDeviceExecutionLogs } from '@/db/schema'
@@ -12,11 +12,13 @@ import {
   countActiveCalibrationOverrides,
   createEmptyMobileCalibrationConfig,
   mobileCalibrationConfigSchema,
+  platformCalibrationBehaviorSchema,
   platformCalibrationOverridesSchema,
   platformCalibrationRolesSchema,
   type CalibrationPlatform,
   type CalibrationRole,
   type MobileCalibrationConfig,
+  type PlatformCalibrationBehavior,
   type PlatformCalibrationOverrides,
   type PlatformCalibrationRoles,
 } from '@/connector/protocol/mobile-calibration'
@@ -143,6 +145,7 @@ export const updateMobileCalibrationInputSchema = z.strictObject({
   mode: z.enum(['merge', 'replace']).default('merge'),
   packageNames: platformCalibrationOverridesSchema.shape.packageNames,
   roles: platformCalibrationRolesSchema.optional(),
+  behavior: platformCalibrationBehaviorSchema.optional(),
   notes: z.string().trim().max(500).optional(),
   updatedBy: z.string().trim().max(120).optional(),
   triggerAccountCheck: z.boolean().optional(),
@@ -173,6 +176,7 @@ function mergePlatformOverrides(
   incoming: {
     packageNames?: string[]
     roles?: PlatformCalibrationRoles
+    behavior?: PlatformCalibrationBehavior
     notes?: string
   },
   mode: 'merge' | 'replace',
@@ -214,9 +218,16 @@ function mergePlatformOverrides(
     if (list && list.length > 0) cleanedRoles[role] = list
   }
 
+  const mergedBehavior: PlatformCalibrationBehavior =
+    mode === 'merge'
+      ? { ...(existing?.behavior ?? {}), ...(incoming.behavior ?? {}) }
+      : { ...(incoming.behavior ?? {}) }
+  const hasBehavior = Object.values(mergedBehavior).some((value) => value !== undefined)
+
   return platformCalibrationOverridesSchema.parse({
     ...(nextPackages && nextPackages.length > 0 ? { packageNames: nextPackages } : {}),
     ...(Object.keys(cleanedRoles).length > 0 ? { roles: cleanedRoles } : {}),
+    ...(hasBehavior ? { behavior: mergedBehavior } : {}),
     ...(incoming.notes !== undefined
       ? incoming.notes
         ? { notes: incoming.notes }
@@ -227,6 +238,10 @@ function mergePlatformOverrides(
     updatedAt: nowIso,
     ...(updatedBy ? { updatedBy } : existing?.updatedBy ? { updatedBy: existing.updatedBy } : {}),
   })
+}
+
+function hasPlatformBehavior(behavior?: PlatformCalibrationBehavior): boolean {
+  return Boolean(behavior && Object.values(behavior).some((value) => value !== undefined))
 }
 
 export async function updateMobileCalibrationPlatform(
@@ -242,40 +257,52 @@ export async function updateMobileCalibrationPlatform(
   const input = updateMobileCalibrationInputSchema.parse(rawInput)
   const now = options?.now ?? Date.now()
   const nowIso = new Date(now).toISOString()
-  const current = await getMobileCalibrationConfig(db)
 
-  const mergedPlatform = mergePlatformOverrides(
-    current.platforms[input.platform],
-    {
-      packageNames: input.packageNames,
-      roles: input.roles,
-      notes: input.notes,
-    },
-    input.mode,
-    nowIso,
-    input.updatedBy,
-  )
+  const saved = await db.transaction(async (transaction) => {
+    const tx = transaction as DbConnection
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtext(${`app-settings:${MOBILE_CALIBRATION_SETTING_KEY}`}))`,
+    )
+    const current = await getMobileCalibrationConfig(tx)
+    const existingPlatform = Object.hasOwn(current.platforms, input.platform)
+      ? current.platforms[input.platform]
+      : undefined
 
-  const nextPlatforms = { ...current.platforms }
-  if (
-    !mergedPlatform.packageNames?.length &&
-    !mergedPlatform.roles &&
-    !mergedPlatform.notes
-  ) {
-    delete nextPlatforms[input.platform]
-  } else {
-    nextPlatforms[input.platform] = mergedPlatform
-  }
+    const mergedPlatform = mergePlatformOverrides(
+      existingPlatform,
+      {
+        packageNames: input.packageNames,
+        roles: input.roles,
+        behavior: input.behavior,
+        notes: input.notes,
+      },
+      input.mode,
+      nowIso,
+      input.updatedBy,
+    )
 
-  const saved = await saveMobileCalibrationConfig(
-    db,
-    {
-      version: current.version + 1,
-      updatedAt: nowIso,
-      platforms: nextPlatforms,
-    },
-    nowIso,
-  )
+    const nextPlatforms = { ...current.platforms }
+    if (
+      !mergedPlatform.packageNames?.length &&
+      !mergedPlatform.roles &&
+      !hasPlatformBehavior(mergedPlatform.behavior) &&
+      !mergedPlatform.notes?.trim()
+    ) {
+      delete nextPlatforms[input.platform]
+    } else {
+      nextPlatforms[input.platform] = mergedPlatform
+    }
+
+    return saveMobileCalibrationConfig(
+      tx,
+      {
+        version: current.version + 1,
+        updatedAt: nowIso,
+        platforms: nextPlatforms,
+      },
+      nowIso,
+    )
+  })
 
   let queuedDeviceIds: string[] = []
   if (input.triggerAccountCheck && options?.workspaceId) {
@@ -310,42 +337,61 @@ export async function resetMobileCalibrationPlatform(
 }> {
   const input = resetMobileCalibrationInputSchema.parse(rawInput)
   const nowIso = new Date(now).toISOString()
-  const current = await getMobileCalibrationConfig(db)
 
-  const nextPlatforms = { ...current.platforms }
-  if (input.platform === 'all') {
-    for (const p of CALIBRATION_PLATFORMS) {
-      delete nextPlatforms[p]
-    }
-  } else if (input.role) {
-    const entry = nextPlatforms[input.platform]
-    if (entry?.roles) {
-      const nextRoles = { ...entry.roles }
-      delete nextRoles[input.role]
-      const hasRoles = Object.keys(nextRoles).length > 0
-      if (!hasRoles && !entry.packageNames?.length) {
-        delete nextPlatforms[input.platform]
-      } else {
-        nextPlatforms[input.platform] = {
-          ...entry,
-          ...(hasRoles ? { roles: nextRoles } : { roles: undefined }),
-          updatedAt: nowIso,
+  const saved = await db.transaction(async (transaction) => {
+    const tx = transaction as DbConnection
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtext(${`app-settings:${MOBILE_CALIBRATION_SETTING_KEY}`}))`,
+    )
+    const current = await getMobileCalibrationConfig(tx)
+
+    const nextPlatforms = { ...current.platforms }
+    if (input.platform === 'all') {
+      for (const p of CALIBRATION_PLATFORMS) {
+        delete nextPlatforms[p]
+      }
+    } else if (input.role) {
+      const entry = Object.hasOwn(nextPlatforms, input.platform)
+        ? nextPlatforms[input.platform]
+        : undefined
+      if (entry?.roles) {
+        const nextRoles = { ...entry.roles }
+        delete nextRoles[input.role]
+        const hasRoles = Object.keys(nextRoles).length > 0
+        if (
+          !hasRoles &&
+          !entry.packageNames?.length &&
+          !hasPlatformBehavior(entry.behavior) &&
+          !entry.notes?.trim()
+        ) {
+          delete nextPlatforms[input.platform]
+        } else {
+          const updatedEntry: PlatformCalibrationOverrides = {
+            ...entry,
+            updatedAt: nowIso,
+          }
+          if (hasRoles) {
+            updatedEntry.roles = nextRoles
+          } else {
+            delete updatedEntry.roles
+          }
+          nextPlatforms[input.platform] = updatedEntry
         }
       }
+    } else {
+      delete nextPlatforms[input.platform]
     }
-  } else {
-    delete nextPlatforms[input.platform]
-  }
 
-  const saved = await saveMobileCalibrationConfig(
-    db,
-    {
-      version: current.version + 1,
-      updatedAt: nowIso,
-      platforms: nextPlatforms,
-    },
-    nowIso,
-  )
+    return saveMobileCalibrationConfig(
+      tx,
+      {
+        version: current.version + 1,
+        updatedAt: nowIso,
+        platforms: nextPlatforms,
+      },
+      nowIso,
+    )
+  })
 
   return {
     ok: true,
@@ -387,7 +433,9 @@ export async function diagnoseScreenWithCalibration(
         platforms: {
           ...current.platforms,
           [input.platform]: mergePlatformOverrides(
-            current.platforms[input.platform],
+            Object.hasOwn(current.platforms, input.platform)
+              ? current.platforms[input.platform]
+              : undefined,
             { roles: input.candidateRoles },
             input.mode,
             new Date().toISOString(),

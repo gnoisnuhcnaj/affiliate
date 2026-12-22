@@ -49,16 +49,18 @@ export function RevealPasswordDialog({
   const nameFilled = name.trim().length > 0
   // Blur reveals the problem, not the submit button (2026-09-24).
   const nameField = useTouchedField(setName)
+  const { reset: resetNameField } = nameField
 
   useEffect(() => {
     if (!open) return
     setName('')
     setAttempted(false)
-    nameField.reset()
+    resetNameField()
     setRevealed(null)
-    // `nameField` is stable — `useTouchedField` memoises both handlers and
-    // `reset`, so listing it costs nothing and keeps the deps honest.
-  }, [open, nameField])
+    // Destructure `reset` because `useTouchedField` recomputes `handleBlur`
+    // once `edited` flips, changing the wrapper object reference on the first
+    // keystroke; listing `nameField` here would wipe the input mid-typing.
+  }, [open, resetNameField])
 
   const handleConfirm = async () => {
     if (!nameFilled) {

@@ -1,4 +1,5 @@
 import type { AffiliatePlatform } from '@/db/schema'
+import { requireSafeLink } from './link-validation'
 
 /** A registered affiliate link for a product on one platform. */
 export interface ProductAffiliateLink {
@@ -95,12 +96,95 @@ const PLATFORM_LINK_LABELS: Record<'shopee' | 'tiktok', string> = {
  * required/optional is decided by the caller.
  */
 export function platformLinkError(platform: 'shopee' | 'tiktok', link: string): string | null {
-  const normalized = link.trim().toLowerCase()
-  if (normalized.length === 0) return null
+  const trimmed = link.trim()
+  if (trimmed.length === 0) return null
+  // Enforce safe http(s) scheme + valid dotted host before substring matching so
+  // javascript:, data:, or other non-HTTP schemes cannot slip through with a marker.
+  const safeError = requireSafeLink(trimmed)
+  if (safeError) return safeError
+  const normalized = trimmed.toLowerCase()
   const matches = PLATFORM_LINK_MARKERS[platform].some((marker) => normalized.includes(marker))
   if (matches) return null
   const expected = PLATFORM_LINK_MARKERS[platform]
     .map((m) => (m.includes('.') ? m : `"${m}"`))
     .join(' atau ')
   return `Link ${PLATFORM_LINK_LABELS[platform]} harus mengandung ${expected}.`
+}
+
+export type AffiliateLinkKind = 'missing' | 'affiliate' | 'catalog_warning'
+
+const SHOPEE_AFFILIATE_PARAM_KEYS = ['mmp_pid', 'af_siteid', 'utm_source', 'smtt', 'uls_trackid', 'affiliate_id']
+const TIKTOK_AFFILIATE_PARAM_KEYS = ['affiliate', 'chain_key', 'share_item_id', 'og_info']
+
+/**
+ * Distinguishes official affiliate tracking links (`s.shopee.co.id`, `shp.ee`,
+ * `vt.tokopedia.com`, `vt.tiktok.com`, or links with affiliate query params)
+ * from plain direct catalog URLs (`shopee.co.id/...-i.123.456`).
+ * Non-blocking: used for warning badges so operators spot temporary catalog
+ * links before auto-posting without preventing saves.
+ */
+export function classifyAffiliateLink(
+  platform: 'shopee' | 'tiktok',
+  rawLink: string | null | undefined,
+): AffiliateLinkKind {
+  const trimmed = rawLink?.trim() ?? ''
+  if (!trimmed) return 'missing'
+
+  let parsed: URL | null = null
+  try {
+    parsed = new URL(trimmed)
+  } catch {
+    try {
+      parsed = new URL(`https://${trimmed}`)
+    } catch {
+      return 'catalog_warning'
+    }
+  }
+
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return 'catalog_warning'
+  }
+
+  const host = parsed.hostname.toLowerCase()
+  const queryKeys = [...parsed.searchParams.keys()].map((k) => k.toLowerCase())
+
+  if (platform === 'shopee') {
+    if (
+      /^s\.shopee\./.test(host) ||
+      host === 'shope.ee' ||
+      host.endsWith('.shope.ee') ||
+      host === 'shp.ee' ||
+      host.endsWith('.shp.ee')
+    ) {
+      return 'affiliate'
+    }
+    if (queryKeys.some((key) => SHOPEE_AFFILIATE_PARAM_KEYS.includes(key) || key.includes('affil'))) {
+      return 'affiliate'
+    }
+    return 'catalog_warning'
+  }
+
+  if (
+    host === 'vt.tiktok.com' ||
+    host === 'vm.tiktok.com' ||
+    host === 'vt.tokopedia.com' ||
+    host === 'shop-id.tokopedia.com'
+  ) {
+    return 'affiliate'
+  }
+  if (queryKeys.some((key) => TIKTOK_AFFILIATE_PARAM_KEYS.includes(key) || key.includes('affil'))) {
+    return 'affiliate'
+  }
+  return 'catalog_warning'
+}
+
+export function affiliateLinkWarningMessage(
+  platform: 'shopee' | 'tiktok',
+  rawLink: string | null | undefined,
+): string | null {
+  if (classifyAffiliateLink(platform, rawLink) !== 'catalog_warning') return null
+  if (platform === 'shopee') {
+    return 'Link tampak seperti link katalog Shopee biasa (bukan link affiliate s.shopee.co.id / shp.ee) — pastikan diganti agar komisi tercatat.'
+  }
+  return 'Link tampak seperti link katalog biasa (bukan link affiliate vt.tokopedia.com / vt.tiktok.com) — pastikan diganti agar komisi tercatat.'
 }

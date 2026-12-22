@@ -170,15 +170,15 @@ describe('Paket C — Auto-Switch Profile, Pop-up Guard, Humanized Micro-Jitter,
       }),
     )
 
-    // Verify popup dismissed, Slot 2 selected, Copy Link tapped, and HOME pressed at the end.
-    const tappedRefs = toolLog
+    // Verify popup dismissed, Slot 2 selected, Copy Link tapped (via coordinate centers), and HOME pressed at the end.
+    const tappedArgs = toolLog
       .filter((entry) => entry.tool === 'mobile_click_on_screen_at_coordinates')
-      .map((entry) => entry.args.ref)
-    expect(tappedRefs).toContain('btn-not-now')
-    expect(tappedRefs).toContain('handle-current')
-    expect(tappedRefs).toContain('opt-slot2')
-    expect(tappedRefs).toContain('btn-share')
-    expect(tappedRefs).toContain('btn-copy')
+      .map((entry) => entry.args)
+    expect(tappedArgs).toContainEqual({ x: 350, y: 1240 }) // btn-not-now
+    expect(tappedArgs).toContainEqual({ x: 250, y: 130 }) // handle-current
+    expect(tappedArgs).toContainEqual({ x: 400, y: 965 }) // opt-slot2
+    expect(tappedArgs).toContainEqual({ x: 910, y: 1640 }) // btn-share
+    expect(tappedArgs).toContainEqual({ x: 420, y: 1540 }) // btn-copy
     expect(
       toolLog.some(
         (entry) => entry.tool === 'mobile_press_button' && entry.args.button === 'HOME',
@@ -515,6 +515,7 @@ describe('Paket D — Auto-Wake, Lockscreen/Storage Guard, Orphan Sweep, Telemet
       selectAdb: vi.fn(async () => true),
       startNativeControl: vi.fn(async () => {}),
       stopNativeControl: vi.fn(async () => {}),
+      checkConnectorUpdateManual: vi.fn(async () => {}),
       diagnoseAdb: vi.fn(async () => {}),
       app: {
         getVersion: () => '0.1.2',

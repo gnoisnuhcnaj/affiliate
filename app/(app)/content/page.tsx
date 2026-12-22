@@ -3,23 +3,21 @@ import { NewContentSheet } from '@/components/content-upload-sheet'
 import { getDb } from '@/db'
 import type { DbConnection } from '@/db'
 import { products } from '@/db/schema'
-import { listLibraryItems, nextContentCodeNumber } from '@/lib/api-library'
+import { nextContentCodeNumber } from '@/lib/api-library'
 import { TagRegistrySheet } from '@/components/tag-registry-sheet'
-import { MobileScheduleTimelineSheet } from '@/components/mobile-schedule-timeline-sheet'
-import { MobileWeeklyPlannerDialog } from '@/components/mobile-weekly-planner-dialog'
-import { TikTokCartScheduleSheet } from '@/components/tiktok-cart-schedule-sheet'
 import { listHumanMembers } from '@/lib/api-team'
-import { requirePageAccess, requireDashboardSession } from '@/lib/page-access'
+import { requirePageAccessMember } from '@/lib/page-access'
 import { hasPagePermission } from '@/lib/pages'
-import { buildWorkspacePayload } from '@/lib/workspace-server'
+import { listWorkspaceLibraryAndItems } from '@/lib/workspace-library'
+import { buildWorkspacePayload, countReadyTikTokCartItems } from '@/lib/workspace-server'
 
 export const dynamic = 'force-dynamic'
 
 export default async function ContentPage({ searchParams }: { searchParams: Promise<{ item?: string }> }) {
-  await requirePageAccess('/content')
+  // Single cached per-request auth + access check (deduped with AppLayout via React.cache).
+  const member = await requirePageAccessMember('/content')
   // The Workspace's write controls are hidden unless the viewer may edit. Read
   // paths still gate on their own — this is display only.
-  const member = await requireDashboardSession()
   const canEdit = hasPagePermission(member, '/content', 'edit')
   const canManage = hasPagePermission(member, '/content', 'manage')
   const { item } = await searchParams
@@ -27,40 +25,35 @@ export default async function ContentPage({ searchParams }: { searchParams: Prom
   if (!db) return <div className="text-destructive">Database not available</div>
   const typedDb = db as DbConnection
 
-  // None of these depend on each other, so they run concurrently instead of
-  // queueing three round-trips before the page can render.
-  //
-  // The Workspace rows are built HERE, on the server, from the same pure module
-  // the endpoint uses — so the left pane paints with the gallery instead of
-  // flashing empty while a second request lands. The client refetches only when
-  // the page did not hand rows over.
-  const [items, allProducts, picMembers, workspace] = await Promise.all([
-    listLibraryItems(typedDb),
-    canEdit ? typedDb.select({ id: products.id, brand: products.brand, name: products.name, shopeeLink: products.shopeeLink, tiktokLink: products.tiktokLink }).from(products) : [],
+  // Share one library DB scan between gallery `items` and `workspace.contents`,
+  // while launching products, PIC members, workspace assembly, next ID preview
+  // (only when editable), and initial TikTok ready count concurrently.
+  const libraryBundlePromise = listWorkspaceLibraryAndItems(typedDb)
+  const [libraryBundle, allProducts, picMembers, workspace, nextNumber, initialTiktokReadyCount] = await Promise.all([
+    libraryBundlePromise,
+    canEdit ? typedDb.select({ id: products.id, brand: products.brand, name: products.name, shopeeLink: products.shopeeLink, tiktokLink: products.tiktokLink }).from(products) : Promise.resolve([]),
     // PIC is a real person — the pick pool is the active human team members,
     // not a circular list of previously-typed names.
-    canEdit ? listHumanMembers(typedDb).then(members => members.map(({ id, name }) => ({ id, name }))) : [],
+    canEdit ? listHumanMembers(typedDb).then(members => members.map(({ id, name }) => ({ id, name }))) : Promise.resolve([]),
     // The SAME assembly the endpoint uses. Sent to the client so the three
     // panes paint complete: without the queue rows, a Content with pending work
     // would show four "No Account" rows until a refetch landed.
-    buildWorkspacePayload(typedDb, { readOnly: !canEdit }),
+    buildWorkspacePayload(typedDb, {
+      readOnly: !canEdit,
+      library: libraryBundlePromise.then((bundle) => bundle.workspaceContents),
+    }),
+    // Next ID Content number for "+ New Content" readonly preview — only needed for editors.
+    canEdit ? nextContentCodeNumber(typedDb) : Promise.resolve(1),
+    countReadyTikTokCartItems(typedDb),
   ])
 
-  // Next ID Content number for the "+ New Content" readonly preview — global
-  // max numeric prefix of "NNN-S/C/R" + 1 (server assigns the final number).
-  const nextNumber = await nextContentCodeNumber(typedDb)
-
-  const newContentButton = (
+  const newContentButton = canEdit ? (
     <NewContentSheet
       products={allProducts}
       picMembers={picMembers}
       nextNumber={nextNumber}
-      // Every tag in use, so the picker can suggest them (2026-10-07). Computed
-      // here rather than fetched: the page already holds every item, and a
-      // second request would race the first paint.
-      tagSuggestions={[]}
     />
-  )
+  ) : null
 
   return (
     <div className="flex flex-col gap-6">
@@ -77,9 +70,10 @@ export default async function ContentPage({ searchParams }: { searchParams: Prom
           only the list below it changes. */}
       <ContentViewSwitcher
         title="Content"
-        contents={items}
+        contents={libraryBundle.libraryItems}
         products={allProducts}
         initialItemId={item ?? null}
+        initialTiktokReadyCount={initialTiktokReadyCount}
         workspace={{
           contents: workspace.contents,
           rows: workspace.rows,
@@ -87,7 +81,7 @@ export default async function ContentPage({ searchParams }: { searchParams: Prom
         }}
         canEdit={canEdit}
         canManage={canManage}
-        headerActions={<><MobileWeeklyPlannerDialog canEdit={canEdit} /><MobileScheduleTimelineSheet canEdit={canEdit} /><TikTokCartScheduleSheet canEdit={canEdit} />{canManage && <TagRegistrySheet />}{canEdit && newContentButton}</>}
+        headerActions={<>{canManage && <TagRegistrySheet />}{newContentButton}</>}
       />
     </div>
   )

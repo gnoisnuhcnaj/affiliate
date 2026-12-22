@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
 import { requirePagePermission } from '@/lib/api-auth-middleware'
+import { sameOriginMutation } from '@/lib/auth/request-security'
 import { getCreatorSpaceMediaStatus, stageCreatorSpaceMedia } from '@/lib/creator-space-content-import'
 
 export const maxDuration = 300
@@ -21,6 +22,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!gate.ok) return gate.response
   const contentGate = await requirePagePermission('/content', 'edit')
   if (!contentGate.ok) return contentGate.response
+  const fetchSite = request.headers.get('sec-fetch-site')
+  if (
+    (request.headers.has('origin') ||
+      request.headers.has('cookie') ||
+      (fetchSite !== null && fetchSite !== 'same-origin')) &&
+    !sameOriginMutation(request)
+  ) {
+    return NextResponse.json({ error: 'Origin ditolak' }, { status: 403, headers: { 'Cache-Control': 'no-store' } })
+  }
   const body: { expectedRevision?: unknown } | null = await request.json().catch(() => null)
   if (!body || !validRevision(body.expectedRevision)) return NextResponse.json({ error: 'Versi kiriman tidak valid' }, { status: 400 })
   try {

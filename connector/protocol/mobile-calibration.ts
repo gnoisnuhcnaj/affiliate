@@ -178,9 +178,21 @@ const androidPackageSchema = z
   .max(120)
   .regex(/^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+){2,}$/i, 'Format package Android tidak valid')
 
+export const platformCalibrationBehaviorSchema = z.strictObject({
+  publishTapMode: z.enum(['coordinate', 'short_press', 'ref']).optional(),
+  publishTapDurationMs: z.number().int().min(40).max(500).optional(),
+  postPublishWaitMs: z.number().int().min(1000).max(15000).optional(),
+  postPublishRecheckWaitMs: z.number().int().min(500).max(10000).optional(),
+  captionBlurBeforePublish: z.boolean().optional(),
+  dumpUiRecoverySwipe: z.boolean().optional(),
+})
+
+export type PlatformCalibrationBehavior = z.infer<typeof platformCalibrationBehaviorSchema>
+
 export const platformCalibrationOverridesSchema = z.strictObject({
   packageNames: z.array(androidPackageSchema).max(MAX_PACKAGE_NAMES_PER_PLATFORM).optional(),
   roles: platformCalibrationRolesSchema.optional(),
+  behavior: platformCalibrationBehaviorSchema.optional(),
   notes: z.string().trim().max(500).optional(),
   updatedAt: z.string().max(64).optional(),
   updatedBy: z.string().max(120).optional(),
@@ -315,7 +327,9 @@ export function countActiveCalibrationOverrides(
       (list): list is string[] => Array.isArray(list) && list.length > 0,
     )
     const roleCount = roleEntries.length
-    const patternCount = roleEntries.reduce((sum, list) => sum + list.length, 0) + packageCount
+    const behaviorCount = Object.values(entry?.behavior ?? {}).filter((v) => v !== undefined).length
+    const patternCount =
+      roleEntries.reduce((sum, list) => sum + list.length, 0) + packageCount + behaviorCount
     totalPatterns += patternCount
     if (patternCount > 0) customizedPlatforms.push(platform)
     byPlatform[platform] = {

@@ -19,7 +19,7 @@ import type { SubmissionSnapshot } from './buffer-recovery-types'
 import { photoPublicUrl, r2Configured } from './r2'
 import { mediaProxyUrl } from './photos'
 import { getQueueRow } from './api-auto-schedule'
-import { normalizeUsername } from './auto-schedule'
+import { accountIdentityKey, normalizeUsername } from './auto-schedule'
 import {
   getBrokenDeviceSlotIssue,
   isDeviceSlotLive,
@@ -330,10 +330,11 @@ export async function startAutoMain(
     expectedRevision?: number
     scheduledAt: string
     target?: { providerId: string; accountId: string; organizationId?: string; scopeRevision?: number; connectionId?: string }
+    now?: number
     nowIso?: () => string
   },
 ): Promise<StartResult> {
-  const scheduledAt = normalizeFutureScheduledAt(deps.scheduledAt)
+  const scheduledAt = normalizeFutureScheduledAt(deps.scheduledAt, deps.now)
   if (!scheduledAt) return { ok: false, error: 'Jadwal wajib berupa waktu ISO masa depan yang valid' }
   const row = await getQueueRow(db, queueId)
   if (!row) return { ok: false, error: 'Baris tidak ditemukan' }
@@ -461,10 +462,15 @@ export async function startMobileMcpMain(
     deviceSlot: AccountDeviceSlotSummary
     expectedRevision?: number
     scheduledAt: string
+    now?: number
     nowIso?: () => string
+    /** Set true when caller already opened a transaction so writes commit/rollback atomically together. */
+    inTransaction?: boolean
+    /** Set true when caller already acquired sorted per-device advisory locks in the same transaction. */
+    skipDeviceLock?: boolean
   },
 ): Promise<StartResult> {
-  const scheduledAt = normalizeFutureScheduledAt(deps.scheduledAt)
+  const scheduledAt = normalizeFutureScheduledAt(deps.scheduledAt, deps.now)
   if (!scheduledAt) return { ok: false, error: 'Jadwal wajib berupa waktu ISO masa depan yang valid' }
   const row = await getQueueRow(db, queueId)
   if (!row) return { ok: false, error: 'Baris tidak ditemukan' }
@@ -519,23 +525,25 @@ export async function startMobileMcpMain(
     organizationId: null,
     deviceId: deps.deviceSlot.deviceId,
     deviceSlotNumber: deps.deviceSlot.slotNumber,
-    identityUsername: normalizeUsername(account.username),
+    identityUsername: accountIdentityKey(account),
   }
 
-  return db.transaction(async (transaction) => {
-    const tx = transaction as DbConnection
-    await tx.execute(
-      sql`select pg_advisory_xact_lock(hashtext(${`mobile-schedule-device:${deps.deviceSlot.deviceId}`}))`,
-    )
+  const executeLocked = async (tx: DbConnection): Promise<StartResult> => {
+    if (!deps.skipDeviceLock) {
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtext(${`mobile-schedule-device:${deps.deviceSlot.deviceId}`}))`,
+      )
+    }
 
     const activeEntries = await listActiveDeviceScheduleEntries(tx, deps.deviceSlot.deviceId)
+    const accountIdentity = accountIdentityKey(account)
     const conflict = findConflictingDeviceEntry(scheduledAt, activeEntries, row.id, {
-      currentUsername: account.username,
+      currentUsername: accountIdentity,
     })
     if (conflict) {
       const wibTime = wibClockFormatter.format(new Date(conflict.scheduledAt))
       const conflictHandle = conflict.accountUsername.replace(/^@+/, '')
-      const sameAccount = normalizeUsername(conflict.accountUsername) === normalizeUsername(account.username)
+      const sameAccount = normalizeUsername(conflict.accountUsername) === accountIdentity
       return {
         ok: false,
         error: sameAccount
@@ -576,7 +584,11 @@ export async function startMobileMcpMain(
 
     await syncRowStatus(tx, queueId, row.platform)
     return { ok: true, stage: 'progress', externalId }
-  })
+  }
+
+  return deps.inTransaction
+    ? executeLocked(db)
+    : db.transaction(async (transaction) => executeLocked(transaction as DbConnection))
 }
 
 /**
@@ -590,10 +602,11 @@ export async function startMobileMcpComment(
     deviceSlot: AccountDeviceSlotSummary
     expectedRevision?: number
     scheduledAt: string
+    now?: number
     nowIso?: () => string
   },
 ): Promise<StartResult> {
-  const scheduledAt = normalizeFutureScheduledAt(deps.scheduledAt)
+  const scheduledAt = normalizeFutureScheduledAt(deps.scheduledAt, deps.now)
   if (!scheduledAt) return { ok: false, error: 'Jadwal wajib berupa waktu ISO masa depan yang valid' }
   const row = await getQueueRow(db, queueId)
   if (!row) return { ok: false, error: 'Baris tidak ditemukan' }
@@ -676,7 +689,7 @@ export async function startMobileMcpComment(
     organizationId: null,
     deviceId: deps.deviceSlot.deviceId,
     deviceSlotNumber: deps.deviceSlot.slotNumber,
-    identityUsername: normalizeUsername(account.username),
+    identityUsername: accountIdentityKey(account),
   }
 
   return db.transaction(async (transaction) => {
@@ -686,13 +699,14 @@ export async function startMobileMcpComment(
     )
 
     const activeEntries = await listActiveDeviceScheduleEntries(tx, deps.deviceSlot.deviceId)
+    const accountIdentity = accountIdentityKey(account)
     const conflict = findConflictingDeviceEntry(scheduledAt, activeEntries, `comment:${row.id}`, {
-      currentUsername: account.username,
+      currentUsername: accountIdentity,
     })
     if (conflict) {
       const wibTime = wibClockFormatter.format(new Date(conflict.scheduledAt))
       const conflictHandle = conflict.accountUsername.replace(/^@+/, '')
-      const sameAccount = normalizeUsername(conflict.accountUsername) === normalizeUsername(account.username)
+      const sameAccount = normalizeUsername(conflict.accountUsername) === accountIdentity
       return {
         ok: false,
         error: sameAccount
@@ -818,8 +832,20 @@ export async function reconcileFromResponse(
 /** Recompute and store the row's legacy status from its stages. */
 export async function syncRowStatus(db: DbConnection, queueId: string, platform: string): Promise<void> {
   const stages = await db.select().from(autoScheduleStages).where(eq(autoScheduleStages.queueId, queueId))
+  const kinds = [...stagesForPlatform(platform)]
+  // Instagram creates a `comment` stage only when a bundled or standalone mobile self-comment runs;
+  // include active/failed/unknown/completed comment stages so failures are never masked as `completed`.
+  if (
+    platform === 'instagram' &&
+    !kinds.includes('comment') &&
+    stages.some(
+      (s) => s.kind === 'comment' && s.status !== 'pending' && s.status !== 'not_applicable',
+    )
+  ) {
+    kinds.push('comment')
+  }
   const next = computeOverallStatus(
-    stagesForPlatform(platform),
+    kinds,
     stages.map((s) => ({ kind: s.kind as StageKind, status: s.status as never })),
   )
   await db

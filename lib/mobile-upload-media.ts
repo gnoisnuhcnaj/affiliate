@@ -1,8 +1,15 @@
 import 'server-only'
-import { and, eq, inArray } from 'drizzle-orm'
+import { and, eq, inArray, isNull, or } from 'drizzle-orm'
 import { NextResponse } from 'next/server'
 import { getDbOrThrow, type DbConnection } from '@/db'
-import { autoScheduleQueue, autoScheduleStages, workspaceDevices } from '@/db/schema'
+import {
+  accounts,
+  autoScheduleQueue,
+  autoScheduleStages,
+  contents,
+  workspaceBridges,
+  workspaceDevices,
+} from '@/db/schema'
 import {
   MAX_MEDIA_ITEMS_PER_JOB,
   buildDeviceMediaFileName,
@@ -60,6 +67,8 @@ export async function resolveBridgeStageMediaManifest(
     })
     .from(autoScheduleStages)
     .innerJoin(autoScheduleQueue, eq(autoScheduleQueue.id, autoScheduleStages.queueId))
+    .innerJoin(accounts, eq(accounts.id, autoScheduleQueue.accountId))
+    .innerJoin(contents, eq(contents.id, autoScheduleQueue.contentId))
     .innerJoin(
       workspaceDevices,
       and(
@@ -68,12 +77,23 @@ export async function resolveBridgeStageMediaManifest(
         eq(workspaceDevices.bridgeId, scope.bridgeId),
       ),
     )
+    .innerJoin(
+      workspaceBridges,
+      and(
+        eq(workspaceBridges.id, scope.bridgeId),
+        eq(workspaceBridges.workspaceId, scope.workspaceId),
+        eq(workspaceBridges.generation, scope.generation),
+        isNull(workspaceBridges.revokedAt),
+      ),
+    )
     .where(
       and(
         eq(autoScheduleStages.queueId, queueId),
         eq(autoScheduleStages.kind, 'main'),
         eq(autoScheduleStages.providerId, 'mobile-mcp'),
         inArray(autoScheduleStages.status, ['submitting', 'progress', 'unknown']),
+        or(eq(accounts.workspaceId, scope.workspaceId), isNull(accounts.workspaceId)),
+        or(eq(contents.workspaceId, scope.workspaceId), isNull(contents.workspaceId)),
       ),
     )
     .limit(1)

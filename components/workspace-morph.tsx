@@ -99,11 +99,15 @@ export function WorkspaceMorph({
   children?: WorkspaceMorphChildren
 }) {
   const open = Boolean(children)
-  // Mirrors the sidebar's own gap element: full width when expanded, and the
-  // icon rail plus its padding when collapsed. Reading the state is what keeps
-  // the two in step without duplicating the breakpoint logic.
-  const { state: sidebarState } = useSidebar()
-  const sidebarGap = sidebarState === 'collapsed' ? 'calc(var(--sidebar-width-icon) + 1rem)' : 'var(--sidebar-width)'
+  // Mirrors the sidebar's own gap element on desktop: full width when expanded,
+  // and the icon rail plus its padding when collapsed. On mobile the sidebar is
+  // a sheet overlay rather than a fixed left rail, so Workspace spans from 0.
+  const { state: sidebarState, isMobile } = useSidebar()
+  const sidebarGap = isMobile
+    ? '0px'
+    : sidebarState === 'collapsed'
+      ? 'calc(var(--sidebar-width-icon) + 1rem)'
+      : 'var(--sidebar-width)'
 
   return (
     <MorphingDialog transition={MORPH_TRANSITION}>

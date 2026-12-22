@@ -1,10 +1,21 @@
 'use client'
 
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { CalendarClockIcon, ExternalLinkIcon, RefreshCwIcon, ShoppingBagIcon, SmartphoneIcon, SparklesIcon, XIcon } from 'lucide-react'
+import { AlertCircleIcon, CalendarClockIcon, ExternalLinkIcon, RefreshCwIcon, ShoppingBagIcon, SmartphoneIcon, SparklesIcon, XIcon } from 'lucide-react'
 import { toast } from 'sonner'
+import { Alert, AlertAction, AlertDescription } from '@/components/reui/alert'
 import { Badge } from '@/components/reui/badge'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
@@ -30,20 +41,35 @@ import {
 } from '@/lib/tiktok-cart-scheduling-shared'
 import { formatWibStamp } from '@/lib/wib-time'
 
+function defaultScheduleDraft(): { date: string; time: string } {
+  return {
+    date: businessDateToday(),
+    time: '10:00',
+  }
+}
+
 /**
- * Dedicated queue sheet for TikTok publications uploaded organically without a cart yet.
- * Splits posts whose account has been reviewed as `Siap Keranjang` (schedulable onto the bound HP)
- * from accounts still awaiting cart readiness review in `/accounts`.
+ * Inline panel for TikTok publications uploaded organically without a cart yet.
+ * Splits posts whose account has been reviewed as `Bisa Keranjang` (schedulable onto the bound HP)
+ * from accounts still `Belum Dicek` (or holding a legacy orphan cart job). Accounts marked
+ * `Upload Saja` (`not_ready`) without an active job are excluded automatically on the server.
  */
-export function TikTokCartScheduleSheet({
+export function TikTokCartSchedulePanel({
   canEdit = false,
   onChanged,
+  active = true,
+  inline = false,
+  onReadyCountChange,
 }: {
   canEdit?: boolean
   onChanged?: () => void
+  active?: boolean
+  inline?: boolean
+  onReadyCountChange?: (count: number) => void
 }) {
-  const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [hasLoaded, setHasLoaded] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [items, setItems] = useState<PendingTikTokCartItem[]>([])
   const [busyId, setBusyId] = useState<string | null>(null)
   const [batchBusy, setBatchBusy] = useState(false)
@@ -51,15 +77,30 @@ export function TikTokCartScheduleSheet({
   const [maturityFilter, setMaturityFilter] = useState<'all' | 'mature' | 'warming'>('all')
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
   const [scheduleDrafts, setScheduleDrafts] = useState<Record<string, { date: string; time: string }>>({})
+  const [cancelTarget, setCancelTarget] = useState<{
+    jobId: string
+    unggahanId: string
+    contentLabel: string
+    accountUsername: string
+    deviceName: string | null
+    scheduledAt: string | null
+  } | null>(null)
 
   const load = useCallback(async () => {
     setLoading(true)
+    setLoadError(null)
     try {
       const res = await fetch(AUTO_SCHEDULE_TIKTOK_CART_API, { cache: 'no-store' })
-      if (!res.ok) return
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { error?: string } | null
+        setLoadError(body?.error ?? 'Gagal memuat antrean pasang keranjang TikTok.')
+        return
+      }
       const data = (await res.json()) as { items?: PendingTikTokCartItem[] }
       const loaded = data.items ?? []
       setItems(loaded)
+      setHasLoaded(true)
+      setLoadError(null)
       setSelectedIds((prev) => {
         if (prev.size === 0) return prev
         const validIds = new Set(
@@ -77,16 +118,25 @@ export function TikTokCartScheduleSheet({
         return next.size === prev.size ? prev : next
       })
     } catch {
-      // Keep last known rows on transient error.
+      setLoadError('Gagal memuat antrean pasang keranjang TikTok. Periksa koneksi lalu coba lagi.')
     } finally {
       setLoading(false)
     }
   }, [])
 
+  useEffect(() => {
+    if (!active) return
+    void load()
+  }, [active, load])
+
   const readyItems = useMemo(
     () => sortPendingTikTokCartForBatch(items.filter((item) => item.tiktokCartStatus === 'ready')),
     [items],
   )
+  useEffect(() => {
+    if (!hasLoaded) return
+    onReadyCountChange?.(readyItems.length)
+  }, [hasLoaded, onReadyCountChange, readyItems.length])
   const reviewItems = useMemo(
     () => items.filter((item) => item.tiktokCartStatus !== 'ready'),
     [items],
@@ -187,9 +237,9 @@ export function TikTokCartScheduleSheet({
     try {
       let scheduledAt: string | undefined
       if (!useSmartSlot) {
-        const draft = scheduleDrafts[item.unggahanId]
-        if (!draft?.date || !draft?.time) {
-          toast.error('Pilih tanggal dan jam WIB atau klik Pilih Blok Otomatis')
+        const draft = scheduleDrafts[item.unggahanId] ?? defaultScheduleDraft()
+        if (!draft.date || !draft.time) {
+          toast.error('Pilih tanggal dan jam WIB atau klik Blok Kosong Otomatis')
           return
         }
         const parsed = Date.parse(`${draft.date}T${draft.time}:00+07:00`)
@@ -251,6 +301,13 @@ export function TikTokCartScheduleSheet({
     }
   }
 
+  const confirmCancel = async () => {
+    if (!cancelTarget) return
+    const target = cancelTarget
+    setCancelTarget(null)
+    await cancelJob(target.jobId, target.unggahanId)
+  }
+
   const queueViewsSync = async () => {
     if (syncingViews) return
     setSyncingViews(true)
@@ -284,65 +341,82 @@ export function TikTokCartScheduleSheet({
   }
 
   return (
-    <Sheet
-      open={open}
-      onOpenChange={(nextOpen) => {
-        setOpen(nextOpen)
-        if (nextOpen) void load()
-      }}
-    >
-      <SheetTrigger asChild>
-        <Button type="button" variant="outline" size="sm" className="gap-1.5">
-          <ShoppingBagIcon className="size-4" aria-hidden="true" />
-          <span>Keranjang TikTok</span>
-          {readyItems.length > 0 && (
-            <Badge variant="warning-light" size="xs">
-              {readyItems.length}
-            </Badge>
+    <div className="flex flex-col gap-4">
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0 space-y-1">
+          {inline && (
+            <p className="text-sm text-muted-foreground">
+              Unggahan TikTok tayang organik terlebih dahulu tanpa keranjang. Jadwalkan pemasangan keranjang ke HP setelah akun berstatus Bisa Keranjang.
+            </p>
           )}
-        </Button>
-      </SheetTrigger>
-      <SheetContent className="flex w-full flex-col gap-4 overflow-y-auto sm:max-w-xl">
-        <SheetHeader>
-          <div className="flex items-start justify-between gap-2 pr-6">
-            <div>
-              <SheetTitle>Antrean Pasang Keranjang TikTok</SheetTitle>
-              <SheetDescription>
-                Unggahan TikTok tayang organik terlebih dahulu tanpa keranjang. Jadwalkan pemasangan keranjang ke HP setelah akun berstatus Siap Keranjang.
-              </SheetDescription>
-            </div>
-            {canEdit && items.length > 0 && (
+          <p className="text-xs text-muted-foreground">
+            Akun TikTok berstatus Upload Saja (belum bisa keranjang) otomatis dilewati dan tidak masuk antrean ini.
+          </p>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          {canEdit && items.length > 0 && (
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              className="shrink-0 gap-1"
+              disabled={syncingViews}
+              onClick={() => void queueViewsSync()}
+            >
+              <RefreshCwIcon className="size-3.5" aria-hidden="true" />
+              {syncingViews ? 'Meminta…' : 'Sinkronkan Views HP'}
+            </Button>
+          )}
+          {inline && (
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              className="shrink-0 gap-1"
+              disabled={loading}
+              onClick={() => void load()}
+            >
+              <RefreshCwIcon className={`size-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+              Segarkan
+            </Button>
+          )}
+        </div>
+      </div>
+
+        {loadError && (
+          <Alert variant="destructive">
+            <AlertCircleIcon aria-hidden="true" />
+            <AlertDescription>{loadError}</AlertDescription>
+            <AlertAction>
               <Button
                 type="button"
-                variant="outline"
                 size="xs"
-                className="shrink-0 gap-1"
-                disabled={syncingViews}
-                onClick={() => void queueViewsSync()}
+                variant="outline"
+                disabled={loading}
+                onClick={() => void load()}
               >
-                <RefreshCwIcon className="size-3.5" aria-hidden="true" />
-                {syncingViews ? 'Meminta…' : 'Sinkronkan Views HP'}
+                Coba lagi
               </Button>
-            )}
-          </div>
-        </SheetHeader>
+            </AlertAction>
+          </Alert>
+        )}
 
-        {loading && items.length === 0 ? (
+        {loading && !hasLoaded ? (
           <div className="flex flex-col gap-3">
             <Skeleton className="h-24 w-full" />
             <Skeleton className="h-24 w-full" />
           </div>
-        ) : (
+        ) : !hasLoaded ? null : (
           <Tabs defaultValue="ready" className="flex flex-1 flex-col gap-3">
-            <TabsList className="grid w-full grid-cols-2">
+            <TabsList className={inline ? 'grid w-full max-w-md grid-cols-2' : 'grid w-full grid-cols-2'}>
               <TabsTrigger value="ready">Siap Dijadwalkan ({readyItems.length})</TabsTrigger>
-              <TabsTrigger value="review">Menunggu Review Akun ({reviewItems.length})</TabsTrigger>
+              <TabsTrigger value="review">Belum Dicek ({reviewItems.length})</TabsTrigger>
             </TabsList>
 
             <TabsContent value="ready" className="flex flex-col gap-3">
               {readyItems.length === 0 ? (
                 <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
-                  Belum ada unggahan TikTok dari akun Siap Keranjang yang menunggu dipasang keranjang.
+                  Belum ada unggahan TikTok dari akun Bisa Keranjang yang menunggu dipasang keranjang.
                 </p>
               ) : (
                 <>
@@ -419,12 +493,10 @@ export function TikTokCartScheduleSheet({
                     </p>
                   ) : (
                     filteredReadyItems.map((item) => {
-                      const draft = scheduleDrafts[item.unggahanId] ?? {
-                        date: businessDateToday(),
-                        time: '10:00',
-                      }
+                      const draft = scheduleDrafts[item.unggahanId] ?? defaultScheduleDraft()
                       const isBusy = busyId === item.unggahanId || batchBusy
                       const hasScheduled = item.activeJob?.status === 'scheduled'
+                      const scheduledJob = hasScheduled ? item.activeJob : null
                       const canScheduleItem =
                         canEdit && item.eligibility === 'ready_to_schedule' && !isBusy
                       const canSelectForBatch =
@@ -609,13 +681,22 @@ export function TikTokCartScheduleSheet({
                                 <SparklesIcon className="size-3.5" aria-hidden="true" />
                                 Blok Kosong Otomatis
                               </Button>
-                              {hasScheduled && item.activeJob && (
+                              {scheduledJob && (
                                 <Button
                                   type="button"
                                   size="xs"
                                   variant="ghost"
                                   disabled={isBusy}
-                                  onClick={() => void cancelJob(item.activeJob!.id, item.unggahanId)}
+                                  onClick={() =>
+                                    setCancelTarget({
+                                      jobId: scheduledJob.id,
+                                      unggahanId: item.unggahanId,
+                                      contentLabel: item.contentCode ?? item.contentId,
+                                      accountUsername: item.accountUsername,
+                                      deviceName: item.deviceSlot?.deviceName ?? null,
+                                      scheduledAt: scheduledJob.scheduledAt,
+                                    })
+                                  }
                                   className="gap-1 text-destructive"
                                 >
                                   <XIcon className="size-3.5" aria-hidden="true" />
@@ -635,50 +716,170 @@ export function TikTokCartScheduleSheet({
             <TabsContent value="review" className="flex flex-col gap-3">
               {reviewItems.length === 0 ? (
                 <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
-                  Semua akun TikTok yang memiliki unggahan belum dikeranjangin sudah berstatus Siap Keranjang.
+                  Semua akun TikTok yang memiliki unggahan belum dikeranjangin sudah dicek.
                 </p>
               ) : (
                 <>
                   <p className="text-xs text-muted-foreground">
-                    Unggahan di bawah ini ditahan untuk jadwal pasang keranjang sampai akunnya di-review dan diubah menjadi <strong>Siap Keranjang</strong> di halaman{' '}
+                    Unggahan di bawah ini berasal dari akun TikTok yang masih berstatus <strong>Belum Dicek</strong> (atau masih memiliki jadwal keranjang lama). Cek akunnya di halaman{' '}
                     <Link href="/accounts" className="font-medium text-primary underline underline-offset-2">
                       Account
-                    </Link>
-                    .
+                    </Link>{' '}
+                    lalu ubah ke <strong>Bisa Keranjang</strong> agar bisa dijadwalkan, atau <strong>Upload Saja</strong> agar otomatis dilewati.
                   </p>
-                  {reviewItems.map((item) => (
-                    <div
-                      key={item.unggahanId}
-                      className="flex flex-col gap-1.5 rounded-lg border border-border bg-muted/20 p-3"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-sm font-semibold">
-                            {item.contentCode ?? item.contentId}
-                          </span>
-                          <span className="text-xs text-muted-foreground">
-                            @{item.accountUsername} · H+{item.daysSinceUpload}
-                          </span>
+                  {reviewItems.map((item) => {
+                    const scheduledJob = item.activeJob?.status === 'scheduled' ? item.activeJob : null
+                    const isBusy = busyId === item.unggahanId || batchBusy
+                    return (
+                      <div
+                        key={item.unggahanId}
+                        className="flex flex-col gap-1.5 rounded-lg border border-border bg-muted/20 p-3"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-sm font-semibold">
+                              {item.contentCode ?? item.contentId}
+                            </span>
+                            <span className="text-xs text-muted-foreground">
+                              @{item.accountUsername} · H+{item.daysSinceUpload}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Badge
+                              variant={item.tiktokCartStatus === 'not_ready' ? 'warning-light' : 'secondary'}
+                              size="xs"
+                            >
+                              {item.tiktokCartStatus === 'not_ready' ? 'Upload Saja' : 'Belum Dicek'}
+                            </Badge>
+                            {item.activeJob && (
+                              <Badge
+                                variant={
+                                  item.activeJob.status === 'scheduled'
+                                    ? 'info-light'
+                                    : item.activeJob.status === 'failed' || item.activeJob.status === 'missed'
+                                      ? 'destructive-light'
+                                      : 'warning-light'
+                                }
+                                size="xs"
+                              >
+                                {item.activeJob.status === 'scheduled'
+                                  ? `Terjadwal · ${formatWibStamp(item.activeJob.scheduledAt)} WIB`
+                                  : item.activeJob.status === 'running'
+                                    ? 'Sedang berjalan'
+                                    : item.activeJob.status === 'unknown'
+                                      ? 'Perlu cek di HP'
+                                      : item.activeJob.status === 'missed'
+                                        ? 'Terlewat'
+                                        : 'Gagal'}
+                              </Badge>
+                            )}
+                          </div>
                         </div>
-                        <Badge
-                          variant={item.tiktokCartStatus === 'not_ready' ? 'warning-light' : 'secondary'}
-                          size="xs"
-                        >
-                          {item.tiktokCartStatus === 'not_ready'
-                            ? 'Belum Siap Keranjang'
-                            : 'Belum Direview'}
-                        </Badge>
+                        <p className="text-xs text-muted-foreground">
+                          Produk: {item.products.map((p) => p.name).join(', ')}
+                        </p>
+                        {item.activeJob?.failureMessage && (
+                          <p className="text-xs text-destructive">{item.activeJob.failureMessage}</p>
+                        )}
+                        {canEdit && scheduledJob && (
+                          <div className="flex justify-end pt-1">
+                            <Button
+                              type="button"
+                              size="xs"
+                              variant="ghost"
+                              disabled={isBusy}
+                              onClick={() =>
+                                setCancelTarget({
+                                  jobId: scheduledJob.id,
+                                  unggahanId: item.unggahanId,
+                                  contentLabel: item.contentCode ?? item.contentId,
+                                  accountUsername: item.accountUsername,
+                                  deviceName: item.deviceSlot?.deviceName ?? null,
+                                  scheduledAt: scheduledJob.scheduledAt,
+                                })
+                              }
+                              className="gap-1 text-destructive"
+                            >
+                              <XIcon className="size-3.5" aria-hidden="true" />
+                              Batalkan jadwal lama
+                            </Button>
+                          </div>
+                        )}
                       </div>
-                      <p className="text-xs text-muted-foreground">
-                        Produk: {item.products.map((p) => p.name).join(', ')}
-                      </p>
-                    </div>
-                  ))}
+                    )
+                  })}
                 </>
               )}
             </TabsContent>
           </Tabs>
         )}
+
+      <AlertDialog
+        open={cancelTarget !== null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setCancelTarget(null)
+        }}
+      >
+        <AlertDialogContent className="z-[60]">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Batalkan jadwal pasang keranjang?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {cancelTarget
+                ? `Jadwal pasang keranjang ${cancelTarget.contentLabel} (@${cancelTarget.accountUsername})${cancelTarget.deviceName ? ` di ${cancelTarget.deviceName}` : ''}${cancelTarget.scheduledAt ? ` pada ${formatWibStamp(cancelTarget.scheduledAt)} WIB` : ''} akan dibatalkan.`
+                : ''}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Tidak</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void confirmCancel()}>
+              Ya, batalkan
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  )
+}
+
+/**
+ * Sheet wrapper around `TikTokCartSchedulePanel` used by `/uploaded` and modal callers.
+ */
+export function TikTokCartScheduleSheet({
+  canEdit = false,
+  onChanged,
+}: {
+  canEdit?: boolean
+  onChanged?: () => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [readyCount, setReadyCount] = useState(0)
+
+  return (
+    <Sheet open={open} onOpenChange={setOpen}>
+      <SheetTrigger asChild>
+        <Button type="button" variant="outline" size="sm" className="gap-1.5">
+          <ShoppingBagIcon className="size-4" aria-hidden="true" />
+          <span>Keranjang TikTok</span>
+          {readyCount > 0 && (
+            <Badge variant="warning-light" size="xs">
+              {readyCount}
+            </Badge>
+          )}
+        </Button>
+      </SheetTrigger>
+      <SheetContent className="flex w-full flex-col gap-4 overflow-y-auto sm:max-w-xl">
+        <SheetHeader>
+          <SheetTitle>Antrean Pasang Keranjang TikTok</SheetTitle>
+          <SheetDescription>
+            Unggahan TikTok tayang organik terlebih dahulu tanpa keranjang. Jadwalkan pemasangan keranjang ke HP setelah akun berstatus Bisa Keranjang.
+          </SheetDescription>
+        </SheetHeader>
+        <TikTokCartSchedulePanel
+          canEdit={canEdit}
+          onChanged={onChanged}
+          active={open}
+          onReadyCountChange={setReadyCount}
+        />
       </SheetContent>
     </Sheet>
   )

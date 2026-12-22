@@ -11,6 +11,11 @@ import { withWorkspaceTransaction } from '@/lib/workspaces/transaction'
 import { requireWorkspacePermission } from '@/lib/workspaces/access'
 import { createWorkspaceBridge, revokeWorkspaceBridge } from '@/lib/workspaces/bridge-credentials'
 import { connectorInstallerDownload, connectorInstallerVersion } from '@/lib/connector-installer'
+import { readConnectorReleaseManifest } from '@/lib/connector-auto-update-server'
+import {
+  getConnectorBridgeRuntimeMap,
+  type ConnectorBridgeRuntimeMap,
+} from '@/lib/connector-bridge-status'
 import { reserveInventoryPairing } from './inventory-pairing-budget'
 import type { InternalInventoryBinding } from './internal-inventory-policy'
 
@@ -48,11 +53,34 @@ export async function handleInternalInventoryConnections(request: Request, db: D
         return url ? new Response(null, { status: 302, headers: { ...headers, Location: url } }) : Response.json({ error: 'Installer Windows belum tersedia.' }, { status: 503, headers })
       }
       // Project status only. Credential/pairing hashes and raw device serials never leave the server.
-      const bridges = await tx.select({ id: workspaceBridges.id, name: workspaceBridges.name, paired: sql<boolean>`${workspaceBridges.credentialHash} is not null`, pairingExpiresAt: workspaceBridges.pairingExpiresAt, lastSeenAt: workspaceBridges.lastSeenAt, revokedAt: workspaceBridges.revokedAt })
-        .from(workspaceBridges).where(eq(workspaceBridges.workspaceId, binding.workspaceId)).orderBy(desc(workspaceBridges.createdAt), desc(workspaceBridges.id)).limit(100)
-      const devices = await tx.select({ id: workspaceDevices.id, bridgeId: workspaceDevices.bridgeId, name: workspaceDevices.name, state: workspaceDevices.state, lastSeenAt: workspaceDevices.lastSeenAt })
-        .from(workspaceDevices).where(eq(workspaceDevices.workspaceId, binding.workspaceId)).orderBy(desc(workspaceDevices.lastSeenAt), desc(workspaceDevices.id)).limit(3200)
-      return { installerVersion: connectorInstallerVersion(), connections: bridges.map(bridge => ({ ...bridge, devices: devices.filter(device => device.bridgeId === bridge.id) })) }
+      const [bridges, devices, releaseManifest, bridgeRuntimeMap] = await Promise.all([
+        tx.select({ id: workspaceBridges.id, name: workspaceBridges.name, paired: sql<boolean>`${workspaceBridges.credentialHash} is not null`, pairingExpiresAt: workspaceBridges.pairingExpiresAt, lastSeenAt: workspaceBridges.lastSeenAt, revokedAt: workspaceBridges.revokedAt })
+          .from(workspaceBridges).where(eq(workspaceBridges.workspaceId, binding.workspaceId)).orderBy(desc(workspaceBridges.createdAt), desc(workspaceBridges.id)).limit(100),
+        tx.select({ id: workspaceDevices.id, bridgeId: workspaceDevices.bridgeId, name: workspaceDevices.name, state: workspaceDevices.state, lastSeenAt: workspaceDevices.lastSeenAt })
+          .from(workspaceDevices).where(eq(workspaceDevices.workspaceId, binding.workspaceId)).orderBy(desc(workspaceDevices.lastSeenAt), desc(workspaceDevices.id)).limit(3200),
+        readConnectorReleaseManifest().catch(() => null),
+        getConnectorBridgeRuntimeMap(sessionDb).catch((): ConnectorBridgeRuntimeMap => ({})),
+      ])
+      const latestBundleSha256 = releaseManifest?.bundleSha256 ?? null
+      return {
+        installerVersion: connectorInstallerVersion(),
+        latestBundleSha256,
+        connections: bridges.map(bridge => {
+          const runtime = bridgeRuntimeMap[bridge.id]
+          const connectorBundleSha256 = runtime?.bundleSha256 ?? null
+          const connectorUpToDate =
+            connectorBundleSha256 && latestBundleSha256
+              ? connectorBundleSha256 === latestBundleSha256
+              : null
+          return {
+            ...bridge,
+            connectorBundleSha256,
+            connectorReportedAt: runtime?.reportedAt ?? null,
+            connectorUpToDate,
+            devices: devices.filter(device => device.bridgeId === bridge.id),
+          }
+        }),
+      }
     })
     if (result instanceof Response) return result
     if ('error' in result) return Response.json(result, { status: 429, headers: { ...headers, 'Retry-After': '60' } })

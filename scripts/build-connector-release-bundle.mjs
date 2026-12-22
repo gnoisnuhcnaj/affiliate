@@ -32,23 +32,30 @@ function loadEsbuild() {
 }
 
 async function resolveRuntimeManifest() {
+  const connectorReq = createRequire(path.join(connectorDir, 'package.json'))
+  let mobileEntry
   try {
-    const connectorReq = createRequire(path.join(connectorDir, 'package.json'))
-    const mobileEntry = connectorReq.resolve('@mobilenext/mobile-mcp/lib/index.js')
-    const metadata = JSON.parse(
-      await readFile(path.join(path.dirname(mobileEntry), '../package.json'), 'utf8'),
-    )
-    if (metadata.version !== PINNED_MOBILE_MCP_VERSION) {
-      throw new Error(`Mobile MCP version mismatch: ${metadata.version}`)
+    mobileEntry = connectorReq.resolve('@mobilenext/mobile-mcp/lib/index.js')
+  } catch (err) {
+    if (err && typeof err === 'object' && 'code' in err && err.code === 'MODULE_NOT_FOUND') {
+      return {
+        version: PINNED_MOBILE_MCP_VERSION,
+        entrySha256: PINNED_MOBILE_MCP_ENTRY_SHA256,
+      }
     }
-    const entrySha256 = createHash('sha256').update(await readFile(mobileEntry)).digest('hex')
-    return { version: metadata.version, entrySha256 }
-  } catch {
-    return {
-      version: PINNED_MOBILE_MCP_VERSION,
-      entrySha256: PINNED_MOBILE_MCP_ENTRY_SHA256,
-    }
+    throw err
   }
+  const metadata = JSON.parse(
+    await readFile(path.join(path.dirname(mobileEntry), '../package.json'), 'utf8'),
+  )
+  if (metadata.version !== PINNED_MOBILE_MCP_VERSION) {
+    throw new Error(`Mobile MCP version mismatch: ${metadata.version}`)
+  }
+  const entrySha256 = createHash('sha256').update(await readFile(mobileEntry)).digest('hex')
+  if (entrySha256 !== PINNED_MOBILE_MCP_ENTRY_SHA256) {
+    throw new Error(`Mobile MCP entry SHA-256 mismatch: ${entrySha256}`)
+  }
+  return { version: metadata.version, entrySha256 }
 }
 
 async function main() {

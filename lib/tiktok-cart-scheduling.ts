@@ -1,5 +1,5 @@
 import 'server-only'
-import { and, asc, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
 import {
@@ -13,7 +13,7 @@ import {
   unggahanProducts,
   unggahans,
 } from '@/db/schema'
-import { normalizeUsername } from './auto-schedule'
+import { accountIdentityKey, normalizeUsername } from './auto-schedule'
 import { cartCountIsComplete } from './cart-status'
 import { BUSINESS_TIMEZONE } from './day-window'
 import { getBrokenDeviceSlotIssue } from './device-slot-types'
@@ -63,6 +63,7 @@ export async function listActiveDeviceScheduleEntries(
         contentCode: contents.contentCode,
         accountId: accounts.id,
         accountUsername: accounts.username,
+        accountGroupName: accounts.groupName,
         platform: autoScheduleQueue.platform,
         scheduledAt: autoScheduleStages.scheduledAt,
         status: autoScheduleStages.status,
@@ -88,6 +89,7 @@ export async function listActiveDeviceScheduleEntries(
         contentCode: contents.contentCode,
         accountId: accounts.id,
         accountUsername: accounts.username,
+        accountGroupName: accounts.groupName,
         scheduledAt: tiktokCartJobs.scheduledAt,
         status: tiktokCartJobs.status,
       })
@@ -109,7 +111,7 @@ export async function listActiveDeviceScheduleEntries(
       contentId: row.contentId,
       contentCode: row.contentCode,
       accountId: row.accountId,
-      accountUsername: row.accountUsername,
+      accountUsername: row.accountGroupName?.trim() || row.accountUsername,
       platform: row.platform,
       scheduledAt: row.scheduledAt!,
       status: row.status,
@@ -120,7 +122,7 @@ export async function listActiveDeviceScheduleEntries(
       contentId: row.contentId,
       contentCode: row.contentCode,
       accountId: row.accountId,
-      accountUsername: row.accountUsername,
+      accountUsername: row.accountGroupName?.trim() || row.accountUsername,
       platform: 'tiktok',
       scheduledAt: row.scheduledAt,
       status: row.status,
@@ -243,6 +245,8 @@ export async function listPendingTikTokCartItems(
     }
 
     const tiktokCartStatus = normalizeCartStatus(row.tiktokCartStatus)
+    const job = latestJobByUpload.get(row.unggahanId)
+    if (tiktokCartStatus === 'not_ready' && !job) continue
     const deviceSlot = lookupDeviceSlot(slotMap, {
       id: row.accountId,
       platform: 'tiktok',
@@ -263,7 +267,6 @@ export async function listPendingTikTokCartItems(
                 ? 'missing_post_url'
                 : 'ready_to_schedule'
 
-    const job = latestJobByUpload.get(row.unggahanId)
     const daysSinceUpload = computeDaysSinceUpload(row.uploadedAt, now)
     const views = extractLatestViews(row.latestMetrics)
     const maturity = evaluateTikTokOrganicMaturity({ daysSinceUpload, views })
@@ -339,6 +342,13 @@ export async function scheduleTikTokCartJob(
     return { ok: false, error: 'Akun TikTok sudah diarsipkan atau tidak ditemukan', statusCode: 400 }
   }
   const cartStatus = normalizeCartStatus(account.tiktokCartStatus)
+  if (cartStatus === 'not_ready') {
+    return {
+      ok: false,
+      error: `Akun @${account.username.replace(/^@+/, '')} berstatus Upload Saja (belum bisa keranjang) — ubah ke Bisa Keranjang di halaman Account jika sudah memenuhi syarat`,
+      statusCode: 400,
+    }
+  }
   if (cartStatus !== 'ready') {
     return {
       ok: false,
@@ -421,9 +431,10 @@ export async function scheduleTikTokCartJob(
     const ignoreQueueId = existingScheduled[0] ? `cart:${existingScheduled[0].id}` : undefined
 
     const activeEntries = await listActiveDeviceScheduleEntries(tx, deviceSlot.deviceId)
+    const accountIdentity = accountIdentityKey(account)
     const targetScheduledAt = input.scheduledAt
       ? normalizeFutureScheduledAt(input.scheduledAt, now)
-      : findNextAvailableDeviceSlot(activeEntries, account.username, {
+      : findNextAvailableDeviceSlot(activeEntries, accountIdentity, {
           afterMs: now,
           currentQueueId: ignoreQueueId,
         })
@@ -432,7 +443,7 @@ export async function scheduleTikTokCartJob(
     }
 
     const conflict = findConflictingDeviceEntry(targetScheduledAt, activeEntries, ignoreQueueId, {
-      currentUsername: account.username,
+      currentUsername: accountIdentity,
     })
     if (conflict) {
       const startWib = wibClockFormatter.format(new Date(conflict.scheduledAt))
@@ -440,7 +451,7 @@ export async function scheduleTikTokCartJob(
         new Date(Date.parse(conflict.scheduledAt) + DEVICE_ACCOUNT_BLOCK_MINUTES * 60_000),
       )
       const sameIdentity =
-        normalizeUsername(conflict.accountUsername) === normalizeUsername(account.username)
+        normalizeUsername(conflict.accountUsername) === accountIdentity
       return {
         ok: false as const,
         error: sameIdentity
@@ -452,7 +463,7 @@ export async function scheduleTikTokCartJob(
 
     const nowIso = new Date(now).toISOString()
     if (existingScheduled[0]) {
-      await tx
+      const updated = await tx
         .update(tiktokCartJobs)
         .set({
           deviceId: deviceSlot.deviceId,
@@ -461,7 +472,21 @@ export async function scheduleTikTokCartJob(
           failureMessage: null,
           updatedAt: nowIso,
         })
-        .where(eq(tiktokCartJobs.id, existingScheduled[0].id))
+        .where(
+          and(
+            eq(tiktokCartJobs.id, existingScheduled[0].id),
+            eq(tiktokCartJobs.status, 'scheduled'),
+            isNull(tiktokCartJobs.executionState),
+          ),
+        )
+        .returning()
+      if (updated.length === 0) {
+        return {
+          ok: false as const,
+          error: 'Job pasang keranjang sedang berjalan atau baru dibatalkan',
+          statusCode: 409,
+        }
+      }
       return {
         ok: true as const,
         jobId: existingScheduled[0].id,
@@ -497,20 +522,34 @@ export async function cancelTikTokCartJob(
   db: DbConnection,
   jobId: string,
 ): Promise<{ ok: true } | { ok: false; error: string; statusCode: number }> {
-  const [job] = await db
-    .select({ id: tiktokCartJobs.id, status: tiktokCartJobs.status })
+  // Atomic conditional UPDATE prevents a cancel-vs-poll TOCTOU race from canceling an actively claimed job.
+  const updated = await db
+    .update(tiktokCartJobs)
+    .set({ status: 'canceled', updatedAt: new Date().toISOString() })
+    .where(
+      and(
+        eq(tiktokCartJobs.id, jobId),
+        eq(tiktokCartJobs.status, 'scheduled'),
+        isNull(tiktokCartJobs.executionState),
+      ),
+    )
+    .returning()
+
+  if (updated.length > 0) return { ok: true }
+
+  const [existing] = await db
+    .select({ id: tiktokCartJobs.id })
     .from(tiktokCartJobs)
     .where(eq(tiktokCartJobs.id, jobId))
     .limit(1)
-  if (!job) return { ok: false, error: 'Jadwal pasang keranjang tidak ditemukan', statusCode: 404 }
-  if (job.status !== 'scheduled') {
-    return { ok: false, error: 'Hanya jadwal yang belum berjalan yang dapat dibatalkan', statusCode: 409 }
+  if (!existing) {
+    return { ok: false, error: 'Jadwal pasang keranjang tidak ditemukan', statusCode: 404 }
   }
-  await db
-    .update(tiktokCartJobs)
-    .set({ status: 'canceled', updatedAt: new Date().toISOString() })
-    .where(eq(tiktokCartJobs.id, job.id))
-  return { ok: true }
+  return {
+    ok: false,
+    error: 'Hanya jadwal yang belum berjalan yang dapat dibatalkan',
+    statusCode: 409,
+  }
 }
 
 /**

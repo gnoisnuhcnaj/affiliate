@@ -1,8 +1,14 @@
+import type { execFile } from 'node:child_process'
 import { describe, expect, it, vi } from 'vitest'
 import {
+  captureAdbFailureScreenshot,
   createDefaultMobileMcpUploadDriver,
   type MobileToolInvoker,
 } from '@/connector/core/mobile-platform-uploader'
+import {
+  createMultiDeviceUploadScheduler,
+  type MobileUploadJobsClient,
+} from '@/connector/core/mobile-upload-scheduler'
 import type { ClaimedMobileUploadJob } from '@/connector/protocol/mobile-upload-jobs'
 import type { MobileCalibrationConfig } from '@/connector/protocol/mobile-calibration'
 import type { StagedJobMedia } from '@/connector/core/mobile-media-transfer'
@@ -317,6 +323,7 @@ describe('Galaxy A30 in-upload product cart selection & multi-platform composer 
       expect.objectContaining({
         outcome: 'published',
         publishedUrl: 'https://www.tiktok.com/@sliceoflivou/video/7500000000001',
+        cartAttached: true,
       }),
     )
   })
@@ -700,6 +707,7 @@ describe('Galaxy A30 in-upload product cart selection & multi-platform composer 
         publishedUrl: 'https://www.tiktok.com/@sliceoflivou/video/7500000000099',
       }),
     )
+    expect(res.outcome === 'published' ? res.cartAttached : undefined).toBeUndefined()
   })
 
   it('skips invisible modal tap when TikTok button_add_product navigates directly to edit_anchor_add_button', async () => {
@@ -1527,7 +1535,7 @@ describe('Galaxy A30 in-upload product cart selection & multi-platform composer 
         await vi.advanceTimersByTimeAsync(3500)
       }
       const res = await promise
-      expect(tapCoords).toContainEqual({ x: 918, y: 141 })
+      expect(tapCoords).toContainEqual({ x: 540, y: 141 })
       expect(backCount).toBe(2)
       expect(tapCoords[tapCoords.length - 1]).toEqual({ x: 610, y: 2122 })
       expect(res).toEqual(
@@ -1693,5 +1701,562 @@ describe('Galaxy A30 in-upload product cart selection & multi-platform composer 
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('honors live calibration behavior publishTapMode short_press and captures Toast log diagnostic when publish button stays visible', async () => {
+    let stage = 'home'
+    const longPressCalls: Array<{ x: number; y: number; duration: number }> = []
+
+    const postingScreen = [
+      { ref: '@e59', type: 'TextView', text: 'Posting', identifier: 'com.shopee.id.dfpluginshopee16:id/btn_post', coordinates: { x: 182, y: 2059, width: 856, height: 126 } },
+    ]
+    const screenMap: Record<string, unknown[]> = {
+      home: [
+        { type: 'TextView', text: 'Live & Video', label: 'tab_bar_button_video_and_live', identifier: 'com.shopee.id:id/icon', coordinates: { x: 507, y: 2101, width: 66, height: 66 } },
+      ],
+      live_feed: [
+        { type: 'ViewGroup', label: 'click top right create icon', coordinates: { x: 980, y: 108, width: 63, height: 63 } },
+      ],
+      camera: [
+        { type: 'LinearLayout', identifier: 'com.shopee.id:id/ll_gallery_entrance', coordinates: { x: 793, y: 1736, width: 137, height: 216 } },
+      ],
+      gallery: [
+        { type: 'TextView', text: 'Video', selected: true, coordinates: { x: 455, y: 200, width: 171, height: 80 } },
+        { type: 'LinearLayout', identifier: 'com.shopee.id:id/ll_check', coordinates: { x: 172, y: 352, width: 95, height: 95 } },
+      ],
+      posting: postingScreen,
+    }
+
+    const invoker: MobileToolInvoker = async (_serial, toolName, args) => {
+      if (toolName === 'mobile_list_apps') {
+        return { content: [{ type: 'text', text: JSON.stringify(['com.shopee.id']) }] }
+      }
+      if (toolName === 'mobile_list_elements_on_screen') {
+        return { content: [{ type: 'text', text: JSON.stringify(screenMap[stage] ?? postingScreen) }] }
+      }
+      if (toolName === 'mobile_long_press_on_screen_at_coordinates') {
+        longPressCalls.push({
+          x: Number(args.x ?? 0),
+          y: Number(args.y ?? 0),
+          duration: Number(args.duration ?? 0),
+        })
+        return { content: [{ type: 'text', text: 'ok' }] }
+      }
+      if (toolName === 'mobile_get_device_logs') {
+        return {
+          content: [
+            {
+              type: 'text',
+              text: '12-16 21:56:12.100 I NotificationManager: enqueueToast pkg=com.shopee.id text=Verifikasi akun terlebih dahulu',
+            },
+          ],
+        }
+      }
+      if (toolName === 'mobile_click_on_screen_at_coordinates') {
+        if (stage === 'home') stage = 'live_feed'
+        else if (stage === 'live_feed') stage = 'camera'
+        else if (stage === 'camera') stage = 'gallery'
+        else if (stage === 'gallery') stage = 'posting'
+      }
+      return { content: [{ type: 'text', text: 'ok' }] }
+    }
+
+    vi.useFakeTimers()
+    try {
+      const driver = createDefaultMobileMcpUploadDriver(invoker, {
+        stepDelayMs: 1,
+        stepJitterMs: 0,
+        random: () => 0.5,
+        getCalibration: () => ({
+          version: 9,
+          platforms: {
+            shopee: {
+              behavior: {
+                publishTapMode: 'short_press',
+                publishTapDurationMs: 95,
+                postPublishWaitMs: 1200,
+                postPublishRecheckWaitMs: 600,
+              },
+            },
+          },
+        }),
+      })
+      let finished = false
+      const promise = driver(
+        makeJob('shopee', { caption: '', productNames: [] }),
+        makeStaged(),
+      ).finally(() => {
+        finished = true
+      })
+      for (let i = 0; i < 40 && !finished; i += 1) {
+        await vi.advanceTimersByTimeAsync(3500)
+      }
+      const res = await promise
+      expect(longPressCalls).toEqual([{ x: 610, y: 2122, duration: 95 }])
+      expect(res.outcome).toBe('uncertain')
+      if (res.outcome === 'uncertain') {
+        expect(res.failureMessage).toContain('short_press:95ms')
+        expect(res.failureMessage).toContain('diag:log:')
+        expect(res.failureMessage).toContain('Verifikasi akun terlebih dahulu')
+      }
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('honors live calibration behavior publishTapMode ref on final Publish tap', async () => {
+    let stage = 'home'
+    const refTaps: string[] = []
+
+    const screenMap: Record<string, unknown[]> = {
+      home: [
+        { type: 'Button', label: 'Create', identifier: 'com.ss.android.ugc.trill:id/osa', coordinates: { x: 432, y: 2085, width: 216, height: 129 } },
+      ],
+      picker: [
+        { type: 'ImageView', identifier: 'com.ss.android.ugc.trill:id/p29', coordinates: { x: 364, y: 332, width: 353, height: 353 } },
+      ],
+      post: [
+        { ref: '@e77', type: 'Button', text: 'Post', identifier: 'com.ss.android.ugc.trill:id/tr0', coordinates: { x: 550, y: 2056, width: 498, height: 126 } },
+      ],
+      published: [
+        { type: 'TextView', text: 'Posted https://www.tiktok.com/@sliceoflivou/video/7500000000999', coordinates: { x: 100, y: 400, width: 600, height: 60 } },
+      ],
+    }
+
+    const invoker: MobileToolInvoker = async (_serial, toolName, args) => {
+      if (toolName === 'mobile_list_apps') {
+        return { content: [{ type: 'text', text: JSON.stringify(['com.ss.android.ugc.trill']) }] }
+      }
+      if (toolName === 'mobile_list_elements_on_screen') {
+        return { content: [{ type: 'text', text: JSON.stringify(screenMap[stage] ?? []) }] }
+      }
+      if (toolName === 'mobile_click_on_screen_at_coordinates') {
+        if (typeof args.ref === 'string') refTaps.push(args.ref)
+        if (stage === 'home') stage = 'picker'
+        else if (stage === 'picker') stage = 'post'
+        else if (stage === 'post') stage = 'published'
+      }
+      return { content: [{ type: 'text', text: 'ok' }] }
+    }
+
+    const driver = createDefaultMobileMcpUploadDriver(invoker, {
+      stepDelayMs: 0,
+      stepJitterMs: 0,
+      getCalibration: () => ({
+        version: 10,
+        platforms: {
+          tiktok: {
+            behavior: {
+              publishTapMode: 'ref',
+            },
+          },
+        },
+      }),
+    })
+    const res = await driver(makeJob('tiktok', { caption: '', productNames: [] }), makeStaged())
+    expect(refTaps).toEqual(['@e77'])
+    expect(res).toEqual(
+      expect.objectContaining({
+        outcome: 'published',
+        publishedUrl: 'https://www.tiktok.com/@sliceoflivou/video/7500000000999',
+      }),
+    )
+  })
+
+  it('uses screen-height-relative keyboard-lift bounds so 720p bottom-bar Publish and Facebook top-header Publish never press extra BACK', async () => {
+    // 1. 720p Shopee phone: bottom-bar btn_post sits at y=1168 (<1700 legacy threshold, >=72% of 1280).
+    let shopeeStage = 'home'
+    let shopeeBackCount = 0
+    const shopeeTapCoords: Array<{ x: number; y: number }> = []
+    const shopeeScreens: Record<string, unknown[]> = {
+      home: [
+        { type: 'TextView', text: 'Live & Video', label: 'tab_bar_button_video_and_live', identifier: 'com.shopee.id:id/icon', coordinates: { x: 330, y: 1180, width: 60, height: 60 } },
+      ],
+      live_feed: [
+        { type: 'ViewGroup', label: 'click top right create icon', coordinates: { x: 640, y: 60, width: 56, height: 56 } },
+      ],
+      camera: [
+        { type: 'LinearLayout', identifier: 'com.shopee.id:id/ll_gallery_entrance', coordinates: { x: 540, y: 1000, width: 100, height: 140 } },
+      ],
+      gallery: [
+        { type: 'TextView', text: 'Video', selected: true, coordinates: { x: 240, y: 120, width: 160, height: 60 } },
+        { type: 'LinearLayout', identifier: 'com.shopee.id:id/ll_check', coordinates: { x: 100, y: 240, width: 80, height: 80 } },
+      ],
+      posting: [
+        { type: 'RelativeLayout', identifier: 'com.shopee.id.dfpluginshopee16:id/ll_title_layout', coordinates: { x: 0, y: 48, width: 720, height: 80 } },
+        { type: 'EditText', text: '', identifier: 'com.shopee.id.dfpluginshopee16:id/et_caption', coordinates: { x: 180, y: 160, width: 500, height: 180 } },
+        { type: 'TextView', text: 'Posting', identifier: 'com.shopee.id.dfpluginshopee16:id/btn_post', coordinates: { x: 80, y: 1120, width: 560, height: 96 } },
+      ],
+      posting_captioned: [
+        { type: 'RelativeLayout', identifier: 'com.shopee.id.dfpluginshopee16:id/ll_title_layout', coordinates: { x: 0, y: 48, width: 720, height: 80 } },
+        { type: 'EditText', text: 'Caption 720p', identifier: 'com.shopee.id.dfpluginshopee16:id/et_caption', coordinates: { x: 180, y: 160, width: 500, height: 180 } },
+        { type: 'TextView', text: 'Posting', identifier: 'com.shopee.id.dfpluginshopee16:id/btn_post', coordinates: { x: 80, y: 1120, width: 560, height: 96 } },
+      ],
+      live_feed_after_post: [
+        { type: 'LinearLayout', identifier: 'com.shopee.id:id/sp_bottom_tab_layout', coordinates: { x: 0, y: 1180, width: 720, height: 100 } },
+      ],
+    }
+
+    const shopeeInvoker: MobileToolInvoker = async (_serial, toolName, args) => {
+      if (toolName === 'mobile_list_apps') {
+        return { content: [{ type: 'text', text: JSON.stringify(['com.shopee.id']) }] }
+      }
+      if (toolName === 'mobile_get_screen_size') {
+        return { content: [{ type: 'text', text: '720x1280' }] }
+      }
+      if (toolName === 'mobile_list_elements_on_screen') {
+        return { content: [{ type: 'text', text: JSON.stringify(shopeeScreens[shopeeStage] ?? []) }] }
+      }
+      if (toolName === 'mobile_press_button' && args.button === 'BACK') {
+        shopeeBackCount += 1
+      }
+      if (toolName === 'mobile_type_keys') {
+        shopeeStage = 'posting_captioned'
+      }
+      if (toolName === 'mobile_click_on_screen_at_coordinates') {
+        const x = Number(args.x ?? 0)
+        const y = Number(args.y ?? 0)
+        shopeeTapCoords.push({ x, y })
+        if (shopeeStage === 'home') shopeeStage = 'live_feed'
+        else if (shopeeStage === 'live_feed') shopeeStage = 'camera'
+        else if (shopeeStage === 'camera') shopeeStage = 'gallery'
+        else if (shopeeStage === 'gallery') shopeeStage = 'posting'
+        else if (shopeeStage === 'posting_captioned' && y > 1000) shopeeStage = 'live_feed_after_post'
+      }
+      return { content: [{ type: 'text', text: 'ok' }] }
+    }
+
+    // 2. Facebook composer with captionBlurBeforePublish enabled and top-header Post at y=120.
+    let fbStage = 'home'
+    let fbBackCount = 0
+    const fbScreens: Record<string, unknown[]> = {
+      home: [
+        { type: 'Button', text: "What's on your mind?", coordinates: { x: 120, y: 300, width: 840, height: 100 } },
+      ],
+      composer: [
+        { type: 'EditText', text: "What's on your mind?", coordinates: { x: 40, y: 320, width: 1000, height: 300 } },
+        { type: 'Button', text: 'Post', coordinates: { x: 880, y: 80, width: 160, height: 80 } },
+      ],
+      composer_captioned: [
+        { type: 'EditText', text: 'FB caption', coordinates: { x: 40, y: 320, width: 1000, height: 300 } },
+        { type: 'Button', text: 'Post', coordinates: { x: 880, y: 80, width: 160, height: 80 } },
+      ],
+      published: [
+        { type: 'TextView', text: 'Posted https://www.facebook.com/sliceoflivou/posts/123', coordinates: { x: 100, y: 400, width: 600, height: 60 } },
+      ],
+    }
+
+    const fbInvoker: MobileToolInvoker = async (_serial, toolName, args) => {
+      if (toolName === 'mobile_list_apps') {
+        return { content: [{ type: 'text', text: JSON.stringify(['com.facebook.katana']) }] }
+      }
+      if (toolName === 'mobile_get_screen_size') {
+        return { content: [{ type: 'text', text: '1080x2340' }] }
+      }
+      if (toolName === 'mobile_list_elements_on_screen') {
+        return { content: [{ type: 'text', text: JSON.stringify(fbScreens[fbStage] ?? []) }] }
+      }
+      if (toolName === 'mobile_press_button' && args.button === 'BACK') {
+        fbBackCount += 1
+      }
+      if (toolName === 'mobile_type_keys') {
+        fbStage = 'composer_captioned'
+      }
+      if (toolName === 'mobile_click_on_screen_at_coordinates') {
+        const x = Number(args.x ?? 0)
+        const y = Number(args.y ?? 0)
+        if (fbStage === 'home') fbStage = 'composer'
+        else if (fbStage === 'composer_captioned' && x > 800 && y < 200) fbStage = 'published'
+      }
+      return { content: [{ type: 'text', text: 'ok' }] }
+    }
+
+    vi.useFakeTimers()
+    try {
+      const shopeeDriver = createDefaultMobileMcpUploadDriver(shopeeInvoker, {
+        stepDelayMs: 1,
+        stepJitterMs: 0,
+        random: () => 0.5,
+      })
+      let shopeeDone = false
+      const shopeePromise = shopeeDriver(
+        makeJob('shopee', { caption: 'Caption 720p', productNames: [] }),
+        makeStaged(),
+      ).finally(() => {
+        shopeeDone = true
+      })
+      for (let i = 0; i < 40 && !shopeeDone; i += 1) {
+        await vi.advanceTimersByTimeAsync(3500)
+      }
+      const shopeeRes = await shopeePromise
+      expect(shopeeTapCoords).toContainEqual({ x: 360, y: 88 })
+      expect(shopeeBackCount).toBe(1)
+      expect(shopeeRes).toEqual(expect.objectContaining({ outcome: 'published' }))
+
+      const fbDriver = createDefaultMobileMcpUploadDriver(fbInvoker, {
+        stepDelayMs: 1,
+        stepJitterMs: 0,
+        random: () => 0.5,
+        getCalibration: () => ({
+          version: 11,
+          platforms: {
+            facebook: { behavior: { captionBlurBeforePublish: true } },
+          },
+        }),
+      })
+      let fbDone = false
+      const fbPromise = fbDriver(
+        makeJob('facebook', { caption: 'FB caption', productNames: [] }),
+        makeStaged(),
+      ).finally(() => {
+        fbDone = true
+      })
+      for (let i = 0; i < 40 && !fbDone; i += 1) {
+        await vi.advanceTimersByTimeAsync(3500)
+      }
+      const fbRes = await fbPromise
+      expect(fbBackCount).toBe(1)
+      expect(fbRes).toEqual(
+        expect.objectContaining({
+          outcome: 'published',
+          publishedUrl: 'https://www.facebook.com/sliceoflivou/posts/123',
+        }),
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('downgrades post-publish error dialog or crash-to-launcher to uncertain instead of claiming false published', async () => {
+    const runPostPublishScenario = async (afterPostScreen: unknown[]) => {
+      let stage = 'home'
+      const screens: Record<string, unknown[]> = {
+        home: [
+          { type: 'TextView', text: 'Live & Video', label: 'tab_bar_button_video_and_live', identifier: 'com.shopee.id:id/icon', coordinates: { x: 507, y: 2101, width: 66, height: 66 } },
+        ],
+        live_feed: [
+          { type: 'ViewGroup', label: 'click top right create icon', coordinates: { x: 980, y: 108, width: 63, height: 63 } },
+        ],
+        camera: [
+          { type: 'LinearLayout', identifier: 'com.shopee.id:id/ll_gallery_entrance', coordinates: { x: 793, y: 1736, width: 137, height: 216 } },
+        ],
+        gallery: [
+          { type: 'TextView', text: 'Video', selected: true, coordinates: { x: 455, y: 200, width: 171, height: 80 } },
+          { type: 'LinearLayout', identifier: 'com.shopee.id:id/ll_check', coordinates: { x: 172, y: 352, width: 95, height: 95 } },
+        ],
+        posting: [
+          { type: 'TextView', text: 'Posting', identifier: 'com.shopee.id.dfpluginshopee16:id/btn_post', coordinates: { x: 182, y: 2059, width: 856, height: 126 } },
+        ],
+        after_post: afterPostScreen,
+      }
+      const invoker: MobileToolInvoker = async (_serial, toolName, args) => {
+        if (toolName === 'mobile_list_apps') {
+          return { content: [{ type: 'text', text: JSON.stringify(['com.shopee.id']) }] }
+        }
+        if (toolName === 'mobile_list_elements_on_screen') {
+          return { content: [{ type: 'text', text: JSON.stringify(screens[stage] ?? []) }] }
+        }
+        if (toolName === 'mobile_click_on_screen_at_coordinates') {
+          const y = Number(args.y ?? 0)
+          if (stage === 'home') stage = 'live_feed'
+          else if (stage === 'live_feed') stage = 'camera'
+          else if (stage === 'camera') stage = 'gallery'
+          else if (stage === 'gallery') stage = 'posting'
+          else if (stage === 'posting' && y > 2000) stage = 'after_post'
+        }
+        return { content: [{ type: 'text', text: 'ok' }] }
+      }
+      const driver = createDefaultMobileMcpUploadDriver(invoker, { stepDelayMs: 0, stepJitterMs: 0 })
+      return driver(makeJob('shopee', { caption: '', productNames: [] }), makeStaged())
+    }
+
+    const dialogRes = await runPostPublishScenario([
+      { type: 'TextView', text: 'Terjadi kesalahan jaringan', identifier: 'android:id/alertTitle', coordinates: { x: 100, y: 900, width: 880, height: 80 } },
+      { type: 'Button', text: 'OK', identifier: 'android:id/button1', coordinates: { x: 400, y: 1200, width: 280, height: 80 } },
+    ])
+    expect(dialogRes).toEqual(
+      expect.objectContaining({
+        outcome: 'uncertain',
+        failureCode: 'publish_outcome_uncertain',
+      }),
+    )
+    if (dialogRes.outcome === 'uncertain') {
+      expect(dialogRes.failureMessage).toContain('post_publish_guard:error_dialog')
+    }
+
+    const launcherRes = await runPostPublishScenario([
+      { type: 'ViewGroup', text: 'Home screen', identifier: 'com.sec.android.app.launcher:id/workspace', coordinates: { x: 0, y: 0, width: 1080, height: 2200 } },
+    ])
+    expect(launcherRes).toEqual(
+      expect.objectContaining({
+        outcome: 'uncertain',
+        failureCode: 'publish_outcome_uncertain',
+      }),
+    )
+    if (launcherRes.outcome === 'uncertain') {
+      expect(launcherRes.failureMessage).toContain('post_publish_guard:returned_to_launcher')
+    }
+  })
+
+  it('captures isolated failure screenshots via adb exec-out screencap and retries transient completeJob 5xx without downgrading published or ignoring renew 409', async () => {
+    const pngBytes = Buffer.from(
+      '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
+      'hex',
+    )
+    const adbCalls: Array<{ file: string; args: readonly string[] }> = []
+    const fakeExecFile = ((
+      file: string,
+      args: readonly string[] | null | undefined,
+      _options: unknown,
+      callback?: (error: Error | null, stdout: Buffer, stderr: Buffer) => void,
+    ) => {
+      adbCalls.push({ file, args: args ?? [] })
+      callback?.(null, pngBytes, Buffer.alloc(0))
+      return undefined as never
+    }) as unknown as typeof execFile
+
+    const shot = await captureAdbFailureScreenshot('/usr/bin/adb', 'R58M364DQSA', {
+      execImpl: fakeExecFile,
+    })
+    expect(adbCalls).toEqual([
+      { file: '/usr/bin/adb', args: ['-s', 'R58M364DQSA', 'exec-out', 'screencap', '-p'] },
+    ])
+    expect(shot).toEqual({
+      base64: pngBytes.toString('base64'),
+      mimeType: 'image/png',
+    })
+
+    // Transient HTTP 502 on completeJob retries with the confirmed `published` payload (never downgraded to `uncertain`).
+    const completeCalls: Array<Parameters<MobileUploadJobsClient['completeJob']>[0]> = []
+    let completeAttempt = 0
+    const retryJobsClient: MobileUploadJobsClient = {
+      pollDueJobs: vi.fn(async () => [makeJob('instagram')]),
+      checkpointJob: vi.fn(async () => ({ ok: true as const, leaseExpiresAt: '2099-12-13T07:10:00.000Z' })),
+      completeJob: vi.fn(async (input) => {
+        completeCalls.push(input)
+        completeAttempt += 1
+        if (completeAttempt < 3) {
+          throw new Error('Mobile upload job request rejected (HTTP 502)')
+        }
+        return { ok: true as const, status: 'completed' as const }
+      }),
+    }
+    const retryScheduler = createMultiDeviceUploadScheduler({
+      jobsClient: retryJobsClient,
+      mediaStager: {
+        stageJobMediaToDevice: async () => makeStaged(),
+        cleanupJobMedia: async () => {},
+      },
+      listDevices: async () => [{ id: 'R58M364DQSA', name: 'Galaxy A30', state: 'online' }],
+      renewIntervalMs: 0,
+      completeRetryDelaysMs: [0, 0],
+      uploadDriver: async () => ({
+        outcome: 'published',
+        publishedUrl: 'https://www.instagram.com/reel/retry-ok/',
+        publishedAt: '2026-12-13T07:01:00.000Z',
+        commentOutcome: {
+          status: 'posted',
+          commentUrl: 'https://www.instagram.com/reel/retry-ok/',
+        },
+      }),
+    })
+    await retryScheduler.runTick()
+    await retryScheduler.waitForIdle()
+    expect(completeCalls).toHaveLength(3)
+    for (const call of completeCalls) {
+      expect(call.outcome).toBe('published')
+      expect(call.publishedUrl).toBe('https://www.instagram.com/reel/retry-ok/')
+      expect(call.commentOutcome).toEqual({
+        status: 'posted',
+        commentUrl: 'https://www.instagram.com/reel/retry-ok/',
+      })
+    }
+
+    // HTTP 409 on renew aborts pre-publish work cleanly and never launches uploadDriver.
+    let stageSignalAborted = false
+    const renewDriverSpy = vi.fn(async () => ({
+      outcome: 'published' as const,
+      publishedUrl: 'https://shopee.co.id/sliceoflivou',
+    }))
+    const renewCompleteSpy = vi.fn(async () => ({ ok: true as const, status: 'failed' as const }))
+    const renewJobsClient: MobileUploadJobsClient = {
+      pollDueJobs: vi.fn(async () => [makeJob('shopee')]),
+      checkpointJob: vi.fn(async (input) => {
+        if (input.phase === 'renew') {
+          throw new Error('Mobile upload job request rejected (HTTP 409)')
+        }
+        return { ok: true as const, leaseExpiresAt: '2099-12-13T07:10:00.000Z' }
+      }),
+      completeJob: renewCompleteSpy,
+    }
+    const renewScheduler = createMultiDeviceUploadScheduler({
+      jobsClient: renewJobsClient,
+      mediaStager: {
+        stageJobMediaToDevice: ({ signal }) =>
+          new Promise((_resolve, reject) => {
+            if (signal?.aborted) {
+              stageSignalAborted = true
+              reject(new Error('aborted'))
+              return
+            }
+            signal?.addEventListener(
+              'abort',
+              () => {
+                stageSignalAborted = true
+                reject(new Error('aborted'))
+              },
+              { once: true },
+            )
+          }),
+        cleanupJobMedia: async () => {},
+      },
+      listDevices: async () => [{ id: 'R58M364DQSA', name: 'Galaxy A30', state: 'online' }],
+      renewIntervalMs: 10,
+      completeRetryDelaysMs: [0, 0],
+      uploadDriver: renewDriverSpy,
+    })
+    await renewScheduler.runTick()
+    await renewScheduler.waitForIdle()
+    expect(stageSignalAborted).toBe(true)
+    expect(renewDriverSpy).not.toHaveBeenCalled()
+    expect(renewCompleteSpy).not.toHaveBeenCalled()
+  })
+
+  it('forwards cartAttached: true from uploadDriver through MultiDeviceUploadScheduler into completeJob for TikTok ready accounts', async () => {
+    const completedPayloads: Array<Parameters<MobileUploadJobsClient['completeJob']>[0]> = []
+    const jobsClient: MobileUploadJobsClient = {
+      pollDueJobs: vi.fn(async () => [makeJob('tiktok', { productNames: ['Odette Oversized Shirt'] })]),
+      checkpointJob: vi.fn(async () => ({ ok: true as const, leaseExpiresAt: '2099-12-13T07:10:00.000Z' })),
+      completeJob: vi.fn(async (input) => {
+        completedPayloads.push(input)
+        return { ok: true as const, status: 'completed' as const }
+      }),
+    }
+    const scheduler = createMultiDeviceUploadScheduler({
+      jobsClient,
+      mediaStager: {
+        stageJobMediaToDevice: async () => makeStaged(),
+        cleanupJobMedia: async () => {},
+      },
+      listDevices: async () => [{ id: 'R58M364DQSA', name: 'Galaxy A30', state: 'online' }],
+      renewIntervalMs: 0,
+      uploadDriver: async () => ({
+        outcome: 'published',
+        publishedUrl: 'https://www.tiktok.com/@sliceoflivou/video/7500000000123',
+        publishedAt: '2026-12-13T07:01:00.000Z',
+        cartAttached: true,
+      }),
+    })
+
+    await scheduler.runTick()
+    await scheduler.waitForIdle()
+    expect(completedPayloads).toHaveLength(1)
+    expect(completedPayloads[0]).toEqual(
+      expect.objectContaining({
+        outcome: 'published',
+        publishedUrl: 'https://www.tiktok.com/@sliceoflivou/video/7500000000123',
+        cartAttached: true,
+      }),
+    )
   })
 })

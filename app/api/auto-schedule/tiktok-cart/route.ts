@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
 import { requirePagePermission } from '@/lib/api-auth-middleware'
+import { sameOriginMutation } from '@/lib/auth/request-security'
 import { queueRefresh } from '@/lib/api-unggahan-metrics'
 import { hasPagePermission } from '@/lib/pages'
 import {
@@ -33,6 +34,9 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
+    if (!sameOriginMutation(request)) {
+      return NextResponse.json({ error: 'Origin ditolak' }, { status: 403 })
+    }
     const gate = await requirePagePermission('/content', 'view')
     if (!gate.ok) return gate.response
     const canEdit =

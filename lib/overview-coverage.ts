@@ -1,4 +1,4 @@
-import { normalizeUsername, PLATFORM_CHIP_ORDER } from './auto-schedule'
+import { accountIdentityKey, normalizeUsername, PLATFORM_CHIP_ORDER } from './auto-schedule'
 
 export const OVERVIEW_COVERAGE_PLATFORMS = PLATFORM_CHIP_ORDER
 export type CoveragePlatform = (typeof OVERVIEW_COVERAGE_PLATFORMS)[number]
@@ -38,6 +38,7 @@ export interface CoverageContent {
 export interface CoverageAccount {
   platform: string
   username: string
+  groupName?: string | null
 }
 
 export interface CoverageUpload {
@@ -68,7 +69,7 @@ export function buildOverviewCoverage(input: {
   queues: readonly CoverageQueueWithStage[]
 }): OverviewCoverage {
   const activeAccountPairs = new Set(
-    input.accounts.map((account) => `${account.platform}\u0000${normalizeUsername(account.username)}`),
+    input.accounts.map((account) => `${account.platform}\u0000${accountIdentityKey(account)}`),
   )
   const uploadPairs = new Set(input.uploads.map((upload) => `${upload.contentId}\u0000${upload.platform}`))
   const queueByTarget = new Map<string, CoverageQueueWithStage>()

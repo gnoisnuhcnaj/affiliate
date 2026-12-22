@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
 import { requirePagePermission } from '@/lib/api-auth-middleware'
+import { sameOriginMutation } from '@/lib/auth/request-security'
 import { backfillTiktokPublication, buildQueueForContent } from '@/lib/api-auto-schedule'
 import { parsePublicationDate } from '@/lib/queue-build'
 import { businessDateToday } from '@/lib/day-window'
@@ -14,6 +15,7 @@ import { businessDateToday } from '@/lib/day-window'
  * FROM that publication, so without it the Content is invisible to the queue.
  */
 export async function POST(request: Request) {
+  if (!sameOriginMutation(request)) return NextResponse.json({ error: 'Origin ditolak' }, { status: 403 })
   const auth = await requirePagePermission('/content', 'edit')
   if (!auth.ok) return auth.response
 

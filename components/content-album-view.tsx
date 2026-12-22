@@ -1,10 +1,8 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
-import { useRouter, useSearchParams } from 'next/navigation'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { motion } from 'motion/react'
 import { InView } from '@/components/core/in-view'
-import { MOBILE_FAILURE_OPEN_EVENT } from './mobile-upload-failure-notifications'
 import { ContentGrid, type ContentItem } from './content-grid'
 import { Workspace } from './workspace'
 import type { WorkspaceRow } from '@/lib/workspace-rows'
@@ -24,9 +22,16 @@ import type { SourceUpload } from './auto-schedule-types'
  * returned to the gallery should start clean rather than reopening what was
  * last looked at.
  */
+export interface OpenContentRequest {
+  contentId: string
+  nonce: number
+}
+
 export function ContentAlbumView({
   photos,
   autoOpenItemId,
+  openRequest,
+  onOpenRequestConsumed,
   workspace,
   canEdit,
   canManage = false,
@@ -34,6 +39,9 @@ export function ContentAlbumView({
   photos: ContentItem[]
   /** Deep-linked item id passed straight through to the grid. */
   autoOpenItemId?: string | null
+  /** External request (e.g. failure toast) to open or switch Workspace selection. */
+  openRequest?: OpenContentRequest | null
+  onOpenRequestConsumed?: (nonce: number) => void
   /** The Workspace payload, built by the page so every pane paints complete. */
   workspace: {
     contents: WorkspaceRow[]
@@ -43,45 +51,45 @@ export function ContentAlbumView({
   canEdit: boolean
   canManage?: boolean
 }) {
-  const router = useRouter()
-  const searchParams = useSearchParams()
-  /**
-   * The card that HOSTS the open dialog. Fixed when the Workspace opens, and
-   * deliberately NOT the same thing as the selected Content.
-   *
-   * They have to be separate because the morph lives inside the clicked card:
-   * if the host followed the selection, picking another Content in the left
-   * pane would unmount this Workspace and mount a different one — losing the
-   * open tab, the list scroll, and the "instant switch" the design calls for.
-   * The host stays put; the selection moves inside it.
-   */
-  const [hostItemId, setHostItemId] = useState<string | null>(autoOpenItemId ?? null)
+  const [hostItemId, setHostItemId] = useState<string | null>(
+    () => openRequest?.contentId ?? autoOpenItemId ?? null,
+  )
+  const [selectedRequest, setSelectedRequest] = useState<OpenContentRequest | null>(
+    () => openRequest ?? null,
+  )
+  const handledNonceRef = useRef(0)
 
   const open = useCallback((contentId: string) => {
     setHostItemId((current) => current ?? contentId)
-    // replace, not push: picking through the list should not build a history
-    // of every Content that was glanced at.
-    const next = new URLSearchParams(searchParams.toString())
+    // replaceState, not router.replace: /content is force-dynamic and reads
+    // searchParams, so router.replace triggers a full SSR reload on every item
+    // switch even though Workspace already owns selection client-side. Next.js
+    // 16 syncs window.history.replaceState back to useSearchParams().
+    if (typeof window === 'undefined') return
+    const next = new URLSearchParams(window.location.search)
     next.set('item', contentId)
-    router.replace(`/content?${next.toString()}`, { scroll: false })
-  }, [router, searchParams])
+    const nextUrl = `/content?${next.toString()}`
+    window.history.replaceState(null, '', nextUrl)
+  }, [])
 
   const close = useCallback(() => {
     setHostItemId(null)
-    const next = new URLSearchParams(searchParams.toString())
+    setSelectedRequest(null)
+    if (typeof window === 'undefined') return
+    const next = new URLSearchParams(window.location.search)
     next.delete('item')
     const qs = next.toString()
-    router.replace(qs ? `/content?${qs}` : '/content', { scroll: false })
-  }, [router, searchParams])
+    const nextUrl = qs ? `/content?${qs}` : '/content'
+    window.history.replaceState(null, '', nextUrl)
+  }, [])
 
   useEffect(() => {
-    const onOpenFailed = (event: Event) => {
-      const detail = (event as CustomEvent<{ contentId?: string }>).detail
-      if (detail?.contentId) open(detail.contentId)
-    }
-    window.addEventListener(MOBILE_FAILURE_OPEN_EVENT, onOpenFailed)
-    return () => window.removeEventListener(MOBILE_FAILURE_OPEN_EVENT, onOpenFailed)
-  }, [open])
+    if (!openRequest || openRequest.nonce === handledNonceRef.current) return
+    handledNonceRef.current = openRequest.nonce
+    setSelectedRequest(openRequest)
+    open(openRequest.contentId)
+    onOpenRequestConsumed?.(openRequest.nonce)
+  }, [openRequest, open, onOpenRequestConsumed])
 
   return (
     <InView
@@ -105,7 +113,8 @@ export function ContentAlbumView({
           renderWorkspace={(item) => function workspaceFor(morphLayoutId: string) {
             return (
               <Workspace
-                initialContentId={autoOpenItemId ?? item.id}
+                initialContentId={selectedRequest?.contentId ?? item.id}
+                requestedContent={selectedRequest}
                 initialRows={workspace.contents}
                 initialRowViews={workspace.rows}
                 initialSourceUploads={workspace.sourceUploads}

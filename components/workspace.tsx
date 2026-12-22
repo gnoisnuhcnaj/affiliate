@@ -32,10 +32,10 @@ import type { PublicationRowView } from './auto-schedule-publication'
 import type { PublicationView } from '@/lib/publication-draft'
 import type { CommentBlock } from '@/db/schema'
 import type { ContentForCarousel } from './content-carousel-modal'
-import type { SaveOutcome, SourceUpload } from './auto-schedule-types'
+import type { PublicationDetailView, SaveOutcome, SourceUpload } from './auto-schedule-types'
 import { collectIssueContentIds } from '@/lib/mobile-upload-alert-types'
 import type { StageKind } from '@/lib/publication-stages'
-import type { WorkspaceRow } from '@/lib/workspace-rows'
+import { applyCrossPostPrefsToRows, type WorkspaceRow } from '@/lib/workspace-rows'
 import { mergeTagSuggestions } from '@/lib/tags'
 import { hasWrittenText } from '@/lib/comment-blocks'
 import {
@@ -78,6 +78,7 @@ interface WorkspaceResponse {
    * from "no name chosen yet" — two different fixes that one chip cannot show.
    */
   platformAccounts: Record<string, Record<string, boolean>>
+  crossPostPrefs?: Record<string, { instagramToFacebook: boolean; instagramToThreads: boolean }>
   automateToolConfigured: boolean
   canEdit: boolean
 }
@@ -102,6 +103,7 @@ function shopeeCartProducts(
 
 export function Workspace({
   initialContentId,
+  requestedContent,
   initialRows,
   initialRowViews,
   initialSourceUploads,
@@ -112,6 +114,8 @@ export function Workspace({
   morphLayoutId,
 }: {
   initialContentId: string
+  /** External selection trigger (e.g. failure toast) while Workspace is already open. */
+  requestedContent?: { contentId: string; nonce: number } | null
   /** Rows already fetched by the page, so the first paint needs no round trip. */
   initialRows?: WorkspaceRow[]
   /** Queue rows with stage progress, also from the page. */
@@ -172,7 +176,7 @@ export function Workspace({
   const [rows, setRows] = useState<WorkspaceRow[]>(initialRows ?? [])
   const [selectedId, setSelectedId] = useState(initialContentId)
   const [tab, setTab] = useWorkspaceTab()
-  const [publication, setPublication] = useState<PublicationView | null>(null)
+  const [publication, setPublication] = useState<PublicationDetailView | null>(null)
   const [allRows, setAllRows] = useState<PublicationRowView[]>(initialRowViews ?? [])
   const [sourceUploads, setSourceUploads] = useState<Record<string, SourceUpload>>(initialSourceUploads ?? {})
   /**
@@ -210,11 +214,44 @@ export function Workspace({
   const [accountDraft, setAccountDraft] = useState<string | null>(null)
   /** True while that pick is being written. */
   const [accountSaving, setAccountSaving] = useState(false)
+  const [crossPostPrefs, setCrossPostPrefs] = useState<
+    Record<string, { instagramToFacebook: boolean; instagramToThreads: boolean }>
+  >({})
+  const [crossPostLoaded, setCrossPostLoaded] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    fetch('/api/accounts/cross-post', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          data: {
+            prefs?: Record<string, { instagramToFacebook: boolean; instagramToThreads: boolean }>
+          } | null,
+        ) => {
+          if (!cancelled && data?.prefs && typeof data.prefs === 'object') {
+            setCrossPostPrefs(data.prefs)
+            setCrossPostLoaded(true)
+          }
+        },
+      )
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const displayRows = useMemo(
+    () => (crossPostLoaded ? applyCrossPostPrefsToRows(rows, crossPostPrefs) : rows),
+    [rows, crossPostPrefs, crossPostLoaded],
+  )
 
   const selected = useMemo(
-    () => rows.find((r) => r.contentId === selectedId) ?? null,
-    [rows, selectedId],
+    () => displayRows.find((r) => r.contentId === selectedId) ?? null,
+    [displayRows, selectedId],
   )
+  const selectedIdentityKey = selected?.accountUsername?.trim().replace(/^@+/, '').toLowerCase() ?? ''
+  const selectedCrossPost = selectedIdentityKey ? (crossPostPrefs[selectedIdentityKey] ?? null) : null
 
   // The rows that belong to the SELECTED Content, and its TikTok source.
   const rowViews = useMemo(() => {
@@ -327,6 +364,10 @@ export function Workspace({
       setAllRows(data.rows ?? [])
       setSourceUploads(data.sourceUploads ?? {})
       setPlatformAccounts(data.platformAccounts ?? {})
+      if (data.crossPostPrefs && typeof data.crossPostPrefs === 'object') {
+        setCrossPostPrefs(data.crossPostPrefs)
+        setCrossPostLoaded(true)
+      }
     } catch {
       // The list keeps whatever it had; a failed refresh must not empty it.
     }
@@ -346,6 +387,64 @@ export function Workspace({
     window.addEventListener(MOBILE_FAILURE_SYNC_EVENT, onFailureSync)
     return () => window.removeEventListener(MOBILE_FAILURE_SYNC_EVENT, onFailureSync)
   }, [loadList])
+
+  const lastRequestedNonceRef = useRef(0)
+  useEffect(() => {
+    if (!requestedContent || requestedContent.nonce === lastRequestedNonceRef.current) return
+    lastRequestedNonceRef.current = requestedContent.nonce
+    setSelectedId((current) =>
+      current === requestedContent.contentId ? current : requestedContent.contentId,
+    )
+    setTab('auto-schedule')
+    setAccountDraft(null)
+    setManualTarget(null)
+    setRecoveryQueueId(null)
+    setScheduleTarget(null)
+    setFailureDetailTarget(null)
+    setCancelScheduleTarget(null)
+    setBackfillTarget(null)
+    setCartTarget(null)
+    void loadList()
+  }, [requestedContent, loadList, setTab])
+
+  const detailAbortRef = useRef<AbortController | null>(null)
+  const detailSeqRef = useRef(0)
+
+  /**
+   * Only the shared DRAFT needs a request per Content. Row progress and the
+   * TikTok source arrive with the list, because they are per Content too but
+   * cheap to send together — asking for them again on every selection would be
+   * a round trip for data the client already holds.
+   *
+   * The route returns the view ITSELF (not a wrapper), and 404s for a Content
+   * that does not exist — both read as "no draft yet" here, which is what the
+   * editors render as an empty form.
+   */
+  const loadDetail = useCallback(async (contentId: string) => {
+    detailAbortRef.current?.abort()
+    const controller = new AbortController()
+    detailAbortRef.current = controller
+    const seq = ++detailSeqRef.current
+    try {
+      const res = await fetch(`${AUTO_SCHEDULE_PUBLICATIONS_API}/${contentId}`, {
+        signal: controller.signal,
+      })
+      if (seq !== detailSeqRef.current || controller.signal.aborted) return
+      if (!res.ok) {
+        setPublication(null)
+        return
+      }
+      const data = (await res.json()) as PublicationDetailView
+      if (seq !== detailSeqRef.current || controller.signal.aborted) return
+      setPublication(data)
+    } catch {
+      // Aborted or transient network failure: leave the current draft intact.
+    } finally {
+      if (detailAbortRef.current === controller) {
+        detailAbortRef.current = null
+      }
+    }
+  }, [])
 
   /**
    * Commit the handle this Content posts as, on every platform (2026-09-26).
@@ -372,40 +471,20 @@ export function Workspace({
         return
       }
       await fetch(AUTO_SCHEDULE_REFRESH_API, { method: 'POST' })
-      await loadList()
+      await Promise.all([loadList(), loadDetail(selectedId)])
       setAccountDraft(null)
     } catch {
       toast.error('Gagal menyimpan akun konten')
     } finally {
       setAccountSaving(false)
     }
-  }, [selectedId, accountDraft, loadList])
-
-  /**
-   * Only the shared DRAFT needs a request per Content. Row progress and the
-   * TikTok source arrive with the list, because they are per Content too but
-   * cheap to send together — asking for them again on every selection would be
-   * a round trip for data the client already holds.
-   *
-   * The route returns the view ITSELF (not a wrapper), and 404s for a Content
-   * that does not exist — both read as "no draft yet" here, which is what the
-   * editors render as an empty form.
-   */
-  const loadDetail = useCallback(async (contentId: string) => {
-    try {
-      const res = await fetch(`${AUTO_SCHEDULE_PUBLICATIONS_API}/${contentId}`)
-      if (!res.ok) {
-        setPublication(null)
-        return
-      }
-      setPublication((await res.json()) as PublicationView)
-    } catch {
-      // Leave the previous draft in place rather than blanking the pane.
-    }
-  }, [])
+  }, [selectedId, accountDraft, loadList, loadDetail])
 
   useEffect(() => {
     void loadDetail(selectedId)
+    return () => {
+      detailAbortRef.current?.abort()
+    }
   }, [selectedId, loadDetail])
 
   const select = (contentId: string) => {
@@ -432,7 +511,7 @@ export function Workspace({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(input),
         })
-        const data = (await res.json().catch(() => null)) as PublicationView | { error?: string } | null
+        const data = (await res.json().catch(() => null)) as PublicationDetailView | { error?: string } | null
         if (res.ok && data && 'revision' in data) {
           setPublication(data)
           return 'saved'
@@ -696,6 +775,14 @@ export function Workspace({
     }
   }, [rowViews, selectedId, loadDetail, loadList, router])
 
+  // Every tag in use across the library, so the Edit tab's picker suggests
+  // them (2026-10-07). Memoized on `rows` so unrelated Workspace renders do
+  // not recompute and reallocate a fresh array every time.
+  const tagSuggestions = useMemo(
+    () => mergeTagSuggestions(rows.map((r) => ({ tags: r.photo.tags }))),
+    [rows],
+  )
+
   /**
    * The Edit tab's subject, shaped from the selected row.
    *
@@ -770,7 +857,7 @@ export function Workspace({
         closing={!isOpen}
         list={
           <WorkspaceList
-            rows={rows}
+            rows={displayRows}
             selectedId={selectedId}
             onSelect={select}
             issueContentIds={issueContentIds}
@@ -838,6 +925,8 @@ export function Workspace({
                 // (reported 2026-09-26).
                 identityChosen={(selected?.accountUsername ?? null) !== null}
                 deviceSlot={selected?.deviceSlot ?? null}
+                crossPostSetting={selectedCrossPost}
+                tiktokCartStatus={publication?.tiktokCartStatus ?? selected?.tiktokCartStatus ?? null}
                 busy={busy}
                 canEdit={canEdit}
                 captionReady={captionReady}
@@ -884,11 +973,7 @@ export function Workspace({
                 content={selectedContent}
                 canEdit={canEdit}
                 canManage={canManage}
-                // Every tag in use across the library, so the Edit tab's picker
-                // suggests them (2026-10-07). Computed from `rows` — the whole
-                // library is already in memory here, and a fetch would race the
-                // panel's own render.
-                tagSuggestions={mergeTagSuggestions(rows.map((r) => ({ tags: r.photo.tags })))}
+                tagSuggestions={tagSuggestions}
                 // `router.refresh()` alone does NOT update this panel: the rows
                 // it renders from are client state (`loadList`), and a server
                 // refresh only re-renders server components. Without this the

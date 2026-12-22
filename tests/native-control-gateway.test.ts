@@ -73,7 +73,7 @@ async function fixture() {
   await db.insert(iamOrganizations).values({ id: 'native-org', name: 'Native' })
   await db.insert(iamApplications).values({ id: principal.applicationId, name: 'Native' })
   await db.insert(iamIdentities).values({ id: principal.identityId, issuer: principal.issuer, subject: principal.subject, realm: 'staff', username: 'native-staff', email: 'native@example.test', state: 'provisioned' })
-  await db.insert(teamMembers).values({ id: principal.staffId, name: 'Native', type: 'human', status: 'active', pagePermissions: { '/accounts': 'manage' } })
+  await db.insert(teamMembers).values({ id: principal.staffId, name: 'Native', type: 'human', status: 'active', accountLevel: 'admin', canManageDeviceConnections: true, pagePermissions: { '/accounts': 'manage' } })
   await db.insert(iamMemberships).values({ organizationId: 'native-org', identityId: principal.identityId })
   await db.insert(iamGrants).values({ organizationId: 'native-org', applicationId: principal.applicationId, identityId: principal.identityId })
   await db.insert(iamPrincipalMappings).values({ id: 'native-mapping', organizationId: 'native-org', applicationId: principal.applicationId, identityId: principal.identityId, realm: 'staff', staffId: principal.staffId })
@@ -132,7 +132,11 @@ it('keeps read and control scopes separate and never widens a stored read grant'
   expect(grant.scope).toBe(AGENT_CONTROL_SCOPE)
   expect(grant.resource).toBe(agentControlResource(origin))
   await expect(exchangeAgentCredential(f.db, origin, { kind: 'refresh', token: (await controlGrant(f)).tokens.refreshToken, clientId: 'native-client', resource: agentResource(origin) }, f.now + 1, AGENT_CONTROL_SCOPE)).rejects.toThrow()
-  await f.db.update(teamMembers).set({ pagePermissions: { '/accounts': 'view' } }).where(eq(teamMembers.id, f.principal.staffId))
+  // An Admin with /accounts:manage but without the explicit device-connection grant must be rejected for devices:control.
+  await f.db.update(teamMembers).set({ canManageDeviceConnections: false }).where(eq(teamMembers.id, f.principal.staffId))
+  const ungranted = await f.scoped(tx => beginAgentConsent(tx, f.principal, workspaceId, origin, f.authorization, f.now, AGENT_CONTROL_SCOPE))
+  await expect(f.scoped(tx => decideAgentConsent(tx, f.principal, workspaceId, origin, { id: ungranted.id, confirmation: ungranted.confirmation, decision: 'approved', deviceIds: ['native-device'] }, f.now, AGENT_CONTROL_SCOPE))).rejects.toThrow()
+  await f.db.update(teamMembers).set({ accountLevel: 'user', pagePermissions: { '/accounts': 'view' } }).where(eq(teamMembers.id, f.principal.staffId))
   const denied = await f.scoped(tx => beginAgentConsent(tx, f.principal, workspaceId, origin, f.authorization, f.now, AGENT_CONTROL_SCOPE))
   await expect(f.scoped(tx => decideAgentConsent(tx, f.principal, workspaceId, origin, { id: denied.id, confirmation: denied.confirmation, decision: 'approved', deviceIds: ['native-device'] }, f.now, AGENT_CONTROL_SCOPE))).rejects.toThrow()
 })
@@ -284,6 +288,11 @@ it('resolves workspaceId === "current" alias on native browser endpoint and incl
 
   const wrongWs = await handleNativeControlBrowserRequest(new Request(`${origin}/api/agent-mcp/native/auth/other-workspace`), runtime, f.db, 'other-workspace')
   expect(wrongWs.status).toBe(403)
+
+  // Ungranted Admin without canManageDeviceConnections receives 403 on the native browser endpoint.
+  await f.db.update(teamMembers).set({ canManageDeviceConnections: false }).where(eq(teamMembers.id, f.principal.staffId))
+  const ungrantedBrowser = await handleNativeControlBrowserRequest(new Request(`${origin}/api/agent-mcp/native/auth/current`), runtime, f.db, 'current')
+  expect(ungrantedBrowser.status).toBe(403)
 })
 
 it('runs the real gateway composition directly without per-tap approval, returns 405 for GET, 503 when offline, and includes scope in WWW-Authenticate', async () => {

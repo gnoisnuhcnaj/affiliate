@@ -248,6 +248,9 @@ export interface ComputerDetailSheetProps {
     lastSeenAt: string | null
     agentControlEnabled: boolean
     autoAdbHeal: boolean
+    connectorBundleSha256?: string | null
+    connectorUpToDate?: boolean | null
+    latestBundleSha256?: string | null
   } | null
   devices: readonly ComputerSheetDeviceItem[]
   checkingAll: boolean
@@ -381,7 +384,23 @@ export function ComputerDetailSheet({
                     )}
                   </div>
                 )}
-                <p className="text-sm leading-5 text-muted-foreground">Computer</p>
+                <div className="flex flex-wrap items-center gap-1.5 text-sm leading-5 text-muted-foreground">
+                  <span>Computer</span>
+                  {computer.connectorBundleSha256 && (
+                    <span
+                      className={cn(
+                        'inline-flex items-center rounded-full px-2 py-0.5 font-mono text-[11px] leading-4',
+                        computer.connectorUpToDate === false
+                          ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                          : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
+                      )}
+                    >
+                      {computer.connectorUpToDate === false && computer.latestBundleSha256
+                        ? `Update: ${computer.connectorBundleSha256.slice(0, 8)} → ${computer.latestBundleSha256.slice(0, 8)}`
+                        : `Bundle ${computer.connectorBundleSha256.slice(0, 8)} (terbaru)`}
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
 

@@ -26,6 +26,7 @@ export async function listActiveUploadFailureAlerts(
     db
       .select({
         stageId: autoScheduleStages.id,
+        stageKind: autoScheduleStages.kind,
         queueId: autoScheduleStages.queueId,
         status: autoScheduleStages.status,
         attemptNumber: autoScheduleStages.attemptNumber,
@@ -76,12 +77,17 @@ export async function listActiveUploadFailureAlerts(
 
   for (const row of stageRows) {
     const status = row.status === 'unknown' ? 'unknown' : 'failed'
+    const isCommentStage = row.stageKind === 'comment'
     contentIdSet.add(row.contentId)
     const failureMessage =
       row.failureMessage?.trim() ||
       (status === 'unknown'
-        ? 'Status unggahan belum pasti — periksa langsung di HP sebelum kirim ulang'
-        : 'Gagal mengunggah konten')
+        ? isCommentStage
+          ? 'Status komentar otomatis belum pasti — periksa kolom komentar di HP'
+          : 'Status unggahan belum pasti — periksa langsung di HP sebelum kirim ulang'
+        : isCommentStage
+          ? 'Gagal mengirim komentar otomatis'
+          : 'Gagal mengunggah konten')
 
     combined.push({
       alertKey: buildFailureAlertKey({

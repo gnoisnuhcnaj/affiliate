@@ -27,12 +27,13 @@ import {
 } from '@/lib/api-library'
 import { createUnggahan } from '@/lib/api-unggahan'
 import { buildQueueForContent } from '@/lib/api-auto-schedule'
-import { normalizeUsername } from '@/lib/auto-schedule'
+import { accountIdentityKey, normalizeUsername } from '@/lib/auto-schedule'
 import { getOrCreatePublication } from '@/lib/publication-draft'
 import { validateTiktokPublication } from '@/lib/queue-build'
 import { businessDateToday } from '@/lib/day-window'
 import { photoPublicUrl, r2Configured, uploadPhoto } from '@/lib/r2'
 import { requirePagePermission } from '@/lib/api-auth-middleware'
+import { sameOriginMutation } from '@/lib/auth/request-security'
 
 /**
  * PIC form-field convention (shared with the products API): `pic` holds a
@@ -312,6 +313,15 @@ export async function POST(request: Request) {
     // Auth check for write operation
     const auth = await requirePagePermission('/content', 'edit')
     if (!auth.ok) return auth.response
+    const fetchSite = request.headers.get('sec-fetch-site')
+    if (
+      (request.headers.has('origin') ||
+        request.headers.has('cookie') ||
+        (fetchSite !== null && fetchSite !== 'same-origin')) &&
+      !sameOriginMutation(request)
+    ) {
+      return NextResponse.json({ error: 'Origin ditolak' }, { status: 403 })
+    }
 
     if (!r2Configured()) {
       return NextResponse.json({ error: 'Object storage belum dikonfigurasi di server (env S3_*: endpoint, access key, secret, bucket, public URL)' }, { status: 503 })
@@ -399,8 +409,8 @@ export async function POST(request: Request) {
     if (rawAccountUsername) {
       const normalized = normalizeUsername(rawAccountUsername)
       if (!normalized) return NextResponse.json({ error: 'Akun Konten tidak valid' }, { status: 400 })
-      const activeAccounts = await db.select({ username: accounts.username }).from(accounts).where(isNull(accounts.archivedAt))
-      if (!activeAccounts.some((acc) => normalizeUsername(acc.username) === normalized)) {
+      const activeAccounts = await db.select({ username: accounts.username, groupName: accounts.groupName }).from(accounts).where(isNull(accounts.archivedAt))
+      if (!activeAccounts.some((acc) => accountIdentityKey(acc) === normalized)) {
         return NextResponse.json({ error: 'Akun Konten tidak ditemukan atau sudah diarsipkan' }, { status: 400 })
       }
       accountUsername = normalized

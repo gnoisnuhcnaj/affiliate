@@ -26,6 +26,9 @@ export interface MediaInventory {
   warnings: InventoryWarning[]
 }
 
+const PRIVATE_MOBILE_SCREENSHOT_KEY_RE =
+  /^private\/mobile-screenshots\/[A-Za-z0-9_-]{1,200}\.(?:png|jpg|jpeg|webp)$/
+
 export function buildMediaInventory(references: MediaReference[], warnings: InventoryWarning[] = []): MediaInventory {
   const byKey = new Map<string, MediaOrigin[]>()
   for (const reference of references) {
@@ -35,7 +38,9 @@ export function buildMediaInventory(references: MediaReference[], warnings: Inve
   }
   return {
     objects: [...byKey].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([key, origins]) => ({
-      key, valid: safePhotoFilename(key) && key.trim().length > 0, references: origins,
+      key,
+      valid: (safePhotoFilename(key) || PRIVATE_MOBILE_SCREENSHOT_KEY_RE.test(key)) && key.trim().length > 0,
+      references: origins,
     })),
     warnings,
   }

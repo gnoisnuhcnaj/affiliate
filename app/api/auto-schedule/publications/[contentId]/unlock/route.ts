@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
 import { requirePagePermission } from '@/lib/api-auth-middleware'
+import { sameOriginMutation } from '@/lib/auth/request-security'
 import { getPublicationView, unlockPublication } from '@/lib/publication-draft'
 
 /**
@@ -13,7 +14,8 @@ import { getPublicationView, unlockPublication } from '@/lib/publication-draft'
  * The frozen snapshot is cleared too — keeping it would let a later stage
  * publish from a copy that no longer matches the draft it came from.
  */
-export async function POST(_request: Request, context: { params: Promise<{ contentId: string }> }) {
+export async function POST(request: Request, context: { params: Promise<{ contentId: string }> }) {
+  if (!sameOriginMutation(request)) return NextResponse.json({ error: 'Origin ditolak' }, { status: 403 })
   const auth = await requirePagePermission('/content', 'manage')
   if (!auth.ok) return auth.response
 

@@ -51,7 +51,29 @@ export interface GroupableContent {
  * collapse into one `no-queue` state, which read as "no work queued" and told
  * the operator nothing about which of the two fixes it — see `resolveChipState`.
  */
-export type ChipState = 'completed' | 'pending' | 'progress' | 'failed' | 'waiting' | 'no-account'
+export type ChipState =
+  | 'completed'
+  | 'pending'
+  | 'progress'
+  | 'failed'
+  | 'waiting'
+  | 'auto-ig'
+  | 'no-account'
+
+export interface IdentityCrossPostSetting {
+  instagramToFacebook: boolean
+  instagramToThreads: boolean
+}
+
+export function isPlatformAutoCrossPosted(
+  platform: string,
+  setting: IdentityCrossPostSetting | null | undefined,
+): boolean {
+  if (!setting) return false
+  if (platform === 'facebook') return setting.instagramToFacebook === true
+  if (platform === 'threads') return setting.instagramToThreads === true
+  return false
+}
 
 export interface WorkspacePlatformChip {
   platform: string
@@ -99,6 +121,8 @@ export interface WorkspaceRow {
   platformAccounts?: Partial<Record<string, boolean>>
   /** Physical mobile device slot bound to this Content's chosen Akun identity. */
   deviceSlot?: AccountDeviceSlotSummary | null
+  /** Active TikTok account cart readiness for this Content's chosen handle. */
+  tiktokCartStatus?: 'unreviewed' | 'not_ready' | 'ready' | null
   /**
    * The PRIMARY product's identity (position 1, ADR-0008). Carried because the
    * centre pane shows it under the photo — the same fields the preview morph's
@@ -169,6 +193,10 @@ export function buildWorkspaceRows(
    */
   platformAccounts: Record<string, Partial<Record<string, boolean>>> = {},
   deviceSlots: Record<string, AccountDeviceSlotSummary> = {},
+  options?: {
+    crossPostPrefs?: Record<string, IdentityCrossPostSetting>
+    tiktokCartStatuses?: Record<string, 'unreviewed' | 'not_ready' | 'ready'>
+  },
 ): WorkspaceRow[] {
   const rowsByContent = new Map<string, GroupableRow[]>()
   for (const row of rows) {
@@ -181,7 +209,10 @@ export function buildWorkspaceRows(
     const own = rowsByContent.get(item.id) ?? []
     const uploads = item.publishedUploads ?? []
     const accounts = platformAccounts[item.id] ?? {}
-    const deviceSlot = item.accountUsername ? deviceSlots[normalizeUsername(item.accountUsername)] ?? null : null
+    const identityKey = item.accountUsername ? normalizeUsername(item.accountUsername) : ''
+    const deviceSlot = identityKey ? deviceSlots[identityKey] ?? null : null
+    const crossPostSetting = identityKey ? options?.crossPostPrefs?.[identityKey] ?? null : null
+    const tiktokCartStatus = identityKey ? options?.tiktokCartStatuses?.[identityKey] ?? null : null
     return {
       contentId: item.id,
       contentCode: item.contentCode,
@@ -189,6 +220,7 @@ export function buildWorkspaceRows(
       accountUsername: item.accountUsername ?? null,
       platformAccounts: accounts,
       ...(deviceSlot ? { deviceSlot } : {}),
+      ...(tiktokCartStatus ? { tiktokCartStatus } : {}),
       jenis: item.jenis ?? (item.videoFilename ? 'reel' : (item.slideFilenames?.length ?? 0) > 0 ? 'carousel' : 'single_photo'),
       primaryProductName: item.primaryProductName ?? '',
       primaryBrand: item.primaryBrand ?? '',
@@ -234,7 +266,13 @@ export function buildWorkspaceRows(
       rows: own,
       chips: PLATFORM_CHIP_ORDER.map((platform) => ({
         platform,
-        state: resolveChipState(own, uploads, platform, accounts[platform] === true),
+        state: resolveChipState(
+          own,
+          uploads,
+          platform,
+          accounts[platform] === true,
+          isPlatformAutoCrossPosted(platform, crossPostSetting),
+        ),
         row: own.find((r) => r.platform === platform) ?? null,
         upload: uploads.find((u) => u.platform === platform) ?? null,
       })),
@@ -265,11 +303,55 @@ function resolveChipState(
   uploads: PublishedUpload[],
   platform: string,
   hasAccount: boolean,
+  crossPostedFromInstagram = false,
 ): ChipState {
   const row = rows.find((r) => r.platform === platform)
-  if (row) return row.status
+  if (row) {
+    if (row.status === 'pending' && crossPostedFromInstagram) return 'auto-ig'
+    return row.status
+  }
   if (uploads.some((u) => u.platform === platform)) return 'completed'
+  if (crossPostedFromInstagram) return 'auto-ig'
   return hasAccount ? 'waiting' : 'no-account'
+}
+
+/**
+ * Re-project left-rail platform chip states against live Instagram cross-post prefs
+ * without mutating active/published/failed states.
+ */
+export function applyCrossPostPrefsToRows(
+  rows: WorkspaceRow[],
+  crossPostPrefs: Record<string, IdentityCrossPostSetting>,
+): WorkspaceRow[] {
+  return rows.map((row) => {
+    const identityKey = row.accountUsername ? normalizeUsername(row.accountUsername) : ''
+    const setting = identityKey ? crossPostPrefs[identityKey] ?? null : null
+    let changed = false
+    const nextChips = row.chips.map((chip) => {
+      const crossPosted = isPlatformAutoCrossPosted(chip.platform, setting)
+      let nextState = chip.state
+      if (
+        crossPosted &&
+        (chip.state === 'waiting' || chip.state === 'pending' || chip.state === 'no-account')
+      ) {
+        nextState = 'auto-ig'
+      } else if (!crossPosted && chip.state === 'auto-ig') {
+        nextState = resolveChipState(
+          row.rows,
+          row.publishedUploads,
+          chip.platform,
+          row.platformAccounts?.[chip.platform] === true,
+          false,
+        )
+      }
+      if (nextState !== chip.state) {
+        changed = true
+        return { ...chip, state: nextState }
+      }
+      return chip
+    })
+    return changed ? { ...row, chips: nextChips } : row
+  })
 }
 
 /**

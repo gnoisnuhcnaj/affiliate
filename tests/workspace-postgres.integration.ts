@@ -513,6 +513,9 @@ describe('real PostgreSQL workspace boundary', () => {
       expect(choicesForControl).toContainEqual({ id: 'oauth-device', name: 'Synthetic' })
       expect(choicesForControl.map(device => device.id)).not.toContain('oauth-retired-device')
       expect((await approveControl(['oauth-retired-device'])).status).toBe(400)
+      // Without Founder or canManageDeviceConnections grant, devices:control consent must be rejected.
+      expect((await approveControl(['oauth-device'])).status).toBe(400)
+      await owner.update(schema.teamMembers).set({ accountLevel: 'admin', canManageDeviceConnections: true }).where(eq(schema.teamMembers.id, 'staff-a'))
       const controlApproved = await approveControl(['oauth-device'])
       expect(controlApproved.status).toBe(200)
       const controlCallback = new URL((await controlApproved.json()).callbackUrl)
@@ -941,7 +944,7 @@ describe('real PostgreSQL workspace boundary', () => {
     await expect(nativeControlUserPool.query('SELECT tokens_encrypted FROM iam.sessions')).rejects.toMatchObject({ code: '42501' })
     await expect(nativeControlUserPool.query('SELECT * FROM workspace_mobile_commands')).rejects.toMatchObject({ code: '42501' })
     try {
-      await owner.update(schema.teamMembers).set({ pagePermissions: { '/accounts': 'manage' } }).where(eq(schema.teamMembers.id, 'staff-a'))
+      await owner.update(schema.teamMembers).set({ accountLevel: 'admin', canManageDeviceConnections: true, pagePermissions: { '/accounts': 'manage' } }).where(eq(schema.teamMembers.id, 'staff-a'))
       const nativeBridgeId = 'native-control-bridge'
       await owner.insert(schema.workspaceBridges).values({ id: nativeBridgeId, workspaceId, hostId: 'native-control-host', name: 'Native fixture', credentialHash: 'f'.repeat(64) })
       await owner.insert(schema.workspaceDevices).values({ id: 'native-control-device', workspaceId, bridgeId: nativeBridgeId, serial: 'PRIVATE-SERIAL', name: 'Native fixture', state: 'device', lastSeenAt: new Date(now).toISOString() })

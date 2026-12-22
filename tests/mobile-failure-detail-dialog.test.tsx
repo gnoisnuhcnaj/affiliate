@@ -90,7 +90,7 @@ function makeWorkspaceRow(contentId: string, contentCode: string, failedChip = f
 }
 
 describe('MobileFailureDetailDialog', () => {
-  it('displays cause, code, HP slot, screenshot preview via /photos/, and allows rescheduling on failed stages', () => {
+  it('displays cause, code, HP slot, screenshot preview via authenticated route, and allows rescheduling on failed stages', () => {
     const onClose = vi.fn()
     const onReschedule = vi.fn()
 
@@ -116,7 +116,7 @@ describe('MobileFailureDetailDialog', () => {
     expect(screen.getByText('Kode: login_required')).toBeTruthy()
     expect(screen.getByText(/Samsung A55 Kantor · Slot 1\/2/)).toBeTruthy()
     const img = screen.getByAltText('Screenshot layar HP saat kendala terjadi') as HTMLImageElement
-    expect(img.getAttribute('src')).toBe('/photos/agent/screenshots/shot-abc.png')
+    expect(img.getAttribute('src')).toBe('/api/mobile-upload/screenshots/agent/screenshots/shot-abc.png')
 
     fireEvent.click(screen.getByRole('button', { name: 'Jadwalkan Ulang' }))
     expect(onClose).toHaveBeenCalledOnce()
@@ -204,7 +204,7 @@ describe('UploadFailureToast', () => {
     expect(screen.getByText('Gagal Upload')).toBeTruthy()
     expect(screen.getByText(/099-R · @sliceoflivou · HP Kantor A · Slot 1\/2/)).toBeTruthy()
     const thumb = screen.getByAltText('Screenshot layar HP terakhir') as HTMLImageElement
-    expect(thumb.getAttribute('src')).toBe('/photos/agent/screenshots/toast-shot.png')
+    expect(thumb.getAttribute('src')).toBe('/api/mobile-upload/screenshots/agent/screenshots/toast-shot.png')
 
     fireEvent.click(screen.getByRole('button', { name: 'Buka Konten' }))
     expect(onOpen).toHaveBeenCalledOnce()

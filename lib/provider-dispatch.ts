@@ -11,7 +11,15 @@ import { startAutoMain, startMobileMcpComment, startMobileMcpMain, usesMobileMcp
 import { listProviders } from './automate-tools/registry'
 import { matchesAkun } from './account-connection'
 import { reconcileInFlight, type ReconcileOutcome } from './publication-reconcile'
+import type { AccountDeviceSlotSummary } from './device-slot-types'
 import { getAccountDeviceSlotMap, lookupDeviceSlot } from './workspaces/device-account-slots'
+
+export interface DispatchQueueOptions {
+  now?: number
+  inTransaction?: boolean
+  skipDeviceLock?: boolean
+  deviceSlot?: AccountDeviceSlotSummary
+}
 
 export async function reconcileProviders(db: DbConnection): Promise<ReconcileOutcome[]> {
   const outcomes: ReconcileOutcome[] = []
@@ -34,30 +42,47 @@ export async function reconcileProviders(db: DbConnection): Promise<ReconcileOut
 }
 
 /** Resolve the Akun's provider, never the deployment's default client. */
-export async function dispatchQueueMain(db: DbConnection, queueId: string, expectedRevision: number | undefined, scheduledAt: string): Promise<StartResult> {
+export async function dispatchQueueMain(
+  db: DbConnection,
+  queueId: string,
+  expectedRevision: number | undefined,
+  scheduledAt: string,
+  options?: DispatchQueueOptions,
+): Promise<StartResult> {
   const row = await getQueueRow(db, queueId)
   if (!row) return { ok: false, error: 'Baris tidak ditemukan' }
-  await ensureLegacyBufferConnection(db)
-  const [account] = await db.select().from(accounts).where(eq(accounts.id, row.accountId)).limit(1)
-  if (!account || account.archivedAt) return { ok: false, error: 'Akun tujuan tidak tersedia atau belum ditautkan' }
-  const deviceSlots = await getAccountDeviceSlotMap(db)
-  const deviceSlot = lookupDeviceSlot(deviceSlots, {
-    id: account.id,
-    platform: row.platform,
-    username: account.username,
-  })
+  const [initialAccount] = await db.select().from(accounts).where(eq(accounts.id, row.accountId)).limit(1)
+  if (!initialAccount || initialAccount.archivedAt) return { ok: false, error: 'Akun tujuan tidak tersedia atau belum ditautkan' }
+  const deviceSlot =
+    options?.deviceSlot !== undefined
+      ? options.deviceSlot
+      : lookupDeviceSlot(await getAccountDeviceSlotMap(db), {
+          id: initialAccount.id,
+          platform: row.platform,
+          username: initialAccount.username,
+        })
   if (
     deviceSlot &&
     usesMobileMcpForRow({
       platform: row.platform,
-      providerId: account.automateTool,
-      integrationId: account.postnifyIntegrationId,
-      connectionStatus: account.postnifyStatus,
+      providerId: initialAccount.automateTool,
+      integrationId: initialAccount.postnifyIntegrationId,
+      connectionStatus: initialAccount.postnifyStatus,
       deviceSlot,
     })
   ) {
-    return startMobileMcpMain(db, queueId, { deviceSlot, expectedRevision, scheduledAt })
+    return startMobileMcpMain(db, queueId, {
+      deviceSlot,
+      expectedRevision,
+      scheduledAt,
+      now: options?.now,
+      inTransaction: options?.inTransaction,
+      skipDeviceLock: options?.skipDeviceLock,
+    })
   }
+  await ensureLegacyBufferConnection(db)
+  const [account] = await db.select().from(accounts).where(eq(accounts.id, row.accountId)).limit(1)
+  if (!account || account.archivedAt) return { ok: false, error: 'Akun tujuan tidak tersedia atau belum ditautkan' }
   if (!account.postnifyIntegrationId) return { ok: false, error: 'Akun tujuan tidak tersedia atau belum ditautkan' }
   const provider = getProvider(account.automateTool)
   if (!provider) return { ok: false, error: 'Automate Tools tidak dikenal' }
@@ -72,7 +97,7 @@ export async function dispatchQueueMain(db: DbConnection, queueId: string, expec
     if (!channel || channel.platform !== account.platform || channel.disconnected || channel.locked || channel.nativeAccountId !== account.automateToolNativeAccountId || (account.platform === 'facebook' ? !account.automateToolIdentityConfirmed : !matchesAkun(channel, account))) return { ok: false, error: 'Channel Buffer berubah atau tidak tersedia — periksa koneksi akun' }
   }
   return startAutoMain(db, queueId, {
-    client: toStageClient(client), automateToolConfigured: true, expectedRevision, scheduledAt,
+    client: toStageClient(client), automateToolConfigured: true, expectedRevision, scheduledAt, now: options?.now,
     target: { providerId: provider.id, accountId: account.postnifyIntegrationId, organizationId: credential.organizationId, ...(buffer ? { scopeRevision: buffer.revision, connectionId: buffer.id } : {}) },
   })
 }
@@ -83,6 +108,7 @@ export async function dispatchQueueComment(
   queueId: string,
   expectedRevision: number | undefined,
   scheduledAt: string,
+  options?: { now?: number },
 ): Promise<StartResult> {
   const row = await getQueueRow(db, queueId)
   if (!row) return { ok: false, error: 'Baris tidak ditemukan' }
@@ -106,5 +132,10 @@ export async function dispatchQueueComment(
   ) {
     return { ok: false, error: 'Otomasi komentar saat ini hanya tersedia melalui HP terhubung (Mobile MCP)' }
   }
-  return startMobileMcpComment(db, queueId, { deviceSlot, expectedRevision, scheduledAt })
+  return startMobileMcpComment(db, queueId, {
+    deviceSlot,
+    expectedRevision,
+    scheduledAt,
+    now: options?.now,
+  })
 }

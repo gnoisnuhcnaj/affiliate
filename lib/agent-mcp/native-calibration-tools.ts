@@ -94,6 +94,44 @@ export const NATIVE_CALIBRATION_TOOL_DEFINITIONS: readonly Tool[] = [
           additionalProperties: false,
           description: 'Selector patterns keyed by role (create, gallery, next, caption, publish, profileTab, profileHandle, viewsMetric, etc.).',
         },
+        behavior: {
+          type: 'object',
+          additionalProperties: false,
+          description: 'Optional live upload timing & tap behavior overrides (applied on next connector poll without redeploying).',
+          properties: {
+            publishTapMode: {
+              type: 'string',
+              enum: ['coordinate', 'short_press', 'ref'],
+              description: 'How to tap the final Publish/Posting button: standard coordinate tap, short-press touch (durationMs), or accessibility ref click.',
+            },
+            publishTapDurationMs: {
+              type: 'integer',
+              minimum: 40,
+              maximum: 500,
+              description: 'Touch duration in ms when publishTapMode is "short_press" (default 80ms).',
+            },
+            postPublishWaitMs: {
+              type: 'integer',
+              minimum: 1000,
+              maximum: 15000,
+              description: 'Initial confirmation wait in ms after tapping Publish/Posting.',
+            },
+            postPublishRecheckWaitMs: {
+              type: 'integer',
+              minimum: 500,
+              maximum: 10000,
+              description: 'Follow-up recheck wait in ms if the publish button is still visible.',
+            },
+            captionBlurBeforePublish: {
+              type: 'boolean',
+              description: 'Whether to tap a neutral title-bar spot after typing caption to dismiss focus before publishing.',
+            },
+            dumpUiRecoverySwipe: {
+              type: 'boolean',
+              description: 'Whether to swipe up on transient UIAutomator dump timeouts (e.g. busy Shopee Live feed).',
+            },
+          },
+        },
         notes: {
           type: 'string',
           maxLength: 500,

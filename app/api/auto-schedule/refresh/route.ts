@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
 import { requirePagePermission } from '@/lib/api-auth-middleware'
+import { sameOriginMutation } from '@/lib/auth/request-security'
 import { rebuildQueue } from '@/lib/api-auto-schedule'
 
 /**
@@ -22,7 +23,8 @@ import { rebuildQueue } from '@/lib/api-auto-schedule'
  * not create rows; this is an explicit action so the queue's contents are
  * always attributable to someone doing something.
  */
-export async function POST() {
+export async function POST(request: Request) {
+  if (!sameOriginMutation(request)) return NextResponse.json({ error: 'Origin ditolak' }, { status: 403 })
   const auth = await requirePagePermission('/content', 'edit')
   if (!auth.ok) return auth.response
 
