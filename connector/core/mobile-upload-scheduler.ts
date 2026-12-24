@@ -309,6 +309,18 @@ function sanitizeFailureMessage(error: unknown, fallback: string): string {
   return clean.length > 280 ? `${clean.slice(0, 277)}...` : clean
 }
 
+/** Traces carry on-screen labels; an over-long message would be a 400 and lose the outcome. */
+function clampFailureText(payload: CompleteJobPayload): CompleteJobPayload {
+  const comment = payload.commentOutcome
+  return {
+    ...payload,
+    ...(payload.failureMessage ? { failureMessage: payload.failureMessage.slice(0, 1200) } : {}),
+    ...(comment?.failureMessage
+      ? { commentOutcome: { ...comment, failureMessage: comment.failureMessage.slice(0, 1200) } }
+      : {}),
+  }
+}
+
 export interface MultiDeviceUploadScheduler {
   runTick(signal?: AbortSignal): Promise<{
     onlineCount: number
@@ -353,7 +365,7 @@ export function createMultiDeviceUploadScheduler(options: {
   onStatusChange?: (status: string) => void
 }): MultiDeviceUploadScheduler {
   const renewIntervalMs = options.renewIntervalMs ?? MOBILE_UPLOAD_RENEW_INTERVAL_MS
-  const completeRetryDelaysMs = options.completeRetryDelaysMs ?? [500, 1500]
+  const completeRetryDelaysMs = options.completeRetryDelaysMs ?? [500, 1500, 5000, 15_000, 30_000]
   const metricsSyncIntervalMs = options.metricsSyncIntervalMs ?? 5 * 60_000
   const accountCheckIntervalMs = options.accountCheckIntervalMs ?? 30_000
   const clock = options.now ?? Date.now
@@ -379,7 +391,8 @@ export function createMultiDeviceUploadScheduler(options: {
     }
   }
 
-  async function completeJobWithRetry(payload: CompleteJobPayload): Promise<void> {
+  async function completeJobWithRetry(rawPayload: CompleteJobPayload): Promise<void> {
+    const payload = clampFailureText(rawPayload)
     const maxAttempts = completeRetryDelaysMs.length + 1
     for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
       try {

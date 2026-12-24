@@ -1189,16 +1189,39 @@ function isCameraGalleryTile(element: ScreenElement): boolean {
   return CAMERA_GALLERY_TILE_PATTERN.test(`${element.text.trim()} ${element.label.trim()}`.trim())
 }
 
+/**
+ * True when a visible search result shares at least half of the significant words of the
+ * registry name. Marketplace titles rarely equal the registry name, but an unrelated
+ * recommendation must never be attached to an affiliate post.
+ */
+function resemblesProductName(title: string, productName: string): boolean {
+  const words = productName.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []
+  const haystack = title.toLowerCase()
+  if (words.length === 0) return haystack.includes(productName.trim().toLowerCase())
+  const hits = words.filter((word) => haystack.includes(word)).length
+  return hits > 0 && hits * 2 >= words.length
+}
+
 function findFirstGalleryVideo(
   elements: readonly ScreenElement[],
   platform: ClaimedMobileUploadJob['platform'],
   mediaPatterns: readonly RegExp[],
+  isPhoto = false,
 ): ScreenElement | null {
   const candidates = elements.filter((element) => isTappable(element) && !isCameraGalleryTile(element))
   const exactFile = findElement(candidates, mediaPatterns.slice(0, 2))
   if (exactFile) return exactFile
 
   if (platform === 'instagram') {
+    if (isPhoto) {
+      return (
+        candidates.find(
+          (element) =>
+            /com\.instagram\.android:id\/gallery_grid_item_thumbnail\b/i.test(element.identifier) &&
+            !/\bvideo\b/i.test(element.label),
+        ) ?? null
+      )
+    }
     const videoThumb = candidates.find(
       (element) =>
         /com\.instagram\.android:id\/gallery_grid_item_thumbnail\b/i.test(element.identifier) &&
@@ -1820,8 +1843,11 @@ export function createDefaultMobileMcpUploadDriver(
       elements = await inspectScreen(serial, signal)
 
       const normalizedQuery = productName.toLowerCase()
-      const hasMatchingTitle = (list: readonly ScreenElement[]) =>
-        list.some((el) => `${el.text} ${el.label}`.toLowerCase().includes(normalizedQuery) && (el.y ?? 0) > 500)
+      const isResultTitle = (el: ScreenElement) => !/edittext/i.test(el.type) && (el.y ?? 0) > 500
+      const findResultTitle = (list: readonly ScreenElement[]) =>
+        list.find((el) => isResultTitle(el) && `${el.text} ${el.label}`.toLowerCase().includes(normalizedQuery)) ??
+        list.find((el) => isResultTitle(el) && resemblesProductName(`${el.text} ${el.label}`, productName))
+      const hasMatchingTitle = (list: readonly ScreenElement[]) => Boolean(findResultTitle(list))
       const hasNoResults = elements.some((el) => /hasil\s+tidak\s+ditemukan/i.test(`${el.text} ${el.label}`))
       if (hasNoResults || !hasMatchingTitle(elements)) {
         const semuaTab = elements.find(
@@ -1838,9 +1864,7 @@ export function createDefaultMobileMcpUploadDriver(
       }
 
       const findTargetTambah = (list: readonly ScreenElement[]) => {
-        const titleMatch = list.find(
-          (el) => `${el.text} ${el.label}`.toLowerCase().includes(normalizedQuery) && (el.y ?? 0) > 500,
-        )
+        const titleMatch = findResultTitle(list)
         const tambahButtons = list.filter(
           (el) => isTappable(el) && /^tambah$/i.test(el.text.trim() || el.label.trim()) && (el.y ?? 0) > 500,
         )
@@ -1849,7 +1873,7 @@ export function createDefaultMobileMcpUploadDriver(
               (a, b) =>
                 Math.abs((a.y ?? 0) - (titleMatch.y ?? 0)) - Math.abs((b.y ?? 0) - (titleMatch.y ?? 0)),
             )[0]
-          : tambahButtons[0]
+          : undefined
       }
 
       const tambahWait = await waitUntilElement(serial, elements, findTargetTambah, 2, 2000, signal)
@@ -2658,15 +2682,46 @@ export function createDefaultMobileMcpUploadDriver(
           elements = await inspectScreen(job.deviceSerial, signal)
         }
 
-        for (const productName of job.productNames) {
-          const escaped = productName.trim().toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-          if (!escaped) continue
-          const productRow = findElement(elements, [new RegExp(escaped), /\b(product|produk|tambah|add)\b/])
-          if (productRow) {
-            await tapElement(job.deviceSerial, productRow, signal)
-            await stepPause(signal)
-            elements = await inspectScreen(job.deviceSerial, signal)
+        // Every product must be selected by name before Save: saving without it would report a
+        // cart that was never attached.
+        const cartProductNames = job.productNames.map((name) => name.trim()).filter(Boolean)
+        if (cartProductNames.length === 0) {
+          return withScreenshot(
+            'failed',
+            'cart_product_missing',
+            'Tidak ada produk yang bisa dipasang ke keranjang TikTok',
+          )
+        }
+        for (const productName of cartProductNames) {
+          const findProductRow = (list: readonly ScreenElement[]) =>
+            list.find(
+              (el) =>
+                isTappable(el) &&
+                !/edittext/i.test(el.type) &&
+                `${el.text} ${el.label}`.toLowerCase().includes(productName.toLowerCase()),
+            )
+          let productRow = findProductRow(elements)
+          if (!productRow) {
+            const addEntry = findElement(elements, [/\b(product|produk|tambah|add)\b/])
+            if (addEntry) {
+              const tapEntry = await tapElement(job.deviceSerial, addEntry, signal)
+              if (!tapEntry.isError) {
+                await stepPause(signal)
+                elements = await inspectScreen(job.deviceSerial, signal)
+                productRow = findProductRow(elements)
+              }
+            }
           }
+          const tapProduct = productRow ? await tapElement(job.deviceSerial, productRow, signal) : null
+          if (!tapProduct || tapProduct.isError) {
+            return withScreenshot(
+              'failed',
+              'cart_product_not_found',
+              `Produk "${productName}" tidak ditemukan di etalase TikTok — keranjang belum disimpan`,
+            )
+          }
+          await stepPause(signal)
+          elements = await inspectScreen(job.deviceSerial, signal)
         }
 
         const saveBtn = findCalibratedElement(
@@ -2693,6 +2748,14 @@ export function createDefaultMobileMcpUploadDriver(
           )
         }
         await stepPause(signal)
+        elements = await inspectScreen(job.deviceSerial, signal)
+        if (elements.some((el) => UPLOAD_ERROR_PATTERNS.some((p) => p.test(elementHaystack(el))))) {
+          return withScreenshot(
+            'uncertain',
+            'cart_outcome_uncertain',
+            'TikTok melaporkan kendala setelah keranjang disimpan — periksa video di HP sebelum mengulang',
+          )
+        }
         await resetToHomeScreen(job.deviceSerial, signal)
         return {
           outcome: 'published',
@@ -2856,6 +2919,15 @@ export function createDefaultMobileMcpUploadDriver(
           failureMessage: 'Tidak ada file media yang siap diunggah ke perangkat HP',
         }
       }
+      if (staged.items.length > 1) {
+        // The gallery flow selects exactly one file; continuing would publish only the first slide.
+        return {
+          outcome: 'failed',
+          failureCode: 'carousel_not_supported',
+          failureMessage: `Carousel (${staged.items.length} media) belum didukung upload HP — terbitkan manual atau lewat Buffer`,
+        }
+      }
+      const isPhoto = staged.items[0].kind === 'photo'
 
       const appsResult = await listInstalledApps(job.deviceSerial, signal)
       if (appsResult.isError) {
@@ -3084,7 +3156,7 @@ export function createDefaultMobileMcpUploadDriver(
       ]
       const isTikTokHomeBeforePicker = (list: readonly ScreenElement[]) =>
         list.some((el) => /com\.ss\.android\.ugc\.trill:id\/osa\b/i.test(el.identifier)) &&
-        !findFirstGalleryVideo(list, 'tiktok', mediaPatterns) &&
+        !findFirstGalleryVideo(list, 'tiktok', mediaPatterns, isPhoto) &&
         !findCalibratedElement(list, 'tiktok', 'gallery', GALLERY_ENTRY_PATTERNS, calibration)
 
       if (job.platform === 'tiktok' && isTikTokHomeBeforePicker(elements)) {
@@ -3104,7 +3176,7 @@ export function createDefaultMobileMcpUploadDriver(
       }
       if (
         job.platform === 'shopee' &&
-        !findFirstGalleryVideo(elements, 'shopee', mediaPatterns) &&
+        !findFirstGalleryVideo(elements, 'shopee', mediaPatterns, isPhoto) &&
         !findCalibratedElement(elements, 'shopee', 'gallery', GALLERY_ENTRY_PATTERNS, calibration) &&
         !elements.some((el) => /iv_camera_content|ll_gallery_entrance/i.test(el.identifier))
       ) {
@@ -3175,7 +3247,7 @@ export function createDefaultMobileMcpUploadDriver(
           elements = await inspectScreen(job.deviceSerial, signal)
           const isInShopeeUploadFlow = (list: readonly ScreenElement[]) =>
             Boolean(
-              findFirstGalleryVideo(list, 'shopee', mediaPatterns) ||
+              findFirstGalleryVideo(list, 'shopee', mediaPatterns, isPhoto) ||
                 findCalibratedElement(list, 'shopee', 'gallery', GALLERY_ENTRY_PATTERNS, calibration) ||
                 list.some((el) => /iv_camera_content|ll_gallery_entrance/i.test(el.identifier)),
             )
@@ -3208,7 +3280,7 @@ export function createDefaultMobileMcpUploadDriver(
           }
         }
       }
-      if (job.platform === 'instagram') {
+      if (job.platform === 'instagram' && !isPhoto) {
         const reelModeButton = elements.find(
           (element) =>
             isTappable(element) && /com\.instagram\.android:id\/cam_dest_clips\b/i.test(element.identifier),
@@ -3232,6 +3304,8 @@ export function createDefaultMobileMcpUploadDriver(
       if (job.platform === 'tiktok') {
         const galleryCandidates = elements.filter(
           (el) =>
+            // The Videos tab would hide the staged photo and leave an unrelated clip first.
+            !(isPhoto && /^videos?$/i.test(el.text.trim() || el.label.trim())) &&
             !/long_press_layout/i.test(el.identifier) &&
             !((el.width ?? 0) >= 900 && (el.height ?? 0) >= 1000),
         )
@@ -3263,6 +3337,7 @@ export function createDefaultMobileMcpUploadDriver(
 
       if (
         job.platform === 'shopee' &&
+        !isPhoto &&
         elements.some(
           (el) =>
             /com\.shopee\.id:id\/(?:ll_check|iv_picture|tv_pick_next|tv_pick_top_next)\b/i.test(el.identifier) ||
@@ -3283,7 +3358,7 @@ export function createDefaultMobileMcpUploadDriver(
         }
       }
 
-      let mediaElement = findFirstGalleryVideo(elements, job.platform, mediaPatterns)
+      let mediaElement = findFirstGalleryVideo(elements, job.platform, mediaPatterns, isPhoto)
       if (!mediaElement && job.platform === 'instagram') {
         const recentsBtn = elements.find(
           (element) =>
@@ -3295,7 +3370,7 @@ export function createDefaultMobileMcpUploadDriver(
           await tapElement(job.deviceSerial, recentsBtn, signal).catch(() => {})
           await stepPause(signal)
           elements = await inspectScreen(job.deviceSerial, signal)
-          const videosAlbum = elements.find(
+          const videosAlbum = isPhoto ? undefined : elements.find(
             (element) =>
               isTappable(element) &&
               /^(?:videos|video)$/i.test(element.text.trim() || element.label.trim()),
@@ -3305,7 +3380,7 @@ export function createDefaultMobileMcpUploadDriver(
             await stepPause(signal)
             elements = await inspectScreen(job.deviceSerial, signal)
           }
-          mediaElement = findFirstGalleryVideo(elements, job.platform, mediaPatterns)
+          mediaElement = findFirstGalleryVideo(elements, job.platform, mediaPatterns, isPhoto)
         }
       }
       if (!mediaElement) {
@@ -3327,12 +3402,13 @@ export function createDefaultMobileMcpUploadDriver(
           }
           await stepPause(signal)
           elements = await inspectScreen(job.deviceSerial, signal)
-          if (job.platform === 'shopee') {
+          if (job.platform === 'shopee' && !isPhoto) {
             const videoTab = elements.find(
               (element) =>
                 isTappable(element) &&
                 /^video$/i.test(element.text.trim() || element.label.trim()) &&
-                (element.y ?? 0) < 450,
+                (element.y ?? 0) < 450 &&
+                element.selected !== true,
             )
             if (videoTab) {
               await tapElement(job.deviceSerial, videoTab, signal).catch(() => {})
@@ -3340,23 +3416,29 @@ export function createDefaultMobileMcpUploadDriver(
               elements = await inspectScreen(job.deviceSerial, signal)
             }
           }
-          mediaElement = findFirstGalleryVideo(elements, job.platform, mediaPatterns)
+          mediaElement = findFirstGalleryVideo(elements, job.platform, mediaPatterns, isPhoto)
         }
       }
 
-      if (mediaElement) {
-        trace.push(`media:${mediaElement.identifier || mediaElement.label || mediaElement.text || 'tile'}`)
-        const selectTap = await tapElement(job.deviceSerial, mediaElement, signal)
-        if (selectTap.isError) {
-          return withScreenshot(
-            'failed',
-            'media_select_failed',
-            'Gagal memilih file media dari galeri HP',
-          )
-        }
-        await (job.platform === 'tiktok' && stepDelayMs > 0 ? waitAtLeast(1800, signal) : stepPause(signal))
-        elements = await inspectScreen(job.deviceSerial, signal)
+      if (!mediaElement) {
+        // Facebook's composer can publish text only, so a missing file must stop the job here.
+        return withScreenshot(
+          'failed',
+          'media_not_found',
+          'File media Content tidak ditemukan di galeri HP — tidak ada yang diterbitkan',
+        )
       }
+      trace.push(`media:${mediaElement.identifier || mediaElement.label || mediaElement.text || 'tile'}`)
+      const selectTap = await tapElement(job.deviceSerial, mediaElement, signal)
+      if (selectTap.isError) {
+        return withScreenshot(
+          'failed',
+          'media_select_failed',
+          'Gagal memilih file media dari galeri HP',
+        )
+      }
+      await (job.platform === 'tiktok' && stepDelayMs > 0 ? waitAtLeast(1800, signal) : stepPause(signal))
+      elements = await inspectScreen(job.deviceSerial, signal)
 
       for (let step = 0; step < 5; step += 1) {
         elements = await dismissKnownOverlayIfPresent(job.deviceSerial, elements, job.platform, signal)
@@ -3464,9 +3546,24 @@ export function createDefaultMobileMcpUploadDriver(
         elements = attachResult.elements
         cartAttached = attachResult.attachedCount > 0
       }
+      if (job.platform === 'shopee' && job.productNames.length > 0 && onComposerScreen && !cartAttached) {
+        // ADR-0026: the Shopee cart is a hard prerequisite and cannot be added afterwards.
+        return withScreenshot(
+          'failed',
+          'cart_attach_failed',
+          'Menu Tambah Produk Shopee tidak ditemukan — video tidak diterbitkan tanpa keranjang',
+        )
+      }
 
       if (job.caption.trim().length > 0) {
         const captionField = findCaptionField(elements, job.platform, calibration)
+        if (!captionField && findPublishButton(elements, job.platform, calibration)) {
+          return withScreenshot(
+            'failed',
+            'caption_field_not_found',
+            'Kolom caption tidak ditemukan di HP — konten tidak diterbitkan tanpa caption',
+          )
+        }
         if (captionField) {
           const preCaptionPublishY = findPublishButton(elements, job.platform, calibration)?.y
           trace.push(`caption:${captionField.identifier || captionField.type}`)

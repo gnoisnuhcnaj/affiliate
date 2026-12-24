@@ -959,6 +959,23 @@ describe('Galaxy A30 in-upload product cart selection & multi-platform composer 
             ],
           }
         }
+        if (stage === 'picker') {
+          return {
+            content: [
+              {
+                type: 'text',
+                text: JSON.stringify([
+                  {
+                    ref: '@e50',
+                    type: 'ImageView',
+                    identifier: 'com.ss.android.ugc.trill:id/p29',
+                    coordinates: { x: 0, y: 400, width: 200, height: 200 },
+                  },
+                ]),
+              },
+            ],
+          }
+        }
         if (stage === 'no_coords_post') {
           return {
             content: [
@@ -993,7 +1010,8 @@ describe('Galaxy A30 in-upload product cart selection & multi-platform composer 
       }
       if (toolName === 'mobile_click_on_screen_at_coordinates') {
         tapArgs.push(args)
-        if (stage === 'home') stage = 'no_coords_post'
+        if (stage === 'home') stage = 'picker'
+        else if (stage === 'picker') stage = 'no_coords_post'
         else if (stage === 'no_coords_post') stage = 'published'
       }
       return { content: [{ type: 'text', text: 'ok' }] }
@@ -1007,7 +1025,7 @@ describe('Galaxy A30 in-upload product cart selection & multi-platform composer 
         publishedUrl: 'https://www.tiktok.com/@sliceoflivou/video/7500000000201',
       }),
     )
-    expect(tapArgs).toEqual([{ x: 540, y: 2150 }, { ref: '@e99' }])
+    expect(tapArgs).toEqual([{ x: 540, y: 2150 }, { x: 100, y: 500 }, { ref: '@e99' }])
   })
 
   it('automatically dismisses Android contacts permission dialog without calibration overrides', async () => {
@@ -1933,6 +1951,12 @@ describe('Galaxy A30 in-upload product cart selection & multi-platform composer 
       home: [
         { type: 'Button', text: "What's on your mind?", coordinates: { x: 120, y: 300, width: 840, height: 100 } },
       ],
+      composer_empty: [
+        { type: 'Button', text: 'Photo/video', coordinates: { x: 40, y: 1800, width: 400, height: 80 } },
+      ],
+      gallery: [
+        { type: 'ImageView', label: 'media_item', coordinates: { x: 40, y: 400, width: 200, height: 200 } },
+      ],
       composer: [
         { type: 'EditText', text: "What's on your mind?", coordinates: { x: 40, y: 320, width: 1000, height: 300 } },
         { type: 'Button', text: 'Post', coordinates: { x: 880, y: 80, width: 160, height: 80 } },
@@ -1965,7 +1989,9 @@ describe('Galaxy A30 in-upload product cart selection & multi-platform composer 
       if (toolName === 'mobile_click_on_screen_at_coordinates') {
         const x = Number(args.x ?? 0)
         const y = Number(args.y ?? 0)
-        if (fbStage === 'home') fbStage = 'composer'
+        if (fbStage === 'home') fbStage = 'composer_empty'
+        else if (fbStage === 'composer_empty') fbStage = 'gallery'
+        else if (fbStage === 'gallery') fbStage = 'composer'
         else if (fbStage === 'composer_captioned' && x > 800 && y < 200) fbStage = 'published'
       }
       return { content: [{ type: 'text', text: 'ok' }] }

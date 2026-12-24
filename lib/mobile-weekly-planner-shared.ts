@@ -340,3 +340,7 @@ export function simulateWeeklyBatchPlan(input: {
 
   return { planned, skipped }
 }
+
+/** The phone upload flow selects a single gallery file, so a carousel would lose its slides. */
+export const MOBILE_CAROUSEL_UNSUPPORTED =
+  'Carousel belum didukung upload HP — terbitkan manual atau lewat Buffer'

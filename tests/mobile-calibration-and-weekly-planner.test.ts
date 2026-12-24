@@ -8,6 +8,7 @@ import {
   autoScheduleQueue,
   autoScheduleStages,
   contentProducts,
+  contentSlides,
   contents,
   iamApplications,
   iamOrganizations,
@@ -35,6 +36,7 @@ import {
   simulateWeeklyBatchPlan,
 } from '@/lib/mobile-weekly-planner'
 import { AUTO_SCHEDULE_WEEKLY_PLANNER_API } from '@/lib/api-paths'
+import { scheduleAllPlatformsForContent } from '@/lib/publication-schedule-all'
 import { assignPlatformAccountToDevice } from '@/lib/workspaces/device-account-slots'
 
 async function seedPlannerFixture(db: Awaited<ReturnType<typeof createTestDb>>) {
@@ -616,6 +618,31 @@ describe('Item 4: Multi-HP weekly visual grid and batch content planner', () => 
       blockStartAt: new Date('2099-12-05T11:00:00+07:00').toISOString(),
       platformCount: 2,
     })
+  })
+
+  it('refuses carousels for phones in the planner and at dispatch', async () => {
+    const db = await createTestDb()
+    const fixture = await seedPlannerFixture(db)
+    const contentId = await fixture.createReadyContent('402-C', '@akun_gamma')
+    await db.update(contents).set({ jenis: 'carousel' }).where(eq(contents.id, contentId))
+    await db.insert(contentSlides).values({
+      id: 'slide-402',
+      contentId,
+      filename: 'contents/402-C/402-C_02_x.jpg',
+      position: 2,
+    })
+
+    const planner = await getMobileWeeklyPlannerData(db, { startDate: '2099-12-05', now: fixture.nowMs })
+    expect(planner.candidates.find((c) => c.contentId === contentId)).toMatchObject({
+      ready: false,
+      notReadyReason: expect.stringContaining('Carousel'),
+    })
+    const direct = await scheduleAllPlatformsForContent(
+      db,
+      { contentId, startScheduledAt: '2099-12-05T10:00:00+07:00' },
+      fixture.nowMs,
+    )
+    expect(direct).toMatchObject({ ok: false, error: expect.stringContaining('Carousel') })
   })
 
   it('schedules a ready Content whose shared draft was never opened in the Workspace', async () => {

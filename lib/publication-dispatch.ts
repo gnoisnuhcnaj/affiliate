@@ -32,6 +32,7 @@ import {
   findConflictingDeviceEntry,
   normalizeFutureScheduledAt,
 } from './publication-scheduling'
+import { MOBILE_CAROUSEL_UNSUPPORTED } from './mobile-weekly-planner-shared'
 import { listActiveDeviceScheduleEntries } from './tiktok-cart-scheduling'
 import { composeCommentBlocks, listPublicationLinks } from './publication-draft'
 import { computeOverallStatus } from './publication-status'
@@ -500,6 +501,7 @@ export async function startMobileMcpMain(
 
   const mediaKeys = await contentMediaKeys(db, row.contentId)
   if (mediaKeys.length === 0) return { ok: false, error: 'Media Content belum tersedia untuk diunggah' }
+  if (mediaKeys.length > 1) return { ok: false, error: MOBILE_CAROUSEL_UNSUPPORTED }
 
   await ensureStages(db, queueId, row.platform)
 

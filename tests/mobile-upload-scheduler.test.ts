@@ -937,6 +937,11 @@ describe('serialized Mobile MCP transport & default platform uploader', () => {
               content: [{ type: 'text', text: JSON.stringify([{ ref: 'c1', text: 'Create' }]) }],
             }
           }
+          if (screenIdx === 2) {
+            return {
+              content: [{ type: 'text', text: JSON.stringify([{ ref: 'm1', text: '01_item.mp4' }]) }],
+            }
+          }
           return {
             content: [{ type: 'text', text: JSON.stringify([{ ref: 'p1', text: 'Terbitkan' }]) }],
           }

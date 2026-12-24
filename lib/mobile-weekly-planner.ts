@@ -23,6 +23,7 @@ import {
   type AccountDeviceSlotSummary,
 } from './device-slot-types'
 import {
+  MOBILE_CAROUSEL_UNSUPPORTED,
   WEEKLY_PLANNER_PLATFORM_ORDER,
   formatPlatformDurationWindow,
   normalizeWibDateKey,
@@ -670,6 +671,8 @@ async function buildPlannerSnapshot(
       notReadyReason = 'Pilih Akun Konten terlebih dahulu'
     } else if (!hasAnyBoundSlot) {
       notReadyReason = 'Akun belum dipasang ke slot HP'
+    } else if (item.jenis === 'carousel') {
+      notReadyReason = MOBILE_CAROUSEL_UNSUPPORTED
     } else if (availablePlatforms.size === 0) {
       notReadyReason = 'Belum ada akun TikTok/IG/FB/Shopee aktif untuk username ini'
     } else if (!captionReady) {
