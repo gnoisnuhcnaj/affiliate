@@ -519,8 +519,8 @@ export function AccountRegistryPanel({
       <TabsContent value="akun" className="flex min-w-0 flex-col gap-4">
         {/* Responsive top control bar: Search + Platform pills + Archive Switch + Periksa Koneksi + + Account */}
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-            <div className="relative w-44 shrink-0 lg:w-56">
+          <div className="flex min-w-0 grow basis-full flex-wrap items-center gap-2 sm:basis-0">
+            <div className="relative w-full shrink-0 sm:w-44 lg:w-56">
               <Search
                 aria-hidden="true"
                 className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"

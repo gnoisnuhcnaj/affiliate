@@ -142,3 +142,20 @@ export async function setIdentityCrossPostPrefs(
     }
   })
 }
+
+/** Hand one identity's preference to another, keeping anything already enabled there. */
+export async function moveIdentityCrossPostPrefs(
+  db: DbConnection,
+  previous: string,
+  next: string,
+): Promise<void> {
+  const from = await getIdentityCrossPostPrefs(db, previous)
+  if (!from.instagramToFacebook && !from.instagramToThreads) return
+  const to = await getIdentityCrossPostPrefs(db, next)
+  await setIdentityCrossPostPrefs(db, { identity: previous, ...EMPTY_CROSSPOST_SETTING })
+  await setIdentityCrossPostPrefs(db, {
+    identity: next,
+    instagramToFacebook: from.instagramToFacebook || to.instagramToFacebook,
+    instagramToThreads: from.instagramToThreads || to.instagramToThreads,
+  })
+}
