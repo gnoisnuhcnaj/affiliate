@@ -743,7 +743,7 @@ export function AutoScheduleDraftFields({
                 </span>
               ) : (
                 <span className="text-muted-foreground">
-                  Pasang di Accounts → Koneksi perangkat untuk jadwal mobile
+                  Pasang di Account → Devices untuk jadwal mobile
                 </span>
               )}
             </div>

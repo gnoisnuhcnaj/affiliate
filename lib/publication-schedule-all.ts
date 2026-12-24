@@ -185,7 +185,7 @@ export async function scheduleAllPlatformsForContent(
   if (!hasAnyBoundSlot) {
     return {
       ok: false,
-      error: `Akun @${identity} belum terpasang ke slot HP — pasang di Accounts → Koneksi perangkat terlebih dahulu`,
+      error: `Akun @${identity} belum terpasang ke slot HP — pasang di Account → Devices terlebih dahulu`,
       statusCode: 400,
     }
   }
@@ -251,7 +251,7 @@ export async function scheduleAllPlatformsForContent(
     if (!platformSlot) {
       skippedPlatforms.push({
         platform,
-        reason: `Akun ${formatScheduleAllPlatformLabel(platform)} @${identity} belum terpasang ke slot HP — pasang di Accounts → Koneksi perangkat terlebih dahulu`,
+        reason: `Akun ${formatScheduleAllPlatformLabel(platform)} @${identity} belum terpasang ke slot HP — pasang di Account → Devices terlebih dahulu`,
       })
       continue
     }

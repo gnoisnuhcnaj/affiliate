@@ -10,7 +10,7 @@ menambah publikasi kedua.
 **Blocked by:** 07 — Antrean terbentuk saat Unggahan ditulis; 08 — Payload antrean
 terkelompok per Content
 
-**Status:** ready-for-agent
+**Status:** resolved (2026-12-24)
 
 - [ ] Logika penutupan manual berpindah dari route ke `lib/`, sehingga ia teruji; route yang
       tersisa hanya membaca body dan memanggilnya
@@ -25,3 +25,7 @@ terkelompok per Content
 - [ ] Baris yang ditutup manual menjadi selesai dengan tautan tersimpan, dan Unggahannya
       muncul sekali di halaman Unggahan
 - [ ] `pnpm test` hijau
+
+## Comments
+
+- 2026-12-24: `recordManualStage` di `lib/publication-manual.ts` dan route `report-manual`; satu Unggahan per platform dijamin ADR-0034. Dicocokkan dengan kode; kriteria di atas tidak diuji ulang satu per satu.

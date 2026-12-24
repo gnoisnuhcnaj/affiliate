@@ -1,6 +1,6 @@
 # Spec: Koneksi /uploaded ke Halaman Lain (uploaded-connections)
 
-Status: ready-for-agent
+Status: resolved (2026-12-24)
 
 Sumber: grilling session 2026-08-26 (design tree terkunci & dikonfirmasi). Glossary sudah diupdate: entitas library kanon **Content** (bukan "foto"), dan aturan brand TikTok masuk definisi **Unggahan**.
 
@@ -74,3 +74,7 @@ Jadikan `/uploaded` pusat navigasi: baris unggahan bisa dibuka preview Content-n
 - Migration baru berarti dev server harus direstart (auto-migrate memoized per proses).
 - Ada pekerjaan menggantung terpisah: fitur caption/musik (commit 128220f) menunggu restart dev server untuk backfill + QC.
 - Istilah: pakai **Content**, **Unggahan**, **Produk**, **Akun Sosmed**, **Link Efektif** sesuai CONTEXT.md; hindari "foto", "post", "materi".
+
+## Comments
+
+- 2026-12-24: tiket 01–05 selesai, satu digantikan ADR-0010. Catatan QC browser per tiket tetap berlaku. Dicocokkan dengan kode; kriteria di atas tidak diuji ulang satu per satu.

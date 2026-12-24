@@ -2,7 +2,7 @@
 
 **What to build:** baseline yang membuat executor dapat membuktikan kedua tahap benar-benar didukung, tanpa menebak API atau merusak riwayat.
 **Blocked by:** None — tetapi execution seluruh paket PAUSED sampai user mengizinkan.
-**Status:** ready-for-agent
+**Status:** resolved (2026-12-24)
 **Type:** research / safety gate
 
 ## Read first
@@ -40,3 +40,7 @@ Read-only official docs/API metadata bila diotorisasi. Contract fixtures synthet
 ## Handoff
 
 Ringkas source URLs, approved decisions, unresolved limits, contoh fixtures dan nama adapter methods yang benar. Tidak boleh sekadar “Postnify mendukung comment”.
+
+## Comments
+
+- 2026-12-24: kontrak provider tercatat di ADR-0021, 0038, 0039. Dicocokkan dengan kode; kriteria di atas tidak diuji ulang satu per satu.

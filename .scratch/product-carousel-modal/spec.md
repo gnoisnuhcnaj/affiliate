@@ -1,6 +1,6 @@
 # Product Carousel Modal in Gallery View
 
-**Status:** 🏗️ In Progress  
+**Status:** resolved (2026-12-24)
 **Created:** 2026-08-20  
 **Last Updated:** 2026-08-20
 
@@ -109,3 +109,7 @@ const getFilteredProducts = async (brandFilter?: string) => {
 - Use Field-based layout pattern per project standards
 - Ensure WCAG AA accessibility compliance
 - TypeScript strict mode, no `any` types
+
+## Comments
+
+- 2026-12-24: carousel dan drawer detail sudah dipakai galeri; sisanya dikerjakan di `carousel-detail-drawer/`. Dicocokkan dengan kode; kriteria di atas tidak diuji ulang satu per satu.

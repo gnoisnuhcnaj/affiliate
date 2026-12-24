@@ -1,6 +1,6 @@
 # Spec: Auto Schedule (menyalin unggahan tayang ke platform lain)
 
-Status: ready-for-agent
+Status: resolved (2026-12-24)
 
 > Sebagian isi spec ini digantikan oleh [spec-dua-panel.md](./spec-dua-panel.md) (2026-09-06):
 > antrean kini dibentuk saat menulis (ADR-0023), halaman memakai tata letak dua panel
@@ -130,3 +130,7 @@ Menyetujui bisa dilakukan per baris atau批量 lewat pilihan banyak.
 Nama **Auto Schedule** dipertahankan walau isinya menyalin, bukan menjadwalkan, karena nama itu sudah tercatat di ADR-0019 dan sudah dipasang di UI sebagai tombol disabled. Menggantinya sekarang akan membuat catatan lama sulit dilacak; ADR-0021 mencatat ketidakcocokan ini secara eksplisit.
 
 Hal yang paling mudah salah ditebak di kemudian hari: **kenapa `completed` menunggu URL, bukan menunggu status tayang.** Mesin melaporkan `PUBLISHED` dan mengisi URL pada saat yang bersamaan untuk Threads, tetapi dokumentasinya tidak menjanjikan hal yang sama untuk semua platform. Desain ini memilih menunggu keduanya, karena kolom link Unggahan bersifat wajib — dan baris Unggahan tidak boleh dibuat tanpa itu.
+
+## Comments
+
+- 2026-12-24: tiket 01–09 selesai; halaman terpisahnya kemudian diserap Workspace (ADR-0028). Dicocokkan dengan kode; kriteria di atas tidak diuji ulang satu per satu.

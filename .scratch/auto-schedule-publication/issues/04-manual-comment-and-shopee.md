@@ -2,7 +2,7 @@
 
 **What to build:** setelah main berhasil, komentar dapat dicatat terpisah; Shopee selesai melalui form main+konfirmasi keranjang, tanpa komentar.
 **Blocked by:** 03.
-**Status:** ready-for-agent
+**Status:** resolved (2026-12-24)
 
 ## Vertical slice
 
@@ -33,3 +33,7 @@ Kind-specific validation + transactional persistence → manual union API → di
 ## Tests/QC
 
 Service union cases, each platform date/URL fixtures, no duplicate Unggahan counts; browser staged manual flow with API readback, checkbox validation, result link opens safe rel, accordion narrow width. Close Affiliate-QC tabs. No network test posting.
+
+## Comments
+
+- 2026-12-24: komentar manual serta keranjang Shopee sebagai prasyarat (ADR-0026). Dicocokkan dengan kode; kriteria di atas tidak diuji ulang satu per satu.

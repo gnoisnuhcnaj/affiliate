@@ -2,7 +2,7 @@
 
 **What to build:** satu Start Auto Post menyelesaikan main→comment otomatis; kegagalan komentar dapat di-retry sendiri atau diselesaikan manual tanpa main post duplikat.
 **Blocked by:** 04 dan 05.
-**Status:** ready-for-agent
+**Status:** resolved (2026-12-24)
 
 ## Vertical slice
 
@@ -34,3 +34,7 @@ Verified comment adapter + persistent chain/reconciliation → retry/status API 
 ## Tests/QC
 
 Fakes include queued, published, rejected, network error, duplicate callback/poll, late response, 429, missing time/link. Assert provider call counts/payloads plus persisted outcomes. UI partial/failure/retry/manual/unknown and reload verified via API readback. No real post without separate approval. Don't call capability verified until01 evidence and local adapter tests support it.
+
+## Comments
+
+- 2026-12-24: Threads mengirim root + balasan bersama (ADR-0039); komentar HP lewat ADR-0085; Facebook lewat Buffer tetap manual sesuai keputusan. Dicocokkan dengan kode; kriteria di atas tidak diuji ulang satu per satu.

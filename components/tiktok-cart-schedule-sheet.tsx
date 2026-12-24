@@ -628,7 +628,7 @@ export function TikTokCartSchedulePanel({
                           {item.eligibility === 'device_session_issue' && (
                             <p className="text-xs text-destructive">
                               {getBrokenDeviceSlotIssue(item.deviceSlot, 'TikTok')?.message ??
-                                'Sesi TikTok di HP bermasalah — cek halaman Accounts → Koneksi perangkat.'}
+                                'Sesi TikTok di HP bermasalah — cek halaman Account → Devices.'}
                             </p>
                           )}
 

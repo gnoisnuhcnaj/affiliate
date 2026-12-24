@@ -10,7 +10,7 @@ salah: tanpa error, hanya posting yang tidak mendarat.
 
 **Blocked by:** 01
 
-**Status:** todo
+**Status:** superseded (2026-12-24) — ADR-0035/0036, nama jadi automate-tools
 
 - [ ] Migrasi `0038` **aditif**: `ALTER TABLE "accounts" ADD COLUMN "engine_provider" text DEFAULT 'postnify'`
 - [ ] Kolom `postnify_*` yang ada **dibiarkan** — rename lewat Drizzle jadi `DROP`+`ADD`, dan
@@ -24,3 +24,7 @@ salah: tanpa error, hanya posting yang tidak mendarat.
       PostNify meng-address TikTok tetapi tidak auto-publish (butuh keranjang + musik saat upload)
 - [ ] `API_SERVABLE_PLATFORMS` jadi **turunan** registry, tetap diekspor supaya test yang sudah
       ada tidak perlu ditulis ulang
+
+## Comments
+
+- 2026-12-24: kolom `accounts.engine_provider` ada (`automateTool` di schema). Dicocokkan dengan kode; kriteria di atas tidak diuji ulang satu per satu.

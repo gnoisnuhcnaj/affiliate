@@ -2,7 +2,7 @@
 
 **What to build:** editor mencatat main Threads/Facebook dengan URL/waktu WIB; satu Unggahan tercipta dan shared copy terkunci, sementara komentar tetap belum selesai.
 **Blocked by:** 02.
-**Status:** ready-for-agent
+**Status:** resolved (2026-12-24)
 
 ## Vertical slice
 
@@ -32,3 +32,7 @@ Stage persistence + shared atomic lock → manual service/API → manual dialog 
 ## Tests/QC
 
 Use isolated DB manual tests plus route body contract; race save vs lock (one409), duplicate manual call, failed insert rollback, reload proof. ReUI Stepper keyboard must not mark pending comment completed; inspect actual DOM status and API. Verify left queue filter retains partial work without restyling cards.
+
+## Comments
+
+- 2026-12-24: `lib/publication-manual.ts` dan `lib/publication-stages.ts`. Dicocokkan dengan kode; kriteria di atas tidak diuji ulang satu per satu.

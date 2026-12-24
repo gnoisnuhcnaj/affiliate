@@ -11,7 +11,7 @@ Monitoring.
 
 **Blocked by:** 02, 03
 
-**Status:** in-progress (kode selesai; QC browser menunggu dev server di-host user)
+**Status:** ready-for-human
 
 - [x] Skema `unggahans`: contentId, platform, socialAccountId, linkUpload, uploadedAt (default hari ini, editable), catatan; satu Content boleh banyak Unggahan termasuk repost platform sama (migrasi 0012)
 - [x] Servis tervalidasi: contentId & socialAccountId & linkUpload wajib; platform harus salah satu dari lima; deteksi platform dari host/pola URL; suggestion akun dari handle di URL (override manual tetap bisa)
@@ -22,3 +22,7 @@ Monitoring.
 - [x] Nav "Uploaded" di grup Monitoring; halaman terlindungi auth dashboard seperti halaman lain
 - [x] Test servis di seam PGlite: validasi, dedupe tak-perlu (repost boleh), guard hapus, deteksi platform & suggestion akun
 - [ ] QC browser lolos: daftar unggahan end-to-end (task space Affiliate-QC, tab ditutup semua)
+
+## Comments
+
+- 2026-12-24: kode selesai; tersisa QC browser dengan object storage aktif.

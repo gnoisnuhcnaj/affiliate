@@ -9,7 +9,7 @@ kartu, bukan halaman.
 
 **Blocked by:** 08 — Payload antrean terkelompok per Content
 
-**Status:** ready-for-agent
+**Status:** superseded (2026-12-24) — ADR-0028
 
 - [ ] Komponen resizable shadcn terpasang lewat perintah resmi penambahan komponen, bukan
       dengan menyalin berkas
@@ -32,3 +32,7 @@ kartu, bukan halaman.
       tampilan dengan rincian
 - [ ] `pnpm test` hijau, dan QC browser di task space `Affiliate-QC` dengan assertion DOM —
       tangkapan layar bukan bukti
+
+## Comments
+
+- 2026-12-24: halaman dua panel digantikan Workspace tiga panel (`components/workspace*.tsx`).

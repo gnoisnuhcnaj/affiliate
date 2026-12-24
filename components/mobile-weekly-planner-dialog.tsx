@@ -626,7 +626,7 @@ export function MobileWeeklyPlannerPanel({
             </div>
           ) : !data ? null : data.devices.length === 0 ? (
             <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-              Belum ada HP kantor yang terhubung. Pasangkan perangkat terlebih dahulu di halaman Accounts → Koneksi perangkat.
+              Belum ada HP kantor yang terhubung. Pasangkan perangkat terlebih dahulu di halaman Account → Devices.
             </p>
           ) : (
             <div className={cn('min-h-0 flex-1 overflow-auto rounded-lg border border-border', inline && 'max-h-[74vh]')}>

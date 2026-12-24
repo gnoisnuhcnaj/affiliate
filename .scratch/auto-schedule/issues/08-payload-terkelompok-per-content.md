@@ -7,7 +7,7 @@ menyatukan kembali apa yang sebenarnya satu Content.
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** superseded (2026-12-24) — ADR-0028
 
 - [ ] Satu fungsi murni di `lib/` mengelompokkan baris antrean per Content, diuji tanpa
       database dan tanpa HTTP
@@ -21,3 +21,7 @@ menyatukan kembali apa yang sebenarnya satu Content.
 - [ ] Urutan dalam satu kelompok menaruh status yang butuh tindakan lebih dulu
 - [ ] Spesifikasi OpenAPI diperbarui bersamaan dengan perubahan bentuk respons
 - [ ] `pnpm test` hijau
+
+## Comments
+
+- 2026-12-24: payload per Content kini dibentuk untuk Workspace.

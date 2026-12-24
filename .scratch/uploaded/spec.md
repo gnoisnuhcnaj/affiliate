@@ -1,6 +1,6 @@
 # Spec: Fitur Uploaded — Tracking Konten Produksi & Metrik Unggahan
 
-Status: ready-for-agent
+Status: ready-for-human
 
 ## Problem Statement
 
@@ -183,3 +183,7 @@ Fitur **Uploaded**: pipeline dua dunia yang saling terhubung.
   hindari sinonim terdaftar ("Materi", "post", dsb.).
 - Keputusan koeksis Content vs Foto/Koleksi didokumentasikan di ADR-0006.
 - Pengembangan dilakukan di worktree `feat/uploaded` (branch sama), basis d391786.
+
+## Comments
+
+- 2026-12-24: kode semua tiket selesai; yang tersisa hanya QC browser tiket 04–06 dengan object storage aktif.

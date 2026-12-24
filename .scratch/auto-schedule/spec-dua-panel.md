@@ -1,6 +1,6 @@
 # Spec: /auto-schedule dua panel (daftar Content + rincian)
 
-Status: ready-for-agent
+Status: superseded (2026-12-24) — ADR-0028
 
 Melanjutkan [spec.md](./spec.md) — fitur Antrean Auto Schedule yang sudah jalan. Spec ini
 hanya mencakup **perombakan tampilan dan pembentukan antrean**. Hal yang tidak disebut di
@@ -266,3 +266,7 @@ tempat yang wajar untuk memperlihatkan bahwa antrean menumpuk di satu platform.
 **Mengapa pengelompokan dilakukan di server.** Selain bisa diuji, ia juga mengurangi
 pekerjaan klien: satu Content dengan tiga platform tujuan dikirim sekali sebagai satu
 kelompok, bukan tiga baris yang harus disatukan kembali di browser.
+
+## Comments
+
+- 2026-12-24: halaman `/auto-schedule` dua panel digantikan Workspace tiga panel.

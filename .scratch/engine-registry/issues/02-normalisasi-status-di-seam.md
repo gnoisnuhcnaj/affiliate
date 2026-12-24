@@ -8,7 +8,7 @@
 Alasannya: `'PUBLISHED'` saat ini dibandingkan di empat tempat. Provider #2 akan butuh empat edit
 terkoordinasi, bukan satu file — persis kebocoran yang ADR-0022 predicts untuk kasus ini.
 
-**Status:** todo
+**Status:** superseded (2026-12-24) — ADR-0035/0036, nama jadi automate-tools
 
 - [ ] Mapping di `lib/engines/postnify.ts`: `PUBLISHED`→`published`, `QUEUE`→`queued`,
       `FAILED`/`ERROR`→`failed`
@@ -27,3 +27,7 @@ Kalau mapping-nya salah, baris **terjebak di `progress` selamanya tanpa error** 
 melihat "in flight" dan tidak ada apa-apa lagi, perbaikannya edit DB manual. Tidak ada yang gagal
 dengan keras. Karena itu jangan digabung dengan refactor lain, dan `git bisect` harus bisa
 mengisolasinya.
+
+## Comments
+
+- 2026-12-24: `AutomateToolPostStatus` tertutup, status asing menjadi `unknown`. Dicocokkan dengan kode; kriteria di atas tidak diuji ulang satu per satu.

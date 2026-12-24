@@ -8,7 +8,7 @@ Content × platform.
 
 **Blocked by:** 10 — Dua panel: daftar Content dan panel rincian
 
-**Status:** ready-for-agent
+**Status:** superseded (2026-12-24) — ADR-0028, ADR-0030
 
 - [ ] Filter di kepala panel kiri membatasi daftar ke Perlu Tindakan, Dikirim, Selesai, atau
       Semua
@@ -21,3 +21,7 @@ Content × platform.
 - [ ] Baris gagal menampilkan alasannya di panel rincian, bukan tersembunyi
 - [ ] Tautan hasil unggahan tampil di panel rincian begitu baris selesai
 - [ ] `pnpm test` hijau, dan QC browser di task space `Affiliate-QC` dengan assertion DOM
+
+## Comments
+
+- 2026-12-24: filter dan aksi kini berada di panel Workspace.

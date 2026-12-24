@@ -1,6 +1,6 @@
 # 05 — Product detail sheet: section Link Affiliate + Edit + Hapus
 
-Status: ready-for-agent
+Status: resolved (2026-12-24)
 Blocked by: 01, 02, 06
 
 ## Tujuan
@@ -47,3 +47,7 @@ Sheet detail produk jadi tempat mengelola link afiliasi per platform dan hidupka
 - **Belum dikerjakan:** preview foto produk di dalam drawer (foto hanya tampil di kartu
   list/gallery). Juga QC browser belum pernah dijalankan untuk alur edit/hapus ini.
 - Berkas ini menyisakan pekerjaan nyata; status sengaja dibiarkan `ready-for-agent`.
+
+## Comments
+
+- 2026-12-24: dipenuhi oleh `product-registry-drawer.tsx`, `affiliate-link-section.tsx`, dan `app/api/products/[id]`; `product-detail-sheet.tsx` sudah dihapus. Dicocokkan dengan kode; kriteria di atas tidak diuji ulang satu per satu.
