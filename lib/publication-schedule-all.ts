@@ -15,6 +15,7 @@ import { BUSINESS_TIMEZONE } from './day-window'
 import { getBrokenDeviceSlotIssue, type AccountDeviceSlotSummary } from './device-slot-types'
 import { dispatchQueueMain } from './provider-dispatch'
 import { usesMobileMcpForRow } from './publication-dispatch'
+import { getOrCreatePublication } from './publication-draft'
 import {
   DEVICE_SCHEDULE_BUFFER_MINUTES,
   findConflictingDeviceEntry,
@@ -335,6 +336,10 @@ export async function scheduleAllPlatformsForContent(
       }
     }
   }
+
+  // The planner calls a Content ready from the rendered caption template, before anyone
+  // opened it in the Workspace. Create that same default draft here so dispatch can read it.
+  await getOrCreatePublication(db, content.id)
 
   const prepared: Array<{
     platform: (typeof SCHEDULE_ALL_PLATFORM_ORDER)[number]

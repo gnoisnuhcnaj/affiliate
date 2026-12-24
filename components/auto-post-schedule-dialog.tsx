@@ -110,7 +110,7 @@ export function AutoPostScheduleDialog({ target, onClose, onSubmitted }: {
       contentId: entry.contentId,
       contentCode: entry.contentCode,
       accountId: data.account.id,
-      accountUsername: data.account.username,
+      accountUsername: data.account.identity,
       platform: data.account.platform,
       scheduledAt: entry.scheduledAt,
       status: entry.status,
@@ -153,12 +153,11 @@ export function AutoPostScheduleDialog({ target, onClose, onSubmitted }: {
       const currentKey =
         target.kind === 'comment' ? `comment:${target.queueId}` : target.queueId
       const conflict = findConflictingDeviceEntry(iso, activeDeviceEntries, currentKey, {
-        currentUsername: data.account.username,
+        currentUsername: data.account.identity,
       })
       if (conflict) {
         const conflictHandle = conflict.accountUsername.replace(/^@+/, '')
-        const sameAccount =
-          conflictHandle.toLowerCase() === data.account.username.trim().replace(/^@+/, '').toLowerCase()
+        const sameAccount = conflictHandle.toLowerCase() === data.account.identity
         setScheduleError(
           sameAccount
             ? `Jam ini bentrok di ${data.device.name} dengan @${conflictHandle} (${conflict.platform} · ${timeFormatter.format(new Date(conflict.scheduledAt))} WIB). Beri jeda minimal ${DEVICE_SCHEDULE_BUFFER_MINUTES} menit.`
@@ -330,7 +329,7 @@ export function AutoPostScheduleDialog({ target, onClose, onSubmitted }: {
                   variant="outline"
                   disabled={saving}
                   onClick={() => {
-                    const nextIso = findNextAvailableDeviceSlot(activeDeviceEntries, data.account.username, {
+                    const nextIso = findNextAvailableDeviceSlot(activeDeviceEntries, data.account.identity, {
                       currentQueueId: target.queueId,
                     })
                     chooseDate(businessDayKey(nextIso))
@@ -346,7 +345,7 @@ export function AutoPostScheduleDialog({ target, onClose, onSubmitted }: {
                   const slotMs = Date.parse(`${date}T${slot}:00+07:00`)
                   const slotConflict = Number.isFinite(slotMs)
                     ? findConflictingDeviceEntry(new Date(slotMs).toISOString(), activeDeviceEntries, target.queueId, {
-                        currentUsername: data.account.username,
+                        currentUsername: data.account.identity,
                       })
                     : null
                   return (

@@ -48,6 +48,7 @@ import {
   type MobileWeeklyPlannerResponse,
   type SimulatedBatchItem,
   type SkippedBatchItem,
+  type WeeklyPlannerCandidate,
   type WeeklyPlannerCellItem,
   type WeeklyPlannerHourBlock,
 } from '@/lib/mobile-weekly-planner-shared'
@@ -71,6 +72,14 @@ const PLATFORM_LABELS: Record<string, string> = {
 
 function platformDisplayName(platform: string): string {
   return PLATFORM_LABELS[platform.toLowerCase()] ?? platform
+}
+
+/** One Content's platforms may be spread over several phones; match any of them. */
+function candidateUsesDevice(candidate: WeeklyPlannerCandidate, deviceId: string): boolean {
+  return (
+    candidate.deviceId === deviceId ||
+    Object.values(candidate.platformDeviceIds ?? {}).includes(deviceId)
+  )
 }
 
 type StatusBadgeVariant =
@@ -254,7 +263,7 @@ export function MobileWeeklyPlannerPanel({
         payload.candidates
           .filter(
             (c) =>
-              c.ready && (activeDeviceFilter === 'all' || c.deviceId === activeDeviceFilter),
+              c.ready && (activeDeviceFilter === 'all' || candidateUsesDevice(c, activeDeviceFilter)),
           )
           .map((c) => c.contentId),
       )
@@ -364,7 +373,7 @@ export function MobileWeeklyPlannerPanel({
   const filteredCandidates = useMemo(() => {
     const all = data?.candidates ?? []
     if (deviceFilter === 'all') return all
-    return all.filter((c) => c.deviceId === deviceFilter)
+    return all.filter((c) => candidateUsesDevice(c, deviceFilter))
   }, [data, deviceFilter])
 
   const readyFilteredCandidates = useMemo(
@@ -401,7 +410,7 @@ export function MobileWeeklyPlannerPanel({
     if (nextDevice !== 'all') {
       const visibleIds = new Set(
         (data?.candidates ?? [])
-          .filter((c) => c.ready && c.deviceId === nextDevice)
+          .filter((c) => c.ready && candidateUsesDevice(c, nextDevice))
           .map((c) => c.contentId),
       )
       setSelectedIds((prev) => {
@@ -852,7 +861,11 @@ export function MobileWeeklyPlannerPanel({
                                                         title={item.deviceName}
                                                       >
                                                         <SmartphoneIcon className="size-3 shrink-0" aria-hidden="true" />
-                                                        <span className="truncate">{item.deviceName}</span>
+                                                        <span className="truncate">
+                                                          {block.items.some((other) => other.contentId !== item.contentId)
+                                                            ? `${item.contentCode ?? item.contentId} · ${item.deviceName}`
+                                                            : item.deviceName}
+                                                        </span>
                                                       </span>
                                                       {itemStatus && (
                                                         <Badge variant={itemStatus.variant} size="xs" className="shrink-0 gap-1">

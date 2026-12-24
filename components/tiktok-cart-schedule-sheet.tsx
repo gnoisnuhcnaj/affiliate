@@ -41,7 +41,13 @@ import {
 } from '@/lib/tiktok-cart-scheduling-shared'
 import { formatWibStamp } from '@/lib/wib-time'
 
-function defaultScheduleDraft(): { date: string; time: string } {
+function defaultScheduleDraft(item: PendingTikTokCartItem): { date: string; time: string } {
+  // An already scheduled job starts from its own time, so "Geser Jam" never moves it unasked.
+  const scheduledMs = item.activeJob?.status === 'scheduled' ? Date.parse(item.activeJob.scheduledAt) : NaN
+  if (Number.isFinite(scheduledMs)) {
+    const wib = new Date(scheduledMs + 7 * 60 * 60_000).toISOString()
+    return { date: wib.slice(0, 10), time: wib.slice(11, 16) }
+  }
   return {
     date: businessDateToday(),
     time: '10:00',
@@ -237,7 +243,7 @@ export function TikTokCartSchedulePanel({
     try {
       let scheduledAt: string | undefined
       if (!useSmartSlot) {
-        const draft = scheduleDrafts[item.unggahanId] ?? defaultScheduleDraft()
+        const draft = scheduleDrafts[item.unggahanId] ?? defaultScheduleDraft(item)
         if (!draft.date || !draft.time) {
           toast.error('Pilih tanggal dan jam WIB atau klik Blok Kosong Otomatis')
           return
@@ -342,7 +348,7 @@ export function TikTokCartSchedulePanel({
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-start justify-between gap-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
         <div className="min-w-0 space-y-1">
           {inline && (
             <p className="text-sm text-muted-foreground">
@@ -493,7 +499,7 @@ export function TikTokCartSchedulePanel({
                     </p>
                   ) : (
                     filteredReadyItems.map((item) => {
-                      const draft = scheduleDrafts[item.unggahanId] ?? defaultScheduleDraft()
+                      const draft = scheduleDrafts[item.unggahanId] ?? defaultScheduleDraft(item)
                       const isBusy = busyId === item.unggahanId || batchBusy
                       const hasScheduled = item.activeJob?.status === 'scheduled'
                       const scheduledJob = hasScheduled ? item.activeJob : null

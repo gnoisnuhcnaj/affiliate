@@ -48,7 +48,7 @@ describe('getPublicationCalendar', () => {
     await ensureStages(db, 'queue-other-account', 'threads')
     await db.update(autoScheduleStages).set({ scheduledAt: future, status: 'progress', providerId: 'buffer', providerAccountId: 'channel', bufferConnectionId: otherConnectionId }).where(and(eq(autoScheduleStages.queueId, 'queue-other-account'), eq(autoScheduleStages.kind, 'main')))
     const result = await getPublicationCalendar(db, 'queue-a', '2099-11')
-    expect(result).toEqual({ account: { id: accountId, username: 'calendar', platform: 'threads' }, entries: [{ queueId: 'queue-a', contentId: 'in-month', contentCode: '001-C', scheduledAt: future, status: 'progress', thumbnailUrl: '/photos/cover.jpg' }] })
+    expect(result).toEqual({ account: { id: accountId, username: 'calendar', identity: 'calendar', platform: 'threads' }, entries: [{ queueId: 'queue-a', contentId: 'in-month', contentCode: '001-C', scheduledAt: future, status: 'progress', thumbnailUrl: '/photos/cover.jpg' }] })
     // The same account and channel on a different pinned connection cannot leak into this calendar.
     await db.update(autoScheduleStages).set({ bufferConnectionId: otherConnectionId }).where(eq(autoScheduleStages.queueId, 'queue-a'))
     expect((await getPublicationCalendar(db, 'queue-a', '2099-11'))?.entries).toEqual([])

@@ -40,7 +40,7 @@ import {
 import { getQueueRow } from './api-auto-schedule'
 import { createUnggahan, normalizePostUrl, updateUnggahan } from './api-unggahan'
 import { recordSnapshot } from './api-unggahan-metrics'
-import { normalizeUsername } from './auto-schedule'
+import { accountIdentityKey, normalizeUsername } from './auto-schedule'
 import { readAuthJson } from './auth/request-security'
 import type { MobileExecutionState, SubmissionSnapshot } from './buffer-recovery-types'
 import {
@@ -560,6 +560,7 @@ export async function pollDueMobileUploadJobs(
             attemptNumber: autoScheduleStages.attemptNumber,
             submissionSnapshot: autoScheduleStages.submissionSnapshot,
             username: accounts.username,
+            groupName: accounts.groupName,
             accountArchivedAt: accounts.archivedAt,
             tiktokCartStatus: accounts.tiktokCartStatus,
             createdAt: autoScheduleStages.createdAt,
@@ -591,6 +592,7 @@ export async function pollDueMobileUploadJobs(
             executionState: tiktokCartJobs.executionState,
             createdAt: tiktokCartJobs.createdAt,
             username: accounts.username,
+            groupName: accounts.groupName,
             accountArchivedAt: accounts.archivedAt,
             tiktokCartStatus: accounts.tiktokCartStatus,
             linkUpload: unggahans.linkUpload,
@@ -640,7 +642,9 @@ export async function pollDueMobileUploadJobs(
           const isCommentStage = candidate.stageKind === 'comment'
           const attemptKind = isCommentStage ? 'comment' : 'main'
           const execJobKind = isCommentStage ? ('mobile_comment' as const) : ('content_upload' as const)
+          // `identity` is the handle the phone switches to; hour blocks belong to the group.
           const identity = normalizeUsername(candidate.username)
+          const blockIdentity = accountIdentityKey(candidate)
           const slot = lookupDeviceSlot(slotMap, {
             id: candidate.accountId,
             platform: candidate.platform,
@@ -679,7 +683,7 @@ export async function pollDueMobileUploadJobs(
 
           const missedMessage = checkMissedScheduleWindow(
             candidate.scheduledAt!,
-            identity,
+            blockIdentity,
             activeDeviceEntries,
             now,
           )
@@ -821,7 +825,7 @@ export async function pollDueMobileUploadJobs(
                 caption: candidate.queueCaption,
                 deviceId: freshDevice.id,
                 slotNumber: slot.slotNumber,
-                identityUsername: identity,
+                identityUsername: blockIdentity,
               }),
               reply: commentBody,
               execution,
@@ -914,7 +918,7 @@ export async function pollDueMobileUploadJobs(
               caption: candidate.queueCaption,
               deviceId: freshDevice.id,
               slotNumber: slot.slotNumber,
-              identityUsername: identity,
+              identityUsername: blockIdentity,
             }),
             ...(bundledComment ? { reply: bundledComment } : {}),
             execution,
@@ -992,6 +996,7 @@ export async function pollDueMobileUploadJobs(
         const cartJob = item.data
         if (cartJob.executionState) continue
         const identity = normalizeUsername(cartJob.username)
+        const blockIdentity = accountIdentityKey(cartJob)
         const slot = lookupDeviceSlot(slotMap, {
           id: cartJob.accountId,
           platform: 'tiktok',
@@ -1045,7 +1050,7 @@ export async function pollDueMobileUploadJobs(
 
         const missedMessage = checkMissedScheduleWindow(
           cartJob.scheduledAt,
-          identity,
+          blockIdentity,
           activeDeviceEntries,
           now,
         )
@@ -1801,6 +1806,15 @@ export async function completeMobileUploadJob(
     if (!row) throw new WorkspaceNotFoundError('Baris antrean tidak ditemukan')
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${row.id}))`)
 
+    // The snapshot's `identityUsername` may be a group label; session health and
+    // execution logs must carry the handle that was actually used on the phone.
+    const [account] = await tx
+      .select({ username: accounts.username })
+      .from(accounts)
+      .where(eq(accounts.id, row.accountId))
+      .limit(1)
+    const accountHandle = account?.username ?? ''
+
     const nextSnapshot: SubmissionSnapshot = {
       ...stage.submissionSnapshot!,
       execution: null,
@@ -1885,7 +1899,7 @@ export async function completeMobileUploadJob(
           contentId: row.contentId,
           contentCode: contentMeta?.contentCode ?? null,
           platform: row.platform,
-          accountUsername: nextSnapshot.identityUsername ?? '',
+          accountUsername: accountHandle,
           scheduledAt: stage.scheduledAt,
           startedAt: execution.claimedAt,
           now,
@@ -1896,7 +1910,7 @@ export async function completeMobileUploadJob(
           workspaceId: scope.workspaceId,
           deviceId: freshDevice.id,
           accountId: row.accountId,
-          accountUsername: nextSnapshot.identityUsername ?? '',
+          accountUsername: accountHandle,
           platform: row.platform,
           outcome: 'published',
           nowIso,
@@ -1961,7 +1975,7 @@ export async function completeMobileUploadJob(
         contentId: row.contentId,
         contentCode: contentMeta?.contentCode ?? null,
         platform: row.platform,
-        accountUsername: nextSnapshot.identityUsername ?? '',
+        accountUsername: accountHandle,
         scheduledAt: stage.scheduledAt,
         startedAt: execution.claimedAt,
         now,
@@ -1974,7 +1988,7 @@ export async function completeMobileUploadJob(
         workspaceId: scope.workspaceId,
         deviceId: freshDevice.id,
         accountId: row.accountId,
-        accountUsername: nextSnapshot.identityUsername ?? '',
+        accountUsername: accountHandle,
         platform: row.platform,
         outcome: input.outcome,
         failureCode,
@@ -2195,7 +2209,7 @@ export async function completeMobileUploadJob(
             contentId: row.contentId,
             contentCode: contentMeta?.contentCode ?? null,
             platform: row.platform,
-            accountUsername: nextSnapshot.identityUsername ?? '',
+            accountUsername: accountHandle,
             scheduledAt: stage.scheduledAt,
             startedAt: execution.claimedAt,
             now,
@@ -2281,7 +2295,7 @@ export async function completeMobileUploadJob(
             contentId: row.contentId,
             contentCode: contentMeta?.contentCode ?? null,
             platform: row.platform,
-            accountUsername: nextSnapshot.identityUsername ?? '',
+            accountUsername: accountHandle,
             scheduledAt: stage.scheduledAt,
             startedAt: execution.claimedAt,
             now,
@@ -2304,7 +2318,7 @@ export async function completeMobileUploadJob(
         contentId: row.contentId,
         contentCode: contentMeta?.contentCode ?? null,
         platform: row.platform,
-        accountUsername: nextSnapshot.identityUsername ?? '',
+        accountUsername: accountHandle,
         scheduledAt: stage.scheduledAt,
         startedAt: execution.claimedAt,
         now,
@@ -2315,7 +2329,7 @@ export async function completeMobileUploadJob(
         workspaceId: scope.workspaceId,
         deviceId: freshDevice.id,
         accountId: row.accountId,
-        accountUsername: nextSnapshot.identityUsername ?? '',
+        accountUsername: accountHandle,
         platform: row.platform,
         outcome: 'published',
         nowIso,
@@ -2385,7 +2399,7 @@ export async function completeMobileUploadJob(
       contentId: row.contentId,
       contentCode: failedContentMeta?.contentCode ?? null,
       platform: row.platform,
-      accountUsername: nextSnapshot.identityUsername ?? '',
+      accountUsername: accountHandle,
       scheduledAt: stage.scheduledAt,
       startedAt: execution.claimedAt,
       now,
@@ -2398,7 +2412,7 @@ export async function completeMobileUploadJob(
       workspaceId: scope.workspaceId,
       deviceId: freshDevice.id,
       accountId: row.accountId,
-      accountUsername: nextSnapshot.identityUsername ?? '',
+      accountUsername: accountHandle,
       platform: row.platform,
       outcome: input.outcome,
       failureCode,

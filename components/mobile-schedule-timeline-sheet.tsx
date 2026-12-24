@@ -327,8 +327,8 @@ export function MobileScheduleTimelinePanel({
                               <span className="font-medium">
                                 {item.contentCode ?? item.contentId ?? item.targetId}
                               </span>
-                              <span className="text-xs capitalize text-muted-foreground">
-                                {item.platform} · @{item.accountUsername}
+                              <span className="text-xs text-muted-foreground">
+                                <span className="capitalize">{item.platform}</span> · @{item.accountUsername}
                               </span>
                             </div>
                             <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">

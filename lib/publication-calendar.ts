@@ -8,6 +8,7 @@ import {
   contents,
   tiktokCartJobs,
 } from '@/db/schema'
+import { accountIdentityKey } from './auto-schedule'
 import { mediaKindFor, mediaProxyUrl } from './photos'
 import { usesMobileMcpForRow } from './publication-dispatch'
 import {
@@ -43,6 +44,7 @@ export async function getPublicationCalendar(
     .select({
       id: accounts.id,
       username: accounts.username,
+      groupName: accounts.groupName,
       platform: accounts.platform,
       providerId: accounts.automateTool,
       integrationId: accounts.postnifyIntegrationId,
@@ -103,7 +105,7 @@ export async function getPublicationCalendar(
       .orderBy(autoScheduleStages.scheduledAt)
 
     return {
-      account: { id: account.id, username: account.username, platform: account.platform },
+      account: { id: account.id, username: account.username, identity: accountIdentityKey(account), platform: account.platform },
       entries: rows.map((row) => {
         const cover = row.filename && mediaKindFor(row.filename) === 'photo' ? row.filename : row.slideFilename && mediaKindFor(row.slideFilename) === 'photo' ? row.slideFilename : null
         return {
@@ -152,6 +154,7 @@ export async function getPublicationCalendar(
         contentCode: contents.contentCode,
         accountId: accounts.id,
         accountUsername: accounts.username,
+        accountGroupName: accounts.groupName,
         platform: autoScheduleQueue.platform,
         scheduledAt: autoScheduleStages.scheduledAt,
         status: autoScheduleStages.status,
@@ -179,6 +182,7 @@ export async function getPublicationCalendar(
         contentCode: contents.contentCode,
         accountId: accounts.id,
         accountUsername: accounts.username,
+        accountGroupName: accounts.groupName,
         scheduledAt: tiktokCartJobs.scheduledAt,
         status: tiktokCartJobs.status,
       })
@@ -200,7 +204,7 @@ export async function getPublicationCalendar(
       contentId: row.contentId,
       contentCode: row.contentCode,
       accountId: row.accountId,
-      accountUsername: row.accountUsername,
+      accountUsername: accountIdentityKey({ username: row.accountUsername, groupName: row.accountGroupName }),
       platform: row.platform,
       scheduledAt: row.scheduledAt!,
       status: row.status,
@@ -211,7 +215,7 @@ export async function getPublicationCalendar(
       contentId: row.contentId,
       contentCode: row.contentCode,
       accountId: row.accountId,
-      accountUsername: row.accountUsername,
+      accountUsername: accountIdentityKey({ username: row.accountUsername, groupName: row.accountGroupName }),
       platform: 'tiktok',
       scheduledAt: row.scheduledAt,
       status: row.status,
@@ -220,7 +224,7 @@ export async function getPublicationCalendar(
   ].sort((a, b) => Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt))
 
   return {
-    account: { id: account.id, username: account.username, platform: account.platform },
+    account: { id: account.id, username: account.username, identity: accountIdentityKey(account), platform: account.platform },
     entries: ownRows.map((row) => {
       const cover = row.filename && mediaKindFor(row.filename) === 'photo' ? row.filename : row.slideFilename && mediaKindFor(row.slideFilename) === 'photo' ? row.slideFilename : null
       return {

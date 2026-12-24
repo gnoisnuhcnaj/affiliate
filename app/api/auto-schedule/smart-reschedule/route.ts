@@ -5,6 +5,7 @@ import { accounts, autoScheduleStages } from '@/db/schema'
 import { getQueueRow } from '@/lib/api-auto-schedule'
 import { requirePagePermission } from '@/lib/api-auth-middleware'
 import { sameOriginMutation } from '@/lib/auth/request-security'
+import { accountIdentityKey } from '@/lib/auto-schedule'
 import { dispatchQueueComment, dispatchQueueMain } from '@/lib/provider-dispatch'
 import { findNextAvailableDeviceSlot } from '@/lib/publication-scheduling'
 import { listActiveDeviceScheduleEntries, scheduleTikTokCartJob } from '@/lib/tiktok-cart-scheduling'
@@ -84,7 +85,7 @@ export async function POST(request: Request) {
     const nextIso = deviceSlot
       ? findNextAvailableDeviceSlot(
           await listActiveDeviceScheduleEntries(db, deviceSlot.deviceId),
-          account.username,
+          accountIdentityKey(account),
           { currentQueueId: effectiveKind === 'comment' ? `comment:${queueId}` : queueId },
         )
       : new Date(Date.now() + 15 * 60_000).toISOString()

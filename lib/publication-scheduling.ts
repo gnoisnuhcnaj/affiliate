@@ -54,6 +54,8 @@ function wibClockHourStartMs(utcMs: number): number {
 export interface PublicationCalendarAccount {
   id: string
   username: string
+  /** Group key (or handle when ungrouped) that owns 1-hour blocks on a phone. */
+  identity: string
   platform: string
 }
 

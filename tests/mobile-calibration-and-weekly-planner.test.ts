@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { createTestDb } from './helpers/test-db'
 import {
@@ -615,6 +616,25 @@ describe('Item 4: Multi-HP weekly visual grid and batch content planner', () => 
       blockStartAt: new Date('2099-12-05T11:00:00+07:00').toISOString(),
       platformCount: 2,
     })
+  })
+
+  it('schedules a ready Content whose shared draft was never opened in the Workspace', async () => {
+    const db = await createTestDb()
+    const fixture = await seedPlannerFixture(db)
+    const contentId = await fixture.createReadyContent('401-R', '@akun_gamma')
+    await db.delete(autoSchedulePublications).where(eq(autoSchedulePublications.contentId, contentId))
+
+    const input = { contentIds: [contentId], startDate: '2099-12-05', now: fixture.nowMs }
+    expect((await previewWeeklyBatchPlan(db, input)).planned).toHaveLength(1)
+    const committed = await commitWeeklyBatchPlan(db, input)
+
+    expect(committed.failed).toEqual([])
+    expect(committed.scheduled).toHaveLength(1)
+    const [draft] = await db
+      .select()
+      .from(autoSchedulePublications)
+      .where(eq(autoSchedulePublications.contentId, contentId))
+    expect(draft?.caption).toContain('Serum Cica')
   })
 
   it('excludes completed stages outside the requested 7-day window from blocks while preserving active future collisions', async () => {
