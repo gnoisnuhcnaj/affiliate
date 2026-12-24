@@ -243,6 +243,7 @@ describe('Paket C — Auto-Switch Profile, Pop-up Guard, Humanized Micro-Jitter,
         if (tool === 'mobile_list_apps') {
           return { content: [{ type: 'text', text: JSON.stringify(['com.instagram.android']) }] }
         }
+        if (tool === 'mobile_launch_app') screenIdx = 0
         if (tool === 'mobile_list_elements_on_screen') {
           const payload = screens[Math.min(screenIdx, screens.length - 1)]!
           screenIdx += 1

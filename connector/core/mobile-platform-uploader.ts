@@ -731,6 +731,20 @@ function detectAccountMismatch(
   return [...handles][0] ?? null
 }
 
+const INSTAGRAM_PROFILE_TITLE_PATTERN = /com\.instagram\.android:id\/action_bar_title\b/i
+
+function extractInstagramTitleHandle(elements: readonly ScreenElement[]): string | null {
+  // Other screens reuse the title node for words such as "Reels", so require the profile page.
+  const onProfile = elements.some(
+    (el) =>
+      /profile_header|profile_tab_icon_view/i.test(el.identifier) && !/row_feed/i.test(el.identifier),
+  )
+  if (!onProfile) return null
+  const title = elements.find((el) => INSTAGRAM_PROFILE_TITLE_PATTERN.test(el.identifier))
+  const candidate = (title?.text.trim() || title?.label.trim() || '').replace(/^@/, '').toLowerCase()
+  return /^[a-z0-9._]{2,30}$/.test(candidate) && candidate !== 'instagram' ? candidate : null
+}
+
 const PLATFORM_URL_PATTERNS: Record<ClaimedMobileUploadJob['platform'], RegExp> = {
   tiktok: /https?:\/\/(?:[\w-]+\.)?(?:tiktok\.com|tiktokv\.com)\/\S+/i,
   instagram: /https?:\/\/(?:[\w-]+\.)?instagram\.com\/\S+/i,
@@ -1141,6 +1155,7 @@ function findProfileTab(
   elements: readonly ScreenElement[],
   platform?: CalibrationPlatform,
   calibration?: MobileCalibrationConfig,
+  exactOnly = false,
 ): ScreenElement | null {
   if (platform && calibration) {
     const overrides = compileRoleOverrideMatchers(calibration, platform, 'profileTab')
@@ -1166,7 +1181,7 @@ function findProfileTab(
       /^(?:profil|profile|saya|me|you|akun)$/i.test(element.text.trim()) ||
       /^buka\s+profil$/i.test(element.label.trim()),
   )
-  return exactTab ?? findElement(candidates, PROFILE_TAB_PATTERNS)
+  return exactTab ?? (exactOnly ? null : findElement(candidates, PROFILE_TAB_PATTERNS))
 }
 
 function findProfilePostTile(elements: readonly ScreenElement[]): ScreenElement | null {
@@ -1659,7 +1674,15 @@ export function createDefaultMobileMcpUploadDriver(
     | { ok: true; elements: ScreenElement[]; switched: boolean }
     | { ok: false; elements: ScreenElement[]; mismatchedHandle: string }
   > {
-    const initialMismatch = detectAccountMismatch(initialElements, expectedUsername)
+    const expectedHandle = expectedUsername.trim().replace(/^@+/, '').toLowerCase()
+    const findMismatch = (list: readonly ScreenElement[], username: string): string | null => {
+      if (platform !== 'instagram') return detectAccountMismatch(list, username)
+      // Instagram shows the active handle without "@" in the profile title.
+      const active = extractInstagramTitleHandle(list)
+      if (active) return active === expectedHandle ? null : active
+      return detectAccountMismatch(list, username)
+    }
+    const initialMismatch = findMismatch(initialElements, expectedUsername)
     if (!initialMismatch) {
       return { ok: true, elements: initialElements, switched: false }
     }
@@ -1677,6 +1700,7 @@ export function createDefaultMobileMcpUploadDriver(
       findElement(list, [
         ...switcherPatterns,
         new RegExp(`@${escapedMismatch}\\b`),
+        ...(platform === 'instagram' ? [INSTAGRAM_PROFILE_TITLE_PATTERN] : []),
       ])
 
     let switcherTrigger = findSwitcherTrigger(elements)
@@ -1687,7 +1711,7 @@ export function createDefaultMobileMcpUploadDriver(
         if (!tapProfile.isError) {
           await stepPause(signal)
           elements = await inspectScreen(serial, signal)
-          const postProfileMismatch = detectAccountMismatch(elements, expectedUsername)
+          const postProfileMismatch = findMismatch(elements, expectedUsername)
           if (!postProfileMismatch) {
             return { ok: true, elements, switched: true }
           }
@@ -1722,11 +1746,51 @@ export function createDefaultMobileMcpUploadDriver(
     await stepPause(signal)
     elements = await inspectScreen(serial, signal)
 
-    const remainingMismatch = detectAccountMismatch(elements, expectedUsername)
+    const remainingMismatch = findMismatch(elements, expectedUsername)
     if (remainingMismatch) {
       return { ok: false, elements, mismatchedHandle: remainingMismatch }
     }
     return { ok: true, elements, switched: true }
+  }
+
+  /**
+   * Home feeds never show who is logged in, so read it from the Profile tab and switch when the
+   * phone's other slot is active (ADR-0081). An unreadable handle is not treated as a mismatch.
+   */
+  async function confirmActiveAccount(
+    job: ClaimedMobileUploadJob,
+    packageName: string,
+    calibration: MobileCalibrationConfig | undefined,
+    signal?: AbortSignal,
+  ): Promise<{ ok: true } | { ok: false; mismatchedHandle: string }> {
+    // Facebook only exposes a display name, which cannot be compared with the registry handle.
+    if (stepDelayMs <= 0 || job.platform === 'facebook') return { ok: true }
+    await invokeTool(job.deviceSerial, 'mobile_terminate_app', { packageName }, signal).catch(() => {})
+    await delay(800, signal)
+    const launched = await invokeTool(job.deviceSerial, 'mobile_launch_app', { packageName }, signal)
+    if (launched.isError) return { ok: true }
+    await waitAtLeast(4500, signal)
+    let elements = await inspectScreen(job.deviceSerial, signal)
+    if (elements.some((el) => /popup_banner_image/i.test(el.identifier))) {
+      await invokeTool(job.deviceSerial, 'mobile_press_button', { button: 'BACK' }, signal).catch(() => {})
+      await waitAtLeast(1500, signal)
+      elements = await inspectScreen(job.deviceSerial, signal)
+    }
+    const profileTab = findProfileTab(elements, job.platform, calibration, true)
+    if (!profileTab) return { ok: true }
+    const tapped = await tapElement(job.deviceSerial, profileTab, signal)
+    if (tapped.isError) return { ok: true }
+    await waitAtLeast(2500, signal)
+    elements = await inspectScreen(job.deviceSerial, signal)
+    const check = await ensureTargetAccountActive(
+      job.deviceSerial,
+      job.expectedUsername,
+      elements,
+      signal,
+      job.platform,
+      calibration,
+    )
+    return check.ok ? { ok: true } : { ok: false, mismatchedHandle: check.mismatchedHandle }
   }
 
   async function waitUntilElement<T>(
@@ -2552,6 +2616,14 @@ export function createDefaultMobileMcpUploadDriver(
             failureMessage: 'Link postingan TikTok tidak valid untuk pasang keranjang susulan',
           }
         }
+        const activeAccount = await confirmActiveAccount(job, packageName, calibration, signal)
+        if (!activeAccount.ok) {
+          return withScreenshot(
+            'failed',
+            'account_switch_failed',
+            `Gagal pindah profil ke @${job.expectedUsername} (masih aktif @${activeAccount.mismatchedHandle}) — pastikan akun sudah login di Slot HP`,
+          )
+        }
         const openRes = await invokeTool(
           job.deviceSerial,
           'mobile_open_url',
@@ -2807,6 +2879,14 @@ export function createDefaultMobileMcpUploadDriver(
             `Aplikasi ${job.platform} belum terpasang di perangkat ${job.deviceName}`,
           )
         }
+        const activeAccount = await confirmActiveAccount(job, packageName, calibration, signal)
+        if (!activeAccount.ok) {
+          return withScreenshot(
+            'failed',
+            'account_switch_failed',
+            `Gagal pindah profil ke @${job.expectedUsername} (masih aktif @${activeAccount.mismatchedHandle}) — pastikan akun sudah login di Slot HP`,
+          )
+        }
         const openRes = await invokeTool(
           job.deviceSerial,
           'mobile_open_url',
@@ -2955,6 +3035,14 @@ export function createDefaultMobileMcpUploadDriver(
         )
       }
 
+      const activeAccount = await confirmActiveAccount(job, packageName, calibration, signal)
+      if (!activeAccount.ok) {
+        return withScreenshot(
+          'failed',
+          'account_switch_failed',
+          `Gagal pindah profil ke @${job.expectedUsername} (masih aktif @${activeAccount.mismatchedHandle}) — pastikan akun sudah login di Slot HP`,
+        )
+      }
       if (stepDelayMs > 0) {
         // Force-stop any stale cached activity (e.g. half-finished Gallery/Editor)
         // so the app starts cleanly on Home and reloads freshly scanned MediaStore files.

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   createDefaultMobileMcpUploadDriver,
   type MobileToolInvoker,
@@ -218,4 +218,94 @@ it('keeps the failure outcome when the traced message is longer than the API acc
   await scheduler.runTick()
   await scheduler.waitForIdle()
   expect(completed[0]?.failureMessage).toHaveLength(1200)
+})
+
+describe('active account is confirmed on the Profile tab before posting (ADR-0081)', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  const home = [
+    { type: 'Button', label: 'Buat', identifier: 'com.ss.android.ugc.trill:id/osa', coordinates: at(440, 2000) },
+    { type: 'Button', label: 'Profil', identifier: 'com.ss.android.ugc.trill:id/osg', coordinates: at(860, 2000) },
+    { type: 'TextView', text: 'Untuk Anda', coordinates: at(440, 100) },
+  ]
+  const igHome = [
+    { label: 'Create', identifier: 'com.instagram.android:id/action_bar_left_button', coordinates: at(20, 60) },
+    { label: 'Profil', identifier: 'com.instagram.android:id/profile_tab', coordinates: at(860, 2000) },
+  ]
+
+  /** Phone with two logged-in accounts; `canSwitch` decides whether the target is in the switcher. */
+  function twoAccountPhone(platform: 'tiktok' | 'instagram', canSwitch: boolean) {
+    let active = 'akun.lain'
+    let screen: 'home' | 'profile' | 'switcher' | 'create' = 'home'
+    const isTikTok = platform === 'tiktok'
+    const profile = () =>
+      isTikTok
+        ? [
+            { type: 'Button', text: 'Nama Toko', identifier: 'com.ss.android.ugc.trill:id/teq', coordinates: at(400, 60) },
+            { type: 'TextView', text: `@${active}`, identifier: 'com.ss.android.ugc.trill:id/taw', coordinates: at(400, 500) },
+          ]
+        : [
+            { type: 'Button', text: active, identifier: 'com.instagram.android:id/action_bar_title', coordinates: at(400, 60) },
+            { type: 'View', identifier: 'com.instagram.android:id/profile_header_container', coordinates: at(0, 200) },
+          ]
+    const nodes = () => {
+      if (screen === 'home') return isTikTok ? home : igHome
+      if (screen === 'profile') return profile()
+      if (screen === 'switcher') {
+        return [
+          { type: 'TextView', text: 'akun.lain', coordinates: at(100, 1400) },
+          ...(canSwitch ? [{ type: 'TextView', text: 'sliceoflivou', coordinates: at(100, 1600) }] : []),
+        ]
+      }
+      return []
+    }
+    const invoke: MobileToolInvoker = async (_serial, tool, args) => {
+      const ok = (text: string) => ({ content: [{ type: 'text' as const, text }] })
+      if (tool === 'mobile_list_apps') {
+        return ok(JSON.stringify([isTikTok ? 'com.ss.android.ugc.trill' : 'com.instagram.android']))
+      }
+      if (tool === 'mobile_launch_app') screen = 'home'
+      if (tool === 'mobile_list_elements_on_screen') return ok(JSON.stringify(nodes()))
+      if (tool === 'mobile_click_on_screen_at_coordinates') {
+        const x = Number(args.x)
+        const y = Number(args.y)
+        if (screen === 'home') screen = x > 800 ? 'profile' : 'create'
+        else if (screen === 'profile' && y < 200) screen = 'switcher'
+        else if (screen === 'switcher' && y > 1600) {
+          active = 'sliceoflivou'
+          screen = 'profile'
+        }
+      }
+      return ok('ok')
+    }
+    return {
+      driver: createDefaultMobileMcpUploadDriver(invoke, { stepDelayMs: 1, stepJitterMs: 0 }),
+      state: () => ({ active, screen }),
+    }
+  }
+
+  async function run(platform: 'tiktok' | 'instagram', canSwitch: boolean) {
+    vi.useFakeTimers()
+    const phone = twoAccountPhone(platform, canSwitch)
+    let done = false
+    const promise = phone.driver(makeJob(platform), makeStaged()).finally(() => {
+      done = true
+    })
+    for (let i = 0; i < 80 && !done; i += 1) await vi.advanceTimersByTimeAsync(3000)
+    return { result: await promise, ...phone.state() }
+  }
+
+  it.each(['tiktok', 'instagram'] as const)('%s switches to the scheduled account first', async (platform) => {
+    const { result, active } = await run(platform, true)
+    expect(active).toBe('sliceoflivou')
+    expect(result).not.toMatchObject({ failureCode: 'account_switch_failed' })
+  })
+
+  it.each(['tiktok', 'instagram'] as const)('%s never opens Create on another account', async (platform) => {
+    const { result, screen } = await run(platform, false)
+    expect(result).toMatchObject({ outcome: 'failed', failureCode: 'account_switch_failed' })
+    expect(screen).not.toBe('create')
+  })
 })
