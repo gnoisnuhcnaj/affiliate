@@ -42,11 +42,160 @@ index 7d695cd..ad97327 100644
        })
      }
  
+diff --git a/components/content-products-table.tsx b/components/content-products-table.tsx
+index 8def4a8..49348e4 100644
+--- a/components/content-products-table.tsx
++++ b/components/content-products-table.tsx
+@@ -27,6 +27,8 @@ import {
+   TableHeader,
+   TableRow,
+ } from '@/components/ui/table'
++import { SETTINGS_ROW } from '@/lib/settings-list-styles'
++import { cn } from '@/lib/utils'
+ import type { UploadableProduct } from './content-upload-sheet'
+ 
+ /**
+@@ -43,7 +45,10 @@ export function ContentProductsTable({
+   onChange,
+   readOnly = false,
+   showEmptyHint = true,
++  list = false,
+ }: {
++  /** Settings-row look for a grouped card instead of the bordered table. */
++  list?: boolean
+   /** Full registered catalog to pick from. */
+   products: UploadableProduct[]
+   /** Currently featured products, ordered (primary first). */
+@@ -94,9 +99,45 @@ export function ContentProductsTable({
+     onChange(next)
+   }
+ 
++  const actions = (p: UploadableProduct, index: number) => (
++    <DropdownMenu>
++      <DropdownMenuTrigger asChild>
++        <Button variant="ghost" size="icon-sm" aria-label={`Aksi produk ${p.name}`}>
++          <MoreVertical />
++        </Button>
++      </DropdownMenuTrigger>
++      <DropdownMenuContent align="end">
++        <DropdownMenuItem disabled={index === 0} onClick={() => move(index, index - 1)}>
++          <ArrowUp />
++          Naikkan
++        </DropdownMenuItem>
++        <DropdownMenuItem
++          disabled={index === selected.length - 1}
++          onClick={() => move(index, index + 1)}
++        >
++          <ArrowDown />
++          Turunkan
++        </DropdownMenuItem>
++        <DropdownMenuSeparator />
++        <DropdownMenuItem variant="destructive" onClick={() => removeAt(index)}>
++          <Trash2 />
++          Hapus
++        </DropdownMenuItem>
++      </DropdownMenuContent>
++    </DropdownMenu>
++  )
++
+   return (
+-    <div className="flex flex-col gap-2">
+-      {selected.length > 0 ? (
++    <div className={cn('flex flex-col', !list && 'gap-2')}>
++      {list ? (
++        selected.map((p, index) => (
++          <div key={p.id} className={cn(SETTINGS_ROW, 'flex pr-3')}>
++            <span className="min-w-0 flex-1 truncate">{p.name}</span>
++            <span className="max-w-[35%] shrink-0 truncate text-muted-foreground">{p.brand}</span>
++            {!readOnly && actions(p, index)}
++          </div>
++        ))
++      ) : selected.length > 0 ? (
+         <div className="overflow-x-auto rounded-md border">
+           <Table>
+             <TableHeader>
+@@ -117,31 +158,7 @@ export function ContentProductsTable({
+                   </TableCell>
+                   {!readOnly && (
+                     <TableCell className="w-12 min-w-12 max-w-12 px-2 text-right">
+-                      <DropdownMenu>
+-                        <DropdownMenuTrigger asChild>
+-                          <Button variant="ghost" size="icon-sm" aria-label={`Aksi produk ${p.name}`}>
+-                            <MoreVertical />
+-                          </Button>
+-                        </DropdownMenuTrigger>
+-                        <DropdownMenuContent align="end">
+-                          <DropdownMenuItem disabled={index === 0} onClick={() => move(index, index - 1)}>
+-                            <ArrowUp />
+-                            Naikkan
+-                          </DropdownMenuItem>
+-                          <DropdownMenuItem
+-                            disabled={index === selected.length - 1}
+-                            onClick={() => move(index, index + 1)}
+-                          >
+-                            <ArrowDown />
+-                            Turunkan
+-                          </DropdownMenuItem>
+-                          <DropdownMenuSeparator />
+-                          <DropdownMenuItem variant="destructive" onClick={() => removeAt(index)}>
+-                            <Trash2 />
+-                            Hapus
+-                          </DropdownMenuItem>
+-                        </DropdownMenuContent>
+-                      </DropdownMenu>
++                      {actions(p, index)}
+                     </TableCell>
+                   )}
+                 </TableRow>
+@@ -166,7 +183,11 @@ export function ContentProductsTable({
+           }}
+         >
+           <PopoverTrigger asChild>
+-            <Button variant="outline" size="sm" className="w-fit">
++            <Button
++              variant={list ? 'ghost' : 'outline'}
++              size="sm"
++              className={list ? 'h-13 w-full justify-start gap-2.5 rounded-none px-5 text-base font-normal text-sky-600 hover:text-sky-600 sm:text-[15px] dark:text-sky-400' : 'w-fit'}
++            >
+               <Plus />
+               Tambah produk
+             </Button>
+diff --git a/components/content-tag-picker.tsx b/components/content-tag-picker.tsx
+index f917571..b263208 100644
+--- a/components/content-tag-picker.tsx
++++ b/components/content-tag-picker.tsx
+@@ -6,15 +6,15 @@ import { TAG_BADGE_VARIANTS } from '@/lib/tag-registry'
+ import { useTagRegistry } from '@/hooks/use-tag-registry'
+ 
+ /** Text input searches registered choices; it never creates a tag. */
+-export function ContentTagPicker({ value, onChange, disabled = false, id }: { value: string[]; onChange: (ids: string[]) => void; suggestions?: string[]; disabled?: boolean; id?: string }) {
++export function ContentTagPicker({ value, onChange, disabled = false, id, row = false }: { row?: boolean; value: string[]; onChange: (ids: string[]) => void; suggestions?: string[]; disabled?: boolean; id?: string }) {
+   const anchor = useComboboxAnchor()
+   const { tags, error } = useTagRegistry()
+   const byId = new Map(tags.map((tag) => [tag.id, tag]))
+   const items = tags.filter((tag) => !tag.archivedAt).map((tag) => tag.id)
+   return <Combobox multiple items={items} value={value} itemToStringLabel={(tagId) => byId.get(tagId)?.name ?? tagId} onValueChange={(next) => onChange((next as string[]).filter((tagId) => items.includes(tagId) || value.includes(tagId)))} disabled={disabled}>
+-    <ComboboxChips ref={anchor} id={id}><ComboboxValue>{(selected) => <>
++    <ComboboxChips ref={anchor} id={id} className={row ? 'min-h-13 min-w-0 flex-1 justify-end rounded-none border-0! bg-transparent! px-0 ring-0! dark:bg-transparent!' : undefined}><ComboboxValue>{(selected) => <>
+       {(selected as string[]).map((tagId) => { const tag = byId.get(tagId); return <ComboboxChip key={tagId}><Badge variant={TAG_BADGE_VARIANTS[tag?.color ?? 'neutral']}>{tag?.name ?? 'Tag tidak tersedia'}{tag?.archivedAt ? ' (arsip)' : ''}</Badge></ComboboxChip> })}
+-      <ComboboxChipsInput placeholder="Pilih atau cari Tag" />
++      <ComboboxChipsInput placeholder={row ? (selected as string[]).length ? '' : 'Pilih' : 'Pilih atau cari Tag'} className={row ? 'text-right text-base placeholder:text-muted-foreground sm:text-[15px]' : undefined} />
+     </>}</ComboboxValue></ComboboxChips>
+     <ComboboxContent anchor={anchor} className="pointer-events-auto"><ComboboxEmpty>{error ? 'Gagal memuat Tag.' : 'Tidak ada Tag cocok. Minta admin mendaftarkan Tag.'}</ComboboxEmpty><ComboboxList>{(tagId) => { const tag = byId.get(tagId); return <ComboboxItem key={tagId} value={tagId}><Badge variant={TAG_BADGE_VARIANTS[tag?.color ?? 'neutral']}>{tag?.name}{tag?.archivedAt ? ' (arsip)' : ''}</Badge></ComboboxItem> }}</ComboboxList></ComboboxContent>
+   </Combobox>
 diff --git a/components/content-upload-sheet.tsx b/components/content-upload-sheet.tsx
-index 49be942..41ecdd4 100644
+index 49be942..69d3f17 100644
 --- a/components/content-upload-sheet.tsx
 +++ b/components/content-upload-sheet.tsx
-@@ -19,6 +19,10 @@ import { CreatorPicker } from '@/components/creator-picker'
+@@ -11,6 +11,7 @@ import { DrivePreview } from './drive-preview'
+ import { StagedMediaPreview } from './staged-media-preview'
+ import { postFormWithProgress } from './upload-request-client'
+ import Link from 'next/link'
++import { ChevronsUpDown, X } from 'lucide-react'
+ import { useRouter } from 'next/navigation'
+ import { toast } from 'sonner'
+ import { ContentProductsTable } from '@/components/content-products-table'
+@@ -19,6 +20,10 @@ import { CreatorPicker } from '@/components/creator-picker'
  import { NewActionButton } from '@/components/new-action-button'
  import { ProductPhotoPicker } from '@/components/product-photo-picker'
  import { ProductPhotoStrip } from '@/components/product-photo-strip'
@@ -57,7 +206,12 @@ index 49be942..41ecdd4 100644
  import { Button } from '@/components/ui/button'
  import {
    Dialog,
-@@ -32,7 +36,15 @@ import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field
+@@ -28,11 +33,19 @@ import {
+   DialogTitle,
+   DialogTrigger,
+ } from '@/components/ui/dialog'
+-import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
++import { Field, FieldContent, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
  import { Input } from '@/components/ui/input'
  import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
  import { Textarea } from '@/components/ui/textarea'
@@ -73,15 +227,28 @@ index 49be942..41ecdd4 100644
  import type { AccountDeviceSlotSummary } from '@/lib/device-slot-types'
  import {
    deriveJenis,
-@@ -45,6 +57,7 @@ import {
+@@ -45,6 +58,20 @@ import {
    type CreationMethod,
    type MediaKind,
  } from '@/lib/photos'
++import {
++  SETTINGS_CARD,
++  SETTINGS_HEADING,
++  SETTINGS_HINT,
++  SETTINGS_LABEL,
++  SETTINGS_MENU,
++  SETTINGS_ROUND_BUTTON,
++  SETTINGS_ROW,
++  SETTINGS_SURFACE,
++  SETTINGS_TEXTAREA,
++  SETTINGS_TRIGGER,
++  SETTINGS_VALUE,
++} from '@/lib/settings-list-styles'
 +import { cn } from '@/lib/utils'
  import { MAX_VIDEO_BYTES } from '@/lib/video-upload'
  import {
    discardUploadedVideos,
-@@ -80,6 +93,15 @@ interface MediaDraft {
+@@ -80,6 +107,15 @@ interface MediaDraft {
    kind: MediaKind
  }
  
@@ -97,7 +264,7 @@ index 49be942..41ecdd4 100644
  export interface UploadableProduct {
    id: string
    brand: string
-@@ -177,12 +199,24 @@ export function NewContentSheet({
+@@ -177,12 +213,24 @@ export function NewContentSheet({
    const [tags, setTags] = useState<string[]>([])
    const [creatorId, setCreatorId] = useState(creatorSpaceSource?.creatorId ?? '')
    const [accountOptions, setAccountOptions] = useState<
@@ -123,7 +290,7 @@ index 49be942..41ecdd4 100644
    const [importMedia, setImportMedia] = useState<CreatorSpaceMediaStatus>({ status: 'idle' })
    const [checkingImport, setCheckingImport] = useState(Boolean(creatorSpaceSource))
    const [uploadingImport, setUploadingImport] = useState(false)
-@@ -211,19 +245,24 @@ export function NewContentSheet({
+@@ -211,19 +259,24 @@ export function NewContentSheet({
                  username: string
                  groupName?: string | null
                  platform: string
@@ -149,7 +316,7 @@ index 49be942..41ecdd4 100644
          >()
          for (const acc of data.accounts ?? []) {
            const identity = accountIdentityKey(acc)
-@@ -236,9 +275,11 @@ export function NewContentSheet({
+@@ -236,9 +289,11 @@ export function NewContentSheet({
                username: identity,
                displayLabel: acc.groupName?.trim() || identity,
                slot: foundSlot,
@@ -163,7 +330,7 @@ index 49be942..41ecdd4 100644
            }
          }
          setAccountOptions(
-@@ -259,6 +300,32 @@ export function NewContentSheet({
+@@ -259,6 +314,32 @@ export function NewContentSheet({
    )
    const effectiveCaption = captionTouched ? captionDraft : templateCaptionPreview
  
@@ -196,7 +363,7 @@ index 49be942..41ecdd4 100644
    useEffect(() => {
      if (!sourceId || sourceRevision === undefined || !open) return
      const generation = ++importGeneration.current
-@@ -386,6 +453,11 @@ export function NewContentSheet({
+@@ -386,6 +467,11 @@ export function NewContentSheet({
      setAccountUsername(null)
      setCaptionDraft('')
      setCaptionTouched(false)
@@ -208,12 +375,12 @@ index 49be942..41ecdd4 100644
      setAttempted(false)
    }
  
-@@ -537,12 +609,14 @@ export function NewContentSheet({
+@@ -537,12 +623,14 @@ export function NewContentSheet({
            the jenis is derived from the queue, not chosen. */}
        <DialogContent
          showCloseButton={false}
 -        className={`w-fit max-w-none gap-0 border-0 bg-transparent p-0 ring-0 shadow-none ${creatorSpaceSource ? 'motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none' : ''} sm:max-w-none [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent`}
-+        className={`w-[calc(100vw-2rem)] max-w-none gap-0 border-0 bg-transparent p-0 max-sm:h-dvh max-sm:w-screen max-sm:rounded-none max-sm:bg-popover lg:w-fit ring-0 shadow-none ${creatorSpaceSource ? 'motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none' : ''} sm:max-w-none [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent`}
++        className={`w-[calc(100vw-2rem)] max-w-none gap-0 border-0 bg-transparent p-0 max-sm:h-dvh max-sm:w-screen max-sm:rounded-none max-sm:bg-muted max-sm:dark:bg-background lg:w-fit ring-0 shadow-none ${creatorSpaceSource ? 'motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none' : ''} sm:max-w-none [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent`}
        >
          {/* lg+ left padding reserves the floating strip's footprint INSIDE the
              dialog (w-36 thumb column + mr-5 gap), so [strip | card | form]
@@ -225,35 +392,34 @@ index 49be942..41ecdd4 100644
            {/* Left: the media queue. Strip anchors to THIS wrapper (right-full =
                the picker card's left edge); below lg it degrades to an inline
                row under the card — see ProductPhotoStrip.
-@@ -554,11 +628,24 @@ export function NewContentSheet({
+@@ -554,11 +642,23 @@ export function NewContentSheet({
                form beside it) far to the right. The cap equals the picker's own
                lg width (`height × 9/16`, capped at 853px → 480px), so healthy
                layout is unchanged. */}
 -          <div className="relative flex w-full max-w-[340px] shrink-0 flex-col items-center gap-3 self-center lg:h-[min(calc(100dvh-120px),853px)] lg:w-auto lg:max-w-[min(calc((100dvh-120px)*9/16),480px)] lg:self-auto">
-+          <div className="sticky top-0 z-20 flex shrink-0 items-center justify-between border-b bg-popover py-2 pr-2 pl-4 sm:hidden">
-+            <p aria-hidden="true" className="text-base font-medium">Register Content</p>
++          <div className={cn(SETTINGS_SURFACE, 'sticky top-0 z-20 grid shrink-0 grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center gap-2 px-4 py-3 sm:hidden')}>
 +            <Button
-+              variant="ghost"
-+              size="icon-lg"
++              variant="outline"
++              className={SETTINGS_ROUND_BUTTON}
 +              aria-label="Tutup"
-+              className="text-muted-foreground"
 +              disabled={saving}
 +              onClick={() => handleOpenChange(false)}
 +            >
-+              ✕
++              <X />
 +            </Button>
++            <p aria-hidden="true" className="text-center text-base font-medium">Register Content</p>
 +          </div>
-+          <div className="relative flex w-full max-w-[340px] shrink-0 flex-col items-center gap-3 self-center max-sm:max-w-none max-sm:gap-0 max-sm:p-4 max-sm:pb-0 lg:h-[min(calc(100dvh-120px),853px)] lg:w-auto lg:max-w-[min(calc((100dvh-120px)*9/16),480px)] lg:self-auto">
++          <div className="relative flex w-full max-w-[340px] shrink-0 flex-col items-center gap-3 self-center max-sm:max-w-none max-sm:gap-0 max-sm:px-4 max-sm:pt-1 lg:h-[min(calc(100dvh-120px),853px)] lg:w-auto lg:max-w-[min(calc((100dvh-120px)*9/16),480px)] lg:self-auto">
              {creatorSpaceSource ? <>
 -              <div data-slot="import-media-preview" className="relative aspect-[9/16] h-auto w-full max-w-[340px] shrink-0 self-center overflow-hidden rounded-[38px] bg-black dark:bg-white lg:h-[min(calc(100dvh-120px),853px)] lg:w-auto lg:max-w-none lg:self-auto">
-+              <div data-slot="import-media-preview" className="relative aspect-[9/16] h-auto w-full max-w-[340px] shrink-0 self-center overflow-hidden rounded-[38px] bg-black max-sm:aspect-auto max-sm:h-[38dvh] max-sm:max-w-none max-sm:rounded-2xl dark:bg-white lg:h-[min(calc(100dvh-120px),853px)] lg:w-auto lg:max-w-none lg:self-auto">
++              <div data-slot="import-media-preview" className="relative aspect-[9/16] h-auto w-full max-w-[340px] shrink-0 self-center overflow-hidden rounded-[38px] bg-black max-sm:aspect-auto max-sm:h-[38dvh] max-sm:max-w-none max-sm:rounded-[1.625rem] dark:bg-muted lg:h-[min(calc(100dvh-120px),853px)] lg:w-auto lg:max-w-none lg:self-auto">
                  {importMedia.status === 'ready' ? importMedia.media?.length ? <div className="absolute inset-x-0 top-0 bottom-24"><CreatorSpaceMediaPreview media={importMedia.media} title="Preview carousel untuk Library" /></div> : <StagedMediaPreview src={importMedia.previewUrl} kind={importMedia.kind} onVideoPreviewFrame={(src, time) => setVideoPreviewTimes(before => before[src] === time ? before : { ...before, [src]: time })} /> : driveFolderId(creatorSpaceSource.driveUrl) ? <p className="p-4 text-sm text-muted-foreground">Carousel tersimpan pada versi kiriman. Siapkan media untuk membuka preview Library.</p> : <DrivePreview title="Preview kiriman untuk library" src={drivePreviewUrl(creatorSpaceSource.driveUrl)} sourceUrl={creatorSpaceSource.driveUrl} />}
 -              <div className="absolute inset-x-0 bottom-0 flex flex-col gap-2 bg-background/90 p-4 backdrop-blur-md" aria-live="polite">
 +              <div className={cn('absolute inset-x-0 bottom-0 flex flex-col gap-2 bg-background/90 p-4 backdrop-blur-md', importMedia.status === 'ready' && !importError && 'max-sm:hidden')} aria-live="polite">
                  {importError && <p className="text-sm text-destructive">{importError}</p>}
                  {checkingImport || uploadingImport || importMedia.status === 'importing' ? importError ? null : <OperationProgress label={importMedia.status === 'importing' && importMedia.progress ? IMPORT_PROGRESS_LABELS[importMedia.progress.stage] : checkingImport ? 'Memeriksa status upload…' : 'Menyiapkan impor media…'} bytes={importMedia.status === 'importing' && importMedia.progress?.stage === 'downloading' && importMedia.progress.loadedBytes !== undefined ? { loadedBytes: importMedia.progress.loadedBytes, totalBytes: importMedia.progress.totalBytes } : undefined} /> : importMedia.status === 'ready' ? <p className="text-sm text-muted-foreground">Upload selesai — lengkapi Register Content.</p> : importMedia.status === 'completed' ? <p className="text-sm text-muted-foreground">Content sudah tersimpan di Library.</p> : importMedia.status === 'unknown' || importMedia.status === 'stale' ? <p className="text-sm text-muted-foreground">{importMedia.error ?? 'Upload perlu diperiksa sebelum dilanjutkan.'}</p> : <Button onClick={() => void startImport()} disabled={uploadingImport || checkingImport || Boolean(importError)}>{importMedia.status === 'failed' ? 'Coba Upload Lagi' : 'Mulai Upload'}</Button>}
                  {importMedia.status === 'failed' && <p className="text-sm text-destructive">{importMedia.error}</p>}
-@@ -566,13 +653,13 @@ export function NewContentSheet({
+@@ -566,13 +666,13 @@ export function NewContentSheet({
                  {importError && <p className="text-sm text-muted-foreground">Periksa status sebelum mengulangi upload.</p>}
                </div>
                </div>
@@ -269,11 +435,11 @@ index 49be942..41ecdd4 100644
              </> : <>
              <ProductPhotoPicker
                previewUrl={queue[previewIndex]?.url ?? null}
-@@ -582,18 +669,21 @@ export function NewContentSheet({
+@@ -582,18 +682,21 @@ export function NewContentSheet({
                onPickFiles={handlePickFiles}
                invalid={attempted && !filled.media}
                label="foto atau video"
-+              className="max-sm:aspect-auto max-sm:h-[38dvh] max-sm:max-w-none max-sm:rounded-2xl"
++              className="max-sm:aspect-auto max-sm:h-[38dvh] max-sm:max-w-none max-sm:rounded-[1.625rem] dark:bg-muted dark:[&_button]:text-white dark:[&_label]:text-white"
                multiple
                fileCount={queue.length}
                progress={videoProgress}
@@ -298,47 +464,203 @@ index 49be942..41ecdd4 100644
              </>}
            </div>
  
-@@ -604,10 +694,10 @@ export function NewContentSheet({
+@@ -604,42 +707,38 @@ export function NewContentSheet({
                the same reasoning as new-product-dialog.tsx: 448px was too wide
                (wider than the photo it sits beside), 384px too narrow, and
                416px is the midpoint that keeps every placeholder readable. */}
 -          <div className="flex min-w-0 shrink-0 flex-col self-center overflow-hidden rounded-xl bg-popover text-popover-foreground ring-1 ring-foreground/10 shadow-lg sm:w-[26rem] lg:self-stretch">
 -            <div className="flex items-start justify-between gap-3 border-b p-6 pb-4">
-+          <div className="flex w-full min-w-0 shrink-0 flex-col self-center overflow-hidden rounded-xl bg-popover text-popover-foreground ring-1 ring-foreground/10 shadow-lg max-sm:grow max-sm:overflow-visible max-sm:rounded-none max-sm:shadow-none max-sm:ring-0 sm:w-[26rem] lg:self-stretch">
-+            <div className="flex items-start justify-between gap-3 border-b p-6 pb-4 max-sm:border-0 max-sm:p-0">
-               <div className="min-w-0">
+-              <div className="min-w-0">
 -                <DialogTitle className="text-lg">Register Content</DialogTitle>
-+                <DialogTitle className="text-lg max-sm:sr-only">Register Content</DialogTitle>
-                 {/* No description: it listed the fields in order, which the
-                     form below already shows, and named the auto-derived jenis
-                     before the operator has chosen a file. The primitive stays,
-@@ -620,14 +710,14 @@ export function NewContentSheet({
-                 variant="ghost"
-                 size="icon-sm"
+-                {/* No description: it listed the fields in order, which the
+-                    form below already shows, and named the auto-derived jenis
+-                    before the operator has chosen a file. The primitive stays,
+-                    empty, so its aria wiring is intact (2026-09-24). */}
+-                <DialogDescription className="sr-only">
+-                  {creatorSpaceSource ? 'Mulai upload media dari preview, lalu lengkapi dan simpan Register Content.' : 'Isi data content, lalu unggah foto atau video.'}
+-                </DialogDescription>
+-              </div>
++          <div className="flex w-full min-w-0 shrink-0 flex-col self-center overflow-hidden rounded-[2rem] bg-muted text-popover-foreground dark:bg-background ring-1 ring-foreground/10 shadow-lg max-sm:grow max-sm:overflow-visible max-sm:rounded-none max-sm:shadow-none max-sm:ring-0 sm:w-[26rem] lg:self-stretch">
++            <div className="grid grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center gap-2 p-4 max-sm:block max-sm:p-0">
+               <Button
+-                variant="ghost"
+-                size="icon-sm"
++                variant="outline"
++                className={cn(SETTINGS_ROUND_BUTTON, 'max-sm:hidden')}
                  aria-label="Tutup"
 -                className="mt-0.5 shrink-0 text-muted-foreground hover:text-foreground"
-+                className="mt-0.5 shrink-0 text-muted-foreground hover:text-foreground max-sm:hidden"
                  disabled={saving}
                  onClick={() => handleOpenChange(false)}
                >
-                 ✕
+-                ✕
++                <X />
                </Button>
++              <DialogTitle className="text-center text-base max-sm:sr-only">Register Content</DialogTitle>
++              {/* No visible description: it only listed the fields the form
++                  already shows. Kept for its aria wiring (2026-09-24). */}
++              <DialogDescription className="sr-only">
++                {creatorSpaceSource ? 'Mulai upload media dari preview, lalu lengkapi dan simpan Register Content.' : 'Isi data content, lalu unggah foto atau video.'}
++              </DialogDescription>
              </div>
 -            <div className="min-h-0 flex-1 overflow-y-auto p-6">
-+            <div className="min-h-0 flex-1 overflow-y-auto p-6 max-sm:overflow-visible max-sm:p-4">
-               <FieldGroup>
+-              <FieldGroup>
++            <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 max-sm:overflow-visible max-sm:pt-5">
++              <FieldGroup className="gap-6">
++                <FieldGroup className={SETTINGS_CARD}>
                  {/* ID Content first: readonly preview whose letter follows the
                      DERIVED jenis (S/C/R), so the user sees the format the
-@@ -734,7 +824,7 @@ export function NewContentSheet({
+                     upload will produce — it is never chosen explicitly. The
+                     real number is assigned server-side on submit. */}
+-                <Field>
+-                  <FieldLabel htmlFor="new-content-code">ID Content</FieldLabel>
++                <Field orientation="horizontal" className={SETTINGS_ROW}>
++                  <FieldLabel htmlFor="new-content-code" className={SETTINGS_LABEL}>ID Content</FieldLabel>
+                   <Input
+                     id="new-content-code"
+-                    value={creatorSpaceSource ? 'Ditentukan setelah media divalidasi' : formatContentCode(nextNumber, jenis ?? 'single_photo')}
++                    value={creatorSpaceSource ? 'Otomatis' : formatContentCode(nextNumber, jenis ?? 'single_photo')}
+                     readOnly
+-                    className="bg-muted font-mono"
++                    className="h-13 rounded-none border-0 bg-transparent p-0 text-right text-base text-muted-foreground shadow-none focus-visible:ring-0 sm:text-[15px] dark:bg-transparent"
+                   />
+                 </Field>
+ 
+@@ -648,19 +747,24 @@ export function NewContentSheet({
+                     assignment metadata). Required by the API, but the button
+                     stays enabled: submit sets `attempted` and the FieldError
+                     below appears, per the repo's validation convention. */}
+-                <Field data-invalid={(attempted && !filled.creationMethod) || undefined}>
+-                  <FieldLabel>Metode Creation</FieldLabel>
++                <Field orientation="horizontal" className={SETTINGS_ROW} data-invalid={(attempted && !filled.creationMethod) || undefined}>
++                  <FieldContent className="flex-none gap-0">
++                    <FieldLabel className={SETTINGS_LABEL}>Metode Creation</FieldLabel>
++                    {attempted && !filled.creationMethod && <FieldError className="text-xs">Wajib dipilih.</FieldError>}
++                  </FieldContent>
+                   <Select
+                     value={creationMethod ?? undefined}
+                     onValueChange={(v) => setCreationMethod(v as CreationMethod)}
+                   >
+                     <SelectTrigger
++                      aria-label="Metode Creation"
+                       aria-invalid={attempted && !filled.creationMethod}
+-                      className="w-full"
++                      className={SETTINGS_TRIGGER}
+                     >
+-                      <SelectValue placeholder="Pilih metode creation" />
++                      <SelectValue placeholder="Pilih" />
++                      <ChevronsUpDown />
+                     </SelectTrigger>
+-                    <SelectContent>
++                    <SelectContent align="end" className={SETTINGS_MENU}>
+                       {CREATION_METHODS.map((m) => (
+                         <SelectItem key={m} value={m}>
+                           {CREATION_METHOD_LABELS[m]}
+@@ -668,19 +772,28 @@ export function NewContentSheet({
+                       ))}
+                     </SelectContent>
+                   </Select>
+-                  {attempted && !filled.creationMethod && (
+-                    <FieldError>Metode creation wajib dipilih.</FieldError>
+-                  )}
+                 </Field>
+ 
+-                <Field data-invalid={attempted && !filled.creator}><FieldLabel htmlFor="content-creator">Creator</FieldLabel>{creatorSpaceSource ? <Input id="content-creator" value={creatorSpaceSource.creatorName} readOnly /> : <CreatorPicker id="content-creator" value={creatorId} onChange={setCreatorId} disabled={saving} invalid={attempted && !filled.creator} />}{attempted && !filled.creator && <FieldError>Creator wajib dipilih.</FieldError>}</Field>
+-                <Field data-invalid={(attempted && !filled.pic) || undefined}>
+-                  <FieldLabel>PIC</FieldLabel>
++                <Field orientation="horizontal" className={SETTINGS_ROW} data-invalid={(attempted && !filled.creator) || undefined}>
++                  <FieldContent className="flex-none gap-0">
++                    <FieldLabel htmlFor="content-creator" className={SETTINGS_LABEL}>Creator</FieldLabel>
++                    {attempted && !filled.creator && <FieldError className="text-xs">Wajib dipilih.</FieldError>}
++                  </FieldContent>
++                  {creatorSpaceSource
++                    ? <span id="content-creator" className={SETTINGS_VALUE}>{creatorSpaceSource.creatorName}</span>
++                    : <CreatorPicker id="content-creator" row value={creatorId} onChange={setCreatorId} disabled={saving} invalid={attempted && !filled.creator} />}
++                </Field>
++                <Field orientation="horizontal" className={SETTINGS_ROW} data-invalid={(attempted && !filled.pic) || undefined}>
++                  <FieldContent className="flex-none gap-0">
++                    <FieldLabel className={SETTINGS_LABEL}>PIC</FieldLabel>
++                    {attempted && !filled.pic && <FieldError className="text-xs">Wajib dipilih.</FieldError>}
++                  </FieldContent>
+                   <Select value={picMemberId ?? undefined} onValueChange={setPicMemberId}>
+-                    <SelectTrigger aria-invalid={attempted && !filled.pic} className="w-full">
+-                      <SelectValue placeholder="Pilih PIC" />
++                    <SelectTrigger aria-label="PIC" aria-invalid={attempted && !filled.pic} className={SETTINGS_TRIGGER}>
++                      <SelectValue placeholder="Pilih" />
++                      <ChevronsUpDown />
+                     </SelectTrigger>
+-                    <SelectContent>
++                    <SelectContent align="end" className={SETTINGS_MENU}>
+                       {picMembers.map((m) => (
+                         <SelectItem key={m.id} value={m.id}>
+                           {m.name}
+@@ -688,37 +801,41 @@ export function NewContentSheet({
+                       ))}
+                     </SelectContent>
+                   </Select>
+-                  {attempted && !filled.pic && <FieldError>PIC wajib dipilih.</FieldError>}
+                 </Field>
+ 
+                 {/* Tag (2026-10-07): optional, and deliberately last of the
+                     three small controls — Metode and PIC are required picks,
+                     this one is a free-form label. Sitting after them keeps the
+                     required fields in one uninterrupted run. */}
+-                <Field>
+-                  <FieldLabel htmlFor="content-tags">Tag</FieldLabel>
++                <Field orientation="horizontal" className={SETTINGS_ROW}>
++                  <FieldLabel htmlFor="content-tags" className={SETTINGS_LABEL}>Tag</FieldLabel>
+                   <ContentTagPicker
+                     id="content-tags"
++                    row
+                     value={tags}
+                     onChange={setTags}
+                     suggestions={tagSuggestions}
+                     disabled={saving}
+                   />
+                 </Field>
++                </FieldGroup>
+ 
+                 {/* Featured products — shared by every jenis (ADR-0008), last
+                     field before submit. Table order matters: row 1 is the
+                     primary ({link}). */}
+                 <Field data-invalid={(attempted && !filled.products) || undefined}>
+-                  <FieldLabel>Produk</FieldLabel>
++                  <FieldLabel className={SETTINGS_HEADING}>Produk</FieldLabel>
++                  <div className={SETTINGS_CARD}>
+                   <ContentProductsTable
++                    list
+                     products={creatorSpaceSource ? products.filter((product) => product.brand.trim().toLowerCase() === creatorSpaceSource.brand.trim().toLowerCase()) : products}
+                     selected={selectedProducts}
+                     onChange={setSelectedProducts}
+                     showEmptyHint={false}
+                   />
++                  </div>
+                   {products.length === 0 && (
+-                    <p className="text-xs text-muted-foreground">
++                    <p className={SETTINGS_HINT}>
+                       Belum ada produk terdaftar.{' '}
+                       <Link href="/brand-product" className="text-primary underline-offset-2 hover:underline">
+                         Register produk dulu
+@@ -727,14 +844,16 @@ export function NewContentSheet({
+                     </p>
+                   )}
+                   {attempted && !filled.products && (
+-                    <FieldError>Pilih minimal satu produk lewat “Tambah produk”.</FieldError>
++                    <FieldError className="px-5">Pilih minimal satu produk lewat “Tambah produk”.</FieldError>
+                   )}
+                 </Field>
+ 
                  {/* Fast-track publication setup (optional): pick Akun Konten + auto caption so the new Content enters Weekly Planner as ready immediately. */}
                  <Field>
-                   <FieldLabel htmlFor="register-content-account">
+-                  <FieldLabel htmlFor="register-content-account">
 -                    Akun Konten (Opsional · Langsung Siap Jadwal)
++                  <FieldGroup className={SETTINGS_CARD}>
++                  <Field orientation="horizontal" className={SETTINGS_ROW}>
++                  <FieldLabel htmlFor="register-content-account" className={SETTINGS_LABEL}>
 +                    Akun Konten
                    </FieldLabel>
                    <Select
                      value={accountUsername ?? '__none__'}
-@@ -745,6 +835,9 @@ export function NewContentSheet({
+@@ -745,18 +864,22 @@ export function NewContentSheet({
                          setCaptionDraft('')
                          setCaptionTouched(false)
                        }
@@ -348,7 +670,24 @@ index 49be942..41ecdd4 100644
                      }}
                      disabled={saving || accountOptions === null}
                    >
-@@ -766,13 +859,34 @@ export function NewContentSheet({
+-                    <SelectTrigger id="register-content-account" className="w-full">
++                    <SelectTrigger id="register-content-account" className={SETTINGS_TRIGGER}>
+                       <SelectValue
+                         placeholder={
+-                          accountOptions === null ? 'Memuat akun…' : 'Pilih nanti di Workspace'
++                          accountOptions === null ? 'Memuat akun…' : 'Pilih nanti'
+                         }
+                       />
++                      <ChevronsUpDown />
+                     </SelectTrigger>
+-                    <SelectContent>
+-                      <SelectItem value="__none__">Pilih nanti di Workspace</SelectItem>
++                    <SelectContent align="end" className={SETTINGS_MENU}>
++                      <SelectItem value="__none__">Pilih nanti</SelectItem>
+                       {(accountOptions ?? []).map((option) => (
+                         <SelectItem key={option.id} value={option.username}>
+                           {option.slot
+@@ -766,17 +889,40 @@ export function NewContentSheet({
                        ))}
                      </SelectContent>
                    </Select>
@@ -357,8 +696,10 @@ index 49be942..41ecdd4 100644
 -                      ? 'Begitu disimpan, Content otomatis siap masuk Auto-Fill Seminggu di Planner Mingguan.'
 -                      : 'Biarkan kosong bila ingin menentukan akun dan caption nanti di Workspace.'}
 -                  </p>
++                  </Field>
++                  </FieldGroup>
 +                  {!accountUsername && (
-+                    <p className="text-xs text-muted-foreground">
++                    <p className={SETTINGS_HINT}>
 +                      Biarkan kosong bila ingin menentukan akun dan jadwal nanti di Workspace.
 +                    </p>
 +                  )}
@@ -387,8 +728,22 @@ index 49be942..41ecdd4 100644
 +
                  {accountUsername && (
                    <Field>
-                     <div className="flex items-center justify-between gap-2">
-@@ -806,15 +920,37 @@ export function NewContentSheet({
+-                    <div className="flex items-center justify-between gap-2">
+-                      <FieldLabel htmlFor="register-content-caption">Caption Publikasi</FieldLabel>
++                    <div className="flex items-center justify-between gap-2 pr-3">
++                      <FieldLabel htmlFor="register-content-caption" className={SETTINGS_HEADING}>Caption Publikasi</FieldLabel>
+                       {captionTouched && (
+                         <Button
+                           type="button"
+@@ -795,6 +941,7 @@ export function NewContentSheet({
+                     <Textarea
+                       id="register-content-caption"
+                       rows={3}
++                      className={cn(SETTINGS_TEXTAREA, 'min-h-24 rounded-[1.625rem] border bg-card dark:bg-muted/70')}
+                       value={effectiveCaption}
+                       onChange={(event) => {
+                         setCaptionTouched(true)
+@@ -806,15 +953,37 @@ export function NewContentSheet({
                    </Field>
                  )}
  
@@ -415,20 +770,41 @@ index 49be942..41ecdd4 100644
 +                )}
 +
                  {attempted && !filled.media && (
-                   <FieldError>{creatorSpaceSource ? 'Klik Mulai Upload dan tunggu upload selesai sebelum Simpan Register.' : 'Unggah minimal satu foto atau video.'}</FieldError>
+-                  <FieldError>{creatorSpaceSource ? 'Klik Mulai Upload dan tunggu upload selesai sebelum Simpan Register.' : 'Unggah minimal satu foto atau video.'}</FieldError>
++                  <FieldError className="px-5">{creatorSpaceSource ? 'Klik Mulai Upload dan tunggu upload selesai sebelum Simpan Register.' : 'Unggah minimal satu foto atau video.'}</FieldError>
                  )}
                </FieldGroup>
              </div>
 -            <DialogFooter className="flex-col sm:flex-col border-t p-6 pt-4">
-+            <DialogFooter className="mx-0 mb-0 flex-col border-t p-6 pt-4 max-sm:sticky max-sm:bottom-0 max-sm:z-20 max-sm:rounded-none max-sm:bg-popover max-sm:p-4 max-sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:flex-col">
++            <DialogFooter className="mx-0 mb-0 flex-col rounded-none border-0 bg-muted p-4 dark:bg-background max-sm:sticky max-sm:bottom-0 max-sm:z-20 max-sm:pt-3 max-sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:flex-col">
                {saving && <OperationProgress label={creatorSpaceSource ? 'Mendaftarkan konten ke Library…' : transfer?.label ?? 'Menyiapkan upload…'} bytes={transfer?.bytes} />}
 -              <Button onClick={handleSubmit} disabled={saving || uploadingImport || (creatorSpaceSource !== undefined && importMedia.status === 'importing')}>
 -                {saving ? (creatorSpaceSource ? 'Menambahkan…' : 'Mengunggah...') : creatorSpaceSource ? 'Simpan Register' : 'Upload'}
-+              <Button className="max-sm:h-11" onClick={handleSubmit} disabled={saving || uploadingImport || (creatorSpaceSource !== undefined && importMedia.status === 'importing')}>
++              <Button className="h-12 rounded-full text-base sm:text-[15px]" onClick={handleSubmit} disabled={saving || uploadingImport || (creatorSpaceSource !== undefined && importMedia.status === 'importing')}>
 +                {saving ? (creatorSpaceSource ? 'Menambahkan…' : 'Mengunggah...') : accountUsername && !scheduleLater ? targetPlans.length ? `Simpan & Jadwalkan ${targetPlans.length} Platform` : 'Simpan & Jadwalkan' : creatorSpaceSource ? 'Simpan Register' : 'Upload'}
                </Button>
              </DialogFooter>
            </div>
+diff --git a/components/creator-picker.tsx b/components/creator-picker.tsx
+index 5782ba8..e490e33 100644
+--- a/components/creator-picker.tsx
++++ b/components/creator-picker.tsx
+@@ -1,10 +1,13 @@
+ 'use client'
+ 
++import { ChevronsUpDown } from 'lucide-react'
+ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+ import { FieldError } from '@/components/ui/field'
++import { SETTINGS_MENU, SETTINGS_TRIGGER } from '@/lib/settings-list-styles'
+ import { useCreatorRegistry } from '@/hooks/use-creator-registry'
+-export function CreatorPicker({ value, onChange, disabled, invalid, id }: { value: string; onChange: (id: string) => void; disabled?: boolean; invalid?: boolean; id?: string }) {
++/** `row` renders the trigger as the value side of a settings row. */
++export function CreatorPicker({ value, onChange, disabled, invalid, id, row = false }: { row?: boolean; value: string; onChange: (id: string) => void; disabled?: boolean; invalid?: boolean; id?: string }) {
+   const { creators, error } = useCreatorRegistry()
+   const available = creators.filter((creator) => creator.selectable || creator.id === value)
+-  return <><Select value={value} onValueChange={onChange} disabled={disabled}><SelectTrigger id={id} aria-invalid={invalid}><SelectValue placeholder="Pilih Creator" /></SelectTrigger><SelectContent><SelectGroup>{available.map((creator) => <SelectItem key={creator.id} value={creator.id}>{creator.name} · {creator.source === 'staff' ? 'Staff' : creator.source === 'freelance' ? 'Freelance' : 'Legacy'}{creator.archivedAt ? ' (arsip)' : ''}</SelectItem>)}</SelectGroup></SelectContent></Select>{error && <FieldError>Gagal memuat Creator.</FieldError>}{!error && !available.length && <p className="text-sm text-muted-foreground">Minta admin mendaftarkan anggota di Team terlebih dahulu.</p>}</>
++  return <><Select value={value} onValueChange={onChange} disabled={disabled}><SelectTrigger id={id} aria-invalid={invalid} className={row ? SETTINGS_TRIGGER : undefined}><SelectValue placeholder={row ? (available.length || error ? 'Pilih' : 'Belum ada Creator') : 'Pilih Creator'} />{row && <ChevronsUpDown />}</SelectTrigger><SelectContent align={row ? 'end' : undefined} className={row ? SETTINGS_MENU : undefined}><SelectGroup>{available.map((creator) => <SelectItem key={creator.id} value={creator.id}>{creator.name} · {creator.source === 'staff' ? 'Staff' : creator.source === 'freelance' ? 'Freelance' : 'Legacy'}{creator.archivedAt ? ' (arsip)' : ''}</SelectItem>)}</SelectGroup></SelectContent></Select>{error && <FieldError>Gagal memuat Creator.</FieldError>}{!row && !error && !available.length && <p className="text-sm text-muted-foreground">Minta admin mendaftarkan anggota di Team terlebih dahulu.</p>}</>
+ }
 diff --git a/components/product-photo-picker.tsx b/components/product-photo-picker.tsx
 index a0c4336..4130bcf 100644
 --- a/components/product-photo-picker.tsx
@@ -463,18 +839,17 @@ index a0c4336..4130bcf 100644
          type="file"
 diff --git a/components/register-publication-fields.tsx b/components/register-publication-fields.tsx
 new file mode 100644
-index 0000000..e15c78c
+index 0000000..4c703e4
 --- /dev/null
 +++ b/components/register-publication-fields.tsx
-@@ -0,0 +1,211 @@
+@@ -0,0 +1,215 @@
 +'use client'
 +
 +import { Link2 } from 'lucide-react'
-+import { Badge } from '@/components/reui/badge'
 +import { PlatformLogoMark } from '@/components/accounts-shared-ui'
 +import { Button } from '@/components/ui/button'
 +import { Checkbox } from '@/components/ui/checkbox'
-+import { Field, FieldError, FieldLabel } from '@/components/ui/field'
++import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 +import { Textarea } from '@/components/ui/textarea'
 +import {
 +  canPostTo,
@@ -484,6 +859,14 @@ index 0000000..e15c78c
 +  type RegisterPlatform,
 +  type RegisterPlatformPlan,
 +} from '@/lib/register-publication-plan'
++import {
++  SETTINGS_CARD,
++  SETTINGS_HEADING,
++  SETTINGS_HINT,
++  SETTINGS_ROW,
++  SETTINGS_TEXTAREA,
++  SETTINGS_VALUE,
++} from '@/lib/settings-list-styles'
 +import { cn } from '@/lib/utils'
 +
 +const PLATFORM_LABELS: Record<RegisterPlatform, string> = {
@@ -498,12 +881,12 @@ index 0000000..e15c78c
 +  cart: 'Keranjang langsung',
 +  cart_later: 'Keranjang menyusul',
 +  cart_missing: 'Keranjang belum aktif',
-+  second_caption: 'Link di caption 2',
-+  comment: 'Link di komentar',
++  second_caption: 'Link caption 2',
++  comment: 'Link komentar',
 +  none: 'Tanpa link',
 +}
 +
-+const LINE = 'pointer-events-none absolute left-2 transition-colors duration-150'
++const LINE = 'pointer-events-none absolute left-[29px] transition-colors duration-150'
 +
 +/** Same curved tree as the Account page: trunk from Instagram, one elbow per child. */
 +function CrossPostConnector({
@@ -522,17 +905,17 @@ index 0000000..e15c78c
 +    return (
 +      <span
 +        aria-hidden="true"
-+        className={cn(LINE, '-top-2 h-[calc(50%+8px)] w-3 rounded-bl-lg border-b-[1.5px] border-l-[1.5px]', tone(active))}
++        className={cn(LINE, 'top-0 h-1/2 w-5 rounded-bl-lg border-b-[1.5px] border-l-[1.5px]', tone(active))}
 +      />
 +    )
 +  }
 +  return (
 +    <>
-+      <span aria-hidden="true" className={cn(LINE, '-top-2 z-[1] h-[calc(50%+8px)] border-l-[1.5px]', tone(trunkActive))} />
-+      <span aria-hidden="true" className={cn(LINE, 'top-1/2 -bottom-2 z-[1] border-l-[1.5px]', tone(nextActive))} />
++      <span aria-hidden="true" className={cn(LINE, '-top-3 z-[1] h-[calc(50%+12px)] border-l-[1.5px]', tone(trunkActive))} />
++      <span aria-hidden="true" className={cn(LINE, 'top-1/2 bottom-0 z-[1] border-l-[1.5px]', tone(nextActive))} />
 +      <span
 +        aria-hidden="true"
-+        className={cn(LINE, 'top-[calc(50%-8px)] h-2 w-3 rounded-bl-md border-b-[1.5px] border-l-[1.5px]', active ? 'z-[2]' : 'z-0', tone(active))}
++        className={cn(LINE, 'top-[calc(50%-8px)] h-2 w-5 rounded-bl-md border-b-[1.5px] border-l-[1.5px]', active ? 'z-[2]' : 'z-0', tone(active))}
 +      />
 +    </>
 +  )
@@ -559,17 +942,21 @@ index 0000000..e15c78c
 +}) {
 +  return (
 +    <Field data-invalid={invalid || undefined}>
-+      <FieldLabel>Platform</FieldLabel>
-+      <div className="flex flex-col gap-2">
++      <FieldLabel className={SETTINGS_HEADING}>Platform</FieldLabel>
++      <FieldGroup className={SETTINGS_CARD}>
 +        {plans.map((plan) => {
 +          const child = isCrossPostChild(plan.platform) ? plan.platform : null
 +          const postable = canPostTo(plan)
-+          const hasCart = plan.route === 'cart' || plan.route === 'cart_later'
++          const hasCart = plan.hasAccount && (plan.route === 'cart' || plan.route === 'cart_later')
 +          const isLinked = linked.has(plan.platform)
 +          const id = `register-platform-${plan.platform}`
 +          const label = PLATFORM_LABELS[plan.platform]
 +          return (
-+            <div key={plan.platform} className={cn('relative min-w-0', child && 'pl-5')}>
++            <Field
++              key={plan.platform}
++              orientation="horizontal"
++              className={cn(SETTINGS_ROW, 'gap-1', child && 'pl-[3.25rem]', (child || plan.platform === 'instagram') && 'not-last:after:left-[3.25rem]')}
++            >
 +              {child && (
 +                <CrossPostConnector
 +                  last={child === 'threads'}
@@ -578,22 +965,13 @@ index 0000000..e15c78c
 +                  nextActive={linked.has('threads')}
 +                />
 +              )}
-+              <div
-+                className={cn(
-+                  'flex min-h-11 min-w-0 items-center gap-1 rounded-full border pr-3 pl-4 transition-colors duration-150',
-+                  !postable
-+                    ? 'border-dashed border-border/70 bg-muted/15'
-+                    : isLinked
-+                      ? 'border-sky-500/35 bg-sky-500/10 dark:border-sky-400/35 dark:bg-sky-500/15'
-+                      : 'border-border/60 bg-muted/35',
-+                )}
-+              >
 +                <label
 +                  htmlFor={id}
-+                  className={cn('flex min-w-0 items-center gap-2.5 self-stretch', postable && 'cursor-pointer')}
++                  className={cn('flex min-w-0 items-center gap-2 self-stretch sm:gap-2.5', postable && 'cursor-pointer')}
 +                >
 +                  <Checkbox
 +                    id={id}
++                    className="size-[18px] rounded-full"
 +                    checked={postable && selected.has(plan.platform)}
 +                    disabled={disabled || !postable}
 +                    aria-invalid={invalid || undefined}
@@ -604,7 +982,7 @@ index 0000000..e15c78c
 +                    size="sm"
 +                    className={cn('rounded-full', !postable && 'opacity-45 grayscale')}
 +                  />
-+                  <span className="truncate text-sm font-medium">{label}</span>
++                  <span className="truncate">{label}</span>
 +                </label>
 +                {child && plan.hasAccount && (
 +                  <Button
@@ -617,7 +995,7 @@ index 0000000..e15c78c
 +                    disabled={disabled || !selected.has('instagram') || !selected.has(child)}
 +                    onClick={() => onToggleLink(child)}
 +                    className={cn(
-+                      'shrink-0 rounded-full max-sm:size-9',
++                      'shrink-0 rounded-full max-sm:size-8',
 +                      isLinked
 +                        ? 'text-sky-600 hover:bg-sky-500/15 hover:text-sky-600 dark:text-sky-400'
 +                        : 'text-muted-foreground/60',
@@ -626,15 +1004,14 @@ index 0000000..e15c78c
 +                    <Link2 className="size-4" aria-hidden="true" />
 +                  </Button>
 +                )}
-+                <Badge variant={plan.hasAccount && hasCart ? 'success-light' : 'secondary'} size="sm" className="ml-auto shrink-0">
++                <span className={cn(SETTINGS_VALUE, 'shrink-0 text-sm sm:text-sm', hasCart && 'text-success-foreground dark:text-success')}>
 +                  {plan.hasAccount ? ROUTE_LABELS[plan.route] : 'Belum ada akun'}
-+                </Badge>
-+              </div>
-+            </div>
++                </span>
++            </Field>
 +          )
 +        })}
-+      </div>
-+      {invalid && <FieldError>Pilih minimal satu platform, atau centang Simpan dulu.</FieldError>}
++      </FieldGroup>
++      {invalid && <FieldError className="px-5">Pilih minimal satu platform, atau nyalakan Jadwalkan nanti.</FieldError>}
 +    </Field>
 +  )
 +}
@@ -655,50 +1032,52 @@ index 0000000..e15c78c
 +}) {
 +  return (
 +    <Field>
-+      <FieldLabel htmlFor="register-second-caption">Caption Kedua</FieldLabel>
-+      <Textarea
-+        id="register-second-caption"
-+        rows={2}
-+        value={value}
-+        disabled={disabled}
-+        placeholder="Tulis ajakan sebelum link produk"
-+        onChange={(event) => onChange(event.target.value)}
-+      />
-+      {links.length > 0 && (
-+        <ul className="flex flex-col gap-1 rounded-lg bg-muted/50 px-3 py-2 text-xs" aria-label="Link otomatis">
-+          {links.map((entry) => (
-+            <li key={entry.id} className="flex min-w-0 gap-2">
-+              <span className="max-w-[45%] shrink-0 truncate font-medium">{entry.name}</span>
-+              <span className="truncate text-muted-foreground">{entry.link}</span>
-+            </li>
-+          ))}
-+        </ul>
-+      )}
-+      <p className="text-xs text-muted-foreground">Untuk {targets}. Link ditambahkan otomatis.</p>
++      <FieldLabel htmlFor="register-second-caption" className={SETTINGS_HEADING}>Caption Kedua</FieldLabel>
++      <FieldGroup className={SETTINGS_CARD}>
++        <Textarea
++          id="register-second-caption"
++          rows={2}
++          className={cn(SETTINGS_TEXTAREA, 'min-h-20')}
++          value={value}
++          disabled={disabled}
++          placeholder="Tulis ajakan sebelum link produk"
++          onChange={(event) => onChange(event.target.value)}
++        />
++        {links.length > 0 && (
++          <ul className="flex flex-col gap-1 border-t px-5 py-3 text-[13px]" aria-label="Link otomatis">
++            {links.map((entry) => (
++              <li key={entry.id} className="flex min-w-0 gap-2">
++                <span className="max-w-[45%] shrink-0 truncate">{entry.name}</span>
++                <span className="truncate text-muted-foreground">{entry.link}</span>
++              </li>
++            ))}
++          </ul>
++        )}
++      </FieldGroup>
++      <p className={SETTINGS_HINT}>Untuk {targets}. Link ditambahkan otomatis.</p>
 +    </Field>
 +  )
 +}
 diff --git a/components/register-schedule-field.tsx b/components/register-schedule-field.tsx
 new file mode 100644
-index 0000000..23d103d
+index 0000000..e2e1878
 --- /dev/null
 +++ b/components/register-schedule-field.tsx
-@@ -0,0 +1,244 @@
+@@ -0,0 +1,267 @@
 +'use client'
 +
 +import { useEffect, useMemo, useState } from 'react'
 +import Image from 'next/image'
-+import { CalendarDays, ChevronRight, Film, Plus } from 'lucide-react'
++import { Check, ChevronLeft, ChevronRight, Film, Plus } from 'lucide-react'
 +import { TZDate, type DayButton } from 'react-day-picker'
 +import { id as idLocale } from 'date-fns/locale'
 +import { PlatformLogoMark } from '@/components/accounts-shared-ui'
-+import { Badge } from '@/components/reui/badge'
 +import { Button } from '@/components/ui/button'
 +import { Calendar, CalendarDayButton } from '@/components/ui/calendar'
-+import { Checkbox } from '@/components/ui/checkbox'
 +import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-+import { Field, FieldLabel } from '@/components/ui/field'
++import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 +import { Skeleton } from '@/components/ui/skeleton'
++import { Switch } from '@/components/ui/switch'
 +import { BUSINESS_TIMEZONE, businessDateToday, businessDayKey } from '@/lib/day-window'
 +import {
 +  buildRegisterDaySlots,
@@ -706,12 +1085,22 @@ index 0000000..23d103d
 +  type RegisterScheduleMonth,
 +  type RegisterScheduleStatus,
 +} from '@/lib/register-schedule-day'
++import {
++  SETTINGS_CARD,
++  SETTINGS_HEADING,
++  SETTINGS_HINT,
++  SETTINGS_LABEL,
++  SETTINGS_ROUND_BUTTON,
++  SETTINGS_ROW,
++  SETTINGS_SURFACE,
++  SETTINGS_SWITCH,
++} from '@/lib/settings-list-styles'
 +import { cn } from '@/lib/utils'
 +
-+const STATUS: Record<RegisterScheduleStatus, { label: string; variant: 'info-light' | 'success-light' | 'destructive-light' }> = {
-+  scheduled: { label: 'Terjadwal', variant: 'info-light' },
-+  published: { label: 'Tayang', variant: 'success-light' },
-+  failed: { label: 'Gagal', variant: 'destructive-light' },
++const STATUS: Record<RegisterScheduleStatus, { label: string; tone: string }> = {
++  scheduled: { label: 'Terjadwal', tone: 'text-info-foreground dark:text-info' },
++  published: { label: 'Tayang', tone: 'text-success-foreground dark:text-success' },
++  failed: { label: 'Gagal', tone: 'text-destructive' },
 +}
 +
 +const shortDay = new Intl.DateTimeFormat('id-ID', { timeZone: BUSINESS_TIMEZONE, weekday: 'short', day: 'numeric', month: 'short' })
@@ -737,14 +1126,14 @@ index 0000000..23d103d
 +function TakenSlot({ entry }: { entry: RegisterScheduleEntry }) {
 +  const status = STATUS[entry.status]
 +  return (
-+    <div className={cn('flex min-h-12 min-w-0 items-center gap-2.5 rounded-lg border bg-card px-2 py-1.5', !entry.own && 'border-transparent bg-muted/50')}>
-+      <span className="relative flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-md bg-muted text-muted-foreground">
++    <div className="flex min-w-0 items-center gap-2.5">
++      <span className="relative flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted text-muted-foreground">
 +        {entry.thumbnailUrl ? <Image src={entry.thumbnailUrl} alt="" fill unoptimized className="object-cover" /> : <Film className="size-4" aria-hidden="true" />}
 +      </span>
 +      <span className="flex min-w-0 flex-1 flex-col gap-1">
-+        <span className="truncate text-sm leading-4 font-medium">
++        <span className="truncate text-[15px] leading-4">
 +          {entry.contentCode}
-+          {!entry.own && <span className="font-normal text-muted-foreground"> · {entry.accountName}</span>}
++          {!entry.own && <span className="text-muted-foreground"> · {entry.accountName}</span>}
 +        </span>
 +        <span className="flex items-center gap-1">
 +          {entry.platforms.map((platform) => (
@@ -752,7 +1141,7 @@ index 0000000..23d103d
 +          ))}
 +        </span>
 +      </span>
-+      <Badge variant={status.variant} size="sm" className="shrink-0">{status.label}</Badge>
++      <span className={cn('shrink-0 text-sm', status.tone)}>{status.label}</span>
 +    </div>
 +  )
 +}
@@ -819,44 +1208,52 @@ index 0000000..23d103d
 +  }
 +
 +  return (
-+    <Field>
-+      <FieldLabel htmlFor="register-schedule">Jadwal</FieldLabel>
-+      <Button
-+        id="register-schedule"
-+        type="button"
-+        variant="outline"
-+        className="h-11 w-full justify-start gap-2.5 px-3 font-normal"
-+        disabled={disabled || later}
-+        onClick={() => {
-+          setNow(Date.now())
-+          setPicked(null)
-+          setMonth((effective ? businessDayKey(effective) : today).slice(0, 7))
-+          setOpen(true)
-+        }}
-+      >
-+        <CalendarDays className="size-4 text-muted-foreground" aria-hidden="true" />
-+        <span className="min-w-0 flex-1 truncate text-left">
-+          {later ? 'Tanpa jadwal' : effective ? `${shortDay.format(new Date(effective))}, ${clock.format(new Date(effective))} WIB` : current ? 'Pilih jadwal' : 'Mencari jam kosong…'}
-+        </span>
-+        {!later && effective && effective === nextSlot && <Badge variant="secondary" size="sm">Slot terdekat</Badge>}
-+        <ChevronRight className="size-4 text-muted-foreground" aria-hidden="true" />
-+      </Button>
-+      <div className="flex items-center gap-2">
-+        <Checkbox id="register-schedule-later" checked={later} disabled={disabled} onCheckedChange={(next) => onLaterChange(next === true)} />
-+        <FieldLabel htmlFor="register-schedule-later" className="font-normal text-muted-foreground">Simpan dulu, jadwalkan nanti</FieldLabel>
-+      </div>
++    <>
++      <FieldGroup className={SETTINGS_CARD}>
++        <Field orientation="horizontal" className={SETTINGS_ROW} data-disabled={disabled || later || undefined}>
++          <FieldLabel htmlFor="register-schedule" className={SETTINGS_LABEL}>Jadwal</FieldLabel>
++          <Button
++            id="register-schedule"
++            type="button"
++            variant="ghost"
++            className="h-13 min-w-0 flex-1 justify-end gap-1.5 rounded-none p-0 text-base font-normal text-muted-foreground hover:bg-transparent focus-visible:ring-0 sm:text-[15px] dark:hover:bg-transparent"
++            disabled={disabled || later}
++            onClick={() => {
++              setNow(Date.now())
++              setPicked(null)
++              setMonth((effective ? businessDayKey(effective) : today).slice(0, 7))
++              setOpen(true)
++            }}
++          >
++            <span className="truncate">
++              {later ? 'Tanpa jadwal' : effective ? `${shortDay.format(new Date(effective))}, ${clock.format(new Date(effective))} WIB` : current ? 'Pilih jadwal' : 'Mencari jam kosong…'}
++            </span>
++            <ChevronRight className="size-4" aria-hidden="true" />
++          </Button>
++        </Field>
++        <Field orientation="horizontal" className={SETTINGS_ROW}>
++          <FieldLabel htmlFor="register-schedule-later" className={SETTINGS_LABEL}>Jadwalkan nanti</FieldLabel>
++          <Switch id="register-schedule-later" className={SETTINGS_SWITCH} checked={later} disabled={disabled} onCheckedChange={onLaterChange} />
++        </Field>
++      </FieldGroup>
 +
 +      <Dialog open={open} onOpenChange={setOpen}>
-+        <DialogContent className="gap-0 overflow-hidden p-0 max-sm:h-dvh max-sm:w-screen max-sm:max-w-none max-sm:grid-rows-[auto_minmax(0,1fr)] max-sm:rounded-none sm:max-w-3xl">
-+          <DialogHeader className="gap-0.5 border-b py-3 pr-12 pl-4">
-+            <DialogTitle>Pilih Jadwal</DialogTitle>
-+            <DialogDescription>
-+              {accountLabel}
-+              {current?.data?.deviceName ? ` · ${current.data.deviceName}` : ''}
-+            </DialogDescription>
++        <DialogContent
++          showCloseButton={false}
++          className={cn(SETTINGS_SURFACE, 'gap-0 overflow-hidden rounded-[2rem] p-0 max-sm:h-dvh max-sm:w-screen max-sm:max-w-none max-sm:grid-rows-[auto_minmax(0,1fr)] max-sm:rounded-none sm:max-w-3xl')}
++        >
++          <DialogHeader className="grid grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center gap-2 p-4">
++            <Button type="button" variant="outline" className={SETTINGS_ROUND_BUTTON} aria-label="Kembali" onClick={() => setOpen(false)}><ChevronLeft /></Button>
++            <div className="flex min-w-0 flex-col gap-0.5 text-center">
++              <DialogTitle>Pilih Jadwal</DialogTitle>
++              <DialogDescription className="truncate text-xs">
++                {accountLabel}
++                {current?.data?.deviceName ? ` · ${current.data.deviceName}` : ''}
++              </DialogDescription>
++            </div>
 +          </DialogHeader>
-+          <div className="flex min-h-0 max-sm:flex-col max-sm:overflow-y-auto">
-+            <div className="flex shrink-0 flex-col gap-3 p-4 max-sm:border-b sm:border-r">
++          <div className="flex min-h-0 gap-4 px-4 pb-4 max-sm:flex-col max-sm:overflow-y-auto">
++            <div className={cn(SETTINGS_CARD, 'flex shrink-0 flex-col self-start p-4 max-sm:w-full')}>
 +              <Calendar
 +                mode="single"
 +                required
@@ -874,17 +1271,17 @@ index 0000000..23d103d
 +                modifiers={{ scheduled: days('scheduled'), published: days('published') }}
 +                components={{ DayButton: ScheduleDayButton }}
 +              />
-+              <div className="flex gap-4 text-xs text-muted-foreground">
++              <div className="mt-3 flex gap-4 px-1 text-xs text-muted-foreground">
 +                <span className="flex items-center gap-1.5"><i className="size-1.5 rounded-full bg-success" aria-hidden="true" />Tayang</span>
 +                <span className="flex items-center gap-1.5"><i className="size-1.5 rounded-full bg-info" aria-hidden="true" />Terjadwal</span>
 +              </div>
 +            </div>
-+            <div className="flex min-w-0 flex-1 flex-col gap-3 p-4 sm:h-[30rem] sm:overflow-y-auto" aria-busy={!current}>
-+              <p className="text-sm font-medium">{longDay.format(dayDate(date))}</p>
++            <div className="flex min-w-0 flex-1 flex-col gap-2 sm:h-[31rem] sm:overflow-y-auto" aria-busy={!current}>
++              <p className={SETTINGS_HEADING}>{longDay.format(dayDate(date))}</p>
 +              {!current ? (
 +                <div role="status" className="flex flex-col gap-2">
 +                  <span className="sr-only">Memuat jadwal…</span>
-+                  {[0, 1, 2, 3].map((row) => <Skeleton key={row} className="h-12 w-full" />)}
++                  {[0, 1, 2, 3].map((row) => <Skeleton key={row} className="h-13 w-full rounded-full" />)}
 +                </div>
 +              ) : !current.data ? (
 +                <div role="alert" className="flex flex-col items-start gap-2 text-sm">
@@ -892,40 +1289,46 @@ index 0000000..23d103d
 +                  <Button type="button" size="sm" variant="outline" onClick={() => setReload((value) => value + 1)}>Coba lagi</Button>
 +                </div>
 +              ) : slots.length === 0 ? (
-+                <p className="text-sm text-muted-foreground">Tidak ada posting di hari ini.</p>
++                <p className={SETTINGS_HINT}>Tidak ada posting di hari ini.</p>
 +              ) : (
-+                <ol className="flex flex-col gap-2">
-+                  {slots.map((row) => (
-+                    <li key={row.time} className="flex gap-3">
-+                      <span className="w-10 shrink-0 pt-3.5 text-xs text-muted-foreground tabular-nums">{row.time}</span>
-+                      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
++                <ol className={cn(SETTINGS_CARD, 'flex shrink-0 flex-col')}>
++                  {slots.map((row) => {
++                    const chosen = row.startIso === effective
++                    return (
++                      <li key={row.time} className={cn(SETTINGS_ROW, 'flex')}>
++                        <span className={cn('w-11 shrink-0 tabular-nums', row.entries.length > 0 && 'text-muted-foreground')}>{row.time}</span>
 +                        {row.entries.length > 0 ? (
-+                          row.entries.map((entry) => <TakenSlot key={entry.id} entry={entry} />)
++                          <div className="flex min-w-0 flex-1 flex-col gap-2.5 py-2">
++                            {row.entries.map((entry) => <TakenSlot key={entry.id} entry={entry} />)}
++                          </div>
 +                        ) : (
 +                          <Button
 +                            type="button"
-+                            variant={row.startIso === effective ? 'default' : 'outline'}
-+                            className={cn('h-12 w-full justify-start px-3 font-normal', row.startIso !== effective && 'border-dashed text-muted-foreground')}
++                            variant="ghost"
++                            className={cn(
++                              'h-13 min-w-0 flex-1 justify-end gap-2 rounded-none p-0 text-base font-normal hover:bg-transparent focus-visible:ring-0 sm:text-[15px] dark:hover:bg-transparent',
++                              chosen ? 'text-sky-600 hover:text-sky-600 dark:text-sky-400' : 'text-muted-foreground',
++                            )}
 +                            aria-label={`Jadwalkan jam ${row.time}`}
-+                            aria-pressed={row.startIso === effective}
++                            aria-pressed={chosen}
 +                            onClick={() => {
 +                              onSlotChange(row.startIso)
 +                              setOpen(false)
 +                            }}
 +                          >
-+                            {row.startIso === effective ? 'Content ini' : <><Plus className="size-4" aria-hidden="true" />Kosong</>}
++                            {chosen ? <>Content ini<Check className="size-4" aria-hidden="true" /></> : <>Kosong<Plus className="size-4" aria-hidden="true" /></>}
 +                          </Button>
 +                        )}
-+                      </div>
-+                    </li>
-+                  ))}
++                      </li>
++                    )
++                  })}
 +                </ol>
 +              )}
 +            </div>
 +          </div>
 +        </DialogContent>
 +      </Dialog>
-+    </Field>
++    </>
 +  )
 +}
 diff --git a/lib/register-publication-plan.ts b/lib/register-publication-plan.ts
@@ -1061,3 +1464,47 @@ index 0000000..2e7ecc5
 +    )
 +    .map(({ slot }) => slot)
 +}
+diff --git a/lib/settings-list-styles.ts b/lib/settings-list-styles.ts
+new file mode 100644
+index 0000000..a0a60d2
+--- /dev/null
++++ b/lib/settings-list-styles.ts
+@@ -0,0 +1,38 @@
++/**
++ * iOS-Settings look for a form panel (2026-12-25, user reference): grouped
++ * rounded cards, name on the left, value on the right. Classes only: the
++ * markup stays shadcn Field / Select / Switch, so behaviour is untouched.
++ */
++export const SETTINGS_SURFACE = 'bg-muted dark:bg-background'
++
++export const SETTINGS_CARD =
++  'gap-0! overflow-hidden rounded-[1.625rem] border bg-card dark:bg-muted/70'
++
++/** One row; the hairline starts at the text, not at the card edge. */
++export const SETTINGS_ROW =
++  'relative min-h-13 flex-row items-center! gap-3 px-5 text-base sm:text-[15px] not-last:after:pointer-events-none not-last:after:absolute not-last:after:right-0 not-last:after:bottom-0 not-last:after:left-5 not-last:after:h-px not-last:after:bg-border has-[:focus-visible]:bg-accent/60'
++
++export const SETTINGS_LABEL = 'flex-none! text-base font-normal whitespace-nowrap sm:text-[15px]'
++
++export const SETTINGS_VALUE = 'ml-auto min-w-0 truncate text-right text-base text-muted-foreground sm:text-[15px]'
++
++export const SETTINGS_HEADING = 'px-5 text-base font-medium text-muted-foreground sm:text-[15px]'
++
++export const SETTINGS_HINT = 'px-5 text-[13px] leading-snug text-muted-foreground'
++
++/** Select trigger that fills the row; pass a ChevronsUpDown child, the stock chevron is hidden. */
++export const SETTINGS_TRIGGER =
++  'h-13! w-auto min-w-0 flex-1 justify-end gap-1.5 rounded-none border-0! bg-transparent! p-0 text-base text-muted-foreground ring-0! sm:text-[15px] [&>svg:last-child]:hidden'
++
++/** Rounded translucent menu with the tick on the left. */
++export const SETTINGS_MENU =
++  'min-w-56 rounded-3xl bg-popover/85 p-1.5 backdrop-blur-xl [&_[data-slot=select-item]]:rounded-2xl [&_[data-slot=select-item]]:py-2.5 [&_[data-slot=select-item]]:pr-4 [&_[data-slot=select-item]]:pl-10 [&_[data-slot=select-item]]:text-[15px] [&_[data-slot=select-item]>span:first-child]:right-auto [&_[data-slot=select-item]>span:first-child]:left-3.5'
++
++export const SETTINGS_TEXTAREA =
++  'min-h-13 resize-none rounded-none border-0 bg-transparent px-5 py-3.5 text-base shadow-none focus-visible:ring-0 sm:text-[15px] dark:bg-transparent'
++
++export const SETTINGS_ROUND_BUTTON =
++  'size-11 rounded-full border-border bg-card text-foreground sm:size-10 dark:bg-muted/70 [&_svg]:size-5!'
++
++export const SETTINGS_SWITCH =
++  'ml-auto h-7! w-[50px]! data-checked:bg-success [&_[data-slot=switch-thumb]]:ml-px [&_[data-slot=switch-thumb]]:size-6! [&_[data-slot=switch-thumb]]:bg-white! [&_[data-slot=switch-thumb]]:shadow-sm'

@@ -43,3 +43,10 @@ Apakah keranjang Instagram ikut muncul saat cross-post ke Facebook.
 - Jadwal: tombol berisi jam kosong terdekat, dibuka menjadi dialog Pilih Jadwal (kalender bertitik Tayang/Terjadwal + daftar jam 08-21 WIB). Satu baris = satu jam karena satu Akun memakai HP selama satu jam. Jam kosong diklik langsung memilih; jam terisi menampilkan kode Content, platform, dan status, termasuk Akun lain di HP yang sama. Hari yang lewat menjadi riwayat posting.
 - "Simpan dulu, jadwalkan nanti" menggantikan tab Nanti.
 - Butuh `GET /api/auto-schedule/account-calendar?account=&month=` (bentuk respons: `RegisterScheduleMonth`), karena kalender yang ada memakai queueId dan Content ini belum terdaftar. Harus memuat unggahan manual juga, dan `nextSlot` dihitung dengan `findNextAvailableDeviceSlot`. Server memeriksa ulang bentrok saat simpan. Endpoint ini BELUM dibuat; QC memakai data contoh.
+
+### Gaya panel (2026-12-25, contoh dari user)
+
+- Panel Register Content dan Pilih Jadwal memakai gaya Settings iOS: kartu membulat berkelompok, nama field di kiri, nilai abu-abu di kanan (panah atas-bawah = menu, panah kanan = buka layar), garis tipis antar baris, judul di tengah, tombol tutup/kembali bulat di kiri, sakelar hijau. Label platform menjadi teks biasa: "Link komentar" dan "Link caption 2" supaya muat di layar 360px.
+- Hanya kelas gaya (`lib/settings-list-styles.ts`) di atas Field/Select/Switch shadcn. `CreatorPicker`, `ContentTagPicker` (`row`) dan `ContentProductsTable` (`list`) mendapat opsi; pemakai lain tidak berubah.
+- Pesan wajib isi tampil di bawah nama field pada baris yang sama.
+- Dialog lain di aplikasi belum memakai gaya ini.
