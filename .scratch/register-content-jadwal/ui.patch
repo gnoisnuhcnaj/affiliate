@@ -184,7 +184,7 @@ index f917571..b263208 100644
      <ComboboxContent anchor={anchor} className="pointer-events-auto"><ComboboxEmpty>{error ? 'Gagal memuat Tag.' : 'Tidak ada Tag cocok. Minta admin mendaftarkan Tag.'}</ComboboxEmpty><ComboboxList>{(tagId) => { const tag = byId.get(tagId); return <ComboboxItem key={tagId} value={tagId}><Badge variant={TAG_BADGE_VARIANTS[tag?.color ?? 'neutral']}>{tag?.name}{tag?.archivedAt ? ' (arsip)' : ''}</Badge></ComboboxItem> }}</ComboboxList></ComboboxContent>
    </Combobox>
 diff --git a/components/content-upload-sheet.tsx b/components/content-upload-sheet.tsx
-index 49be942..69d3f17 100644
+index 49be942..26e2d62 100644
 --- a/components/content-upload-sheet.tsx
 +++ b/components/content-upload-sheet.tsx
 @@ -11,6 +11,7 @@ import { DrivePreview } from './drive-preview'
@@ -227,20 +227,22 @@ index 49be942..69d3f17 100644
  import type { AccountDeviceSlotSummary } from '@/lib/device-slot-types'
  import {
    deriveJenis,
-@@ -45,6 +58,20 @@ import {
+@@ -45,6 +58,22 @@ import {
    type CreationMethod,
    type MediaKind,
  } from '@/lib/photos'
 +import {
++  SETTINGS_BOTTOM_BAR,
 +  SETTINGS_CARD,
 +  SETTINGS_HEADING,
 +  SETTINGS_HINT,
 +  SETTINGS_LABEL,
 +  SETTINGS_MENU,
++  SETTINGS_PILL,
 +  SETTINGS_ROUND_BUTTON,
 +  SETTINGS_ROW,
-+  SETTINGS_SURFACE,
 +  SETTINGS_TEXTAREA,
++  SETTINGS_TOP_BAR,
 +  SETTINGS_TRIGGER,
 +  SETTINGS_VALUE,
 +} from '@/lib/settings-list-styles'
@@ -248,7 +250,7 @@ index 49be942..69d3f17 100644
  import { MAX_VIDEO_BYTES } from '@/lib/video-upload'
  import {
    discardUploadedVideos,
-@@ -80,6 +107,15 @@ interface MediaDraft {
+@@ -80,6 +109,15 @@ interface MediaDraft {
    kind: MediaKind
  }
  
@@ -264,7 +266,7 @@ index 49be942..69d3f17 100644
  export interface UploadableProduct {
    id: string
    brand: string
-@@ -177,12 +213,24 @@ export function NewContentSheet({
+@@ -177,12 +215,24 @@ export function NewContentSheet({
    const [tags, setTags] = useState<string[]>([])
    const [creatorId, setCreatorId] = useState(creatorSpaceSource?.creatorId ?? '')
    const [accountOptions, setAccountOptions] = useState<
@@ -290,7 +292,7 @@ index 49be942..69d3f17 100644
    const [importMedia, setImportMedia] = useState<CreatorSpaceMediaStatus>({ status: 'idle' })
    const [checkingImport, setCheckingImport] = useState(Boolean(creatorSpaceSource))
    const [uploadingImport, setUploadingImport] = useState(false)
-@@ -211,19 +259,24 @@ export function NewContentSheet({
+@@ -211,19 +261,24 @@ export function NewContentSheet({
                  username: string
                  groupName?: string | null
                  platform: string
@@ -316,7 +318,7 @@ index 49be942..69d3f17 100644
          >()
          for (const acc of data.accounts ?? []) {
            const identity = accountIdentityKey(acc)
-@@ -236,9 +289,11 @@ export function NewContentSheet({
+@@ -236,9 +291,11 @@ export function NewContentSheet({
                username: identity,
                displayLabel: acc.groupName?.trim() || identity,
                slot: foundSlot,
@@ -330,7 +332,7 @@ index 49be942..69d3f17 100644
            }
          }
          setAccountOptions(
-@@ -259,6 +314,32 @@ export function NewContentSheet({
+@@ -259,6 +316,32 @@ export function NewContentSheet({
    )
    const effectiveCaption = captionTouched ? captionDraft : templateCaptionPreview
  
@@ -363,7 +365,7 @@ index 49be942..69d3f17 100644
    useEffect(() => {
      if (!sourceId || sourceRevision === undefined || !open) return
      const generation = ++importGeneration.current
-@@ -386,6 +467,11 @@ export function NewContentSheet({
+@@ -386,6 +469,11 @@ export function NewContentSheet({
      setAccountUsername(null)
      setCaptionDraft('')
      setCaptionTouched(false)
@@ -375,7 +377,44 @@ index 49be942..69d3f17 100644
      setAttempted(false)
    }
  
-@@ -537,12 +623,14 @@ export function NewContentSheet({
+@@ -526,6 +614,36 @@ export function NewContentSheet({
+     }
+   }
+ 
++  const closeButton = (
++    <Button
++      variant="outline"
++      className={SETTINGS_ROUND_BUTTON}
++      aria-label="Tutup"
++      disabled={saving}
++      onClick={() => handleOpenChange(false)}
++    >
++      <X />
++    </Button>
++  )
++  const requiredTotal = Object.keys(filled).length
++  const requiredDone = Object.values(filled).filter(Boolean).length
++  const requiredPill = (
++    <span className={SETTINGS_PILL} role="img" aria-label={`${requiredDone} dari ${requiredTotal} data wajib terisi`} title="Data wajib yang sudah terisi">
++      <svg viewBox="0 0 20 20" className="size-5 -rotate-90" fill="none" strokeWidth="2.5" aria-hidden="true">
++        <circle cx="10" cy="10" r="8" className="stroke-foreground/15" />
++        <circle
++          cx="10"
++          cy="10"
++          r="8"
++          pathLength={requiredTotal}
++          strokeDasharray={`${requiredDone} ${requiredTotal}`}
++          className={cn('transition-[stroke-dasharray] duration-300 motion-reduce:transition-none', requiredDone === requiredTotal ? 'stroke-success' : 'stroke-sky-500')}
++        />
++      </svg>
++      <span className="tabular-nums">{requiredDone}/{requiredTotal}</span>
++    </span>
++  )
++
+   return (
+     <Dialog open={open} onOpenChange={handleOpenChange}>
+       {!creatorSpaceSource && <DialogTrigger asChild>
+@@ -537,12 +655,14 @@ export function NewContentSheet({
            the jenis is derived from the queue, not chosen. */}
        <DialogContent
          showCloseButton={false}
@@ -388,26 +427,19 @@ index 49be942..69d3f17 100644
 -        <div className="flex max-h-[calc(100dvh-2rem)] flex-col gap-6 overflow-y-auto lg:max-h-[min(calc(100dvh-120px),853px)] lg:flex-row lg:items-stretch lg:overflow-visible lg:pl-[10.25rem]">
 +        {/* Below sm the dialog is a full screen: title bar, one scroller, and a
 +            submit button that stays in reach (2026-12-25). */}
-+        <div className="flex max-h-[calc(100dvh-2rem)] flex-col gap-6 overflow-y-auto max-sm:h-dvh max-sm:max-h-none max-sm:gap-0 lg:max-h-[min(calc(100dvh-120px),853px)] lg:flex-row lg:items-stretch lg:overflow-visible lg:pl-[10.25rem]">
++        <div className="flex max-h-[calc(100dvh-2rem)] flex-col gap-6 overflow-y-auto scroll-py-24 max-sm:h-dvh max-sm:max-h-none max-sm:gap-0 lg:max-h-[min(calc(100dvh-120px),853px)] lg:flex-row lg:items-stretch lg:overflow-visible lg:pl-[10.25rem]">
            {/* Left: the media queue. Strip anchors to THIS wrapper (right-full =
                the picker card's left edge); below lg it degrades to an inline
                row under the card — see ProductPhotoStrip.
-@@ -554,11 +642,23 @@ export function NewContentSheet({
+@@ -554,11 +674,16 @@ export function NewContentSheet({
                form beside it) far to the right. The cap equals the picker's own
                lg width (`height × 9/16`, capped at 853px → 480px), so healthy
                layout is unchanged. */}
 -          <div className="relative flex w-full max-w-[340px] shrink-0 flex-col items-center gap-3 self-center lg:h-[min(calc(100dvh-120px),853px)] lg:w-auto lg:max-w-[min(calc((100dvh-120px)*9/16),480px)] lg:self-auto">
-+          <div className={cn(SETTINGS_SURFACE, 'sticky top-0 z-20 grid shrink-0 grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center gap-2 px-4 py-3 sm:hidden')}>
-+            <Button
-+              variant="outline"
-+              className={SETTINGS_ROUND_BUTTON}
-+              aria-label="Tutup"
-+              disabled={saving}
-+              onClick={() => handleOpenChange(false)}
-+            >
-+              <X />
-+            </Button>
-+            <p aria-hidden="true" className="text-center text-base font-medium">Register Content</p>
++          <div className={cn(SETTINGS_TOP_BAR, 'sticky top-0 shrink-0 sm:hidden')}>
++            {closeButton}
++            <p aria-hidden="true" className="min-w-0 flex-1 truncate text-base font-medium">Register Content</p>
++            {requiredPill}
 +          </div>
 +          <div className="relative flex w-full max-w-[340px] shrink-0 flex-col items-center gap-3 self-center max-sm:max-w-none max-sm:gap-0 max-sm:px-4 max-sm:pt-1 lg:h-[min(calc(100dvh-120px),853px)] lg:w-auto lg:max-w-[min(calc((100dvh-120px)*9/16),480px)] lg:self-auto">
              {creatorSpaceSource ? <>
@@ -419,7 +451,7 @@ index 49be942..69d3f17 100644
                  {importError && <p className="text-sm text-destructive">{importError}</p>}
                  {checkingImport || uploadingImport || importMedia.status === 'importing' ? importError ? null : <OperationProgress label={importMedia.status === 'importing' && importMedia.progress ? IMPORT_PROGRESS_LABELS[importMedia.progress.stage] : checkingImport ? 'Memeriksa status upload…' : 'Menyiapkan impor media…'} bytes={importMedia.status === 'importing' && importMedia.progress?.stage === 'downloading' && importMedia.progress.loadedBytes !== undefined ? { loadedBytes: importMedia.progress.loadedBytes, totalBytes: importMedia.progress.totalBytes } : undefined} /> : importMedia.status === 'ready' ? <p className="text-sm text-muted-foreground">Upload selesai — lengkapi Register Content.</p> : importMedia.status === 'completed' ? <p className="text-sm text-muted-foreground">Content sudah tersimpan di Library.</p> : importMedia.status === 'unknown' || importMedia.status === 'stale' ? <p className="text-sm text-muted-foreground">{importMedia.error ?? 'Upload perlu diperiksa sebelum dilanjutkan.'}</p> : <Button onClick={() => void startImport()} disabled={uploadingImport || checkingImport || Boolean(importError)}>{importMedia.status === 'failed' ? 'Coba Upload Lagi' : 'Mulai Upload'}</Button>}
                  {importMedia.status === 'failed' && <p className="text-sm text-destructive">{importMedia.error}</p>}
-@@ -566,13 +666,13 @@ export function NewContentSheet({
+@@ -566,13 +691,13 @@ export function NewContentSheet({
                  {importError && <p className="text-sm text-muted-foreground">Periksa status sebelum mengulangi upload.</p>}
                </div>
                </div>
@@ -435,7 +467,7 @@ index 49be942..69d3f17 100644
              </> : <>
              <ProductPhotoPicker
                previewUrl={queue[previewIndex]?.url ?? null}
-@@ -582,18 +682,21 @@ export function NewContentSheet({
+@@ -582,18 +707,21 @@ export function NewContentSheet({
                onPickFiles={handlePickFiles}
                invalid={attempted && !filled.media}
                label="foto atau video"
@@ -464,7 +496,7 @@ index 49be942..69d3f17 100644
              </>}
            </div>
  
-@@ -604,42 +707,38 @@ export function NewContentSheet({
+@@ -604,42 +732,34 @@ export function NewContentSheet({
                the same reasoning as new-product-dialog.tsx: 448px was too wide
                (wider than the photo it sits beside), 384px too narrow, and
                416px is the midpoint that keeps every placeholder readable. */}
@@ -480,31 +512,33 @@ index 49be942..69d3f17 100644
 -                  {creatorSpaceSource ? 'Mulai upload media dari preview, lalu lengkapi dan simpan Register Content.' : 'Isi data content, lalu unggah foto atau video.'}
 -                </DialogDescription>
 -              </div>
-+          <div className="flex w-full min-w-0 shrink-0 flex-col self-center overflow-hidden rounded-[2rem] bg-muted text-popover-foreground dark:bg-background ring-1 ring-foreground/10 shadow-lg max-sm:grow max-sm:overflow-visible max-sm:rounded-none max-sm:shadow-none max-sm:ring-0 sm:w-[26rem] lg:self-stretch">
-+            <div className="grid grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center gap-2 p-4 max-sm:block max-sm:p-0">
-               <Button
+-              <Button
 -                variant="ghost"
 -                size="icon-sm"
-+                variant="outline"
-+                className={cn(SETTINGS_ROUND_BUTTON, 'max-sm:hidden')}
-                 aria-label="Tutup"
+-                aria-label="Tutup"
 -                className="mt-0.5 shrink-0 text-muted-foreground hover:text-foreground"
-                 disabled={saving}
-                 onClick={() => handleOpenChange(false)}
-               >
+-                disabled={saving}
+-                onClick={() => handleOpenChange(false)}
+-              >
 -                ✕
-+                <X />
-               </Button>
-+              <DialogTitle className="text-center text-base max-sm:sr-only">Register Content</DialogTitle>
+-              </Button>
++          <div className="flex w-full min-w-0 shrink-0 flex-col self-center overflow-clip rounded-[2rem] bg-muted text-popover-foreground dark:bg-background ring-1 ring-foreground/10 shadow-lg max-sm:grow max-sm:overflow-visible max-sm:rounded-none max-sm:shadow-none max-sm:ring-0 sm:w-[26rem] lg:self-stretch">
++            {/* One scroller for bar, form and submit: both bars float over the
++                rows as they pass underneath (2026-12-25). */}
++            <div className="flex min-h-0 flex-1 scroll-py-24 flex-col lg:overflow-y-auto">
++            <div className={cn(SETTINGS_TOP_BAR, 'sticky top-0 shrink-0 max-sm:static max-sm:p-0 max-sm:before:hidden')}>
++              <span className="contents max-sm:hidden">{closeButton}</span>
++              <DialogTitle className="min-w-0 flex-1 truncate text-base max-sm:sr-only">Register Content</DialogTitle>
 +              {/* No visible description: it only listed the fields the form
 +                  already shows. Kept for its aria wiring (2026-09-24). */}
 +              <DialogDescription className="sr-only">
 +                {creatorSpaceSource ? 'Mulai upload media dari preview, lalu lengkapi dan simpan Register Content.' : 'Isi data content, lalu unggah foto atau video.'}
 +              </DialogDescription>
++              <span className="contents max-sm:hidden">{requiredPill}</span>
              </div>
 -            <div className="min-h-0 flex-1 overflow-y-auto p-6">
 -              <FieldGroup>
-+            <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 max-sm:overflow-visible max-sm:pt-5">
++            <div className="px-4 pt-1 max-sm:pt-5">
 +              <FieldGroup className="gap-6">
 +                <FieldGroup className={SETTINGS_CARD}>
                  {/* ID Content first: readonly preview whose letter follows the
@@ -525,7 +559,7 @@ index 49be942..69d3f17 100644
                    />
                  </Field>
  
-@@ -648,19 +747,24 @@ export function NewContentSheet({
+@@ -648,19 +768,24 @@ export function NewContentSheet({
                      assignment metadata). Required by the API, but the button
                      stays enabled: submit sets `attempted` and the FieldError
                      below appears, per the repo's validation convention. */}
@@ -555,7 +589,7 @@ index 49be942..69d3f17 100644
                        {CREATION_METHODS.map((m) => (
                          <SelectItem key={m} value={m}>
                            {CREATION_METHOD_LABELS[m]}
-@@ -668,19 +772,28 @@ export function NewContentSheet({
+@@ -668,19 +793,28 @@ export function NewContentSheet({
                        ))}
                      </SelectContent>
                    </Select>
@@ -593,7 +627,7 @@ index 49be942..69d3f17 100644
                        {picMembers.map((m) => (
                          <SelectItem key={m.id} value={m.id}>
                            {m.name}
-@@ -688,37 +801,41 @@ export function NewContentSheet({
+@@ -688,37 +822,41 @@ export function NewContentSheet({
                        ))}
                      </SelectContent>
                    </Select>
@@ -640,7 +674,7 @@ index 49be942..69d3f17 100644
                        Belum ada produk terdaftar.{' '}
                        <Link href="/brand-product" className="text-primary underline-offset-2 hover:underline">
                          Register produk dulu
-@@ -727,14 +844,16 @@ export function NewContentSheet({
+@@ -727,14 +865,16 @@ export function NewContentSheet({
                      </p>
                    )}
                    {attempted && !filled.products && (
@@ -660,7 +694,7 @@ index 49be942..69d3f17 100644
                    </FieldLabel>
                    <Select
                      value={accountUsername ?? '__none__'}
-@@ -745,18 +864,22 @@ export function NewContentSheet({
+@@ -745,18 +885,22 @@ export function NewContentSheet({
                          setCaptionDraft('')
                          setCaptionTouched(false)
                        }
@@ -687,7 +721,7 @@ index 49be942..69d3f17 100644
                        {(accountOptions ?? []).map((option) => (
                          <SelectItem key={option.id} value={option.username}>
                            {option.slot
-@@ -766,17 +889,40 @@ export function NewContentSheet({
+@@ -766,17 +910,40 @@ export function NewContentSheet({
                        ))}
                      </SelectContent>
                    </Select>
@@ -735,7 +769,7 @@ index 49be942..69d3f17 100644
                        {captionTouched && (
                          <Button
                            type="button"
-@@ -795,6 +941,7 @@ export function NewContentSheet({
+@@ -795,6 +962,7 @@ export function NewContentSheet({
                      <Textarea
                        id="register-content-caption"
                        rows={3}
@@ -743,7 +777,7 @@ index 49be942..69d3f17 100644
                        value={effectiveCaption}
                        onChange={(event) => {
                          setCaptionTouched(true)
-@@ -806,15 +953,37 @@ export function NewContentSheet({
+@@ -806,17 +974,40 @@ export function NewContentSheet({
                    </Field>
                  )}
  
@@ -776,15 +810,19 @@ index 49be942..69d3f17 100644
                </FieldGroup>
              </div>
 -            <DialogFooter className="flex-col sm:flex-col border-t p-6 pt-4">
-+            <DialogFooter className="mx-0 mb-0 flex-col rounded-none border-0 bg-muted p-4 dark:bg-background max-sm:sticky max-sm:bottom-0 max-sm:z-20 max-sm:pt-3 max-sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:flex-col">
-               {saving && <OperationProgress label={creatorSpaceSource ? 'Mendaftarkan konten ke Library…' : transfer?.label ?? 'Menyiapkan upload…'} bytes={transfer?.bytes} />}
+-              {saving && <OperationProgress label={creatorSpaceSource ? 'Mendaftarkan konten ke Library…' : transfer?.label ?? 'Menyiapkan upload…'} bytes={transfer?.bytes} />}
 -              <Button onClick={handleSubmit} disabled={saving || uploadingImport || (creatorSpaceSource !== undefined && importMedia.status === 'importing')}>
 -                {saving ? (creatorSpaceSource ? 'Menambahkan…' : 'Mengunggah...') : creatorSpaceSource ? 'Simpan Register' : 'Upload'}
-+              <Button className="h-12 rounded-full text-base sm:text-[15px]" onClick={handleSubmit} disabled={saving || uploadingImport || (creatorSpaceSource !== undefined && importMedia.status === 'importing')}>
++            <DialogFooter className={cn(SETTINGS_BOTTOM_BAR, 'max-sm:pb-[max(1rem,env(safe-area-inset-bottom))]')}>
++              {saving && <div className="rounded-3xl border border-foreground/10 bg-card/70 px-5 py-3 backdrop-blur-xl"><OperationProgress label={creatorSpaceSource ? 'Mendaftarkan konten ke Library…' : transfer?.label ?? 'Menyiapkan upload…'} bytes={transfer?.bytes} /></div>}
++              <Button className="h-12 rounded-full shadow-lg hover:bg-primary hover:brightness-90 disabled:opacity-100 disabled:brightness-75 text-base sm:text-[15px]" onClick={handleSubmit} disabled={saving || uploadingImport || (creatorSpaceSource !== undefined && importMedia.status === 'importing')}>
 +                {saving ? (creatorSpaceSource ? 'Menambahkan…' : 'Mengunggah...') : accountUsername && !scheduleLater ? targetPlans.length ? `Simpan & Jadwalkan ${targetPlans.length} Platform` : 'Simpan & Jadwalkan' : creatorSpaceSource ? 'Simpan Register' : 'Upload'}
                </Button>
              </DialogFooter>
++            </div>
            </div>
+         </div>
+       </DialogContent>
 diff --git a/components/creator-picker.tsx b/components/creator-picker.tsx
 index 5782ba8..e490e33 100644
 --- a/components/creator-picker.tsx
@@ -1060,10 +1098,10 @@ index 0000000..4c703e4
 +}
 diff --git a/components/register-schedule-field.tsx b/components/register-schedule-field.tsx
 new file mode 100644
-index 0000000..e2e1878
+index 0000000..76e9649
 --- /dev/null
 +++ b/components/register-schedule-field.tsx
-@@ -0,0 +1,267 @@
+@@ -0,0 +1,284 @@
 +'use client'
 +
 +import { useEffect, useMemo, useState } from 'react'
@@ -1090,10 +1128,12 @@ index 0000000..e2e1878
 +  SETTINGS_HEADING,
 +  SETTINGS_HINT,
 +  SETTINGS_LABEL,
++  SETTINGS_PILL,
 +  SETTINGS_ROUND_BUTTON,
 +  SETTINGS_ROW,
 +  SETTINGS_SURFACE,
 +  SETTINGS_SWITCH,
++  SETTINGS_TOP_BAR,
 +} from '@/lib/settings-list-styles'
 +import { cn } from '@/lib/utils'
 +
@@ -1240,26 +1280,40 @@ index 0000000..e2e1878
 +      <Dialog open={open} onOpenChange={setOpen}>
 +        <DialogContent
 +          showCloseButton={false}
-+          className={cn(SETTINGS_SURFACE, 'gap-0 overflow-hidden rounded-[2rem] p-0 max-sm:h-dvh max-sm:w-screen max-sm:max-w-none max-sm:grid-rows-[auto_minmax(0,1fr)] max-sm:rounded-none sm:max-w-3xl')}
++          className={cn(SETTINGS_SURFACE, 'flex h-[min(56rem,calc(100dvh-3rem))] w-[calc(100vw-3rem)] flex-col gap-0 overflow-hidden rounded-[2rem] p-0 max-sm:h-dvh max-sm:w-screen max-sm:max-w-none max-sm:rounded-none sm:max-w-6xl')}
 +        >
-+          <DialogHeader className="grid grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center gap-2 p-4">
++          <DialogHeader className={cn(SETTINGS_TOP_BAR, 'absolute inset-x-0 top-0 flex-row')}>
 +            <Button type="button" variant="outline" className={SETTINGS_ROUND_BUTTON} aria-label="Kembali" onClick={() => setOpen(false)}><ChevronLeft /></Button>
-+            <div className="flex min-w-0 flex-col gap-0.5 text-center">
-+              <DialogTitle>Pilih Jadwal</DialogTitle>
++            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
++              <DialogTitle className="truncate">Pilih Jadwal</DialogTitle>
 +              <DialogDescription className="truncate text-xs">
 +                {accountLabel}
 +                {current?.data?.deviceName ? ` · ${current.data.deviceName}` : ''}
 +              </DialogDescription>
 +            </div>
++            {nextSlot && (
++              <Button
++                type="button"
++                variant="outline"
++                className={SETTINGS_PILL}
++                onClick={() => {
++                  onSlotChange(null)
++                  setOpen(false)
++                }}
++              >
++                Slot terdekat
++              </Button>
++            )}
 +          </DialogHeader>
-+          <div className="flex min-h-0 gap-4 px-4 pb-4 max-sm:flex-col max-sm:overflow-y-auto">
-+            <div className={cn(SETTINGS_CARD, 'flex shrink-0 flex-col self-start p-4 max-sm:w-full')}>
++          <div className="flex min-h-0 flex-1 scroll-pt-20 gap-5 px-4 max-md:flex-col max-md:overflow-y-auto max-md:pt-[4.75rem] max-md:pb-6 md:px-5">
++            <div className="flex shrink-0 flex-col md:overflow-y-auto md:pt-20 md:pb-5">
++            <div className={cn(SETTINGS_CARD, 'flex flex-col p-4 md:p-5')}>
 +              <Calendar
 +                mode="single"
 +                required
 +                locale={idLocale}
 +                timeZone={BUSINESS_TIMEZONE}
-+                className="bg-transparent p-0 [--cell-size:--spacing(10)] max-sm:w-full"
++                className="bg-transparent p-0 [--cell-size:--spacing(10)] max-md:w-full md:text-base lg:[--cell-size:--spacing(14)]"
 +                today={dayDate(today)}
 +                month={dayDate(`${month}-01`)}
 +                onMonthChange={(value) => {
@@ -1276,7 +1330,8 @@ index 0000000..e2e1878
 +                <span className="flex items-center gap-1.5"><i className="size-1.5 rounded-full bg-info" aria-hidden="true" />Terjadwal</span>
 +              </div>
 +            </div>
-+            <div className="flex min-w-0 flex-1 flex-col gap-2 sm:h-[31rem] sm:overflow-y-auto" aria-busy={!current}>
++            </div>
++            <div className="flex min-w-0 flex-1 flex-col gap-2 md:scroll-pt-20 md:overflow-y-auto md:pt-20 md:pb-5" aria-busy={!current}>
 +              <p className={SETTINGS_HEADING}>{longDay.format(dayDate(date))}</p>
 +              {!current ? (
 +                <div role="status" className="flex flex-col gap-2">
@@ -1466,10 +1521,10 @@ index 0000000..2e7ecc5
 +}
 diff --git a/lib/settings-list-styles.ts b/lib/settings-list-styles.ts
 new file mode 100644
-index 0000000..a0a60d2
+index 0000000..ad04680
 --- /dev/null
 +++ b/lib/settings-list-styles.ts
-@@ -0,0 +1,38 @@
+@@ -0,0 +1,54 @@
 +/**
 + * iOS-Settings look for a form panel (2026-12-25, user reference): grouped
 + * rounded cards, name on the left, value on the right. Classes only: the
@@ -1503,8 +1558,24 @@ index 0000000..a0a60d2
 +export const SETTINGS_TEXTAREA =
 +  'min-h-13 resize-none rounded-none border-0 bg-transparent px-5 py-3.5 text-base shadow-none focus-visible:ring-0 sm:text-[15px] dark:bg-transparent'
 +
-+export const SETTINGS_ROUND_BUTTON =
-+  'size-11 rounded-full border-border bg-card text-foreground sm:size-10 dark:bg-muted/70 [&_svg]:size-5!'
++/** Glass control that floats over scrolling content. */
++const GLASS =
++  'rounded-full border border-foreground/10 bg-card/60! text-foreground shadow-sm backdrop-blur-xl backdrop-saturate-150 dark:bg-white/10!'
++
++export const SETTINGS_ROUND_BUTTON = `${GLASS} size-11 hover:bg-card/80! dark:hover:bg-white/15! [&_svg]:size-5!`
++
++export const SETTINGS_PILL = `${GLASS} flex h-11 shrink-0 items-center gap-2 px-3.5 text-sm font-medium`
++
++/**
++ * Transparent bar over the scroller. The blur sits in its own masked layer so
++ * it fades out instead of ending in a hard edge.
++ */
++export const SETTINGS_TOP_BAR =
++  'z-20 flex items-center gap-3 px-4 py-3 before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:-z-10 before:h-[calc(100%+1.25rem)] before:bg-linear-to-b before:from-muted/80 before:to-transparent before:backdrop-blur-md before:[mask-image:linear-gradient(to_bottom,black_45%,transparent)] dark:before:from-background/80'
++
++/** Same idea upside down; only the button inside catches clicks. */
++export const SETTINGS_BOTTOM_BAR =
++  'pointer-events-none sticky bottom-0 z-20 mx-0 mt-auto mb-0 flex-col rounded-none border-0 bg-transparent p-4 pt-6 sm:flex-col *:pointer-events-auto before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:bg-linear-to-t before:from-muted/70 before:to-transparent dark:before:from-background/70'
 +
 +export const SETTINGS_SWITCH =
 +  'ml-auto h-7! w-[50px]! data-checked:bg-success [&_[data-slot=switch-thumb]]:ml-px [&_[data-slot=switch-thumb]]:size-6! [&_[data-slot=switch-thumb]]:bg-white! [&_[data-slot=switch-thumb]]:shadow-sm'

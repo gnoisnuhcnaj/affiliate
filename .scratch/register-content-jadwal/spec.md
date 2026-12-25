@@ -50,3 +50,9 @@ Apakah keranjang Instagram ikut muncul saat cross-post ke Facebook.
 - Hanya kelas gaya (`lib/settings-list-styles.ts`) di atas Field/Select/Switch shadcn. `CreatorPicker`, `ContentTagPicker` (`row`) dan `ContentProductsTable` (`list`) mendapat opsi; pemakai lain tidak berubah.
 - Pesan wajib isi tampil di bawah nama field pada baris yang sama.
 - Dialog lain di aplikasi belum memakai gaya ini.
+
+### Bar melayang dan jadwal lebih luas (2026-12-25)
+
+- Bar atas transparan dengan blur yang memudar: tombol kaca bulat, judul rata kiri, pil kaca di kanan. Register Content: cincin jumlah data wajib yang terisi (x/5). Pilih Jadwal: "Slot terdekat" (kembali ke jam kosong terdekat).
+- Tombol simpan melayang di bawah; area sekitarnya transparan dan tidak menghalangi klik ke baris di belakangnya. Menggantikan judul di tengah dan footer solid.
+- Pilih Jadwal desktop: sampai 72rem x 56rem, sehingga jam 08-21 terlihat tanpa menggulir di layar 1440x900.
