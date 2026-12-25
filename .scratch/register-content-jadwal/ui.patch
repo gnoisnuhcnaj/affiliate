@@ -1,0 +1,492 @@
+diff --git a/app/api/options/route.ts b/app/api/options/route.ts
+index 7d695cd..9cef891 100644
+--- a/app/api/options/route.ts
++++ b/app/api/options/route.ts
+@@ -53,7 +53,7 @@ async function listActiveMembers(db: Awaited<ReturnType<typeof getDbOrThrow>>) {
+ }
+ 
+ async function listAccountOptions(db: Awaited<ReturnType<typeof getDbOrThrow>>) {
+-  return db.select({ id: accounts.id, username: accounts.username, groupName: accounts.groupName, platform: accounts.platform, archivedAt: accounts.archivedAt })
++  return db.select({ id: accounts.id, username: accounts.username, groupName: accounts.groupName, platform: accounts.platform, tiktokCartStatus: accounts.tiktokCartStatus, archivedAt: accounts.archivedAt })
+     .from(accounts)
+     .where(isNull(accounts.archivedAt))
+     .orderBy(desc(accounts.createdAt))
+diff --git a/components/content-upload-sheet.tsx b/components/content-upload-sheet.tsx
+index 49be942..7e03088 100644
+--- a/components/content-upload-sheet.tsx
++++ b/components/content-upload-sheet.tsx
+@@ -19,6 +19,11 @@ import { CreatorPicker } from '@/components/creator-picker'
+ import { NewActionButton } from '@/components/new-action-button'
+ import { ProductPhotoPicker } from '@/components/product-photo-picker'
+ import { ProductPhotoStrip } from '@/components/product-photo-strip'
++import {
++  RegisterPlatformsField,
++  RegisterScheduleField,
++  RegisterSecondCaptionField,
++} from '@/components/register-publication-fields'
+ import { Button } from '@/components/ui/button'
+ import {
+   Dialog,
+@@ -33,6 +38,12 @@ import { Input } from '@/components/ui/input'
+ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+ import { Textarea } from '@/components/ui/textarea'
+ import { accountIdentityKey } from '@/lib/auto-schedule'
++import {
++  needsSecondCaption,
++  planRegisterPlatforms,
++  type RegisterPlatform,
++  type RegisterScheduleMode,
++} from '@/lib/register-publication-plan'
+ import type { AccountDeviceSlotSummary } from '@/lib/device-slot-types'
+ import {
+   deriveJenis,
+@@ -80,6 +91,15 @@ interface MediaDraft {
+   kind: MediaKind
+ }
+ 
++/** One Akun identity, with every platform row it owns. */
++interface RegisterAccountOption {
++  id: string
++  username: string
++  displayLabel: string
++  slot?: AccountDeviceSlotSummary
++  members: { platform: string; tiktokCartStatus?: string }[]
++}
++
+ export interface UploadableProduct {
+   id: string
+   brand: string
+@@ -177,12 +197,19 @@ export function NewContentSheet({
+   const [tags, setTags] = useState<string[]>([])
+   const [creatorId, setCreatorId] = useState(creatorSpaceSource?.creatorId ?? '')
+   const [accountOptions, setAccountOptions] = useState<
+-    Array<{ id: string; username: string; displayLabel: string; slot?: AccountDeviceSlotSummary }> | null
++    RegisterAccountOption[] | null
+   >(null)
+   const [captionTemplate, setCaptionTemplate] = useState('Cek {produk} di sini: {link}')
+   const [accountUsername, setAccountUsername] = useState<string | null>(null)
+   const [captionDraft, setCaptionDraft] = useState('')
+   const [captionTouched, setCaptionTouched] = useState(false)
++  const [secondCaption, setSecondCaption] = useState('')
++  // Link Efektif, not the direct product link: this is what gets posted.
++  const [effectiveLinks, setEffectiveLinks] = useState<ReadonlyMap<string, string>>(new Map())
++  const [excludedPlatforms, setExcludedPlatforms] = useState<ReadonlySet<RegisterPlatform>>(new Set())
++  const [scheduleMode, setScheduleMode] = useState<RegisterScheduleMode>('nearest')
++  const [scheduleDate, setScheduleDate] = useState('')
++  const [scheduleTime, setScheduleTime] = useState('')
+   const [importMedia, setImportMedia] = useState<CreatorSpaceMediaStatus>({ status: 'idle' })
+   const [checkingImport, setCheckingImport] = useState(Boolean(creatorSpaceSource))
+   const [uploadingImport, setUploadingImport] = useState(false)
+@@ -211,19 +238,22 @@ export function NewContentSheet({
+                 username: string
+                 groupName?: string | null
+                 platform: string
++                tiktokCartStatus?: string
+               }>
+               deviceSlots?: Record<string, AccountDeviceSlotSummary>
+               captionTemplate?: string
++              options?: Array<{ id: string; effectiveShopeeLink: string | null }>
+             }>)
+           : null,
+       )
+       .then((data) => {
+         if (cancelled || !data) return
+         const slots = data.deviceSlots ?? {}
++        setEffectiveLinks(new Map((data.options ?? []).map((option) => [option.id, option.effectiveShopeeLink ?? ''])))
+         if (typeof data.captionTemplate === 'string') setCaptionTemplate(data.captionTemplate)
+         const byIdentity = new Map<
+           string,
+-          { id: string; username: string; displayLabel: string; slot?: AccountDeviceSlotSummary }
++          RegisterAccountOption
+         >()
+         for (const acc of data.accounts ?? []) {
+           const identity = accountIdentityKey(acc)
+@@ -236,9 +266,11 @@ export function NewContentSheet({
+               username: identity,
+               displayLabel: acc.groupName?.trim() || identity,
+               slot: foundSlot,
++              members: [{ platform: acc.platform, tiktokCartStatus: acc.tiktokCartStatus }],
+             })
+-          } else if (!existing.slot && foundSlot) {
+-            existing.slot = foundSlot
++          } else {
++            existing.members.push({ platform: acc.platform, tiktokCartStatus: acc.tiktokCartStatus })
++            if (!existing.slot && foundSlot) existing.slot = foundSlot
+           }
+         }
+         setAccountOptions(
+@@ -259,6 +291,17 @@ export function NewContentSheet({
+   )
+   const effectiveCaption = captionTouched ? captionDraft : templateCaptionPreview
+ 
++  const platformPlans = planRegisterPlatforms(
++    accountOptions?.find((option) => option.username === accountUsername)?.members ?? [],
++  )
++  const targetPlans = platformPlans.filter(
++    (plan) => plan.hasAccount && !excludedPlatforms.has(plan.platform),
++  )
++  const secondCaptionTargets = targetPlans
++    .filter(needsSecondCaption)
++    .map((plan) => (plan.route === 'comment' ? 'komentar Facebook' : 'Threads'))
++    .join(' dan ')
++
+   useEffect(() => {
+     if (!sourceId || sourceRevision === undefined || !open) return
+     const generation = ++importGeneration.current
+@@ -386,6 +429,11 @@ export function NewContentSheet({
+     setAccountUsername(null)
+     setCaptionDraft('')
+     setCaptionTouched(false)
++    setSecondCaption('')
++    setExcludedPlatforms(new Set())
++    setScheduleMode('nearest')
++    setScheduleDate('')
++    setScheduleTime('')
+     setAttempted(false)
+   }
+ 
+@@ -537,7 +585,7 @@ export function NewContentSheet({
+           the jenis is derived from the queue, not chosen. */}
+       <DialogContent
+         showCloseButton={false}
+-        className={`w-fit max-w-none gap-0 border-0 bg-transparent p-0 ring-0 shadow-none ${creatorSpaceSource ? 'motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none' : ''} sm:max-w-none [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent`}
++        className={`w-[calc(100vw-2rem)] max-w-none gap-0 border-0 lg:w-fit bg-transparent p-0 ring-0 shadow-none ${creatorSpaceSource ? 'motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none' : ''} sm:max-w-none [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent`}
+       >
+         {/* lg+ left padding reserves the floating strip's footprint INSIDE the
+             dialog (w-36 thumb column + mr-5 gap), so [strip | card | form]
+@@ -604,7 +652,7 @@ export function NewContentSheet({
+               the same reasoning as new-product-dialog.tsx: 448px was too wide
+               (wider than the photo it sits beside), 384px too narrow, and
+               416px is the midpoint that keeps every placeholder readable. */}
+-          <div className="flex min-w-0 shrink-0 flex-col self-center overflow-hidden rounded-xl bg-popover text-popover-foreground ring-1 ring-foreground/10 shadow-lg sm:w-[26rem] lg:self-stretch">
++          <div className="flex w-full min-w-0 shrink-0 flex-col self-center overflow-hidden rounded-xl bg-popover text-popover-foreground ring-1 ring-foreground/10 shadow-lg sm:w-[26rem] lg:self-stretch">
+             <div className="flex items-start justify-between gap-3 border-b p-6 pb-4">
+               <div className="min-w-0">
+                 <DialogTitle className="text-lg">Register Content</DialogTitle>
+@@ -734,7 +782,7 @@ export function NewContentSheet({
+                 {/* Fast-track publication setup (optional): pick Akun Konten + auto caption so the new Content enters Weekly Planner as ready immediately. */}
+                 <Field>
+                   <FieldLabel htmlFor="register-content-account">
+-                    Akun Konten (Opsional · Langsung Siap Jadwal)
++                    Akun Konten
+                   </FieldLabel>
+                   <Select
+                     value={accountUsername ?? '__none__'}
+@@ -745,6 +793,7 @@ export function NewContentSheet({
+                         setCaptionDraft('')
+                         setCaptionTouched(false)
+                       }
++                      setExcludedPlatforms(new Set())
+                     }}
+                     disabled={saving || accountOptions === null}
+                   >
+@@ -766,13 +815,30 @@ export function NewContentSheet({
+                       ))}
+                     </SelectContent>
+                   </Select>
+-                  <p className="text-xs text-muted-foreground">
+-                    {accountUsername
+-                      ? 'Begitu disimpan, Content otomatis siap masuk Auto-Fill Seminggu di Planner Mingguan.'
+-                      : 'Biarkan kosong bila ingin menentukan akun dan caption nanti di Workspace.'}
+-                  </p>
++                  {!accountUsername && (
++                    <p className="text-xs text-muted-foreground">
++                      Biarkan kosong bila ingin menentukan akun dan jadwal nanti di Workspace.
++                    </p>
++                  )}
+                 </Field>
+ 
++                {accountUsername && (
++                  <RegisterPlatformsField
++                    plans={platformPlans}
++                    selected={new Set(targetPlans.map((plan) => plan.platform))}
++                    disabled={saving}
++                    invalid={attempted && scheduleMode !== 'later' && targetPlans.length === 0}
++                    onToggle={(platform, on) =>
++                      setExcludedPlatforms((before) => {
++                        const next = new Set(before)
++                        if (on) next.delete(platform)
++                        else next.add(platform)
++                        return next
++                      })
++                    }
++                  />
++                )}
++
+                 {accountUsername && (
+                   <Field>
+                     <div className="flex items-center justify-between gap-2">
+@@ -806,6 +872,29 @@ export function NewContentSheet({
+                   </Field>
+                 )}
+ 
++                {accountUsername && secondCaptionTargets && (
++                  <RegisterSecondCaptionField
++                    value={secondCaption}
++                    onChange={setSecondCaption}
++                    links={selectedProducts.map((product) => ({ id: product.id, name: product.name, link: effectiveLinks.get(product.id) || product.shopeeLink }))}
++                    targets={secondCaptionTargets}
++                    disabled={saving}
++                  />
++                )}
++
++                {accountUsername && (
++                  <RegisterScheduleField
++                    mode={scheduleMode}
++                    onModeChange={setScheduleMode}
++                    date={scheduleDate}
++                    time={scheduleTime}
++                    onDateChange={setScheduleDate}
++                    onTimeChange={setScheduleTime}
++                    disabled={saving}
++                    error={attempted && scheduleMode === 'custom' && !(scheduleDate && scheduleTime) ? 'Isi tanggal dan jam posting.' : null}
++                  />
++                )}
++
+                 {attempted && !filled.media && (
+                   <FieldError>{creatorSpaceSource ? 'Klik Mulai Upload dan tunggu upload selesai sebelum Simpan Register.' : 'Unggah minimal satu foto atau video.'}</FieldError>
+                 )}
+@@ -814,7 +903,7 @@ export function NewContentSheet({
+             <DialogFooter className="flex-col sm:flex-col border-t p-6 pt-4">
+               {saving && <OperationProgress label={creatorSpaceSource ? 'Mendaftarkan konten ke Library…' : transfer?.label ?? 'Menyiapkan upload…'} bytes={transfer?.bytes} />}
+               <Button onClick={handleSubmit} disabled={saving || uploadingImport || (creatorSpaceSource !== undefined && importMedia.status === 'importing')}>
+-                {saving ? (creatorSpaceSource ? 'Menambahkan…' : 'Mengunggah...') : creatorSpaceSource ? 'Simpan Register' : 'Upload'}
++                {saving ? (creatorSpaceSource ? 'Menambahkan…' : 'Mengunggah...') : accountUsername && scheduleMode !== 'later' ? targetPlans.length ? `Simpan & Jadwalkan ${targetPlans.length} Platform` : 'Simpan & Jadwalkan' : creatorSpaceSource ? 'Simpan Register' : 'Upload'}
+               </Button>
+             </DialogFooter>
+           </div>
+diff --git a/components/register-publication-fields.tsx b/components/register-publication-fields.tsx
+new file mode 100644
+index 0000000..84304f2
+--- /dev/null
++++ b/components/register-publication-fields.tsx
+@@ -0,0 +1,181 @@
++'use client'
++
++/* eslint-disable @next/next/no-img-element -- 28px brand marks served from /public */
++import { Badge } from '@/components/reui/badge'
++import { IconTile } from '@/components/reui/icon-tile'
++import { Checkbox } from '@/components/ui/checkbox'
++import { Field, FieldError, FieldLabel } from '@/components/ui/field'
++import { Input } from '@/components/ui/input'
++import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
++import { Textarea } from '@/components/ui/textarea'
++import { logoInvertsOnDark, platformLogo } from '@/lib/platform-logo'
++import type {
++  LinkRoute,
++  RegisterPlatform,
++  RegisterPlatformPlan,
++  RegisterScheduleMode,
++} from '@/lib/register-publication-plan'
++import { cn } from '@/lib/utils'
++
++const ROUTE_LABELS: Record<LinkRoute, string> = {
++  cart: 'Keranjang dipasang saat upload',
++  cart_later: 'Organik dulu, keranjang menyusul',
++  second_caption: 'Link di caption kedua',
++  comment: 'Link di komentar',
++  none: 'Caption saja',
++}
++
++/** Which platforms the new Content goes to, and how each one carries its link. */
++export function RegisterPlatformsField({
++  plans,
++  selected,
++  onToggle,
++  disabled,
++  invalid,
++}: {
++  plans: RegisterPlatformPlan[]
++  selected: ReadonlySet<RegisterPlatform>
++  onToggle: (platform: RegisterPlatform, on: boolean) => void
++  disabled: boolean
++  invalid: boolean
++}) {
++  return (
++    <Field data-invalid={invalid || undefined}>
++      <FieldLabel>Platform</FieldLabel>
++      <div className="divide-y overflow-hidden rounded-xl border bg-card">
++        {plans.map((plan) => {
++          const logo = platformLogo(plan.platform)
++          const id = `register-platform-${plan.platform}`
++          return (
++            <label
++              key={plan.platform}
++              htmlFor={id}
++              className={cn('flex items-center gap-3 px-3 py-2.5', plan.hasAccount && 'cursor-pointer')}
++            >
++              <Checkbox
++                id={id}
++                checked={plan.hasAccount && selected.has(plan.platform)}
++                disabled={disabled || !plan.hasAccount}
++                aria-invalid={invalid || undefined}
++                onCheckedChange={(next) => onToggle(plan.platform, next === true)}
++              />
++              <IconTile variant="outline" size="sm" className="shrink-0 overflow-hidden">
++                {logo && (
++                  <img
++                    src={logo}
++                    alt=""
++                    className={cn('size-full object-contain', logoInvertsOnDark(plan.platform) && 'dark:invert')}
++                  />
++                )}
++              </IconTile>
++              <span className="flex min-w-0 flex-1 flex-col">
++                <span className="text-sm font-medium capitalize">
++                  {plan.platform === 'tiktok' ? 'TikTok' : plan.platform}
++                </span>
++                <span className="text-xs text-muted-foreground">
++                  {plan.hasAccount ? ROUTE_LABELS[plan.route] : 'Belum ada akun'}
++                </span>
++              </span>
++              {plan.hasAccount && plan.cartReady !== null && (
++                <Badge variant={plan.cartReady ? 'success-light' : 'secondary'} size="sm">
++                  {plan.cartReady ? 'Keranjang Aktif' : 'Tanpa Keranjang'}
++                </Badge>
++              )}
++            </label>
++          )
++        })}
++      </div>
++      {invalid && <FieldError>Pilih minimal satu platform, atau pilih jadwal Nanti.</FieldError>}
++    </Field>
++  )
++}
++
++/** The text that carries the affiliate links for Threads and cart-less Facebook. */
++export function RegisterSecondCaptionField({
++  value,
++  onChange,
++  links,
++  targets,
++  disabled,
++}: {
++  value: string
++  onChange: (value: string) => void
++  links: { id: string; name: string; link: string }[]
++  targets: string
++  disabled: boolean
++}) {
++  return (
++    <Field>
++      <FieldLabel htmlFor="register-second-caption">Caption Kedua</FieldLabel>
++      <Textarea
++        id="register-second-caption"
++        rows={2}
++        value={value}
++        disabled={disabled}
++        placeholder="Tulis ajakan sebelum link produk"
++        onChange={(event) => onChange(event.target.value)}
++      />
++      {links.length > 0 && (
++        <ul className="flex flex-col gap-1 rounded-lg bg-muted/50 px-3 py-2 text-xs" aria-label="Link otomatis">
++          {links.map((entry) => (
++            <li key={entry.id} className="flex min-w-0 gap-2">
++              <span className="max-w-[45%] shrink-0 truncate font-medium">{entry.name}</span>
++              <span className="truncate text-muted-foreground">{entry.link}</span>
++            </li>
++          ))}
++        </ul>
++      )}
++      <p className="text-xs text-muted-foreground">Untuk {targets}. Link ditambahkan otomatis.</p>
++    </Field>
++  )
++}
++
++export function RegisterScheduleField({
++  mode,
++  onModeChange,
++  date,
++  time,
++  onDateChange,
++  onTimeChange,
++  disabled,
++  error,
++}: {
++  mode: RegisterScheduleMode
++  onModeChange: (mode: RegisterScheduleMode) => void
++  date: string
++  time: string
++  onDateChange: (value: string) => void
++  onTimeChange: (value: string) => void
++  disabled: boolean
++  error: string | null
++}) {
++  return (
++    <Field data-invalid={!!error || undefined}>
++      <FieldLabel>Jadwal</FieldLabel>
++      <Tabs value={mode} onValueChange={(next) => onModeChange(next as RegisterScheduleMode)}>
++        <TabsList className="w-full" aria-label="Jadwal posting">
++          <TabsTrigger value="nearest" disabled={disabled}>Slot Terdekat</TabsTrigger>
++          <TabsTrigger value="custom" disabled={disabled}>Pilih Waktu</TabsTrigger>
++          <TabsTrigger value="later" disabled={disabled}>Nanti</TabsTrigger>
++        </TabsList>
++      </Tabs>
++      {mode === 'custom' && (
++        <div className="grid grid-cols-2 gap-3">
++          <Input type="date" aria-label="Tanggal posting" value={date} disabled={disabled} aria-invalid={!!error} onChange={(event) => onDateChange(event.target.value)} />
++          <Input type="time" aria-label="Jam posting (WIB)" value={time} disabled={disabled} aria-invalid={!!error} onChange={(event) => onTimeChange(event.target.value)} />
++        </div>
++      )}
++      {error ? (
++        <FieldError>{error}</FieldError>
++      ) : (
++        <p className="text-xs text-muted-foreground">
++          {mode === 'nearest'
++            ? 'Memakai jam kosong berikutnya di HP akun ini, jeda 15 menit antar platform.'
++            : mode === 'custom'
++              ? 'Jam mulai dalam WIB, jeda 15 menit antar platform.'
++              : 'Content disimpan ke Library tanpa jadwal.'}
++        </p>
++      )}
++    </Field>
++  )
++}
+diff --git a/lib/register-publication-plan.ts b/lib/register-publication-plan.ts
+new file mode 100644
+index 0000000..a18ca3d
+--- /dev/null
++++ b/lib/register-publication-plan.ts
+@@ -0,0 +1,42 @@
++import { PLATFORM_CHIP_ORDER } from './auto-schedule'
++
++export type RegisterPlatform = (typeof PLATFORM_CHIP_ORDER)[number]
++export type RegisterScheduleMode = 'nearest' | 'custom' | 'later'
++
++/** Where the affiliate link of one platform's post ends up. */
++export type LinkRoute = 'cart' | 'cart_later' | 'second_caption' | 'comment' | 'none'
++
++export interface RegisterPlatformPlan {
++  platform: RegisterPlatform
++  hasAccount: boolean
++  /** Null for Threads, which has no cart. */
++  cartReady: boolean | null
++  route: LinkRoute
++}
++
++/**
++ * Decide each platform's link route from its cart readiness, so the operator
++ * picks an Akun and never has to remember which handle already has a cart.
++ * TikTok always goes out organic first, even on an account whose cart is ready.
++ */
++export function planRegisterPlatforms(
++  accounts: readonly { platform: string; tiktokCartStatus?: string }[],
++): RegisterPlatformPlan[] {
++  return PLATFORM_CHIP_ORDER.map((platform) => {
++    const account = accounts.find((entry) => entry.platform.trim().toLowerCase() === platform)
++    if (platform === 'threads') {
++      return { platform, hasAccount: !!account, cartReady: null, route: 'second_caption' }
++    }
++    const cartReady = account?.tiktokCartStatus === 'ready'
++    const route: LinkRoute =
++      platform === 'shopee'
++        ? 'cart'
++        : platform === 'tiktok'
++          ? cartReady ? 'cart_later' : 'none'
++          : cartReady ? 'cart' : platform === 'facebook' ? 'comment' : 'none'
++    return { platform, hasAccount: !!account, cartReady, route }
++  })
++}
++
++export const needsSecondCaption = (plan: Pick<RegisterPlatformPlan, 'route'>): boolean =>
++  plan.route === 'second_caption' || plan.route === 'comment'
