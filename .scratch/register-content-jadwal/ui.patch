@@ -43,31 +43,32 @@ index 7d695cd..ad97327 100644
      }
  
 diff --git a/components/content-upload-sheet.tsx b/components/content-upload-sheet.tsx
-index 49be942..7c28f98 100644
+index 49be942..d90b72f 100644
 --- a/components/content-upload-sheet.tsx
 +++ b/components/content-upload-sheet.tsx
-@@ -19,6 +19,11 @@ import { CreatorPicker } from '@/components/creator-picker'
+@@ -19,6 +19,10 @@ import { CreatorPicker } from '@/components/creator-picker'
  import { NewActionButton } from '@/components/new-action-button'
  import { ProductPhotoPicker } from '@/components/product-photo-picker'
  import { ProductPhotoStrip } from '@/components/product-photo-strip'
 +import {
 +  RegisterPlatformsField,
-+  RegisterScheduleField,
 +  RegisterSecondCaptionField,
 +} from '@/components/register-publication-fields'
  import { Button } from '@/components/ui/button'
  import {
    Dialog,
-@@ -33,6 +38,13 @@ import { Input } from '@/components/ui/input'
+@@ -32,7 +36,15 @@ import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field
+ import { Input } from '@/components/ui/input'
  import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
  import { Textarea } from '@/components/ui/textarea'
++import { RegisterScheduleField } from '@/components/register-schedule-field'
  import { accountIdentityKey } from '@/lib/auto-schedule'
 +import {
++  canPostTo,
 +  isCrossPostChild,
 +  needsSecondCaption,
 +  planRegisterPlatforms,
 +  type RegisterPlatform,
-+  type RegisterScheduleMode,
 +} from '@/lib/register-publication-plan'
  import type { AccountDeviceSlotSummary } from '@/lib/device-slot-types'
  import {
@@ -116,9 +117,9 @@ index 49be942..7c28f98 100644
 +  const [crossPostPrefs, setCrossPostPrefs] = useState<
 +    Record<string, { instagramToFacebook: boolean; instagramToThreads: boolean }>
 +  >({})
-+  const [scheduleMode, setScheduleMode] = useState<RegisterScheduleMode>('nearest')
-+  const [scheduleDate, setScheduleDate] = useState('')
-+  const [scheduleTime, setScheduleTime] = useState('')
++  /** Null follows the nearest free hour, which the server recomputes on save. */
++  const [scheduleSlot, setScheduleSlot] = useState<string | null>(null)
++  const [scheduleLater, setScheduleLater] = useState(false)
    const [importMedia, setImportMedia] = useState<CreatorSpaceMediaStatus>({ status: 'idle' })
    const [checkingImport, setCheckingImport] = useState(Boolean(creatorSpaceSource))
    const [uploadingImport, setUploadingImport] = useState(false)
@@ -170,7 +171,7 @@ index 49be942..7c28f98 100644
 +    accountOptions?.find((option) => option.username === accountUsername)?.members ?? [],
 +  )
 +  const targetPlans = platformPlans.filter(
-+    (plan) => plan.hasAccount && !excludedPlatforms.has(plan.platform),
++    (plan) => canPostTo(plan) && !excludedPlatforms.has(plan.platform),
 +  )
 +  const crossPostPref =
 +    accountUsername && Object.hasOwn(crossPostPrefs, accountUsername) ? crossPostPrefs[accountUsername] : undefined
@@ -195,20 +196,19 @@ index 49be942..7c28f98 100644
    useEffect(() => {
      if (!sourceId || sourceRevision === undefined || !open) return
      const generation = ++importGeneration.current
-@@ -386,6 +453,12 @@ export function NewContentSheet({
+@@ -386,6 +453,11 @@ export function NewContentSheet({
      setAccountUsername(null)
      setCaptionDraft('')
      setCaptionTouched(false)
 +    setSecondCaption('')
 +    setExcludedPlatforms(new Set())
 +    setLinkOverrides({})
-+    setScheduleMode('nearest')
-+    setScheduleDate('')
-+    setScheduleTime('')
++    setScheduleSlot(null)
++    setScheduleLater(false)
      setAttempted(false)
    }
  
-@@ -537,12 +610,14 @@ export function NewContentSheet({
+@@ -537,12 +609,14 @@ export function NewContentSheet({
            the jenis is derived from the queue, not chosen. */}
        <DialogContent
          showCloseButton={false}
@@ -225,7 +225,7 @@ index 49be942..7c28f98 100644
            {/* Left: the media queue. Strip anchors to THIS wrapper (right-full =
                the picker card's left edge); below lg it degrades to an inline
                row under the card — see ProductPhotoStrip.
-@@ -554,11 +629,24 @@ export function NewContentSheet({
+@@ -554,11 +628,24 @@ export function NewContentSheet({
                form beside it) far to the right. The cap equals the picker's own
                lg width (`height × 9/16`, capped at 853px → 480px), so healthy
                layout is unchanged. */}
@@ -253,7 +253,7 @@ index 49be942..7c28f98 100644
                  {importError && <p className="text-sm text-destructive">{importError}</p>}
                  {checkingImport || uploadingImport || importMedia.status === 'importing' ? importError ? null : <OperationProgress label={importMedia.status === 'importing' && importMedia.progress ? IMPORT_PROGRESS_LABELS[importMedia.progress.stage] : checkingImport ? 'Memeriksa status upload…' : 'Menyiapkan impor media…'} bytes={importMedia.status === 'importing' && importMedia.progress?.stage === 'downloading' && importMedia.progress.loadedBytes !== undefined ? { loadedBytes: importMedia.progress.loadedBytes, totalBytes: importMedia.progress.totalBytes } : undefined} /> : importMedia.status === 'ready' ? <p className="text-sm text-muted-foreground">Upload selesai — lengkapi Register Content.</p> : importMedia.status === 'completed' ? <p className="text-sm text-muted-foreground">Content sudah tersimpan di Library.</p> : importMedia.status === 'unknown' || importMedia.status === 'stale' ? <p className="text-sm text-muted-foreground">{importMedia.error ?? 'Upload perlu diperiksa sebelum dilanjutkan.'}</p> : <Button onClick={() => void startImport()} disabled={uploadingImport || checkingImport || Boolean(importError)}>{importMedia.status === 'failed' ? 'Coba Upload Lagi' : 'Mulai Upload'}</Button>}
                  {importMedia.status === 'failed' && <p className="text-sm text-destructive">{importMedia.error}</p>}
-@@ -566,13 +654,13 @@ export function NewContentSheet({
+@@ -566,13 +653,13 @@ export function NewContentSheet({
                  {importError && <p className="text-sm text-muted-foreground">Periksa status sebelum mengulangi upload.</p>}
                </div>
                </div>
@@ -269,7 +269,7 @@ index 49be942..7c28f98 100644
              </> : <>
              <ProductPhotoPicker
                previewUrl={queue[previewIndex]?.url ?? null}
-@@ -582,18 +670,21 @@ export function NewContentSheet({
+@@ -582,18 +669,21 @@ export function NewContentSheet({
                onPickFiles={handlePickFiles}
                invalid={attempted && !filled.media}
                label="foto atau video"
@@ -298,7 +298,7 @@ index 49be942..7c28f98 100644
              </>}
            </div>
  
-@@ -604,10 +695,10 @@ export function NewContentSheet({
+@@ -604,10 +694,10 @@ export function NewContentSheet({
                the same reasoning as new-product-dialog.tsx: 448px was too wide
                (wider than the photo it sits beside), 384px too narrow, and
                416px is the midpoint that keeps every placeholder readable. */}
@@ -312,7 +312,7 @@ index 49be942..7c28f98 100644
                  {/* No description: it listed the fields in order, which the
                      form below already shows, and named the auto-derived jenis
                      before the operator has chosen a file. The primitive stays,
-@@ -620,14 +711,14 @@ export function NewContentSheet({
+@@ -620,14 +710,14 @@ export function NewContentSheet({
                  variant="ghost"
                  size="icon-sm"
                  aria-label="Tutup"
@@ -329,7 +329,7 @@ index 49be942..7c28f98 100644
                <FieldGroup>
                  {/* ID Content first: readonly preview whose letter follows the
                      DERIVED jenis (S/C/R), so the user sees the format the
-@@ -734,7 +825,7 @@ export function NewContentSheet({
+@@ -734,7 +824,7 @@ export function NewContentSheet({
                  {/* Fast-track publication setup (optional): pick Akun Konten + auto caption so the new Content enters Weekly Planner as ready immediately. */}
                  <Field>
                    <FieldLabel htmlFor="register-content-account">
@@ -338,12 +338,13 @@ index 49be942..7c28f98 100644
                    </FieldLabel>
                    <Select
                      value={accountUsername ?? '__none__'}
-@@ -745,6 +836,8 @@ export function NewContentSheet({
+@@ -745,6 +835,9 @@ export function NewContentSheet({
                          setCaptionDraft('')
                          setCaptionTouched(false)
                        }
 +                      setExcludedPlatforms(new Set())
 +                      setLinkOverrides({})
++                      setScheduleSlot(null)
                      }}
                      disabled={saving || accountOptions === null}
                    >
@@ -372,7 +373,7 @@ index 49be942..7c28f98 100644
 +                      setLinkOverrides((before) => ({ ...before, [platform]: !linkedPlatforms.has(platform) }))
 +                    }
 +                    disabled={saving}
-+                    invalid={attempted && scheduleMode !== 'later' && targetPlans.length === 0}
++                    invalid={attempted && !scheduleLater && targetPlans.length === 0}
 +                    onToggle={(platform, on) =>
 +                      setExcludedPlatforms((before) => {
 +                        const next = new Set(before)
@@ -387,7 +388,7 @@ index 49be942..7c28f98 100644
                  {accountUsername && (
                    <Field>
                      <div className="flex items-center justify-between gap-2">
-@@ -806,15 +920,38 @@ export function NewContentSheet({
+@@ -806,15 +920,37 @@ export function NewContentSheet({
                    </Field>
                  )}
  
@@ -403,14 +404,13 @@ index 49be942..7c28f98 100644
 +
 +                {accountUsername && (
 +                  <RegisterScheduleField
-+                    mode={scheduleMode}
-+                    onModeChange={setScheduleMode}
-+                    date={scheduleDate}
-+                    time={scheduleTime}
-+                    onDateChange={setScheduleDate}
-+                    onTimeChange={setScheduleTime}
++                    account={accountUsername}
++                    accountLabel={accountOptions?.find((option) => option.username === accountUsername)?.label ?? accountUsername}
++                    slot={scheduleSlot}
++                    onSlotChange={setScheduleSlot}
++                    later={scheduleLater}
++                    onLaterChange={setScheduleLater}
 +                    disabled={saving}
-+                    error={attempted && scheduleMode === 'custom' && !(scheduleDate && scheduleTime) ? 'Isi tanggal dan jam posting.' : null}
 +                  />
 +                )}
 +
@@ -425,7 +425,7 @@ index 49be942..7c28f98 100644
 -              <Button onClick={handleSubmit} disabled={saving || uploadingImport || (creatorSpaceSource !== undefined && importMedia.status === 'importing')}>
 -                {saving ? (creatorSpaceSource ? 'Menambahkan…' : 'Mengunggah...') : creatorSpaceSource ? 'Simpan Register' : 'Upload'}
 +              <Button className="max-sm:h-11" onClick={handleSubmit} disabled={saving || uploadingImport || (creatorSpaceSource !== undefined && importMedia.status === 'importing')}>
-+                {saving ? (creatorSpaceSource ? 'Menambahkan…' : 'Mengunggah...') : accountUsername && scheduleMode !== 'later' ? targetPlans.length ? `Simpan & Jadwalkan ${targetPlans.length} Platform` : 'Simpan & Jadwalkan' : creatorSpaceSource ? 'Simpan Register' : 'Upload'}
++                {saving ? (creatorSpaceSource ? 'Menambahkan…' : 'Mengunggah...') : accountUsername && !scheduleLater ? targetPlans.length ? `Simpan & Jadwalkan ${targetPlans.length} Platform` : 'Simpan & Jadwalkan' : creatorSpaceSource ? 'Simpan Register' : 'Upload'}
                </Button>
              </DialogFooter>
            </div>
@@ -463,28 +463,26 @@ index a0c4336..4130bcf 100644
          type="file"
 diff --git a/components/register-publication-fields.tsx b/components/register-publication-fields.tsx
 new file mode 100644
-index 0000000..df67654
+index 0000000..e15c78c
 --- /dev/null
 +++ b/components/register-publication-fields.tsx
-@@ -0,0 +1,276 @@
+@@ -0,0 +1,211 @@
 +'use client'
 +
-+import { Link2, ShoppingCart } from 'lucide-react'
++import { Link2 } from 'lucide-react'
 +import { Badge } from '@/components/reui/badge'
 +import { PlatformLogoMark } from '@/components/accounts-shared-ui'
 +import { Button } from '@/components/ui/button'
 +import { Checkbox } from '@/components/ui/checkbox'
 +import { Field, FieldError, FieldLabel } from '@/components/ui/field'
-+import { Input } from '@/components/ui/input'
-+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 +import { Textarea } from '@/components/ui/textarea'
 +import {
++  canPostTo,
 +  isCrossPostChild,
 +  type CrossPostChild,
 +  type LinkRoute,
 +  type RegisterPlatform,
 +  type RegisterPlatformPlan,
-+  type RegisterScheduleMode,
 +} from '@/lib/register-publication-plan'
 +import { cn } from '@/lib/utils'
 +
@@ -497,20 +495,12 @@ index 0000000..df67654
 +}
 +
 +const ROUTE_LABELS: Record<LinkRoute, string> = {
-+  cart: 'Keranjang dipasang saat upload',
-+  cart_later: 'Organik dulu, keranjang menyusul',
-+  second_caption: 'Link di caption kedua',
++  cart: 'Keranjang langsung',
++  cart_later: 'Keranjang menyusul',
++  cart_missing: 'Keranjang belum aktif',
++  second_caption: 'Link di caption 2',
 +  comment: 'Link di komentar',
-+  none: 'Caption saja',
-+}
-+
-+/** A cross-posted child keeps its own link step; only the main post rides on Instagram. */
-+function routeLabel(plan: RegisterPlatformPlan, linked: boolean): string {
-+  if (!plan.hasAccount) return 'Belum ada akun'
-+  if (!linked) return ROUTE_LABELS[plan.route]
-+  if (plan.route === 'comment') return 'Ikut IG, link di komentar'
-+  if (plan.route === 'second_caption') return 'Ikut IG, link di caption kedua'
-+  return 'Ikut IG'
++  none: 'Tanpa link',
 +}
 +
 +const LINE = 'pointer-events-none absolute left-2 transition-colors duration-150'
@@ -573,6 +563,8 @@ index 0000000..df67654
 +      <div className="flex flex-col gap-2">
 +        {plans.map((plan) => {
 +          const child = isCrossPostChild(plan.platform) ? plan.platform : null
++          const postable = canPostTo(plan)
++          const hasCart = plan.route === 'cart' || plan.route === 'cart_later'
 +          const isLinked = linked.has(plan.platform)
 +          const id = `register-platform-${plan.platform}`
 +          const label = PLATFORM_LABELS[plan.platform]
@@ -588,8 +580,8 @@ index 0000000..df67654
 +              )}
 +              <div
 +                className={cn(
-+                  'flex min-h-12 min-w-0 items-center gap-2 rounded-full border pr-3 pl-4 transition-colors duration-150',
-+                  !plan.hasAccount
++                  'flex min-h-11 min-w-0 items-center gap-1 rounded-full border pr-3 pl-4 transition-colors duration-150',
++                  !postable
 +                    ? 'border-dashed border-border/70 bg-muted/15'
 +                    : isLinked
 +                      ? 'border-sky-500/35 bg-sky-500/10 dark:border-sky-400/35 dark:bg-sky-500/15'
@@ -598,32 +590,22 @@ index 0000000..df67654
 +              >
 +                <label
 +                  htmlFor={id}
-+                  className={cn('flex min-w-0 flex-1 items-center gap-2.5 py-1.5', plan.hasAccount && 'cursor-pointer')}
++                  className={cn('flex min-w-0 items-center gap-2.5 self-stretch', postable && 'cursor-pointer')}
 +                >
 +                  <Checkbox
 +                    id={id}
-+                    checked={plan.hasAccount && selected.has(plan.platform)}
-+                    disabled={disabled || !plan.hasAccount}
++                    checked={postable && selected.has(plan.platform)}
++                    disabled={disabled || !postable}
 +                    aria-invalid={invalid || undefined}
 +                    onCheckedChange={(next) => onToggle(plan.platform, next === true)}
 +                  />
 +                  <PlatformLogoMark
 +                    platform={plan.platform}
 +                    size="sm"
-+                    className={cn('rounded-full', !plan.hasAccount && 'opacity-45 grayscale')}
++                    className={cn('rounded-full', !postable && 'opacity-45 grayscale')}
 +                  />
-+                  <span className="flex min-w-0 flex-1 flex-col">
-+                    <span className="truncate text-sm leading-5 font-medium">{label}</span>
-+                    <span className="text-xs leading-4 text-muted-foreground">{routeLabel(plan, isLinked)}</span>
-+                  </span>
++                  <span className="truncate text-sm font-medium">{label}</span>
 +                </label>
-+                {plan.hasAccount && plan.cartReady !== null && (
-+                  <Badge variant={plan.cartReady ? 'success-light' : 'secondary'} size="sm" className="shrink-0" title="Status keranjang akun ini">
-+                    <ShoppingCart className="size-3" aria-hidden="true" />
-+                    <span className="sr-only">Keranjang</span>
-+                    {plan.cartReady ? 'Aktif' : 'Tidak Aktif'}
-+                  </Badge>
-+                )}
 +                {child && plan.hasAccount && (
 +                  <Button
 +                    type="button"
@@ -635,21 +617,24 @@ index 0000000..df67654
 +                    disabled={disabled || !selected.has('instagram') || !selected.has(child)}
 +                    onClick={() => onToggleLink(child)}
 +                    className={cn(
-+                      '-mr-1 shrink-0 rounded-full max-sm:size-9',
++                      'shrink-0 rounded-full max-sm:size-9',
 +                      isLinked
-+                        ? 'bg-sky-500/15 text-sky-600 hover:bg-sky-500/25 hover:text-sky-600 dark:text-sky-400'
-+                        : 'text-muted-foreground/70',
++                        ? 'text-sky-600 hover:bg-sky-500/15 hover:text-sky-600 dark:text-sky-400'
++                        : 'text-muted-foreground/60',
 +                    )}
 +                  >
-+                    <Link2 className="size-3.5" aria-hidden="true" />
++                    <Link2 className="size-4" aria-hidden="true" />
 +                  </Button>
 +                )}
++                <Badge variant={plan.hasAccount && hasCart ? 'success-light' : 'secondary'} size="sm" className="ml-auto shrink-0">
++                  {plan.hasAccount ? ROUTE_LABELS[plan.route] : 'Belum ada akun'}
++                </Badge>
 +              </div>
 +            </div>
 +          )
 +        })}
 +      </div>
-+      {invalid && <FieldError>Pilih minimal satu platform, atau pilih jadwal Nanti.</FieldError>}
++      {invalid && <FieldError>Pilih minimal satu platform, atau centang Simpan dulu.</FieldError>}
 +    </Field>
 +  )
 +}
@@ -693,71 +678,270 @@ index 0000000..df67654
 +    </Field>
 +  )
 +}
+diff --git a/components/register-schedule-field.tsx b/components/register-schedule-field.tsx
+new file mode 100644
+index 0000000..23d103d
+--- /dev/null
++++ b/components/register-schedule-field.tsx
+@@ -0,0 +1,244 @@
++'use client'
 +
-+export function RegisterScheduleField({
-+  mode,
-+  onModeChange,
-+  date,
-+  time,
-+  onDateChange,
-+  onTimeChange,
-+  disabled,
-+  error,
-+}: {
-+  mode: RegisterScheduleMode
-+  onModeChange: (mode: RegisterScheduleMode) => void
-+  date: string
-+  time: string
-+  onDateChange: (value: string) => void
-+  onTimeChange: (value: string) => void
-+  disabled: boolean
-+  error: string | null
-+}) {
++import { useEffect, useMemo, useState } from 'react'
++import Image from 'next/image'
++import { CalendarDays, ChevronRight, Film, Plus } from 'lucide-react'
++import { TZDate, type DayButton } from 'react-day-picker'
++import { id as idLocale } from 'date-fns/locale'
++import { PlatformLogoMark } from '@/components/accounts-shared-ui'
++import { Badge } from '@/components/reui/badge'
++import { Button } from '@/components/ui/button'
++import { Calendar, CalendarDayButton } from '@/components/ui/calendar'
++import { Checkbox } from '@/components/ui/checkbox'
++import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
++import { Field, FieldLabel } from '@/components/ui/field'
++import { Skeleton } from '@/components/ui/skeleton'
++import { BUSINESS_TIMEZONE, businessDateToday, businessDayKey } from '@/lib/day-window'
++import {
++  buildRegisterDaySlots,
++  type RegisterScheduleEntry,
++  type RegisterScheduleMonth,
++  type RegisterScheduleStatus,
++} from '@/lib/register-schedule-day'
++import { cn } from '@/lib/utils'
++
++const STATUS: Record<RegisterScheduleStatus, { label: string; variant: 'info-light' | 'success-light' | 'destructive-light' }> = {
++  scheduled: { label: 'Terjadwal', variant: 'info-light' },
++  published: { label: 'Tayang', variant: 'success-light' },
++  failed: { label: 'Gagal', variant: 'destructive-light' },
++}
++
++const shortDay = new Intl.DateTimeFormat('id-ID', { timeZone: BUSINESS_TIMEZONE, weekday: 'short', day: 'numeric', month: 'short' })
++const longDay = new Intl.DateTimeFormat('id-ID', { timeZone: BUSINESS_TIMEZONE, weekday: 'long', day: 'numeric', month: 'long' })
++const clock = new Intl.DateTimeFormat('en-GB', { timeZone: BUSINESS_TIMEZONE, hour: '2-digit', minute: '2-digit' })
++
++const dayDate = (day: string) => new TZDate(`${day}T12:00:00+07:00`, BUSINESS_TIMEZONE)
++
++/** Day cell with one dot per state, so a month reads at a glance. */
++function ScheduleDayButton({ children, ...props }: React.ComponentProps<typeof DayButton>) {
++  const { scheduled, published } = props.modifiers
 +  return (
-+    <Field data-invalid={!!error || undefined}>
-+      <FieldLabel>Jadwal</FieldLabel>
-+      <Tabs value={mode} onValueChange={(next) => onModeChange(next as RegisterScheduleMode)}>
-+        <TabsList className="w-full" aria-label="Jadwal posting">
-+          <TabsTrigger value="nearest" disabled={disabled}>Slot Terdekat</TabsTrigger>
-+          <TabsTrigger value="custom" disabled={disabled}>Pilih Waktu</TabsTrigger>
-+          <TabsTrigger value="later" disabled={disabled}>Nanti</TabsTrigger>
-+        </TabsList>
-+      </Tabs>
-+      {mode === 'custom' && (
-+        <div className="grid grid-cols-2 gap-3">
-+          <Input type="date" aria-label="Tanggal posting" value={date} disabled={disabled} aria-invalid={!!error} onChange={(event) => onDateChange(event.target.value)} />
-+          <Input type="time" aria-label="Jam posting (WIB)" value={time} disabled={disabled} aria-invalid={!!error} onChange={(event) => onTimeChange(event.target.value)} />
-+        </div>
-+      )}
-+      {error ? (
-+        <FieldError>{error}</FieldError>
-+      ) : (
-+        <p className="text-xs text-muted-foreground">
-+          {mode === 'nearest'
-+            ? 'Memakai jam kosong berikutnya di HP akun ini, jeda 15 menit antar platform.'
-+            : mode === 'custom'
-+              ? 'Jam mulai dalam WIB, jeda 15 menit antar platform.'
-+              : 'Content disimpan ke Library tanpa jadwal.'}
-+        </p>
-+      )}
++    <CalendarDayButton {...props}>
++      {children}
++      <span className="absolute inset-x-0 bottom-1 flex h-1 justify-center gap-0.5 opacity-100!" aria-hidden="true">
++        {published && <i className="size-1 rounded-full bg-success" />}
++        {scheduled && <i className="size-1 rounded-full bg-info" />}
++      </span>
++    </CalendarDayButton>
++  )
++}
++
++function TakenSlot({ entry }: { entry: RegisterScheduleEntry }) {
++  const status = STATUS[entry.status]
++  return (
++    <div className={cn('flex min-h-12 min-w-0 items-center gap-2.5 rounded-lg border bg-card px-2 py-1.5', !entry.own && 'border-transparent bg-muted/50')}>
++      <span className="relative flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-md bg-muted text-muted-foreground">
++        {entry.thumbnailUrl ? <Image src={entry.thumbnailUrl} alt="" fill unoptimized className="object-cover" /> : <Film className="size-4" aria-hidden="true" />}
++      </span>
++      <span className="flex min-w-0 flex-1 flex-col gap-1">
++        <span className="truncate text-sm leading-4 font-medium">
++          {entry.contentCode}
++          {!entry.own && <span className="font-normal text-muted-foreground"> · {entry.accountName}</span>}
++        </span>
++        <span className="flex items-center gap-1">
++          {entry.platforms.map((platform) => (
++            <PlatformLogoMark key={platform} platform={platform} size="sm" className="size-4 rounded-full" />
++          ))}
++        </span>
++      </span>
++      <Badge variant={status.variant} size="sm" className="shrink-0">{status.label}</Badge>
++    </div>
++  )
++}
++
++/** Pick an empty hour while seeing what is already scheduled and already live. */
++export function RegisterScheduleField({
++  account,
++  accountLabel,
++  slot,
++  onSlotChange,
++  later,
++  onLaterChange,
++  disabled,
++}: {
++  account: string
++  accountLabel: string
++  /** Start of the chosen hour; null follows the nearest free one. */
++  slot: string | null
++  onSlotChange: (slot: string | null) => void
++  later: boolean
++  onLaterChange: (later: boolean) => void
++  disabled: boolean
++}) {
++  const today = businessDateToday()
++  const [open, setOpen] = useState(false)
++  const [picked, setPicked] = useState<string | null>(null)
++  const [month, setMonth] = useState(today.slice(0, 7))
++  const [loaded, setLoaded] = useState<{ key: string; data: RegisterScheduleMonth | null } | null>(null)
++  const [nearest, setNearest] = useState<{ account: string; at: string | null } | null>(null)
++  const [reload, setReload] = useState(0)
++  const [now, setNow] = useState(() => Date.now())
++  const key = `${account}|${month}|${reload}`
++  const current = loaded?.key === key ? loaded : null
++  const nextSlot = nearest?.account === account ? nearest.at : null
++  const effective = slot ?? nextSlot
++  const date = picked ?? (effective ? businessDayKey(effective) : today)
++
++  useEffect(() => {
++    const controller = new AbortController()
++    const query = new URLSearchParams({ account, month })
++    void fetch(`/api/auto-schedule/account-calendar?${query}`, { signal: controller.signal, cache: 'no-store' })
++      .then(async (response) => {
++        if (!response.ok) throw new Error('load failed')
++        const data = (await response.json()) as RegisterScheduleMonth
++        if (controller.signal.aborted) return
++        setLoaded({ key, data })
++        setNearest({ account, at: data.nextSlot })
++      })
++      .catch(() => {
++        if (!controller.signal.aborted) setLoaded({ key, data: null })
++      })
++    return () => controller.abort()
++  }, [account, month, key])
++
++  const entries = useMemo(() => current?.data?.entries ?? [], [current])
++  const slots = useMemo(() => buildRegisterDaySlots(entries, date, now), [entries, date, now])
++  const days = (status: RegisterScheduleStatus) => {
++    const keys = new Set(entries.filter((entry) => entry.own && entry.status === status).map((entry) => businessDayKey(entry.at)))
++    return (day: Date) => keys.has(businessDayKey(day.toISOString()))
++  }
++  const showDay = (day: string) => {
++    setPicked(day)
++    setMonth(day.slice(0, 7))
++  }
++
++  return (
++    <Field>
++      <FieldLabel htmlFor="register-schedule">Jadwal</FieldLabel>
++      <Button
++        id="register-schedule"
++        type="button"
++        variant="outline"
++        className="h-11 w-full justify-start gap-2.5 px-3 font-normal"
++        disabled={disabled || later}
++        onClick={() => {
++          setNow(Date.now())
++          setPicked(null)
++          setMonth((effective ? businessDayKey(effective) : today).slice(0, 7))
++          setOpen(true)
++        }}
++      >
++        <CalendarDays className="size-4 text-muted-foreground" aria-hidden="true" />
++        <span className="min-w-0 flex-1 truncate text-left">
++          {later ? 'Tanpa jadwal' : effective ? `${shortDay.format(new Date(effective))}, ${clock.format(new Date(effective))} WIB` : current ? 'Pilih jadwal' : 'Mencari jam kosong…'}
++        </span>
++        {!later && effective && effective === nextSlot && <Badge variant="secondary" size="sm">Slot terdekat</Badge>}
++        <ChevronRight className="size-4 text-muted-foreground" aria-hidden="true" />
++      </Button>
++      <div className="flex items-center gap-2">
++        <Checkbox id="register-schedule-later" checked={later} disabled={disabled} onCheckedChange={(next) => onLaterChange(next === true)} />
++        <FieldLabel htmlFor="register-schedule-later" className="font-normal text-muted-foreground">Simpan dulu, jadwalkan nanti</FieldLabel>
++      </div>
++
++      <Dialog open={open} onOpenChange={setOpen}>
++        <DialogContent className="gap-0 overflow-hidden p-0 max-sm:h-dvh max-sm:w-screen max-sm:max-w-none max-sm:grid-rows-[auto_minmax(0,1fr)] max-sm:rounded-none sm:max-w-3xl">
++          <DialogHeader className="gap-0.5 border-b py-3 pr-12 pl-4">
++            <DialogTitle>Pilih Jadwal</DialogTitle>
++            <DialogDescription>
++              {accountLabel}
++              {current?.data?.deviceName ? ` · ${current.data.deviceName}` : ''}
++            </DialogDescription>
++          </DialogHeader>
++          <div className="flex min-h-0 max-sm:flex-col max-sm:overflow-y-auto">
++            <div className="flex shrink-0 flex-col gap-3 p-4 max-sm:border-b sm:border-r">
++              <Calendar
++                mode="single"
++                required
++                locale={idLocale}
++                timeZone={BUSINESS_TIMEZONE}
++                className="bg-transparent p-0 [--cell-size:--spacing(10)] max-sm:w-full"
++                today={dayDate(today)}
++                month={dayDate(`${month}-01`)}
++                onMonthChange={(value) => {
++                  const next = businessDayKey(value.toISOString()).slice(0, 7)
++                  showDay(next === today.slice(0, 7) ? today : `${next}-01`)
++                }}
++                selected={dayDate(date)}
++                onSelect={(value) => showDay(businessDayKey(value.toISOString()))}
++                modifiers={{ scheduled: days('scheduled'), published: days('published') }}
++                components={{ DayButton: ScheduleDayButton }}
++              />
++              <div className="flex gap-4 text-xs text-muted-foreground">
++                <span className="flex items-center gap-1.5"><i className="size-1.5 rounded-full bg-success" aria-hidden="true" />Tayang</span>
++                <span className="flex items-center gap-1.5"><i className="size-1.5 rounded-full bg-info" aria-hidden="true" />Terjadwal</span>
++              </div>
++            </div>
++            <div className="flex min-w-0 flex-1 flex-col gap-3 p-4 sm:h-[30rem] sm:overflow-y-auto" aria-busy={!current}>
++              <p className="text-sm font-medium">{longDay.format(dayDate(date))}</p>
++              {!current ? (
++                <div role="status" className="flex flex-col gap-2">
++                  <span className="sr-only">Memuat jadwal…</span>
++                  {[0, 1, 2, 3].map((row) => <Skeleton key={row} className="h-12 w-full" />)}
++                </div>
++              ) : !current.data ? (
++                <div role="alert" className="flex flex-col items-start gap-2 text-sm">
++                  <p>Jadwal belum bisa dimuat.</p>
++                  <Button type="button" size="sm" variant="outline" onClick={() => setReload((value) => value + 1)}>Coba lagi</Button>
++                </div>
++              ) : slots.length === 0 ? (
++                <p className="text-sm text-muted-foreground">Tidak ada posting di hari ini.</p>
++              ) : (
++                <ol className="flex flex-col gap-2">
++                  {slots.map((row) => (
++                    <li key={row.time} className="flex gap-3">
++                      <span className="w-10 shrink-0 pt-3.5 text-xs text-muted-foreground tabular-nums">{row.time}</span>
++                      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
++                        {row.entries.length > 0 ? (
++                          row.entries.map((entry) => <TakenSlot key={entry.id} entry={entry} />)
++                        ) : (
++                          <Button
++                            type="button"
++                            variant={row.startIso === effective ? 'default' : 'outline'}
++                            className={cn('h-12 w-full justify-start px-3 font-normal', row.startIso !== effective && 'border-dashed text-muted-foreground')}
++                            aria-label={`Jadwalkan jam ${row.time}`}
++                            aria-pressed={row.startIso === effective}
++                            onClick={() => {
++                              onSlotChange(row.startIso)
++                              setOpen(false)
++                            }}
++                          >
++                            {row.startIso === effective ? 'Content ini' : <><Plus className="size-4" aria-hidden="true" />Kosong</>}
++                          </Button>
++                        )}
++                      </div>
++                    </li>
++                  ))}
++                </ol>
++              )}
++            </div>
++          </div>
++        </DialogContent>
++      </Dialog>
 +    </Field>
 +  )
 +}
 diff --git a/lib/register-publication-plan.ts b/lib/register-publication-plan.ts
 new file mode 100644
-index 0000000..2d99dbd
+index 0000000..3098bc9
 --- /dev/null
 +++ b/lib/register-publication-plan.ts
-@@ -0,0 +1,47 @@
+@@ -0,0 +1,50 @@
 +/** Account page order: Facebook and Threads hang under Instagram, their cross-post source. */
 +export const REGISTER_PLATFORM_ORDER = ['tiktok', 'shopee', 'instagram', 'facebook', 'threads'] as const
 +
 +export type RegisterPlatform = (typeof REGISTER_PLATFORM_ORDER)[number]
 +export type CrossPostChild = 'facebook' | 'threads'
-+export type RegisterScheduleMode = 'nearest' | 'custom' | 'later'
 +
 +/** Where the affiliate link of one platform's post ends up. */
-+export type LinkRoute = 'cart' | 'cart_later' | 'second_caption' | 'comment' | 'none'
++export type LinkRoute = 'cart' | 'cart_later' | 'cart_missing' | 'second_caption' | 'comment' | 'none'
 +
 +export interface RegisterPlatformPlan {
 +  platform: RegisterPlatform
@@ -783,7 +967,7 @@ index 0000000..2d99dbd
 +    const cartReady = account?.tiktokCartStatus === 'ready'
 +    const route: LinkRoute =
 +      platform === 'shopee'
-+        ? 'cart'
++        ? cartReady ? 'cart' : 'cart_missing'
 +        : platform === 'tiktok'
 +          ? cartReady ? 'cart_later' : 'none'
 +          : cartReady ? 'cart' : platform === 'facebook' ? 'comment' : 'none'
@@ -791,8 +975,89 @@ index 0000000..2d99dbd
 +  })
 +}
 +
++/** Shopee only accepts a post that carries its product cart. */
++export const canPostTo = (plan: Pick<RegisterPlatformPlan, 'hasAccount' | 'route'>): boolean =>
++  plan.hasAccount && plan.route !== 'cart_missing'
++
 +export const isCrossPostChild = (platform: RegisterPlatform): platform is CrossPostChild =>
 +  platform === 'facebook' || platform === 'threads'
 +
 +export const needsSecondCaption = (plan: Pick<RegisterPlatformPlan, 'route'>): boolean =>
 +  plan.route === 'second_caption' || plan.route === 'comment'
+diff --git a/lib/register-schedule-day.ts b/lib/register-schedule-day.ts
+new file mode 100644
+index 0000000..2e7ecc5
+--- /dev/null
++++ b/lib/register-schedule-day.ts
+@@ -0,0 +1,71 @@
++import { businessDayKey } from './day-window'
++import type { RegisterPlatform } from './register-publication-plan'
++
++export type RegisterScheduleStatus = 'scheduled' | 'published' | 'failed'
++
++/** One Content on the phone this Akun posts from, whichever Akun owns it. */
++export interface RegisterScheduleEntry {
++  id: string
++  contentCode: string
++  thumbnailUrl: string | null
++  accountName: string
++  /** False when another Akun on the same phone takes the hour. */
++  own: boolean
++  at: string
++  status: RegisterScheduleStatus
++  platforms: RegisterPlatform[]
++}
++
++export interface RegisterScheduleMonth {
++  deviceName: string | null
++  /** First free hour, computed by the server with the real scheduling rules. */
++  nextSlot: string | null
++  entries: RegisterScheduleEntry[]
++}
++
++export interface RegisterDaySlot {
++  /** WIB clock hour, `HH:00`. */
++  time: string
++  startIso: string
++  entries: RegisterScheduleEntry[]
++}
++
++const FIRST_HOUR = 8
++const LAST_HOUR = 21
++const HOUR_MS = 60 * 60_000
++/** Matches the lead time `findNextAvailableDeviceSlot` keeps. */
++const LEAD_MS = 10 * 60_000
++
++/**
++ * One row per WIB hour, because an Akun owns the phone for a whole hour.
++ * Free hours that already passed are dropped; taken hours always stay, so a
++ * past day reads as its posting history.
++ */
++export function buildRegisterDaySlots(
++  entries: readonly RegisterScheduleEntry[],
++  date: string,
++  nowMs: number,
++): RegisterDaySlot[] {
++  const dayStart = Date.parse(`${date}T00:00:00+07:00`)
++  if (!Number.isFinite(dayStart)) return []
++  const ofDay = entries.filter((entry) => businessDayKey(entry.at) === date)
++  return Array.from({ length: 24 }, (_, hour) => {
++    const start = dayStart + hour * HOUR_MS
++    return {
++      hour,
++      start,
++      slot: {
++        time: `${String(hour).padStart(2, '0')}:00`,
++        startIso: new Date(start).toISOString(),
++        entries: ofDay
++          .filter((entry) => Date.parse(entry.at) >= start && Date.parse(entry.at) < start + HOUR_MS)
++          .sort((a, b) => Date.parse(a.at) - Date.parse(b.at)),
++      },
++    }
++  })
++    .filter(
++      ({ hour, start, slot }) =>
++        slot.entries.length > 0 || (hour >= FIRST_HOUR && hour <= LAST_HOUR && start > nowMs + LEAD_MS),
++    )
++    .map(({ slot }) => slot)
++}
