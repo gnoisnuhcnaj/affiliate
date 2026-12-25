@@ -1,8 +1,16 @@
 diff --git a/app/api/options/route.ts b/app/api/options/route.ts
-index 7d695cd..9cef891 100644
+index 7d695cd..ad97327 100644
 --- a/app/api/options/route.ts
 +++ b/app/api/options/route.ts
-@@ -53,7 +53,7 @@ async function listActiveMembers(db: Awaited<ReturnType<typeof getDbOrThrow>>) {
+@@ -2,6 +2,7 @@ import { and, asc, desc, eq, isNull } from 'drizzle-orm'
+ import { NextResponse } from 'next/server'
+ import { getDbOrThrow } from '@/db'
+ import { accounts, contentProducts, contents, productAffiliateLinks, products, teamMembers } from '@/db/schema'
++import { getAccountCrossPostPrefsMap } from '@/lib/account-crosspost-prefs'
+ import { requirePagePermission } from '@/lib/api-auth-middleware'
+ import { effectiveProductLinks } from '@/lib/products'
+ import { getCaptionTemplate } from '@/lib/settings'
+@@ -53,7 +54,7 @@ async function listActiveMembers(db: Awaited<ReturnType<typeof getDbOrThrow>>) {
  }
  
  async function listAccountOptions(db: Awaited<ReturnType<typeof getDbOrThrow>>) {
@@ -11,8 +19,31 @@ index 7d695cd..9cef891 100644
      .from(accounts)
      .where(isNull(accounts.archivedAt))
      .orderBy(desc(accounts.createdAt))
+@@ -74,12 +75,13 @@ export async function GET(request: Request) {
+   try {
+     const db = await getDbOrThrow()
+     if (scope === 'content') {
+-      const [options, accountOptions, members, deviceSlots, captionTemplate] = await Promise.all([
++      const [options, accountOptions, members, deviceSlots, captionTemplate, crossPostPrefs] = await Promise.all([
+         listProductOptions(db),
+         listAccountOptions(db),
+         listActiveMembers(db),
+         getAccountDeviceSlotMap(db),
+         getCaptionTemplate(db),
++        getAccountCrossPostPrefsMap(db),
+       ])
+       return NextResponse.json({
+         options,
+@@ -87,6 +89,7 @@ export async function GET(request: Request) {
+         members,
+         deviceSlots: Object.fromEntries(deviceSlots),
+         captionTemplate,
++        crossPostPrefs,
+       })
+     }
+ 
 diff --git a/components/content-upload-sheet.tsx b/components/content-upload-sheet.tsx
-index 49be942..7e03088 100644
+index 49be942..7c28f98 100644
 --- a/components/content-upload-sheet.tsx
 +++ b/components/content-upload-sheet.tsx
 @@ -19,6 +19,11 @@ import { CreatorPicker } from '@/components/creator-picker'
@@ -27,11 +58,12 @@ index 49be942..7e03088 100644
  import { Button } from '@/components/ui/button'
  import {
    Dialog,
-@@ -33,6 +38,12 @@ import { Input } from '@/components/ui/input'
+@@ -33,6 +38,13 @@ import { Input } from '@/components/ui/input'
  import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
  import { Textarea } from '@/components/ui/textarea'
  import { accountIdentityKey } from '@/lib/auto-schedule'
 +import {
++  isCrossPostChild,
 +  needsSecondCaption,
 +  planRegisterPlatforms,
 +  type RegisterPlatform,
@@ -40,7 +72,15 @@ index 49be942..7e03088 100644
  import type { AccountDeviceSlotSummary } from '@/lib/device-slot-types'
  import {
    deriveJenis,
-@@ -80,6 +91,15 @@ interface MediaDraft {
+@@ -45,6 +57,7 @@ import {
+   type CreationMethod,
+   type MediaKind,
+ } from '@/lib/photos'
++import { cn } from '@/lib/utils'
+ import { MAX_VIDEO_BYTES } from '@/lib/video-upload'
+ import {
+   discardUploadedVideos,
+@@ -80,6 +93,15 @@ interface MediaDraft {
    kind: MediaKind
  }
  
@@ -56,7 +96,7 @@ index 49be942..7e03088 100644
  export interface UploadableProduct {
    id: string
    brand: string
-@@ -177,12 +197,19 @@ export function NewContentSheet({
+@@ -177,12 +199,24 @@ export function NewContentSheet({
    const [tags, setTags] = useState<string[]>([])
    const [creatorId, setCreatorId] = useState(creatorSpaceSource?.creatorId ?? '')
    const [accountOptions, setAccountOptions] = useState<
@@ -71,13 +111,18 @@ index 49be942..7e03088 100644
 +  // Link Efektif, not the direct product link: this is what gets posted.
 +  const [effectiveLinks, setEffectiveLinks] = useState<ReadonlyMap<string, string>>(new Map())
 +  const [excludedPlatforms, setExcludedPlatforms] = useState<ReadonlySet<RegisterPlatform>>(new Set())
++  /** Per-Content override of the account's cross-post preference. */
++  const [linkOverrides, setLinkOverrides] = useState<Partial<Record<RegisterPlatform, boolean>>>({})
++  const [crossPostPrefs, setCrossPostPrefs] = useState<
++    Record<string, { instagramToFacebook: boolean; instagramToThreads: boolean }>
++  >({})
 +  const [scheduleMode, setScheduleMode] = useState<RegisterScheduleMode>('nearest')
 +  const [scheduleDate, setScheduleDate] = useState('')
 +  const [scheduleTime, setScheduleTime] = useState('')
    const [importMedia, setImportMedia] = useState<CreatorSpaceMediaStatus>({ status: 'idle' })
    const [checkingImport, setCheckingImport] = useState(Boolean(creatorSpaceSource))
    const [uploadingImport, setUploadingImport] = useState(false)
-@@ -211,19 +238,22 @@ export function NewContentSheet({
+@@ -211,19 +245,24 @@ export function NewContentSheet({
                  username: string
                  groupName?: string | null
                  platform: string
@@ -85,6 +130,7 @@ index 49be942..7e03088 100644
                }>
                deviceSlots?: Record<string, AccountDeviceSlotSummary>
                captionTemplate?: string
++              crossPostPrefs?: Record<string, { instagramToFacebook: boolean; instagramToThreads: boolean }>
 +              options?: Array<{ id: string; effectiveShopeeLink: string | null }>
              }>)
            : null,
@@ -92,6 +138,7 @@ index 49be942..7e03088 100644
        .then((data) => {
          if (cancelled || !data) return
          const slots = data.deviceSlots ?? {}
++        setCrossPostPrefs(data.crossPostPrefs ?? {})
 +        setEffectiveLinks(new Map((data.options ?? []).map((option) => [option.id, option.effectiveShopeeLink ?? ''])))
          if (typeof data.captionTemplate === 'string') setCaptionTemplate(data.captionTemplate)
          const byIdentity = new Map<
@@ -101,7 +148,7 @@ index 49be942..7e03088 100644
          >()
          for (const acc of data.accounts ?? []) {
            const identity = accountIdentityKey(acc)
-@@ -236,9 +266,11 @@ export function NewContentSheet({
+@@ -236,9 +275,11 @@ export function NewContentSheet({
                username: identity,
                displayLabel: acc.groupName?.trim() || identity,
                slot: foundSlot,
@@ -115,7 +162,7 @@ index 49be942..7e03088 100644
            }
          }
          setAccountOptions(
-@@ -259,6 +291,17 @@ export function NewContentSheet({
+@@ -259,6 +300,32 @@ export function NewContentSheet({
    )
    const effectiveCaption = captionTouched ? captionDraft : templateCaptionPreview
  
@@ -125,6 +172,21 @@ index 49be942..7e03088 100644
 +  const targetPlans = platformPlans.filter(
 +    (plan) => plan.hasAccount && !excludedPlatforms.has(plan.platform),
 +  )
++  const crossPostPref =
++    accountUsername && Object.hasOwn(crossPostPrefs, accountUsername) ? crossPostPrefs[accountUsername] : undefined
++  const instagramTargeted = targetPlans.some((plan) => plan.platform === 'instagram')
++  const linkedPlatforms = new Set<RegisterPlatform>(
++    targetPlans
++      .filter(
++        ({ platform }) =>
++          instagramTargeted &&
++          isCrossPostChild(platform) &&
++          (linkOverrides[platform] ??
++            (platform === 'facebook' ? crossPostPref?.instagramToFacebook : crossPostPref?.instagramToThreads) ??
++            false),
++      )
++      .map((plan) => plan.platform),
++  )
 +  const secondCaptionTargets = targetPlans
 +    .filter(needsSecondCaption)
 +    .map((plan) => (plan.route === 'comment' ? 'komentar Facebook' : 'Threads'))
@@ -133,37 +195,141 @@ index 49be942..7e03088 100644
    useEffect(() => {
      if (!sourceId || sourceRevision === undefined || !open) return
      const generation = ++importGeneration.current
-@@ -386,6 +429,11 @@ export function NewContentSheet({
+@@ -386,6 +453,12 @@ export function NewContentSheet({
      setAccountUsername(null)
      setCaptionDraft('')
      setCaptionTouched(false)
 +    setSecondCaption('')
 +    setExcludedPlatforms(new Set())
++    setLinkOverrides({})
 +    setScheduleMode('nearest')
 +    setScheduleDate('')
 +    setScheduleTime('')
      setAttempted(false)
    }
  
-@@ -537,7 +585,7 @@ export function NewContentSheet({
+@@ -537,12 +610,14 @@ export function NewContentSheet({
            the jenis is derived from the queue, not chosen. */}
        <DialogContent
          showCloseButton={false}
 -        className={`w-fit max-w-none gap-0 border-0 bg-transparent p-0 ring-0 shadow-none ${creatorSpaceSource ? 'motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none' : ''} sm:max-w-none [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent`}
-+        className={`w-[calc(100vw-2rem)] max-w-none gap-0 border-0 lg:w-fit bg-transparent p-0 ring-0 shadow-none ${creatorSpaceSource ? 'motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none' : ''} sm:max-w-none [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent`}
++        className={`w-[calc(100vw-2rem)] max-w-none gap-0 border-0 bg-transparent p-0 max-sm:h-dvh max-sm:w-screen max-sm:rounded-none max-sm:bg-popover lg:w-fit ring-0 shadow-none ${creatorSpaceSource ? 'motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none' : ''} sm:max-w-none [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent`}
        >
          {/* lg+ left padding reserves the floating strip's footprint INSIDE the
              dialog (w-36 thumb column + mr-5 gap), so [strip | card | form]
-@@ -604,7 +652,7 @@ export function NewContentSheet({
+             centers as one composition — same value as new-product-dialog. */}
+-        <div className="flex max-h-[calc(100dvh-2rem)] flex-col gap-6 overflow-y-auto lg:max-h-[min(calc(100dvh-120px),853px)] lg:flex-row lg:items-stretch lg:overflow-visible lg:pl-[10.25rem]">
++        {/* Below sm the dialog is a full screen: title bar, one scroller, and a
++            submit button that stays in reach (2026-12-25). */}
++        <div className="flex max-h-[calc(100dvh-2rem)] flex-col gap-6 overflow-y-auto max-sm:h-dvh max-sm:max-h-none max-sm:gap-0 lg:max-h-[min(calc(100dvh-120px),853px)] lg:flex-row lg:items-stretch lg:overflow-visible lg:pl-[10.25rem]">
+           {/* Left: the media queue. Strip anchors to THIS wrapper (right-full =
+               the picker card's left edge); below lg it degrades to an inline
+               row under the card — see ProductPhotoStrip.
+@@ -554,11 +629,24 @@ export function NewContentSheet({
+               form beside it) far to the right. The cap equals the picker's own
+               lg width (`height × 9/16`, capped at 853px → 480px), so healthy
+               layout is unchanged. */}
+-          <div className="relative flex w-full max-w-[340px] shrink-0 flex-col items-center gap-3 self-center lg:h-[min(calc(100dvh-120px),853px)] lg:w-auto lg:max-w-[min(calc((100dvh-120px)*9/16),480px)] lg:self-auto">
++          <div className="sticky top-0 z-20 flex shrink-0 items-center justify-between border-b bg-popover py-2 pr-2 pl-4 sm:hidden">
++            <p aria-hidden="true" className="text-base font-medium">Register Content</p>
++            <Button
++              variant="ghost"
++              size="icon-lg"
++              aria-label="Tutup"
++              className="text-muted-foreground"
++              disabled={saving}
++              onClick={() => handleOpenChange(false)}
++            >
++              ✕
++            </Button>
++          </div>
++          <div className="relative flex w-full max-w-[340px] shrink-0 flex-col items-center gap-3 self-center max-sm:max-w-none max-sm:gap-0 max-sm:p-4 max-sm:pb-0 lg:h-[min(calc(100dvh-120px),853px)] lg:w-auto lg:max-w-[min(calc((100dvh-120px)*9/16),480px)] lg:self-auto">
+             {creatorSpaceSource ? <>
+-              <div data-slot="import-media-preview" className="relative aspect-[9/16] h-auto w-full max-w-[340px] shrink-0 self-center overflow-hidden rounded-[38px] bg-black dark:bg-white lg:h-[min(calc(100dvh-120px),853px)] lg:w-auto lg:max-w-none lg:self-auto">
++              <div data-slot="import-media-preview" className="relative aspect-[9/16] h-auto w-full max-w-[340px] shrink-0 self-center overflow-hidden rounded-[38px] bg-black max-sm:aspect-auto max-sm:h-[38dvh] max-sm:max-w-none max-sm:rounded-2xl dark:bg-white lg:h-[min(calc(100dvh-120px),853px)] lg:w-auto lg:max-w-none lg:self-auto">
+                 {importMedia.status === 'ready' ? importMedia.media?.length ? <div className="absolute inset-x-0 top-0 bottom-24"><CreatorSpaceMediaPreview media={importMedia.media} title="Preview carousel untuk Library" /></div> : <StagedMediaPreview src={importMedia.previewUrl} kind={importMedia.kind} onVideoPreviewFrame={(src, time) => setVideoPreviewTimes(before => before[src] === time ? before : { ...before, [src]: time })} /> : driveFolderId(creatorSpaceSource.driveUrl) ? <p className="p-4 text-sm text-muted-foreground">Carousel tersimpan pada versi kiriman. Siapkan media untuk membuka preview Library.</p> : <DrivePreview title="Preview kiriman untuk library" src={drivePreviewUrl(creatorSpaceSource.driveUrl)} sourceUrl={creatorSpaceSource.driveUrl} />}
+-              <div className="absolute inset-x-0 bottom-0 flex flex-col gap-2 bg-background/90 p-4 backdrop-blur-md" aria-live="polite">
++              <div className={cn('absolute inset-x-0 bottom-0 flex flex-col gap-2 bg-background/90 p-4 backdrop-blur-md', importMedia.status === 'ready' && !importError && 'max-sm:hidden')} aria-live="polite">
+                 {importError && <p className="text-sm text-destructive">{importError}</p>}
+                 {checkingImport || uploadingImport || importMedia.status === 'importing' ? importError ? null : <OperationProgress label={importMedia.status === 'importing' && importMedia.progress ? IMPORT_PROGRESS_LABELS[importMedia.progress.stage] : checkingImport ? 'Memeriksa status upload…' : 'Menyiapkan impor media…'} bytes={importMedia.status === 'importing' && importMedia.progress?.stage === 'downloading' && importMedia.progress.loadedBytes !== undefined ? { loadedBytes: importMedia.progress.loadedBytes, totalBytes: importMedia.progress.totalBytes } : undefined} /> : importMedia.status === 'ready' ? <p className="text-sm text-muted-foreground">Upload selesai — lengkapi Register Content.</p> : importMedia.status === 'completed' ? <p className="text-sm text-muted-foreground">Content sudah tersimpan di Library.</p> : importMedia.status === 'unknown' || importMedia.status === 'stale' ? <p className="text-sm text-muted-foreground">{importMedia.error ?? 'Upload perlu diperiksa sebelum dilanjutkan.'}</p> : <Button onClick={() => void startImport()} disabled={uploadingImport || checkingImport || Boolean(importError)}>{importMedia.status === 'failed' ? 'Coba Upload Lagi' : 'Mulai Upload'}</Button>}
+                 {importMedia.status === 'failed' && <p className="text-sm text-destructive">{importMedia.error}</p>}
+@@ -566,13 +654,13 @@ export function NewContentSheet({
+                 {importError && <p className="text-sm text-muted-foreground">Periksa status sebelum mengulangi upload.</p>}
+               </div>
+               </div>
+-              {!(importMedia.status === 'ready' && importMedia.media?.length) && <ProductPhotoStrip
++              {!(importMedia.status === 'ready' && importMedia.media?.length) && <div className="contents max-sm:hidden"><ProductPhotoStrip
+                 items={importMedia.status === 'ready' ? [{ url: importMedia.previewUrl, kind: importMedia.kind }] : []}
+                 videoPreviewTimes={videoPreviewTimes}
+                 selectedIndex={0}
+                 onSelect={() => {}}
+                 onReorder={() => {}}
+-              />}
++              /></div>}
+             </> : <>
+             <ProductPhotoPicker
+               previewUrl={queue[previewIndex]?.url ?? null}
+@@ -582,18 +670,21 @@ export function NewContentSheet({
+               onPickFiles={handlePickFiles}
+               invalid={attempted && !filled.media}
+               label="foto atau video"
++              className="max-sm:aspect-auto max-sm:h-[38dvh] max-sm:max-w-none max-sm:rounded-2xl"
+               multiple
+               fileCount={queue.length}
+               progress={videoProgress}
+               onDelete={queue.length > 0 ? deletePreviewed : undefined}
+             />
+-            <ProductPhotoStrip
+-              items={queue}
+-              videoPreviewTimes={videoPreviewTimes}
+-              selectedIndex={previewIndex}
+-              onSelect={setPreviewIndex}
+-              onReorder={reorderQueue}
+-            />
++            <div className={cn('contents', queue.length < 2 && 'max-sm:hidden')}>
++              <ProductPhotoStrip
++                items={queue}
++                videoPreviewTimes={videoPreviewTimes}
++                selectedIndex={previewIndex}
++                onSelect={setPreviewIndex}
++                onReorder={reorderQueue}
++              />
++            </div>
+             </>}
+           </div>
+ 
+@@ -604,10 +695,10 @@ export function NewContentSheet({
                the same reasoning as new-product-dialog.tsx: 448px was too wide
                (wider than the photo it sits beside), 384px too narrow, and
                416px is the midpoint that keeps every placeholder readable. */}
 -          <div className="flex min-w-0 shrink-0 flex-col self-center overflow-hidden rounded-xl bg-popover text-popover-foreground ring-1 ring-foreground/10 shadow-lg sm:w-[26rem] lg:self-stretch">
-+          <div className="flex w-full min-w-0 shrink-0 flex-col self-center overflow-hidden rounded-xl bg-popover text-popover-foreground ring-1 ring-foreground/10 shadow-lg sm:w-[26rem] lg:self-stretch">
-             <div className="flex items-start justify-between gap-3 border-b p-6 pb-4">
+-            <div className="flex items-start justify-between gap-3 border-b p-6 pb-4">
++          <div className="flex w-full min-w-0 shrink-0 flex-col self-center overflow-hidden rounded-xl bg-popover text-popover-foreground ring-1 ring-foreground/10 shadow-lg max-sm:grow max-sm:overflow-visible max-sm:rounded-none max-sm:shadow-none max-sm:ring-0 sm:w-[26rem] lg:self-stretch">
++            <div className="flex items-start justify-between gap-3 border-b p-6 pb-4 max-sm:border-0 max-sm:p-0">
                <div className="min-w-0">
-                 <DialogTitle className="text-lg">Register Content</DialogTitle>
-@@ -734,7 +782,7 @@ export function NewContentSheet({
+-                <DialogTitle className="text-lg">Register Content</DialogTitle>
++                <DialogTitle className="text-lg max-sm:sr-only">Register Content</DialogTitle>
+                 {/* No description: it listed the fields in order, which the
+                     form below already shows, and named the auto-derived jenis
+                     before the operator has chosen a file. The primitive stays,
+@@ -620,14 +711,14 @@ export function NewContentSheet({
+                 variant="ghost"
+                 size="icon-sm"
+                 aria-label="Tutup"
+-                className="mt-0.5 shrink-0 text-muted-foreground hover:text-foreground"
++                className="mt-0.5 shrink-0 text-muted-foreground hover:text-foreground max-sm:hidden"
+                 disabled={saving}
+                 onClick={() => handleOpenChange(false)}
+               >
+                 ✕
+               </Button>
+             </div>
+-            <div className="min-h-0 flex-1 overflow-y-auto p-6">
++            <div className="min-h-0 flex-1 overflow-y-auto p-6 max-sm:overflow-visible max-sm:p-4">
+               <FieldGroup>
+                 {/* ID Content first: readonly preview whose letter follows the
+                     DERIVED jenis (S/C/R), so the user sees the format the
+@@ -734,7 +825,7 @@ export function NewContentSheet({
                  {/* Fast-track publication setup (optional): pick Akun Konten + auto caption so the new Content enters Weekly Planner as ready immediately. */}
                  <Field>
                    <FieldLabel htmlFor="register-content-account">
@@ -172,15 +338,16 @@ index 49be942..7e03088 100644
                    </FieldLabel>
                    <Select
                      value={accountUsername ?? '__none__'}
-@@ -745,6 +793,7 @@ export function NewContentSheet({
+@@ -745,6 +836,8 @@ export function NewContentSheet({
                          setCaptionDraft('')
                          setCaptionTouched(false)
                        }
 +                      setExcludedPlatforms(new Set())
++                      setLinkOverrides({})
                      }}
                      disabled={saving || accountOptions === null}
                    >
-@@ -766,13 +815,30 @@ export function NewContentSheet({
+@@ -766,13 +859,34 @@ export function NewContentSheet({
                        ))}
                      </SelectContent>
                    </Select>
@@ -200,6 +367,10 @@ index 49be942..7e03088 100644
 +                  <RegisterPlatformsField
 +                    plans={platformPlans}
 +                    selected={new Set(targetPlans.map((plan) => plan.platform))}
++                    linked={linkedPlatforms}
++                    onToggleLink={(platform) =>
++                      setLinkOverrides((before) => ({ ...before, [platform]: !linkedPlatforms.has(platform) }))
++                    }
 +                    disabled={saving}
 +                    invalid={attempted && scheduleMode !== 'later' && targetPlans.length === 0}
 +                    onToggle={(platform, on) =>
@@ -216,7 +387,7 @@ index 49be942..7e03088 100644
                  {accountUsername && (
                    <Field>
                      <div className="flex items-center justify-between gap-2">
-@@ -806,6 +872,29 @@ export function NewContentSheet({
+@@ -806,15 +920,38 @@ export function NewContentSheet({
                    </Field>
                  )}
  
@@ -246,39 +417,84 @@ index 49be942..7e03088 100644
                  {attempted && !filled.media && (
                    <FieldError>{creatorSpaceSource ? 'Klik Mulai Upload dan tunggu upload selesai sebelum Simpan Register.' : 'Unggah minimal satu foto atau video.'}</FieldError>
                  )}
-@@ -814,7 +903,7 @@ export function NewContentSheet({
-             <DialogFooter className="flex-col sm:flex-col border-t p-6 pt-4">
+               </FieldGroup>
+             </div>
+-            <DialogFooter className="flex-col sm:flex-col border-t p-6 pt-4">
++            <DialogFooter className="mx-0 mb-0 flex-col border-t p-6 pt-4 max-sm:sticky max-sm:bottom-0 max-sm:z-20 max-sm:rounded-none max-sm:bg-popover max-sm:p-4 max-sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:flex-col">
                {saving && <OperationProgress label={creatorSpaceSource ? 'Mendaftarkan konten ke Library…' : transfer?.label ?? 'Menyiapkan upload…'} bytes={transfer?.bytes} />}
-               <Button onClick={handleSubmit} disabled={saving || uploadingImport || (creatorSpaceSource !== undefined && importMedia.status === 'importing')}>
+-              <Button onClick={handleSubmit} disabled={saving || uploadingImport || (creatorSpaceSource !== undefined && importMedia.status === 'importing')}>
 -                {saving ? (creatorSpaceSource ? 'Menambahkan…' : 'Mengunggah...') : creatorSpaceSource ? 'Simpan Register' : 'Upload'}
++              <Button className="max-sm:h-11" onClick={handleSubmit} disabled={saving || uploadingImport || (creatorSpaceSource !== undefined && importMedia.status === 'importing')}>
 +                {saving ? (creatorSpaceSource ? 'Menambahkan…' : 'Mengunggah...') : accountUsername && scheduleMode !== 'later' ? targetPlans.length ? `Simpan & Jadwalkan ${targetPlans.length} Platform` : 'Simpan & Jadwalkan' : creatorSpaceSource ? 'Simpan Register' : 'Upload'}
                </Button>
              </DialogFooter>
            </div>
+diff --git a/components/product-photo-picker.tsx b/components/product-photo-picker.tsx
+index a0c4336..4130bcf 100644
+--- a/components/product-photo-picker.tsx
++++ b/components/product-photo-picker.tsx
+@@ -5,6 +5,7 @@ import { useTheme } from 'next-themes'
+ import { Trash2 } from 'lucide-react'
+ import { Button } from '@/components/ui/button'
+ import { Progress } from '@/components/ui/progress'
++import { cn } from '@/lib/utils'
+ 
+ /**
+  * Standalone 9:16 photo picker card — its own component, rendered OUTSIDE the
+@@ -32,7 +33,10 @@ export function ProductPhotoPicker({
+   previewKind = 'photo',
+   progress = null,
+   onVideoPreviewFrame,
++  className,
+ }: {
++  /** Size overrides for a host that cannot give the card its 9:16 height. */
++  className?: string
+   /** Preview of the current (or most recent) selection; null shows the empty state. */
+   previewUrl: string | null
+   onPickFiles: (files: FileList | null) => void
+@@ -68,7 +72,7 @@ export function ProductPhotoPicker({
+     // height driven by viewport, width follows from the locked 9:16 ratio.
+     // Stacked below lg (width-driven so it fits narrow screens); side by
+     // side at lg+ where the viewport height leads.
+-    <div className="relative aspect-[9/16] h-auto w-full max-w-[340px] shrink-0 self-center overflow-hidden rounded-[38px] bg-black group dark:bg-white lg:h-[min(calc(100dvh-120px),853px)] lg:w-auto lg:max-w-none lg:self-auto">
++    <div className={cn('relative aspect-[9/16] h-auto w-full max-w-[340px] shrink-0 self-center overflow-hidden rounded-[38px] bg-black group dark:bg-white lg:h-[min(calc(100dvh-120px),853px)] lg:w-auto lg:max-w-none lg:self-auto', className)}>
+       <input
+         ref={inputRef}
+         type="file"
 diff --git a/components/register-publication-fields.tsx b/components/register-publication-fields.tsx
 new file mode 100644
-index 0000000..84304f2
+index 0000000..df67654
 --- /dev/null
 +++ b/components/register-publication-fields.tsx
-@@ -0,0 +1,181 @@
+@@ -0,0 +1,276 @@
 +'use client'
 +
-+/* eslint-disable @next/next/no-img-element -- 28px brand marks served from /public */
++import { Link2, ShoppingCart } from 'lucide-react'
 +import { Badge } from '@/components/reui/badge'
-+import { IconTile } from '@/components/reui/icon-tile'
++import { PlatformLogoMark } from '@/components/accounts-shared-ui'
++import { Button } from '@/components/ui/button'
 +import { Checkbox } from '@/components/ui/checkbox'
 +import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 +import { Input } from '@/components/ui/input'
 +import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 +import { Textarea } from '@/components/ui/textarea'
-+import { logoInvertsOnDark, platformLogo } from '@/lib/platform-logo'
-+import type {
-+  LinkRoute,
-+  RegisterPlatform,
-+  RegisterPlatformPlan,
-+  RegisterScheduleMode,
++import {
++  isCrossPostChild,
++  type CrossPostChild,
++  type LinkRoute,
++  type RegisterPlatform,
++  type RegisterPlatformPlan,
++  type RegisterScheduleMode,
 +} from '@/lib/register-publication-plan'
 +import { cn } from '@/lib/utils'
++
++const PLATFORM_LABELS: Record<RegisterPlatform, string> = {
++  tiktok: 'TikTok',
++  shopee: 'Shopee',
++  instagram: 'Instagram',
++  facebook: 'Facebook',
++  threads: 'Threads',
++}
 +
 +const ROUTE_LABELS: Record<LinkRoute, string> = {
 +  cart: 'Keranjang dipasang saat upload',
@@ -288,63 +504,148 @@ index 0000000..84304f2
 +  none: 'Caption saja',
 +}
 +
++/** A cross-posted child keeps its own link step; only the main post rides on Instagram. */
++function routeLabel(plan: RegisterPlatformPlan, linked: boolean): string {
++  if (!plan.hasAccount) return 'Belum ada akun'
++  if (!linked) return ROUTE_LABELS[plan.route]
++  if (plan.route === 'comment') return 'Ikut IG, link di komentar'
++  if (plan.route === 'second_caption') return 'Ikut IG, link di caption kedua'
++  return 'Ikut IG'
++}
++
++const LINE = 'pointer-events-none absolute left-2 transition-colors duration-150'
++
++/** Same curved tree as the Account page: trunk from Instagram, one elbow per child. */
++function CrossPostConnector({
++  last,
++  active,
++  trunkActive,
++  nextActive,
++}: {
++  last: boolean
++  active: boolean
++  trunkActive: boolean
++  nextActive: boolean
++}) {
++  const tone = (on: boolean) => (on ? 'border-sky-500/60' : 'border-border')
++  if (last) {
++    return (
++      <span
++        aria-hidden="true"
++        className={cn(LINE, '-top-2 h-[calc(50%+8px)] w-3 rounded-bl-lg border-b-[1.5px] border-l-[1.5px]', tone(active))}
++      />
++    )
++  }
++  return (
++    <>
++      <span aria-hidden="true" className={cn(LINE, '-top-2 z-[1] h-[calc(50%+8px)] border-l-[1.5px]', tone(trunkActive))} />
++      <span aria-hidden="true" className={cn(LINE, 'top-1/2 -bottom-2 z-[1] border-l-[1.5px]', tone(nextActive))} />
++      <span
++        aria-hidden="true"
++        className={cn(LINE, 'top-[calc(50%-8px)] h-2 w-3 rounded-bl-md border-b-[1.5px] border-l-[1.5px]', active ? 'z-[2]' : 'z-0', tone(active))}
++      />
++    </>
++  )
++}
++
 +/** Which platforms the new Content goes to, and how each one carries its link. */
 +export function RegisterPlatformsField({
 +  plans,
 +  selected,
++  linked,
 +  onToggle,
++  onToggleLink,
 +  disabled,
 +  invalid,
 +}: {
 +  plans: RegisterPlatformPlan[]
 +  selected: ReadonlySet<RegisterPlatform>
++  /** Children that ride on Instagram's cross-post for this Content. */
++  linked: ReadonlySet<RegisterPlatform>
 +  onToggle: (platform: RegisterPlatform, on: boolean) => void
++  onToggleLink: (platform: CrossPostChild) => void
 +  disabled: boolean
 +  invalid: boolean
 +}) {
 +  return (
 +    <Field data-invalid={invalid || undefined}>
 +      <FieldLabel>Platform</FieldLabel>
-+      <div className="divide-y overflow-hidden rounded-xl border bg-card">
++      <div className="flex flex-col gap-2">
 +        {plans.map((plan) => {
-+          const logo = platformLogo(plan.platform)
++          const child = isCrossPostChild(plan.platform) ? plan.platform : null
++          const isLinked = linked.has(plan.platform)
 +          const id = `register-platform-${plan.platform}`
++          const label = PLATFORM_LABELS[plan.platform]
 +          return (
-+            <label
-+              key={plan.platform}
-+              htmlFor={id}
-+              className={cn('flex items-center gap-3 px-3 py-2.5', plan.hasAccount && 'cursor-pointer')}
-+            >
-+              <Checkbox
-+                id={id}
-+                checked={plan.hasAccount && selected.has(plan.platform)}
-+                disabled={disabled || !plan.hasAccount}
-+                aria-invalid={invalid || undefined}
-+                onCheckedChange={(next) => onToggle(plan.platform, next === true)}
-+              />
-+              <IconTile variant="outline" size="sm" className="shrink-0 overflow-hidden">
-+                {logo && (
-+                  <img
-+                    src={logo}
-+                    alt=""
-+                    className={cn('size-full object-contain', logoInvertsOnDark(plan.platform) && 'dark:invert')}
-+                  />
-+                )}
-+              </IconTile>
-+              <span className="flex min-w-0 flex-1 flex-col">
-+                <span className="text-sm font-medium capitalize">
-+                  {plan.platform === 'tiktok' ? 'TikTok' : plan.platform}
-+                </span>
-+                <span className="text-xs text-muted-foreground">
-+                  {plan.hasAccount ? ROUTE_LABELS[plan.route] : 'Belum ada akun'}
-+                </span>
-+              </span>
-+              {plan.hasAccount && plan.cartReady !== null && (
-+                <Badge variant={plan.cartReady ? 'success-light' : 'secondary'} size="sm">
-+                  {plan.cartReady ? 'Keranjang Aktif' : 'Tanpa Keranjang'}
-+                </Badge>
++            <div key={plan.platform} className={cn('relative min-w-0', child && 'pl-5')}>
++              {child && (
++                <CrossPostConnector
++                  last={child === 'threads'}
++                  active={isLinked}
++                  trunkActive={linked.size > 0}
++                  nextActive={linked.has('threads')}
++                />
 +              )}
-+            </label>
++              <div
++                className={cn(
++                  'flex min-h-12 min-w-0 items-center gap-2 rounded-full border pr-3 pl-4 transition-colors duration-150',
++                  !plan.hasAccount
++                    ? 'border-dashed border-border/70 bg-muted/15'
++                    : isLinked
++                      ? 'border-sky-500/35 bg-sky-500/10 dark:border-sky-400/35 dark:bg-sky-500/15'
++                      : 'border-border/60 bg-muted/35',
++                )}
++              >
++                <label
++                  htmlFor={id}
++                  className={cn('flex min-w-0 flex-1 items-center gap-2.5 py-1.5', plan.hasAccount && 'cursor-pointer')}
++                >
++                  <Checkbox
++                    id={id}
++                    checked={plan.hasAccount && selected.has(plan.platform)}
++                    disabled={disabled || !plan.hasAccount}
++                    aria-invalid={invalid || undefined}
++                    onCheckedChange={(next) => onToggle(plan.platform, next === true)}
++                  />
++                  <PlatformLogoMark
++                    platform={plan.platform}
++                    size="sm"
++                    className={cn('rounded-full', !plan.hasAccount && 'opacity-45 grayscale')}
++                  />
++                  <span className="flex min-w-0 flex-1 flex-col">
++                    <span className="truncate text-sm leading-5 font-medium">{label}</span>
++                    <span className="text-xs leading-4 text-muted-foreground">{routeLabel(plan, isLinked)}</span>
++                  </span>
++                </label>
++                {plan.hasAccount && plan.cartReady !== null && (
++                  <Badge variant={plan.cartReady ? 'success-light' : 'secondary'} size="sm" className="shrink-0" title="Status keranjang akun ini">
++                    <ShoppingCart className="size-3" aria-hidden="true" />
++                    <span className="sr-only">Keranjang</span>
++                    {plan.cartReady ? 'Aktif' : 'Tidak Aktif'}
++                  </Badge>
++                )}
++                {child && plan.hasAccount && (
++                  <Button
++                    type="button"
++                    variant="ghost"
++                    size="icon-sm"
++                    aria-label={`Cross-post dari Instagram ke ${label}`}
++                    aria-pressed={isLinked}
++                    title={isLinked ? 'Ikut cross-post Instagram. Klik untuk posting sendiri.' : 'Posting sendiri. Klik untuk ikut cross-post Instagram.'}
++                    disabled={disabled || !selected.has('instagram') || !selected.has(child)}
++                    onClick={() => onToggleLink(child)}
++                    className={cn(
++                      '-mr-1 shrink-0 rounded-full max-sm:size-9',
++                      isLinked
++                        ? 'bg-sky-500/15 text-sky-600 hover:bg-sky-500/25 hover:text-sky-600 dark:text-sky-400'
++                        : 'text-muted-foreground/70',
++                    )}
++                  >
++                    <Link2 className="size-3.5" aria-hidden="true" />
++                  </Button>
++                )}
++              </div>
++            </div>
 +          )
 +        })}
 +      </div>
@@ -444,13 +745,15 @@ index 0000000..84304f2
 +}
 diff --git a/lib/register-publication-plan.ts b/lib/register-publication-plan.ts
 new file mode 100644
-index 0000000..a18ca3d
+index 0000000..2d99dbd
 --- /dev/null
 +++ b/lib/register-publication-plan.ts
-@@ -0,0 +1,42 @@
-+import { PLATFORM_CHIP_ORDER } from './auto-schedule'
+@@ -0,0 +1,47 @@
++/** Account page order: Facebook and Threads hang under Instagram, their cross-post source. */
++export const REGISTER_PLATFORM_ORDER = ['tiktok', 'shopee', 'instagram', 'facebook', 'threads'] as const
 +
-+export type RegisterPlatform = (typeof PLATFORM_CHIP_ORDER)[number]
++export type RegisterPlatform = (typeof REGISTER_PLATFORM_ORDER)[number]
++export type CrossPostChild = 'facebook' | 'threads'
 +export type RegisterScheduleMode = 'nearest' | 'custom' | 'later'
 +
 +/** Where the affiliate link of one platform's post ends up. */
@@ -472,7 +775,7 @@ index 0000000..a18ca3d
 +export function planRegisterPlatforms(
 +  accounts: readonly { platform: string; tiktokCartStatus?: string }[],
 +): RegisterPlatformPlan[] {
-+  return PLATFORM_CHIP_ORDER.map((platform) => {
++  return REGISTER_PLATFORM_ORDER.map((platform) => {
 +    const account = accounts.find((entry) => entry.platform.trim().toLowerCase() === platform)
 +    if (platform === 'threads') {
 +      return { platform, hasAccount: !!account, cartReady: null, route: 'second_caption' }
@@ -487,6 +790,9 @@ index 0000000..a18ca3d
 +    return { platform, hasAccount: !!account, cartReady, route }
 +  })
 +}
++
++export const isCrossPostChild = (platform: RegisterPlatform): platform is CrossPostChild =>
++  platform === 'facebook' || platform === 'threads'
 +
 +export const needsSecondCaption = (plan: Pick<RegisterPlatformPlan, 'route'>): boolean =>
 +  plan.route === 'second_caption' || plan.route === 'comment'
