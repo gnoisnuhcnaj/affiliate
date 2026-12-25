@@ -43,7 +43,7 @@ index 7d695cd..ad97327 100644
      }
  
 diff --git a/components/content-upload-sheet.tsx b/components/content-upload-sheet.tsx
-index 49be942..d90b72f 100644
+index 49be942..41ecdd4 100644
 --- a/components/content-upload-sheet.tsx
 +++ b/components/content-upload-sheet.tsx
 @@ -19,6 +19,10 @@ import { CreatorPicker } from '@/components/creator-picker'
@@ -405,7 +405,7 @@ index 49be942..d90b72f 100644
 +                {accountUsername && (
 +                  <RegisterScheduleField
 +                    account={accountUsername}
-+                    accountLabel={accountOptions?.find((option) => option.username === accountUsername)?.label ?? accountUsername}
++                    accountLabel={accountOptions?.find((option) => option.username === accountUsername)?.displayLabel ?? accountUsername}
 +                    slot={scheduleSlot}
 +                    onSlotChange={setScheduleSlot}
 +                    later={scheduleLater}
