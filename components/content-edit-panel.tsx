@@ -13,6 +13,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { SETTINGS_FOOTER_BUTTONS } from '@/lib/settings-list-styles'
+import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { ContentTagPicker } from '@/components/content-tag-picker'
 import { CreatorPicker } from '@/components/creator-picker'
@@ -256,7 +258,7 @@ export function ContentEditPanel({
 
   return (
     <>
-      <div className="flex flex-col gap-4">
+      <div className="settings-form flex flex-col gap-4">
         <FieldGroup>
           {/* Metode creation — DELIBERATELY not required here, unlike in
               + New Content. This panel is the tool for BACKFILLING legacy rows
@@ -329,12 +331,12 @@ export function ContentEditPanel({
           <div className="grid gap-4 sm:grid-cols-2">
             <Field>
               <FieldLabel>Date Register</FieldLabel>
-              <span className="text-sm text-muted-foreground">{formatDateTime(contentItem.uploadedAt)}</span>
+              <span className="settings-value">{formatDateTime(contentItem.uploadedAt)}</span>
             </Field>
 
             <Field>
               <FieldLabel>PIC Register</FieldLabel>
-              <span className="text-sm">{contentItem.picName || '—'}</span>
+              <span className="settings-value">{contentItem.picName || '—'}</span>
             </Field>
           </div>
         </FieldGroup>
@@ -343,7 +345,7 @@ export function ContentEditPanel({
             one the operator reaches for most, so a mis-aimed click lands on
             Save rather than on Delete — and Delete still opens a confirm.
             `justify-between` keeps them at the pane's two edges. */}
-        {(canManage || canEdit) && <div className="flex flex-wrap items-center justify-between gap-2">
+        {(canManage || canEdit) && <div className={cn(SETTINGS_FOOTER_BUTTONS, 'flex flex-wrap items-center gap-2')}>
           {canManage && <Button variant="destructive" onClick={() => setConfirmOpen(true)} disabled={deleting}>
             Delete
           </Button>}

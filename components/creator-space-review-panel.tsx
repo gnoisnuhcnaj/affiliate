@@ -75,6 +75,6 @@ export function CreatorSpaceReviewPanel({ canRegister, products, members, initia
       finally { setSaving(false) }
     }}>{saving ? 'Menyimpan…' : 'Tandai Paid'}</Button></AlertDialogFooter></AlertDialogContent></AlertDialog>
     {importRow && <NewContentSheet key={importRow.id} products={products} picMembers={members} creatorSpaceSource={importRow} onCreated={load} onClose={() => setImportRow(null)} />}
-    <Dialog open={history !== null} onOpenChange={(next) => { if (!next) setHistory(null) }}><DialogContent className={cn(theme.space, 'max-h-[85dvh] overflow-y-auto p-6 motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none sm:max-w-3xl sm:p-8')}><DialogHeader><DialogTitle>Riwayat Kiriman</DialogTitle></DialogHeader>{history && <CreatorSpaceHistoryTimeline history={history} />}</DialogContent></Dialog>
+    <Dialog open={history !== null} onOpenChange={(next) => { if (!next) setHistory(null) }}><DialogContent className={cn(theme.space, 'motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none sm:max-w-3xl')}><DialogHeader><DialogTitle>Riwayat Kiriman</DialogTitle></DialogHeader>{history && <CreatorSpaceHistoryTimeline history={history} />}</DialogContent></Dialog>
   </div>
 }

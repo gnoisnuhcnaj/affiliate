@@ -2,6 +2,7 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "../components/creator-space-liquid.css";
+@import "../components/settings-form.css";
 
 @custom-variant dark (&:is(.dark *));
 

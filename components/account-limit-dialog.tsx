@@ -12,7 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Field, FieldError, FieldLabel } from '@/components/ui/field'
+import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import type { AccountView } from '@/lib/api-accounts'
 import { ACCOUNTS_API } from '@/lib/api-paths'
@@ -89,8 +89,9 @@ export function AccountLimitDialog({
             untuk mencabut status itu.
           </DialogDescription>
         </DialogHeader>
+        <FieldGroup>
         <Field data-invalid={limitField.invalid(invalid, attempted)}>
-          <FieldLabel htmlFor="account-limit-value">Batas harian (komentar per hari)</FieldLabel>
+          <FieldLabel htmlFor="account-limit-value">Komentar per hari</FieldLabel>
           <Input
             id="account-limit-value"
             type="number"
@@ -103,6 +104,7 @@ export function AccountLimitDialog({
           />
           {limitField.show(invalid, attempted) && <FieldError>Batas harian harus angka bulat ≥ 0.</FieldError>}
         </Field>
+        </FieldGroup>
         <DialogFooter>
           <Button onClick={handleSave} disabled={saving}>
             {saving ? 'Menyimpan...' : 'Simpan'}

@@ -2,12 +2,13 @@
 
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogClose } from '@/components/ui/dialog'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Button } from '@/components/ui/button'
 import { NewActionButton } from '@/components/new-action-button'
-import { MoreVerticalIcon, PlusIcon, XIcon } from 'lucide-react'
+import { SETTINGS_BLOCK, SETTINGS_FOOTER_BUTTONS, SETTINGS_HEADING, SETTINGS_SEARCH } from '@/lib/settings-list-styles'
+import { cn } from '@/lib/utils'
+import { MoreVerticalIcon, PlusIcon } from 'lucide-react'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Field, FieldGroup, FieldLabel, FieldError } from '@/components/ui/field'
@@ -42,14 +43,14 @@ export function TagRegistrySheet() {
       reset(); setFormOpen(false); refreshTagRegistry(); toast.success('Tag tersimpan')
     } catch (error) { toast.error(error instanceof Error ? error.message : 'Gagal menyimpan Tag') } finally { setSaving(false) }
   }
-  return <Dialog onOpenChange={(open) => { if (!open) { reset(); setFormOpen(false) } }}><DialogTrigger asChild><Button variant="outline">Tag</Button></DialogTrigger><DialogContent aria-describedby={undefined} showCloseButton={false} className="flex h-[min(680px,85dvh)] flex-col bg-transparent p-0 ring-0 sm:max-w-4xl">
-    <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-y-auto md:grid-cols-[minmax(0,1fr)_minmax(0,34%)]">
-      <Card className="min-h-0 min-w-0 flex-1 border-2 border-border"><CardContent className="flex min-h-0 flex-1 flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2"><DialogHeader><DialogTitle className="text-2xl font-bold">Register Tag</DialogTitle></DialogHeader><div className="flex items-center gap-1">{isAdmin && <NewActionButton size="sm" disabled={saving} onClick={() => { reset(); setFormOpen(true) }}><PlusIcon data-icon="inline-start" />New</NewActionButton>}<DialogClose asChild><Button variant="ghost" size="icon-sm" aria-label="Tutup Register Tag"><XIcon /></Button></DialogClose></div></div>
-      <Input aria-label="Cari Tag" placeholder="Cari Tag" value={search} onChange={(event) => setSearch(event.target.value)} />
+  return <Dialog onOpenChange={(open) => { if (!open) { reset(); setFormOpen(false) } }}><DialogTrigger asChild><Button variant="outline">Tag</Button></DialogTrigger><DialogContent aria-describedby={undefined} className="sm:max-w-4xl">
+    <DialogHeader className="flex-row items-center justify-between gap-3"><DialogTitle>Register Tag</DialogTitle>{isAdmin && <NewActionButton className="h-11 rounded-full px-5" disabled={saving} onClick={() => { reset(); setFormOpen(true) }}><PlusIcon data-icon="inline-start" />New</NewActionButton>}</DialogHeader>
+    <div className={cn('grid items-start gap-5', isAdmin && formOpen && 'md:grid-cols-[minmax(0,1fr)_minmax(0,38%)]')}>
+      <div className="flex min-w-0 flex-col gap-4">
+      <Input className={SETTINGS_SEARCH} aria-label="Cari Tag" placeholder="Cari Tag" value={search} onChange={(event) => setSearch(event.target.value)} />
       {error && <FieldError>Gagal memuat Tag.</FieldError>}
       {/* Reuse c-table-14's Card / Table composition with registry data. */}
-      <Card className="min-h-0 md:flex-1 p-0"><CardContent className="overflow-auto p-0"><Table>
+      <div className={cn(SETTINGS_BLOCK, 'overflow-x-auto p-0 [&_td:first-child]:pl-5 [&_th:first-child]:pl-5')}><Table>
         <TableHeader><TableRow><TableHead>Tag</TableHead><TableHead>Warna</TableHead><TableHead>Status</TableHead>{isAdmin && <TableHead className="w-12 min-w-12 max-w-12 px-2" />}</TableRow></TableHeader>
         <TableBody>
           {tags.filter((tag) => tag.name.toLowerCase().includes(search.toLowerCase())).map((tag) => <TableRow key={tag.id}>
@@ -60,12 +61,11 @@ export function TagRegistrySheet() {
           </TableRow>)}
           {!tags.some((tag) => tag.name.toLowerCase().includes(search.toLowerCase())) && <TableRow><TableCell colSpan={isAdmin ? 4 : 3} className="text-center text-muted-foreground">{tags.length ? 'Tidak ada Tag yang cocok.' : 'Belum ada Tag terdaftar.'}</TableCell></TableRow>}
         </TableBody>
-      </Table></CardContent></Card>
-      </CardContent></Card>
-      {isAdmin && formOpen && <Card className="min-w-0 border-2 border-border"><CardHeader><CardTitle className="text-2xl font-bold">{editing ? 'Edit' : 'New'}</CardTitle></CardHeader><CardContent><FieldGroup><Field data-invalid={attempted && (!name.trim() || name.trim().length > 64)}><FieldLabel htmlFor="registry-tag-name">Name Tag</FieldLabel><Input id="registry-tag-name" value={name} disabled={saving} aria-invalid={attempted && (!name.trim() || name.trim().length > 64)} onChange={(event) => setName(event.target.value)} />{attempted && (!name.trim() || name.trim().length > 64) && <FieldError>Nama wajib diisi, maksimal 64 karakter.</FieldError>}</Field>
+      </Table></div>
+      </div>
+      {isAdmin && formOpen && <div className="order-first flex min-w-0 flex-col gap-3 md:order-none"><p className={SETTINGS_HEADING}>{editing ? 'Edit Tag' : 'Tag baru'}</p><FieldGroup><Field data-invalid={attempted && (!name.trim() || name.trim().length > 64)}><FieldLabel htmlFor="registry-tag-name">Name Tag</FieldLabel><Input id="registry-tag-name" placeholder="Mis. Promo" value={name} disabled={saving} aria-invalid={attempted && (!name.trim() || name.trim().length > 64)} onChange={(event) => setName(event.target.value)} />{attempted && (!name.trim() || name.trim().length > 64) && <FieldError>Nama wajib diisi, maksimal 64 karakter.</FieldError>}</Field>
         <Field data-invalid={attempted && !color}><FieldLabel>Warna</FieldLabel><Select value={color} onValueChange={(next) => setColor(next as TagColor)} disabled={saving}><SelectTrigger aria-invalid={attempted && !color}><SelectValue placeholder="Pilih warna" /></SelectTrigger><SelectContent><SelectGroup>{TAG_COLORS.map((key) => <SelectItem key={key} value={key}><Badge variant={TAG_BADGE_VARIANTS[key]}>{TAG_COLOR_LABELS[key]}</Badge></SelectItem>)}</SelectGroup></SelectContent></Select>{attempted && !color && <FieldError>Warna wajib dipilih.</FieldError>}</Field>
-        <div className="flex justify-end gap-2"><Button variant="outline" disabled={saving} onClick={() => { reset(); setFormOpen(false) }}>Batal</Button><Button disabled={saving} onClick={() => void save()}>Simpan</Button></div>
-      </FieldGroup></CardContent></Card>}
+      </FieldGroup><div className={cn(SETTINGS_FOOTER_BUTTONS, 'flex gap-2')}><Button variant="outline" disabled={saving} onClick={() => { reset(); setFormOpen(false) }}>Batal</Button><Button disabled={saving} onClick={() => void save()}>Simpan</Button></div></div>}
     </div>
     <AlertDialog open={target !== null} onOpenChange={(open) => { if (!open && !saving) setTarget(null) }}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>{target?.archivedAt ? 'Aktifkan' : 'Arsipkan'} Tag?</AlertDialogTitle><AlertDialogDescription>Tag pada Content lama tetap tersimpan. Tag arsip tidak dapat dipilih untuk hubungan baru.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel disabled={saving}>Batal</AlertDialogCancel><Button disabled={saving} onClick={async () => { if (!target) return; setSaving(true); try { const response = await fetch(`/api/tags/${target.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ archived: !target.archivedAt, expectedRevision: target.revision }) }); if (!response.ok) throw new Error('Tag sudah berubah'); setTarget(null); refreshTagRegistry() } catch { toast.error('Gagal mengubah arsip Tag') } finally { setSaving(false) } }}>Konfirmasi</Button></AlertDialogFooter></AlertDialogContent></AlertDialog>
   </DialogContent></Dialog>

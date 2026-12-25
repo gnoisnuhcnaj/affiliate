@@ -130,3 +130,4 @@ Indeks seluruh keputusan arsitektur **Affiliate LivouGroup** (`ADR-0001` sampai 
 | [ADR-0016](0016-database-supabase-hanya-postgres.md) | Database produksi: Supabase (hanya Postgres-nya) | Diterima |
 | [ADR-0091](0091-version-skew-protection-dan-auto-update-rilis-client.md) | Version skew protection Next.js (`deploymentId`) dan pembaruan rilis client otomatis yang aman | Diterima |
 | [ADR-0094](0094-register-content-menjadwalkan-sekaligus.md) | Register Content menyimpan sekaligus menjadwalkan, dan jalur link per platform | Diterima |
+| [ADR-0095](0095-gaya-panel-kartu-ios-di-primitif-ui.md) | Gaya panel kartu iOS ditaruh di primitif UI | Diterima |

@@ -95,9 +95,11 @@ export function WorkspaceContent({
     // full pane and the strip — hanging to its left — would cross the border,
     // where `overflow-hidden` silently cuts it (measured 74px lost at 1440px).
     //
+    // Phones have no room for the gutter, so the card is centred there.
+    //
     // This row is NOT the morphing element (see above); the card box below is.
     // It must not clip either — the strip hangs OUTSIDE that box by design.
-    <div className="flex h-full min-h-0 w-full items-stretch justify-start pl-[176px]">
+    <div className="flex h-full min-h-0 w-full items-stretch justify-center sm:justify-start sm:pl-[176px]">
       <motion.div
         layoutId={morphLayoutId}
         className="relative aspect-[9/16] h-full max-w-full shrink-0"

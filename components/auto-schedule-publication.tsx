@@ -681,7 +681,7 @@ export function AutoScheduleDraftFields({
   }, [contentId, publication?.caption, publication?.commentText, publication?.commentBlocks])
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="settings-form flex flex-col gap-4">
       {/* The conflict notice. It sits ABOVE the fields and does not go away on
           its own: the next Simpan would overwrite whoever saved first, and that
           decision has to be visible while it is being made. `Alert` (ReUI,
@@ -733,7 +733,7 @@ export function AutoScheduleDraftFields({
           disabled={!canEdit}
         />
         {accountUsername && (
-          <div className="bg-muted/40 border-border flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex min-w-0 items-center gap-2">
               <SmartphoneIcon className="text-muted-foreground size-3.5 shrink-0" aria-hidden="true" />
               {deviceSlot ? (
@@ -1552,10 +1552,10 @@ function TiktokSourceRow({
     <AccordionItem
       value="tiktok"
       data-platform="tiktok"
-      className={`bg-card border-border rounded-lg border px-2 ${idle ? 'opacity-60' : ''} **:data-[slot=accordion-content]:p-0! **:data-[slot=accordion-content]:[&_a]:no-underline!`}
+      className={`bg-card border-border dark:bg-muted/70 rounded-3xl border px-2 ${idle ? 'opacity-60' : ''} **:data-[slot=accordion-content]:p-0! **:data-[slot=accordion-content]:[&_a]:no-underline!`}
     >
       <AccordionTrigger className="items-center px-1 py-3 font-semibold hover:no-underline">
-        <div className="flex min-w-0 items-center gap-3">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
           <PlatformIconTile platform="tiktok" logo={logo} />
           <span className="min-w-0 truncate capitalize">tiktok</span>
           {/* No Akun name here, and none on the rows below either (2026-09-26).
@@ -1654,7 +1654,7 @@ function TiktokSourceRow({
             moment any of those choices change again; the primitive cannot.
             `value` is 1 with no `onValueChange`: the step is completed by fact,
             not by clicking, and there is nothing to select. */}
-        <div className="bg-muted/60 rounded-lg p-4">
+        <div className="bg-muted/60 rounded-2xl p-4">
           <Stepper
             orientation="vertical"
             value={1}
@@ -1924,10 +1924,10 @@ function NoQueueRow({
       <AccordionItem
         value={platform}
         data-platform={platform}
-        className="bg-card border-border rounded-lg border px-2 **:data-[slot=accordion-content]:p-0! **:data-[slot=accordion-content]:[&_a]:no-underline!"
+        className="bg-card border-border dark:bg-muted/70 rounded-3xl border px-2 **:data-[slot=accordion-content]:p-0! **:data-[slot=accordion-content]:[&_a]:no-underline!"
       >
         <AccordionTrigger className="items-center px-1 py-3 font-semibold hover:no-underline">
-          <div className="flex min-w-0 items-center gap-3">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
             <PlatformIconTile platform={platform} logo={logo} />
             <span className="min-w-0 truncate capitalize">{platform}</span>
             {/* The Akun used to be named in this slot, on every row. The Content
@@ -1952,7 +1952,7 @@ function NoQueueRow({
               without ever entering the queue looks like one that finished
               through it — which is what it is. `value` is 1 with no
               `onValueChange`: completed by fact, not by clicking. */}
-          <div className="bg-muted/60 rounded-lg p-4">
+          <div className="bg-muted/60 rounded-2xl p-4">
             <Stepper
               orientation="vertical"
               value={activeStep}
@@ -2102,10 +2102,10 @@ function NoQueueRow({
     <AccordionItem
       value={platform}
       data-platform={platform}
-      className={`bg-card border-border rounded-lg border px-2 ${hasAccount || isAutoCrossPost ? '' : 'opacity-60'} **:data-[slot=accordion-content]:p-0! **:data-[slot=accordion-content]:[&_a]:no-underline!`}
+      className={`bg-card border-border dark:bg-muted/70 rounded-3xl border px-2 ${hasAccount || isAutoCrossPost ? '' : 'opacity-60'} **:data-[slot=accordion-content]:p-0! **:data-[slot=accordion-content]:[&_a]:no-underline!`}
     >
       <AccordionTrigger className="items-center px-1 py-3 font-semibold hover:no-underline">
-        <div className="flex min-w-0 items-center gap-3">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
           <PlatformIconTile platform={platform} logo={logo} />
           <span className="min-w-0 truncate capitalize">{platform}</span>
           {noNameYet ? (
@@ -2151,7 +2151,7 @@ function NoQueueRow({
               </AlertDescription>
             </Alert>
           )}
-          <div className="bg-muted/60 rounded-lg p-4">
+          <div className="bg-muted/60 rounded-2xl p-4">
             <Stepper
               orientation="vertical"
               value={1}
@@ -2315,10 +2315,10 @@ function PlatformAccordionRow({
     <AccordionItem
       value={row.id}
       data-platform={row.platform}
-      className="bg-card border-border rounded-lg border px-2 **:data-[slot=accordion-content]:p-0! **:data-[slot=accordion-content]:[&_a]:no-underline!"
+      className="bg-card border-border dark:bg-muted/70 rounded-3xl border px-2 **:data-[slot=accordion-content]:p-0! **:data-[slot=accordion-content]:[&_a]:no-underline!"
     >
       <AccordionTrigger className="items-center px-1 py-3 font-semibold hover:no-underline">
-        <div className="flex min-w-0 items-center gap-3">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
           <PlatformIconTile platform={row.platform} logo={logo} />
           <span className="min-w-0 truncate capitalize">{row.platform}</span>
           {/* The Akun this platform would post through used to be named here.
@@ -2452,7 +2452,7 @@ function PlatformBody({
           the item/trigger set below — including `relative`, which the primitive
           does not set, and which the separator's `absolute` needs to attach to
           its own step instead of some distant ancestor. */}
-      <div className="bg-muted/60 rounded-lg p-4">
+      <div className="bg-muted/60 rounded-2xl p-4">
         <Stepper
           orientation="vertical"
           value={activeStep}

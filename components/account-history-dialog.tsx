@@ -346,8 +346,8 @@ export function AccountHistoryDialog({
   return (
     <>
       <Dialog open={open} onOpenChange={handleDialogOpenChange}>
-        <DialogContent className="flex max-h-[85vh] flex-col gap-4 overflow-hidden p-5 sm:max-w-xl">
-          <DialogHeader className="shrink-0 gap-1.5 pr-8">
+        <DialogContent className="flex max-h-[85vh] flex-col gap-4 overflow-hidden sm:max-w-xl">
+          <DialogHeader className="shrink-0">
             <div className="flex flex-wrap items-center gap-2">
               <DialogTitle>Riwayat Akun</DialogTitle>
               {entries !== null && (
@@ -418,13 +418,13 @@ export function AccountHistoryDialog({
                 <Skeleton className="h-12 w-full rounded-lg" />
               </div>
             ) : entries !== null && entries.length === 0 ? (
-              <div className="rounded-xl border border-dashed bg-muted/20 px-4 py-8 text-center">
+              <div className="rounded-[1.625rem] border bg-card dark:bg-muted/70 px-4 py-8 text-center">
                 <p className="text-xs leading-4 text-muted-foreground">
                   Belum ada riwayat perubahan yang tercatat.
                 </p>
               </div>
             ) : filteredEntries.length === 0 ? (
-              <div className="rounded-xl border border-dashed bg-muted/20 px-4 py-8 text-center">
+              <div className="rounded-[1.625rem] border bg-card dark:bg-muted/70 px-4 py-8 text-center">
                 <p className="text-xs leading-4 text-muted-foreground">
                   Belum ada catatan pada kategori ini.
                 </p>

@@ -6,7 +6,7 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { NewActionButton } from '@/components/new-action-button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Field, FieldLabel } from '@/components/ui/field'
+import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 
 export type InvitationRealm = 'staff' | 'creator'
@@ -100,11 +100,11 @@ export function InvitationManagementPanel({
             <DialogTitle>Link undangan dibuat</DialogTitle>
             <DialogDescription>Bagikan secara privat dalam 24 jam. Link ini tidak dapat dimuat kembali setelah dialog ditutup.</DialogDescription>
           </DialogHeader>
-          {link && <Field>
+          {link && <FieldGroup><Field>
             <FieldLabel htmlFor="invitation-link">Link privat</FieldLabel>
             <Input ref={linkInput} id="invitation-link" value={link.url} readOnly aria-readonly="true" autoComplete="off" />
             <p className="text-xs text-muted-foreground">Kedaluwarsa {formatDate(link.expiresAt)}</p>
-          </Field>}
+          </Field></FieldGroup>}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => { setLink(null); setCopied(false) }}>Tutup</Button>
             <Button type="button" onClick={() => void copyLink()} disabled={!link || copied}>{copied ? 'Tersalin' : 'Salin link undangan'}</Button>

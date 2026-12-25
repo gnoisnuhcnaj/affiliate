@@ -243,7 +243,7 @@ export function ProductRegistryDrawer({ product, open, onClose, brandOptions = [
           <DrawerDescription>Informasi produk, link produk langsung, dan link affiliate</DrawerDescription>
         </DrawerHeader>
 
-        <div className="max-h-[60vh] overflow-y-auto px-4 pb-2">
+        <div className="max-h-[60vh] overflow-y-auto px-5 pb-2">
           <FieldGroup>
             {/* Identity fields — editable in place when the role allows it.
                 Read-only below still renders the value, just as plain text. */}
@@ -259,7 +259,7 @@ export function ProductRegistryDrawer({ product, open, onClose, brandOptions = [
                   disabled={saving}
                 />
               ) : (
-                <span className="text-sm font-medium">{product.productName}</span>
+                <span className="settings-value">{product.productName}</span>
               )}
               {canEdit && nameField.show(!name.trim(), attempted) && (
                 <FieldError>Nama produk wajib diisi.</FieldError>
@@ -283,7 +283,7 @@ export function ProductRegistryDrawer({ product, open, onClose, brandOptions = [
                   invalid={brandField.show(!brand?.trim(), attempted)}
                 />
               ) : (
-                <span className="text-sm font-medium">{product.brand}</span>
+                <span className="settings-value">{product.brand}</span>
               )}
               {canEdit && brandField.show(!brand?.trim(), attempted) && (
                 <FieldError>Brand wajib diisi.</FieldError>
@@ -294,7 +294,7 @@ export function ProductRegistryDrawer({ product, open, onClose, brandOptions = [
 
             <Field data-invalid={shopeeError !== null || undefined}>
               <FieldLabel htmlFor="registry-drawer-shopee">Link produk Shopee</FieldLabel>
-              <div className="flex items-center gap-2">
+              <div className="settings-value">
                 <Input
                   id="registry-drawer-shopee"
                   value={shopeeLink}
@@ -302,7 +302,7 @@ export function ProductRegistryDrawer({ product, open, onClose, brandOptions = [
                   onChange={(e) => canEdit && shopeeField.handlers.onChange(e.target.value)}
                   onBlur={shopeeField.handlers.onBlur}
                   aria-invalid={shopeeField.invalid(shopeeError !== null || !shopeeLink.trim(), attempted)}
-                  className="flex-1 truncate font-mono text-xs"
+                  className="flex-1 truncate"
                   placeholder="Belum diisi"
                 />
                 <Button
@@ -325,14 +325,14 @@ export function ProductRegistryDrawer({ product, open, onClose, brandOptions = [
 
             <Field data-invalid={tiktokError !== null || undefined}>
               <FieldLabel htmlFor="registry-drawer-tiktok">Link produk TikTok</FieldLabel>
-              <div className="flex items-center gap-2">
+              <div className="settings-value">
                 <Input
                   id="registry-drawer-tiktok"
                   value={tiktokLink}
                   readOnly={!canEdit}
                   onChange={(e) => canEdit && setTiktokLink(e.target.value)}
                   aria-invalid={tiktokError !== null || undefined}
-                  className="flex-1 truncate font-mono text-xs"
+                  className="flex-1 truncate"
                   placeholder="Opsional"
                 />
                 <Button
@@ -359,7 +359,7 @@ export function ProductRegistryDrawer({ product, open, onClose, brandOptions = [
             <div className="grid gap-4 sm:grid-cols-2">
               <Field>
                 <FieldLabel>Date Register</FieldLabel>
-                <span className="text-sm text-muted-foreground">
+                <span className="settings-value">
                   {formatDateTime(product.uploadedAt)}
                 </span>
               </Field>
@@ -391,7 +391,7 @@ export function ProductRegistryDrawer({ product, open, onClose, brandOptions = [
                   </Select>
                 ) : (
                   // Legacy rows carry a name but no FK — show the resolved text.
-                  <span className="text-sm">{product.picName || '—'}</span>
+                  <span className="settings-value">{product.picName || '—'}</span>
                 )}
                 {canEdit && picField.show(!picMemberId, attempted) && <FieldError>PIC wajib dipilih.</FieldError>}
               </Field>
@@ -399,7 +399,7 @@ export function ProductRegistryDrawer({ product, open, onClose, brandOptions = [
           </FieldGroup>
         </div>
 
-        <DrawerFooter className="flex-row justify-center gap-2 border-t">
+        <DrawerFooter>
           {canEdit && hasChanges ? (
             <>
               {/* Batal restores the stored values — it does not close, so the

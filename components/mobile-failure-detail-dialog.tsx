@@ -5,7 +5,7 @@ import { CheckCircle2Icon, ExternalLinkIcon, RotateCcwIcon, SmartphoneIcon, Spar
 import { Alert, AlertDescription, AlertTitle } from '@/components/reui/alert'
 import { Badge } from '@/components/reui/badge'
 import { Button } from '@/components/ui/button'
-import { Field, FieldError, FieldLabel } from '@/components/ui/field'
+import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import {
   Dialog,
@@ -18,6 +18,7 @@ import {
 import { encodedMediaKey } from '@/lib/media-object-key'
 import { logoInvertsOnDark, platformLogo } from '@/lib/platform-logo'
 import type { StageKind, StageRecord } from '@/lib/publication-stages'
+import { SETTINGS_BLOCK } from '@/lib/settings-list-styles'
 import { cn } from '@/lib/utils'
 import { formatWibStamp } from '@/lib/wib-time'
 
@@ -131,7 +132,7 @@ export function MobileFailureDetailDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="z-[60] max-h-[90vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="z-[60] sm:max-w-lg">
         <DialogHeader>
           <div className="flex items-center gap-2.5">
             <div className="flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border bg-muted/40 p-1">
@@ -194,7 +195,7 @@ export function MobileFailureDetailDialog({
           </Alert>
 
           {traceSteps.length > 0 && (
-            <div className="flex flex-col gap-1.5 rounded-lg border border-border bg-muted/30 p-3">
+            <div className={cn(SETTINGS_BLOCK, 'flex flex-col gap-1.5')}>
               <span className="text-xs font-medium text-muted-foreground">
                 Jejak langkah eksekusi HP ({traceSteps.length} langkah)
               </span>
@@ -228,16 +229,16 @@ export function MobileFailureDetailDialog({
               )}
             </div>
             {screenshotUrl ? (
-              <div className="flex justify-center overflow-hidden rounded-lg border border-border bg-muted/30 p-2">
+              <div className={cn(SETTINGS_BLOCK, 'flex justify-center p-2')}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={screenshotUrl}
                   alt="Screenshot layar HP saat kendala terjadi"
-                  className="max-h-[380px] w-auto rounded-md object-contain"
+                  className="max-h-[380px] w-auto rounded-2xl object-contain"
                 />
               </div>
             ) : (
-              <p className="rounded-lg border border-dashed border-border bg-muted/20 p-4 text-xs text-muted-foreground">
+              <p className={cn(SETTINGS_BLOCK, 'text-xs text-muted-foreground')}>
                 Screenshot layar HP tidak tersedia (kendala terjadi sebelum tampilan aplikasi terbuka
                 atau koneksi USB terputus).
               </p>
@@ -245,15 +246,16 @@ export function MobileFailureDetailDialog({
           </div>
 
           {canEdit && isUnknown && onResolveUnknown && (
-            <div className="flex flex-col gap-3 rounded-lg border border-border bg-muted/30 p-3">
-              <div className="flex flex-col gap-0.5">
+            <div className="flex flex-col gap-3">
+              <div className="flex flex-col gap-0.5 px-1">
                 <span className="text-sm font-medium">Selesaikan status Perlu Cek HP</span>
                 <span className="text-xs text-muted-foreground">
                   Setelah mengecek langsung di aplikasi HP, pilih apakah postingan ternyata sudah tayang atau belum tayang.
                 </span>
               </div>
+              <FieldGroup>
               <Field data-invalid={urlError ? true : undefined}>
-                <FieldLabel htmlFor="resolve-unknown-url">Link postingan (jika sudah tayang)</FieldLabel>
+                <FieldLabel htmlFor="resolve-unknown-url">Link postingan</FieldLabel>
                 <Input
                   id="resolve-unknown-url"
                   type="url"
@@ -268,7 +270,8 @@ export function MobileFailureDetailDialog({
                 />
                 {urlError && <FieldError>{urlError}</FieldError>}
               </Field>
-              <div className="flex flex-wrap items-center gap-2">
+              </FieldGroup>
+              <div className="flex flex-wrap items-center gap-2 [&>button]:h-10 [&>button]:flex-1 [&>button]:rounded-full">
                 <Button
                   type="button"
                   size="sm"

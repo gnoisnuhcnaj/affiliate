@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { Dialog, DialogContent, DialogFooter, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -204,7 +204,9 @@ export function AccountAutomateToolLinkDialog({
   return (
     <Dialog open={account !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-[480px]">
-        <DialogTitle>Hubungkan ke Automate Tools</DialogTitle>
+        <DialogHeader>
+          <DialogTitle>Hubungkan ke Automate Tools</DialogTitle>
+        </DialogHeader>
 
         <FieldGroup>
           <Field data-invalid={attempted && !providerId}>

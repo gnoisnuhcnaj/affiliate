@@ -196,7 +196,7 @@ export function RegisterScheduleField({
           showCloseButton={false}
           className={cn(SETTINGS_SURFACE, 'flex h-[min(56rem,calc(100dvh-3rem))] w-[calc(100vw-3rem)] flex-col gap-0 overflow-hidden rounded-[2rem] p-0 max-sm:h-dvh max-sm:w-screen max-sm:max-w-none max-sm:rounded-none sm:max-w-6xl')}
         >
-          <DialogHeader className={cn(SETTINGS_TOP_BAR, 'absolute inset-x-0 top-0 flex-row')}>
+          <DialogHeader className={cn(SETTINGS_TOP_BAR, 'absolute inset-x-0 top-0 m-0 flex-row')}>
             <Button type="button" variant="outline" className={SETTINGS_ROUND_BUTTON} aria-label="Kembali" onClick={() => setOpen(false)}><ChevronLeft /></Button>
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <DialogTitle className="truncate">Pilih Jadwal</DialogTitle>

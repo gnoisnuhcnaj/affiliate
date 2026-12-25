@@ -3,7 +3,7 @@
 import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
-import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field'
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { isValidAccountPassword } from '@/lib/auth/password-policy'
 
@@ -33,12 +33,12 @@ export function AdminPasswordField({ endpoint, onChanged, onSavingChange, disabl
     } catch (failure) { setError(failure instanceof Error ? failure.message : 'Password belum terkonfirmasi tersimpan.') }
     finally { setPassword(''); setSaving(false); onSavingChange(false); inFlight.current = false }
   }
-  return <Field data-invalid={attempted && invalid}>
-    <FieldLabel htmlFor="admin-new-password">Password baru (opsional)</FieldLabel>
-    <Input id="admin-new-password" type="password" autoComplete="new-password" maxLength={256} value={password} disabled={saving || disabled} onChange={(event) => setPassword(event.target.value)} aria-invalid={attempted && invalid} />
+  return <FieldGroup><Field data-invalid={attempted && invalid}>
+    <FieldLabel htmlFor="admin-new-password">Password baru</FieldLabel>
+    <Input id="admin-new-password" type="password" autoComplete="new-password" placeholder="Ketik password" maxLength={256} value={password} disabled={saving || disabled} onChange={(event) => setPassword(event.target.value)} aria-invalid={attempted && invalid} />
     <FieldDescription>Kosong berarti tidak berubah. Password 6–256 karakter; penyimpanan mengakhiri sesi login lama.</FieldDescription>
     {attempted && invalid && <FieldError>Password harus 6–256 karakter.</FieldError>}
     {error && <FieldError>{error}</FieldError>}
-    <Button type="button" variant="outline" disabled={saving || disabled} onClick={() => void save()}>{saving ? 'Menyimpan password…' : 'Simpan password'}</Button>
   </Field>
+  <Button type="button" variant="outline" disabled={saving || disabled} onClick={() => void save()}>{saving ? 'Menyimpan password…' : 'Simpan password'}</Button></FieldGroup>
 }

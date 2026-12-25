@@ -7,6 +7,7 @@ import {
   DialogContent,
   DialogDescription,
   DialogFooter,
+  DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
@@ -282,6 +283,7 @@ export function TiktokBackfillDialog({
             name their dialog the same way — so the old title made the one form
             that a different kind of form, and said "Isi" where the others say
             "Manual". */}
+        <DialogHeader>
         <DialogTitle className="flex items-center gap-2">
           {logo && (
             // eslint-disable-next-line @next/next/no-img-element
@@ -296,13 +298,7 @@ export function TiktokBackfillDialog({
         <DialogDescription className="sr-only">
           Mencatat hasil yang sudah kamu kerjakan sendiri.
         </DialogDescription>
-
-        {/* The same empty line the Manual dialog puts here (2026-09-27). The
-            `sr-only` description above is invisible to the eye, so it gives the
-            title NO separation at all and the first field read as the title's
-            label. This is that space, and it is why the two dialogs look
-            different. */}
-        <div className="h-2" aria-hidden />
+        </DialogHeader>
 
         <FieldGroup>
           {/* The link, and the only field the operator has to think about: the
@@ -372,12 +368,12 @@ export function TiktokBackfillDialog({
               {/* Two lists, not a native time input — the same call the Manual
                   dialog makes: the native control is a spinner pair with no
                   visible options, so "14.30" had to be typed blind. */}
-              <div className="grid grid-cols-2 gap-2">
+              <div className="settings-value">
                 <Select
                   value={hourValue}
                   onValueChange={(v) => setUploadedAt(withTime(uploadedAt, v, chosen(minuteValue, '00')))}
                 >
-                  <SelectTrigger id="backfill-hour" aria-label="Jam" className="w-16" aria-invalid={attempted && !filled.time}>
+                  <SelectTrigger id="backfill-hour" aria-label="Jam"  aria-invalid={attempted && !filled.time}>
                     <SelectValue placeholder="--" />
                   </SelectTrigger>
                   {/* Every class here is load-bearing, copied from the Manual
@@ -420,7 +416,7 @@ export function TiktokBackfillDialog({
                   value={minuteValue}
                   onValueChange={(v) => setUploadedAt(withTime(uploadedAt, chosen(hourValue, '00'), v))}
                 >
-                  <SelectTrigger id="backfill-minute" aria-label="Menit" className="w-16">
+                  <SelectTrigger id="backfill-minute" aria-label="Menit" >
                     <SelectValue placeholder="--" />
                   </SelectTrigger>
                   <SelectContent

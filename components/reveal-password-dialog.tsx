@@ -14,7 +14,9 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
-import { Field, FieldError, FieldLabel } from '@/components/ui/field'
+import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { SETTINGS_BLOCK } from '@/lib/settings-list-styles'
+import { cn } from '@/lib/utils'
 import { Input } from '@/components/ui/input'
 
 /**
@@ -97,6 +99,7 @@ export function RevealPasswordDialog({
               <AlertDialogTitle>{title}</AlertDialogTitle>
               <AlertDialogDescription>{description}</AlertDialogDescription>
             </AlertDialogHeader>
+            <FieldGroup>
             <Field data-invalid={nameField.invalid(!nameFilled, attempted)}>
               <FieldLabel htmlFor="reveal-name">Namamu</FieldLabel>
               <Input
@@ -111,6 +114,7 @@ export function RevealPasswordDialog({
                 <FieldError>Ketik namamu dulu untuk konfirmasi.</FieldError>
               )}
             </Field>
+            </FieldGroup>
             <AlertDialogFooter>
               <AlertDialogCancel>Batal</AlertDialogCancel>
               {/* preventDefault keeps the two-phase dialog open while the async
@@ -134,7 +138,7 @@ export function RevealPasswordDialog({
                 Pembukaan ini tercatat atas nama {name.trim()}. Salin bila perlu, lalu tutup.
               </AlertDialogDescription>
             </AlertDialogHeader>
-            <p className="rounded-md bg-muted px-3 py-2 font-mono text-sm break-all select-all">{revealed}</p>
+            <p className={cn(SETTINGS_BLOCK, 'text-center font-mono text-base break-all select-all')}>{revealed}</p>
             <AlertDialogFooter>
               <Button variant="outline" onClick={() => void navigator.clipboard.writeText(revealed)}>
                 Salin

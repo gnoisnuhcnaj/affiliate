@@ -1081,7 +1081,7 @@ export function ProductCarouselModal({
           keepOpenDuringRadixDropdown(event)
         }}
         onFocusOutside={keepOpenDuringRadixDropdown}
-        className={`${CAROUSEL_DRAWER_WIDTH} sm:w-[min(calc((100dvh-120px)*9/16+6rem),calc(100%-2rem))] sm:px-12 max-w-none sm:max-w-none gap-0 border-0 bg-transparent p-0 ring-0 shadow-none [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent [&>[data-slot=dialog-overlay]]:backdrop-blur-none`}
+        className={`${CAROUSEL_DRAWER_WIDTH} sm:w-[min(calc((100dvh-120px)*9/16+6rem),calc(100%-2rem))] sm:px-12 max-w-none sm:max-w-none gap-0 max-h-none overflow-visible rounded-none border-0 bg-transparent p-0 ring-0 shadow-none dark:bg-transparent [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent [&>[data-slot=dialog-overlay]]:backdrop-blur-none`}
       >
         {/* sr-only title labels the dialog for a11y. It pins to the OPENING
             slide (initialIndex) — once the user scrolls products the visible

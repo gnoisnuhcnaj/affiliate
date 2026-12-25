@@ -11,7 +11,7 @@ import { DrivePreview } from './drive-preview'
 import { StagedMediaPreview } from './staged-media-preview'
 import { postFormWithProgress } from './upload-request-client'
 import Link from 'next/link'
-import { ChevronsUpDown, X } from 'lucide-react'
+import { X } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { ContentProductsTable } from '@/components/content-products-table'
@@ -64,7 +64,6 @@ import {
   SETTINGS_HEADING,
   SETTINGS_HINT,
   SETTINGS_LABEL,
-  SETTINGS_MENU,
   SETTINGS_PILL,
   SETTINGS_ROUND_BUTTON,
   SETTINGS_ROW,
@@ -704,7 +703,7 @@ export function NewContentSheet({
           the jenis is derived from the queue, not chosen. */}
       <DialogContent
         showCloseButton={false}
-        className={`w-[calc(100vw-2rem)] max-w-none gap-0 border-0 bg-transparent p-0 max-sm:h-dvh max-sm:w-screen max-sm:rounded-none max-sm:bg-muted max-sm:dark:bg-background lg:w-fit ring-0 shadow-none ${creatorSpaceSource ? 'motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none' : ''} sm:max-w-none [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent`}
+        className={`w-[calc(100vw-2rem)] max-h-none max-w-none gap-0 overflow-visible rounded-none border-0 bg-transparent p-0 dark:bg-transparent lg:grid-cols-[auto] max-sm:h-dvh max-sm:w-screen max-sm:rounded-none max-sm:bg-muted max-sm:dark:bg-background lg:w-fit ring-0 shadow-none ${creatorSpaceSource ? 'motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none' : ''} sm:max-w-none [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent`}
       >
         {/* lg+ left padding reserves the floating strip's footprint INSIDE the
             dialog (w-36 thumb column + mr-5 gap), so [strip | card | form]
@@ -796,7 +795,7 @@ export function NewContentSheet({
               <span className="contents max-sm:hidden">{requiredPill}</span>
             </div>
             <div className="px-4 pt-1 max-sm:pt-5">
-              <FieldGroup className="gap-6">
+              <FieldGroup className="settings-plain gap-6">
                 <FieldGroup className={SETTINGS_CARD}>
                 {/* ID Content first: readonly preview whose letter follows the
                     DERIVED jenis (S/C/R), so the user sees the format the
@@ -832,9 +831,8 @@ export function NewContentSheet({
                       className={SETTINGS_TRIGGER}
                     >
                       <SelectValue placeholder="Pilih" />
-                      <ChevronsUpDown />
                     </SelectTrigger>
-                    <SelectContent align="end" className={SETTINGS_MENU}>
+                    <SelectContent align="end">
                       {CREATION_METHODS.map((m) => (
                         <SelectItem key={m} value={m}>
                           {CREATION_METHOD_LABELS[m]}
@@ -861,9 +859,8 @@ export function NewContentSheet({
                   <Select value={picMemberId ?? undefined} onValueChange={setPicMemberId}>
                     <SelectTrigger aria-label="PIC" aria-invalid={attempted && !filled.pic} className={SETTINGS_TRIGGER}>
                       <SelectValue placeholder="Pilih" />
-                      <ChevronsUpDown />
                     </SelectTrigger>
-                    <SelectContent align="end" className={SETTINGS_MENU}>
+                    <SelectContent align="end">
                       {picMembers.map((m) => (
                         <SelectItem key={m.id} value={m.id}>
                           {m.name}
@@ -950,9 +947,8 @@ export function NewContentSheet({
                           accountOptions === null ? 'Memuat akun…' : 'Pilih nanti'
                         }
                       />
-                      <ChevronsUpDown />
                     </SelectTrigger>
-                    <SelectContent align="end" className={SETTINGS_MENU}>
+                    <SelectContent align="end">
                       <SelectItem value="__none__">Pilih nanti</SelectItem>
                       {(accountOptions ?? []).map((option) => (
                         <SelectItem key={option.id} value={option.username}>

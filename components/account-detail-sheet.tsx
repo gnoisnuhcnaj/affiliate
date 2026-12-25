@@ -879,18 +879,17 @@ export function AccountDetailSheet({
       <Sheet open={open} onOpenChange={handleSheetOpenChange}>
         <SheetContent
           side="right"
-          className="flex w-full flex-col gap-0 overflow-y-auto p-6 data-[side=right]:w-full data-[side=right]:sm:max-w-xl"
+          className="flex w-full flex-col gap-0 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-xl"
         >
-          <SheetHeader className="sr-only">
-            <SheetTitle>{formatAccountHandle(account.username, account.platform)}</SheetTitle>
-            <SheetDescription>
-              Detail koneksi perangkat, Automate Tools, profil operasional, dan riwayat akun.
-            </SheetDescription>
-          </SheetHeader>
-
-          <div className="flex w-full min-w-0 grow shrink-0 flex-col gap-6">
+          <div className="flex w-full min-w-0 grow shrink-0 flex-col gap-6 px-5 pb-5">
             {/* Header */}
-            <div className="flex min-w-0 items-center gap-3 pr-8">
+            <SheetHeader className="-mx-5 -mb-3 flex-row items-center justify-start gap-3">
+              <div className="sr-only">
+              <SheetTitle>{formatAccountHandle(account.username, account.platform)}</SheetTitle>
+              <SheetDescription>
+                Detail koneksi perangkat, Automate Tools, profil operasional, dan riwayat akun.
+              </SheetDescription>
+                </div>
               <PlatformLogoMark platform={account.platform} size="lg" className="rounded-full" />
               <div className="flex min-w-0 flex-col gap-0">
                 {editingUsername ? (
@@ -986,7 +985,7 @@ export function AccountDetailSheet({
                   {dateFormat.format(new Date(account.createdAt))}
                 </p>
               </div>
-            </div>
+            </SheetHeader>
 
             {/* Account Vault Platform Switcher */}
             {distinctSiblingPlatformCount >= 2 && (
@@ -1038,7 +1037,7 @@ export function AccountDetailSheet({
 
             {/* Section 1: Koneksi */}
             <section className="flex flex-col gap-3">
-              <h4 className="text-sm leading-5 font-medium text-foreground">Koneksi</h4>
+              <h4 className="px-4 text-sm leading-5 font-medium text-muted-foreground">Koneksi</h4>
               <div className="flex flex-col gap-2">
                 {platformKey === 'threads' && !slot ? (
                   <div className="flex min-h-10 min-w-0 items-center justify-between gap-3 rounded-full border border-border/60 bg-muted/30 px-4 py-2">
@@ -1428,10 +1427,10 @@ export function AccountDetailSheet({
 
             {/* Section 2: Profil & Operasional */}
             <section className="flex flex-col gap-3">
-              <h4 className="text-sm leading-5 font-medium text-foreground">
+              <h4 className="px-4 text-sm leading-5 font-medium text-muted-foreground">
                 Profil &amp; Operasional
               </h4>
-              <div className="divide-y overflow-hidden rounded-xl border bg-card">
+              <div className="divide-y overflow-hidden rounded-[1.625rem] border bg-card dark:bg-muted/70">
                 <div className="flex items-center justify-between gap-4 px-4 py-3">
                   <div className="flex min-w-0 flex-1 flex-col gap-0">
                     <span className="text-sm leading-5 font-medium text-foreground">
@@ -1467,7 +1466,7 @@ export function AccountDetailSheet({
                         )
                       }
                     >
-                      <SelectTrigger aria-label="Pilih PIC" className="h-9 w-44 shrink-0 text-sm">
+                      <SelectTrigger aria-label="Pilih PIC" className="h-9 w-44 shrink-0 justify-end border-0 bg-transparent pr-0 text-sm shadow-none dark:bg-transparent">
                         <SelectValue placeholder={account.pic ?? 'Belum ditentukan'} />
                       </SelectTrigger>
                       <SelectContent>
@@ -1511,7 +1510,7 @@ export function AccountDetailSheet({
                         }
                       }}
                       placeholder="Contoh: Beauty & Daily"
-                      className="h-9 max-w-56 text-sm"
+                      className="h-9 max-w-56 border-0 bg-transparent px-0 text-right text-sm shadow-none dark:bg-transparent"
                     />
                   ) : (
                     <span className="truncate text-sm leading-5 text-foreground">
@@ -1549,7 +1548,7 @@ export function AccountDetailSheet({
                         }
                       }}
                       placeholder="Mis. Livou Daily"
-                      className="h-9 max-w-56 text-sm"
+                      className="h-9 max-w-56 border-0 bg-transparent px-0 text-right text-sm shadow-none dark:bg-transparent"
                     />
                   ) : (
                     <span className="truncate text-sm leading-5 text-foreground">
@@ -1658,8 +1657,8 @@ export function AccountDetailSheet({
             {/* Section 3: Keranjang (independent of KTP / Komisi — TikTok, Shopee, Instagram, Facebook) */}
             {isCartPlatform && (
               <section className="flex flex-col gap-3">
-                <h4 className="text-sm leading-5 font-medium text-foreground">Keranjang</h4>
-                <div className="overflow-hidden rounded-xl border bg-card">
+                <h4 className="px-4 text-sm leading-5 font-medium text-muted-foreground">Keranjang</h4>
+                <div className="overflow-hidden rounded-[1.625rem] border bg-card dark:bg-muted/70">
                   <div className="flex flex-col gap-2 px-4 py-3">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <span className="text-sm leading-5 font-medium text-foreground">
@@ -1721,8 +1720,8 @@ export function AccountDetailSheet({
             {/* Section 4: Komisi & Identitas KTP (TikTok & Shopee only) */}
             {isAffiliatePlatform && (
               <section className="flex flex-col gap-3">
-                <div className="flex items-center justify-between gap-2">
-                  <h4 className="text-sm leading-5 font-medium text-foreground">
+                <div className="flex items-center justify-between gap-2 pr-4">
+                  <h4 className="px-4 text-sm leading-5 font-medium text-muted-foreground">
                     Komisi &amp; Identitas KTP
                   </h4>
                   {canManage && !isArchived && !editingKtp && (
@@ -1742,7 +1741,7 @@ export function AccountDetailSheet({
                   )}
                 </div>
 
-                <div className="divide-y overflow-hidden rounded-xl border bg-card">
+                <div className="divide-y overflow-hidden rounded-[1.625rem] border bg-card dark:bg-muted/70">
                   <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
                     <span className="text-sm leading-5 font-medium text-foreground">
                       Verifikasi Komisi
@@ -1899,8 +1898,8 @@ export function AccountDetailSheet({
 
             {isCrossPostPlatform && (
               <section className="flex flex-col gap-3">
-                <div className="flex items-center justify-between gap-2">
-                  <h4 className="text-sm leading-5 font-medium text-foreground">
+                <div className="flex items-center justify-between gap-2 pr-4">
+                  <h4 className="px-4 text-sm leading-5 font-medium text-muted-foreground">
                     Cross-post Otomatis dari Instagram
                   </h4>
                   <span className="text-xs leading-4 text-muted-foreground">
@@ -1923,7 +1922,7 @@ export function AccountDetailSheet({
                     </AlertAction>
                   </Alert>
                 )}
-                <div className="divide-y overflow-hidden rounded-xl border bg-card">
+                <div className="divide-y overflow-hidden rounded-[1.625rem] border bg-card dark:bg-muted/70">
                   <div className="flex items-center justify-between gap-4 px-4 py-3">
                     <div className="flex min-w-0 flex-1 items-center gap-3">
                       <PlatformLogoMark platform="facebook" size="sm" className="rounded-full" />
@@ -1998,8 +1997,8 @@ export function AccountDetailSheet({
 
             {/* Section 4: Kredensial Login */}
             <section className="flex flex-col gap-3">
-              <div className="flex items-center justify-between gap-2">
-                <h4 className="text-sm leading-5 font-medium text-foreground">
+              <div className="flex items-center justify-between gap-2 pr-4">
+                <h4 className="px-4 text-sm leading-5 font-medium text-muted-foreground">
                   Kredensial Login
                 </h4>
                 <span className="text-xs leading-4 text-muted-foreground">
@@ -2007,7 +2006,7 @@ export function AccountDetailSheet({
                 </span>
               </div>
 
-              <div className="divide-y overflow-hidden rounded-xl border bg-card text-sm leading-5">
+              <div className="divide-y overflow-hidden rounded-[1.625rem] border bg-card dark:bg-muted/70 text-sm leading-5">
                 <div className="flex items-center justify-between gap-3 px-4 py-3">
                   <span className="shrink-0 text-muted-foreground">Email</span>
                   {editingEmail ? (
@@ -2230,13 +2229,13 @@ export function AccountDetailSheet({
 
             {/* Bottom Archive / Restore Action */}
             {canManage && (
-              <div className="mt-auto border-t border-border/60 pt-4">
+              <div className="mt-auto pt-4">
                 {isArchived ? (
                   <Button
                     type="button"
                     variant="outline"
                     disabled={savingField}
-                    className="h-10 w-full rounded-xl"
+                    className="h-12 w-full rounded-full text-base sm:text-[15px]"
                     onClick={() => void handleRestore()}
                   >
                     <RotateCcw className="size-4" aria-hidden="true" />
@@ -2247,7 +2246,7 @@ export function AccountDetailSheet({
                     type="button"
                     variant="destructive"
                     disabled={savingField}
-                    className="h-10 w-full rounded-xl"
+                    className="h-12 w-full rounded-full text-base sm:text-[15px]"
                     onClick={() => setArchiveOpen(true)}
                   >
                     Arsipkan Akun

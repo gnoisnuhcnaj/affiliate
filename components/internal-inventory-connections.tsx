@@ -866,13 +866,13 @@ export function InternalInventoryConnections({
           }
         }}
       >
-        <DialogContent className="min-w-0 p-6 sm:max-w-md">
+        <DialogContent>
           <div className="flex flex-col gap-5">
-            <DialogHeader className="gap-1 text-left">
-              <DialogTitle className="text-lg leading-7 font-semibold tracking-tight">
+            <DialogHeader>
+              <DialogTitle>
                 Hubungkan Computer
               </DialogTitle>
-              <DialogDescription className="text-sm leading-5">
+              <DialogDescription>
                 Buat kode pairing untuk ditempel di aplikasi Windows Connector. Semua Mobile Phone
                 yang dicolok lewat USB otomatis masuk ke kelompok Computer ini.
               </DialogDescription>
@@ -905,13 +905,13 @@ export function InternalInventoryConnections({
 
               {dialogError && <FieldError>{dialogError}</FieldError>}
 
-              <Button type="submit" disabled={busy} className="w-full">
+              <Button type="submit" disabled={busy} className="h-12 w-full rounded-full text-base sm:text-[15px]">
                 {busy ? 'Membuat…' : 'Buat & Salin Kode Pairing'}
               </Button>
             </form>
 
             {pairing && (
-              <div className="flex flex-col gap-3 rounded-xl border border-success/30 bg-success/5 p-4">
+              <div className="flex flex-col gap-3 rounded-[1.625rem] border border-success/30 bg-success/5 p-4">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex min-w-0 flex-col gap-0">
                     <span className="text-xs leading-4 text-muted-foreground">
@@ -951,7 +951,7 @@ export function InternalInventoryConnections({
                 Belum memasang aplikasi penghubung di Windows?
               </span>
               {installerVersion ? (
-                <Button variant="outline" asChild className="w-full justify-center gap-2">
+                <Button variant="outline" asChild className="h-12 w-full justify-center gap-2 rounded-full">
                   <a href={`${endpoint}?download=windows`}>
                     <Download className="size-4" aria-hidden="true" />
                     Unduh Installer Windows (.exe)

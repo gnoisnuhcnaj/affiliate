@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { XIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Autocomplete } from '@/components/autocomplete-combobox'
 import { type PicMemberOption } from '@/components/content-upload-sheet'
@@ -26,6 +27,8 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
 import { samePlatform, toAccountOptions, type PickerAccountOption } from '@/lib/account-options'
+import { SETTINGS_ROUND_BUTTON, SETTINGS_TOP_BAR } from '@/lib/settings-list-styles'
+import { cn } from '@/lib/utils'
 import { AFFILIATE_PLATFORMS } from '@/db/schema'
 
 const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp']
@@ -283,7 +286,7 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
       <DialogContent
         onKeyDown={handleDialogKeyDown}
         showCloseButton={false}
-        className="w-fit max-w-none gap-0 border-0 bg-transparent p-0 ring-0 shadow-none sm:max-w-none [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent"
+        className="w-[calc(100%-2rem)] max-w-none lg:w-fit max-h-none lg:grid-cols-[auto] gap-0 overflow-visible rounded-none border-0 bg-transparent p-0 shadow-none ring-0 dark:bg-transparent sm:max-w-none [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent"
       >
         {/* Two SEPARATE cards: the standalone 9:16 photo picker (its own
             component, carousel-card look) and the form card. Side by side on
@@ -347,22 +350,21 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
             longest ("Pilih akun affiliate pemilik link") with room to spare,
             and the form stays a comfortable column rather than a squeezed one.
             On taller windows the photo still leads (up to 480px). */}
-        <div className="flex min-w-0 shrink-0 flex-col self-center overflow-hidden rounded-xl bg-popover text-popover-foreground ring-1 ring-foreground/10 shadow-lg sm:w-[26rem] lg:self-stretch">
-          <div className="flex items-start justify-between gap-3 border-b p-6 pb-4">
-            <div className="min-w-0">
-              <DialogTitle className="text-lg">Register Produk</DialogTitle>
-            </div>
+        <div className="flex w-full min-w-0 shrink-0 flex-col self-center overflow-hidden rounded-[2rem] bg-muted text-popover-foreground shadow-lg ring-1 ring-foreground/10 dark:bg-background sm:w-[26rem] lg:self-stretch">
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <div className={cn(SETTINGS_TOP_BAR, 'sticky top-0')}>
             <Button
-              variant="ghost"
-              size="icon-sm"
+              variant="outline"
+              size="icon"
               aria-label="Tutup"
-              className="mt-0.5 shrink-0 text-muted-foreground hover:text-foreground"
+              className={SETTINGS_ROUND_BUTTON}
               onClick={() => setOpen(false)}
             >
-              ✕
+              <XIcon />
             </Button>
+            <DialogTitle>Register Produk</DialogTitle>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto p-6 pb-2">
+          <div className="px-5 pt-2">
           <FieldGroup>
           <Field data-invalid={brandField.invalid(!brandFilled, attempted)}>
             <FieldLabel>Nama brand</FieldLabel>
@@ -445,6 +447,11 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
               // Keep format and pair errors on the link, not the account picker.
               aria-invalid={badShopeePair || badShopeeAffiliateLink || undefined}
             />
+            {badShopeeAffiliateLink && <FieldError>{shopeeAffiliateLinkError}</FieldError>}
+          </Field>
+          {/* Its own row since the list look (ADR-0095); still one pair with the link above. */}
+          <Field>
+            <FieldLabel>Akun pemilik link</FieldLabel>
             {/* The account half of the pair is a pick, and that pick is progress
                 TOWARD a valid pair — not a mistake in one. Flagging here greeted
                 a correct link with "harus diisi berpasangan" the instant focus
@@ -473,7 +480,7 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
                 // against on 2026-09-25. The account pick is a way forward,
                 // never the thing at fault.
               >
-                <SelectValue placeholder="Pilih akun affiliate pemilik link" />
+                <SelectValue placeholder="Pilih akun" />
               </SelectTrigger>
               <SelectContent>
                 {affiliateOptions
@@ -491,7 +498,6 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
               </p>
             )}
             {badShopeePair && <FieldError>Link affiliate Shopee dan akun pemilik link wajib diisi.</FieldError>}
-            {badShopeeAffiliateLink && <FieldError>{shopeeAffiliateLinkError}</FieldError>}
           </Field>
           </>
           )}
@@ -526,7 +532,7 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
           </Field>
           </FieldGroup>
           </div>
-          <DialogFooter className="border-t p-6 pt-4">
+          <DialogFooter className="bottom-0 mx-0 mt-auto mb-0">
             {/* The pair sits against the row's RIGHT edge (DialogFooter is
                 `sm:justify-end`), Batal left and Daftarkan right — the position
                 every other dialog in this app uses (`product-edit-panel`,
@@ -539,13 +545,14 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
                 in the header also closes, but it discards without asking, and
                 this form holds uploaded photo blobs the operator picked. Batal is
                 the deliberate way out. */}
-            <Button variant="ghost" onClick={() => setOpen(false)} disabled={saving}>
+            <Button variant="outline" onClick={() => setOpen(false)} disabled={saving}>
               Batal
             </Button>
             <Button onClick={handleSubmit} disabled={saving}>
               {saving ? 'Menyimpan...' : 'Daftarkan'}
             </Button>
           </DialogFooter>
+          </div>
         </div>
         </div>
       </DialogContent>

@@ -303,17 +303,16 @@ export function ComputerDetailSheet({
       <Sheet open={open} onOpenChange={onOpenChange}>
         <SheetContent
           side="right"
-          className="flex w-full flex-col gap-0 overflow-y-auto p-6 data-[side=right]:w-full data-[side=right]:sm:max-w-xl"
+          className="flex w-full flex-col gap-0 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-xl"
         >
-          <SheetHeader className="sr-only">
-            <SheetTitle>{computer.displayName}</SheetTitle>
-            <SheetDescription>
-              Daftar Mobile Phone terhubung dan pengaturan Windows Connector.
-            </SheetDescription>
-          </SheetHeader>
-
-          <div className="flex w-full min-w-0 grow shrink-0 flex-col gap-6">
-            <div className="flex min-w-0 items-center gap-3 pr-8">
+          <div className="flex w-full min-w-0 grow shrink-0 flex-col gap-6 px-5 pb-5">
+            <SheetHeader className="-mx-5 -mb-3 flex-row items-center justify-start gap-3">
+              <div className="sr-only">
+              <SheetTitle>{computer.displayName}</SheetTitle>
+              <SheetDescription>
+                Daftar Mobile Phone terhubung dan pengaturan Windows Connector.
+              </SheetDescription>
+                </div>
               <ComputerOsTile os="windows" online={computer.online} size="default" />
               <div className="flex min-w-0 flex-col gap-0">
                 {editingName ? (
@@ -402,11 +401,11 @@ export function ComputerDetailSheet({
                   )}
                 </div>
               </div>
-            </div>
+            </SheetHeader>
 
             <section className="flex flex-col gap-3">
-              <div className="flex items-center justify-between gap-2">
-                <h4 className="text-sm leading-5 font-medium text-foreground">
+              <div className="flex items-center justify-between gap-2 pr-4">
+                <h4 className="px-4 text-sm leading-5 font-medium text-muted-foreground">
                   Connected Mobile Phone
                 </h4>
                 <Button
@@ -471,10 +470,10 @@ export function ComputerDetailSheet({
             </section>
 
             <section className="flex flex-col gap-3">
-              <h4 className="text-sm leading-5 font-medium text-foreground">
+              <h4 className="px-4 text-sm leading-5 font-medium text-muted-foreground">
                 Pengaturan Connector
               </h4>
-              <div className="flex flex-col gap-4 rounded-xl border bg-card p-4">
+              <div className="flex flex-col gap-4 rounded-[1.625rem] border bg-card dark:bg-muted/70 p-4">
                 <div className="flex items-center justify-between gap-4">
                   <div className="flex min-w-0 flex-col gap-1">
                     <span className="inline-flex items-center gap-2 text-sm leading-5 font-medium text-foreground">
@@ -519,12 +518,12 @@ export function ComputerDetailSheet({
               </div>
             </section>
 
-            <div className="mt-auto border-t border-border/60 pt-4">
+            <div className="mt-auto pt-4">
               <Button
                 type="button"
                 variant="destructive"
                 disabled={revokingBusy}
-                className="h-10 w-full rounded-xl"
+                className="h-12 w-full rounded-full text-base sm:text-[15px]"
                 onClick={() => setDisconnectOpen(true)}
               >
                 Putuskan
@@ -791,19 +790,18 @@ export function DeviceDetailSheet({
       <Sheet open={open} onOpenChange={handleOpenChange}>
         <SheetContent
           side="right"
-          className="flex w-full flex-col gap-0 overflow-y-auto p-6 data-[side=right]:w-full data-[side=right]:sm:max-w-xl"
+          className="flex w-full flex-col gap-0 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-xl"
         >
-          <SheetHeader className="sr-only">
-            <SheetTitle>{displayName}</SheetTitle>
-            <SheetDescription>
-              Pengaturan akun Combo 1 &amp; Combo 2, kalibrasi tombol aplikasi, dan spesifikasi
-              Mobile Phone.
-            </SheetDescription>
-          </SheetHeader>
-
-          <div className="flex w-full min-w-0 grow shrink-0 flex-col gap-6">
+          <div className="flex w-full min-w-0 grow shrink-0 flex-col gap-6 px-5 pb-5">
             {/* Header */}
-            <div className="flex min-w-0 items-center gap-3 pr-8">
+            <SheetHeader className="-mx-5 -mb-3 flex-row items-center justify-start gap-3">
+              <div className="sr-only">
+              <SheetTitle>{displayName}</SheetTitle>
+              <SheetDescription>
+                Pengaturan akun Combo 1 &amp; Combo 2, kalibrasi tombol aplikasi, dan spesifikasi
+                Mobile Phone.
+              </SheetDescription>
+                </div>
               <PhoneBrandTile
                 brand={getPhoneBrand(`${device.name} ${displayName}`)}
                 online={isLive}
@@ -886,13 +884,13 @@ export function DeviceDetailSheet({
                 )}
                 <p className="truncate text-sm leading-5 text-muted-foreground">Mobile Phone</p>
               </div>
-            </div>
+            </SheetHeader>
 
             {/* Combo 1 & Combo 2 */}
             {([1, 2] as const).map((comboNum) => (
               <section key={comboNum} className="flex flex-col gap-3">
-                <div className="flex items-center justify-between gap-2">
-                  <h4 className="text-sm leading-5 font-medium text-foreground">
+                <div className="flex items-center justify-between gap-2 pr-4">
+                  <h4 className="px-4 text-sm leading-5 font-medium text-muted-foreground">
                     Combo {comboNum}
                   </h4>
                   {comboNum === 1 && (
@@ -1086,8 +1084,8 @@ export function DeviceDetailSheet({
 
             {/* Section: Kalibrasi (2-level SmoothAccordion, 100% Agent-only, Calibrated / Perlu kalibrasi) */}
             <section className="flex flex-col gap-3">
-              <div className="flex items-center justify-between gap-2">
-                <h4 className="text-sm leading-5 font-medium text-foreground">Kalibrasi</h4>
+              <div className="flex items-center justify-between gap-2 pr-4">
+                <h4 className="px-4 text-sm leading-5 font-medium text-muted-foreground">Kalibrasi</h4>
                 <span className="text-xs leading-4 text-muted-foreground">
                   Khusus perangkat ini
                 </span>
@@ -1122,7 +1120,7 @@ export function DeviceDetailSheet({
                           <span className="w-20 shrink-0 text-sm leading-5 font-medium text-foreground">
                             {DEVICE_PLATFORM_LABELS[platform]}
                           </span>
-                          <span className="min-w-0 truncate text-xs leading-4 text-muted-foreground">
+                          <span className="hidden min-w-0 truncate text-xs leading-4 text-muted-foreground sm:inline">
                             {modules.map((m) => m.label).join(' · ')}
                           </span>
                         </div>
@@ -1353,8 +1351,8 @@ export function DeviceDetailSheet({
 
             {/* Section: Spesifikasi HP (NO Baterai row!) */}
             <section className="flex flex-col gap-3">
-              <h4 className="text-sm leading-5 font-medium text-foreground">Spesifikasi HP</h4>
-              <div className="divide-y overflow-hidden rounded-xl border bg-card text-sm leading-5">
+              <h4 className="px-4 text-sm leading-5 font-medium text-muted-foreground">Spesifikasi HP</h4>
+              <div className="divide-y overflow-hidden rounded-[1.625rem] border bg-card dark:bg-muted/70 text-sm leading-5">
                 <div className="flex items-center justify-between gap-4 px-4 py-3">
                   <span className="text-muted-foreground">Model</span>
                   <span className="font-medium text-foreground">{device.name}</span>
@@ -1386,11 +1384,11 @@ export function DeviceDetailSheet({
 
             {/* Bottom Putuskan */}
             {onHideDevice && (
-              <div className="mt-auto border-t border-border/60 pt-4">
+              <div className="mt-auto pt-4">
                 <Button
                   type="button"
                   variant="destructive"
-                  className="h-10 w-full rounded-xl"
+                  className="h-12 w-full rounded-full text-base sm:text-[15px]"
                   onClick={() => setDisconnectOpen(true)}
                 >
                   Putuskan
