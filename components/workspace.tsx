@@ -18,7 +18,8 @@ import { useMorphingDialog } from '@/components/core/morphing-dialog'
 import { WorkspacePanes } from './workspace-shell'
 import { WorkspaceContent } from './workspace-content'
 import { WorkspaceList } from './workspace-list'
-import { WorkspaceOverview, WorkspaceTabs, useWorkspaceTab } from './workspace-tabs'
+import { WorkspaceOverview } from './workspace-overview'
+import { WorkspaceTabs, useWorkspaceTab, type WorkspaceTab } from './workspace-tabs'
 import { ContentEditPanel } from './content-edit-panel'
 import { AutoScheduleManualDialog, type ManualTarget } from './auto-schedule-manual-dialog'
 import { TiktokBackfillDialog } from './tiktok-backfill-dialog'
@@ -115,7 +116,7 @@ export function Workspace({
 }: {
   initialContentId: string
   /** External selection trigger (e.g. failure toast) while Workspace is already open. */
-  requestedContent?: { contentId: string; nonce: number } | null
+  requestedContent?: { contentId: string; nonce: number; tab?: WorkspaceTab } | null
   /** Rows already fetched by the page, so the first paint needs no round trip. */
   initialRows?: WorkspaceRow[]
   /** Queue rows with stage progress, also from the page. */
@@ -395,7 +396,7 @@ export function Workspace({
     setSelectedId((current) =>
       current === requestedContent.contentId ? current : requestedContent.contentId,
     )
-    setTab('auto-schedule')
+    setTab(requestedContent.tab ?? 'auto-schedule')
     setAccountDraft(null)
     setManualTarget(null)
     setRecoveryQueueId(null)
@@ -876,7 +877,20 @@ export function Workspace({
         <WorkspaceTabs
           value={tab}
           onValueChange={setTab}
-          overview={() => <WorkspaceOverview />}
+          overview={() =>
+            selected ? (
+              <WorkspaceOverview
+                key={selectedId}
+                row={selected}
+                rowViews={rowViews}
+                sourceUpload={sourceUpload}
+                // A draft still loading, or left over from the previous
+                // selection, must not be read as "caption empty".
+                publication={publication?.contentId === selectedId ? publication : null}
+                onOpenTab={setTab}
+              />
+            ) : null
+          }
           autoSchedule={() => (
             <div className="flex min-w-0 flex-col gap-4">
               {/* No explanatory paragraph above the rows (removed 2026-09-22 by

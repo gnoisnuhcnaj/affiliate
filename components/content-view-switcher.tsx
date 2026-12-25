@@ -32,6 +32,7 @@ import { collectIssueContentIds } from '@/lib/mobile-upload-alert-types'
 import { CREATION_METHOD_LABELS, type CreationMethod } from '@/lib/photos'
 import { mergeTagSuggestions } from '@/lib/tags'
 import { ContentAlbumView, type OpenContentRequest } from './content-album-view'
+import type { WorkspaceTab } from './workspace-tabs'
 import { type ContentItem } from './content-grid'
 import { type UploadableProduct } from './content-upload-sheet'
 import type { WorkspaceRow } from '@/lib/workspace-rows'
@@ -294,14 +295,18 @@ export function ContentViewSwitcher({
     hasFilterRef.current = hasFilter
   }, [filtered, hasFilter])
 
+  // The Workspace lives in the gallery tab, so a table row opens it there and
+  // closing it brings the reader back to the table they came from.
+  const returnToTableRef = useRef(false)
   const openContentInWorkspace = useCallback(
-    (contentId: string) => {
+    (contentId: string, tab?: WorkspaceTab) => {
+      returnToTableRef.current = false
       if (!filteredIdsRef.current.has(contentId) && hasFilterRef.current) {
         resetFilters()
       }
       setActiveTab('album')
       openNonceRef.current += 1
-      setPendingOpenRequest({ contentId, nonce: openNonceRef.current })
+      setPendingOpenRequest({ contentId, nonce: openNonceRef.current, tab })
     },
     [resetFilters],
   )
@@ -316,6 +321,19 @@ export function ContentViewSwitcher({
     window.addEventListener(MOBILE_FAILURE_OPEN_EVENT, onOpenFailed)
     return () => window.removeEventListener(MOBILE_FAILURE_OPEN_EVENT, onOpenFailed)
   }, [openContentInWorkspace])
+
+  const openFromTable = useCallback(
+    (contentId: string, tab: WorkspaceTab) => {
+      openContentInWorkspace(contentId, tab)
+      returnToTableRef.current = true
+    },
+    [openContentInWorkspace],
+  )
+  const returnToTable = useCallback(() => {
+    if (!returnToTableRef.current) return
+    returnToTableRef.current = false
+    setActiveTab('table')
+  }, [])
 
   const consumeOpenRequest = useCallback((nonce: number) => {
     setPendingOpenRequest((current) => (current?.nonce === nonce ? null : current))
@@ -528,6 +546,7 @@ export function ContentViewSwitcher({
           autoOpenItemId={initialItemId}
           openRequest={pendingOpenRequest}
           onOpenRequestConsumed={consumeOpenRequest}
+          onWorkspaceClose={returnToTable}
           workspace={workspace}
           canEdit={canEdit}
           canManage={canManage}
@@ -535,7 +554,7 @@ export function ContentViewSwitcher({
       </TabsContent>
 
       <TabsContent value="table" className="mt-1">
-        <ContentTableView contents={filtered} />
+        <ContentTableView contents={filtered} onOpenWorkspace={openFromTable} />
       </TabsContent>
 
       <TabsContent value="calendar" className="mt-1">

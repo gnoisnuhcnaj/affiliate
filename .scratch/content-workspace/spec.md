@@ -229,7 +229,7 @@ persis sama: fungsi murni, data masuk, data keluar.
 
 - **Filter di Workspace.** ADR-0030 mencatatnya sebagai penundaan yang disengaja. Termasuk
   filter status (`Perlu Tindakan`/`Dikirim`/`Selesai`/`Semua`) dan facet konten.
-- **Isi tab Overview.** Kosong sampai didesain.
+- **Isi tab Overview.** ✅ Selesai 2026-12-25 — lihat ADR-0096.
 - **Layar sempit.** Halaman ini desktop-only; batasan yang diterima.
 - **Menghapus `/auto-schedule`.** ✅ Selesai 2026-09-21 — lihat "Penghapusan /auto-schedule" di ADR-0028.
 - **Menggabungkan `ContentEditPanel` dengan `ProductEditPanel`.** Menuntut konsep "produk

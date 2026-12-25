@@ -868,7 +868,12 @@ export function CarouselBody({
                       metrics (py-2/px-4, 14px). */}
                   <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 p-6 z-20">
                     <div>
-                      <h3 className="text-2xl font-bold text-white drop-shadow-lg line-clamp-2 leading-snug">
+                      <h3
+                        className={cn(
+                          'text-2xl font-bold text-white drop-shadow-lg line-clamp-2 leading-snug',
+                          overlay !== 'product' && 'whitespace-nowrap',
+                        )}
+                      >
                         {overlay === 'product'
                           ? product.productName
                           : (product.contentCode ?? '—')}

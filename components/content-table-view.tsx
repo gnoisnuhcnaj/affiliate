@@ -38,7 +38,15 @@ import { useCallback, useMemo, useState } from 'react'
 
 // List view on the Content page. Filtering happens in ContentViewSwitcher
 // (shared with Gallery view); clicking a row opens the same carousel modal.
-export function ContentTableView({ contents }: { contents: ContentItem[] }) {
+type OpenWorkspace = (contentId: string, tab: 'edit' | 'auto-schedule') => void
+
+export function ContentTableView({
+  contents,
+  onOpenWorkspace,
+}: {
+  contents: ContentItem[]
+  onOpenWorkspace: OpenWorkspace
+}) {
   const [selectedSlideIndex, setSelectedSlideIndex] = useState<number>(0)
   const [showCarousel, setShowCarousel] = useState(false)
 
@@ -58,8 +66,7 @@ export function ContentTableView({ contents }: { contents: ContentItem[] }) {
     [imageItems],
   )
 
-  // Stable identity, because both the grid's `onRowClick` and the column
-  // defs read it. It closes over `imageItems`, so it must be rebuilt when the
+  // Stable identity, because the grid's `onRowClick` reads it. It closes over `imageItems`, so it must be rebuilt when the
   // filtered set changes — but not on every menu open or popover stamp, which
   // is what rebuilding all columns on each of those would cost.
   const openCarousel = useCallback(
@@ -269,7 +276,7 @@ export function ContentTableView({ contents }: { contents: ContentItem[] }) {
       {
         id: 'actions',
         header: () => null,
-        cell: ({ row }) => <RowActions photo={row.original} openCarousel={openCarousel} />,
+        cell: ({ row }) => <RowActions photo={row.original} onOpenWorkspace={onOpenWorkspace} />,
         size: 48,
         minSize: 48,
         maxSize: 48,
@@ -279,7 +286,7 @@ export function ContentTableView({ contents }: { contents: ContentItem[] }) {
         enableHiding: false,
       },
     ]
-  }, [openCarousel])
+  }, [onOpenWorkspace])
 
   const table = useTable({
     features: dataGridFeatures,
@@ -368,18 +375,18 @@ export function ContentTableView({ contents }: { contents: ContentItem[] }) {
  * One row's action menu.
  *
  * This lives in its own component, not inline in the column def, because the
- * column defs are memoized on `openCarousel` alone. Holding `menuRowId` up here
+ * column defs are memoized on `onOpenWorkspace` alone. Holding `menuRowId` up here
  * means opening a menu does not rebuild every column, while the cell still
  * re-renders on its own state change.
  */
 function RowActions({
   photo,
-  openCarousel,
+  onOpenWorkspace,
 }: {
   photo: ContentItem
-  openCarousel: (photo: ContentItem) => void
+  onOpenWorkspace: OpenWorkspace
 }) {
-  // Which row's action menu is open — the Edit item opens the row's carousel.
+  // Which row's action menu is open.
   const [menuRowId, setMenuRowId] = useState<string | null>(null)
 
   return (
@@ -402,28 +409,10 @@ function RowActions({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
-          <DropdownMenuItem
-            onSelect={() => {
-              setMenuRowId(null)
-              openCarousel(photo)
-            }}
-          >
-            Edit
+          <DropdownMenuItem onSelect={() => onOpenWorkspace(photo.id, 'edit')}>Edit</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => onOpenWorkspace(photo.id, 'auto-schedule')}>
+            Auto Schedule
           </DropdownMenuItem>
-          {/* The trigger wraps a SPAN: a disabled menu item has
-              pointer-events:none, so a direct asChild trigger never receives
-              the hover and the tooltip is dead. */}
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <span className="flex w-full">
-                {/* Disabled placeholder — Auto Schedule is coming soon. */}
-                <DropdownMenuItem disabled className="flex-1">
-                  Auto Schedule
-                </DropdownMenuItem>
-              </span>
-            </TooltipTrigger>
-            <TooltipContent>Segera hadir</TooltipContent>
-          </Tooltip>
         </DropdownMenuContent>
       </DropdownMenu>
     </>
