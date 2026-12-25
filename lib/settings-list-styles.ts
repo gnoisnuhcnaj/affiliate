@@ -28,6 +28,10 @@ export const SETTINGS_TRIGGER =
 export const SETTINGS_MENU =
   'min-w-56 rounded-3xl bg-popover/85 p-1.5 backdrop-blur-xl [&_[data-slot=select-item]]:rounded-2xl [&_[data-slot=select-item]]:py-2.5 [&_[data-slot=select-item]]:pr-4 [&_[data-slot=select-item]]:pl-10 [&_[data-slot=select-item]]:text-[15px] [&_[data-slot=select-item]>span:first-child]:right-auto [&_[data-slot=select-item]>span:first-child]:left-3.5'
 
+/** Same menu for a DropdownMenu of radio items. */
+export const SETTINGS_DROPDOWN =
+  'w-auto min-w-56 rounded-3xl bg-popover/85 p-1.5 backdrop-blur-xl [&_[role=menuitemradio]]:rounded-2xl [&_[role=menuitemradio]]:py-2.5 [&_[role=menuitemradio]]:pr-4 [&_[role=menuitemradio]]:pl-10 [&_[role=menuitemradio]]:text-[15px] [&_[role=menuitemradio]>span:first-child]:right-auto [&_[role=menuitemradio]>span:first-child]:left-3.5'
+
 export const SETTINGS_TEXTAREA =
   'min-h-13 resize-none rounded-none border-0 bg-transparent px-5 py-3.5 text-base shadow-none focus-visible:ring-0 sm:text-[15px] dark:bg-transparent'
 
@@ -49,6 +53,3 @@ export const SETTINGS_TOP_BAR =
 /** Same idea upside down; only the button inside catches clicks. */
 export const SETTINGS_BOTTOM_BAR =
   'pointer-events-none sticky bottom-0 z-20 mx-0 mt-auto mb-0 flex-col rounded-none border-0 bg-transparent p-4 pt-6 sm:flex-col *:pointer-events-auto before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:bg-linear-to-t before:from-muted/70 before:to-transparent dark:before:from-background/70'
-
-export const SETTINGS_SWITCH =
-  'ml-auto h-7! w-[50px]! data-checked:bg-success [&_[data-slot=switch-thumb]]:ml-px [&_[data-slot=switch-thumb]]:size-6! [&_[data-slot=switch-thumb]]:bg-white! [&_[data-slot=switch-thumb]]:shadow-sm'

@@ -9,7 +9,7 @@ Add to Library hanya menyimpan Content; platform, caption kedua, dan jadwal diat
 
 ## Keputusan
 
-1. **Satu langkah.** Dialog Register Content (Creator Space dan + New Content) memilih platform, caption, caption kedua, dan jam, lalu menyimpan dan memanggil `POST /api/auto-schedule/schedule-all` dengan `platforms`. Penjadwalan berjalan setelah Content tersimpan; bila ditolak, Content tetap ada dan dijadwalkan dari Workspace. "Jadwalkan nanti" menyimpan saja.
+1. **Satu langkah.** Dialog Register Content (Creator Space dan + New Content) memilih platform, caption, caption kedua, dan jam, lalu menyimpan dan memanggil `POST /api/auto-schedule/schedule-all` dengan `platforms`. Penjadwalan berjalan setelah Content tersimpan; bila ditolak, Content tetap ada dan dijadwalkan dari Workspace. Pilihan "Simpan tanpa jadwal" pada field Jadwal menyimpan saja.
 2. **Jalur link ditentukan kesiapan keranjang akun** (`accounts.tiktok_cart_status`):
 
    | Platform | Keranjang aktif | Tanpa keranjang |

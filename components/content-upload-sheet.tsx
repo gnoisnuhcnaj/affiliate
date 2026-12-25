@@ -918,7 +918,7 @@ export function NewContentSheet({
                   )}
                   {attempted && unlinkedProducts.length > 0 && (
                     <FieldError className="px-5">
-                      Belum ada link affiliate Shopee untuk {unlinkedProducts.join(', ')}. Tambahkan di Brand Product, atau nyalakan Jadwalkan nanti.
+                      Belum ada link affiliate Shopee untuk {unlinkedProducts.join(', ')}. Tambahkan di Brand Product, atau pilih Simpan tanpa jadwal.
                     </FieldError>
                   )}
                 </Field>

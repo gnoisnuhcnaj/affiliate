@@ -2,16 +2,22 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import Image from 'next/image'
-import { Check, ChevronLeft, ChevronRight, Film, Plus } from 'lucide-react'
+import { Check, ChevronLeft, ChevronsUpDown, Film, Plus } from 'lucide-react'
 import { TZDate, type DayButton } from 'react-day-picker'
 import { id as idLocale } from 'date-fns/locale'
 import { PlatformLogoMark } from '@/components/accounts-shared-ui'
 import { Button } from '@/components/ui/button'
 import { Calendar, CalendarDayButton } from '@/components/ui/calendar'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Switch } from '@/components/ui/switch'
 import { BUSINESS_TIMEZONE, businessDateToday, businessDayKey } from '@/lib/day-window'
 import {
   buildRegisterDaySlots,
@@ -21,13 +27,13 @@ import {
 } from '@/lib/register-schedule-day'
 import {
   SETTINGS_CARD,
+  SETTINGS_DROPDOWN,
   SETTINGS_HINT,
   SETTINGS_LABEL,
   SETTINGS_PILL,
   SETTINGS_ROUND_BUTTON,
   SETTINGS_ROW,
   SETTINGS_SURFACE,
-  SETTINGS_SWITCH,
   SETTINGS_TOP_BAR,
 } from '@/lib/settings-list-styles'
 import { cn } from '@/lib/utils'
@@ -142,34 +148,46 @@ export function RegisterScheduleField({
     setPicked(day)
     setMonth(day.slice(0, 7))
   }
+  const openPicker = () => {
+    setNow(Date.now())
+    setPicked(null)
+    setMonth((effective ? businessDayKey(effective) : today).slice(0, 7))
+    setOpen(true)
+  }
+  const choose = (next: string | null) => {
+    onSlotChange(next)
+    onLaterChange(false)
+    setOpen(false)
+  }
 
   return (
     <>
       <FieldGroup className={SETTINGS_CARD}>
-        <Field orientation="horizontal" className={SETTINGS_ROW} data-disabled={disabled || later || undefined}>
+        <Field orientation="horizontal" className={SETTINGS_ROW} data-disabled={disabled || undefined}>
           <FieldLabel htmlFor="register-schedule" className={SETTINGS_LABEL}>Jadwal</FieldLabel>
-          <Button
-            id="register-schedule"
-            type="button"
-            variant="ghost"
-            className="h-13 min-w-0 flex-1 justify-end gap-1.5 rounded-none p-0 text-base font-normal text-muted-foreground hover:bg-transparent focus-visible:ring-0 sm:text-[15px] dark:hover:bg-transparent"
-            disabled={disabled || later}
-            onClick={() => {
-              setNow(Date.now())
-              setPicked(null)
-              setMonth((effective ? businessDayKey(effective) : today).slice(0, 7))
-              setOpen(true)
-            }}
-          >
-            <span className="truncate">
-              {later ? 'Tanpa jadwal' : effective ? `${shortDay.format(new Date(effective))}, ${clock.format(new Date(effective))} WIB` : current ? 'Pilih jadwal' : 'Mencari jam kosong…'}
-            </span>
-            <ChevronRight className="size-4" aria-hidden="true" />
-          </Button>
-        </Field>
-        <Field orientation="horizontal" className={SETTINGS_ROW}>
-          <FieldLabel htmlFor="register-schedule-later" className={SETTINGS_LABEL}>Jadwalkan nanti</FieldLabel>
-          <Switch id="register-schedule-later" className={SETTINGS_SWITCH} checked={later} disabled={disabled} onCheckedChange={onLaterChange} />
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                id="register-schedule"
+                type="button"
+                variant="ghost"
+                className="h-13 min-w-0 flex-1 justify-end gap-1.5 rounded-none p-0 text-base font-normal text-muted-foreground hover:bg-transparent focus-visible:border-transparent focus-visible:ring-0 aria-expanded:bg-transparent sm:text-[15px] dark:hover:bg-transparent"
+                disabled={disabled}
+              >
+                <span className="truncate">
+                  {later ? 'Tanpa jadwal' : effective ? `${shortDay.format(new Date(effective))}, ${clock.format(new Date(effective))} WIB` : current ? 'Pilih jadwal' : 'Mencari jam kosong…'}
+                </span>
+                <ChevronsUpDown className="size-4" aria-hidden="true" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className={SETTINGS_DROPDOWN}>
+              <DropdownMenuRadioGroup value={later ? 'none' : 'slot'}>
+                {/* Leaving the picker without choosing an hour keeps the previous choice. */}
+                <DropdownMenuRadioItem value="slot" onSelect={openPicker}>Pilih jadwal</DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="none" onSelect={() => onLaterChange(true)}>Simpan tanpa jadwal</DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </Field>
       </FieldGroup>
 
@@ -192,10 +210,7 @@ export function RegisterScheduleField({
                 type="button"
                 variant="outline"
                 className={SETTINGS_PILL}
-                onClick={() => {
-                  onSlotChange(null)
-                  setOpen(false)
-                }}
+                onClick={() => choose(null)}
               >
                 Slot terdekat
               </Button>
@@ -243,7 +258,7 @@ export function RegisterScheduleField({
               ) : (
                 <ol className="flex min-h-0 flex-1 flex-col md:overflow-y-auto">
                   {slots.map((row) => {
-                    const chosen = row.startIso === effective
+                    const chosen = !later && row.startIso === effective
                     return (
                       <li key={row.time ?? 'unknown'} className={cn(SETTINGS_ROW, 'flex shrink-0')}>
                         <span className={cn('w-11 shrink-0 tabular-nums', row.entries.length > 0 && 'text-muted-foreground')}>{row.time ?? <><span aria-hidden="true">–</span><span className="sr-only">Jam tidak tercatat</span></>}</span>
@@ -256,15 +271,12 @@ export function RegisterScheduleField({
                             type="button"
                             variant="ghost"
                             className={cn(
-                              'h-13 min-w-0 flex-1 justify-end gap-2 rounded-none p-0 text-base font-normal hover:bg-transparent focus-visible:ring-0 sm:text-[15px] dark:hover:bg-transparent',
+                              'h-13 min-w-0 flex-1 justify-end gap-2 rounded-none p-0 text-base font-normal hover:bg-transparent focus-visible:border-transparent focus-visible:ring-0 sm:text-[15px] dark:hover:bg-transparent',
                               chosen ? 'text-sky-600 hover:text-sky-600 dark:text-sky-400' : 'text-muted-foreground',
                             )}
                             aria-label={`Jadwalkan jam ${row.time}`}
                             aria-pressed={chosen}
-                            onClick={() => {
-                              onSlotChange(row.startIso)
-                              setOpen(false)
-                            }}
+                            onClick={() => choose(row.startIso)}
                           >
                             {chosen ? <>Content ini<Check className="size-4" aria-hidden="true" /></> : <>Kosong<Plus className="size-4" aria-hidden="true" /></>}
                           </Button>

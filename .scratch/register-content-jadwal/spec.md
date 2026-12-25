@@ -41,7 +41,7 @@ Apakah keranjang Instagram ikut muncul saat cross-post ke Facebook.
 
 - Ikon rantai cross-post tepat di samping nama platform; sisi kanan hanya satu label: Keranjang langsung / Keranjang menyusul (hijau), Link di komentar / Link di caption 2 / Tanpa link (abu-abu). Tidak ada teks kedua di bawah nama. Shopee tanpa keranjang = Keranjang belum aktif dan tidak bisa dicentang.
 - Jadwal: tombol berisi jam kosong terdekat, dibuka menjadi dialog Pilih Jadwal (kalender bertitik Tayang/Terjadwal + daftar jam 08-21 WIB). Satu baris = satu jam karena satu Akun memakai HP selama satu jam. Jam kosong diklik langsung memilih; jam terisi menampilkan kode Content, platform, dan status, termasuk Akun lain di HP yang sama. Hari yang lewat menjadi riwayat posting.
-- "Simpan dulu, jadwalkan nanti" menggantikan tab Nanti.
+- Satu field Jadwal: menu "Pilih jadwal" / "Simpan tanpa jadwal" (user, 2026-12-25; menggantikan sakelar "Jadwalkan nanti").
 - Butuh `GET /api/auto-schedule/account-calendar?account=&month=` (bentuk respons: `RegisterScheduleMonth`), karena kalender yang ada memakai queueId dan Content ini belum terdaftar. Harus memuat unggahan manual juga, dan `nextSlot` dihitung dengan `findNextAvailableDeviceSlot`. Server memeriksa ulang bentrok saat simpan. Endpoint ini BELUM dibuat; QC memakai data contoh.
 
 ### Gaya panel (2026-12-25, contoh dari user)

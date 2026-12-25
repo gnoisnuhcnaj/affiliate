@@ -162,7 +162,7 @@ export function RegisterPlatformsField({
       {linked.size > 0 && (
         <p className={SETTINGS_HINT}>Link untuk hasil cross-post ditambahkan sendiri setelah tayang.</p>
       )}
-      {invalid && <FieldError className="px-5">Pilih minimal satu platform, atau nyalakan Jadwalkan nanti.</FieldError>}
+      {invalid && <FieldError className="px-5">Pilih minimal satu platform, atau pilih Simpan tanpa jadwal di Jadwal.</FieldError>}
     </Field>
   )
 }

@@ -312,7 +312,8 @@ describe('Nomor 5 UI — Jalur Cepat Creator Space -> Siap Jadwal pada NewConten
     expect(await screen.findByText(/Belum ada link affiliate Shopee untuk Serum Glow C/)).toBeTruthy()
     expect(calls.some((url) => url.includes('/register-content'))).toBe(false)
 
-    fireEvent.click(screen.getByRole('switch', { name: 'Jadwalkan nanti' }))
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Jadwal' }), { key: 'Enter' })
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Simpan tanpa jadwal' }))
     fireEvent.click(screen.getByRole('button', { name: 'Simpan Register' }))
     await waitFor(() => expect(calls.some((url) => url.includes('/register-content'))).toBe(true))
     expect(calls.some((url) => url.includes('/schedule-all'))).toBe(false)
