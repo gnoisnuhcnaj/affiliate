@@ -5,6 +5,7 @@ import { useTheme } from 'next-themes'
 import { Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
+import { cn } from '@/lib/utils'
 
 /**
  * Standalone 9:16 photo picker card — its own component, rendered OUTSIDE the
@@ -32,7 +33,10 @@ export function ProductPhotoPicker({
   previewKind = 'photo',
   progress = null,
   onVideoPreviewFrame,
+  className,
 }: {
+  /** Size overrides for a host that cannot give the card its 9:16 height. */
+  className?: string
   /** Preview of the current (or most recent) selection; null shows the empty state. */
   previewUrl: string | null
   onPickFiles: (files: FileList | null) => void
@@ -68,7 +72,7 @@ export function ProductPhotoPicker({
     // height driven by viewport, width follows from the locked 9:16 ratio.
     // Stacked below lg (width-driven so it fits narrow screens); side by
     // side at lg+ where the viewport height leads.
-    <div className="relative aspect-[9/16] h-auto w-full max-w-[340px] shrink-0 self-center overflow-hidden rounded-[38px] bg-black group dark:bg-white lg:h-[min(calc(100dvh-120px),853px)] lg:w-auto lg:max-w-none lg:self-auto">
+    <div className={cn('relative aspect-[9/16] h-auto w-full max-w-[340px] shrink-0 self-center overflow-hidden rounded-[38px] bg-black group dark:bg-white lg:h-[min(calc(100dvh-120px),853px)] lg:w-auto lg:max-w-none lg:self-auto', className)}>
       <input
         ref={inputRef}
         type="file"

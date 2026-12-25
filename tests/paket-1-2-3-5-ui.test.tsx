@@ -151,16 +151,27 @@ describe('Nomor 2 UI — Tombol Sinkronkan Views HP pada TikTokCartScheduleSheet
 })
 
 describe('Nomor 5 UI — Jalur Cepat Creator Space -> Siap Jadwal pada NewContentSheet', () => {
-  it('shows auto-rendered Caption Publikasi when Akun Konten is picked and posts preparePublication=true', async () => {
+  it('saves the Content with its captions, then schedules the ready platforms at the nearest slot', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+      if (url.includes('/api/auto-schedule/schedule-all')) {
+        return new Response(JSON.stringify({ ok: true, blockStartAt: '2099-12-05T02:00:00.000Z', scheduled: [], skippedPlatforms: [] }), { status: 202 })
+      }
+      if (url.includes('/api/auto-schedule/account-calendar')) {
+        return new Response(JSON.stringify({ deviceName: 'S22', nextSlot: '2099-12-05T02:00:00.000Z', entries: [] }), { status: 200 })
+      }
       if (url.includes('/api/auth/identity')) {
         return new Response(JSON.stringify({ member: { id: 'pic-1', name: 'Admin Livou' } }), { status: 200 })
       }
       if (url.includes('/api/options?scope=content')) {
         return new Response(
           JSON.stringify({
-            accounts: [{ id: 'acc-1', username: '@sliceoflivou', platform: 'tiktok' }],
+            accounts: [
+              { id: 'acc-1', username: '@sliceoflivou', platform: 'tiktok' },
+              { id: 'acc-2', username: '@sliceoflivou', platform: 'facebook' },
+              { id: 'acc-3', username: '@sliceoflivou', platform: 'shopee' },
+            ],
+            options: [{ id: 'prod-1', affiliateShopeeLink: 'https://s.shopee.co.id/aff' }],
             deviceSlots: {
               sliceoflivou: {
                 deviceId: 'dev-1',
@@ -235,7 +246,13 @@ describe('Nomor 5 UI — Jalur Cepat Creator Space -> Siap Jadwal pada NewConten
     const prodOption = await screen.findByText('Serum Glow C')
     fireEvent.click(prodOption)
 
-    fireEvent.click(screen.getByRole('button', { name: /Simpan Register/i }))
+    // Shopee's cart is not active, so it is named and never offered; the other two are ready.
+    expect((screen.getByRole('checkbox', { name: /Shopee/i }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByText('Keranjang belum aktif')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText(/Caption Kedua/i), { target: { value: 'Beli di sini' } })
+
+    const save = screen.getByRole('button', { name: 'Simpan & Jadwalkan 2 Platform' })
+    fireEvent.click(save)
 
     await waitFor(() => {
       const regCall = fetchMock.mock.calls.find(
@@ -252,8 +269,53 @@ describe('Nomor 5 UI — Jalur Cepat Creator Space -> Siap Jadwal pada NewConten
         accountUsername: 'sliceoflivou',
         caption: 'Caption khusus siap jadwal!',
         preparePublication: true,
+        secondCaption: 'Beli di sini',
       })
     })
+    await waitFor(() => {
+      const call = fetchMock.mock.calls.find(([input]) => String(input).includes('/schedule-all'))
+      expect(JSON.parse(String(call?.[1]?.body ?? '{}'))).toEqual({ contentId: 'c-new-1', platforms: ['tiktok', 'facebook'] })
+    })
+    await waitFor(() => expect(toastMocks.success).toHaveBeenCalledWith(expect.stringMatching(/^Content tersimpan dan terjadwal .*09.00 WIB$/)))
+  })
+
+  it('stops a schedule that would ship without an affiliate link, and still allows saving unscheduled', async () => {
+    const calls: string[] = []
+    global.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      calls.push(url)
+      if (url.includes('/api/auth/identity')) return Response.json({ member: { id: 'pic-1' } })
+      if (url.includes('/api/options')) return Response.json({
+        accounts: [{ id: 'acc-1', username: 'sliceoflivou', platform: 'threads', bufferReady: true }],
+        options: [{ id: 'prod-1', affiliateShopeeLink: null }],
+      })
+      if (url.includes('/import-media')) return Response.json({ status: 'ready', attemptId: 'att-1', kind: 'video', previewUrl: '/videos/staged.mp4' })
+      if (url.includes('/register-content')) return Response.json({ contentId: 'c-new-2' })
+      return Response.json({})
+    }) as unknown as typeof fetch
+    render(
+      <NewContentSheet
+        products={[{ id: 'prod-1', brand: 'Livou', name: 'Serum Glow C', shopeeLink: 'https://shopee.co.id/product/1/2', tiktokLink: null }]}
+        picMembers={[{ id: 'pic-1', name: 'Admin Livou' }]}
+        creatorSpaceSource={{ id: 'sub-1', revision: 1, driveUrl: 'https://drive.google.com/file/d/FILE_ID_UI_001/view', creatorId: 'cr-1', creatorName: 'Creator A', brand: 'Livou' }}
+      />,
+    )
+    await screen.findByText('sliceoflivou')
+    const selects = screen.getAllByLabelText('mock-select-input') as HTMLSelectElement[]
+    fireEvent.change(selects[0]!, { target: { value: 'self_shoot' } })
+    fireEvent.change(selects[2]!, { target: { value: 'sliceoflivou' } })
+    fireEvent.click(screen.getByRole('button', { name: /Tambah produk/i }))
+    fireEvent.click(await screen.findByText('Serum Glow C'))
+    await waitFor(() => expect(screen.getByText('Belum ada link affiliate')).toBeTruthy())
+
+    fireEvent.click(screen.getByRole('button', { name: 'Simpan & Jadwalkan 1 Platform' }))
+    expect(await screen.findByText(/Belum ada link affiliate Shopee untuk Serum Glow C/)).toBeTruthy()
+    expect(calls.some((url) => url.includes('/register-content'))).toBe(false)
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Jadwalkan nanti' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Simpan Register' }))
+    await waitFor(() => expect(calls.some((url) => url.includes('/register-content'))).toBe(true))
+    expect(calls.some((url) => url.includes('/schedule-all'))).toBe(false)
   })
 })
 

@@ -506,7 +506,7 @@ export async function startMobileMcpMain(
   await ensureStages(db, queueId, row.platform)
 
   const selfComment =
-    row.platform === 'facebook' || row.platform === 'instagram'
+    row.platform === 'facebook'
       ? composeCommentBlocks(draft.commentBlocks, links, draft.commentText).trim()
       : ''
 

@@ -562,7 +562,6 @@ export async function pollDueMobileUploadJobs(
             username: accounts.username,
             groupName: accounts.groupName,
             accountArchivedAt: accounts.archivedAt,
-            tiktokCartStatus: accounts.tiktokCartStatus,
             createdAt: autoScheduleStages.createdAt,
           })
           .from(autoScheduleStages)
@@ -891,7 +890,8 @@ export async function pollDueMobileUploadJobs(
           }
 
           const bundledComment =
-            candidate.platform === 'facebook' || candidate.platform === 'instagram'
+            // Instagram links in comments are not clickable, so its post is caption only (ADR-0094).
+            candidate.platform === 'facebook'
               ? await resolveSelfCommentForContent(
                   tx,
                   candidate.contentId,
@@ -957,10 +957,8 @@ export async function pollDueMobileUploadJobs(
               ),
             )
 
-          // Organic-first TikTok default: only attach products during content_upload when account is reviewed `ready`.
-          const includeProductNames =
-            candidate.platform !== 'tiktok' || candidate.tiktokCartStatus === 'ready'
-          const featured = includeProductNames
+          // TikTok always goes out organic; its cart follows through the cart queue (ADR-0080, ADR-0094).
+          const featured = candidate.platform !== 'tiktok'
             ? await tx
                 .select({ productName: contentProducts.productName })
                 .from(contentProducts)

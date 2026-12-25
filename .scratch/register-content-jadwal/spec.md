@@ -1,8 +1,8 @@
 # Add to Library: simpan sekaligus jadwalkan
 
-**Status:** ready-for-human
+**Status:** selesai, kecuali butir 6 (link menyusul hasil cross-post; perlu HP nyata)
 
-Dialog Register Content (Creator Space dan + New Content) memilih akun, platform, caption, dan jadwal dalam satu langkah. Tampilan sudah dirancang dengan komponen yang ada dan tersimpan di `ui.patch` (`git apply .scratch/register-content-jadwal/ui.patch`). Belum dipasang ke kode aplikasi karena tombolnya belum menjadwalkan.
+Dialog Register Content (Creator Space dan + New Content) memilih akun, platform, caption, dan jadwal dalam satu langkah. Keputusan akhir ada di ADR-0094; bagian di bawah adalah catatan rancangan.
 
 ## Aturan jalur link (keputusan user 2026-12-25)
 
@@ -56,3 +56,8 @@ Apakah keranjang Instagram ikut muncul saat cross-post ke Facebook.
 - Bar atas transparan dengan blur yang memudar: tombol kaca bulat, judul rata kiri, pil kaca di kanan. Register Content: cincin jumlah data wajib yang terisi (x/5). Pilih Jadwal: "Slot terdekat" (kembali ke jam kosong terdekat).
 - Tombol simpan melayang di bawah; area sekitarnya transparan dan tidak menghalangi klik ke baris di belakangnya. Menggantikan judul di tengah dan footer solid.
 - Pilih Jadwal desktop: sampai 72rem x 56rem, sehingga jam 08-21 terlihat tanpa menggulir di layar 1440x900.
+
+### Dipasang ke aplikasi (2026-12-25)
+
+- Berbeda dari rancangan: rantai cross-post hanya penanda (ikut pengaturan akun), keranjang Instagram/Facebook "manual", carousel "Posting manual". Alasan di ADR-0094.
+- Pilih Jadwal desktop: kartu kalender dan daftar jam sama tinggi, judul keduanya segaris.

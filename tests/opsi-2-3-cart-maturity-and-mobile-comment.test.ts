@@ -845,7 +845,7 @@ describe('Opsi 3 — Automated Self-Comment on Facebook & Instagram via Mobile M
     expect(stages.find((s) => s.kind === 'comment')?.status).toBe('completed')
   })
 
-  it('posts Instagram bundled self-comment and surfaces linkComment + commentText in /uploaded', async () => {
+  it('posts Instagram with its caption only, without a link comment (ADR-0094)', async () => {
     const db = await createTestDb()
     const env = await seedOpsi23Fixture(db)
 
@@ -882,7 +882,8 @@ describe('Opsi 3 — Automated Self-Comment on Facebook & Instagram via Mobile M
     expect((await dispatchQueueMain(db, queueId!, 1, '2099-12-05T10:00:00+07:00')).ok).toBe(true)
     const t0 = Date.parse('2099-12-05T10:02:00+07:00')
     const [job] = await pollDueMobileUploadJobs(db, env.scope, [env.serialA], t0)
-    expect(job?.commentText).toContain('https://s.shopee.co.id/aff-serum-glow')
+    expect(job).toMatchObject({ platform: 'instagram', caption: 'Reels IG promo!' })
+    expect(job).not.toHaveProperty('commentText')
 
     await completeMobileUploadJob(
       db,
@@ -894,22 +895,14 @@ describe('Opsi 3 — Automated Self-Comment on Facebook & Instagram via Mobile M
         claimToken: job!.claimToken,
         outcome: 'published',
         publishedUrl: 'https://www.instagram.com/reel/IG12345/',
-        commentOutcome: {
-          status: 'posted',
-          commentUrl: 'https://www.instagram.com/reel/IG12345/',
-          commentedAt: new Date(t0 + 15_000).toISOString(),
-        },
       },
       t0 + 16_000,
     )
 
     const uploadedList = await listUnggahans(db)
-    expect(uploadedList[0]?.platform).toBe('instagram')
-    expect(uploadedList[0]?.commentText).toContain('https://s.shopee.co.id/aff-serum-glow')
-    expect(uploadedList[0]?.linkComment).toMatchObject({
-      url: 'https://www.instagram.com/reel/IG12345/',
-      method: 'auto',
-    })
+    expect(uploadedList[0]).toMatchObject({ platform: 'instagram', commentText: null, linkComment: null })
+    const [row] = await db.select().from(autoScheduleQueue).where(eq(autoScheduleQueue.id, queueId!))
+    expect(row?.status).toBe('completed')
   })
 
   it('classifies post-send tap failure in mobile_comment driver as uncertain without losing screenshot', async () => {
