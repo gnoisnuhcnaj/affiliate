@@ -38,6 +38,7 @@ import {
   iamOrganizations,
   iamPrincipalMappings,
   mobileDeviceExecutionLogs,
+  mobileFlowRuns,
   nativeMobileSessions,
   teamMembers,
   workspaceBridges,
@@ -504,6 +505,10 @@ describe('end-to-end live calibration via /api/agent-mcp/native & connector poll
         'livou_diagnose_mobile_screen',
         'livou_update_mobile_calibration',
         'livou_reset_mobile_calibration',
+        'livou_get_phone_flows',
+        'livou_start_phone_flow',
+        'livou_report_phone_flow_step',
+        'livou_save_phone_flow',
       ])
 
       // 2. Agent reads current calibration & sees the recent Shopee failure log.
@@ -582,6 +587,31 @@ describe('end-to-end live calibration via /api/agent-mcp/native & connector poll
       expect(resetRes.ok).toBe(true)
       expect(resetRes.calibration.version).toBe(3)
       expect(resetRes.calibration.platforms.shopee).toBeUndefined()
+
+      // 7. Phone flows (ADR-0097) are limited to the phones the user delegated to this agent.
+      await db.insert(workspaceDevices).values({
+        id: 'cal-private', workspaceId, bridgeId, serial: 'PRIVATEHP', name: 'HP pribadi', state: 'device',
+      })
+      const flowsOf = (device: string) =>
+        client.callTool({ name: 'livou_get_phone_flows', arguments: { device } })
+      expect((await flowsOf('RRCT602T43R')).structuredContent).toMatchObject({
+        flows: [{ platform: 'shopee', kind: 'read_metrics', versions: [], run: null }],
+      })
+      expect(await flowsOf('PRIVATEHP')).toMatchObject({
+        isError: true,
+        structuredContent: { error: 'HP ini tidak termasuk izin agent' },
+      })
+      await db.insert(mobileFlowRuns).values({
+        id: 'run-private', workspaceId, deviceId: 'cal-private', platform: 'shopee', kind: 'read_metrics',
+        mode: 'learn', status: 'running', steps: [], actor: 'Claude',
+      })
+      const foreign = await client.callTool({
+        name: 'livou_report_phone_flow_step',
+        arguments: { runId: 'run-private', giveUp: true, message: 'berhenti' },
+      })
+      expect(foreign.isError).toBe(true)
+      const [untouched] = await db.select().from(mobileFlowRuns)
+      expect(untouched.status).toBe('running')
     } finally {
       await client.close()
     }

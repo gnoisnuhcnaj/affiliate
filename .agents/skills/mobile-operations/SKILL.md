@@ -111,3 +111,17 @@ When an office Android phone fails to find a button (for example after a TikTok,
 3. **Dry-run test candidate overrides first:** Call `livou_diagnose_mobile_screen({ platform, elementsText, candidateRoles })` using plain button text (`"buat video"`), Android resource IDs (`"com.shopee.id:id/btn_record"`), exact labels (`"exact:Buat Video"`), or bounded safe regex (`"re:\\b(buat|rekam)\\b"`). Confirm the missing `matchedRoles` flag or `detectedHandle`/`detectedMetrics` turns `true` before saving.
 4. **Save live to server database:** Call `livou_update_mobile_calibration({ platform, roles, packageNames?, notes, triggerAccountCheck? })`. All connected office Windows Connectors pull the updated `calibration` automatically on their next 15s poll cycle — zero redeploy and zero connector restart required.
 5. **Rollback anytime:** Call `livou_reset_mobile_calibration({ platform, role? })` (or click **Reset ke bawaan** under `/accounts` → **Perangkat & Connector** → **Akses Agent & Remote MCP**) to revert to built-in defaults immediately.
+
+## 8. Teaching a Phone Flow (ADR-0097)
+
+Section 7 repairs a *selector* inside a built-in script. A **phone flow** is a whole step list that you find once and the office connector then replays without any AI. Available today: `read_metrics` for Shopee (read views and engagement of a published post).
+
+1. **Start:** `livou_start_phone_flow({ device, platform: "shopee" })`. The reply holds a `runId`, the steps to start from, `brokenStep` when this is a repair, a `samplePost`, `phone.mobileToolDevice` for the `mobile_*` tools, and the rules.
+2. **Work step by step:** call `livou_report_phone_flow_step` with `status: "running"` before trying a step and `"ok"` or `"failed"` right after. The user watches this list live, so write titles and messages in plain Indonesian. If the reply contains `pausePhone`, stop touching the phone.
+3. **Repair, do not rewrite:** when `brokenStep` is set, walk through the earlier steps, fix that one, and keep the rest unchanged.
+4. **Save:** `livou_save_phone_flow({ runId, steps, note })`. This stores a new version and queues a test on the phone.
+5. **Wait for the test:** poll `livou_get_phone_flows({ device })`. If it fails, start again; the step that stopped is returned as `brokenStep`.
+6. **Hand over:** tell the user to compare the numbers under `/accounts` → **Devices** → the phone → **Shopee** → **Baca Performa** and press **Pakai versi ini**. Agents cannot switch a version on.
+7. **Stuck?** `livou_report_phone_flow_step({ runId, giveUp: true, message })` closes the session with a reason.
+
+Flows only navigate and read. Steps that would like, follow, comment, buy, edit, or delete are rejected when saved and again on the phone.

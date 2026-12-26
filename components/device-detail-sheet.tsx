@@ -43,6 +43,7 @@ import {
 } from '@/components/ui/sheet'
 import { Switch } from '@/components/ui/switch'
 import type { PlatformCalibrationOverrides } from '@/connector/protocol/mobile-calibration'
+import { MOBILE_FLOW_TARGETS } from '@/connector/protocol/mobile-flow'
 import {
   doesDetectedHandleMatchAccount,
   getBrokenDeviceSlotIssue,
@@ -68,6 +69,7 @@ import {
   formatRelativeSyncedLabel,
   getPhoneBrand,
 } from './accounts-shared-ui'
+import { DeviceFlowPanel } from './device-flow-panel'
 
 const SLOTS_ENDPOINT = '/api/internal-inventory/device-slots'
 
@@ -583,6 +585,8 @@ export interface DeviceDetailSheetProps {
   platformSlots: DevicePlatformAccountSlotView[]
   platformAccounts: AssignablePlatformAccountView[]
   calibrationPlatforms?: Partial<Record<MobileMcpPlatform, PlatformCalibrationOverrides>>
+  /** Platforms whose calibrated flow stopped matching the app screen on this phone. */
+  brokenFlowPlatforms?: readonly MobileMcpPlatform[]
   checking: boolean
   onQueueCheck: (deviceId: string) => Promise<void>
   onRefresh: () => Promise<void>
@@ -601,6 +605,7 @@ export function DeviceDetailSheet({
   platformSlots,
   platformAccounts,
   calibrationPlatforms,
+  brokenFlowPlatforms = [],
   checking,
   onQueueCheck,
   onRefresh,
@@ -655,8 +660,9 @@ export function DeviceDetailSheet({
     slotsByPlatform.set(slot.platform, list)
   }
 
-  const errorPlatforms = DEVICE_CARD_PLATFORMS.filter((p) =>
-    doesPlatformNeedCalibration(p, platformStates, platformSlots),
+  const errorPlatforms = DEVICE_CARD_PLATFORMS.filter(
+    (p) =>
+      doesPlatformNeedCalibration(p, platformStates, platformSlots) || brokenFlowPlatforms.includes(p),
   )
 
   const activePlatform =
@@ -671,9 +677,8 @@ export function DeviceDetailSheet({
   const getActiveModule = (platform: MobileMcpPlatform): string => {
     const key = `${device.id}:${platform}`
     if (key in moduleOpenByPlatform) return moduleOpenByPlatform[key]
-    return doesPlatformNeedCalibration(platform, platformStates, platformSlots)
-      ? 'account_switch'
-      : ''
+    if (doesPlatformNeedCalibration(platform, platformStates, platformSlots)) return 'account_switch'
+    return brokenFlowPlatforms.includes(platform) ? 'read_metrics' : ''
   }
 
   const setActiveModule = (platform: MobileMcpPlatform, next: string) => {
@@ -1102,11 +1107,13 @@ export function DeviceDetailSheet({
                   const platformOverrides = calibrationPlatforms?.[platform]
                   const state = stateByPlatform.get(platform)
                   const slots = slotsByPlatform.get(platform) ?? []
-                  const platformNeedsCalibration = doesPlatformNeedCalibration(
+                  const accountCheckFailed = doesPlatformNeedCalibration(
                     platform,
                     platformStates,
                     platformSlots,
                   )
+                  const platformNeedsCalibration =
+                    accountCheckFailed || brokenFlowPlatforms.includes(platform)
 
                   return (
                     <SmoothAccordionItem key={platform} value={platform}>
@@ -1143,7 +1150,7 @@ export function DeviceDetailSheet({
                         >
                           {modules.map((mod) => {
                             const modHasError =
-                              mod.key === 'account_switch' && platformNeedsCalibration
+                              mod.key === 'account_switch' && accountCheckFailed
 
                             const historyEvents: Array<{
                               id: string
@@ -1341,6 +1348,17 @@ export function DeviceDetailSheet({
                               </SmoothAccordionItem>
                             )
                           })}
+                          {MOBILE_FLOW_TARGETS.some((flow) => flow.platform === platform) && (
+                            <DeviceFlowPanel
+                              key={device.id}
+                              deviceId={device.id}
+                              displayName={displayName}
+                              platform={platform}
+                              platformLabel={DEVICE_PLATFORM_LABELS[platform]}
+                              live={isLive}
+                              onChanged={onRefresh}
+                            />
+                          )}
                         </SmoothAccordion>
                       </SmoothAccordionContent>
                     </SmoothAccordionItem>

@@ -1,6 +1,13 @@
 import type { z } from 'zod'
 import type { MobileCalibrationConfig } from '../protocol/mobile-calibration'
 import {
+  flowAcknowledgedResponseSchema,
+  pollDueFlowRunsResponseSchema,
+  type ClaimedFlowRun,
+  type CompleteFlowRunInput,
+  type ReportFlowStepInput,
+} from '../protocol/mobile-flow'
+import {
   MOBILE_UPLOAD_RENEW_INTERVAL_MS,
   checkpointJobResponseSchema,
   completeAccountCheckResponseSchema,
@@ -17,6 +24,7 @@ import {
   type DeviceTelemetryItem,
   type MobileCommentOutcome,
 } from '../protocol/mobile-upload-jobs'
+import type { MobileFlowRunner } from './mobile-flow-engine'
 import type { StagedJobMedia } from './mobile-media-transfer'
 import type {
   CapturedFailureScreenshot,
@@ -96,6 +104,9 @@ export interface MobileUploadJobsClient {
     },
     signal?: AbortSignal,
   ): Promise<{ ok: true; updatedPlatforms: number; autoLinkedCount: number }>
+  pollDueFlowRuns?(idleSerials: readonly string[], signal?: AbortSignal): Promise<ClaimedFlowRun[]>
+  reportFlowStep?(input: ReportFlowStepInput, signal?: AbortSignal): Promise<{ ok: true }>
+  completeFlowRun?(input: CompleteFlowRunInput, signal?: AbortSignal): Promise<{ ok: true }>
 }
 
 export interface MobileMediaStagerLike {
@@ -266,6 +277,22 @@ export function createMobileUploadJobsClient(options: {
         signal,
       )
     },
+    async pollDueFlowRuns(idleSerials, signal) {
+      const unique = [...new Set(idleSerials)]
+      if (unique.length === 0) return []
+      const parsed = await postJson(
+        { action: 'poll_due_flow_runs', idleSerials: unique },
+        pollDueFlowRunsResponseSchema,
+        signal,
+      )
+      return parsed.runs
+    },
+    async reportFlowStep(input, signal) {
+      return postJson({ action: 'report_flow_step', ...input }, flowAcknowledgedResponseSchema, signal)
+    },
+    async completeFlowRun(input, signal) {
+      return postJson({ action: 'complete_flow_run', ...input }, flowAcknowledgedResponseSchema, signal)
+    },
   }
 }
 
@@ -345,6 +372,8 @@ export function createMultiDeviceUploadScheduler(options: {
   metricsSyncIntervalMs?: number
   accountChecker?: DeviceAccountChecker
   accountCheckIntervalMs?: number
+  /** Replays stored phone flows (ADR-0097): calibration tests and scheduled readings. */
+  flowRunner?: MobileFlowRunner
   now?: () => number
   heartbeatDevices?: (devices: readonly SchedulerDevice[], signal?: AbortSignal) => Promise<void>
   collectDeviceTelemetry?: (
@@ -735,6 +764,58 @@ export function createMultiDeviceUploadScheduler(options: {
     }
   }
 
+  async function executeFlowRun(run: ClaimedFlowRun, signal?: AbortSignal): Promise<void> {
+    const { flowRunner, jobsClient } = options
+    if (!flowRunner || !jobsClient.completeFlowRun) return
+    const claim = { runId: run.runId, deviceSerial: run.deviceSerial, claimToken: run.claimToken }
+    try {
+      const prep = await options.prepareDeviceForMetrics?.(run.deviceSerial, signal)
+      if (prep && !prep.ok) {
+        await jobsClient
+          .completeFlowRun(
+            { ...claim, ok: false, steps: [], stepFault: false, message: prep.failureMessage.slice(0, 300) },
+            signal,
+          )
+          .catch(() => {})
+        return
+      }
+      const outcome = await flowRunner(run, {
+        signal,
+        // Only a test has someone watching; scheduled readings stay quiet until they finish.
+        ...(run.mode === 'test' && jobsClient.reportFlowStep
+          ? {
+              onStep: async (stepId, status, message) => {
+                await jobsClient.reportFlowStep?.(
+                  { ...claim, stepId, status, ...(message ? { message: message.slice(0, 300) } : {}) },
+                  signal,
+                )
+              },
+            }
+          : {}),
+      })
+      await jobsClient
+        .completeFlowRun({
+          ...claim,
+          ok: outcome.ok,
+          steps: outcome.steps,
+          stepFault: outcome.stepFault,
+          ...(Object.keys(outcome.metrics).length > 0 ? { metrics: outcome.metrics } : {}),
+          ...(outcome.failedStepId ? { failedStepId: outcome.failedStepId } : {}),
+          ...(outcome.message ? { message: outcome.message.slice(0, 300) } : {}),
+          ...(outcome.screenshot
+            ? {
+                failureScreenshotBase64: outcome.screenshot.base64,
+                failureScreenshotMimeType: outcome.screenshot.mimeType,
+              }
+            : {}),
+        })
+        .catch(() => {})
+    } finally {
+      inFlightBySerial.delete(run.deviceSerial)
+      emitStatus()
+    }
+  }
+
   return {
     async runTick(signal) {
       if (stopped || signal?.aborted) {
@@ -770,6 +851,18 @@ export function createMultiDeviceUploadScheduler(options: {
         startedCount += 1
         const worker = executeClaimedJob(job, signal)
         inFlightBySerial.set(job.deviceSerial, worker)
+      }
+
+      if (options.flowRunner && options.jobsClient.pollDueFlowRuns) {
+        const flowSerials = idleSerials.filter((serial) => !inFlightBySerial.has(serial))
+        const dueRuns =
+          flowSerials.length > 0
+            ? await options.jobsClient.pollDueFlowRuns(flowSerials, signal).catch(() => [])
+            : []
+        for (const run of dueRuns) {
+          if (inFlightBySerial.has(run.deviceSerial)) continue
+          inFlightBySerial.set(run.deviceSerial, executeFlowRun(run, signal))
+        }
       }
 
       if (options.accountChecker && options.jobsClient.pollDueAccountChecks) {

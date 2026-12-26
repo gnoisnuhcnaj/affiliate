@@ -351,7 +351,7 @@ export interface ScreenElement {
   selected?: boolean
 }
 
-function extractResultText(result: CallToolResult): string {
+export function extractResultText(result: CallToolResult): string {
   if (!Array.isArray(result.content)) return ''
   return result.content
     .filter((item): item is { type: 'text'; text: string } => item.type === 'text' && typeof item.text === 'string')
@@ -359,7 +359,7 @@ function extractResultText(result: CallToolResult): string {
     .join('\n')
 }
 
-function parseInstalledPackages(rawText: string): Set<string> {
+export function parseInstalledPackages(rawText: string): Set<string> {
   const packages = new Set<string>()
   const trimmed = rawText.trim()
   if (!trimmed) return packages
@@ -567,11 +567,11 @@ export function parseScreenElements(rawText: string): ScreenElement[] {
   return parseCompactTextElements(trimmed)
 }
 
-function elementHaystack(element: ScreenElement): string {
+export function elementHaystack(element: ScreenElement): string {
   return `${element.text} ${element.label} ${element.identifier} ${element.type}`.toLowerCase()
 }
 
-function isTappable(element: ScreenElement): boolean {
+export function isTappable(element: ScreenElement): boolean {
   if (element.disabled) return false
   return Boolean(element.ref || (element.x !== undefined && element.y !== undefined))
 }
@@ -584,7 +584,7 @@ function findElement(elements: readonly ScreenElement[], patterns: readonly RegE
   return null
 }
 
-function matchesCompiledMatcher(element: ScreenElement, matcher: CompiledCalibrationMatcher): boolean {
+export function matchesCompiledMatcher(element: ScreenElement, matcher: CompiledCalibrationMatcher): boolean {
   if (matcher.kind === 'exact') {
     return matcher.regex.test(element.text.trim()) || matcher.regex.test(element.label.trim())
   }
@@ -609,7 +609,7 @@ function findCalibratedElement(
   return findElement(elements, defaultPatterns)
 }
 
-function resolvePlatformPackages(
+export function resolvePlatformPackages(
   platform: CalibrationPlatform,
   calibration?: MobileCalibrationConfig,
 ): readonly string[] {
@@ -618,7 +618,7 @@ function resolvePlatformPackages(
   return [...new Set([...overrides, ...PLATFORM_PACKAGE_CANDIDATES[platform]])]
 }
 
-function resolveRolePatterns(
+export function resolveRolePatterns(
   platform: CalibrationPlatform,
   role: CalibrationRole,
   defaultPatterns: readonly RegExp[],
@@ -629,7 +629,7 @@ function resolveRolePatterns(
   return [...overrides, ...defaultPatterns]
 }
 
-function delay(ms: number, signal?: AbortSignal): Promise<void> {
+export function delay(ms: number, signal?: AbortSignal): Promise<void> {
   if (ms <= 0) return Promise.resolve()
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
@@ -648,7 +648,7 @@ function delay(ms: number, signal?: AbortSignal): Promise<void> {
   })
 }
 
-function sanitizeErrorMessage(error: unknown, fallback: string): string {
+export function sanitizeErrorMessage(error: unknown, fallback: string): string {
   const raw = error instanceof Error ? error.message : ''
   const clean = raw.replace(/\s+/g, ' ').trim()
   if (!clean) return fallback
@@ -679,7 +679,7 @@ const STANDALONE_LOGIN_CTA_PATTERN =
 const LOGIN_WALL_PROMPT_PATTERN =
   /\b(?:log\s*in\s+to\s+(?:continue|tiktok|instagram|facebook|shopee|your\s+account)|sign\s*in\s+to\s+continue|masuk\s+ke\s+akun|silakan\s+masuk|log\s*in\s+or\s+sign\s*up|masuk\s*\/\s*daftar)\b/i
 
-const TRANSIENT_UI_DUMP_ERROR_PATTERN =
+export const TRANSIENT_UI_DUMP_ERROR_PATTERN =
   /(?:failed to dump ui|failed to get view|no xml content|no ui hierarchy|could not obtain view hierarchy)/i
 
 function detectLoginWall(elements: readonly ScreenElement[], createPatterns: readonly RegExp[]): boolean {
@@ -693,6 +693,18 @@ function detectLoginWall(elements: readonly ScreenElement[], createPatterns: rea
     const combined = `${text} ${label}`.trim()
     return combined.length > 0 && combined.length <= 120 && LOGIN_WALL_PROMPT_PATTERN.test(combined)
   })
+}
+
+/** True when the platform app is asking for a login instead of showing its normal screens. */
+export function isPlatformLoginWall(
+  elements: readonly ScreenElement[],
+  platform: CalibrationPlatform,
+  calibration?: MobileCalibrationConfig,
+): boolean {
+  return detectLoginWall(
+    elements,
+    resolveRolePatterns(platform, 'create', CREATE_PATTERNS[platform], calibration),
+  )
 }
 
 function detectAccountMismatch(
@@ -1070,7 +1082,7 @@ const CART_SAVE_PATTERNS: readonly RegExp[] = [
   /\b(save|simpan|selesai|done|confirm|konfirmasi|post|terapkan|apply|tambah|add)\b/,
 ]
 
-const POPUP_DISMISS_PATTERNS: readonly RegExp[] = [
+export const POPUP_DISMISS_PATTERNS: readonly RegExp[] = [
   /com\.android\.permissioncontroller:id\/permission_deny_button\b/,
   /com\.shopee\.id:id\/btn_next\b/,
   /com\.instagram\.android:id\/bb_primary_action_container\b/,
@@ -3971,7 +3983,7 @@ export function parseCompactMetricCount(raw: string): number | null {
   return Math.round(value)
 }
 
-function extractLabeledCount(text: string, labelPattern: RegExp): number | null {
+export function extractLabeledCount(text: string, labelPattern: RegExp): number | null {
   const before = text.match(
     new RegExp(
       `(\\d+(?:[.,]\\d+)*\\s*(?:rb|ribu|jt|juta|k|m|b)?)\\s*(?:${labelPattern.source})`,

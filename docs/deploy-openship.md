@@ -724,6 +724,10 @@ Sebelum deploy:
 
 Mengisi Nama Akun (Grup) atau mengganti username memindahkan Content dan preferensi cross-post ke identitas baru setelah Akun aktif **terakhir** dengan identitas lama ikut berubah. Selama masih ada platform dengan nama lama, Content tetap di nama lama; jadi selesaikan pengisian grup untuk semua platform.
 
+## Migration 0105 — Alur HP hasil kalibrasi (ADR-0097)
+
+`0105_mobile_flows.sql` hanya menambah dua tabel baru (`mobile_flows`, `mobile_flow_runs`) beserta RLS-nya; data lama tidak disentuh. Setelah deploy, **perbarui Connector di PC kantor** supaya uji dan baca performa Shopee bisa dijalankan. Sebelum diperbarui, Connector lama tetap mengunggah seperti biasa, dan uji alur tampil "Belum diuji" di website.
+
 ## Migration 0018 — penyatuan akun (ADR-0009, 2026-08)
 
 Migration ini berjalan otomatis saat app start: isi tabel lama `social_accounts` & `affiliate_accounts` pindah ke registry `accounts` **dengan id asli dipertahankan** (relasi Unggahan & link affiliate produk ikut valid), lalu kedua tabel lama dihapus. Dua hal yang perlu diketahui operator:

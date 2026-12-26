@@ -60,6 +60,7 @@ import {
   formatWibTimestamp,
   type DeviceDetailTarget,
 } from './device-detail-sheet'
+import { DEVICE_FLOWS_ENDPOINT } from './device-flow-panel'
 import { InternalInventorySetup } from './internal-inventory-setup'
 
 type Device = {
@@ -161,6 +162,7 @@ export function InternalInventoryConnections({
   const [dialogError, setDialogError] = useState('')
   const [revokeError, setRevokeError] = useState('')
 
+  const [brokenFlows, setBrokenFlows] = useState<{ deviceId: string; platform: MobileMcpPlatform }[]>([])
   const [selectedComputerId, setSelectedComputerId] = useState<string | null>(null)
   const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null)
   const [checkingTarget, setCheckingTarget] = useState<string | null>(null)
@@ -174,13 +176,17 @@ export function InternalInventoryConnections({
     setDeviceCheckMetaByDevice({})
   }
 
+  const brokenFlowPlatformsOf = (deviceId: string) =>
+    brokenFlows.filter((flow) => flow.deviceId === deviceId).map((flow) => flow.platform)
+
   const load = useCallback(async () => {
     try {
-      const [response, slotsResponse, prefsResponse, calResponse] = await Promise.all([
+      const [response, slotsResponse, prefsResponse, calResponse, flowsResponse] = await Promise.all([
         fetch(endpoint, { cache: 'no-store' }),
         fetch(slotsEndpoint, { cache: 'no-store' }).catch(() => null),
         fetch(prefsEndpoint, { cache: 'no-store' }).catch(() => null),
         fetch(calibrationEndpoint, { cache: 'no-store' }).catch(() => null),
+        fetch(DEVICE_FLOWS_ENDPOINT, { cache: 'no-store' }).catch(() => null),
       ])
 
       if (!response.ok) {
@@ -279,6 +285,13 @@ export function InternalInventoryConnections({
         if (calJson?.platforms && typeof calJson.platforms === 'object') {
           setCalibrationPlatforms(calJson.platforms)
         }
+      }
+
+      if (flowsResponse?.ok) {
+        const flowJson = (await flowsResponse.json().catch(() => null)) as {
+          broken?: { deviceId: string; platform: MobileMcpPlatform }[]
+        } | null
+        if (Array.isArray(flowJson?.broken)) setBrokenFlows(flowJson.broken)
       }
 
       setInstallerVersion(data.installerVersion ?? null)
@@ -783,6 +796,7 @@ export function InternalInventoryConnections({
                             platformSlots={platformSlots}
                             legacySlots={legacySlots}
                             platformStates={platformStates}
+                            brokenFlowPlatforms={brokenFlowPlatformsOf(device.id)}
                             onSelect={() => {
                               setSelectedComputerId(null)
                               setSelectedDeviceId(device.id)
@@ -843,6 +857,7 @@ export function InternalInventoryConnections({
         }
         platformAccounts={platformAccounts}
         calibrationPlatforms={calibrationPlatforms}
+        brokenFlowPlatforms={selectedDeviceTarget ? brokenFlowPlatformsOf(selectedDeviceTarget.device.id) : []}
         checking={
           selectedDeviceTarget !== null &&
           (checkingTarget === 'all' || checkingTarget === selectedDeviceTarget.device.id)
@@ -1026,6 +1041,7 @@ function MobilePhoneCard({
   platformSlots,
   legacySlots,
   platformStates,
+  brokenFlowPlatforms,
   onSelect,
 }: {
   device: Device
@@ -1036,6 +1052,7 @@ function MobilePhoneCard({
   platformSlots: readonly DevicePlatformAccountSlotView[]
   legacySlots: readonly DeviceAccountSlotView[]
   platformStates: readonly DevicePlatformStateView[]
+  brokenFlowPlatforms: readonly MobileMcpPlatform[]
   onSelect: () => void
 }) {
   return (
@@ -1112,11 +1129,9 @@ function MobilePhoneCard({
             platformSlots,
             legacySlots,
           })
-          const platformHasError = doesPlatformNeedCalibration(
-            platform,
-            platformStates,
-            platformSlots,
-          )
+          const platformHasError =
+            doesPlatformNeedCalibration(platform, platformStates, platformSlots) ||
+            brokenFlowPlatforms.includes(platform)
 
           return (
             <div

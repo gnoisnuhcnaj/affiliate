@@ -6,6 +6,7 @@ import { AGENT_CONTROL_SCOPE } from '@/lib/agent-auth/contract'
 import { withAgentAccessToken } from '@/lib/agent-auth/access-tokens'
 import type { NativeMobileSession } from '@/connector/protocol/native-mobile-session'
 import { createNativeCalibrationMcpTools } from './native-calibration-tools'
+import { combineNativeLocalTools, createNativeFlowMcpTools, type FlowToolPrincipal } from './native-flow-tools'
 import { createNativeClientSessionStore, NativeAuthError, NativeConnectorUnavailableError } from './native-client-sessions'
 import { handleNativeLifecycle } from './native-lifecycle'
 import { handleNativeUserRequest } from './native-user-http'
@@ -29,7 +30,10 @@ export async function handleNativeControlGateway(
   const { binding, user } = runtime
   const store = createNativeClientSessionStore(user, binding.origin)
   const localTools = options?.appDb
-    ? createNativeCalibrationMcpTools({ appDb: options.appDb, workspaceId: binding.workspaceId })
+    ? combineNativeLocalTools<FlowToolPrincipal>(
+        createNativeCalibrationMcpTools({ appDb: options.appDb, workspaceId: binding.workspaceId }),
+        createNativeFlowMcpTools({ appDb: options.appDb, workspaceId: binding.workspaceId }),
+      )
     : undefined
   const response = await handleNativeLifecycle(request, {
     origin: binding.origin,
@@ -83,7 +87,7 @@ export async function handleNativeControlGateway(
             const serials = [...new Set(devices.map(device => device.serial))].sort()
             if (serials.length === 0) throw new NativeConnectorUnavailableError('Native delegated device unavailable')
             const calibrationHint = localTools
-              ? ' To calibrate TikTok/Shopee/Instagram/Facebook UI selectors live without redeploying: inspect recent errors with livou_get_mobile_calibration, read the phone screen with mobile_list_elements_on_screen, dry-run candidate patterns with livou_diagnose_mobile_screen, and save overrides with livou_update_mobile_calibration.'
+              ? ' To calibrate TikTok/Shopee/Instagram/Facebook UI selectors live without redeploying: inspect recent errors with livou_get_mobile_calibration, read the phone screen with mobile_list_elements_on_screen, dry-run candidate patterns with livou_diagnose_mobile_screen, and save overrides with livou_update_mobile_calibration. To teach or repair a step-by-step flow (for now: reading Shopee post performance), begin with livou_start_phone_flow, report each step with livou_report_phone_flow_step, then save with livou_save_phone_flow.'
               : ''
             const deviceHint = serials.length === 1
               ? `Delegated Android device serial: ${JSON.stringify(serials[0])}.`
